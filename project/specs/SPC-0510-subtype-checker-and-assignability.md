@@ -46,27 +46,108 @@ states:
 | Parent specification     | `SPC-0500` (type representation)                                                                                                                                                                                                 |
 | Related specifications   | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing)                                                                                  |
 
-Core subtyping, rigid type variables, strict containment, JLS §4.10.4 `jls_lub` with intersections and `lcta` merging, assignability conversions (including JLS §5.2/§15.28 constant narrowing and `J09011` unchecked-assignment warnings), functional-interface detection, reference castability, and wildcard capture are implemented.
+Core subtyping, rigid type variables, strict containment, JLS §4.10.4
+`jls_lub` with intersections and `lcta` merging, assignability
+conversions (including JLS §5.2/§15.28 constant narrowing and `J09011`
+unchecked-assignment warnings), functional-interface detection,
+reference castability, and wildcard capture are implemented.
 
 ## Scope
 
-This specification defines `SubtypeChecker`'s subtyping relation, assignability conversions, least upper bound (`common_supertype` and `jls_lub`), parameterized supertype closure (`parameterized_supertypes`), functional-interface classification, reference castability, and wildcard capture of multi-bounded type parameters.
+This specification defines `SubtypeChecker`'s subtyping relation,
+assignability conversions, least upper bound (`common_supertype` and
+`jls_lub`), parameterized supertype closure
+(`parameterized_supertypes`), functional-interface classification,
+reference castability, and wildcard capture of multi-bounded type
+parameters.
 
-It is a child of `SPC-0500`. Kotlin/JVM mapped-type identity (`vlie_def::same_mapped_type`) is specified in `SPC-0530`, and call-site constraint solving and overload applicability policies live in `SPC-0570` and `SPC-0580`.
+It is a child of `SPC-0500`. Kotlin/JVM mapped-type identity
+(`vlie_def::same_mapped_type`) is specified in `SPC-0530`, and call-site
+constraint solving and overload applicability policies live in
+`SPC-0570` and `SPC-0580`.
 
-- **Single shared algorithmic checker**: Subtyping, assignability, and LUB are centralized in one shared algorithmic `SubtypeChecker` (modeled on Kotlin's `AbstractTypeChecker`) rather than implemented per consumer (which invites inconsistent compatibility rules across `vlie-infer`, `vlie-analysis`, and `vlie-cfg`), a Prolog/SLG logic solver (unneeded for JVM/Kotlin type systems without Rust-style trait obligations), or structural member-by-member comparison (Java and Kotlin subtyping is nominal via declared supertypes and variance, so structural comparison accepts types `javac` and `kotlinc` reject).
-- **Trade-offs**: Every subtyping rule (platform/flexible types, wildcards/projections, intersections, captures, type parameters, inference variables) is hand-written in `SubtypeChecker`, so a missing case yields a false diagnostic rather than a solver refusal. Because `SubtypeChecker` is a hot shared path across diagnostics, inference, overload selection, and exhaustiveness, rule changes affect every consumer at once (requiring full gold and corpus verification) and generic-heavy call sites rely on Salsa-memoized, view-pooled `parameterized_supertypes` (`supertypes_in_view`).
+- **Single shared algorithmic checker**: Subtyping, assignability, and
+  LUB are centralized in one shared algorithmic `SubtypeChecker`
+  (modeled on Kotlin's `AbstractTypeChecker`) rather than implemented
+  per consumer (which invites inconsistent compatibility rules across
+  `vlie-infer`, `vlie-analysis`, and `vlie-cfg`), a Prolog/SLG logic
+  solver (unneeded for JVM/Kotlin type systems without Rust-style trait
+  obligations), or structural member-by-member comparison (Java and
+  Kotlin subtyping is nominal via declared supertypes and variance, so
+  structural comparison accepts types `javac` and `kotlinc` reject).
+- **Trade-offs**: Every subtyping rule (platform/flexible types,
+  wildcards/projections, intersections, captures, type parameters,
+  inference variables) is hand-written in `SubtypeChecker`, so a missing
+  case yields a false diagnostic rather than a solver refusal. Because
+  `SubtypeChecker` is a hot shared path across diagnostics, inference,
+  overload selection, and exhaustiveness, rule changes affect every
+  consumer at once (requiring full gold and corpus verification) and
+  generic-heavy call sites rely on Salsa-memoized, view-pooled
+  `parameterized_supertypes` (`supertypes_in_view`).
 
 ## Boundary
 
-- `SubtypeChecker`, `is_functional_interface`, `parameterized_supertypes`, and `castability` live in `vlie-infer`.
-- **SAM rule (`subtype_checker/functional.rs`)**: `SamRule::{Java, Kotlin}` names the language whose rule decides which interfaces a lambda or method reference converts to. `SamRule::of(language)` gives `Kotlin` for a Kotlin source or script and `Java` otherwise. `functional_shape` and `functional_arity` take the rule. `SamRule::Java` admits every `DeclKind::Interface` and `DeclKind::FunInterface` (JLS 9.8). `SamRule::Kotlin` admits a `DeclKind::FunInterface`, an interface whose `vlie_def::declaring_language` is Java (Java source, or a class file without `@kotlin.Metadata`, sealed or not), an interface of unknown or non-Kotlin origin, and Kotlin's function-type classes `kotlin.FunctionN` and `kotlin.jvm.functions.FunctionN`, which Kotlin reads as function types. Any other Kotlin-declared interface has the shape `FunctionalShape::NotFunInterface`. `is_functional_interface` and the `overloads` lint's `descriptor_arity` use `SamRule::Java`. A `SubtypeChecker` uses `SamRule::Java` until `with_sam_rule` sets another.
-- **Per-compilation class view**: Every `SubtypeChecker` and `parameterized_supertypes` call is parameterized by the compilation's `ClassViewKey` so library class hierarchies, type parameters, and bounds come from the classpath copy that compilation reads. `InferenceSession`, `InferenceTable`, `TypeRefinementMap`, `MemberParameters`, `castability`, `override_return_substitutable`, `identity`, `direct_supertypes`, erasure helpers, and enclosing-type helpers also carry or take the body's `ClassViewKey` so reductions, LUBs, narrowings, casts, and overrides read the same library copies as the walk.
+- `SubtypeChecker`, `is_functional_interface`,
+  `parameterized_supertypes`, and `castability` live in `vlie-infer`.
+- **SAM rule (`subtype_checker/functional.rs`)**:
+  `SamRule::{Java, Kotlin}` names the language whose rule decides which
+  interfaces a lambda or method reference converts to.
+  `SamRule::of(language)` gives `Kotlin` for a Kotlin source or script
+  and `Java` otherwise. `functional_shape` and `functional_arity` take
+  the rule. `SamRule::Java` admits every `DeclKind::Interface` and
+  `DeclKind::FunInterface` (JLS 9.8). `SamRule::Kotlin` admits a
+  `DeclKind::FunInterface`, an interface whose
+  `vlie_def::declaring_language` is Java (Java source, or a class file
+  without `@kotlin.Metadata`, sealed or not), an interface of unknown or
+  non-Kotlin origin, and Kotlin's function-type classes
+  `kotlin.FunctionN` and `kotlin.jvm.functions.FunctionN`, which Kotlin
+  reads as function types. Any other Kotlin-declared interface has the
+  shape `FunctionalShape::NotFunInterface`. `is_functional_interface`
+  and the `overloads` lint's `descriptor_arity` use `SamRule::Java`. A
+  `SubtypeChecker` uses `SamRule::Java` until `with_sam_rule` sets
+  another.
+- **Per-compilation class view**: Every `SubtypeChecker` and
+  `parameterized_supertypes` call is parameterized by the compilation's
+  `ClassViewKey` so library class hierarchies, type parameters, and
+  bounds come from the classpath copy that compilation reads.
+  `InferenceSession`, `InferenceTable`, `TypeRefinementMap`,
+  `MemberParameters`, `castability`, `override_return_substitutable`,
+  `identity`, `direct_supertypes`, erasure helpers, and enclosing-type
+  helpers also carry or take the body's `ClassViewKey` so reductions,
+  LUBs, narrowings, casts, and overrides read the same library copies as
+  the walk.
 - **Memoization boundaries**:
-- **Supertype memoization.** `parameterized_supertypes` calls the tracked `supertypes_in_view` with the type and the key selected by `ClassViewKey::for_walk`. The cycle-safe `view_matters` query joins `ViewDependence` across the class and its ancestors, including parents unique to later copies. `None` shares a pooled walk, `Copies` shares a walk by the relevant archives and their visible search order, and `Compilation` retains the caller's compilation when workspace visibility affects resolution. Each key preserves the Kotlin source view (SPC-0720, SPC-0740).
-- **Cycles and edits.** `supertypes_in_view` starts with an empty result in cycles involving diamond anonymous classes. Tracking `supertypes_in_view` avoids untracked evaluation running 1,676–3,855x per generic call site and ~16.5x per subtype check (yielding 1.97x speedup on `vavr` and 1.42x on `jackson-databind`). Editing an `extends` or `implements` clause preserves the type's identity. Structural equality on `TypeDecl` makes the changed declaration invalidate the walk (`editing_a_supertype_invalidates_the_memo`, REQ-7404).
-- **`is_subtype` (intentionally untracked)**: `SubtypeChecker::is_subtype` is never memoized as a Salsa tracked query on `(sub, sup)`. Most top-level checks are cheap repeats, so Salsa key interning, hashing, and lookup on every call would cost more than the checks they save. Moreover, nested recursive `check_subtype` calls depend on the active `visited` path set and checker mode flags (`view`, `rigid`, `distinct_rigid`, `for_cast`, `strict`), making cross-path sharing of nested results unsound (parallel to `lub_memo` bypassing active `lub_in_progress`).
-- Diagnostics are not emitted inside `SubtypeChecker`; body inference (`walk/flow.rs`, `walk/expr.rs`, `walk/overload.rs`) and the post-pass lint checker (`walk/lint.rs`) emit type-mismatch, lossy-conversion, platform-coercion, and unchecked-conversion diagnostics.
+- **Supertype memoization.** `parameterized_supertypes` calls the
+  tracked `supertypes_in_view` with the type and the key selected by
+  `ClassViewKey::for_walk`. The cycle-safe `view_matters` query joins
+  `ViewDependence` across the class and its ancestors, including parents
+  unique to later copies. `None` shares a pooled walk, `Copies` shares a
+  walk by the relevant archives and their visible search order, and
+  `Compilation` retains the caller's compilation when workspace
+  visibility affects resolution. Each key preserves the Kotlin source
+  view (SPC-0720, SPC-0740).
+- **Cycles and edits.** `supertypes_in_view` starts with an empty result
+  in cycles involving diamond anonymous classes. Tracking
+  `supertypes_in_view` avoids untracked evaluation running 1,676–3,855x
+  per generic call site and ~16.5x per subtype check (yielding 1.97x
+  speedup on `vavr` and 1.42x on `jackson-databind`). Editing an
+  `extends` or `implements` clause preserves the type's identity.
+  Structural equality on `TypeDecl` makes the changed declaration
+  invalidate the walk (`editing_a_supertype_invalidates_the_memo`,
+  REQ-7404).
+- **`is_subtype` (intentionally untracked)**:
+  `SubtypeChecker::is_subtype` is never memoized as a Salsa tracked
+  query on `(sub, sup)`. Most top-level checks are cheap repeats, so
+  Salsa key interning, hashing, and lookup on every call would cost more
+  than the checks they save. Moreover, nested recursive `check_subtype`
+  calls depend on the active `visited` path set and checker mode flags
+  (`view`, `rigid`, `distinct_rigid`, `for_cast`, `strict`), making
+  cross-path sharing of nested results unsound (parallel to `lub_memo`
+  bypassing active `lub_in_progress`).
+- Diagnostics are not emitted inside `SubtypeChecker`; body inference
+  (`walk/flow.rs`, `walk/expr.rs`, `walk/overload.rs`) and the post-pass
+  lint checker (`walk/lint.rs`) emit type-mismatch, lossy-conversion,
+  platform-coercion, and unchecked-conversion diagnostics.
 
 ```rust
 pub struct SubtypeChecker<'db> {
@@ -102,70 +183,231 @@ impl<'db> SubtypeChecker<'db> {
 
 ### Subtyping rules
 
-`SubtypeChecker::is_subtype` guards against recursive cycles via `visited` (returning `false` on a cycle) and checks rules in order, returning on the first match (REQ-2050). `is_subtype`, `is_assignable`, and `unify` return `bool` and never panic (REQ-2013).
+`SubtypeChecker::is_subtype` guards against recursive cycles via
+`visited` (returning `false` on a cycle) and checks rules in order,
+returning on the first match (REQ-2050). `is_subtype`, `is_assignable`,
+and `unify` return `bool` and never panic (REQ-2013).
 
 1. **Identity**: `sub == sup` in `O(1)` via Salsa interned IDs.
-2. **Error and inference-variable absorption**: `Error` and `InferVar` absorb on either side (`Error <: T`, `T <: Error`, `InferVar <: T`, `T <: InferVar`).
+2. **Error and inference-variable absorption**: `Error` and `InferVar`
+   absorb on either side (`Error <: T`, `T <: Error`, `InferVar <: T`,
+   `T <: InferVar`).
 3. **Bottom (`Never`)**:
 
-- Java `null` (`Never + Unknown`, JLS §4.1/§4.10.2) is a subtype of every non-primitive, non-`Unit` type regardless of target nullability. Together with Assignability Step 5, this uniformly enforces null-to-primitive rejection (`REQ-2460`) across both non-generic overload applicability (`walk/overload.rs`) and `JavaPolicy::reduce_ground` (`infer/java.rs`), relying on `Type::with_nullability_everywhere` preserving `TypeKind::Never`'s nullability when stripping to `Nullability::Unknown` (`SPC-0500`).
-- Kotlin `Nothing` (`Never + NotNull`) and `Nothing?` (`Never + Nullable`) check `sub_null.is_assignable_to(sup_null)`, rejecting `Nothing? <: String` and `Nothing? <: Primitive`.
-- **Rule 3b (`Nothing` bridge)**: `Applied(kotlin.Nothing)`, the type a declaration writes, is a subtype of every type under the same nullability check.
+- Java `null` (`Never + Unknown`, JLS §4.1/§4.10.2) is a subtype of
+  every non-primitive, non-`Unit` type regardless of target nullability.
+  Together with Assignability Step 5, this uniformly enforces
+  null-to-primitive rejection (`REQ-2460`) across both non-generic
+  overload applicability (`walk/overload.rs`) and
+  `JavaPolicy::reduce_ground` (`infer/java.rs`), relying on
+  `Type::with_nullability_everywhere` preserving `TypeKind::Never`'s
+  nullability when stripping to `Nullability::Unknown` (`SPC-0500`).
+- Kotlin `Nothing` (`Never + NotNull`) and `Nothing?`
+  (`Never + Nullable`) check `sub_null.is_assignable_to(sup_null)`,
+  rejecting `Nothing? <: String` and `Nothing? <: Primitive`.
+- **Rule 3b (`Nothing` bridge)**: `Applied(kotlin.Nothing)`, the type a
+  declaration writes, is a subtype of every type under the same
+  nullability check.
 
-- **Integer constants (Rule 3b)**: `IntegerLiteral(constant) <: T` holds for each of `Byte`, `Short`, `Int` and `Long` that holds the value, nullable or not. An operator's result, which has no value, is an `Int` or a `Long`. For any other `T` the constant is what `Int` is, so `1` is a `Number` and a `Comparable<Int>` and no `Comparable<Long>`. An unsigned constant is the same among `UByte`, `UShort`, `UInt` and `ULong`, with `UInt` as its default, and shares no integer type with a signed one.
+- **Integer constants (Rule 3b)**: `IntegerLiteral(constant) <: T` holds
+  for each of `Byte`, `Short`, `Int` and `Long` that holds the value,
+  nullable or not. An operator's result, which has no value, is an `Int`
+  or a `Long`. For any other `T` the constant is what `Int` is, so `1`
+  is a `Number` and a `Comparable<Int>` and no `Comparable<Long>`. An
+  unsigned constant is the same among `UByte`, `UShort`, `UInt` and
+  `ULong`, with `UInt` as its default, and shares no integer type with a
+  signed one.
 
 1. **Top (`java.lang.Object` and `kotlin.Any`)**:
 
-- **Rule 4 (`java.lang.Object`)**: Every non-primitive, non-`Unit` type is a subtype of `Object` regardless of nullability.
-- **Rule 4b (`kotlin.Any`)**: Every type is a subtype of `kotlin.Any` when `sub_null.is_assignable_to(sup_null)` holds (`String? <: Any?`, not `Any`). A type variable whose every bound holds null, such as an unbounded `T`, is no `Any`, and `T & Any` is one (`kotlin_view::holds_null`).
+- **Rule 4 (`java.lang.Object`)**: Every non-primitive, non-`Unit` type
+  is a subtype of `Object` regardless of nullability.
+- **Rule 4b (`kotlin.Any`)**: Every type is a subtype of `kotlin.Any`
+  when `sub_null.is_assignable_to(sup_null)` holds (`String? <: Any?`,
+  not `Any`). A type variable whose every bound holds null, such as an
+  unbounded `T`, is no `Any`, and `T & Any` is one
+  (`kotlin_view::holds_null`).
 
-1. **Nullability**: Rejects immediately if `!sub_null.is_assignable_to(sup_null)` (`NotNull <: Nullable`, `NotNull <: Unknown`, `Unknown <: Nullable`; rejects `Nullable <: NotNull` and `Unknown <: NotNull`).
+1. **Nullability**: Rejects immediately if
+   `!sub_null.is_assignable_to(sup_null)` (`NotNull <: Nullable`,
+   `NotNull <: Unknown`, `Unknown <: Nullable`; rejects
+   `Nullable <: NotNull` and `Unknown <: NotNull`).
 
-1. **Nominal (`Applied <: Applied`)**: Checks enclosing-type (`Applied.outer`) compatibility for inner classes, then checks `a_base == b_base`, `vlie_def::same_mapped_type`, or membership in `parameterized_supertypes` (REQ-8465), comparing type arguments via Rule 7. `same_mapped_type` relates a Kotlin name to a JVM name and never two Kotlin names, so a `kotlin.collections.List` is no `MutableList` while a `java.util.List` is both (`SPC-0530`).
+1. **Nominal (`Applied <: Applied`)**: Checks enclosing-type
+   (`Applied.outer`) compatibility for inner classes, then checks
+   `a_base == b_base`, `vlie_def::same_mapped_type`, or membership in
+   `parameterized_supertypes` (REQ-8465), comparing type arguments via
+   Rule 7. `same_mapped_type` relates a Kotlin name to a JVM name and
+   never two Kotlin names, so a `kotlin.collections.List` is no
+   `MutableList` while a `java.util.List` is both (`SPC-0530`).
 1. **Variance and type-argument containment**:
 
-- **Declaration-site variance (`REQ-9309`, `REQ-2005`)**: Declaration-site variance belongs to the base class declaration (`TypeParamDecl.variance`) rather than `TypeArg` at type construction. `check_type_args_compatible` takes the subtype's and the supertype's classes, looks up `class_type_params` of `variance_owner`'s class, and promotes bare `TypeArg::Invariant` arguments (`out` -> `Covariant`, `in` -> `Contravariant`) before pairwise checks without ever overriding explicit use-site projections (`Covariant`, `Contravariant`, `Star`). `variance_owner` names the supertype's class, or the subtype's when the supertype is the JVM class of a mapped pair (`vlie_def::is_kotlin_mapped_type` is false for it): `MutableList<Cat>` and `java.util.List<Cat>` are each a `List<Animal>` under `kotlin.collections.List<out E>`, a Kotlin `List<Cat>` is a `java.util.List<Animal>`, and `MutableList<Cat>` is no `MutableList<Animal>`. The checker reads the declared variance whatever the language of the checked code; a type parameter declared in Java is always `Variance::Invariant`, and the constraint reducer applies declared variance only under `Lang::Kotlin` (`SPC-0570`).
-- **Wildcards and platform nullability (`REQ-8473`)**: Checks `List<String> <: List<? extends CharSequence>` and wildcard containment; `bounded_arg_subtype` strips nullability deeply to `Nullability::Unknown` via `with_nullability_stripped` only when at least one side carries platform nullability (`contains_platform_nullability`), leaving pure-Kotlin comparisons unaffected.
-- **Strict mode**: Under `strict`, rejects raw-to-parameterized unchecked conversion (`raw_subtype`) and enforces JLS §4.5.1/§5.1.10 capture-first containment (`strictly_contained`), so `ArrayList<? extends Number>` is not a `List<Number>` and raw `ArrayList` is not a `List<?>`.
-- **Cast mode**: Under `for_cast`, permits `?`, `? extends A`, and `? super A` against invariant/contravariant targets when bounds relate.
-- **Invariant argument compatibility**: In non-strict `invariant_arg_compatible`, accepts unresolved markers (`Error`, `InferVar`, non-rigid `TypeParam`), tolerates platform nullability, recurses argument-wise for same-base non-empty `Applied` types and `Array` elements (array recursion in `invariant_arg_compatible` bypasses `check_type_args_compatible`'s rigid type-variable guard), and checks exact `TypeKind` equality otherwise. A `Captured` type is distinct from a rigid `TypeParam` in invariant type-argument positions (`rigid_mismatch`, making `(List<T>) some` on `List<? extends T>` unchecked `J09012`).
+- **Declaration-site variance (`REQ-9309`, `REQ-2005`)**:
+  Declaration-site variance belongs to the base class declaration
+  (`TypeParamDecl.variance`) rather than `TypeArg` at type construction.
+  `check_type_args_compatible` takes the subtype's and the supertype's
+  classes, looks up `class_type_params` of `variance_owner`'s class, and
+  promotes bare `TypeArg::Invariant` arguments (`out` -> `Covariant`,
+  `in` -> `Contravariant`) before pairwise checks without ever
+  overriding explicit use-site projections (`Covariant`,
+  `Contravariant`, `Star`). `variance_owner` names the supertype's
+  class, or the subtype's when the supertype is the JVM class of a
+  mapped pair (`vlie_def::is_kotlin_mapped_type` is false for it):
+  `MutableList<Cat>` and `java.util.List<Cat>` are each a `List<Animal>`
+  under `kotlin.collections.List<out E>`, a Kotlin `List<Cat>` is a
+  `java.util.List<Animal>`, and `MutableList<Cat>` is no
+  `MutableList<Animal>`. The checker reads the declared variance
+  whatever the language of the checked code; a type parameter declared
+  in Java is always `Variance::Invariant`, and the constraint reducer
+  applies declared variance only under `Lang::Kotlin` (`SPC-0570`).
+- **Wildcards and platform nullability (`REQ-8473`)**: Checks
+  `List<String> <: List<? extends CharSequence>` and wildcard
+  containment; `bounded_arg_subtype` strips nullability deeply to
+  `Nullability::Unknown` via `with_nullability_stripped` only when at
+  least one side carries platform nullability
+  (`contains_platform_nullability`), leaving pure-Kotlin comparisons
+  unaffected.
+- **Strict mode**: Under `strict`, rejects raw-to-parameterized
+  unchecked conversion (`raw_subtype`) and enforces JLS §4.5.1/§5.1.10
+  capture-first containment (`strictly_contained`), so
+  `ArrayList<? extends Number>` is not a `List<Number>` and raw
+  `ArrayList` is not a `List<?>`.
+- **Cast mode**: Under `for_cast`, permits `?`, `? extends A`, and
+  `? super A` against invariant/contravariant targets when bounds
+  relate.
+- **Invariant argument compatibility**: In non-strict
+  `invariant_arg_compatible`, accepts unresolved markers (`Error`,
+  `InferVar`, non-rigid `TypeParam`), tolerates platform nullability,
+  recurses argument-wise for same-base non-empty `Applied` types and
+  `Array` elements (array recursion in `invariant_arg_compatible`
+  bypasses `check_type_args_compatible`'s rigid type-variable guard),
+  and checks exact `TypeKind` equality otherwise. A `Captured` type is
+  distinct from a rigid `TypeParam` in invariant type-argument positions
+  (`rigid_mismatch`, making `(List<T>) some` on `List<? extends T>`
+  unchecked `J09012`).
 
-1. **Arrays (JLS §4.10.3)**: `Array(A) <: Array(B)` iff `A <: B` (REQ-2052; distinct primitives are not subtypes, so primitive arrays stay invariant against one another). Kotlin's `Array<T>` is an invariant class and takes no part in this rule. Every `Array(_)` is also a subtype of `java.lang.Cloneable` and `java.io.Serializable`. Kotlin's builtin classes that implement these on the JVM are subtypes of them too (`SPC-0530`, REQ-6910).
+1. **Arrays (JLS §4.10.3)**: `Array(A) <: Array(B)` iff `A <: B`
+   (REQ-2052; distinct primitives are not subtypes, so primitive arrays
+   stay invariant against one another). Kotlin's `Array<T>` is an
+   invariant class and takes no part in this rule. Every `Array(_)` is
+   also a subtype of `java.lang.Cloneable` and `java.io.Serializable`.
+   Kotlin's builtin classes that implement these on the JVM are subtypes
+   of them too (`SPC-0530`, REQ-6910).
 
-- **Rule 8b (Captured type variables, JLS §4.10.2)**: `Captured <: sup` holds if `captured_upper(db) <: sup` (or `sub <: sup.lower` when `sup` is `Captured`); `sub <: Captured` holds only when `Captured` has a `lower` bound with `sub <: lower`.
+- **Rule 8b (Captured type variables, JLS §4.10.2)**: `Captured <: sup`
+  holds if `captured_upper(db) <: sup` (or `sub <: sup.lower` when `sup`
+  is `Captured`); `sub <: Captured` holds only when `Captured` has a
+  `lower` bound with `sub <: lower`.
 
 1. **Type parameters (JLS §4.10.2)**:
 
-- `TypeParam <: Intersection` decomposes the right-hand intersection universally.
-- `TypeParam <: T` checks declared upper bounds (`declared_bound_types` with arguments under `strict`, raw `type_param_bound_classes`, transitive sibling bounds, and cross-owner bounds).
-- Mirror `T <: TypeParam`: rejects `Primitive` on the left, and in Java `Function` too (those require loose boxing/SAM conversion). A Kotlin function type is a class type, so a value of one is a `T`. If `owner` is in `self.rigid` (REQ-9755), accepts only `Never`, `Error`, the same `(owner, index)` variable, or an intersection containing it — rejecting `return "x"` from `<S> S make`. Non-rigid variables (method overload applicability, and Kotlin inference) check `T <: every bound`.
-- Under `with_distinct_rigid`, two distinct rigid type variables fail invariant argument compatibility (`List<T>` is not `List<U>`).
+- `TypeParam <: Intersection` decomposes the right-hand intersection
+  universally.
+- `TypeParam <: T` checks declared upper bounds (`declared_bound_types`
+  with arguments under `strict`, raw `type_param_bound_classes`,
+  transitive sibling bounds, and cross-owner bounds).
+- Mirror `T <: TypeParam`: rejects `Primitive` on the left, and in Java
+  `Function` too (those require loose boxing/SAM conversion). A Kotlin
+  function type is a class type, so a value of one is a `T`. If `owner`
+  is in `self.rigid` (REQ-9755), accepts only `Never`, `Error`, the same
+  `(owner, index)` variable, or an intersection containing it —
+  rejecting `return "x"` from `<S> S make`. Non-rigid variables (method
+  overload applicability, and Kotlin inference) check
+  `T <: every bound`.
+- Under `with_distinct_rigid`, two distinct rigid type variables fail
+  invariant argument compatibility (`List<T>` is not `List<U>`).
 
-- **Intersection (JLS §4.9, §4.10.2)**: Right-hand intersections decompose first (`T <: A & B` iff `T <: A` and `T <: B`); left-hand intersections succeed existentially (`A & B <: T` iff any component proves it) (REQ-2051).
-- **Function types** (`subtype_checker/functions.rs`): Requires equal `suspend` flags (REQ-8486, REQ-8487), contravariant parameters of matching arity, and a covariant return type (REQ-2053). An extension function type's receiver is its first parameter, so `A.(B) -> C` and `(A, B) -> C` are subtypes of each other. In Kotlin a function type is the class `kotlin.FunctionN`, or `kotlin.coroutines.SuspendFunctionN` when it is `suspend`, with its parameter types and result as type arguments. Compared with a class type on either side it is read as that class, so a class that implements `(Int) -> String` is a value of the type and `(Int) -> String` is a `Function<String>`. A Java lambda's function type is a subtype of no class.
-- **Flexible types**: `Flexible(L, U) <: T` iff `L <: T`; `T <: Flexible(L, U)` iff `T <: U`. (No production path constructs `TypeKind::Flexible`; in `subtype_checker/mod.rs`, Rules 4, 5, and 9 run before Rules 12 and 13.)
-- **Alias transparency**: Expands `Alias { expansion, .. }` on either side and retries (after Rules 4, 5, and 9).
+- **Intersection (JLS §4.9, §4.10.2)**: Right-hand intersections
+  decompose first (`T <: A & B` iff `T <: A` and `T <: B`); left-hand
+  intersections succeed existentially (`A & B <: T` iff any component
+  proves it) (REQ-2051).
+- **Function types** (`subtype_checker/functions.rs`): Requires equal
+  `suspend` flags (REQ-8486, REQ-8487), contravariant parameters of
+  matching arity, and a covariant return type (REQ-2053). An extension
+  function type's receiver is its first parameter, so `A.(B) -> C` and
+  `(A, B) -> C` are subtypes of each other. In Kotlin a function type is
+  the class `kotlin.FunctionN`, or `kotlin.coroutines.SuspendFunctionN`
+  when it is `suspend`, with its parameter types and result as type
+  arguments. Compared with a class type on either side it is read as
+  that class, so a class that implements `(Int) -> String` is a value of
+  the type and `(Int) -> String` is a `Function<String>`. A Java
+  lambda's function type is a subtype of no class.
+- **Flexible types**: `Flexible(L, U) <: T` iff `L <: T`;
+  `T <: Flexible(L, U)` iff `T <: U`. (No production path constructs
+  `TypeKind::Flexible`; in `subtype_checker/mod.rs`, Rules 4, 5, and 9
+  run before Rules 12 and 13.)
+- **Alias transparency**: Expands `Alias { expansion, .. }` on either
+  side and retries (after Rules 4, 5, and 9).
 
-`is_subtype_or_primitive_widening` adds JLS §5.1.2 primitive widening on top of `is_subtype` for overload most-specific selection (JLS §15.12.2.5).
+`is_subtype_or_primitive_widening` adds JLS §5.1.2 primitive widening on
+top of `is_subtype` for overload most-specific selection (JLS
+§15.12.2.5).
 
 ### Parameterized supertypes and raw types
 
-`parameterized_supertypes` (`crates/vlie-infer/src/supertypes.rs`) walks the superclass and interfaces of an applied type depth first, substituting declared supertype arguments and enclosing types. An intersection contributes each applied component followed by its ancestors. Other type forms return an empty slice.
+`parameterized_supertypes` (`crates/vlie-infer/src/supertypes.rs`) walks
+the superclass and interfaces of an applied type depth first,
+substituting declared supertype arguments and enclosing types. An
+intersection contributes each applied component followed by its
+ancestors. Other type forms return an empty slice.
 
-- **Intersection closure (REQ-2064)**. The walk flattens nested intersections in declaration order. It reads each component in the selected class view with top-level `NotNull` nullability and keeps the first occurrence of each complete type, so distinct parameterizations remain distinct. If any component or its ancestors can differ between archives, the entire walk uses the caller's `ClassViewKey`. Otherwise it uses the pooled view. Types containing invocation-local captures use the same walk without entering the `supertypes_in_view` memo.
+- **Intersection closure (REQ-2064)**. The walk flattens nested
+  intersections in declaration order. It reads each component in the
+  selected class view with top-level `NotNull` nullability and keeps the
+  first occurrence of each complete type, so distinct parameterizations
+  remain distinct. If any component or its ancestors can differ between
+  archives, the entire walk uses the caller's `ClassViewKey`. Otherwise
+  it uses the pooled view. Types containing invocation-local captures
+  use the same walk without entering the `supertypes_in_view` memo.
 
-- **Raw types and erased enclosing chains (JLS §4.8)**: A generic class named without arguments, a supertype clause written without arguments (`extends ArrayList`), or an inner class with a raw enclosing type (`Outer.Inner`) keeps its supertypes raw (erased). Non-generic classes above a raw class retain their declared clause arguments.
-- `vlie_infer::supertypes::erased_enclosing` and `erased_class_type` are the single constructors of raw and erased class types across name resolution (`context::enclosing_type_of`), supertype walks, erasures, and bytecode signatures.
-- `SupertypeTypeArg::Stated` says whether a type a Kotlin clause writes, at any depth, holds `null`: `String?` in `: Cell<String?>`. A source clause states it as written and a compiled class through its Kotlin metadata, since its class-file signature has none. A Java clause's argument has unknown nullness.
-- `SupertypeTypeArg::Concrete` carries a third field for a written enclosing type (used by `build_applied_with_substitution` via `type_arg_from_supertype_arg(..., Some(current_base), ...)` so clause arguments like `Holder.Inner` build raw while bare `Inner` inherits the clause's enclosing type), whereas `supertype_view` passes `class: None` and builds no enclosing type for clause arguments to avoid infinite recursion with `enclosing_type_of`.
-- **Local and anonymous classes**: Resolved directly from their HIR body records (`local_supertypes`, `anonymous_supertypes`) against file imports, enclosing class and method type parameters, and sibling local classes, substituting the local class's own type arguments.
-- A diamond anonymous class creation retains its own `DeclOrigin::Anonymous` `TypeId` (never substituted with the inferred superclass type, so anonymous-only members such as `var b = new Box<>(1) { int twice {} }; b.twice` resolve).
-- The creating body's `inference` records each inferred diamond and qualified anonymous supertype in `InferenceResult::anonymous_supertypes` keyed by `anon_index`; `supertypes_in_view` reads it across the Salsa query boundary so edits to the creating body invalidate the anonymous class's member bodies.
-- Because the creating body's `inference` can query the anonymous class's supertypes in turn, Salsa fixpoint iteration settles the cycle: `inference` starts from an empty result and `supertypes_in_view` starts from `Arc::from([])` (`supertypes_in_view_cycle_initial`), converging in two passes; the creation itself reads the clause as written (diamond arguments unknown) while solving.
+- **Raw types and erased enclosing chains (JLS §4.8)**: A generic class
+  named without arguments, a supertype clause written without arguments
+  (`extends ArrayList`), or an inner class with a raw enclosing type
+  (`Outer.Inner`) keeps its supertypes raw (erased). Non-generic classes
+  above a raw class retain their declared clause arguments.
+- `vlie_infer::supertypes::erased_enclosing` and `erased_class_type` are
+  the single constructors of raw and erased class types across name
+  resolution (`context::enclosing_type_of`), supertype walks, erasures,
+  and bytecode signatures.
+- `SupertypeTypeArg::Stated` says whether a type a Kotlin clause writes,
+  at any depth, holds `null`: `String?` in `: Cell<String?>`. A source
+  clause states it as written and a compiled class through its Kotlin
+  metadata, since its class-file signature has none. A Java clause's
+  argument has unknown nullness.
+- `SupertypeTypeArg::Concrete` carries a third field for a written
+  enclosing type (used by `build_applied_with_substitution` via
+  `type_arg_from_supertype_arg(..., Some(current_base), ...)` so clause
+  arguments like `Holder.Inner` build raw while bare `Inner` inherits
+  the clause's enclosing type), whereas `supertype_view` passes
+  `class: None` and builds no enclosing type for clause arguments to
+  avoid infinite recursion with `enclosing_type_of`.
+- **Local and anonymous classes**: Resolved directly from their HIR body
+  records (`local_supertypes`, `anonymous_supertypes`) against file
+  imports, enclosing class and method type parameters, and sibling local
+  classes, substituting the local class's own type arguments.
+- A diamond anonymous class creation retains its own
+  `DeclOrigin::Anonymous` `TypeId` (never substituted with the inferred
+  superclass type, so anonymous-only members such as
+  `var b = new Box<>(1) { int twice {} }; b.twice` resolve).
+- The creating body's `inference` records each inferred diamond and
+  qualified anonymous supertype in
+  `InferenceResult::anonymous_supertypes` keyed by `anon_index`;
+  `supertypes_in_view` reads it across the Salsa query boundary so edits
+  to the creating body invalidate the anonymous class's member bodies.
+- Because the creating body's `inference` can query the anonymous
+  class's supertypes in turn, Salsa fixpoint iteration settles the
+  cycle: `inference` starts from an empty result and
+  `supertypes_in_view` starts from `Arc::from([])`
+  (`supertypes_in_view_cycle_initial`), converging in two passes; the
+  creation itself reads the clause as written (diamond arguments
+  unknown) while solving.
 
 ### Assignability and conversions
 
-`SubtypeChecker::is_assignable` (`check_assignable`, REQ-2054) checks subtyping first, then applies conversion rules in order. Steps 2 to 4 convert Java's primitives. A Kotlin number is a class type that none of them applies to, so `Int` isn't assignable to `Long`:
+`SubtypeChecker::is_assignable` (`check_assignable`, REQ-2054) checks
+subtyping first, then applies conversion rules in order. Steps 2 to 4
+convert Java's primitives. A Kotlin number is a class type that none of
+them applies to, so `Int` isn't assignable to `Long`:
 
 | Step        | Conversion                                                                                                                                                                                                                                                                                                                                                                                                                       | Diagnostic behavior                                                                                                                                               |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -177,41 +419,149 @@ impl<'db> SubtypeChecker<'db> {
 | 6           | Raw type coercion (JLS §5.1.9): parameterized -> raw supertype (`ArrayList<String> -> List`) and raw -> parameterized in non-strict subtyping                                                                                                                                                                                                                                                                                    | Java emits configurable `J09011 UncheckedAssignment` (and `J09012`–`J09021` unchecked lints) in `walk/lint.rs` (REQ-2056, REQ-8478).                              |
 | 7           | SAM conversion: `Function` -> `Interface`/`FunInterface` with one abstract method matching `params.len` (`functional_arity` / `functional_shape`; a `kotlin.FunctionN` class isn't one, since subtyping compares it, JLS §9.8/§9.9, excluding `Object` methods `equals(Object)`/`hashCode`/`toString`, merging override-equivalent signatures), admitted by `SamRule` (for Kotlin a `fun`, Java or function-type one) (REQ-2058) | None.                                                                                                                                                             |
 
-**Constant expression narrowing (JLS §5.2, §15.28)**: Checked in Java assignment contexts (`walk/flow.rs::check_java_conversion`, REQ-2057, REQ-8476) because `SubtypeChecker` sees only `Type`s and not expression values. Both direct/negated integer literals (`narrowing_literal_fits`) and general compile-time constant expressions of type `byte`, `short`, `char`, or `int` evaluated via `vlie_resolve::constant::constant_value` narrow to `byte`, `short`, or `char` (and box to `Byte`, `Short`, or `Character`) when `Constant::fits(target)` holds; out-of-range values report `LossyConversion` (`J08002`).
+**Constant expression narrowing (JLS §5.2, §15.28)**: Checked in Java
+assignment contexts (`walk/flow.rs::check_java_conversion`, REQ-2057,
+REQ-8476) because `SubtypeChecker` sees only `Type`s and not expression
+values. Both direct/negated integer literals (`narrowing_literal_fits`)
+and general compile-time constant expressions of type `byte`, `short`,
+`char`, or `int` evaluated via `vlie_resolve::constant::constant_value`
+narrow to `byte`, `short`, or `char` (and box to `Byte`, `Short`, or
+`Character`) when `Constant::fits(target)` holds; out-of-range values
+report `LossyConversion` (`J08002`).
 
-**Casting conversion (JLS §5.5, §5.1.6)**: `vlie_infer::castability` (`crates/vlie-infer/src/castability.rs`, mirroring `javac`'s `Types.isCastable`) is the single relation returning `Castability::{Never, Checked, Unchecked, Unknown}` for `J08007`, `J09012`, and `J09020` (`InstanceofReifiableNotSafe`):
+**Casting conversion (JLS §5.5, §5.1.6)**: `vlie_infer::castability`
+(`crates/vlie-infer/src/castability.rs`, mirroring `javac`'s
+`Types.isCastable`) is the single relation returning
+`Castability::{Never, Checked, Unchecked, Unknown}` for `J08007`,
+`J09012`, and `J09020` (`InstanceofReifiableNotSafe`):
 
-- A `void` (`TypeKind::Unit`) operand returns `Never` for any primitive or judgeable target type (a `void` invocation has no value to convert). Among primitive types, numeric primitives cast to one another (`Checked`), `boolean` casts only to `boolean` (`Checked`), and casting between `boolean` and a numeric primitive returns `Never`.
-- Callers treat `Unknown` as `Checked` so unjudgeable cases (boxing or unboxing casts, intersections, sealed hierarchies, `Error`, `InferVar`) never false-positive.
-- Subclass-related class types meet at the superclass and return `Never` when any argument pair (including enclosing types' arguments) is disjoint (`disjoint_params`); an allowed cast returns `Unchecked` when `give_warning`/`as_sub` finds the target's arguments not contained in what the operand implies, or when casting to a type variable.
-- Two unrelated classes return `Never`; a `final` class casts to an interface only if it implements it with non-disjoint arguments (`sideCastFinal`); non-final side casts meet at common superinterfaces via `super_closure`.
-- Subtyping inside `castability` treats every type variable in either type as a distinct unknown type of its own, rewrites captures in type-argument positions to their underlying wildcards (`as_wildcard` / `rewrite_captures`, `javac`'s `Types.rewriteQuantifiers`), strips nullness inside capture bounds for both casts and reference `==` (`J08005`, `REQ-4505`), and bounds recursion over F-bounded type variables at `MAX_DEPTH = 8`.
+- A `void` (`TypeKind::Unit`) operand returns `Never` for any primitive
+  or judgeable target type (a `void` invocation has no value to
+  convert). Among primitive types, numeric primitives cast to one
+  another (`Checked`), `boolean` casts only to `boolean` (`Checked`),
+  and casting between `boolean` and a numeric primitive returns `Never`.
+- Callers treat `Unknown` as `Checked` so unjudgeable cases (boxing or
+  unboxing casts, intersections, sealed hierarchies, `Error`,
+  `InferVar`) never false-positive.
+- Subclass-related class types meet at the superclass and return `Never`
+  when any argument pair (including enclosing types' arguments) is
+  disjoint (`disjoint_params`); an allowed cast returns `Unchecked` when
+  `give_warning`/`as_sub` finds the target's arguments not contained in
+  what the operand implies, or when casting to a type variable.
+- Two unrelated classes return `Never`; a `final` class casts to an
+  interface only if it implements it with non-disjoint arguments
+  (`sideCastFinal`); non-final side casts meet at common superinterfaces
+  via `super_closure`.
+- Subtyping inside `castability` treats every type variable in either
+  type as a distinct unknown type of its own, rewrites captures in
+  type-argument positions to their underlying wildcards (`as_wildcard` /
+  `rewrite_captures`, `javac`'s `Types.rewriteQuantifiers`), strips
+  nullness inside capture bounds for both casts and reference `==`
+  (`J08005`, `REQ-4505`), and bounds recursion over F-bounded type
+  variables at `MAX_DEPTH = 8`.
 
 ### Least upper bound
 
-`SubtypeChecker` exposes two LUB entry points in `crates/vlie-infer/src/subtype_checker/lub.rs` (with memoization and recursion bounding keeping probe-set latency regression below 10%):
+`SubtypeChecker` exposes two LUB entry points in
+`crates/vlie-infer/src/subtype_checker/lub.rs` (with memoization and
+recursion bounding keeping probe-set latency regression below 10%):
 
-- **`jls_lub(&mut self, types: &[Type])`** (REQ-9737, `SPC-0570` REQ-5846/REQ-5847): Order-independent JLS §4.10.4 LUB for Java reference types.
-- **Whole-set computation (`REQ-5846`)**: `jls_lub` operates on the entire operand set at once rather than folding pairwise because an intermediate pairwise LUB can widen a type argument to `?` or lose a containing argument that a later operand preserves, making the result order-dependent.
-- **Closure and intersection**: Filters transparent operands (`Error`, `Never`, `InferVar`), handles shared type-variable chains and captures, builds breadth-first supertype closures (expanding `Intersection` components), computes the minimal shared erased supertypes, merges each parameterization via `merge_parameterizations`, and returns either a single type or a deterministically sorted `TypeKind::Intersection` (class before interfaces, sorted by FQN; sorting currently reads `vlie_def::type_decl(db, *base)`).
-- **`merge_parameterizations` raw/enclosing rule**: Any raw parameterization yields a raw result, and enclosing `outer` parameterizations merge recursively.
-- **`merge_type_arguments` (`lcta`) precedence (`REQ-5847`)**: Matches `javac`'s `Types.merge`: filters transparent invariant arguments (`Error`, `Never`, `InferVar`), returns any argument containing all others per JLS §4.5.1 (subsuming full agreement and preferring widest nullability on ties), otherwise forms `? extends jls_lub(upper_bounds)` preserving intersection bounds (so `pick(List.of("a"), List.of(1)).get(0)` assigns to `Serializable` and `Comparable<?>`), and falls back to `?` only when an argument is `?` or `? super ...` without containing the rest, the recursive LUB is `Object`/`Error`, the parameterization set is already on `lub_in_progress` (breaking F-bound cycles like `Comparable<...>` as `javac` does), or `MAX_MERGE_DEPTH = 8` is hit (bounding non-repeating growing hierarchies where `javac` overflows).
-- **`lub_memo` keying invariant**: Top-level results are keyed on the deduplicated, non-transparent operand set sorted by interned `Type` ID, and `lub_memo` is bypassed whenever `lub_in_progress` or `visited` is non-empty.
-- **`common_supertype(&mut self, a: Type, b: Type)`**: Pairwise LUB used by Kotlin and 2-argument callers, handling identity, `Error`/`Never`/`InferVar` absorption (REQ-7902), direct subtyping, primitive widening (`common_primitive_widening`), Kotlin primitive identity, nullability union, same-base `merge_parameterizations`, array covariance, and the reading language's top class as the fallback: `java.lang.Object` for Java and `kotlin.Any` for Kotlin (REQ-8376). Primitive widening applies to Java's primitives alone. Two integer constants join to the constant fewer integer types hold, and a constant beside an integer type that holds it joins to that type (`subtype_checker/integer_literal.rs`). For two distinct applied bases, `compute_common_supertype` returns the ancestor's unmerged arguments when one base appears in the other's chain, and returns the first non-`Object` common ancestor from `a`'s chain with `a`'s arguments when walking both chains rather than forming intersections.
-- **Declared variance in merging**: For a Kotlin class, `merge_type_arguments` reads a bare argument with the variance its parameter declares, so `List<Int>` and `List<String>` merge to a `List` of the elements' common supertype, while a `MutableList`'s argument becomes an `out` projection. A Kotlin built-in whose JVM class is serializable has `java.io.Serializable` among its supertypes on the JVM.
-- For reference arrays, both pairwise and n-ary joins produce an array of the JLS least upper bound of all component types. This preserves array indexing and `length` even when sibling component classes have multiple common supertypes. Arrays of primitive components do not participate in this covariant merge.
+- **`jls_lub(&mut self, types: &[Type])`** (REQ-9737, `SPC-0570`
+  REQ-5846/REQ-5847): Order-independent JLS §4.10.4 LUB for Java
+  reference types.
+- **Whole-set computation (`REQ-5846`)**: `jls_lub` operates on the
+  entire operand set at once rather than folding pairwise because an
+  intermediate pairwise LUB can widen a type argument to `?` or lose a
+  containing argument that a later operand preserves, making the result
+  order-dependent.
+- **Closure and intersection**: Filters transparent operands (`Error`,
+  `Never`, `InferVar`), handles shared type-variable chains and
+  captures, builds breadth-first supertype closures (expanding
+  `Intersection` components), computes the minimal shared erased
+  supertypes, merges each parameterization via
+  `merge_parameterizations`, and returns either a single type or a
+  deterministically sorted `TypeKind::Intersection` (class before
+  interfaces, sorted by FQN; sorting currently reads
+  `vlie_def::type_decl(db, *base)`).
+- **`merge_parameterizations` raw/enclosing rule**: Any raw
+  parameterization yields a raw result, and enclosing `outer`
+  parameterizations merge recursively.
+- **`merge_type_arguments` (`lcta`) precedence (`REQ-5847`)**: Matches
+  `javac`'s `Types.merge`: filters transparent invariant arguments
+  (`Error`, `Never`, `InferVar`), returns any argument containing all
+  others per JLS §4.5.1 (subsuming full agreement and preferring widest
+  nullability on ties), otherwise forms
+  `? extends jls_lub(upper_bounds)` preserving intersection bounds (so
+  `pick(List.of("a"), List.of(1)).get(0)` assigns to `Serializable` and
+  `Comparable<?>`), and falls back to `?` only when an argument is `?`
+  or `? super ...` without containing the rest, the recursive LUB is
+  `Object`/`Error`, the parameterization set is already on
+  `lub_in_progress` (breaking F-bound cycles like `Comparable<...>` as
+  `javac` does), or `MAX_MERGE_DEPTH = 8` is hit (bounding non-repeating
+  growing hierarchies where `javac` overflows).
+- **`lub_memo` keying invariant**: Top-level results are keyed on the
+  deduplicated, non-transparent operand set sorted by interned `Type`
+  ID, and `lub_memo` is bypassed whenever `lub_in_progress` or `visited`
+  is non-empty.
+- **`common_supertype(&mut self, a: Type, b: Type)`**: Pairwise LUB used
+  by Kotlin and 2-argument callers, handling identity,
+  `Error`/`Never`/`InferVar` absorption (REQ-7902), direct subtyping,
+  primitive widening (`common_primitive_widening`), Kotlin primitive
+  identity, nullability union, same-base `merge_parameterizations`,
+  array covariance, and the reading language's top class as the
+  fallback: `java.lang.Object` for Java and `kotlin.Any` for Kotlin
+  (REQ-8376). Primitive widening applies to Java's primitives alone. Two
+  integer constants join to the constant fewer integer types hold, and a
+  constant beside an integer type that holds it joins to that type
+  (`subtype_checker/integer_literal.rs`). For two distinct applied
+  bases, `compute_common_supertype` returns the ancestor's unmerged
+  arguments when one base appears in the other's chain, and returns the
+  first non-`Object` common ancestor from `a`'s chain with `a`'s
+  arguments when walking both chains rather than forming intersections.
+- **Declared variance in merging**: For a Kotlin class,
+  `merge_type_arguments` reads a bare argument with the variance its
+  parameter declares, so `List<Int>` and `List<String>` merge to a
+  `List` of the elements' common supertype, while a `MutableList`'s
+  argument becomes an `out` projection. A Kotlin built-in whose JVM
+  class is serializable has `java.io.Serializable` among its supertypes
+  on the JVM.
+- For reference arrays, both pairwise and n-ary joins produce an array
+  of the JLS least upper bound of all component types. This preserves
+  array indexing and `length` even when sibling component classes have
+  multiple common supertypes. Arrays of primitive components do not
+  participate in this covariant merge.
 
 ### Capture of multi-bounded type parameters
 
-Wildcard capture lives in `crates/vlie-infer/src/walk/resolve.rs` (`capture_java_type`, `capture_receiver`, `star_capture_bound`, `meet_with_declared_bound`, `upward_projection`):
+Wildcard capture lives in `crates/vlie-infer/src/walk/resolve.rs`
+(`capture_java_type`, `capture_receiver`, `star_capture_bound`,
+`meet_with_declared_bound`, `upward_projection`):
 
-- `star_capture_bound` resolves every declared upper bound of a type parameter, substituting the receiver's arguments (or applying `?` for generic bounds without recursing on F-bounds) (REQ-2062).
-- Multiple resolved bounds produce `TypeKind::Intersection`; a single bound yields a plain `Applied` rather than a one-element `Intersection` (avoiding printing and equality churn); no bound yields `Object` (REQ-2060, REQ-2061).
-- `capture_java_type` mints `TypeKind::Captured` per `CaptureSite`, meeting `? extends B` with declared bounds via `meet_with_declared_bound` and using `Type::capture_self_placeholder` for F-bounded parameters.
-- Ordinary member lookup on an intersection receiver searches each component in declaration order and uses the first match (REQ-2065).
-- For `T::m` inside a method declaring `<T extends A & B>`, inference resolves the symbolic `T` and searches every declared bound with its type arguments (REQ-2063). The unbound instance receiver remains `T`. A value of type `T`, a captured result, and its projected intersection supply the receiver directly for a bound reference (SPC-0550).
-- `upward_projection` projects captures out for Java `var` declarations (JLS §4.10.5, §14.4.1).
+- `star_capture_bound` resolves every declared upper bound of a type
+  parameter, substituting the receiver's arguments (or applying `?` for
+  generic bounds without recursing on F-bounds) (REQ-2062).
+- Multiple resolved bounds produce `TypeKind::Intersection`; a single
+  bound yields a plain `Applied` rather than a one-element
+  `Intersection` (avoiding printing and equality churn); no bound yields
+  `Object` (REQ-2060, REQ-2061).
+- `capture_java_type` mints `TypeKind::Captured` per `CaptureSite`,
+  meeting `? extends B` with declared bounds via
+  `meet_with_declared_bound` and using `Type::capture_self_placeholder`
+  for F-bounded parameters.
+- Ordinary member lookup on an intersection receiver searches each
+  component in declaration order and uses the first match (REQ-2065).
+- For `T::m` inside a method declaring `<T extends A & B>`, inference
+  resolves the symbolic `T` and searches every declared bound with its
+  type arguments (REQ-2063). The unbound instance receiver remains `T`.
+  A value of type `T`, a captured result, and its projected intersection
+  supply the receiver directly for a bound reference (SPC-0550).
+- `upward_projection` projects captures out for Java `var` declarations
+  (JLS §4.10.5, §14.4.1).
 
 ## Failure paths
 
-Unresolved names, cyclic type definitions, and malformed signatures lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading type-mismatch diagnostics while preserving downstream inference progress. Recursive type traversal and constraint solving enforce bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.
+Unresolved names, cyclic type definitions, and malformed signatures
+lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading
+type-mismatch diagnostics while preserving downstream inference
+progress. Recursive type traversal and constraint solving enforce
+bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.

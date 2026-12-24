@@ -40,24 +40,59 @@ states:
 
 ## Scope
 
-This specification defines the `.vlie.toml` schema, discovery order, validation rules, and severity resolution semantics. CLI flags live in `SPC-0750`, diagnostic metadata and compiler-error configurability in `SPC-0230`, target language versions in `SPC-0180`, and editor-only LSP settings (`vlie.*`) in `SPC-0266`. Which keys may change between releases is set by `SPC-0785`.
+This specification defines the `.vlie.toml` schema, discovery order,
+validation rules, and severity resolution semantics. CLI flags live in
+`SPC-0750`, diagnostic metadata and compiler-error configurability in
+`SPC-0230`, target language versions in `SPC-0180`, and editor-only LSP
+settings (`vlie.*`) in `SPC-0266`. Which keys may change between
+releases is set by `SPC-0785`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
 Configuration loading follows a strict two-layer split (`REQ-3310`):
 
-1. **Salsa-free parsing (`crates/vlie-project/src/config.rs`)**: `find_config_file` walks upward from a starting directory to the filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`). `load_from` parses that file into a plain `Config` struct, or returns `Config::default` (fully permissive, no overrides) when no file is found (`REQ-3301`). `vlie check --config <PATH>` calls `load(path)` directly.
-2. **Salsa application (`crates/vlie-workspace/src/config.rs` & `extensions.rs`)**:
+1. **Salsa-free parsing (`crates/vlie-project/src/config.rs`)**:
+   `find_config_file` walks upward from a starting directory to the
+   filesystem root and returns the nearest `.vlie.toml` (`REQ-3300`).
+   `load_from` parses that file into a plain `Config` struct, or returns
+   `Config::default` (fully permissive, no overrides) when no file is
+   found (`REQ-3301`). `vlie check --config <PATH>` calls `load(path)`
+   directly.
+2. **Salsa application (`crates/vlie-workspace/src/config.rs` &
+   `extensions.rs`)**:
 
-- `apply_language_versions` updates `LanguageVersions::default` from `[project]` while preserving per-module overrides recorded from Gradle or Maven (`REQ-3311`, `SPC-0180`). Unset fields revert to built-in defaults so reloading a changed config drops removed overrides (`REQ-9950`).
-- `diagnostics_config` translates `[lint]` (including `generated`, as `DiagnosticsConfig::lint_generated`) plus an optional CLI `min_severity` into a `DiagnosticsConfig` Salsa input.
-- `apply_extensions` merges bundled and `.vlie/extensions/` plugins with `[extensions].enable` and `[extensions].disable` into the `ExtensionSet` input (`REQ-1446`, `REQ-1457`).
+- `apply_language_versions` updates `LanguageVersions::default` from
+  `[project]` while preserving per-module overrides recorded from Gradle
+  or Maven (`REQ-3311`, `SPC-0180`). Unset fields revert to built-in
+  defaults so reloading a changed config drops removed overrides
+  (`REQ-9950`).
+- `diagnostics_config` translates `[lint]` (including `generated`, as
+  `DiagnosticsConfig::lint_generated`) plus an optional CLI
+  `min_severity` into a `DiagnosticsConfig` Salsa input.
+- `apply_extensions` merges bundled and `.vlie/extensions/` plugins with
+  `[extensions].enable` and `[extensions].disable` into the
+  `ExtensionSet` input (`REQ-1446`, `REQ-1457`).
 
-`vlie-project` stays Salsa-free and independent of the root `vlie` binary crate so `.vlie.toml` parsing remains unit-testable in isolation and reusable across `vlie check`, `vlie-lsp`, and other CLI or protocol consumers without depending on the binary crate or duplicating the parser. Each new `.vlie.toml` key therefore crosses two crates (a typed field in `vlie_project::Config` plus separate Salsa application in `vlie-workspace` and consumer wiring), and validation against Salsa-side types happens at the apply step. Each new key also lands in `crates/vlied/src/init_template.toml`, commented out at its default, and a default shared with its consumer lives in `vlie_common::config_defaults`; the template test in `crates/vlied/src/init.rs` fails until both agree.
+`vlie-project` stays Salsa-free and independent of the root `vlie`
+binary crate so `.vlie.toml` parsing remains unit-testable in isolation
+and reusable across `vlie check`, `vlie-lsp`, and other CLI or protocol
+consumers without depending on the binary crate or duplicating the
+parser. Each new `.vlie.toml` key therefore crosses two crates (a typed
+field in `vlie_project::Config` plus separate Salsa application in
+`vlie-workspace` and consumer wiring), and validation against Salsa-side
+types happens at the apply step. Each new key also lands in
+`crates/vlied/src/init_template.toml`, commented out at its default, and
+a default shared with its consumer lives in
+`vlie_common::config_defaults`; the template test in
+`crates/vlied/src/init.rs` fails until both agree.
 
 ### Consumers (`vlie check` vs. `vlie lsp`)
 
@@ -69,7 +104,15 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 | `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection | Set on `db` (`set_diagnostics_configs`) in workspace order. Stages and delivery select the deepest containing folder, with the first folder as fallback for outside files (REQ-9944).                                                              |
 | `[analysis]` tuning    | Applies `jobs`, `memo_scale`, and `diet_trees`                                                          | Uses `jobs` as the most workers a push batch or workspace pull runs, which run only the workers the background budget has free (`SPC-0260`). `idle.rs` applies `memo_scale` to memo capacities and `diet_trees` to the closed-file diet CST cache. |
 
-`vlie fmt` (`crates/vlied/src/fmt.rs`) is a third consumer of the `[format]` tables only. It reads no `--config` and no `PROJECT_DIR`: each source file takes the nearest `.vlie.toml` found upward from the file's own directory, so files of different projects in one run, and files of a nested project, get their own settings. A malformed `.vlie.toml` ends the run with exit `2` (`REQ-3314`). `vlie lsp` resolves the `[format]` tables of each document the same way, independent of the workspace-folder configuration above and of whether indexing has finished (`FormatConfigs`).
+`vlie fmt` (`crates/vlied/src/fmt.rs`) is a third consumer of the
+`[format]` tables only. It reads no `--config` and no `PROJECT_DIR`:
+each source file takes the nearest `.vlie.toml` found upward from the
+file's own directory, so files of different projects in one run, and
+files of a nested project, get their own settings. A malformed
+`.vlie.toml` ends the run with exit `2` (`REQ-3314`). `vlie lsp`
+resolves the `[format]` tables of each document the same way,
+independent of the workspace-folder configuration above and of whether
+indexing has finished (`FormatConfigs`).
 
 `vlie doctor` uses the CLI lookup order and validates the selected
 configuration. It reports the path, defaults, or load error inside its
@@ -77,7 +120,13 @@ workspace report without applying analysis settings.
 
 ### Tables and keys
 
-All keys use snake\_case (`serde` field names). The deserialization structs in `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`, `RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`, `RawFormatTable`) intentionally omit `#[serde(deny_unknown_fields)]`, relying on serde's default ignore behavior so unrecognized tables and keys (including hyphenated spellings such as `memo-scale`) load without error (`REQ-3303`).
+All keys use snake\_case (`serde` field names). The deserialization
+structs in `crates/vlie-project/src/config.rs` (`RawConfig`,
+`RawProjectSection`, `RawLintSection`, `RawAnalysisSection`,
+`RawExtensionsSection`, `RawFormatTable`) intentionally omit
+`#[serde(deny_unknown_fields)]`, relying on serde's default ignore
+behavior so unrecognized tables and keys (including hyphenated spellings
+such as `memo-scale`) load without error (`REQ-3303`).
 
 #### Top level
 
@@ -100,10 +149,27 @@ All keys use snake\_case (`serde` field names). The deserialization structs in `
 | `generated` | `bool`                                            | `false` | When `false`, configurable diagnostics (lints and compiler warnings) are off in generated source files (`vlie_salsa::is_generated`, `SPC-0150`) and their checks do not run; compilation errors are always reported. When `true`, a generated file resolves as a written one does. A non-boolean value is a parse error (`REQ-7423`). |
 | `severity`  | `"error"`, `"warning"`, `"information"`, `"hint"` | unset   | Global fallback severity for configurable diagnostics with no more specific match; `"off"` is rejected here.                                                                                                                                                                                                                          |
 
-- **`[lint.categories]`** maps a kebab-case category slug (`Category::from_slug`, `REQ-3307`) to `"error"`, `"warning"`, `"information"`, `"hint"` or `"off"`. A category setting applies to configurable diagnostics in that current subject theme, including codes originally assigned to another theme.
-- **`[lint.rules]`**: Maps a diagnostic code string (e.g., `"J50001"`, `"K12012"`, `REQ-3306`) to `"error"`, `"warning"`, `"information"`, `"hint"`, or `"off"`. Keys use `DiagnosticKind::code` rather than friendly kebab-case names because `DiagnosticsConfig.severity_overrides` and `disabled_rules` are keyed by code while `DiagnosticKind::name` returns the raw PascalCase Rust variant identifier with no reverse registry; a hand-maintained friendly-name table would drift, and mechanical PascalCase-to-kebab-case derivation would require collision checking across hundreds of codes. Hand-authored `.vlie.toml` files therefore rely on inline comments for readability; revisit friendly kebab-case rule names only when hand-authored `.vlie.toml` usage justifies maintaining a derived, collision-checked name registry.
+- **`[lint.categories]`** maps a kebab-case category slug
+  (`Category::from_slug`, `REQ-3307`) to `"error"`, `"warning"`,
+  `"information"`, `"hint"` or `"off"`. A category setting applies to
+  configurable diagnostics in that current subject theme, including
+  codes originally assigned to another theme.
+- **`[lint.rules]`**: Maps a diagnostic code string (e.g., `"J50001"`,
+  `"K12012"`, `REQ-3306`) to `"error"`, `"warning"`, `"information"`,
+  `"hint"`, or `"off"`. Keys use `DiagnosticKind::code` rather than
+  friendly kebab-case names because
+  `DiagnosticsConfig.severity_overrides` and `disabled_rules` are keyed
+  by code while `DiagnosticKind::name` returns the raw PascalCase Rust
+  variant identifier with no reverse registry; a hand-maintained
+  friendly-name table would drift, and mechanical
+  PascalCase-to-kebab-case derivation would require collision checking
+  across hundreds of codes. Hand-authored `.vlie.toml` files therefore
+  rely on inline comments for readability; revisit friendly kebab-case
+  rule names only when hand-authored `.vlie.toml` usage justifies
+  maintaining a derived, collision-checked name registry.
 
-The four severity words match LSP's `DiagnosticSeverity` levels (`SPC-0230`). `"suggestion"` is rejected.
+The four severity words match LSP's `DiagnosticSeverity` levels
+(`SPC-0230`). `"suggestion"` is rejected.
 
 #### `[analysis]`
 
@@ -121,11 +187,16 @@ The four severity words match LSP's `DiagnosticSeverity` levels (`SPC-0230`). `"
 | `enable`  | `[string]` | `[]`    | Extension IDs to run on every Java file (e.g., `["lombok"]`) even when no matching processor path was detected (`REQ-1446`). |
 | `disable` | `[string]` | `[]`    | Extension IDs never to run; takes precedence over `enable` (`REQ-1446`).                                                     |
 
-Each ID in `enable` and `disable` must be 1–64 ASCII characters consisting only of lowercase letters, digits, `-`, and `_`, or loading fails with `ConfigError::InvalidExtensionId`.
+Each ID in `enable` and `disable` must be 1–64 ASCII characters
+consisting only of lowercase letters, digits, `-`, and `_`, or loading
+fails with `ConfigError::InvalidExtensionId`.
 
 #### `[format]`
 
-`[format]` holds settings shared by Java and Kotlin. `[format.java]` and `[format.kotlin]` override them for one language, and `.kts` scripts use `[format.kotlin]`. Each key is optional and an omitted key leaves the lower layer's value in force (`REQ-3313`).
+`[format]` holds settings shared by Java and Kotlin. `[format.java]` and
+`[format.kotlin]` override them for one language, and `.kts` scripts use
+`[format.kotlin]`. Each key is optional and an omitted key leaves the
+lower layer's value in force (`REQ-3313`).
 
 | Key                | Type                 | Default    | Behavior                                                                                                                                                                                                                                                                                                                         |
 | ------------------ | -------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -136,19 +207,67 @@ Each ID in `enable` and `disable` must be 1–64 ASCII characters consisting onl
 | `alias_imports`    | `"sorted"`, `"last"` | `"sorted"` | Where Kotlin aliased imports (`import a.B as C`) sit: among the other imports in path order (`"sorted"`) or after them, in a section of their own (`"last"`). Allowed in `[format]` and `[format.kotlin]`; `[format.java]` rejects it. Applies to the same import edits.                                                         |
 | `use_editorconfig` | `bool`               | `true`     | `false` ignores every `.editorconfig`. Allowed only in `[format]`; a language table that holds it is rejected.                                                                                                                                                                                                                   |
 
-Settings matrix: every layout key is shared, with a per-language override, and none is limited to one language; the two import keys order one language's imports each, so a value in `[format]` reaches only the language it orders. An import key that is not one of the two accepted values, or that sits in the other language's table, fails loading with `ConfigError::Format`. Brace placement, continuation indentation, wrapping style, annotation placement, call-chain wrapping, lambda layout, `trim_trailing_whitespace`, and `insert_final_newline` are fixed by the canonical layout, because the formatter has one output for each syntax tree (`SPC-0340`). Star-import thresholds, custom import groups, and Kotlin trailing commas are not configurable. Collapsing imports into a star import, and grouping imports by whether a package belongs to the project, need semantic information (the names a package exports, the packages the project declares) that the formatter does not have, so no formatter option can offer them. Import order belongs to organize imports and the other import edits (`SPC-0370`), which follow `static_imports` and `alias_imports`; the formatter never reorders imports, and it has no trailing-comma rule.
+Settings matrix: every layout key is shared, with a per-language
+override, and none is limited to one language; the two import keys order
+one language's imports each, so a value in `[format]` reaches only the
+language it orders. An import key that is not one of the two accepted
+values, or that sits in the other language's table, fails loading with
+`ConfigError::Format`. Brace placement, continuation indentation,
+wrapping style, annotation placement, call-chain wrapping, lambda
+layout, `trim_trailing_whitespace`, and `insert_final_newline` are fixed
+by the canonical layout, because the formatter has one output for each
+syntax tree (`SPC-0340`). Star-import thresholds, custom import groups,
+and Kotlin trailing commas are not configurable. Collapsing imports into
+a star import, and grouping imports by whether a package belongs to the
+project, need semantic information (the names a package exports, the
+packages the project declares) that the formatter does not have, so no
+formatter option can offer them. Import order belongs to organize
+imports and the other import edits (`SPC-0370`), which follow
+`static_imports` and `alias_imports`; the formatter never reorders
+imports, and it has no trailing-comma rule.
 
-**Resolution (`vlie_project::FormatConfigs::resolve`, `REQ-3313`, `REQ-3308`, `REQ-8872`).** The effective settings of a file come from these layers, each property taken from the highest layer that sets it:
+**Resolution (`vlie_project::FormatConfigs::resolve`, `REQ-3313`,
+`REQ-3308`, `REQ-8872`).** The effective settings of a file come from
+these layers, each property taken from the highest layer that sets it:
 
 1. Built-in defaults (four spaces, 120 columns).
-2. Editor-supplied options: the `tabSize` and `insertSpaces` of an LSP formatting request. `vlie fmt` and `textDocument/willSaveWaitUntil` supply none.
-3. `.editorconfig` properties `indent_style`, `indent_size`, `tab_width`, and `max_line_length`, unless `use_editorconfig = false`. Every `.editorconfig` from the file's directory upward applies until one with `root = true`; sections match the file path by EditorConfig glob (`*` and `?` stop at `/`, `**` matches any string including `/`, `[seq]`, `[!seq]`, `{a,b}` alternatives, and `{n1..n2}` integer ranges of at most 1024 values), and a nearer file or a later section wins. `unset` removes an inherited value. `indent_size = tab` and tab indentation without `indent_size` use `tab_width`. A value the formatter cannot use (out of range, `off`, unrecognized) is ignored.
+2. Editor-supplied options: the `tabSize` and `insertSpaces` of an LSP
+   formatting request. `vlie fmt` and `textDocument/willSaveWaitUntil`
+   supply none.
+3. `.editorconfig` properties `indent_style`, `indent_size`,
+   `tab_width`, and `max_line_length`, unless
+   `use_editorconfig = false`. Every `.editorconfig` from the file's
+   directory upward applies until one with `root = true`; sections match
+   the file path by EditorConfig glob (`*` and `?` stop at `/`, `**`
+   matches any string including `/`, `[seq]`, `[!seq]`, `{a,b}`
+   alternatives, and `{n1..n2}` integer ranges of at most 1024 values),
+   and a nearer file or a later section wins. `unset` removes an
+   inherited value. `indent_size = tab` and tab indentation without
+   `indent_size` use `tab_width`. A value the formatter cannot use (out
+   of range, `off`, unrecognized) is ignored.
 4. `[format]`.
 5. The file's language table.
 
-`.vlie.toml` therefore wins over `.editorconfig`, and a project that sets a property gets the same layout from `vlie fmt`, `textDocument/formatting`, range and on-type formatting, and format-on-save, for every file: the nearest `.vlie.toml` is found per file after removing `.` and `..` components from its path, in any workspace folder and before indexing ends. `FormatConfigs` keeps each parsed `.vlie.toml` and reads it again when its modification time or length changes, so an edit applies to the next request without a restart. Where a project sets no property, `vlie fmt` uses the default and an editor request uses its own `tabSize` and `insertSpaces`, and format-on-save carries no editor options. Text that code actions and completion imports generate, and the quick fixes in the `fixes` of `vlie check --format json`, is normalized with the resolved settings of the file it edits, from `.vlie.toml` and `.editorconfig` and with no editor options. A malformed `.vlie.toml` stops `vlie fmt` and `vlie check` (exit `2`); `vlie lsp` logs a warning and formats that file as if `.vlie.toml` set nothing.
+`.vlie.toml` therefore wins over `.editorconfig`, and a project that
+sets a property gets the same layout from `vlie fmt`,
+`textDocument/formatting`, range and on-type formatting, and
+format-on-save, for every file: the nearest `.vlie.toml` is found per
+file after removing `.` and `..` components from its path, in any
+workspace folder and before indexing ends. `FormatConfigs` keeps each
+parsed `.vlie.toml` and reads it again when its modification time or
+length changes, so an edit applies to the next request without a
+restart. Where a project sets no property, `vlie fmt` uses the default
+and an editor request uses its own `tabSize` and `insertSpaces`, and
+format-on-save carries no editor options. Text that code actions and
+completion imports generate, and the quick fixes in the `fixes` of
+`vlie check --format json`, is normalized with the resolved settings of
+the file it edits, from `.vlie.toml` and `.editorconfig` and with no
+editor options. A malformed `.vlie.toml` stops `vlie fmt` and
+`vlie check` (exit `2`); `vlie lsp` logs a warning and formats that file
+as if `.vlie.toml` set nothing.
 
-A project without these tables, or without a `.vlie.toml`, formats with the defaults, except that its `.editorconfig` files apply.
+A project without these tables, or without a `.vlie.toml`, formats with
+the defaults, except that its `.editorconfig` files apply.
 
 ```toml
 # Mixed Java/Kotlin project: 2 spaces for Java, 4 for Kotlin and .kts scripts,
@@ -165,31 +284,78 @@ indent_width = 4
 
 ### Severity resolution
 
-`vlie_common::SeverityOverrides::resolve_in(kind, base, origin)` (`crates/vlie-common/src/diagnostics/severity.rs`; `resolve` is the written-file case), invoked through `vlie_salsa::DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)` with `base` from `vlie_salsa::diagnostic_level` and `origin` from `vlie_salsa::source_origin`, resolves each diagnostic's effective severity in the following evaluation order:
+`vlie_common::SeverityOverrides::resolve_in(kind, base, origin)`
+(`crates/vlie-common/src/diagnostics/severity.rs`; `resolve` is the
+written-file case), invoked through
+`vlie_salsa::DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)`
+with `base` from `vlie_salsa::diagnostic_level` and `origin` from
+`vlie_salsa::source_origin`, resolves each diagnostic's effective
+severity in the following evaluation order:
 
-1. **Non-configurable compiler errors**: If `!kind.configurable_at(base)`, returns `Some(base)` immediately, ignoring all configuration.
-2. **Generated source**: If the file is generated and `[lint].generated` is off, returns `None` (`SeverityOverrides::resolve_in`), whatever a more specific tier says.
-3. **Per-code disable**: If `code` is in `disabled_rules`, returns `None`.
-4. **Per-code severity override**: `severity_overrides.get(code)`. A `[lint.rules]` entry decides its code before any `[lint.categories]` entry, so a level re-enables one code in a disabled category.
-5. **Per-category disable**: If `category` is in `disabled_categories`, returns `None`.
-6. **Per-category severity override**: `category_overrides.get(&category)`.
-7. **Global `[lint].enabled = false`**: If `!lint_enabled` and `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
+1. **Non-configurable compiler errors**: If
+   `!kind.configurable_at(base)`, returns `Some(base)` immediately,
+   ignoring all configuration.
+2. **Generated source**: If the file is generated and `[lint].generated`
+   is off, returns `None` (`SeverityOverrides::resolve_in`), whatever a
+   more specific tier says.
+3. **Per-code disable**: If `code` is in `disabled_rules`, returns
+   `None`.
+4. **Per-code severity override**: `severity_overrides.get(code)`. A
+   `[lint.rules]` entry decides its code before any `[lint.categories]`
+   entry, so a level re-enables one code in a disabled category.
+5. **Per-category disable**: If `category` is in `disabled_categories`,
+   returns `None`.
+6. **Per-category severity override**:
+   `category_overrides.get(&category)`.
+7. **Global `[lint].enabled = false`**: If `!lint_enabled` and
+   `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
 8. **Global `[lint].severity`**: `lint_default_severity`, if set.
 9. **Default**: `base`.
 
-A diagnostic resolved to `None` is dropped before formatting (`REQ-3312`), and every surviving diagnostic is formatted at its resolved severity. In `vlie check` and `vlie lsp`, `vlie_salsa::check_enabled` also consults `DiagnosticsConfig` before running configurable checks alongside the compilation's `-Xlint`, `-Xdoclint`, `-nowarn`, and `-XD` options and, for Kotlin, its kotlinc `-Wextra`.
+A diagnostic resolved to `None` is dropped before formatting
+(`REQ-3312`), and every surviving diagnostic is formatted at its
+resolved severity. In `vlie check` and `vlie lsp`,
+`vlie_salsa::check_enabled` also consults `DiagnosticsConfig` before
+running configurable checks alongside the compilation's `-Xlint`,
+`-Xdoclint`, `-nowarn`, and `-XD` options and, for Kotlin, its kotlinc
+`-Wextra`.
 
 ## Failure paths
 
-`vlie_project::config::parse` rejects the following with a `ConfigError` naming the offending file, key, or value (`REQ-3302`):
+`vlie_project::config::parse` rejects the following with a `ConfigError`
+naming the offending file, key, or value (`REQ-3302`):
 
-- Unreadable explicit config path (`ConfigError::Io`) or malformed TOML syntax (`ConfigError::Toml`).
-- A top-level `schema_version` above the supported version `1` (`ConfigError::UnsupportedSchemaVersion`). The version is read before any other key is deserialized, so a newer file whose known keys changed shape still reports its version instead of a type error.
-- Malformed `[project].kotlin_version` (must parse as `"major.minor"`, `ConfigError::InvalidKotlinVersion`).
-- Invalid `[lint].severity` (anything other than `"error"`, `"warning"`, `"information"`, `"hint"`; `"off"` is rejected, `ConfigError::InvalidGlobalSeverity`).
-- Unknown category slug in `[lint.categories]` (`ConfigError::UnknownCategory`) or invalid category setting (`ConfigError::InvalidCategorySetting`).
+- Unreadable explicit config path (`ConfigError::Io`) or malformed TOML
+  syntax (`ConfigError::Toml`).
+- A top-level `schema_version` above the supported version `1`
+  (`ConfigError::UnsupportedSchemaVersion`). The version is read before
+  any other key is deserialized, so a newer file whose known keys
+  changed shape still reports its version instead of a type error.
+- Malformed `[project].kotlin_version` (must parse as `"major.minor"`,
+  `ConfigError::InvalidKotlinVersion`).
+- Invalid `[lint].severity` (anything other than `"error"`, `"warning"`,
+  `"information"`, `"hint"`; `"off"` is rejected,
+  `ConfigError::InvalidGlobalSeverity`).
+- Unknown category slug in `[lint.categories]`
+  (`ConfigError::UnknownCategory`) or invalid category setting
+  (`ConfigError::InvalidCategorySetting`).
 - Invalid value in `[lint.rules]` (`ConfigError::InvalidRuleSetting`).
-- Invalid extension ID in `[extensions].enable` or `[extensions].disable` (`ConfigError::InvalidExtensionId`).
-- Invalid `[format]`, `[format.java]`, or `[format.kotlin]` value (an `indent_style` other than `"space"` or `"tab"`, or an integer outside its range, `FormatConfigError::InvalidValue`) and `use_editorconfig` inside a language table (`FormatConfigError::SharedOnlyKey`), each naming the table and key.
+- Invalid extension ID in `[extensions].enable` or
+  `[extensions].disable` (`ConfigError::InvalidExtensionId`).
+- Invalid `[format]`, `[format.java]`, or `[format.kotlin]` value (an
+  `indent_style` other than `"space"` or `"tab"`, or an integer outside
+  its range, `FormatConfigError::InvalidValue`) and `use_editorconfig`
+  inside a language table (`FormatConfigError::SharedOnlyKey`), each
+  naming the table and key.
 
-Invalid values on known keys fail loading because running with a partially understood configuration is worse than halting (`vlie check` exits `2`; `vlie lsp` warns once and falls back to `Config::default`). Unknown top-level tables and unknown keys inside known tables are silently ignored (`REQ-3303`) rather than warned on, avoiding JSON-Schema-grade validation or a two-pass `toml::Value` check. A typo in a table or key name (such as `[formt]` or `memo-scale`) is therefore silently ignored too. Separately, a top-level `schema_version` above the supported version `1` fails loading with `ConfigError::UnsupportedSchemaVersion` before any other key is read, so an older Vlie reports a newer file instead of misreading it.
+Invalid values on known keys fail loading because running with a
+partially understood configuration is worse than halting (`vlie check`
+exits `2`; `vlie lsp` warns once and falls back to `Config::default`).
+Unknown top-level tables and unknown keys inside known tables are
+silently ignored (`REQ-3303`) rather than warned on, avoiding
+JSON-Schema-grade validation or a two-pass `toml::Value` check. A typo
+in a table or key name (such as `[formt]` or `memo-scale`) is therefore
+silently ignored too. Separately, a top-level `schema_version` above the
+supported version `1` fails loading with
+`ConfigError::UnsupportedSchemaVersion` before any other key is read, so
+an older Vlie reports a newer file instead of misreading it.

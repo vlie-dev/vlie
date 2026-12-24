@@ -7,9 +7,15 @@ revised: 2026-12-19
 
 # Vlie project record
 
-What Vlie is obliged to do and how its implemented subsystems behave. Code lives under `crates/`, `editors/`, and `grammars/`, repository guidelines live at the root (`AGENTS.md`, `CODING_GUIDELINES.md`, `TESTING_GUIDELINES.md`, `WORKFLOW.md`), and all open design decisions, unimplemented diagnostic catalogs, and live defects are tracked as [GitHub issues](https://github.com/vlie-dev/vlie/issues).
+What Vlie is obliged to do and how its implemented subsystems behave.
+Code lives under `crates/`, `editors/`, and `grammars/`, repository
+guidelines live at the root (`AGENTS.md`, `CODING_GUIDELINES.md`,
+`TESTING_GUIDELINES.md`, `WORKFLOW.md`), and all open design decisions,
+unimplemented diagnostic catalogs, and live defects are tracked as
+[GitHub issues](https://github.com/vlie-dev/vlie/issues).
 
-Specifications describe only the currently implemented system; requirements state what must hold across the platform.
+Specifications describe only the currently implemented system;
+requirements state what must hold across the platform.
 
 | Kind            | Where                                                              | Identifier | Lifetime |
 | :-------------- | :----------------------------------------------------------------- | :--------- | :------- |
@@ -19,4 +25,7 @@ Specifications describe only the currently implemented system; requirements stat
 | Open work       | [GitHub Issues](https://github.com/vlie-dev/vlie/issues)           | `#N`       | tracker  |
 | Gold-test guide | [`../tests/diagnostics/README.md`](../tests/diagnostics/README.md) | named      | living   |
 
-A requirement is a `## REQ-NNNN` section inside its topic file under `requirements/`. Implemented non-judgement requirements record the repository paths of the automated tests that verify them in their `- tests: [...]` field.
+A requirement is a `## REQ-NNNN` section inside its topic file under
+`requirements/`. Implemented non-judgement requirements record the
+repository paths of the automated tests that verify them in their
+`- tests: [...]` field.

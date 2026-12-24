@@ -1,33 +1,33 @@
 # Testing guidelines
 
 These rules describe Vlie's test layout and compiler-verdict workflow.
-See the [Rust testing guide](https://doc.rust-lang.org/book/ch11-00-testing.html)
-and [nextest documentation](https://nexte.st/) for general test mechanics.
+See the [Rust testing guide][rust-testing] and
+[nextest documentation](https://nexte.st/) for general test mechanics.
 The verification tiers are in [WORKFLOW.md](WORKFLOW.md).
 
 ## Gold first
 
-Issue #82 sets these rules. Test anything a source file can show with a gold
-fixture in the tree of the layer that owns it, because a fixture can carry a
-compiler verdict and a source inside a Rust string can't.
+Issue #82 sets these rules. Test anything a source file can show with a
+gold fixture in the tree of the layer that owns it, because a fixture
+can carry a compiler verdict and a source inside a Rust string can't.
 
-- Put a diagnostics fixture in `tests/diagnostics/<lang>/<MM-slug>/`, and a
-  layer fixture in `tests/layers/<layer>/<lang>/`, where it renders only that
-  layer's dump. Each layer crate runs its tree through the one `vlie-gold`
-  entry point, with no source loader of its own.
+- Put a diagnostics fixture in `tests/diagnostics/<lang>/<MM-slug>/`,
+  and a layer fixture in `tests/layers/<layer>/<lang>/`, where it
+  renders only that layer's dump. Each layer crate runs its tree through
+  the one `vlie-gold` entry point, with no source loader of its own.
 - Write a unit test only for incremental recomputation, concurrency or
-  cancellation, a property over generated input, a pure data structure or
-  algorithm, configuration, project-model or command-line parsing, bytecode
-  decoding, or an error path no source file can reach.
-- When a gold fixture covers what a unit test asserts on the same input, delete
-  the unit test in the commit that adds the fixture, and name in the commit
-  body each deleted test and the fixture that now carries its assertion,
-  because a test dropped with no named counterpart is coverage lost where no
-  reviewer can see it.
-- Introduce a trait only for an abstraction Vlie would define without tests,
-  and substitute nothing in a test that a fixture and a real database can
-  drive, because a seam that exists only for tests bends the design and a mock
-  tests the mock.
+  cancellation, a property over generated input, a pure data structure
+  or algorithm, configuration, project-model or command-line parsing,
+  bytecode decoding, or an error path no source file can reach.
+- When a gold fixture covers what a unit test asserts on the same input,
+  delete the unit test in the commit that adds the fixture, and name in
+  the commit body each deleted test and the fixture that now carries its
+  assertion, because a test dropped with no named counterpart is
+  coverage lost where no reviewer can see it.
+- Introduce a trait only for an abstraction Vlie would define without
+  tests, and substitute nothing in a test that a fixture and a real
+  database can drive, because a seam that exists only for tests bends
+  the design and a mock tests the mock.
 
 | Kind             | Location                                                    |
 | ---------------- | ----------------------------------------------------------- |
@@ -40,124 +40,133 @@ Keep no separate test files under `src/`.
 
 ## What a fixture states
 
-State each expected diagnostic beside the line it marks, and open a fixture
-with `//!` lines for the rest; regeneration never touches either:
+State each expected diagnostic beside the line it marks, and open a
+fixture with `//!` lines for the rest; regeneration never touches
+either:
 
-- A caret annotation, `// ^^^ J21006 assign-to-final-local`, marks a column on
-  the line above, and `//~^ CODE`, `//~v CODE` or a trailing `//~ CODE` marks
-  a line. The word after the code names the rule condition the fixture
-  targets. `//! at: CODE@line:column` covers a spot no line can carry, and
-  `//! expect: none` states a near miss. Each condition a code's theme
-  specification lists needs a fixture that targets it (#83).
-- `//! release:` or `//! language-version:` sets the level. A language-level
-  gate gets a fixture at a level that rejects and a near miss at one that
-  accepts.
-- `//! verdict:` holds the reference javac or kotlinc verdict, each compiler
-  key with its position and a hash of the source.
-- `//! from:` names the upstream test a reduced fixture came from. Copy none of
-  its text.
+- A caret annotation, `// ^^^ J21006 assign-to-final-local`, marks a
+  column on the line above, and `//~^ CODE`, `//~v CODE` or a trailing
+  `//~ CODE` marks a line. The word after the code names the rule
+  condition the fixture targets. `//! at: CODE@line:column` covers a
+  spot no line can carry, and `//! expect: none` states a near miss.
+  Each condition a code's theme specification lists needs a fixture that
+  targets it (#83).
+- `//! release:` or `//! language-version:` sets the level. A
+  language-level gate gets a fixture at a level that rejects and a near
+  miss at one that accepts.
+- `//! verdict:` holds the reference javac or kotlinc verdict, each
+  compiler key with its position and a hash of the source.
+- `//! from:` names the upstream test a reduced fixture came from. Copy
+  none of its text.
 
-Declare no type that the JDK or the Kotlin standard library provides, because
-javac and kotlinc then can't compile the fixture for a verdict.
+Declare no type that the JDK or the Kotlin standard library provides,
+because javac and kotlinc then can't compile the fixture for a verdict.
 
-Take a fixture's expected diagnostics from a compiler run, `cargo xtask verdict`
-or `cargo xtask oracle`, never from reading the JLS, compiler source or Vlie's
-own output, because a test that asserts what the specification seems to say is
-a bug report dressed as a test.
+Take a fixture's expected diagnostics from a compiler run,
+`cargo xtask verdict` or `cargo xtask oracle`, never from reading the
+JLS, compiler source or Vlie's own output, because a test that asserts
+what the specification seems to say is a bug report dressed as a test.
 
-Fixtures that pass on ordinary input often miss the inputs where Java and Rust
-differ. For a rule that reports a column or a range, add a fixture with a
-character outside the Basic Multilingual Plane and one with a `\u` escape,
-because javac counts UTF-16 units and Rust indexes bytes. For a rule that folds
-or compares constants, add a fixture at the `int` and `long` wraparound
-boundary, because Java wraps silently where Rust panics in a debug build.
+Fixtures that pass on ordinary input often miss the inputs where Java
+and Rust differ. For a rule that reports a column or a range, add a
+fixture with a character outside the Basic Multilingual Plane and one
+with a `\u` escape, because javac counts UTF-16 units and Rust indexes
+bytes. For a rule that folds or compares constants, add a fixture at the
+`int` and `long` wraparound boundary, because Java wraps silently where
+Rust panics in a debug build.
 
-Give a multi-file fixture only the files its rule reads across, and a reviewer
-checks this, because no harness check can: every query reads the workspace
-index, so Salsa's dependencies name every file. A file the diagnostics don't
-change without is still needed when it is the point of the test, such as a
-type in another module that must stay invisible (REQ-9437).
+Give a multi-file fixture only the files its rule reads across, and a
+reviewer checks this, because no harness check can: every query reads
+the workspace index, so Salsa's dependencies name every file. A file the
+diagnostics don't change without is still needed when it is the point of
+the test, such as a type in another module that must stay invisible
+(REQ-9437).
 
 ## Recorded verdicts
 
-CI runs no compiler: it checks Vlie's output against each fixture's recorded
-verdict and fails a fixture whose hash or compiler version is stale. Capture
-verdicts locally with `cargo xtask verdict <path>`, which compiles each fixture
-alone at its stated level against the version in `tests/oracle/reference.toml`
-and rewrites only the `//! verdict:` lines. Run it on every fixture you add or
-edit, and commit the result with the fixture.
+CI runs no compiler: it checks Vlie's output against each fixture's
+recorded verdict and fails a fixture whose hash or compiler version is
+stale. Capture verdicts locally with `cargo xtask verdict <path>`, which
+compiles each fixture alone at its stated level against the version in
+`tests/oracle/reference.toml` and rewrites only the `//! verdict:`
+lines. Run it on every fixture you add or edit, and commit the result
+with the fixture.
 
 The recorded verdicts are the layer CI runs on every change; a local
-`cargo xtask oracle` run compares Vlie with the compiler side by side on the
-corpus and on compiler test suites, and catches what no fixture covers yet.
+`cargo xtask oracle` run compares Vlie with the compiler side by side on
+the corpus and on compiler test suites, and catches what no fixture
+covers yet.
 
-- When Vlie and javac or kotlinc disagree, classify the difference before you
-  change code: a Vlie defect, which you fix; a deliberate divergence, which
-  needs the owner's decision recorded in a `type:design` GitHub issue and
-  carved out in `project/requirements/` and `project/specs/`; or a difference
-  the oracle doesn't measure, which needs a named normalization. Never pick the
-  second or the third on your own, because labeling a mismatch "intended"
-  narrows Vlie's parity with javac one commit at a time.
-- Change how the oracle, the verdict check or `check-corpus` pairs, maps,
-  filters or normalizes a difference only with a comment beside the code that
-  names the normalization and says why it hides no real difference, because an
-  unnamed normalization removes a real difference from every later report.
-- Make a test that needs an external tool, such as javac, `mvn`, `gradle`,
-  `JAVA_HOME` or the Kotlin standard library, fail when the `CI` environment
-  variable is set and skip only locally, because CI installs every tool and a
-  skip there ships with no evidence.
+- When Vlie and javac or kotlinc disagree, classify the difference
+  before you change code: a Vlie defect, which you fix; a deliberate
+  divergence, which needs the owner's decision recorded in a
+  `type:design` GitHub issue and carved out in `project/requirements/`
+  and `project/specs/`; or a difference the oracle doesn't measure,
+  which needs a named normalization. Never pick the second or the third
+  on your own, because labeling a mismatch "intended" narrows Vlie's
+  parity with javac one commit at a time.
+- Change how the oracle, the verdict check or `check-corpus` pairs,
+  maps, filters or normalizes a difference only with a comment beside
+  the code that names the normalization and says why it hides no real
+  difference, because an unnamed normalization removes a real difference
+  from every later report.
+- Make a test that needs an external tool, such as javac, `mvn`,
+  `gradle`, `JAVA_HOME` or the Kotlin standard library, fail when the
+  `CI` environment variable is set and skip only locally, because CI
+  installs every tool and a skip there ships with no evidence.
 
 ## Names
 
-Name a test by the property it checks, never with a `test_`, `simple_` or
-`basic_` prefix, and never by a diagnostic code, because codes are renumbered.
-A fixture-driven test uses the fixture's basename.
+Name a test by the property it checks, never with a `test_`, `simple_`
+or `basic_` prefix, and never by a diagnostic code, because codes are
+renumbered. A fixture-driven test uses the fixture's basename.
 
 ## What a test asserts
 
-- Before you write a test, state in one sentence the regression it catches,
-  and write none if the only answer is "the code changed", because a test that
-  restates the implementation fails on every refactor and passes on real
-  breakage.
-- Give every test an assertion that fails when the property it names breaks. An
-  empty test or one that checks a count any input satisfies passes whatever
-  the code does.
-- Take every expected value from a source independent of the code under test:
-  a recorded compiler verdict, a hand-worked example or a rule you cite. Never
-  compute it with the function under test or a copy of its formula, because a
-  self-computed expectation asserts nothing.
+- Before you write a test, state in one sentence the regression it
+  catches, and write none if the only answer is "the code changed",
+  because a test that restates the implementation fails on every
+  refactor and passes on real breakage.
+- Give every test an assertion that fails when the property it names
+  breaks. An empty test or one that checks a count any input satisfies
+  passes whatever the code does.
+- Take every expected value from a source independent of the code under
+  test: a recorded compiler verdict, a hand-worked example or a rule you
+  cite. Never compute it with the function under test or a copy of its
+  formula, because a self-computed expectation asserts nothing.
 - See every new test, property and fixture fail before you accept it, by
-  reverting the fix or breaking the assertion, and check that the failure
-  message names the real problem, because a test you never saw fail may not
-  test anything.
-- Assert the error variant a caller matches on, not its `Display` text, because
-  the wording isn't the contract.
+  reverting the fix or breaking the assertion, and check that the
+  failure message names the real problem, because a test you never saw
+  fail may not test anything.
+- Assert the error variant a caller matches on, not its `Display` text,
+  because the wording isn't the contract.
 - Put the case in a table-driven test's assertion message, such as
   `"input: {input:?}"`, because a failure without it reports only a line
   number.
-- Write no test of a derive, rustc or a third-party crate's behavior, because
-  their owners test their own contracts.
+- Write no test of a derive, rustc or a third-party crate's behavior,
+  because their owners test their own contracts.
 - Give a test helper or harness function that branches, such as a gold
-  normalizer or an oracle key mapper, a test of its own, because it decides
-  whether other code is tested.
+  normalizer or an oracle key mapper, a test of its own, because it
+  decides whether other code is tested.
 - Test a type that reads another program's output, such as an LSP client
-  message or Maven and Gradle output, against a captured real payload, because
-  a round trip of Vlie's own output proves only that the type agrees with
-  itself.
-- Keep comments in a test true to the code: a comment that says no diagnostic
-  is emitted where one is misleads the next reader.
-- Read no third-party file in a test, and leave no test `#[ignore]`d for an
-  input only a local cache holds. Reduce the case to a hand-written fixture.
-- Delete a test helper the moment its last caller goes, and never hide one
-  behind `#[allow(dead_code)]`.
+  message or Maven and Gradle output, against a captured real payload,
+  because a round trip of Vlie's own output proves only that the type
+  agrees with itself.
+- Keep comments in a test true to the code: a comment that says no
+  diagnostic is emitted where one is misleads the next reader.
+- Read no third-party file in a test, and leave no test `#[ignore]`d for
+  an input only a local cache holds. Reduce the case to a hand-written
+  fixture.
+- Delete a test helper the moment its last caller goes, and never hide
+  one behind `#[allow(dead_code)]`.
 
 ## Unit tests per crate
 
-A unit test checks one of the seven categories of `REQ-9420`, and a crate lists
-the invariants those tests guard so a reader sees what the crate's unit tests
-cover and why each exists. The list lives in the crate, next to the code it
-describes, in a `# Testing` section of the root module doc: `src/lib.rs`, or
-`src/main.rs` for a binary-only crate.
+A unit test checks one of the seven categories of `REQ-9420`, and a
+crate lists the invariants those tests guard so a reader sees what the
+crate's unit tests cover and why each exists. The list lives in the
+crate, next to the code it describes, in a `# Testing` section of the
+root module doc: `src/lib.rs`, or `src/main.rs` for a binary-only crate.
 
 The section holds one table, with one row per invariant:
 
@@ -167,15 +176,16 @@ The section holds one table, with one row per invariant:
 
 - **Invariant:** the property the test keeps true, in one sentence.
 - **Category:** one of the seven `REQ-9420` categories: incremental
-  recomputation, concurrency or cancellation, a property over generated input,
-  a pure data structure or algorithm, configuration, project-model or
-  command-line parsing, bytecode decoding, or an error path that no source
-  file can reach.
-- **Requirement:** the `REQ-NNNN` that governs the invariant, or `—` when
-  none does.
-- **Test:** `module::tests::name` for a test in `src/`, `tests/it/file.rs::name`
-  for a test in a file of the crate, or a gold tree such as `tests/layers/cst/`
-  when a gold fixture guards the invariant.
+  recomputation, concurrency or cancellation, a property over generated
+  input, a pure data structure or algorithm, configuration,
+  project-model or command-line parsing, bytecode decoding, or an error
+  path that no source file can reach.
+- **Requirement:** the `REQ-NNNN` that governs the invariant, or `—`
+  when none does.
+- **Test:** `module::tests::name` for a test in `src/`,
+  `tests/it/file.rs::name` for a test in a file of the crate, or a gold
+  tree such as `tests/layers/cst/` when a gold fixture guards the
+  invariant.
 
 A worked row, as it reads in a crate's root module doc:
 
@@ -187,86 +197,92 @@ A worked row, as it reads in a crate's root module doc:
 //! | The lexer keeps every byte of its input, whatever the input | property over generated input | REQ-8930 | `tests/it/java_lexer_error_recovery_diagnostics.rs::prop_lossless_with_error_any_ascii` |
 ```
 
-The `crate_testing_docs` meta test in `vlie-testsuite` parses each crate's
-table. It fails, naming the crate and the row, when a test cell names no
-existing test function or gold directory, and when a crate in its `REQUIRED`
-list has no section. Add a crate to `REQUIRED` in the change that writes its
-section. Rename a listed test and its row in the same change.
+The `crate_testing_docs` meta test in `vlie-testsuite` parses each
+crate's table. It fails, naming the crate and the row, when a test cell
+names no existing test function or gold directory, and when a crate in
+its `REQUIRED` list has no section. Add a crate to `REQUIRED` in the
+change that writes its section. Rename a listed test and its row in the
+same change.
 
 ## Property and incremental tests
 
-- The Java and Kotlin lexers each have a property test asserting that their
-  token lengths sum to the input length over arbitrary ASCII input:
-  `prop_lossless_with_error_any_ascii` in
-  `crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs` and
-  `prop_kt_lossless_with_error_any_ascii` in
-  `crates/vlie-parser/tests/it/kotlin_lexer_errors.rs`. The parsers keep every
-  byte of any input in their tree
-  (`crates/vlie-parser/tests/it/parser_properties.rs`), and the class-file
-  reader never panics on arbitrary bytes
-  (`crates/vlie-stubs/tests/it/class_reader_properties.rs`); all of them run
-  on CI.
-- The standalone workspace in `fuzz/` contains `java_parser`, `kotlin_parser`,
-  `class_reader`, and `full_pipeline`, which runs one Java or Kotlin file
-  through the whole analysis driver (REQ-9892). Run these locally with
-  `cargo +nightly fuzz run <target>`. The `extension_manifest` target also runs
-  in CI for 30 seconds. The [README](README.md) shows how to reproduce that run
-  with the bundled seed and pinned tools. Fuzz once per phase, and land each
-  crash as a property test case or a gold fixture before fixing it (#83).
-- A change that adds or widens a memo comes with a test that mutates a Salsa
-  input and queries again, because `vlie check` never mutates an input and a
-  batch run can't detect a stale result.
-- Seed every generator, inject time and randomness, and touch no network in a
-  test, and commit each `*.proptest-regressions` file, because a test that
-  depends on the machine fails where nobody can reproduce it.
+- The Java and Kotlin lexers each have a property test asserting that
+  their token lengths sum to the input length over arbitrary ASCII
+  input: `prop_lossless_with_error_any_ascii` in
+  `crates/vlie-parser/tests/it/java_lexer_error_recovery_diagnostics.rs`
+  and `prop_kt_lossless_with_error_any_ascii` in
+  `crates/vlie-parser/tests/it/kotlin_lexer_errors.rs`. The parsers keep
+  every byte of any input in their tree
+  (`crates/vlie-parser/tests/it/parser_properties.rs`), and the
+  class-file reader never panics on arbitrary bytes
+  (`crates/vlie-stubs/tests/it/class_reader_properties.rs`); all of them
+  run on CI.
+- The standalone workspace in `fuzz/` contains `java_parser`,
+  `kotlin_parser`, `class_reader`, and `full_pipeline`, which runs one
+  Java or Kotlin file through the whole analysis driver (REQ-9892). Run
+  these locally with `cargo +nightly fuzz run <target>`. The
+  `extension_manifest` target also runs in CI for 30 seconds. The
+  [README](README.md) shows how to reproduce that run with the bundled
+  seed and pinned tools. Fuzz once per phase, and land each crash as a
+  property test case or a gold fixture before fixing it (#83).
+- A change that adds or widens a memo comes with a test that mutates a
+  Salsa input and queries again, because `vlie check` never mutates an
+  input and a batch run can't detect a stale result.
+- Seed every generator, inject time and randomness, and touch no network
+  in a test, and commit each `*.proptest-regressions` file, because a
+  test that depends on the machine fails where nobody can reproduce it.
 
 ## Running the suite
 
 - Run the tiered local verification loop through `mise run verify-fast`
   (inner loop), `mise run verify` (before each commit), and
   `mise run verify-push` (full local parity before pushing), rather than
-  offloading the full test and gold suites to CI. All three coordinate CPU jobs
-  and concurrent heavy builds across parallel agents on one machine.
+  offloading the full test and gold suites to CI. All three coordinate
+  CPU jobs and concurrent heavy builds across parallel agents on one
+  machine.
 - The full test verb comprises `cargo nextest run --workspace`,
   `cargo test --workspace --doc`, `cargo test --workspace --test layers`
-  (all eight layer gold trees and the Java `reachability::` trials in one
-  process), and
-  `cargo test --workspace --test diagnostics` (all diagnostics, pipeline, and
-  `edit::` trials in one process). `.config/nextest.toml` excludes both
-  `diagnostics` and `layers` so each shares one warm JDK/stdlib index and
-  bounded stub memo.
+  (all eight layer gold trees and the Java `reachability::` trials in
+  one process), and `cargo test --workspace --test diagnostics` (all
+  diagnostics, pipeline, and `edit::` trials in one process).
+  `.config/nextest.toml` excludes both `diagnostics` and `layers` so
+  each shares one warm JDK/stdlib index and bounded stub memo.
 - Regenerate a diagnostics gold theme with
-  `UPDATE_EXPECT=1 cargo test --workspace --test diagnostics -- <filter>`, a
-  layer tree with `UPDATE_EXPECT=1 cargo test --workspace --test layers -- <dump>::`
+  `UPDATE_EXPECT=1 cargo test --workspace --test diagnostics -- <filter>`,
+  a layer tree with
+  `UPDATE_EXPECT=1 cargo test --workspace --test layers -- <dump>::`
   (for example `cst::`), project golds with
-  `UPDATE_EXPECT=1 cargo test --workspace --test meta -- projects::`, and the
-  counts with `UPDATE_EXPECT=1 cargo test --workspace --test counts`.
-  Use `VLIE_GOLD_EDITS=sample|stated|none` when scoping `edit::` trials during
-  local iteration; `full` is the default and runs in `verify-push` and CI.
+  `UPDATE_EXPECT=1 cargo test --workspace --test meta -- projects::`,
+  and the counts with
+  `UPDATE_EXPECT=1 cargo test --workspace --test counts`. Use
+  `VLIE_GOLD_EDITS=sample|stated|none` when scoping `edit::` trials
+  during local iteration; `full` is the default and runs in
+  `verify-push` and CI.
 - Point `KOTLIN_STDLIB` at a kotlin-stdlib 2.4.20 jar before you run the
-  Kotlin gold themes, because CI fetches that jar and sets the variable, and
-  without it the harness takes whichever stdlib `KOTLIN_HOME`, `kotlinc` on
-  `PATH` or a common install root holds
-  (`crates/vlie-stubs/src/kotlin_stdlib.rs`). A local result matches CI's only
-  with the same jar.
-  The test of the standard library function table also reads
-  `<jar name>-sources.jar` beside that jar, and skips locally without it.
-- Run one `cargo test` or `cargo nextest` invocation at a time, because they
-  contend for one build lock and target directory.
+  Kotlin gold themes, because CI fetches that jar and sets the variable,
+  and without it the harness takes whichever stdlib `KOTLIN_HOME`,
+  `kotlinc` on `PATH` or a common install root holds
+  (`crates/vlie-stubs/src/kotlin_stdlib.rs`). A local result matches
+  CI's only with the same jar. The test of the standard library function
+  table also reads `<jar name>-sources.jar` beside that jar, and skips
+  locally without it.
+- Run one `cargo test` or `cargo nextest` invocation at a time, because
+  they contend for one build lock and target directory.
 - When the owner asks for a full local run, or a CI failure needs one to
-  reproduce, run it as a background job and act when it finishes. Never chain
-  a foreground `while ... sleep` loop after a background job.
-- Fix or delete a flaky test the day it flakes, and never rerun it until it
-  passes, because one tolerated flake teaches everyone to rerun a failure
-  instead of reading it. File its nondeterminism as a bug if you can't fix it
-  at once.
-- Report a gold, oracle or corpus result as counts with their denominator:
-  fixtures or projects compared, paired lines, Vlie-only lines and
-  compiler-only lines. Never report a bare "passes" or "0 false positives",
-  because zero differences over nine inputs isn't parity.
-- Name every check you skipped, and why, in the report or handoff where you
-  name the checks you ran, because a skipped check nobody mentions reads as a
-  pass.
+  reproduce, run it as a background job and act when it finishes. Never
+  chain a foreground `while ... sleep` loop after a background job.
+- Fix or delete a flaky test the day it flakes, and never rerun it until
+  it passes, because one tolerated flake teaches everyone to rerun a
+  failure instead of reading it. File its nondeterminism as a bug if you
+  can't fix it at once.
+- Report a gold, oracle or corpus result as counts with their
+  denominator: fixtures or projects compared, paired lines, Vlie-only
+  lines and compiler-only lines. Never report a bare "passes" or "0
+  false positives", because zero differences over nine inputs isn't
+  parity.
+- Name every check you skipped, and why, in the report or handoff where
+  you name the checks you ran, because a skipped check nobody mentions
+  reads as a pass.
 
 ## What a change ships with
 
@@ -284,129 +300,141 @@ section. Rename a listed test and its row in the same change.
 | Diagnostic query aggregation                | Sort, deduplication and budget tests                         |
 | Parser fix for a corpus conformance failure | A minimal curated test case                                  |
 
-After `mise install`, `mise run gate` passes on a clean checkout, and so does
-`mise run test`, the full test verb that CI runs on every pull request.
+After `mise install`, `mise run gate` passes on a clean checkout, and so
+does `mise run test`, the full test verb that CI runs on every pull
+request.
 
 ## Gold files and baselines
 
-A diagnostics gold holds `## Source` and `## Diagnostics` only, each range
-shown as `line:column..line:column` with a `related` line per related
-location, because a reviewer then reads a diagnostics change without a token
-or tree diff around it. A layer gold, `Name.<lang>.<dump>.gold` in
-`tests/layers/<layer>/<lang>/`, holds `## Source` and that one layer's dump.
-`tests/diagnostics/README.md` shows both.
+A diagnostics gold holds `## Source` and `## Diagnostics` only, each
+range shown as `line:column..line:column` with a `related` line per
+related location, because a reviewer then reads a diagnostics change
+without a token or tree diff around it. A layer gold,
+`Name.<lang>.<dump>.gold` in `tests/layers/<layer>/<lang>/`, holds
+`## Source` and that one layer's dump. `tests/diagnostics/README.md`
+shows both.
 
 - Inspect the diff before you regenerate a snapshot or gold file.
-- Regeneration with `UPDATE_EXPECT=1` writes only the `.gold` sidecars and
-  never a fixture's `//!` header, and a fixture whose diagnostics contradict
-  its header still fails, so a regression can't bless itself.
-- If a regenerated gold file changes its `## Diagnostics` block, justify the
-  difference as a fix or a behavior change.
-- If a change alters a layer's output, regenerate that layer's tree with the
-  combined `layers` binary filtered by dump name, such as
+- Regeneration with `UPDATE_EXPECT=1` writes only the `.gold` sidecars
+  and never a fixture's `//!` header, and a fixture whose diagnostics
+  contradict its header still fails, so a regression can't bless itself.
+- If a regenerated gold file changes its `## Diagnostics` block, justify
+  the difference as a fix or a behavior change.
+- If a change alters a layer's output, regenerate that layer's tree with
+  the combined `layers` binary filtered by dump name, such as
   `UPDATE_EXPECT=1 cargo test --workspace --test layers -- cst::`.
-- Read the diagnostics of a new or regenerated `check-corpus` baseline before
-  you commit it, and commit a baseline update on its own, apart from the fix
-  that moved the counts.
+- Read the diagnostics of a new or regenerated `check-corpus` baseline
+  before you commit it, and commit a baseline update on its own, apart
+  from the fix that moved the counts.
 - Never write a regression into a baseline.
-- Establish a project's run-to-run spread before you claim a diagnostic-count
-  change on it.
-- Land a change to the `check-corpus` harness only after a run on one commit,
-  before and after the change, shows identical stdout, stderr and exit code.
+- Establish a project's run-to-run spread before you claim a
+  diagnostic-count change on it.
+- Land a change to the `check-corpus` harness only after a run on one
+  commit, before and after the change, shows identical stdout, stderr
+  and exit code.
 
 ## Performance figures
 
-- State the build profile, `release` or `dist`, of every quoted benchmark
-  figure.
-- State whether a quoted `vlie check` phase timing was cold or warm, because
-  stub decode on hikaricp is 35% of analysis cold and 8% warm.
-- Never quote a timing from an `alloc-stats` build, because the counters cost
-  about 2.7%.
-- Add a counter before you reach for a timer or a profiler, descending project,
-  file, body, call site, then counter.
-- Add a benchmark to the `vlie-bench` crate. Run time and memory benchmarks
-  locally. CI runs the fixed reference workspace memory gate and the nightly
-  LSP latency and editing-session memory gate (`SPC-0830`).
-  Run the `vlie check` timing on the
-  five-project probe set with `mise run bench-check`, which saves its figures
-  under `target/bench/`.
-- If a performance change alters documented behavior, update the specification
-  in the same pull request.
+- State the build profile, `release` or `dist`, of every quoted
+  benchmark figure.
+- State whether a quoted `vlie check` phase timing was cold or warm,
+  because stub decode on hikaricp is 35% of analysis cold and 8% warm.
+- Never quote a timing from an `alloc-stats` build, because the counters
+  cost about 2.7%.
+- Add a counter before you reach for a timer or a profiler, descending
+  project, file, body, call site, then counter.
+- Add a benchmark to the `vlie-bench` crate. Run time and memory
+  benchmarks locally. CI runs the fixed reference workspace memory gate
+  and the nightly LSP latency and editing-session memory gate
+  (`SPC-0830`). Run the `vlie check` timing on the five-project probe
+  set with `mise run bench-check`, which saves its figures under
+  `target/bench/`.
+- If a performance change alters documented behavior, update the
+  specification in the same pull request.
 
 ## Fixing a defect
 
-1. Trace the defect to the mechanism that produced it, and name the broken
-   invariant and its owner, before you write fix code.
-2. Check the expected behavior against a real `javac` or `kotlinc` run with
-   `cargo xtask oracle <file-or-dir>`, which compares both
-   compilers' errors and warnings with `vlie check` line by line and flags a
-   line where the compiler warns and Vlie reports an error. Pass `--isolate`
-   for inputs written to compile alone, so each gets its own project. The
-   oracle maps compiler keys to Vlie codes from each descriptor's
-   `counterpart` in `crates/vlie-common/src/diagnostics/kind.rs`, so record a
-   missing pairing there; the report's `unmapped_keys` lists the keys no
-   descriptor names yet. Read compiler source only to understand behavior:
-   Vlie never copies `javac` or `kotlinc` code.
-3. Write a regression test that fails without the fix, for the stated reason. A
-   redesign lands with a test that failed before the rewrite, plus a passing
-   regression suite and corpus check.
-4. Fix the function, pass or data structure that owns the invariant, not the
-   call site where the symptom appeared. If one wrong assumption appears at
-   several call sites, fix the shared mechanism and sweep every site.
-5. Cite the JLS or Kotlin rule the change implements in a code comment. Where
-   Vlie follows javac or kotlinc on behavior that departs from the rule or
-   looks wrong, such as an odd position, a cascade or a key reported at an
-   unexpected stage, say so in the comment and name the fixture whose verdict
-   pins it, because a comment that cites only the JLS invites the next editor
-   to "correct" the behavior toward the specification.
+1. Trace the defect to the mechanism that produced it, and name the
+   broken invariant and its owner, before you write fix code.
+2. Check the expected behavior against a real `javac` or `kotlinc` run
+   with `cargo xtask oracle <file-or-dir>`, which compares both
+   compilers' errors and warnings with `vlie check` line by line and
+   flags a line where the compiler warns and Vlie reports an error. Pass
+   `--isolate` for inputs written to compile alone, so each gets its own
+   project. The oracle maps compiler keys to Vlie codes from each
+   descriptor's `counterpart` in
+   `crates/vlie-common/src/diagnostics/kind.rs`, so record a missing
+   pairing there; the report's `unmapped_keys` lists the keys no
+   descriptor names yet. Read compiler source only to understand
+   behavior: Vlie never copies `javac` or `kotlinc` code.
+3. Write a regression test that fails without the fix, for the stated
+   reason. A redesign lands with a test that failed before the rewrite,
+   plus a passing regression suite and corpus check.
+4. Fix the function, pass or data structure that owns the invariant, not
+   the call site where the symptom appeared. If one wrong assumption
+   appears at several call sites, fix the shared mechanism and sweep
+   every site.
+5. Cite the JLS or Kotlin rule the change implements in a code comment.
+   Where Vlie follows javac or kotlinc on behavior that departs from the
+   rule or looks wrong, such as an odd position, a cascade or a key
+   reported at an unexpected stage, say so in the comment and name the
+   fixture whose verdict pins it, because a comment that cites only the
+   JLS invites the next editor to "correct" the behavior toward the
+   specification.
 
 Further rules:
 
-- When one change both restructures a mechanism and changes what it reports,
-  show the restructuring alone leaving the gold suite and the project's corpus
-  counts unchanged before you apply the behavior change, because a mixed change
-  leaves every delta ambiguous between the fix and a regression.
-- Before you delete a function or a path as dead, show it has no callers with
-  rust-analyzer's references or incoming calls, and say so in the commit body,
-  because a path that looks dead is sometimes the one a Kotlin or LSP caller
-  still reaches.
+- When one change both restructures a mechanism and changes what it
+  reports, show the restructuring alone leaving the gold suite and the
+  project's corpus counts unchanged before you apply the behavior
+  change, because a mixed change leaves every delta ambiguous between
+  the fix and a regression.
+- Before you delete a function or a path as dead, show it has no callers
+  with rust-analyzer's references or incoming calls, and say so in the
+  commit body, because a path that looks dead is sometimes the one a
+  Kotlin or LSP caller still reaches.
 
 - Delete an obsolete code path. A compatibility shim keeps both alive.
-- If the correct fix needs a decision the record doesn't make, make the decision
-  before the fix lands.
-- Never key a false-positive fix on a particular name, project, library or
-  syntactic pattern. Key it on the rule being enforced.
-- If a change deliberately ships a narrower fix, a suppression or a guard that
-  masks a wrong value, say so in the commit and link an issue naming the real
-  fix. Deferred work links an issue or states its blocker.
-- Remove debugging `eprintln!("[TRACE ...]")` statements before you commit.
+- If the correct fix needs a decision the record doesn't make, make the
+  decision before the fix lands.
+- Never key a false-positive fix on a particular name, project, library
+  or syntactic pattern. Key it on the rule being enforced.
+- If a change deliberately ships a narrower fix, a suppression or a
+  guard that masks a wrong value, say so in the commit and link an issue
+  naming the real fix. Deferred work links an issue or states its
+  blocker.
+- Remove debugging `eprintln!("[TRACE ...]")` statements before you
+  commit.
 
 ## Fixing corpus false positives
 
-The false-positive tolerance is 0, and a false positive is fixed in the analyzer
-rather than pinned. Run `check-corpus` locally to find defects, and add a
-regression test for each one, because the test then protects the fix on CI.
-Download corpus projects and compiler test suites to the local cache only, and
-commit no third-party code, test code included: write each regression fixture
-by hand as a minimal reproduction. Find false negatives with
-`cargo xtask oracle --kotlin-testdata <dir>` over the cached
-Kotlin compiler tests.
+The false-positive tolerance is 0, and a false positive is fixed in the
+analyzer rather than pinned. Run `check-corpus` locally to find defects,
+and add a regression test for each one, because the test then protects
+the fix on CI. Download corpus projects and compiler test suites to the
+local cache only, and commit no third-party code, test code included:
+write each regression fixture by hand as a minimal reproduction. Find
+false negatives with `cargo xtask oracle --kotlin-testdata <dir>` over
+the cached Kotlin compiler tests.
 
-- Take projects one at a time, smallest source-file count first, and stay on a
-  project until its false positives are fixed or deferred with a linked issue.
+- Take projects one at a time, smallest source-file count first, and
+  stay on a project until its false positives are fixed or deferred with
+  a linked issue.
 - Measure one project with `--no-cache`.
-- Reproduce in a scratch project with its own `.vlie/project.json`, not a bare
-  directory.
-- Trace the predicate that gates the diagnostic, not the machinery upstream of
-  it. Use a debug build and, once the cause sits in one pass, a crate-level unit
-  test in place of the full CLI.
-- Fix a regression that bundle verification finds inside the bundle. Revert a
-  scenario only if its fix needs a decision nobody has made.
-- Run workspace-wide Clippy once the project's scenarios are fixed, then push
-  the bundle so CI runs the workspace suite on it.
-- Land one fix commit per project. Its body names each root cause with its JLS
-  rule and the measured before and after count on the project.
-- Dismiss a corpus delta as noise only after you rerun the same check several
-  times and file the nondeterminism as its own bug.
-- Stop after each project and report. Start a full `check-corpus` run or a
-  baseline update only on the owner's request.
+- Reproduce in a scratch project with its own `.vlie/project.json`, not
+  a bare directory.
+- Trace the predicate that gates the diagnostic, not the machinery
+  upstream of it. Use a debug build and, once the cause sits in one
+  pass, a crate-level unit test in place of the full CLI.
+- Fix a regression that bundle verification finds inside the bundle.
+  Revert a scenario only if its fix needs a decision nobody has made.
+- Run workspace-wide Clippy once the project's scenarios are fixed, then
+  push the bundle so CI runs the workspace suite on it.
+- Land one fix commit per project. Its body names each root cause with
+  its JLS rule and the measured before and after count on the project.
+- Dismiss a corpus delta as noise only after you rerun the same check
+  several times and file the nondeterminism as its own bug.
+- Stop after each project and report. Start a full `check-corpus` run or
+  a baseline update only on the owner's request.
+
+[rust-testing]: https://doc.rust-lang.org/book/ch11-00-testing.html

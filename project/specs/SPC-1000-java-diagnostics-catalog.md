@@ -28,38 +28,100 @@ states:
 | Populated themes              | 29 compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and internal band `90` (`J90001`, `J90002`); theme `12` is empty for Java (`REQ-9743`), and advisory themes `40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, and `80`–`83` hold 0 built-in Java codes |
 | Emitting crates               | `vlie-parser` (lexer, parser, CST syntax analysis, version gates), `vlie-resolve` (import map, name resolution), `vlie-infer` (type inference, call resolution), `vlie-cfg` (control flow, dataflow, exhaustiveness), `vlie-analysis` (semantic analysis, JPMS module graph, compilation options, class-file checks, extension diagnostics, panic and depth recovery)              |
 
-All 29 populated compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`, `27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and the internal band (`J90001`–`J90002`) have active descriptors in `crates/vlie-common/src/diagnostics/kind.rs`. Automated tests in `crates/vlie-common/src/diagnostics/tests.rs` and `crates/vlie-testsuite/tests/it/` enforce code uniqueness, theme-language alignment, `javac` lint category rules, per-code requirements, condition coverage, and `javac` counterpart and range agreement.
+All 29 populated compiler-rule themes (`00`–`11`, `13`–`15`, `19`–`25`,
+`27`–`33`), advisory themes `43` (`J43001`–`J43006`), `50`
+(`J50001`–`J50003`) and `54` (`J54001`–`J54006`), and the internal band
+(`J90001`–`J90002`) have active descriptors in
+`crates/vlie-common/src/diagnostics/kind.rs`. Automated tests in
+`crates/vlie-common/src/diagnostics/tests.rs` and
+`crates/vlie-testsuite/tests/it/` enforce code uniqueness,
+theme-language alignment, `javac` lint category rules, per-code
+requirements, condition coverage, and `javac` counterpart and range
+agreement.
 
 ## Scope
 
-This parent specification defines the whole-catalog contract for every Java diagnostic Vlie emits, organized into user-toggleable semantic themes. Each populated theme has a child specification (`SPC-1020` through `SPC-1480`, `SPC-1828` through `SPC-1833`, `SPC-1843`, `SPC-1850`, and `SPC-1854`) that defines its individual implemented codes and rule conditions; unpopulated advisory themes (`40`–`42`, `44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, `80`–`83`) gain a child specification when their first codes ship. The cross-language code scheme lives in `SPC-0780`.
+This parent specification defines the whole-catalog contract for every
+Java diagnostic Vlie emits, organized into user-toggleable semantic
+themes. Each populated theme has a child specification (`SPC-1020`
+through `SPC-1480`, `SPC-1828` through `SPC-1833`, `SPC-1843`,
+`SPC-1850`, and `SPC-1854`) that defines its individual implemented
+codes and rule conditions; unpopulated advisory themes (`40`–`42`,
+`44`–`49`, `51`–`53`, `60`–`63`, `70`–`74`, `80`–`83`) gain a child
+specification when their first codes ship. The cross-language code
+scheme lives in `SPC-0780`.
 
 ## Boundary
 
-- Java (`J`) and Kotlin (`K`) diagnostics are completely separate sets; `SPC-1500` holds the Kotlin catalog (`REQ-4001`).
-- Themes `16` (Delegation), `17` (Smart casts), `18` (Operators and conventions), `26` (Multiplatform expect/actual), and `64` (Idiomatic library calls) are Kotlin-only in `Category` (`crates/vlie-common/src/diagnostics/category.rs`) and have no Java members.
-- Theme `12` (Nullability) has no Java members because Java has no null-safety type system of its own (`REQ-9743`).
-- Every built-in Java diagnostic is defined once in the `diagnostics!` table in `crates/vlie-common/src/diagnostics/kind.rs`.
-- Each Java diagnostic is emitted inside its stage's existing memoized per-file query (`syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `flow_diagnostics`, or `semantic_diagnostics`), reading facts owned by other layers through their memoized queries without recomputation and returning owned data only (never a `rowan` syntax node).
-- Each Java compiler-mirror descriptor and its theme specification record the `javac` 25 diagnostic key(s) reported for the input the code's rule describes (`REQ-9783`). In `kind.rs`, the counterpart sits beside the code (for example, `TypeMismatch = "J08001" => javac["prob.found.req"]`), and `crates/vlie-testsuite/tests/it/counterparts.rs` verifies both the descriptor and every theme specification's `javac ref:` entries against the recorded fixture verdicts.
-- Every Java descriptor states its compiler counterpart explicitly in `kind.rs` (`REQ-3417`): 671 descriptors map to `Counterpart::Javac`, and 20 descriptors map to `Counterpart::VlieOnly` — `J33058`, `J33061`, and `J33062` (Vlie-only warnings in compilation theme `33`), `J43001`–`J43006` in advisory theme `43`, `J54001`–`J54006` in advisory theme `54`, `J50001` (`UnusedImport`), `J50002` (`UnusedLocalVariable`) and `J50003` (`DeadStore`) in advisory theme `50`, and the internal-band diagnostics `J90001` (`JInternalError`) and `J90002` (`JInternalLimit`).
-- Codes `J00023`, `J00025`, and `J00026` (inputs `javac` accepts), `J03004` (two single-static imports of one name, which `javac` accepts), `J00020` (the first unescaped `"""` closes a text block, and `J00019` and `J00004` own its `javac` keys), and `J14007` (`J01075` owns the `class.not.allowed` key) are permanently unassigned and never reused.
+- Java (`J`) and Kotlin (`K`) diagnostics are completely separate sets;
+  `SPC-1500` holds the Kotlin catalog (`REQ-4001`).
+- Themes `16` (Delegation), `17` (Smart casts), `18` (Operators and
+  conventions), `26` (Multiplatform expect/actual), and `64` (Idiomatic
+  library calls) are Kotlin-only in `Category`
+  (`crates/vlie-common/src/diagnostics/category.rs`) and have no Java
+  members.
+- Theme `12` (Nullability) has no Java members because Java has no
+  null-safety type system of its own (`REQ-9743`).
+- Every built-in Java diagnostic is defined once in the `diagnostics!`
+  table in `crates/vlie-common/src/diagnostics/kind.rs`.
+- Each Java diagnostic is emitted inside its stage's existing memoized
+  per-file query (`syntax_diagnostics`, `resolution_diagnostics`,
+  `type_diagnostics`, `flow_diagnostics`, or `semantic_diagnostics`),
+  reading facts owned by other layers through their memoized queries
+  without recomputation and returning owned data only (never a `rowan`
+  syntax node).
+- Each Java compiler-mirror descriptor and its theme specification
+  record the `javac` 25 diagnostic key(s) reported for the input the
+  code's rule describes (`REQ-9783`). In `kind.rs`, the counterpart sits
+  beside the code (for example,
+  `TypeMismatch = "J08001" => javac["prob.found.req"]`), and
+  `crates/vlie-testsuite/tests/it/counterparts.rs` verifies both the
+  descriptor and every theme specification's `javac ref:` entries
+  against the recorded fixture verdicts.
+- Every Java descriptor states its compiler counterpart explicitly in
+  `kind.rs` (`REQ-3417`): 671 descriptors map to `Counterpart::Javac`,
+  and 20 descriptors map to `Counterpart::VlieOnly` — `J33058`,
+  `J33061`, and `J33062` (Vlie-only warnings in compilation theme `33`),
+  `J43001`–`J43006` in advisory theme `43`, `J54001`–`J54006` in
+  advisory theme `54`, `J50001` (`UnusedImport`), `J50002`
+  (`UnusedLocalVariable`) and `J50003` (`DeadStore`) in advisory theme
+  `50`, and the internal-band diagnostics `J90001` (`JInternalError`)
+  and `J90002` (`JInternalLimit`).
+- Codes `J00023`, `J00025`, and `J00026` (inputs `javac` accepts),
+  `J03004` (two single-static imports of one name, which `javac`
+  accepts), `J00020` (the first unescaped `"""` closes a text block, and
+  `J00019` and `J00004` own its `javac` keys), and `J14007` (`J01075`
+  owns the `class.not.allowed` key) are permanently unassigned and never
+  reused.
 
 ## Behaviour
 
 ### Code shape
 
-Java codes use `J<MM><NNN>`, as in `J13006`. The two theme digits and three sequence digits stay fixed at assignment. The descriptor in `kind.rs` determines the current theme and level.
+Java codes use `J<MM><NNN>`, as in `J13006`. The two theme digits and
+three sequence digits stay fixed at assignment. The descriptor in
+`kind.rs` determines the current theme and level.
 
-The same `MM` denotes the same theme in both Java and Kotlin (`REQ-4001`). Codes in the `90`–`99` band (`Category::Internal`) report Vlie's own failures (`J90001 JInternalError`, `J90002 JInternalLimit`) and sit outside the user-facing theme catalog.
+The same `MM` denotes the same theme in both Java and Kotlin
+(`REQ-4001`). Codes in the `90`–`99` band (`Category::Internal`) report
+Vlie's own failures (`J90001 JInternalError`, `J90002 JInternalLimit`)
+and sit outside the user-facing theme catalog.
 
 ### Numbering state
 
-The final three-digit sequence `NNN` is assigned when a diagnostic is implemented and finalized. A theme specification card with a complete code (such as `J03001`) represents an implemented code; a card with the pending marker (such as `J03NNN`) represents a deferred rule with no descriptor in `kind.rs` and no requirement.
+The final three-digit sequence `NNN` is assigned when a diagnostic is
+implemented and finalized. A theme specification card with a complete
+code (such as `J03001`) represents an implemented code; a card with the
+pending marker (such as `J03NNN`) represents a deferred rule with no
+descriptor in `kind.rs` and no requirement.
 
 ### Themes
 
-A numbered theme holds either compiler rules (`00`–`33`, mirroring `javac` errors and warnings) or advisory checks (`40`–`83`, no compiler counterpart), with Vlie-only compilation advisories `J33058`, `J33061`, and `J33062` in theme `33`. Themes `16`, `17`, `18`, `26`, and `64` are Kotlin-only and have no Java members.
+A numbered theme holds either compiler rules (`00`–`33`, mirroring
+`javac` errors and warnings) or advisory checks (`40`–`83`, no compiler
+counterpart), with Vlie-only compilation advisories `J33058`, `J33061`,
+and `J33062` in theme `33`. Themes `16`, `17`, `18`, `26`, and `64` are
+Kotlin-only and have no Java members.
 
 | `MM` | Theme                                | Kind          | Spec       | Implemented codes (`kind.rs`)    |
 | ---- | ------------------------------------ | ------------- | ---------- | -------------------------------- |
@@ -122,57 +184,183 @@ A numbered theme holds either compiler rules (`00`–`33`, mirroring `javac` err
 | `82` | Documentation comments               | advisory      | —          | 0                                |
 | `83` | Design                               | advisory      | —          | 0                                |
 
-Outside the numbered themes, the internal band (`90`) holds 2 `Error` codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the total in `crates/vlie-common/src/diagnostics/kind.rs` to **691** Java descriptors.
+Outside the numbered themes, the internal band (`90`) holds 2 `Error`
+codes (`J90001 JInternalError`, `J90002 JInternalLimit`), bringing the
+total in `crates/vlie-common/src/diagnostics/kind.rs` to **691** Java
+descriptors.
 
 ### Compiler parity
 
 The reference compiler is `javac` 25 at the project's language level:
 
-- **Clean-room reference rule**: `javac` serves only as an observable reference for program verdicts; Vlie implements its own semantic model without a JVM at analysis time (`REQ-7080`) and never copies compiler code.
-- **Spec-vs-compiler exception rule**: A disagreement with `javac` is a Vlie defect unless the compiler verdict contradicts the Java Language Specification and users rely on the specification's reading, in which case that single condition is carved out into its own requirement.
-- Vlie reports no `Error`-level diagnostic on a Java source file `javac` 25 compiles without error (`REQ-9714`), and reports an `Error`-level diagnostic on every line where `javac` 25 reports an in-scope error (`REQ-9715`).
-- Every Vlie Java error code mapped to a `javac` error key fires on the line of each of `javac`'s own diagnostic examples for that key, except an example this catalog lists as out of reach with its reason (`REQ-9725`). `javac`'s diagnostic examples run isolated, one input per oracle invocation, and act as a floor: when a theme passes examples yet still gets false positives or misses on real corpus projects, corpus-reduced hand-written fixtures become the primary input. If a newer `javac` release changes keys enough to require rework across themes, the reference compiler target moves as a whole. A theme's error rows are complete when every code they map to fires on `javac`'s examples, every code has a requirement in force, condition fixtures, and a compiler counterpart in its descriptor, every hand-written case in its theme specification agrees with `javac` 25, and its codes report zero false positives on corpus projects; each theme specification records its status.
-- The catalog carries no code for an error that `javac` never emits for Java 8 and later sources, such as `type.var.more.than.once` (`REQ-7909`). A retired pre-Java-8 `javac` diagnostic such as `type.var.more.than.once` is introduced only if Vlie adds support for a source level older than Java 8 whose inference emits it, or if a supported modern `javac` release (Java 8+) is shown to emit it for an input not already covered by `J10002` or `J10003`.
+- **Clean-room reference rule**: `javac` serves only as an observable
+  reference for program verdicts; Vlie implements its own semantic model
+  without a JVM at analysis time (`REQ-7080`) and never copies compiler
+  code.
+- **Spec-vs-compiler exception rule**: A disagreement with `javac` is a
+  Vlie defect unless the compiler verdict contradicts the Java Language
+  Specification and users rely on the specification's reading, in which
+  case that single condition is carved out into its own requirement.
+- Vlie reports no `Error`-level diagnostic on a Java source file `javac`
+  25 compiles without error (`REQ-9714`), and reports an `Error`-level
+  diagnostic on every line where `javac` 25 reports an in-scope error
+  (`REQ-9715`).
+- Every Vlie Java error code mapped to a `javac` error key fires on the
+  line of each of `javac`'s own diagnostic examples for that key, except
+  an example this catalog lists as out of reach with its reason
+  (`REQ-9725`). `javac`'s diagnostic examples run isolated, one input
+  per oracle invocation, and act as a floor: when a theme passes
+  examples yet still gets false positives or misses on real corpus
+  projects, corpus-reduced hand-written fixtures become the primary
+  input. If a newer `javac` release changes keys enough to require
+  rework across themes, the reference compiler target moves as a whole.
+  A theme's error rows are complete when every code they map to fires on
+  `javac`'s examples, every code has a requirement in force, condition
+  fixtures, and a compiler counterpart in its descriptor, every
+  hand-written case in its theme specification agrees with `javac` 25,
+  and its codes report zero false positives on corpus projects; each
+  theme specification records its status.
+- The catalog carries no code for an error that `javac` never emits for
+  Java 8 and later sources, such as `type.var.more.than.once`
+  (`REQ-7909`). A retired pre-Java-8 `javac` diagnostic such as
+  `type.var.more.than.once` is introduced only if Vlie adds support for
+  a source level older than Java 8 whose inference emits it, or if a
+  supported modern `javac` release (Java 8+) is shown to emit it for an
+  input not already covered by `J10002` or `J10003`.
 
-Each distinct `javac` 25 error gets its own `Error`-level code in the subject theme whose rules it enforces—rather than folding unrelated rules into an existing or generic code, so counterpart tests and quick-fixes stay exact; two codes merge only if `javac` merges them under one key. Each error is emitted from the earliest pipeline stage that has the facts to decide it: CST syntax analysis handles syntactic shapes so syntax errors do not wait on inference, while semantic or inference checks run when resolved names or types are needed so semantic errors are not guessed from syntax.
+Each distinct `javac` 25 error gets its own `Error`-level code in the
+subject theme whose rules it enforces—rather than folding unrelated
+rules into an existing or generic code, so counterpart tests and
+quick-fixes stay exact; two codes merge only if `javac` merges them
+under one key. Each error is emitted from the earliest pipeline stage
+that has the facts to decide it: CST syntax analysis handles syntactic
+shapes so syntax errors do not wait on inference, while semantic or
+inference checks run when resolved names or types are needed so semantic
+errors are not guessed from syntax.
 
-Each `javac` warning is a `Warning`-level diagnostic—one descriptor per distinct condition—that Vlie reports on the line where `javac` 25 reports it (`REQ-9720`):
+Each `javac` warning is a `Warning`-level diagnostic—one descriptor per
+distinct condition—that Vlie reports on the line where `javac` 25
+reports it (`REQ-9720`):
 
-- Every Java warning descriptor that mirrors `javac` names the `javac` lint category that switches it (`lint = "..."`), `always` for a key `javac` prints with no category, or an explicit compiler-flag string starting with `-` for diagnostics gated by a dedicated option (`-Xdoclint` for theme `28`, and hidden `-XD` flags such as `-XDfind=diamond`, `-XDfind=local`, `-XDfind=lambda`, `-XDfind=method`, `-XDuseBeforeDeclarationWarning`, and `-XDwarnOnAccessToMembers`).
-- Default-on state is declared directly on each descriptor in `crates/vlie-common/src/diagnostics/kind.rs` via `default = off` (`REQ-3415`, `REQ-9720`) and verified against `javac_default_lint` in `crates/vlie-common/src/diagnostics/meta/mod.rs`, tracking `javac`'s measured defaults rather than advisory-tier default-off rules: enabled by default for `dep-ann` (from Java 9), `strictfp` (from Java 17), `requires-transitive-automatic`, `opens`, `module`, `removal`, `preview` (while preview is off; the preview-only warnings `J27022` and `J33052` declare `default = off`), `identity`, `incubating`, `always`, and `options`; disabled by default for every other category and for `-Xdoclint` and `-XD*` option-gated diagnostics.
-- Off-by-default compiler-mirror warning checks gate their work structurally (`check_enabled`), so disabled warnings incur zero analysis cost on a default run.
-- Diagnostics gated by an option starting with `-` (including theme `28`'s 18 `-Xdoclint` `Error` diagnostics) remain configurable because `javac` compiles the source without that option.
-- An overriding method's extra `throws` clause covered after erasure reports the warning `J13015 UncheckedOverrideThrows` in category `unchecked` (off by default); the uncovered case reports the error `J13006 OverrideThrowsBroaderChecked`.
-- Hidden `-XD` options passed to a compilation reach Vlie through its compiler arguments, including `-XDforcePreview`, `-XDprocess.packages`, `-XDfind=*`, `-XDuseBeforeDeclarationWarning`, and `-XDwarnOnAccessToMembers`.
+- Every Java warning descriptor that mirrors `javac` names the `javac`
+  lint category that switches it (`lint = "..."`), `always` for a key
+  `javac` prints with no category, or an explicit compiler-flag string
+  starting with `-` for diagnostics gated by a dedicated option
+  (`-Xdoclint` for theme `28`, and hidden `-XD` flags such as
+  `-XDfind=diamond`, `-XDfind=local`, `-XDfind=lambda`,
+  `-XDfind=method`, `-XDuseBeforeDeclarationWarning`, and
+  `-XDwarnOnAccessToMembers`).
+- Default-on state is declared directly on each descriptor in
+  `crates/vlie-common/src/diagnostics/kind.rs` via `default = off`
+  (`REQ-3415`, `REQ-9720`) and verified against `javac_default_lint` in
+  `crates/vlie-common/src/diagnostics/meta/mod.rs`, tracking `javac`'s
+  measured defaults rather than advisory-tier default-off rules: enabled
+  by default for `dep-ann` (from Java 9), `strictfp` (from Java 17),
+  `requires-transitive-automatic`, `opens`, `module`, `removal`,
+  `preview` (while preview is off; the preview-only warnings `J27022`
+  and `J33052` declare `default = off`), `identity`, `incubating`,
+  `always`, and `options`; disabled by default for every other category
+  and for `-Xdoclint` and `-XD*` option-gated diagnostics.
+- Off-by-default compiler-mirror warning checks gate their work
+  structurally (`check_enabled`), so disabled warnings incur zero
+  analysis cost on a default run.
+- Diagnostics gated by an option starting with `-` (including theme
+  `28`'s 18 `-Xdoclint` `Error` diagnostics) remain configurable because
+  `javac` compiles the source without that option.
+- An overriding method's extra `throws` clause covered after erasure
+  reports the warning `J13015 UncheckedOverrideThrows` in category
+  `unchecked` (off by default); the uncovered case reports the error
+  `J13006 OverrideThrowsBroaderChecked`.
+- Hidden `-XD` options passed to a compilation reach Vlie through its
+  compiler arguments, including `-XDforcePreview`,
+  `-XDprocess.packages`, `-XDfind=*`, `-XDuseBeforeDeclarationWarning`,
+  and `-XDwarnOnAccessToMembers`.
 
 ### Conformance
 
-`cargo xtask oracle --javac-examples` (`SPC-0815`) checks Vlie against `javac` 25's diagnostic examples:
+`cargo xtask oracle --javac-examples` (`SPC-0815`) checks Vlie against
+`javac` 25's diagnostic examples:
 
-- **Out of reach (driver-simulated I/O failures)**: `ClassCantWrite` and `ErrorReadingFile` are skipped because their driver mode simulates a file manager that fails to write or read, which no source tree reproduces.
-- **Skipped source files**: `ModuleNotFoundInModuleSourcePath` emits `J25046` on a file `javac` skips because `-m` names a module absent from its module source path, which the oracle leaves unjudged.
-- **Annotation-processor diagnostics**: Examples with annotation processors compare against the diagnostics `vlie sync` captures from the build's `javac`, matching `proc.messager` and `Filer` keys.
-- **Processor-generated bad class files (`InvalidDefaultInterface`, `InvalidStaticInterface`)**: `J33047 GeneratedClassFileUnreadable` (`SPC-1833`) reports `cant.access(bad.class.file.header)` from the build capture recorded during `vlie sync`; a source-only run without a capture cannot observe a class file written only by a running processor.
-- **Command-line class and package operands**: `J33044 ProcClassNamesWithoutProcessing` (`proc.no.explicit.annotation.processing.requested`), `J33045 ProcCantFindClass` (`proc.cant.find.class`), and `J33046 ProcPackageDoesNotExist` (`proc.package.does.not.exist`) cover forked `javac` invocations that pass class or package name operands (`SPC-1833`).
+- **Out of reach (driver-simulated I/O failures)**: `ClassCantWrite` and
+  `ErrorReadingFile` are skipped because their driver mode simulates a
+  file manager that fails to write or read, which no source tree
+  reproduces.
+- **Skipped source files**: `ModuleNotFoundInModuleSourcePath` emits
+  `J25046` on a file `javac` skips because `-m` names a module absent
+  from its module source path, which the oracle leaves unjudged.
+- **Annotation-processor diagnostics**: Examples with annotation
+  processors compare against the diagnostics `vlie sync` captures from
+  the build's `javac`, matching `proc.messager` and `Filer` keys.
+- **Processor-generated bad class files (`InvalidDefaultInterface`,
+  `InvalidStaticInterface`)**: `J33047 GeneratedClassFileUnreadable`
+  (`SPC-1833`) reports `cant.access(bad.class.file.header)` from the
+  build capture recorded during `vlie sync`; a source-only run without a
+  capture cannot observe a class file written only by a running
+  processor.
+- **Command-line class and package operands**:
+  `J33044 ProcClassNamesWithoutProcessing`
+  (`proc.no.explicit.annotation.processing.requested`),
+  `J33045 ProcCantFindClass` (`proc.cant.find.class`), and
+  `J33046 ProcPackageDoesNotExist` (`proc.package.does.not.exist`) cover
+  forked `javac` invocations that pass class or package name operands
+  (`SPC-1833`).
 
 ### Ranges
 
-A Java diagnostic whose code has a `javac` counterpart covers the erroneous construct, and the position `javac` 25 reports the same error at lies inside its range, at its start when the range is empty, or is the position recorded in `Diagnostic::reported_at` (`REQ-5353`):
+A Java diagnostic whose code has a `javac` counterpart covers the
+erroneous construct, and the position `javac` 25 reports the same error
+at lies inside its range, at its start when the range is empty, or is
+the position recorded in `Diagnostic::reported_at` (`REQ-5353`):
 
-- **Declaration-level errors**: apply to class, interface, enum, record, annotation type, module, method, constructor, field, and variable declarations; cover the declaration's header from its first modifier or declaration keyword to the end of its name, excluding annotations because annotations are constructs of their own and `javac` never reports a declaration error at one (`REQ-5354`).
+- **Declaration-level errors**: apply to class, interface, enum, record,
+  annotation type, module, method, constructor, field, and variable
+  declarations; cover the declaration's header from its first modifier
+  or declaration keyword to the end of its name, excluding annotations
+  because annotations are constructs of their own and `javac` never
+  reports a declaration error at one (`REQ-5354`).
 - **Annotation errors**: cover the entire annotation starting at `@`.
-- **Clause errors**: cover a single-type `catch` clause from `catch` through `)` (for example, `catch (Ex2 e)`), a `case` label from `case` through its last label (for example, `case 1`), and an `extends`, `implements`, `permits`, or `throws` clause from its keyword through the offending type or type list.
+- **Clause errors**: cover a single-type `catch` clause from `catch`
+  through `)` (for example, `catch (Ex2 e)`), a `case` label from `case`
+  through its last label (for example, `case 1`), and an `extends`,
+  `implements`, `permits`, or `throws` clause from its keyword through
+  the offending type or type list.
 - **Member selection errors**: cover `.` and the selected member name.
-- **Missing tokens**: use an empty range at `javac`'s reported position (`Diagnostic::at_point`).
+- **Missing tokens**: use an empty range at `javac`'s reported position
+  (`Diagnostic::at_point`).
 
-When a construct does not contain `javac`'s reported position—specifically for modifiers that `javac` reports at the declaration's name, and for syntax errors that `javac` reports after reading past the construct—the diagnostic records `javac`'s position in `Diagnostic::reported_at`, the gold file prints a `reported` line, and the theme specification documents the exception. If wider declaration-header ranges prove noisy in editors, those codes narrow to the declaration's name while recording `javac`'s position in `Diagnostic::reported_at`. `crates/vlie-testsuite/tests/it/counterparts.rs` checks every Java gold row with a recorded `javac` verdict against this invariant.
+When a construct does not contain `javac`'s reported
+position—specifically for modifiers that `javac` reports at the
+declaration's name, and for syntax errors that `javac` reports after
+reading past the construct—the diagnostic records `javac`'s position in
+`Diagnostic::reported_at`, the gold file prints a `reported` line, and
+the theme specification documents the exception. If wider
+declaration-header ranges prove noisy in editors, those codes narrow to
+the declaration's name while recording `javac`'s position in
+`Diagnostic::reported_at`.
+`crates/vlie-testsuite/tests/it/counterparts.rs` checks every Java gold
+row with a recorded `javac` verdict against this invariant.
 
 ### Card fields
 
-Each code card in a Java theme specification carries a header with the code and name, a description of the trigger condition, an example, a `Message`, a `Detection` rule (with a trailing `javac ref:` clause for compiler mirrors), an `Emission` line naming the owning stage, and a `Recovery` line. Cards whose default severity differs from `Error` state their severity and lint category explicitly.
+Each code card in a Java theme specification carries a header with the
+code and name, a description of the trigger condition, an example, a
+`Message`, a `Detection` rule (with a trailing `javac ref:` clause for
+compiler mirrors), an `Emission` line naming the owning stage, and a
+`Recovery` line. Cards whose default severity differs from `Error` state
+their severity and lint category explicitly.
 
 ## Failure paths
 
-- **Counterpart coverage**: All 691 Java descriptors carry an explicit counterpart — 671 `Counterpart::Javac` descriptors and 20 `Counterpart::VlieOnly` descriptors (`J33058`, `J33061`, `J33062`, `J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `J90001`, `J90002`).
-- **Permanent sequence holes**: Retired or unused numbers—including `J00020`, `J00023`, `J00025`, `J00026`, `J01013`, `J01014`, `J01055`, `J01067`, `J01074`, `J01096`, `J03004`, `J08035`–`J08039`, `J14007`, and `J14014`—remain unassigned permanent holes.
-- **Per-code requirement coverage**: Every Java `Error` descriptor other than `Counterpart::VlieOnly` internal codes (`J90001`, `J90002`) has at least one requirement in force naming its code, enforced by `crates/vlie-testsuite/tests/it/requirements.rs`.
+- **Counterpart coverage**: All 691 Java descriptors carry an explicit
+  counterpart — 671 `Counterpart::Javac` descriptors and 20
+  `Counterpart::VlieOnly` descriptors (`J33058`, `J33061`, `J33062`,
+  `J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `J90001`,
+  `J90002`).
+- **Permanent sequence holes**: Retired or unused numbers—including
+  `J00020`, `J00023`, `J00025`, `J00026`, `J01013`, `J01014`, `J01055`,
+  `J01067`, `J01074`, `J01096`, `J03004`, `J08035`–`J08039`, `J14007`,
+  and `J14014`—remain unassigned permanent holes.
+- **Per-code requirement coverage**: Every Java `Error` descriptor other
+  than `Counterpart::VlieOnly` internal codes (`J90001`, `J90002`) has
+  at least one requirement in force naming its code, enforced by
+  `crates/vlie-testsuite/tests/it/requirements.rs`.

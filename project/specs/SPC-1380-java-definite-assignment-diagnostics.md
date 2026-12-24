@@ -28,24 +28,60 @@ states:
 
 ## Status
 
-- **Implemented codes**: 10 (`J21001`–`J21010`) — all 10 are `Error` diagnostics.
+- **Implemented codes**: 10 (`J21001`–`J21010`) — all 10 are `Error`
+  diagnostics.
 - **Emitting crates**:
-- `vlie-cfg` (`flow_diagnostics.rs`, `field_init.rs`): `J21001`–`J21007`, `J21010`.
-- `vlie-infer` (`walk/final_fields.rs`, `walk/guard_assign.rs`): `J21006` (for `final` fields), `J21008` (`stage = Flow`), `J21009`.
+- `vlie-cfg` (`flow_diagnostics.rs`, `field_init.rs`):
+  `J21001`–`J21007`, `J21010`.
+- `vlie-infer` (`walk/final_fields.rs`, `walk/guard_assign.rs`):
+  `J21006` (for `final` fields), `J21008` (`stage = Flow`), `J21009`.
 
 ## Scope
 
-Theme `21` covers Java definite-assignment, definite-unassignment, and single-assignment rules across 10 implemented codes (`J21001` through `J21010`): unassigned local variables and blank `final` fields read before assignment or left unset by constructors (`J21001`, `J21004`), blank `final` variables assigned more than once or inside loops (`J21002`, `J21003`), reassignment of `final` parameters, initialized `final` locals, multi-catch parameters, and `final` fields (`J21005`, `J21006`), non-effectively-final captures by lambdas, inner/local classes, and switch guards (`J21007`), outer-variable assignment inside switch guards (`J21008`), and try-with-resources finality rules (`J21009`, `J21010`).
+Theme `21` covers Java definite-assignment, definite-unassignment, and
+single-assignment rules across 10 implemented codes (`J21001` through
+`J21010`): unassigned local variables and blank `final` fields read
+before assignment or left unset by constructors (`J21001`, `J21004`),
+blank `final` variables assigned more than once or inside loops
+(`J21002`, `J21003`), reassignment of `final` parameters, initialized
+`final` locals, multi-catch parameters, and `final` fields (`J21005`,
+`J21006`), non-effectively-final captures by lambdas, inner/local
+classes, and switch guards (`J21007`), outer-variable assignment inside
+switch guards (`J21008`), and try-with-resources finality rules
+(`J21009`, `J21010`).
 
 ## Boundary
 
 - **Stage split**:
-- Flow analysis (`vlie-cfg`): `flow_diagnostics` checks locals, parameters, captures, and try-with-resources variable references (`J21001`–`J21003`, `J21005`–`J21007`, `J21010`); `field_init` checks blank `final` instance and `static` fields over each class's field-initialization bodies (`J21001`–`J21004`).
-- Type inference (`vlie-infer`): `walk/final_fields.rs` reports `J21006` for `final` field assignments that the assigning body may not initialize and `J21009` for assignments to try-with-resources resource declarations; `walk/guard_assign.rs` reports `J21008` for simple assignments to outer variables or fields in switch guards (`stage = Flow`).
+- Flow analysis (`vlie-cfg`): `flow_diagnostics` checks locals,
+  parameters, captures, and try-with-resources variable references
+  (`J21001`–`J21003`, `J21005`–`J21007`, `J21010`); `field_init` checks
+  blank `final` instance and `static` fields over each class's
+  field-initialization bodies (`J21001`–`J21004`).
+- Type inference (`vlie-infer`): `walk/final_fields.rs` reports `J21006`
+  for `final` field assignments that the assigning body may not
+  initialize and `J21009` for assignments to try-with-resources resource
+  declarations; `walk/guard_assign.rs` reports `J21008` for simple
+  assignments to outer variables or fields in switch guards
+  (`stage = Flow`).
 - **Severity**: All 10 codes (`J21001`–`J21010`) have `Error` severity.
-- **Dataflow lattice**: Flow analysis tracks per-variable definite assignment (intersection merge) and possible assignment (union merge) over the per-function CFG; on unknown or error branches it conservatively treats values as initialized to avoid false positives. Per-binding definite-assignment and single-assignment checks run even on bodies with `Expr::Missing` nodes because lowering keeps binding read/write ops sound.
-- **Attribution-error suppression**: Blank `final` field flow diagnostics are checked across the whole class and dropped when an attribution `Error` stands anywhere in that class (where javac does not run class-level flow analysis). Flow diagnostics inside a method, constructor, initializer, or initialized field are dropped only by an attribution `Error` in that body.
-- **Adjacent themes**: Assigning to `this` is `J07009` (`AssignmentToThis`, theme `07`); reading an instance field in an early construction context before `super(...)` / `this(...)` is `J24002` (theme `24`, `SPC-1440`).
+- **Dataflow lattice**: Flow analysis tracks per-variable definite
+  assignment (intersection merge) and possible assignment (union merge)
+  over the per-function CFG; on unknown or error branches it
+  conservatively treats values as initialized to avoid false positives.
+  Per-binding definite-assignment and single-assignment checks run even
+  on bodies with `Expr::Missing` nodes because lowering keeps binding
+  read/write ops sound.
+- **Attribution-error suppression**: Blank `final` field flow
+  diagnostics are checked across the whole class and dropped when an
+  attribution `Error` stands anywhere in that class (where javac does
+  not run class-level flow analysis). Flow diagnostics inside a method,
+  constructor, initializer, or initialized field are dropped only by an
+  attribution `Error` in that body.
+- **Adjacent themes**: Assigning to `this` is `J07009`
+  (`AssignmentToThis`, theme `07`); reading an instance field in an
+  early construction context before `super(...)` / `this(...)` is
+  `J24002` (theme `24`, `SPC-1440`).
 
 ## Behaviour
 
@@ -62,115 +98,266 @@ Theme `21` covers Java definite-assignment, definite-unassignment, and single-as
 | `J21009` | `TryResourceAssignment`                        | `Error` | type inference                  | `compiler.err.try.resource.may.not.be.assigned`                                                |
 | `J21010` | `TryResourceNotEffectivelyFinal`               | `Error` | flow analysis                   | `compiler.err.try.with.resources.expr.effectively.final.var`                                   |
 
-Variable names quoted in diagnostic messages are interpolated from the offending identifier.
+Variable names quoted in diagnostic messages are interpolated from the
+offending identifier.
 
 ### Blank final fields in every constructor
 
-A blank `final` instance field that is not definitely assigned at the end of a constructor that does not invoke `this(...)` is an `Error`, whether the class declares that constructor or relies on the default constructor (REQ-9754, JLS 8.3.1.2, 16.9). Field initialization is checked for every class: top-level, member, local, and anonymous (REQ-9781), folding constant conditions with the constant evaluator just as method bodies do.
+A blank `final` instance field that is not definitely assigned at the
+end of a constructor that does not invoke `this(...)` is an `Error`,
+whether the class declares that constructor or relies on the default
+constructor (REQ-9754, JLS 8.3.1.2, 16.9). Field initialization is
+checked for every class: top-level, member, local, and anonymous
+(REQ-9781), folding constant conditions with the constant evaluator just
+as method bodies do.
 
-One `vlie_hir::JavaFieldInitLowering` context indexes the file's declarations for every initialization path in the field-initialization pass, including local and anonymous classes. Each path is lowered as a flow body: blank `final` fields are declared first without values, followed by the constructor's parameters in an inner scope so parameters shadow fields while `this.x` always names the field. Field initializers and initializer blocks execute in source order where the superclass constructor returns (JLS 12.5): at an explicit `super(...)` after any prologue statements, or before the body otherwise, lowered in the fields' scope so constructor parameters and locals do not shadow them. The same flow engine checks reads before assignment (`J21001`) and duplicate assignments (`J21002`, or `J21003` across a loop back edge):
+One `vlie_hir::JavaFieldInitLowering` context indexes the file's
+declarations for every initialization path in the field-initialization
+pass, including local and anonymous classes. Each path is lowered as a
+flow body: blank `final` fields are declared first without values,
+followed by the constructor's parameters in an inner scope so parameters
+shadow fields while `this.x` always names the field. Field initializers
+and initializer blocks execute in source order where the superclass
+constructor returns (JLS 12.5): at an explicit `super(...)` after any
+prologue statements, or before the body otherwise, lowered in the
+fields' scope so constructor parameters and locals do not shadow them.
+The same flow engine checks reads before assignment (`J21001`) and
+duplicate assignments (`J21002`, or `J21003` across a loop back edge):
 
-- A class with no declared constructor reports `J21004` at the field's declarator.
-- A declared constructor that can complete normally with a field unassigned reports `J21001` at the constructor body's closing brace (paths ending in `throw` require no assignment).
-- A plugin-added constructor carrying `assigns` (`FieldInit::PluginConstructor`, `REQ-1509`) is checked alongside source constructors: instance field initializers and instance initializer blocks run in source order, then each named field is assigned once, reporting unassigned blank `final` fields (`J21001`) and already-assigned fields (`J21002`) at the constructor's `origin` annotation (or its cause declaration when `origin` is omitted).
-- Fields made `final` by a processor plugin (`modify(final = True)`, such as `@Value` and `@FieldDefaults(makeFinal = true)`) count as blank `final` fields in `field_init`, reporting `J21004` at the field declarator when no constructor exists and `J21001` at a constructor that leaves them unassigned.
-- A constructor delegating via `this(...)` (first or after a prologue, JLS 8.8.7) runs no initializers and treats every blank `final` field as assigned at the `this(...)` call (JLS 16.9); a field the prologue may have assigned reports `J21002` at the `this(...)` invocation, any assignment after `this(...)` reports `J21002`, and the constructor's end is not checked.
-- Reading an instance field in an early construction context (prologue or explicit constructor invocation arguments) is `J24002` (`SPC-1440`), not `J21001`.
-- Blank `static final` fields are checked identically over the class's static initializers; one left unassigned reports `J21001` at its declarator.
+- A class with no declared constructor reports `J21004` at the field's
+  declarator.
+- A declared constructor that can complete normally with a field
+  unassigned reports `J21001` at the constructor body's closing brace
+  (paths ending in `throw` require no assignment).
+- A plugin-added constructor carrying `assigns`
+  (`FieldInit::PluginConstructor`, `REQ-1509`) is checked alongside
+  source constructors: instance field initializers and instance
+  initializer blocks run in source order, then each named field is
+  assigned once, reporting unassigned blank `final` fields (`J21001`)
+  and already-assigned fields (`J21002`) at the constructor's `origin`
+  annotation (or its cause declaration when `origin` is omitted).
+- Fields made `final` by a processor plugin (`modify(final = True)`,
+  such as `@Value` and `@FieldDefaults(makeFinal = true)`) count as
+  blank `final` fields in `field_init`, reporting `J21004` at the field
+  declarator when no constructor exists and `J21001` at a constructor
+  that leaves them unassigned.
+- A constructor delegating via `this(...)` (first or after a prologue,
+  JLS 8.8.7) runs no initializers and treats every blank `final` field
+  as assigned at the `this(...)` call (JLS 16.9); a field the prologue
+  may have assigned reports `J21002` at the `this(...)` invocation, any
+  assignment after `this(...)` reports `J21002`, and the constructor's
+  end is not checked.
+- Reading an instance field in an early construction context (prologue
+  or explicit constructor invocation arguments) is `J24002`
+  (`SPC-1440`), not `J21001`.
+- Blank `static final` fields are checked identically over the class's
+  static initializers; one left unassigned reports `J21001` at its
+  declarator.
 
 ### Effective finality
 
-A local variable or parameter is effectively final exactly when JLS 4.12.4 makes it so: a declarator with an initializer is never assigned again, and a declarator without an initializer is definitely unassigned and not definitely assigned before each assignment to it, determined from the possibly-assigned dataflow state rather than a per-binding write count (REQ-9733).
+A local variable or parameter is effectively final exactly when JLS
+4.12.4 makes it so: a declarator with an initializer is never assigned
+again, and a declarator without an initializer is definitely unassigned
+and not definitely assigned before each assignment to it, determined
+from the possibly-assigned dataflow state rather than a per-binding
+write count (REQ-9733).
 
 ### J21001 VariableMightNotBeInitialized
 
-Forward definite-assignment dataflow (assigned-variable bitsets with intersection merge over predecessors, parameters and pattern bindings seeded assigned) is solved to a fixed point over the per-function CFG (including nested lambdas) and over class field-initialization bodies. Any read of a local variable or blank `final` field whose bit is clear in the in-state fires `J21001` (REQ-5000, REQ-9754), in unreachable code too, as javac reports: code after a `return` starts with every variable definitely assigned (JLS 16), so a read there fires only for a local declared in that code, and a method reference `local::m` reads its receiver (JLS 15.13.3). Also fires at a declared constructor's closing brace, at a plugin-added constructor's `origin` annotation (or cause declaration), or at a blank `static final` field's declarator when normal completion leaves a blank `final` field—including one made `final` by a processor plugin—unassigned (`REQ-1509`). Each constructor return incorporates the effects of the `finally` blocks it leaves. A return inside an inner `finally` still runs an enclosing `finally`, so a blank `final` field assigned there is initialized on the resulting return path (JLS 14.20.2, SPC-0620).
+Forward definite-assignment dataflow (assigned-variable bitsets with
+intersection merge over predecessors, parameters and pattern bindings
+seeded assigned) is solved to a fixed point over the per-function CFG
+(including nested lambdas) and over class field-initialization bodies.
+Any read of a local variable or blank `final` field whose bit is clear
+in the in-state fires `J21001` (REQ-5000, REQ-9754), in unreachable code
+too, as javac reports: code after a `return` starts with every variable
+definitely assigned (JLS 16), so a read there fires only for a local
+declared in that code, and a method reference `local::m` reads its
+receiver (JLS 15.13.3). Also fires at a declared constructor's closing
+brace, at a plugin-added constructor's `origin` annotation (or cause
+declaration), or at a blank `static final` field's declarator when
+normal completion leaves a blank `final` field—including one made
+`final` by a processor plugin—unassigned (`REQ-1509`). Each constructor
+return incorporates the effects of the `finally` blocks it leaves. A
+return inside an inner `finally` still runs an enclosing `finally`, so a
+blank `final` field assigned there is initialized on the resulting
+return path (JLS 14.20.2, SPC-0620).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.var.might.not.have.been.initialized`
-- Message: `"Variable 'x' might not have been initialized. Ensure it is assigned on every path before it is read."`
+- Message:
+  `"Variable 'x' might not have been initialized. Ensure it is assigned on every path before it is read."`
 
 ### J21002 FinalVariableMightAlreadyBeAssigned
 
-A `PossiblyAssigned` union analysis (union merge, with declarations resetting their local) runs beside definite assignment. Unreachable code starts with every variable definitely unassigned, so a blank `final` declared there and assigned twice fires as javac reports, while a live join reads only its live predecessors. At a write to a blank `final` local or field, `final_write_violations` classifies the write as javac's flow analysis does: if the variable is possibly assigned before the write along forward edges on the first pass of every loop, it fires `J21002` (REQ-5001)—covering sequential double assignments (`x = 1; x = 2;`), loop-local `final`s assigned twice in one iteration, constructor prologues assigning a field before `this(...)` or before an initializer block, and plugin-added constructors (`FieldInit::PluginConstructor`, `REQ-1509`) assigning a field an initializer already assigned (reported at the constructor's `origin` annotation or cause declaration). If it is possibly assigned only through a loop back edge, `J21003` fires instead. A `break` or `continue` in a `finally` uses that block’s enclosing targets, so an assignment on the path into the copy does not flow back into a loop or switch inside the protected region (SPC-0620).
+A `PossiblyAssigned` union analysis (union merge, with declarations
+resetting their local) runs beside definite assignment. Unreachable code
+starts with every variable definitely unassigned, so a blank `final`
+declared there and assigned twice fires as javac reports, while a live
+join reads only its live predecessors. At a write to a blank `final`
+local or field, `final_write_violations` classifies the write as javac's
+flow analysis does: if the variable is possibly assigned before the
+write along forward edges on the first pass of every loop, it fires
+`J21002` (REQ-5001)—covering sequential double assignments
+(`x = 1; x = 2;`), loop-local `final`s assigned twice in one iteration,
+constructor prologues assigning a field before `this(...)` or before an
+initializer block, and plugin-added constructors
+(`FieldInit::PluginConstructor`, `REQ-1509`) assigning a field an
+initializer already assigned (reported at the constructor's `origin`
+annotation or cause declaration). If it is possibly assigned only
+through a loop back edge, `J21003` fires instead. A `break` or
+`continue` in a `finally` uses that block’s enclosing targets, so an
+assignment on the path into the copy does not flow back into a loop or
+switch inside the protected region (SPC-0620).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.var.might.already.be.assigned`
-- Message: `"Variable 'x' might already have been assigned. A 'final' variable can be assigned only once."`
+- Message:
+  `"Variable 'x' might already have been assigned. A 'final' variable can be assigned only once."`
 
 ### J21003 FinalVariableAssignedInLoop
 
-An assignment or increment inside a loop to a blank `final` local or field that is not definitely unassigned before the write solely because of a loop back edge fires `J21003` (REQ-5002, `SPC-0620`). Because a declaration resets its variable, a loop-local `final` starts unassigned on each iteration (firing only if assigned twice in one iteration), and `while (true) { x = 1; break; }` is valid.
+An assignment or increment inside a loop to a blank `final` local or
+field that is not definitely unassigned before the write solely because
+of a loop back edge fires `J21003` (REQ-5002, `SPC-0620`). Because a
+declaration resets its variable, a loop-local `final` starts unassigned
+on each iteration (firing only if assigned twice in one iteration), and
+`while (true) { x = 1; break; }` is valid.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.var.might.be.assigned.in.loop`
-- Message: `"Variable 'x' might be assigned more than once — its assignment is inside a loop. A 'final' variable can be assigned only once."`
+- Message:
+  `"Variable 'x' might be assigned more than once — its assignment is inside a loop. A 'final' variable can be assigned only once."`
 
 ### J21004 FinalFieldNotInitializedInDefaultConstructor
 
-A class with no declared constructor receives a default constructor that runs only instance field initializers and instance initializer blocks; any blank `final` instance field (non-`static`, no `=` initializer, including a field made `final` by a processor plugin) not definitely assigned by those initializers fires `J21004` at its declarator (REQ-5003, REQ-1509).
+A class with no declared constructor receives a default constructor that
+runs only instance field initializers and instance initializer blocks;
+any blank `final` instance field (non-`static`, no `=` initializer,
+including a field made `final` by a processor plugin) not definitely
+assigned by those initializers fires `J21004` at its declarator
+(REQ-5003, REQ-1509).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.var.not.initialized.in.default.constructor`
-- Message: `"Final field 'x' is not initialized by the default constructor. Add a field initializer, or declare a constructor that assigns it."`
+- Message:
+  `"Final field 'x' is not initialized by the default constructor. Add a field initializer, or declare a constructor that assigns it."`
 
 ### J21005 FinalParameterAssignment
 
-A write (`CfgOp::Write`) to a `final` parameter (`is_mutable == false`, seeded assigned in definite assignment) fires `J21005` (REQ-5004).
+A write (`CfgOp::Write`) to a `final` parameter (`is_mutable == false`,
+seeded assigned in definite assignment) fires `J21005` (REQ-5004).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.final.parameter.may.not.be.assigned`
-- Message: `"Final parameter 'p' cannot be assigned. Remove 'final', or copy it into a local variable."`
+- Message:
+  `"Final parameter 'p' cannot be assigned. Remove 'final', or copy it into a local variable."`
 
-A single-type `catch` parameter declared `final` fires `J21005` too, as javac reports it. A multi-`catch` parameter is implicitly final and fires `J21006`, declared `final` or not.
+A single-type `catch` parameter declared `final` fires `J21005` too, as
+javac reports it. A multi-`catch` parameter is implicitly final and
+fires `J21006`, declared `final` or not.
 
 ### J21006 AssignmentToFinal
 
-Fires for assignments to `final` variables and fields that cannot be assigned regardless of control flow (REQ-6027, REQ-6028).
+Fires for assignments to `final` variables and fields that cannot be
+assigned regardless of control flow (REQ-6027, REQ-6028).
 
-For locals and parameters (`vlie-cfg`), a `CfgOp::Write` to a `final` local (`is_mutable == false`, including plugin-finalized locals such as Lombok `val`) whose declaration supplied an initializer, to an implicitly final multi-catch parameter (JLS 11.2.3, typed as the least upper bound of its alternatives), or to a `final` pattern variable fires `J21006`. Blank `final` locals are handled by flow analysis (`J21002`, `J21003`). Single-type catch parameters and pattern variables without explicit `final` are mutable (JEP 394, Java 16) and are never flagged (REQ-5007).
+For locals and parameters (`vlie-cfg`), a `CfgOp::Write` to a `final`
+local (`is_mutable == false`, including plugin-finalized locals such as
+Lombok `val`) whose declaration supplied an initializer, to an
+implicitly final multi-catch parameter (JLS 11.2.3, typed as the least
+upper bound of its alternatives), or to a `final` pattern variable fires
+`J21006`. Blank `final` locals are handled by flow analysis (`J21002`,
+`J21003`). Single-type catch parameters and pattern variables without
+explicit `final` are mutable (JEP 394, Java 16) and are never flagged
+(REQ-5007).
 
-For `final` fields (`vlie-infer`, `walk/final_fields.rs`), assignments to a `final` field that the assigning body may not initialize—in a method, to another class's field, through a receiver other than simple name or `this.name`, to a `static` field from an instance body or vice versa, or to any compile-time constant—fire `J21006`. Assignments to blank `final` fields in their own class's constructors or initializers are left to flow analysis.
+For `final` fields (`vlie-infer`, `walk/final_fields.rs`), assignments
+to a `final` field that the assigning body may not initialize—in a
+method, to another class's field, through a receiver other than simple
+name or `this.name`, to a `static` field from an instance body or vice
+versa, or to any compile-time constant—fire `J21006`. Assignments to
+blank `final` fields in their own class's constructors or initializers
+are left to flow analysis.
 
-- Level: `Error` | Stage: flow analysis (`vlie-cfg`) and type inference (`vlie-infer`)
-- javac ref: `compiler.err.cant.assign.val.to.var`, `compiler.err.multicatch.parameter.may.not.be.assigned`
-- Message: `"Cannot assign to final variable 'x'. Remove 'final', or assign only once at initialization."`
+- Level: `Error` | Stage: flow analysis (`vlie-cfg`) and type inference
+  (`vlie-infer`)
+- javac ref: `compiler.err.cant.assign.val.to.var`,
+  `compiler.err.multicatch.parameter.may.not.be.assigned`
+- Message:
+  `"Cannot assign to final variable 'x'. Remove 'final', or assign only once at initialization."`
 
 ### J21007 NonEffectivelyFinalCapture
 
-A reference inside a lambda body, local or anonymous class body (including qualified anonymous class creations such as `outer.new Nested {}`, REQ-5723), or switch guard to a local variable or parameter declared outside it that is neither `final` nor effectively final (per JLS 4.12.4) fires `J21007` once per captured binding (REQ-5006, REQ-9748, JLS 6.3.2, 8.1.3, 15.27.2). Each nested body is analyzed as a nested graph seeded with the enclosing state (`SPC-0620`); bindings declared inside the nested body and fields shadowing outer locals are not captures. An assignment inside a lambda or inner class to an outer local fires at the assigned name and renders the local non-effectively-final for every capture.
+A reference inside a lambda body, local or anonymous class body
+(including qualified anonymous class creations such as
+`outer.new Nested {}`, REQ-5723), or switch guard to a local variable or
+parameter declared outside it that is neither `final` nor effectively
+final (per JLS 4.12.4) fires `J21007` once per captured binding
+(REQ-5006, REQ-9748, JLS 6.3.2, 8.1.3, 15.27.2). Each nested body is
+analyzed as a nested graph seeded with the enclosing state (`SPC-0620`);
+bindings declared inside the nested body and fields shadowing outer
+locals are not captures. An assignment inside a lambda or inner class to
+an outer local fires at the assigned name and renders the local
+non-effectively-final for every capture.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.cant.ref.non.effectively.final.var`
-- Message: `"Local variable 'n' referenced from a lambda expression must be final or effectively final. Avoid reassigning it, or copy it into a final local."` (context is `a lambda expression`, `a guard`, or `an inner class`, matching javac's `compiler.misc.lambda`, `compiler.misc.guard`, and `compiler.misc.inner.cls`)
+- Message:
+  `"Local variable 'n' referenced from a lambda expression must be final or effectively final. Avoid reassigning it, or copy it into a final local."`
+  (context is `a lambda expression`, `a guard`, or `an inner class`,
+  matching javac's `compiler.misc.lambda`, `compiler.misc.guard`, and
+  `compiler.misc.inner.cls`)
 
 ### J21008 GuardAssignsOuterVariable
 
-A switch `case` guard may assign only variables it declares itself (such as a pattern variable of its own `instanceof` or a local inside a lambda in the guard): a simple assignment `=` in a guard to an outer local variable or a field fires `J21008` at the assignment target (REQ-5394, JLS 14.11.1). Compound assignments, `++`, and `--` also read the variable and are reported first by `J21007`, matching javac. Because javac checks this rule in flow analysis, `J21008` carries `stage = Flow` and is dropped when the body has an attribution `Error`.
+A switch `case` guard may assign only variables it declares itself (such
+as a pattern variable of its own `instanceof` or a local inside a lambda
+in the guard): a simple assignment `=` in a guard to an outer local
+variable or a field fires `J21008` at the assignment target (REQ-5394,
+JLS 14.11.1). Compound assignments, `++`, and `--` also read the
+variable and are reported first by `J21007`, matching javac. Because
+javac checks this rule in flow analysis, `J21008` carries `stage = Flow`
+and is dropped when the body has an attribution `Error`.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`, `stage = Flow`)
 - javac ref: `compiler.err.cannot.assign.not.declared.guard`
-- Message: `"This guard assigns '{0}', which it doesn't declare. A guard may assign only its own variables; move the assignment into the case body."`
+- Message:
+  `"This guard assigns '{0}', which it doesn't declare. A guard may assign only its own variables; move the assignment into the case body."`
 
 ### J21009 TryResourceAssignment
 
-An assignment, compound assignment, increment, or decrement targeting a resource variable declared in a try-with-resources header fires `J21009` at the target in place of `J21006` (REQ-5395, JLS 14.20.3). Type inference emits `J21009`, and flow analysis excludes try-with-resources resource declarations from its single-assignment checks.
+An assignment, compound assignment, increment, or decrement targeting a
+resource variable declared in a try-with-resources header fires `J21009`
+at the target in place of `J21006` (REQ-5395, JLS 14.20.3). Type
+inference emits `J21009`, and flow analysis excludes try-with-resources
+resource declarations from its single-assignment checks.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)
 - javac ref: `compiler.err.try.resource.may.not.be.assigned`
-- Message: `"Resource '{0}' of a try-with-resources statement is implicitly final and can't be assigned. Declare another variable for the new value."`
+- Message:
+  `"Resource '{0}' of a try-with-resources statement is implicitly final and can't be assigned. Declare another variable for the new value."`
 
 ### J21010 TryResourceNotEffectivelyFinal
 
-A try-with-resources resource naming an existing local variable (Java 9+) fires `J21010` at the resource when that variable is neither `final` nor effectively final (REQ-5396, JLS 14.20.3). Flow analysis locates such resources via the expression statement lowering preserves with a `NAME_EXPR` pointer.
+A try-with-resources resource naming an existing local variable (Java
+9+) fires `J21010` at the resource when that variable is neither `final`
+nor effectively final (REQ-5396, JLS 14.20.3). Flow analysis locates
+such resources via the expression statement lowering preserves with a
+`NAME_EXPR` pointer.
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
-- javac ref: `compiler.err.try.with.resources.expr.effectively.final.var`
-- Message: `"Variable '{0}' is used as a try-with-resources resource, so it must be final or effectively final. Stop reassigning it, or declare the resource in the 'try'."`
+- javac ref:
+  `compiler.err.try.with.resources.expr.effectively.final.var`
+- Message:
+  `"Variable '{0}' is used as a try-with-resources resource, so it must be final or effectively final. Stop reassigning it, or declare the resource in the 'try'."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                     | What the fixture shows                                                                                                                                                                                                    |
 | -------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

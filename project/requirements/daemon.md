@@ -13,9 +13,13 @@ revised: 2026-12-19
 - revised: 2026-12-19
 - verification: behavioural
 
-After a `.star` file, an extension manifest, or the extension lock file changes in a workspace, the next request the `vlied` daemon answers for that workspace MUST use the updated scripts and extensions.
+After a `.star` file, an extension manifest, or the extension lock file
+changes in a workspace, the next request the `vlied` daemon answers for
+that workspace MUST use the updated scripts and extensions.
 
-A cold CLI process reads scripts and extensions afresh on every invocation, so retaining stale definitions in the daemon would cause daemon-backed calls to diverge from standalone runs.
+A cold CLI process reads scripts and extensions afresh on every
+invocation, so retaining stale definitions in the daemon would cause
+daemon-backed calls to diverge from standalone runs.
 
 ## REQ-0676
 
@@ -25,9 +29,12 @@ A cold CLI process reads scripts and extensions afresh on every invocation, so r
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-The user MUST be able to stop the running `vlied` daemon, or unload a single workspace hosted by it, with one command.
+The user MUST be able to stop the running `vlied` daemon, or unload a
+single workspace hosted by it, with one command.
 
-Because `vlied` starts automatically in the background on demand, users must have a direct command to release a workspace's resources or shut down the daemon cleanly without manually locating and killing processes.
+Because `vlied` starts automatically in the background on demand, users
+must have a direct command to release a workspace's resources or shut
+down the daemon cleanly without manually locating and killing processes.
 
 ## REQ-0760
 
@@ -37,9 +44,13 @@ Because `vlied` starts automatically in the background on demand, users must hav
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-Vlie MUST offer a multiplexed daemon (`vlied`) that keeps workspace analysis warm in memory across CLI, MCP, and script calls.
+Vlie MUST offer a multiplexed daemon (`vlied`) that keeps workspace
+analysis warm in memory across CLI, MCP, and script calls.
 
-A fresh process incurs hundreds of milliseconds to several seconds of startup and indexing overhead before analyzing anything, and a cold process lacks in-memory usage indexes, forcing workspace-wide queries to resolve every candidate file from scratch.
+A fresh process incurs hundreds of milliseconds to several seconds of
+startup and indexing overhead before analyzing anything, and a cold
+process lacks in-memory usage indexes, forcing workspace-wide queries to
+resolve every candidate file from scratch.
 
 ## REQ-0761
 
@@ -49,9 +60,11 @@ A fresh process incurs hundreds of milliseconds to several seconds of startup an
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-When no daemon serves a workspace, the first call that can use one MUST start it with no action from the user.
+When no daemon serves a workspace, the first call that can use one MUST
+start it with no action from the user.
 
-The owner wants an agent never to think about the daemon's lifecycle (the owner's instruction of 2026-12-06).
+The owner wants an agent never to think about the daemon's lifecycle
+(the owner's instruction of 2026-12-06).
 
 ## REQ-0762
 
@@ -61,9 +74,11 @@ The owner wants an agent never to think about the daemon's lifecycle (the owner'
 - verification: behavioural
 - tests: [tests/it/engine.rs, crates/vlied/tests/it/main.rs]
 
-A caller MUST be able to run any command without connecting to a daemon and without spawning one.
+A caller MUST be able to run any command without connecting to a daemon
+and without spawning one.
 
-CI jobs, containers, and benchmarks require self-contained invocations that leave no background daemon process running after the command exits.
+CI jobs, containers, and benchmarks require self-contained invocations
+that leave no background daemon process running after the command exits.
 
 ## REQ-0763
 
@@ -73,9 +88,13 @@ CI jobs, containers, and benchmarks require self-contained invocations that leav
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-A daemon (`vlied`) that has served no call for its configured idle timeout MUST exit, with ten minutes as the default idle timeout unless the user configures another value.
+A daemon (`vlied`) that has served no call for its configured idle
+timeout MUST exit, with ten minutes as the default idle timeout unless
+the user configures another value.
 
-Exiting automatically after an idle period reclaims memory promptly once interactive or agent activity stops, especially when multiple workspaces have been loaded.
+Exiting automatically after an idle period reclaims memory promptly once
+interactive or agent activity stops, especially when multiple workspaces
+have been loaded.
 
 ## REQ-0764
 
@@ -85,9 +104,12 @@ Exiting automatically after an idle period reclaims memory promptly once interac
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-The user MUST be able to list the workspaces currently served by the daemon (`vlied`), such as through `vlie daemon status`.
+The user MUST be able to list the workspaces currently served by the
+daemon (`vlied`), such as through `vlie daemon status`.
 
-Because the daemon can start automatically in the background without manual invocation, users need a direct way to inspect which workspaces are loaded and consuming resources.
+Because the daemon can start automatically in the background without
+manual invocation, users need a direct way to inspect which workspaces
+are loaded and consuming resources.
 
 ## REQ-0765
 
@@ -96,9 +118,14 @@ Because the daemon can start automatically in the background without manual invo
 - revised: 2026-12-19
 - verification: behavioural
 
-On Linux and macOS, an idle daemon (`vlied`) MUST exit when the operating system reports memory pressure; a daemon actively serving a call MUST finish that call before exiting.
+On Linux and macOS, an idle daemon (`vlied`) MUST exit when the
+operating system reports memory pressure; a daemon actively serving a
+call MUST finish that call before exiting.
 
-A warm daemon retains workspace analysis state in memory that can exceed 100 MB even for a small project, so exiting when idle under OS memory pressure avoids starving foreground workloads without aborting in-flight requests.
+A warm daemon retains workspace analysis state in memory that can exceed
+100 MB even for a small project, so exiting when idle under OS memory
+pressure avoids starving foreground workloads without aborting in-flight
+requests.
 
 ## REQ-0766
 
@@ -107,9 +134,15 @@ A warm daemon retains workspace analysis state in memory that can exceed 100 MB 
 - revised: 2026-12-19
 - verification: behavioural
 
-A daemon's answer about a file no editor holds unsaved MUST reflect every change to it written to disk before the call was sent, including when the operating system dropped file-watcher events.
+A daemon's answer about a file no editor holds unsaved MUST reflect
+every change to it written to disk before the call was sent, including
+when the operating system dropped file-watcher events.
 
-Callers such as agents edit files directly on disk between calls, so answering from stale text before an edit reports defects that were already fixed. Files held with unsaved changes in an editor are excluded because the editor's language server ignores disk events while an unsaved overlay is open.
+Callers such as agents edit files directly on disk between calls, so
+answering from stale text before an edit reports defects that were
+already fixed. Files held with unsaved changes in an editor are excluded
+because the editor's language server ignores disk events while an
+unsaved overlay is open.
 
 ## REQ-0767
 
@@ -118,9 +151,13 @@ Callers such as agents edit files directly on disk between calls, so answering f
 - revised: 2026-12-19
 - verification: behavioural
 
-An answer about a file an editor holds with unsaved changes MUST state whether it reflects the editor's unsaved text or the text on disk.
+An answer about a file an editor holds with unsaved changes MUST state
+whether it reflects the editor's unsaved text or the text on disk.
 
-An editor's language server ignores disk events for a file it holds open with unsaved edits, so the editor buffer and the on-disk file can diverge; callers that read or modify files on disk need to know which text version produced the answer.
+An editor's language server ignores disk events for a file it holds open
+with unsaved edits, so the editor buffer and the on-disk file can
+diverge; callers that read or modify files on disk need to know which
+text version produced the answer.
 
 ## REQ-0768
 
@@ -128,11 +165,20 @@ An editor's language server ignores disk events for a file it holds open with un
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/it/engine.rs, tests/it/build_id.rs, crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs]
+- tests: [tests/it/engine.rs, tests/it/build_id.rs,
+  crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs]
 
-A client whose binary version, store format, or launch options differ from a running daemon's MUST get its answer from a process that matches it, never from that daemon.
+A client whose binary version, store format, or launch options differ
+from a running daemon's MUST get its answer from a process that matches
+it, never from that daemon.
 
-An editor's bundled binary and the `vlie` executable on `PATH` are installed separately and can differ in version, build, or launch flags, so answering from a mismatched daemon would apply the wrong rules or schema. Changes to workspace configuration files such as `.vlie.toml` are not a mismatch, because the daemon reloads those files live. The linked tests cover the `vlie` and `vlied` build ID check and the local transport’s refusal of a different build ID.
+An editor's bundled binary and the `vlie` executable on `PATH` are
+installed separately and can differ in version, build, or launch flags,
+so answering from a mismatched daemon would apply the wrong rules or
+schema. Changes to workspace configuration files such as `.vlie.toml`
+are not a mismatch, because the daemon reloads those files live. The
+linked tests cover the `vlie` and `vlied` build ID check and the local
+transport’s refusal of a different build ID.
 
 ## REQ-0769
 
@@ -142,9 +188,14 @@ An editor's bundled binary and the `vlie` executable on `PATH` are installed sep
 - verification: behavioural
 - tests: [crates/vlie-ipc/tests/local.rs]
 
-The channel between a client and its daemon MUST work on macOS, Linux, and Windows for a workspace at any path depth.
+The channel between a client and its daemon MUST work on macOS, Linux,
+and Windows for a workspace at any path depth.
 
-Unix domain socket paths are limited to 104 bytes on macOS and 108 bytes on Linux, so placing a socket directly inside a deep workspace directory fails to bind, and Windows supports Unix domain sockets only in a reduced form, requiring short runtime-directory socket paths on Unix and named pipes on Windows.
+Unix domain socket paths are limited to 104 bytes on macOS and 108 bytes
+on Linux, so placing a socket directly inside a deep workspace directory
+fails to bind, and Windows supports Unix domain sockets only in a
+reduced form, requiring short runtime-directory socket paths on Unix and
+named pipes on Windows.
 
 ## REQ-0770
 
@@ -152,11 +203,17 @@ Unix domain socket paths are limited to 104 bytes on macOS and 108 bytes on Linu
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-ipc/src/sys/unix.rs, crates/vlie-ipc/src/sys/windows.rs]
+- tests: [crates/vlie-ipc/src/sys/unix.rs,
+  crates/vlie-ipc/src/sys/windows.rs]
 
-A daemon MUST accept calls only from processes running as the user who started it.
+A daemon MUST accept calls only from processes running as the user who
+started it.
 
-A daemon reads the user's source code and can write files and execute scripts, so its IPC channel must enforce per-user ownership and peer credential checks, including mode `0700` user-owned directories with peer-UID verification on Unix and an explicit user-only security descriptor with peer-SID verification on Windows named pipes.
+A daemon reads the user's source code and can write files and execute
+scripts, so its IPC channel must enforce per-user ownership and peer
+credential checks, including mode `0700` user-owned directories with
+peer-UID verification on Unix and an explicit user-only security
+descriptor with peer-SID verification on Windows named pipes.
 
 ## REQ-0771
 
@@ -166,9 +223,13 @@ A daemon reads the user's source code and can write files and execute scripts, s
 - verification: behavioural
 - tests: [crates/vlie-ipc/tests/local.rs]
 
-A client MUST NOT treat a channel left behind by a terminated daemon as a live daemon.
+A client MUST NOT treat a channel left behind by a terminated daemon as
+a live daemon.
 
-A Unix domain socket file can outlive the process that created it after a crash or forced kill, so a client that trusts the file's presence alone would hang or fail instead of detecting the stale endpoint, cleaning it up, and starting a live daemon.
+A Unix domain socket file can outlive the process that created it after
+a crash or forced kill, so a client that trusts the file's presence
+alone would hang or fail instead of detecting the stale endpoint,
+cleaning it up, and starting a live daemon.
 
 ## REQ-0772
 
@@ -177,9 +238,13 @@ A Unix domain socket file can outlive the process that created it after a crash 
 - revised: 2026-12-19
 - verification: behavioural
 
-Two Vlie binaries whose store formats differ MUST NOT clear or misread each other's stored data in the same workspace.
+Two Vlie binaries whose store formats differ MUST NOT clear or misread
+each other's stored data in the same workspace.
 
-An editor's bundled binary and the `vlie` executable on `PATH` can run concurrently against one workspace with different store schema versions; clearing shared tables on format mismatch would repeatedly evict each binary's cache and corrupt concurrent writes from a running process.
+An editor's bundled binary and the `vlie` executable on `PATH` can run
+concurrently against one workspace with different store schema versions;
+clearing shared tables on format mismatch would repeatedly evict each
+binary's cache and corrupt concurrent writes from a running process.
 
 ## REQ-0773
 
@@ -188,9 +253,12 @@ An editor's bundled binary and the `vlie` executable on `PATH` can run concurren
 - revised: 2026-12-19
 - verification: behavioural
 
-One workspace MUST NOT run two background usage collections at the same time, whether an editor's language server, the daemon, or both serve it.
+One workspace MUST NOT run two background usage collections at the same
+time, whether an editor's language server, the daemon, or both serve it.
 
-Running two concurrent usage collections doubles memory consumption and write contention against the workspace store and can cause two processes to return inconsistent query results for the same workspace state.
+Running two concurrent usage collections doubles memory consumption and
+write contention against the workspace store and can cause two processes
+to return inconsistent query results for the same workspace state.
 
 ## REQ-0774
 
@@ -199,6 +267,15 @@ Running two concurrent usage collections doubles memory consumption and write co
 - revised: 2026-12-19
 - verification: evaluation
 
-On every project of the five-project probe set (`disruptor`, `hikaricp`, `vavr`, `jackson-databind`, and `pmd`), a call answered by a warm daemon MUST take less wall time than the same call from a fresh process that has no prebuilt usage lists, measured across a one-file check, references to a widely used public member, a rename preview of that member, and a broad symbol search, each reported as the minimum of five runs together with its spread.
+On every project of the five-project probe set (`disruptor`, `hikaricp`,
+`vavr`, `jackson-databind`, and `pmd`), a call answered by a warm daemon
+MUST take less wall time than the same call from a fresh process that
+has no prebuilt usage lists, measured across a one-file check,
+references to a widely used public member, a rename preview of that
+member, and a broad symbol search, each reported as the minimum of five
+runs together with its spread.
 
-Measuring all four operations across the full five-project probe set verifies that keeping the analysis session and usage indexes warm in the daemon yields a real wall-time advantage over cold startup before fixed millisecond budgets are established.
+Measuring all four operations across the full five-project probe set
+verifies that keeping the analysis session and usage indexes warm in the
+daemon yields a real wall-time advantage over cold startup before fixed
+millisecond budgets are established.

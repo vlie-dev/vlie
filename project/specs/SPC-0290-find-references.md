@@ -31,9 +31,17 @@ states:
 
 ## Scope
 
-This specification owns workspace-wide reference search: locating every semantically confirmed usage of a Java or Kotlin symbol across workspace files while respecting visibility, cross-language JVM projections, and member override families.
+This specification owns workspace-wide reference search: locating every
+semantically confirmed usage of a Java or Kotlin symbol across workspace
+files while respecting visibility, cross-language JVM projections, and
+member override families.
 
-`vlie-service` implements the search pipeline, per-file Bloom word filter, persisted usage index, and unified spelling model; `vlie-lsp` exposes `textDocument/references` and runs background usage collection. Rename (`SPC-0360`), document highlights (`SPC-0260`), incoming call hierarchy (`SPC-0280`), code lenses (`SPC-0268`), and usage-weighted completion (`SPC-0300`) build directly on these queries.
+`vlie-service` implements the search pipeline, per-file Bloom word
+filter, persisted usage index, and unified spelling model; `vlie-lsp`
+exposes `textDocument/references` and runs background usage collection.
+Rename (`SPC-0360`), document highlights (`SPC-0260`), incoming call
+hierarchy (`SPC-0280`), code lenses (`SPC-0268`), and usage-weighted
+completion (`SPC-0300`) build directly on these queries.
 
 ## Boundary
 
@@ -58,15 +66,25 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages>;
 
 In `crates/vlie-lsp`:
 
-- `registration.rs` registers `textDocument/references` (`referencesProvider: true`) at `AvailabilityLevel::FullSemantic`.
-- `navigation.rs` handles `textDocument/references` through `executor::on_document` on a Salsa snapshot:
-- For a workspace file, it resolves `symbol_at` and runs `find_references_by_file`.
-- For a read-only `LibraryDocument`, it resolves `library_symbol_at`, runs `find_references_by_file`, and prepends `library_location` when `include_declaration` is true.
-- With a `partialResultToken`, each file's batch is converted and sent as it becomes available. The final result is empty and follows the last batch (`REQ-9827`).
+- `registration.rs` registers `textDocument/references`
+  (`referencesProvider: true`) at `AvailabilityLevel::FullSemantic`.
+- `navigation.rs` handles `textDocument/references` through
+  `executor::on_document` on a Salsa snapshot:
+- For a workspace file, it resolves `symbol_at` and runs
+  `find_references_by_file`.
+- For a read-only `LibraryDocument`, it resolves `library_symbol_at`,
+  runs `find_references_by_file`, and prepends `library_location` when
+  `include_declaration` is true.
+- With a `partialResultToken`, each file's batch is converted and sent
+  as it becomes available. The final result is empty and follows the
+  last batch (`REQ-9827`).
 
 ## Behaviour
 
-For a Kotlin internal declaration the reference search restricts source candidates using the declaration’s module and the directed access relationship from each candidate. Kotlin library property spellings come from the decoded property and its JVM relationships.
+For a Kotlin internal declaration the reference search restricts source
+candidates using the declaration’s module and the directed access
+relationship from each candidate. Kotlin library property spellings come
+from the decoded property and its JVM relationships.
 
 ### Reference search pipeline
 
@@ -90,10 +108,23 @@ flowchart TD
 
 `find_references` executes in these steps:
 
-1. **Validate spellability**: Returns `[]` if `Spellings::of(db, symbol)` is `None`.
-2. **Optional declaration**: When `include_declaration` is true, adds `def_target(db, symbol)` as `ReferenceKind::Declaration` (for workspace declarations).
-3. **Override family (`REQ-1337`, `REQ-8604`)** traverses the connected override relation in both directions for methods and Kotlin properties, including sibling overrides, anonymous Java classes and Kotlin object expressions, and matching Java getter/setter members, selecting library copies through compilation views. Each family member is searched using its own spellings and visibility. Properties with the same name in one class use the per-file semantic index to distinguish extension receivers when the persisted property key is ambiguous. The internal search retains the member each reference names, including short Kotlin template entries, for rename.
-4. **Visibility (`REQ-1335`)** combines the member's visibility with every enclosing class before selecting candidate files.
+1. **Validate spellability**: Returns `[]` if
+   `Spellings::of(db, symbol)` is `None`.
+2. **Optional declaration**: When `include_declaration` is true, adds
+   `def_target(db, symbol)` as `ReferenceKind::Declaration` (for
+   workspace declarations).
+3. **Override family (`REQ-1337`, `REQ-8604`)** traverses the connected
+   override relation in both directions for methods and Kotlin
+   properties, including sibling overrides, anonymous Java classes and
+   Kotlin object expressions, and matching Java getter/setter members,
+   selecting library copies through compilation views. Each family
+   member is searched using its own spellings and visibility. Properties
+   with the same name in one class use the per-file semantic index to
+   distinguish extension receivers when the persisted property key is
+   ambiguous. The internal search retains the member each reference
+   names, including short Kotlin template entries, for rename.
+4. **Visibility (`REQ-1335`)** combines the member's visibility with
+   every enclosing class before selecting candidate files.
 
 | Visibility                                      | Candidate files searched                                                               |
 | ----------------------------------------------- | -------------------------------------------------------------------------------------- |
@@ -102,51 +133,176 @@ flowchart TD
 | `Visibility::Protected` or `Visibility::Public` | All workspace files (JLS 6.6.2 allows subclasses in any package)                       |
 | Kotlin `Visibility::Internal`                   | Declaring module and unassigned files, or all files when the declaration is unassigned |
 
-1. **Bloom word-filter pre-screening (`REQ-7431`)**: For each candidate file, `word_filter::may_spell` probes the archived Bloom bits in `Table::WordIndex` (format version 3) for the target spellings. On a miss it uses the tracked `file_word_filter` query. `WordFilter` is a Bloom filter (`MIN_BITS = 2048`, 4 hash positions via `xxh3_64` double hashing, sized at 10 bits per distinct word rounded up to a power of two, ~1% false-positive rate) populated from every identifier-like token (starting with a letter, `_`, or `$`, stripping Kotlin backticks, keywords included so soft keywords are never dropped). It also adds the name in each Kotlin short template entry, without its dollar prefix or backticks.
+1. **Bloom word-filter pre-screening (`REQ-7431`)**: For each candidate
+   file, `word_filter::may_spell` probes the archived Bloom bits in
+   `Table::WordIndex` (format version 3) for the target spellings. On a
+   miss it uses the tracked `file_word_filter` query. `WordFilter` is a
+   Bloom filter (`MIN_BITS = 2048`, 4 hash positions via `xxh3_64`
+   double hashing, sized at 10 bits per distinct word rounded up to a
+   power of two, ~1% false-positive rate) populated from every
+   identifier-like token (starting with a letter, `_`, or `$`, stripping
+   Kotlin backticks, keywords included so soft keywords are never
+   dropped). It also adds the name in each Kotlin short template entry,
+   without its dollar prefix or backticks.
 2. **Semantic confirmation (`REQ-7433`)**:
 
-- For types and members, `usages::for_key` scans the validated archive for the target `SymbolId::index_key` while the list's stamp holds (`SPC-0270`). It emits only matching ranges and reference kinds. A stale or missing archive falls back to `file_usages`.
-- For `DefKind::Local` (which has no `SymbolId`), it reads `file_references(db, source)` directly.
+- For types and members, `usages::for_key` scans the validated archive
+  for the target `SymbolId::index_key` while the list's stamp holds
+  (`SPC-0270`). It emits only matching ranges and reference kinds. A
+  stale or missing archive falls back to `file_usages`.
+- For `DefKind::Local` (which has no `SymbolId`), it reads
+  `file_references(db, source)` directly.
 
-1. **Deterministic output** groups hits by file in source order. The search emits each physical path, range and reference kind once across compilation views.
+1. **Deterministic output** groups hits by file in source order. The
+   search emits each physical path, range and reference kind once across
+   compilation views.
 
 #### Word-filter design rationale
 
-Word-level pre-filtering followed by semantic confirmation is chosen over lazy on-demand Salsa resolution alone (lower memory, but slower for high-frequency Java and Kotlin find-references on large files), lazy semantic scanning (correct by construction, but slow on large workspaces), and a full scan with no reference index (viable only at smaller scale). Per-file identifier Bloom filters (`WordFilter`) serve find-references narrowing, whereas per-module trigram postings (`text_search.rs`) serve workspace regex search.
+Word-level pre-filtering followed by semantic confirmation is chosen
+over lazy on-demand Salsa resolution alone (lower memory, but slower for
+high-frequency Java and Kotlin find-references on large files), lazy
+semantic scanning (correct by construction, but slow on large
+workspaces), and a full scan with no reference index (viable only at
+smaller scale). Per-file identifier Bloom filters (`WordFilter`) serve
+find-references narrowing, whereas per-module trigram postings
+(`text_search.rs`) serve workspace regex search.
 
-Maintaining the word index costs extra disk and memory and must stay synchronized with every file change; an index match is never itself a result (`REQ-7433`), because each hit needs a resolved reference from a current archive or a fresh semantic query.
+Maintaining the word index costs extra disk and memory and must stay
+synchronized with every file change; an index match is never itself a
+result (`REQ-7433`), because each hit needs a resolved reference from a
+current archive or a fresh semantic query.
 
 ### Per-file semantic indexing (`file_references` and `file_usages`)
 
-- **`file_references`** (`crates/vlie-service/src/references/index.rs`) indexes one file revision by `DefKind`:
-- **Body references**: Walks every body in `navigation::file_bodies(db, file)` (including Java annotation element-value bodies per `REQ-1334`), reading `spelling::resolutions` (path, field, method-ref, call, constructor, and type-name and value-callee resolutions from `vlie_infer::inference`). Each reference records `ReferenceKind::Write` if the CST expression is the LHS of an assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the operand of `++`/`--`, and `ReferenceKind::Read` otherwise. A property a Kotlin class's `ClassInit` body declares as a binding, in the class body or by a `val`/`var` primary-constructor parameter, is mapped by `navigation::class_property` to the class's `DefKind::Property`, so its uses in other properties' initializers and `init` blocks are references of the property. A Kotlin assignment target is inferred like any other operand, so it is a `Write` reference. A Kotlin short template entry such as `"$size"` contributes a read at the identifier range after the template prefix, using the symbol inferred for that entry. A package-qualified Kotlin source property is indexed by the member of the declaring file facade that inference resolves.
-- **Smart-cast ranges**: `FileReferences::smart_casts` yields the name ranges a smart cast narrows, for semantic tokens (`SPC-0320`). `body_references` derives them body by body: for each expression in `InferenceResult::smart_casts` (`SPC-0560`) it records the name token of each symbol the expression resolves to. The implicit `it`, read or called, names no symbol, so its own `it` token is recorded instead. The ranges are no references, and `file_usages` doesn't store them.
-- **Per-walk cost**: The walk lists each symbol's `Spellings` once per file and builds a syntax node only for an expression that resolves to a symbol, so its cost follows the file's size and its distinct symbols. Semantic tokens read this index on each request after an edit (`REQ-1380`).
-- **Type and import references**: Walks non-nested type references and imports segment by segment with `resolve_segments`, emitting `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
-- **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects non-local references into `FileUsages { stamp, usages }` keyed by `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`, plus `@<archive-hex>` for library owners). `UsageIndex` stores the list in LMDB `Table::Usage` (format version 11), with separate keys for compilation views of a shared source.
-- Usages are keyed by `SymbolId::index_key` rather than `DefKind` because `DefKind` contains process-local Salsa interned IDs that do not survive restarts; locals are excluded from `Table::Usage` because only their declaring file can name them.
-- `for_key` and `usage_counts_for` read current `FileUsages` directly from the memory map. Callers that need an owned list use `file_usages`, which deserializes a matching archive without running inference.
-- When absent or stale, `file_usages` recomputes through `references::file_references_with_contexts`, which also gives each use a `UsageContext { receiver, expected }` for completion ranking. Only this path computes contexts: `file_references` and its memo hold none.
-- A declaration edit makes stale the stored lists of the edited file and of the files that reach its declarations through the names they spell, which include every transitive subtype, before or after the edit. An edit that reaches a type a classpath archive or an extension names makes every list stale. A list with a dependency those names are not known to lead to, such as a static import of a workspace type's member, is stale after any declaration edit. `SPC-0270` defines the closure and the `Stamp`. Background aggregation omits invalid archives for unopened files; explicit reference searches resolve and confirm those files on demand.
-- The LSP collector (`REQ-3988`) runs after indexing, on document open and close, on save, and when edits pause. It writes missing content indexes for saved files and missing or stale usage lists for saved open files in batches, refreshes changed persisted handles and updates `CompletionStats` only when counts change, and calls `db.gc_sweep` when either changes (`SPC-0175`). `vlie check` does not compute or persist usage lists.
+- **`file_references`** (`crates/vlie-service/src/references/index.rs`)
+  indexes one file revision by `DefKind`:
+- **Body references**: Walks every body in
+  `navigation::file_bodies(db, file)` (including Java annotation
+  element-value bodies per `REQ-1334`), reading `spelling::resolutions`
+  (path, field, method-ref, call, constructor, and type-name and
+  value-callee resolutions from `vlie_infer::inference`). Each reference
+  records `ReferenceKind::Write` if the CST expression is the LHS of an
+  assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the operand of
+  `++`/`--`, and `ReferenceKind::Read` otherwise. A property a Kotlin
+  class's `ClassInit` body declares as a binding, in the class body or
+  by a `val`/`var` primary-constructor parameter, is mapped by
+  `navigation::class_property` to the class's `DefKind::Property`, so
+  its uses in other properties' initializers and `init` blocks are
+  references of the property. A Kotlin assignment target is inferred
+  like any other operand, so it is a `Write` reference. A Kotlin short
+  template entry such as `"$size"` contributes a read at the identifier
+  range after the template prefix, using the symbol inferred for that
+  entry. A package-qualified Kotlin source property is indexed by the
+  member of the declaring file facade that inference resolves.
+- **Smart-cast ranges**: `FileReferences::smart_casts` yields the name
+  ranges a smart cast narrows, for semantic tokens (`SPC-0320`).
+  `body_references` derives them body by body: for each expression in
+  `InferenceResult::smart_casts` (`SPC-0560`) it records the name token
+  of each symbol the expression resolves to. The implicit `it`, read or
+  called, names no symbol, so its own `it` token is recorded instead.
+  The ranges are no references, and `file_usages` doesn't store them.
+- **Per-walk cost**: The walk lists each symbol's `Spellings` once per
+  file and builds a syntax node only for an expression that resolves to
+  a symbol, so its cost follows the file's size and its distinct
+  symbols. Semantic tokens read this index on each request after an edit
+  (`REQ-1380`).
+- **Type and import references**: Walks non-nested type references and
+  imports segment by segment with `resolve_segments`, emitting
+  `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
+- **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects
+  non-local references into `FileUsages { stamp, usages }` keyed by
+  `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`,
+  plus `@<archive-hex>` for library owners). `UsageIndex` stores the
+  list in LMDB `Table::Usage` (format version 11), with separate keys
+  for compilation views of a shared source.
+- Usages are keyed by `SymbolId::index_key` rather than `DefKind`
+  because `DefKind` contains process-local Salsa interned IDs that do
+  not survive restarts; locals are excluded from `Table::Usage` because
+  only their declaring file can name them.
+- `for_key` and `usage_counts_for` read current `FileUsages` directly
+  from the memory map. Callers that need an owned list use
+  `file_usages`, which deserializes a matching archive without running
+  inference.
+- When absent or stale, `file_usages` recomputes through
+  `references::file_references_with_contexts`, which also gives each use
+  a `UsageContext { receiver, expected }` for completion ranking. Only
+  this path computes contexts: `file_references` and its memo hold none.
+- A declaration edit makes stale the stored lists of the edited file and
+  of the files that reach its declarations through the names they spell,
+  which include every transitive subtype, before or after the edit. An
+  edit that reaches a type a classpath archive or an extension names
+  makes every list stale. A list with a dependency those names are not
+  known to lead to, such as a static import of a workspace type's
+  member, is stale after any declaration edit. `SPC-0270` defines the
+  closure and the `Stamp`. Background aggregation omits invalid archives
+  for unopened files; explicit reference searches resolve and confirm
+  those files on demand.
+- The LSP collector (`REQ-3988`) runs after indexing, on document open
+  and close, on save, and when edits pause. It writes missing content
+  indexes for saved files and missing or stale usage lists for saved
+  open files in batches, refreshes changed persisted handles and updates
+  `CompletionStats` only when counts change, and calls `db.gc_sweep`
+  when either changes (`SPC-0175`). `vlie check` does not compute or
+  persist usage lists.
 
 ### Cross-language spellings and declared-view identity
 
-`vlie_service::spelling` and `vlie_service::symbol::declared_symbol` unify Java and Kotlin references so definition, find references, document highlights, and rename agree (`REQ-1336`, `REQ-9905`, `REQ-9929`):
+`vlie_service::spelling` and `vlie_service::symbol::declared_symbol`
+unify Java and Kotlin references so definition, find references,
+document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
+`REQ-9929`):
 
-- **Spelling collection**: `Spellings::of` collects a symbol's declared name, every JVM-projected name from `vlie_def::jvm_names` for Kotlin source declarations (`FooKt` / `@file:JvmName`, `get*`/`is*`/`set*` and `@get:JvmName`/`@set:JvmName`, `@JvmField`, `Companion`, `INSTANCE`, `@JvmStatic`, `@JvmOverloads`, `@JvmName`), and the Kotlin synthetic property name for a Java getter/accessor.
-- **Declared-view identity**: Every resolution read from a Java file viewing Kotlin source passes through `symbol::declared_symbol`, mapping JVM-projected members (such as `setSize`, `Outer.make`, `Outer.NAME`, `Reg.INSTANCE`, or `BoxKt.topIt`) back to the underlying Kotlin declaration in `navigation::symbol_view`.
-- **Token selection (`spelling::name_token`)**: Extracts the exact identifier token by role:
-- `NameRole::Use` skips argument lists, type arguments, lambdas, and class bodies and takes the **last** matching identifier (so `a.m(m)` selects the callee `m` and `new Foo` selects `Foo`).
-- `NameRole::Declaration` skips types, modifiers, and annotations and takes the **first** matching identifier (so `Foo foo = foo` selects `foo`).
-- One skip list cannot serve both roles because the type a use must read is the type a declarator must skip. `navigation::header_name` intentionally remains separate for outlines and library documents where no `DefKind` or `Spellings` exists.
-- **Shared resolution invariant (`REQ-9929`)**: For ordinary identifier tokens, both `navigation::symbol_at` (`in_body`) and `references::file_references` (`body_references`) share the inference resolution list in `spelling.rs` (including `constructor_resolution` on `new` expressions), normalize its symbols to the declared view, and match the token via `Spellings::of` and `name_token(..., NameRole::Use)` so definition, find references, highlights, and rename agree on what those expression names denote. The matcher strips Kotlin identifier backticks before comparing a token with a symbol’s spellings. A Kotlin operator, an index expression and an `in` condition name their function with no identifier, so `name_token` gives none for them and an operand spelled like the function isn't a use of it. An infix call's name is its middle identifier, and the call `v()` of a value names the value: a member through `call_resolutions`, a local through `InferenceResult::value_callee`, as lowering gives the callee no expression of its own.
-- **Document highlights**: `vlie_service::highlights` marks the same-file uses from `file_references` together with the same-file declaration focus range (`def_target`), falling back to lexical same-text identifier matching only when no name resolves (or in a library document whose body is not analyzed).
+- **Spelling collection**: `Spellings::of` collects a symbol's declared
+  name, every JVM-projected name from `vlie_def::jvm_names` for Kotlin
+  source declarations (`FooKt` / `@file:JvmName`, `get*`/`is*`/`set*`
+  and `@get:JvmName`/`@set:JvmName`, `@JvmField`, `Companion`,
+  `INSTANCE`, `@JvmStatic`, `@JvmOverloads`, `@JvmName`), and the Kotlin
+  synthetic property name for a Java getter/accessor.
+- **Declared-view identity**: Every resolution read from a Java file
+  viewing Kotlin source passes through `symbol::declared_symbol`,
+  mapping JVM-projected members (such as `setSize`, `Outer.make`,
+  `Outer.NAME`, `Reg.INSTANCE`, or `BoxKt.topIt`) back to the underlying
+  Kotlin declaration in `navigation::symbol_view`.
+- **Token selection (`spelling::name_token`)**: Extracts the exact
+  identifier token by role:
+- `NameRole::Use` skips argument lists, type arguments, lambdas, and
+  class bodies and takes the **last** matching identifier (so `a.m(m)`
+  selects the callee `m` and `new Foo` selects `Foo`).
+- `NameRole::Declaration` skips types, modifiers, and annotations and
+  takes the **first** matching identifier (so `Foo foo = foo` selects
+  `foo`).
+- One skip list cannot serve both roles because the type a use must read
+  is the type a declarator must skip. `navigation::header_name`
+  intentionally remains separate for outlines and library documents
+  where no `DefKind` or `Spellings` exists.
+- **Shared resolution invariant (`REQ-9929`)**: For ordinary identifier
+  tokens, both `navigation::symbol_at` (`in_body`) and
+  `references::file_references` (`body_references`) share the inference
+  resolution list in `spelling.rs` (including `constructor_resolution`
+  on `new` expressions), normalize its symbols to the declared view, and
+  match the token via `Spellings::of` and
+  `name_token(..., NameRole::Use)` so definition, find references,
+  highlights, and rename agree on what those expression names denote.
+  The matcher strips Kotlin identifier backticks before comparing a
+  token with a symbol’s spellings. A Kotlin operator, an index
+  expression and an `in` condition name their function with no
+  identifier, so `name_token` gives none for them and an operand spelled
+  like the function isn't a use of it. An infix call's name is its
+  middle identifier, and the call `v()` of a value names the value: a
+  member through `call_resolutions`, a local through
+  `InferenceResult::value_callee`, as lowering gives the callee no
+  expression of its own.
+- **Document highlights**: `vlie_service::highlights` marks the
+  same-file uses from `file_references` together with the same-file
+  declaration focus range (`def_target`), falling back to lexical
+  same-text identifier matching only when no name resolves (or in a
+  library document whose body is not analyzed).
 
 ### Performance targets
 
-The nightly release benchmark checks the Java private-symbol target at p95
-using the facts-derived positions and answer validation in SPC-0830.
+The nightly release benchmark checks the Java private-symbol target at
+p95 using the facts-derived positions and answer validation in SPC-0830.
 
 | Scope                          | Target                    |
 | ------------------------------ | ------------------------- |

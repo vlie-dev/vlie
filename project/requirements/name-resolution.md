@@ -12,9 +12,12 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a field or method is not declared on the receiver's own class, lookup MUST search the receiver's parameterized supertypes, superclass first and then interfaces, recursively.
+When a field or method is not declared on the receiver's own class,
+lookup MUST search the receiver's parameterized supertypes, superclass
+first and then interfaces, recursively.
 
 ## REQ-2321
 
@@ -22,9 +25,12 @@ When a field or method is not declared on the receiver's own class, lookup MUST 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A same-named member of the wrong arity, or a lone arity match whose parameters the arguments do not fit, on the receiver's own class MUST NOT shadow an inherited overload that genuinely matches the call.
+A same-named member of the wrong arity, or a lone arity match whose
+parameters the arguments do not fit, on the receiver's own class MUST
+NOT shadow an inherited overload that genuinely matches the call.
 
 ## REQ-2324
 
@@ -34,7 +40,10 @@ A same-named member of the wrong arity, or a lone arity match whose parameters t
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A simple type name written inside a nested class MUST resolve against that class's own nested types, then each lexically enclosing class's nested types working outward, before import and package resolution (JLS 6.5.5).
+A simple type name written inside a nested class MUST resolve against
+that class's own nested types, then each lexically enclosing class's
+nested types working outward, before import and package resolution (JLS
+6.5.5).
 
 ## REQ-2326
 
@@ -45,7 +54,12 @@ A simple type name written inside a nested class MUST resolve against that class
 - elaborates: REQ-2320
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A Java method call MUST select only among the methods its receiver type declares or inherits that the call can access, because javac 25 accepts a call that a supertype's private or inaccessible method, or an interface's static method, would otherwise capture, and rejects a call that reaches an interface's static method only through a subtype (JLS 8.4.8, 9.4.1, 15.12.2.1).
+A Java method call MUST select only among the methods its receiver type
+declares or inherits that the call can access, because javac 25 accepts
+a call that a supertype's private or inaccessible method, or an
+interface's static method, would otherwise capture, and rejects a call
+that reaches an interface's static method only through a subtype (JLS
+8.4.8, 9.4.1, 15.12.2.1).
 
 ## REQ-2327
 
@@ -56,7 +70,11 @@ A Java method call MUST select only among the methods its receiver type declares
 - elaborates: REQ-2324
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A simple type name in a Java class MUST resolve to a member type the class inherits only when the class's own code can access that member type, because javac 25 reads the import of the name when a supertype's member type of the name is private or package-private in another package (JLS 8.5).
+A simple type name in a Java class MUST resolve to a member type the
+class inherits only when the class's own code can access that member
+type, because javac 25 reads the import of the name when a supertype's
+member type of the name is private or package-private in another package
+(JLS 8.5).
 
 ## REQ-2500
 
@@ -66,7 +84,8 @@ A simple type name in a Java class MUST resolve to a member type the class inher
 - verification: behavioural
 - tests: [crates/vlie-resolve/src/resolve/tests.rs]
 
-When a name denotes an overload set, name resolution MUST return every candidate and leave the final selection to type inference.
+When a name denotes an overload set, name resolution MUST return every
+candidate and leave the final selection to type inference.
 
 ## REQ-2501
 
@@ -76,7 +95,8 @@ When a name denotes an overload set, name resolution MUST return every candidate
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When only a function body in a file changes, the file's `file_import_map` MUST NOT be recomputed.
+When only a function body in a file changes, the file's
+`file_import_map` MUST NOT be recomputed.
 
 ## REQ-2503
 
@@ -86,7 +106,9 @@ When only a function body in a file changes, the file's `file_import_map` MUST N
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Java named import's path matches more than one type, the resolver MUST NOT report an ambiguity diagnostic at the import, and binds the import to the first match.
+When a Java named import's path matches more than one type, the resolver
+MUST NOT report an ambiguity diagnostic at the import, and binds the
+import to the first match.
 
 ## REQ-2505
 
@@ -96,7 +118,8 @@ When a Java named import's path matches more than one type, the resolver MUST NO
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Every Java file MUST import `java.lang.*` implicitly, searched after the file's explicit star imports.
+Every Java file MUST import `java.lang.*` implicitly, searched after the
+file's explicit star imports.
 
 ## REQ-2506
 
@@ -106,7 +129,13 @@ Every Java file MUST import `java.lang.*` implicitly, searched after the file's 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Every Kotlin and Kotlin script file MUST import, implicitly and after its explicit star imports, `kotlin.*`, `kotlin.collections.*`, `kotlin.annotation.*`, `kotlin.comparisons.*`, `kotlin.io.*`, `kotlin.ranges.*`, `kotlin.sequences.*`, and `kotlin.text.*` in that order. JVM and Android files MUST then import `java.lang.*` and `kotlin.jvm.*`. The active compilation's classpath determines which declarations are available.
+Every Kotlin and Kotlin script file MUST import, implicitly and after
+its explicit star imports, `kotlin.*`, `kotlin.collections.*`,
+`kotlin.annotation.*`, `kotlin.comparisons.*`, `kotlin.io.*`,
+`kotlin.ranges.*`, `kotlin.sequences.*`, and `kotlin.text.*` in that
+order. JVM and Android files MUST then import `java.lang.*` and
+`kotlin.jvm.*`. The active compilation's classpath determines which
+declarations are available.
 
 ## REQ-2507
 
@@ -116,7 +145,8 @@ Every Kotlin and Kotlin script file MUST import, implicitly and after its explic
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When an implicit import or a static-star import names a source that does not resolve, the resolver MUST NOT report a diagnostic.
+When an implicit import or a static-star import names a source that does
+not resolve, the resolver MUST NOT report a diagnostic.
 
 ## REQ-2508
 
@@ -126,7 +156,10 @@ When an implicit import or a static-star import names a source that does not res
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Resolution of a simple name in a function body MUST search, from highest to lowest priority, locals and parameters, Kotlin implicit receivers, enclosing class members, explicit imports, same-package types, star imports and implicit imports.
+Resolution of a simple name in a function body MUST search, from highest
+to lowest priority, locals and parameters, Kotlin implicit receivers,
+enclosing class members, explicit imports, same-package types, star
+imports and implicit imports.
 
 ## REQ-2509
 
@@ -136,7 +169,8 @@ Resolution of a simple name in a function body MUST search, from highest to lowe
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The implicit-receiver step of simple-name resolution MUST run only for a Kotlin file and only for a lookup outside the type namespace.
+The implicit-receiver step of simple-name resolution MUST run only for a
+Kotlin file and only for a lookup outside the type namespace.
 
 ## REQ-2510
 
@@ -146,7 +180,9 @@ The implicit-receiver step of simple-name resolution MUST run only for a Kotlin 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Simple-name resolution MUST return the candidates of the first scope step that yields a candidate in the requested namespace, never combining candidates across steps.
+Simple-name resolution MUST return the candidates of the first scope
+step that yields a candidate in the requested namespace, never combining
+candidates across steps.
 
 ## REQ-2511
 
@@ -156,7 +192,8 @@ Simple-name resolution MUST return the candidates of the first scope step that y
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When every candidate a scope step finds lies outside the requested namespace, simple-name resolution MUST continue to the next scope step.
+When every candidate a scope step finds lies outside the requested
+namespace, simple-name resolution MUST continue to the next scope step.
 
 ## REQ-2512
 
@@ -166,7 +203,9 @@ When every candidate a scope step finds lies outside the requested namespace, si
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When several static-import-on-demand declarations each supply methods of the invoked name, resolution MUST return the methods from all of them as one candidate set.
+When several static-import-on-demand declarations each supply methods of
+the invoked name, resolution MUST return the methods from all of them as
+one candidate set.
 
 ## REQ-2514
 
@@ -176,7 +215,8 @@ When several static-import-on-demand declarations each supply methods of the inv
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A named import of a member, `import a.b.C.member`, MUST bring every member of `C` named `member` into scope.
+A named import of a member, `import a.b.C.member`, MUST bring every
+member of `C` named `member` into scope.
 
 ## REQ-2515
 
@@ -184,9 +224,27 @@ A named import of a member, `import a.b.C.member`, MUST bring every member of `C
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/pipeline/kotlin/03-declarations/Lambda.kt, tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfExtensionOfAnotherFile.kt, tests/diagnostics/kotlin/03-imports-and-packages/StarImportOfExtensionOfAnotherFile.kt, tests/diagnostics/kotlin/03-imports-and-packages/ImportOfPlatformOnlyFunctionFromCommonFires.kt, tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileInThePackage.kt, tests/diagnostics/kotlin/06-resolution/ExtensionOverPrivateFunctionOfAnotherFile.kt, tests/diagnostics/kotlin/06-resolution/PackageExtensionThatDoesNotFitLeavesDefaultImport.kt, tests/diagnostics/kotlin/06-resolution/CommonExtensionUsedFromRefiningSourceSet.kt, tests/diagnostics/kotlin/06-resolution/CommonCallToPlatformOnlyFunctionFires.kt, tests/it/kotlin_source_sets.rs, tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromModuleWithoutEdgeFires.kt, tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromDependencyModule.kt, tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt]
+- tests: [tests/pipeline/kotlin/03-declarations/Lambda.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportOfExtensionOfAnotherFile.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/StarImportOfExtensionOfAnotherFile.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/ImportOfPlatformOnlyFunctionFromCommonFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileInThePackage.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOverPrivateFunctionOfAnotherFile.kt,
+  tests/diagnostics/kotlin/06-resolution/PackageExtensionThatDoesNotFitLeavesDefaultImport.kt,
+  tests/diagnostics/kotlin/06-resolution/CommonExtensionUsedFromRefiningSourceSet.kt,
+  tests/diagnostics/kotlin/06-resolution/CommonCallToPlatformOnlyFunctionFires.kt,
+  tests/it/kotlin_source_sets.rs,
+  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromModuleWithoutEdgeFires.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportFromDependencyModule.kt,
+  tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt]
 
-Kotlin named, star and implicit imports, and a file's own package, MUST make every visible overload of a compiled or source top-level function or property available to call resolution under its name, extensions among them, whichever file of the package declares it. A source declaration is visible only where the file's compilation sees the declaring file. Selection MUST consider the extension receiver and value arguments.
+Kotlin named, star and implicit imports, and a file's own package, MUST
+make every visible overload of a compiled or source top-level function
+or property available to call resolution under its name, extensions
+among them, whichever file of the package declares it. A source
+declaration is visible only where the file's compilation sees the
+declaring file. Selection MUST consider the extension receiver and value
+arguments.
 
 ## REQ-2516
 
@@ -196,7 +254,9 @@ Kotlin named, star and implicit imports, and a file's own package, MUST make eve
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The package-member lookup for Kotlin top-level declarations MUST NOT return a static member of a classpath class that is not a Kotlin file facade.
+The package-member lookup for Kotlin top-level declarations MUST NOT
+return a static member of a classpath class that is not a Kotlin file
+facade.
 
 ## REQ-2517
 
@@ -206,7 +266,9 @@ The package-member lookup for Kotlin top-level declarations MUST NOT return a st
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A simple type name written inside a class MUST resolve against the enclosing class scopes, innermost outward, before the compilation unit's imports and package.
+A simple type name written inside a class MUST resolve against the
+enclosing class scopes, innermost outward, before the compilation unit's
+imports and package.
 
 ## REQ-2518
 
@@ -216,7 +278,10 @@ A simple type name written inside a class MUST resolve against the enclosing cla
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-In Java, a class's `extends` and `implements` clauses MUST exclude its own member types from simple-name lookup and search lexically enclosing classes innermost first before imports and the package. Its `permits` clause and body MUST include its own member types (JLS 6.3, 8.1.4).
+In Java, a class's `extends` and `implements` clauses MUST exclude its
+own member types from simple-name lookup and search lexically enclosing
+classes innermost first before imports and the package. Its `permits`
+clause and body MUST include its own member types (JLS 6.3, 8.1.4).
 
 ## REQ-2519
 
@@ -226,7 +291,9 @@ In Java, a class's `extends` and `implements` clauses MUST exclude its own membe
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-In a qualified class instance creation `outer.new Inner()`, the name `Inner` MUST resolve only as a member type of the compile-time type of `outer`.
+In a qualified class instance creation `outer.new Inner()`, the name
+`Inner` MUST resolve only as a member type of the compile-time type of
+`outer`.
 
 ## REQ-2520
 
@@ -236,7 +303,9 @@ In a qualified class instance creation `outer.new Inner()`, the name `Inner` MUS
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When the same name is visible from several scope layers at a position, the completion candidate list MUST contain only the occurrence from the highest-priority layer.
+When the same name is visible from several scope layers at a position,
+the completion candidate list MUST contain only the occurrence from the
+highest-priority layer.
 
 ## REQ-2521
 
@@ -246,7 +315,8 @@ When the same name is visible from several scope layers at a position, the compl
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a completion request carries a name prefix, the visible-names query MUST return only candidates whose names start with that prefix.
+When a completion request carries a name prefix, the visible-names query
+MUST return only candidates whose names start with that prefix.
 
 ## REQ-2522
 
@@ -256,7 +326,8 @@ When a completion request carries a name prefix, the visible-names query MUST re
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A member found at a shallower level of a type's supertype closure MUST keep every same-shape member at a deeper level out of the candidate set.
+A member found at a shallower level of a type's supertype closure MUST
+keep every same-shape member at a deeper level out of the candidate set.
 
 ## REQ-2523
 
@@ -266,7 +337,10 @@ A member found at a shallower level of a type's supertype closure MUST keep ever
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The source item-tree walk and the bytecode stub walk MUST compute the same parameter erasure key for the same declared parameter, keying a type variable by its first declared bound or `Object`, never by its name.
+The source item-tree walk and the bytecode stub walk MUST compute the
+same parameter erasure key for the same declared parameter, keying a
+type variable by its first declared bound or `Object`, never by its
+name.
 
 ## REQ-2524
 
@@ -274,9 +348,15 @@ The source item-tree walk and the bytecode stub walk MUST compute the same param
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt, tests/diagnostics/kotlin/06-resolution/ImplicitReceiverExtensionOrder.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitReceiverExtensionOrder.kt]
 
-Kotlin implicit receivers MUST be searched from the innermost outward, with a member extension function's extension receiver before its enclosing class's dispatch receiver. Each receiver MUST be asked for its members and then for the extensions that apply to it, before the next receiver outward and before a top-level declaration.
+Kotlin implicit receivers MUST be searched from the innermost outward,
+with a member extension function's extension receiver before its
+enclosing class's dispatch receiver. Each receiver MUST be asked for its
+members and then for the extensions that apply to it, before the next
+receiver outward and before a top-level declaration.
 
 ## REQ-2525
 
@@ -284,9 +364,16 @@ Kotlin implicit receivers MUST be searched from the innermost outward, with a me
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-resolve/src/receivers.rs, tests/diagnostics/kotlin/06-resolution/DslMarkerHidesOuterReceiver.kt, tests/diagnostics/kotlin/06-resolution/DslMarkerInNestedLiterals.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-resolve/src/receivers.rs,
+  tests/diagnostics/kotlin/06-resolution/DslMarkerHidesOuterReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/DslMarkerInNestedLiterals.kt]
 
-When an inner implicit receiver's type carries a `@DslMarker` annotation, resolution MUST hide every outer implicit receiver whose type carries the same marker, the receivers of function literals included. A bare name MUST NOT reach a member of a hidden receiver or an extension through it. `this@label` still names the receiver.
+When an inner implicit receiver's type carries a `@DslMarker`
+annotation, resolution MUST hide every outer implicit receiver whose
+type carries the same marker, the receivers of function literals
+included. A bare name MUST NOT reach a member of a hidden receiver or an
+extension through it. `this@label` still names the receiver.
 
 ## REQ-2526
 
@@ -296,7 +383,8 @@ When an inner implicit receiver's type carries a `@DslMarker` annotation, resolu
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When an annotation class on a receiver type is absent from the workspace index, the DSL-marker restriction MUST ignore that annotation.
+When an annotation class on a receiver type is absent from the workspace
+index, the DSL-marker restriction MUST ignore that annotation.
 
 ## REQ-2527
 
@@ -304,9 +392,14 @@ When an annotation class on a receiver type is absent from the workspace index, 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs, crates/vlie-resolve/src/import_map.rs, crates/vlie-service/src/completion/members.rs]
+- tests: [crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-resolve/src/import_map.rs,
+  crates/vlie-service/src/completion/members.rs]
 
-Resolution MUST drop a candidate that is not visible from the referencing file: a private top-level declaration outside its file, a private member outside its class, and a package-private declaration outside its package.
+Resolution MUST drop a candidate that is not visible from the
+referencing file: a private top-level declaration outside its file, a
+private member outside its class, and a package-private declaration
+outside its package.
 
 ## REQ-2528
 
@@ -316,7 +409,8 @@ Resolution MUST drop a candidate that is not visible from the referencing file: 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Resolution MUST treat a protected candidate as visible from every source root, leaving the subclass check to type inference.
+Resolution MUST treat a protected candidate as visible from every source
+root, leaving the subclass check to type inference.
 
 ## REQ-2530
 
@@ -324,9 +418,15 @@ Resolution MUST treat a protected candidate as visible from every source root, l
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/04-visibility-and-access/InaccessibleMember.java, tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_002.java, tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_003.java]
+- tests:
+  [tests/diagnostics/java/04-visibility-and-access/InaccessibleMember.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_002.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleMember_003.java]
 
-When a bare name finds a member or extension only through candidates filtered out for visibility, the analyzer MUST report `J04001` in a Java file or `K04002` in a Kotlin file instead of an unresolved-name diagnostic.
+When a bare name finds a member or extension only through candidates
+filtered out for visibility, the analyzer MUST report `J04001` in a Java
+file or `K04002` in a Kotlin file instead of an unresolved-name
+diagnostic.
 
 ## REQ-2533
 
@@ -336,7 +436,8 @@ When a bare name finds a member or extension only through candidates filtered ou
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-An inaccessible type at the leading segment of a dotted name MUST NOT be reported more than once.
+An inaccessible type at the leading segment of a dotted name MUST NOT be
+reported more than once.
 
 ## REQ-2534
 
@@ -346,7 +447,9 @@ An inaccessible type at the leading segment of a dotted name MUST NOT be reporte
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Kotlin file accesses an invisible field or member, the analyzer MUST report the Kotlin code `KInvisibleReference`, not the Java `InaccessibleMember` code.
+When a Kotlin file accesses an invisible field or member, the analyzer
+MUST report the Kotlin code `KInvisibleReference`, not the Java
+`InaccessibleMember` code.
 
 ## REQ-2535
 
@@ -356,7 +459,8 @@ When a Kotlin file accesses an invisible field or member, the analyzer MUST repo
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-In a file with no `package` declaration, a simple type name MUST resolve to another top-level type of the default package.
+In a file with no `package` declaration, a simple type name MUST resolve
+to another top-level type of the default package.
 
 ## REQ-2536
 
@@ -366,7 +470,8 @@ In a file with no `package` declaration, a simple type name MUST resolve to anot
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Name resolution MUST NOT panic; an unresolved name yields an empty candidate list, `ImportTarget::Unresolved` or `ResolvedName::Error`.
+Name resolution MUST NOT panic; an unresolved name yields an empty
+candidate list, `ImportTarget::Unresolved` or `ResolvedName::Error`.
 
 ## REQ-2538
 
@@ -376,7 +481,8 @@ Name resolution MUST NOT panic; an unresolved name yields an empty candidate lis
 - verification: static
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A name-resolution type SHOULD NOT store a `&'db dyn Db` reference in a struct field.
+A name-resolution type SHOULD NOT store a `&'db dyn Db` reference in a
+struct field.
 
 ## REQ-2539
 
@@ -396,7 +502,9 @@ The `vlie-hir` crate MUST NOT depend on the `vlie-resolve` crate.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The loop variable of a Java for-each loop or a Kotlin `for` loop, including every destructured component, MUST belong to the loop's `For` scope and not to the enclosing scope.
+The loop variable of a Java for-each loop or a Kotlin `for` loop,
+including every destructured component, MUST belong to the loop's `For`
+scope and not to the enclosing scope.
 
 ## REQ-2541
 
@@ -406,7 +514,9 @@ The loop variable of a Java for-each loop or a Kotlin `for` loop, including ever
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A binding declared in the init clause of a classic Java `for (init; cond; update)` loop MUST remain in scope for the loop's condition, update and body.
+A binding declared in the init clause of a classic Java
+`for (init; cond; update)` loop MUST remain in scope for the loop's
+condition, update and body.
 
 ## REQ-2542
 
@@ -414,9 +524,17 @@ A binding declared in the init clause of a classic Java `for (init; cond; update
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/layers/types/kotlin/ImplicitIt.kt, tests/diagnostics/kotlin/06-resolution/ImplicitItOfTheInnermostLambdaIsClean.kt, tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutAParameterFires.kt, tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt, tests/diagnostics/kotlin/06-resolution/ImplicitItInMembersOfANestedClass.kt, crates/vlie-service/src/hover.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/types/kotlin/ImplicitIt.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItOfTheInnermostLambdaIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutAParameterFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItWithoutATargetIsTheOuterOne.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitItInMembersOfANestedClass.kt,
+  crates/vlie-service/src/hover.rs]
 
-The parameters of a Java lambda, a Kotlin lambda literal, a Kotlin anonymous function and a Kotlin local function MUST belong to that construct's `Lambda` scope and not to the enclosing scope.
+The parameters of a Java lambda, a Kotlin lambda literal, a Kotlin
+anonymous function and a Kotlin local function MUST belong to that
+construct's `Lambda` scope and not to the enclosing scope.
 
 ## REQ-2543
 
@@ -426,7 +544,8 @@ The parameters of a Java lambda, a Kotlin lambda literal, a Kotlin anonymous fun
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The name of a Kotlin local function MUST belong to the enclosing scope, visible to sibling statements.
+The name of a Kotlin local function MUST belong to the enclosing scope,
+visible to sibling statements.
 
 ## REQ-2544
 
@@ -436,7 +555,8 @@ The name of a Kotlin local function MUST belong to the enclosing scope, visible 
 - verification: behavioural
 - tests: [crates/vlie-resolve/src/completion/tests.rs]
 
-A Java `instanceof` pattern binding or a Kotlin `is` smart cast MUST be visible only where its type check is statically known to be true.
+A Java `instanceof` pattern binding or a Kotlin `is` smart cast MUST be
+visible only where its type check is statically known to be true.
 
 ## REQ-2545
 
@@ -446,7 +566,9 @@ A Java `instanceof` pattern binding or a Kotlin `is` smart cast MUST be visible 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a path segment resolves to a local, member or extension value, path resolution MUST hand the remaining segments to type inference with the resolved prefix.
+When a path segment resolves to a local, member or extension value, path
+resolution MUST hand the remaining segments to type inference with the
+resolved prefix.
 
 ## REQ-2546
 
@@ -454,9 +576,21 @@ When a path segment resolves to a local, member or extension value, path resolut
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/kotlin_compilations.rs, crates/vlie-salsa/src/kotlinc_options.rs, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleInternalAcrossCompilations.kt, tests/diagnostics/kotlin/04-visibility-and-access/InternalThroughRefinedFriendIsClean.kt, tests/diagnostics/kotlin/04-visibility-and-access/InternalFromFriendsAncestorIsClean.kt]
+- tests: [crates/vlie-workspace/tests/kotlin_compilations.rs,
+  crates/vlie-salsa/src/kotlinc_options.rs,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleInternalAcrossCompilations.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InternalThroughRefinedFriendIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InternalFromFriendsAncestorIsClean.kt]
 
-A Kotlin `internal` declaration MUST be visible in its compilation, in source sets that refine it, and from a compilation that names it as a friend. A refining source set inherits the direct friends of its ancestors. Access includes the source sets each friend refines. It MUST NOT extend to a friend's other friends. Library access follows the compilation’s `-Xfriend-paths`. The default test compilation reads main internals. Main gains no access to test internals. An ordinary dependency alone grants no internal access. Files without compilation assignments use the module boundary.
+A Kotlin `internal` declaration MUST be visible in its compilation, in
+source sets that refine it, and from a compilation that names it as a
+friend. A refining source set inherits the direct friends of its
+ancestors. Access includes the source sets each friend refines. It MUST
+NOT extend to a friend's other friends. Library access follows the
+compilation’s `-Xfriend-paths`. The default test compilation reads main
+internals. Main gains no access to test internals. An ordinary
+dependency alone grants no internal access. Files without compilation
+assignments use the module boundary.
 
 ## REQ-2547
 
@@ -464,11 +598,21 @@ A Kotlin `internal` declaration MUST be visible in its compilation, in source se
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/it/multiplatform.rs, crates/vlie-salsa/src/declaring.rs, crates/vlie-salsa/src/refinement.rs, crates/vlie-def/src/actuals.rs, crates/vlie-service/src/multiplatform_tests.rs, tests/diagnostics/kotlin/03-imports-and-packages/ImportOfActualClassIsClean.kt]
+- tests: [tests/it/multiplatform.rs, crates/vlie-salsa/src/declaring.rs,
+  crates/vlie-salsa/src/refinement.rs, crates/vlie-def/src/actuals.rs,
+  crates/vlie-service/src/multiplatform_tests.rs,
+  tests/diagnostics/kotlin/03-imports-and-packages/ImportOfActualClassIsClean.kt]
 
-A declaration in a Kotlin multiplatform source set MUST have one identity in every compilation that refines the source set. A compilation that sees an `expect` class and its `actual` MUST read one class, the `actual`. A compilation of another module MUST see the source set its dependency names and the ones that set refines, and no class of a sibling target.
+A declaration in a Kotlin multiplatform source set MUST have one
+identity in every compilation that refines the source set. A compilation
+that sees an `expect` class and its `actual` MUST read one class, the
+`actual`. A compilation of another module MUST see the source set its
+dependency names and the ones that set refines, and no class of a
+sibling target.
 
-kotlinc compiles a common source set once, and a platform compilation refines it with `actual` declarations without declaring it again. A second identity makes an import of a common class ambiguous with itself.
+kotlinc compiles a common source set once, and a platform compilation
+refines it with `actual` declarations without declaring it again. A
+second identity makes an import of a common class ambiguous with itself.
 
 ## REQ-5868
 
@@ -478,7 +622,12 @@ kotlinc compiles a common source set once, and a platform compilation refines it
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A member that a Java class inherits from a generic local or anonymous class MUST have its type with the type arguments of the class's supertype substituted, as for a member of any other generic class, so `class B extends C<String>` with a local `class C<T> { T get(); }` gives `new B().get()` the type `String`, as spring's `ExtendedBeanInfoTests` line 253 needs (JLS 8.4.8, 4.5.2).
+A member that a Java class inherits from a generic local or anonymous
+class MUST have its type with the type arguments of the class's
+supertype substituted, as for a member of any other generic class, so
+`class B extends C<String>` with a local `class C<T> { T get(); }` gives
+`new B().get()` the type `String`, as spring's `ExtendedBeanInfoTests`
+line 253 needs (JLS 8.4.8, 4.5.2).
 
 ## REQ-7341
 
@@ -486,9 +635,14 @@ A member that a Java class inherits from a generic local or anonymous class MUST
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt, tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt, tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
+  tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
 
-When resolving a Kotlin name, the analyzer MUST search the scope tower in priority order and select candidates only from the first level that holds an applicable candidate.
+When resolving a Kotlin name, the analyzer MUST search the scope tower
+in priority order and select candidates only from the first level that
+holds an applicable candidate.
 
 ## REQ-7342
 
@@ -498,7 +652,8 @@ When resolving a Kotlin name, the analyzer MUST search the scope tower in priori
 - verification: judgement
 - verifier: person
 
-Name resolution MUST answer both what is in scope at package or module level and what is in scope at a code position.
+Name resolution MUST answer both what is in scope at package or module
+level and what is in scope at a code position.
 
 ## REQ-7343
 
@@ -508,7 +663,9 @@ Name resolution MUST answer both what is in scope at package or module level and
 - verification: judgement
 - verifier: person
 
-Name resolution for editor requests MUST compute only the results a request needs, on demand, instead of resolving the whole module up front.
+Name resolution for editor requests MUST compute only the results a
+request needs, on demand, instead of resolving the whole module up
+front.
 
 ## REQ-7344
 
@@ -518,7 +675,8 @@ Name resolution for editor requests MUST compute only the results a request need
 - verification: judgement
 - verifier: person
 
-Name resolution MUST apply the namespace separation rules of the language of the file being resolved, Java or Kotlin.
+Name resolution MUST apply the namespace separation rules of the
+language of the file being resolved, Java or Kotlin.
 
 ## REQ-9106
 
@@ -526,9 +684,12 @@ Name resolution MUST apply the namespace separation rules of the language of the
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-resolve/src/resolve/tests.rs, crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-resolve/src/resolve/tests.rs,
+  crates/vlie-service/src/completion.rs]
 
-Name resolution MUST list every name visible at a given scope position, with the highest-priority layer winning for a repeated name.
+Name resolution MUST list every name visible at a given scope position,
+with the highest-priority layer winning for a repeated name.
 
 ## REQ-9107
 
@@ -536,9 +697,13 @@ Name resolution MUST list every name visible at a given scope position, with the
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-hir/src/tests.rs, crates/vlie-hir/src/scope_index.rs, crates/vlie-analysis/src/incremental_property.rs, tests/diagnostics/kotlin/06-resolution/UnresolvedNameInMemberDelegate.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-hir/src/tests.rs, crates/vlie-hir/src/scope_index.rs,
+  crates/vlie-analysis/src/incremental_property.rs,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedNameInMemberDelegate.kt]
 
-Name resolution MUST read a scope index against the same function body that minted it.
+Name resolution MUST read a scope index against the same function body
+that minted it.
 
 ## REQ-9300
 
@@ -558,9 +723,13 @@ Simple-name resolution MUST NOT depend on an inferred type.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Kotlin field or type name is reachable from several star imports, resolution MUST return the candidate of the first star import in search order.
+When a Kotlin field or type name is reachable from several star imports,
+resolution MUST return the candidate of the first star import in search
+order.
 
-This keeps Kotlin's behavior unchanged while Kotlin conformance is postponed; Java follows JLS 7.5.2 and reports the clash as ambiguous instead.
+This keeps Kotlin's behavior unchanged while Kotlin conformance is
+postponed; Java follows JLS 7.5.2 and reports the clash as ambiguous
+instead.
 
 ## REQ-9308
 
@@ -569,9 +738,19 @@ This keeps Kotlin's behavior unchanged while Kotlin conformance is postponed; Ja
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java, tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java, tests/diagnostics/java/04-visibility-and-access/InaccessibleType_002.java]
+- tests:
+  [tests/diagnostics/java/04-visibility-and-access/InaccessibleType.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_002.java]
 
-A Java class MUST NOT inherit a private member type of a supertype, so a simple name the private type shares resolves on past it, and `Entry` in the body or a signature of a `Properties` subclass that imports `java.util.Map.Entry` is `Map.Entry`, not `Hashtable`'s private `Entry`, and reports no J04006, because JLS 8.5 inherits only non-private member types, and javac 25's `Resolve.findType` passes over a member type it can't access (an `AccessError` doesn't `exist()`) and goes on to the imports.
+A Java class MUST NOT inherit a private member type of a supertype, so a
+simple name the private type shares resolves on past it, and `Entry` in
+the body or a signature of a `Properties` subclass that imports
+`java.util.Map.Entry` is `Map.Entry`, not `Hashtable`'s private `Entry`,
+and reports no J04006, because JLS 8.5 inherits only non-private member
+types, and javac 25's `Resolve.findType` passes over a member type it
+can't access (an `AccessError` doesn't `exist()`) and goes on to the
+imports.
 
 ## REQ-9314
 
@@ -579,12 +758,16 @@ A Java class MUST NOT inherit a private member type of a supertype, so a simple 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/completion.rs]
 
-When the cursor is inside a string literal, a text block, a character literal, a line comment, or a non-doc block comment, completion MUST return an empty item list.
+When the cursor is inside a string literal, a text block, a character
+literal, a line comment, or a non-doc block comment, completion MUST
+return an empty item list.
 
-Text typed inside literals and ordinary comments is prose rather than code, and showing completion popups obscures what the user is typing.
+Text typed inside literals and ordinary comments is prose rather than
+code, and showing completion popups obscures what the user is typing.
 
 ## REQ-9316
 
@@ -592,12 +775,16 @@ Text typed inside literals and ordinary comments is prose rather than code, and 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/completion.rs]
 
-When the cursor follows `@` at the start of a line in a doc comment, completion MUST offer the standard Javadoc block tags.
+When the cursor follows `@` at the start of a line in a doc comment,
+completion MUST offer the standard Javadoc block tags.
 
-Doc comments are the one comment context where structured tags are expected, and without doc-tag context completion would offer unrelated code identifiers instead.
+Doc comments are the one comment context where structured tags are
+expected, and without doc-tag context completion would offer unrelated
+code identifiers instead.
 
 ## REQ-9318
 
@@ -605,12 +792,17 @@ Doc comments are the one comment context where structured tags are expected, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/completion.rs]
 
-When the cursor is at the start of a statement, completion MUST include every statement keyword matching the typed prefix in the returned list, regardless of how many other candidates are truncated by result-size limits.
+When the cursor is at the start of a statement, completion MUST include
+every statement keyword matching the typed prefix in the returned list,
+regardless of how many other candidates are truncated by result-size
+limits.
 
-Keywords such as `if`, `for`, and `return` begin most statements; capping them behind classpath types omits the most common completions.
+Keywords such as `if`, `for`, and `return` begin most statements;
+capping them behind classpath types omits the most common completions.
 
 ## REQ-9320
 
@@ -618,12 +810,18 @@ Keywords such as `if`, `for`, and `return` begin most statements; capping them b
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/completion.rs]
 
-When the cursor follows `@` in a position where an annotation can appear, completion MUST offer annotation types from the classpath and the Java Development Kit (JDK) in addition to annotation types declared in the project.
+When the cursor follows `@` in a position where an annotation can
+appear, completion MUST offer annotation types from the classpath and
+the Java Development Kit (JDK) in addition to annotation types declared
+in the project.
 
-Frequently used annotations such as `@Override`, `@Test`, and `@JsonProperty` come from the JDK or external dependencies rather than project source files.
+Frequently used annotations such as `@Override`, `@Test`, and
+`@JsonProperty` come from the JDK or external dependencies rather than
+project source files.
 
 ## REQ-9322
 
@@ -631,12 +829,17 @@ Frequently used annotations such as `@Override`, `@Test`, and `@JsonProperty` co
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/completion.rs]
 
-When the cursor follows a type name and `.`, or `new` followed by a qualified type name and `.`, completion MUST offer the member types of that enclosing type that are accessible at the cursor.
+When the cursor follows a type name and `.`, or `new` followed by a
+qualified type name and `.`, completion MUST offer the member types of
+that enclosing type that are accessible at the cursor.
 
-Nested types such as `JsonFormat.Shape` and `new InjectableValues.Std()` are referenced through their enclosing type, so completion must expose the owner's accessible member types.
+Nested types such as `JsonFormat.Shape` and `new InjectableValues.Std()`
+are referenced through their enclosing type, so completion must expose
+the owner's accessible member types.
 
 ## REQ-9324
 
@@ -644,12 +847,15 @@ Nested types such as `JsonFormat.Shape` and `new InjectableValues.Std()` are ref
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/completion.rs]
 
-Completion MUST NOT offer a class's static initializer, `<clinit>`, as a member.
+Completion MUST NOT offer a class's static initializer, `<clinit>`, as a
+member.
 
-A static initializer has no callable name in source code, so offering it as a completion item is always invalid.
+A static initializer has no callable name in source code, so offering it
+as a completion item is always invalid.
 
 ## REQ-9326
 
@@ -657,12 +863,16 @@ A static initializer has no callable name in source code, so offering it as a co
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/completion.rs]
 
-When the receiver of a member access has an array type, completion MUST offer the array's members, `length`, `clone()`, and the members of `Object`, and no member of the element type.
+When the receiver of a member access has an array type, completion MUST
+offer the array's members, `length`, `clone()`, and the members of
+`Object`, and no member of the element type.
 
-JLS §10.7 defines an array's members; offering members of the element type suggests calls that do not compile.
+JLS §10.7 defines an array's members; offering members of the element
+type suggests calls that do not compile.
 
 ## REQ-9328
 
@@ -670,14 +880,24 @@ JLS §10.7 defines an array's members; offering members of the element type sugg
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/completion.rs]
 
-Completion of a plain name MUST offer every local variable whose declaration ends before the cursor and whose scope holds the cursor. This includes each bound component of a Kotlin destructuring declaration. A later declaration MUST NOT hide a name visible at the cursor. An arm's pattern variables MUST stay within that arm. A Java local declared directly in a colon-form switch group remains in scope in subsequent groups. Completion MUST omit synthetic bindings that have no source name.
+Completion of a plain name MUST offer every local variable whose
+declaration ends before the cursor and whose scope holds the cursor.
+This includes each bound component of a Kotlin destructuring
+declaration. A later declaration MUST NOT hide a name visible at the
+cursor. An arm's pattern variables MUST stay within that arm. A Java
+local declared directly in a colon-form switch group remains in scope in
+subsequent groups. Completion MUST omit synthetic bindings that have no
+source name.
 
-A variable with an empty initializer MUST stay hidden from completion at the initializer position.
+A variable with an empty initializer MUST stay hidden from completion at
+the initializer position.
 
-A local variable declared immediately before the cursor is commonly the name the user intends to reference next.
+A local variable declared immediately before the cursor is commonly the
+name the user intends to reference next.
 
 ## REQ-9330
 
@@ -685,12 +905,18 @@ A local variable declared immediately before the cursor is commonly the name the
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
-- tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/src/completion/unlowered.rs]
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/unlowered.rs]
 
-In a member access, safe access, or method reference position, completion MUST return no item when the receiver expression is missing or is a value whose type is unknown.
+In a member access, safe access, or method reference position,
+completion MUST return no item when the receiver expression is missing
+or is a value whose type is unknown.
 
-Type names are never valid member completions after a value receiver such as `p.`, and returning unrelated items presents misleading suggestions.
+Type names are never valid member completions after a value receiver
+such as `p.`, and returning unrelated items presents misleading
+suggestions.
 
 ## REQ-9332
 
@@ -698,12 +924,17 @@ Type names are never valid member completions after a value receiver such as `p.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
 - tests: [crates/vlie-service/src/completion.rs]
 
-Completion after `@` MUST offer every accessible annotation type whose name matches the typed prefix, regardless of how many other types the file imports.
+Completion after `@` MUST offer every accessible annotation type whose
+name matches the typed prefix, regardless of how many other types the
+file imports.
 
-Standard annotations such as `@SuppressWarnings` remain usable in every file, and a large import list must not crowd out accessible annotation types.
+Standard annotations such as `@SuppressWarnings` remain usable in every
+file, and a large import list must not crowd out accessible annotation
+types.
 
 ## REQ-9334
 
@@ -711,12 +942,17 @@ Standard annotations such as `@SuppressWarnings` remain usable in every file, an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
-- tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/src/fixes/tests.rs]
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/fixes/tests.rs]
 
-The import fix and completion MUST offer an accessible member type, such as `JsonFormat.Feature`, as an import candidate for its simple name.
+The import fix and completion MUST offer an accessible member type, such
+as `JsonFormat.Feature`, as an import candidate for its simple name.
 
-A member type is imported by its qualified name like any other type; omitting member types leaves only unrelated top-level types that share the same simple name.
+A member type is imported by its qualified name like any other type;
+omitting member types leaves only unrelated top-level types that share
+the same simple name.
 
 ## REQ-9336
 
@@ -724,12 +960,15 @@ A member type is imported by its qualified name like any other type; omitting me
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
 - tests: [crates/vlie-service/src/fixes/tests.rs]
 
-The import fix MUST offer only types on the classpath of the compilation the file belongs to.
+The import fix MUST offer only types on the classpath of the compilation
+the file belongs to.
 
-Importing a test-scoped class into main source code produces code that does not compile.
+Importing a test-scoped class into main source code produces code that
+does not compile.
 
 ## REQ-9338
 
@@ -737,12 +976,16 @@ Importing a test-scoped class into main source code produces code that does not 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
 - tests: [crates/vlie-service/src/completion.rs]
 
-Completion in a type position MUST offer the member types that enclosing classes declare or inherit.
+Completion in a type position MUST offer the member types that enclosing
+classes declare or inherit.
 
-Under JLS §8.5, an inherited member type is accessible by its simple name in a subclass, such as a nested helper type inherited from a test base class.
+Under JLS §8.5, an inherited member type is accessible by its simple
+name in a subclass, such as a nested helper type inherited from a test
+base class.
 
 ## REQ-6912
 
@@ -750,11 +993,22 @@ Under JLS §8.5, an inherited member type is accessible by its simple name in a 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/LocalDeclarationsBeforeMembers.kt, tests/diagnostics/kotlin/06-resolution/LocalClassScopeIsItsBlock.kt, tests/diagnostics/kotlin/06-resolution/ReceiversAroundLocalClassIsClean.kt, tests/diagnostics/kotlin/06-resolution/NestedClassConstructorCalls.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/LocalDeclarationsBeforeMembers.kt,
+  tests/diagnostics/kotlin/06-resolution/LocalClassScopeIsItsBlock.kt,
+  tests/diagnostics/kotlin/06-resolution/ReceiversAroundLocalClassIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedClassConstructorCalls.kt]
 
-In a Kotlin body, a bare name MUST resolve to a local declaration of any body around it before a member of an implicit receiver or of a class declared in a body. A local class MUST be in scope from its declaration to the end of its block. A member of a class declared in a body MUST have the implicit receivers around that class. `Outer.Nested(x)` MUST create the nested class before it calls a function of the companion of `Outer`, and `outer.Inner(x)` MUST create the inner class.
+In a Kotlin body, a bare name MUST resolve to a local declaration of any
+body around it before a member of an implicit receiver or of a class
+declared in a body. A local class MUST be in scope from its declaration
+to the end of its block. A member of a class declared in a body MUST
+have the implicit receivers around that class. `Outer.Nested(x)` MUST
+create the nested class before it calls a function of the companion of
+`Outer`, and `outer.Inner(x)` MUST create the inner class.
 
-Kotlin searches its scopes in this order, so any other order binds the name to a different declaration than kotlinc does.
+Kotlin searches its scopes in this order, so any other order binds the
+name to a different declaration than kotlinc does.
 
 ## REQ-6953
 
@@ -764,4 +1018,10 @@ Kotlin searches its scopes in this order, so any other order binds the name to a
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt]
 
-A Kotlin `typealias` declared in a class, interface or object MUST resolve by its simple name in that class, in its subclasses and in the classes inside them, by a qualified name through the class that declares it, and through an import. An interface MUST NOT pass its aliases on to its subtypes, and a companion object's aliases MUST resolve by their simple name only in its own class. A call of an alias of a class MUST create that class.
+A Kotlin `typealias` declared in a class, interface or object MUST
+resolve by its simple name in that class, in its subclasses and in the
+classes inside them, by a qualified name through the class that declares
+it, and through an import. An interface MUST NOT pass its aliases on to
+its subtypes, and a companion object's aliases MUST resolve by their
+simple name only in its own class. A call of an alias of a class MUST
+create that class.

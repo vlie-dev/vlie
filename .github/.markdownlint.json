@@ -1,0 +1,4 @@
+{
+  "extends": "../.markdownlint.json",
+  "prose-line-length": false
+}

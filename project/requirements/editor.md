@@ -12,11 +12,20 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vscode/test/package.test.ts, editors/vscode/test/integration/documents.test.ts, tools/test-release-workflow.py]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts,
+  editors/vscode/test/package.test.ts,
+  editors/vscode/test/integration/documents.test.ts,
+  tools/test-release-workflow.py]
 
-Every Vlie release and editor plugin MUST identify the same SemVer version. A pre-release MUST use exactly one of `-pre-alpha`, `-alpha`, `-beta`, or `-rc`. Stable versions are unsuffixed. Releases MUST reserve a unique numeric `X.Y.Z` across all stages.
+Every Vlie release and editor plugin MUST identify the same SemVer
+version. A pre-release MUST use exactly one of `-pre-alpha`, `-alpha`,
+`-beta`, or `-rc`. Stable versions are unsuffixed. Releases MUST reserve
+a unique numeric `X.Y.Z` across all stages.
 
-A registry that requires numeric versions receives `X.Y.Z` and the registry pre-release flag where applicable. The VS Code description, output log, and version command MUST show the full version.
+A registry that requires numeric versions receives `X.Y.Z` and the
+registry pre-release flag where applicable. The VS Code description,
+output log, and version command MUST show the full version.
 
 ## REQ-6064
 
@@ -24,9 +33,13 @@ A registry that requires numeric versions receives `X.Y.Z` and the registry pre-
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vscode/test/package.test.ts, tools/test-release-workflow.py]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts,
+  editors/vscode/test/package.test.ts, tools/test-release-workflow.py]
 
-An editor plugin MUST publish a suffixed version only to a channel that explicitly marks pre-releases. A registry without a pre-release channel MUST receive only stable releases.
+An editor plugin MUST publish a suffixed version only to a channel that
+explicitly marks pre-releases. A registry without a pre-release channel
+MUST receive only stable releases.
 
 ## REQ-8825
 
@@ -35,7 +48,10 @@ An editor plugin MUST publish a suffixed version only to a channel that explicit
 - revised: 2026-12-19
 - verification: behavioural
 
-The plugin for JVM IDEs (through an LSP client library) SHOULD run Vlie alongside the IDE's native analysis, showing Vlie diagnostics under a distinct "Vlie" source and ranking Vlie completions below the IDE's own, without replacing the IDE's own analysis.
+The plugin for JVM IDEs (through an LSP client library) SHOULD run Vlie
+alongside the IDE's native analysis, showing Vlie diagnostics under a
+distinct "Vlie" source and ranking Vlie completions below the IDE's own,
+without replacing the IDE's own analysis.
 
 ## REQ-8826
 
@@ -45,7 +61,11 @@ The plugin for JVM IDEs (through an LSP client library) SHOULD run Vlie alongsid
 - verification: behavioural
 - tests: [editors/test_clients.py, editors/neovim/test/sync-actions.lua]
 
-Neovim users SHOULD be able to enable Vlie with `require("lspconfig").vlie.setup({})`, rooted at Gradle, Maven, `.vlie.toml`, or `.git` markers, with inlay hints enabled on Neovim 0.10 and later and `:VlieSync`, `:VlieRestart`, `:VlieLog`, and `:VlieInfo` commands.
+Neovim users SHOULD be able to enable Vlie with
+`require("lspconfig").vlie.setup({})`, rooted at Gradle, Maven,
+`.vlie.toml`, or `.git` markers, with inlay hints enabled on Neovim 0.10
+and later and `:VlieSync`, `:VlieRestart`, `:VlieLog`, and `:VlieInfo`
+commands.
 
 ## REQ-8827
 
@@ -55,7 +75,9 @@ Neovim users SHOULD be able to enable Vlie with `require("lspconfig").vlie.setup
 - verification: behavioural
 - tests: [editors/test_clients.py]
 
-Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot for Java and Kotlin buffers, with `M-x vlie-sync` running `vlie sync` and restarting the server.
+Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot
+for Java and Kotlin buffers, with `M-x vlie-sync` running `vlie sync`
+and restarting the server.
 
 ## REQ-8828
 
@@ -65,7 +87,9 @@ Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot for Java 
 - verification: behavioural
 - tests: [editors/test_clients.py]
 
-A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp` for Java files, with diagnostics, completion, definition, hover, and `:format` working.
+A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp`
+for Java files, with diagnostics, completion, definition, hover, and
+`:format` working.
 
 ## REQ-8829
 
@@ -73,9 +97,12 @@ A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp` for Jav
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs, editors/zed/src/settings.rs, editors/zed/tests/test_check_zed.py]
+- tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs,
+  editors/zed/src/settings.rs, editors/zed/tests/test_check_zed.py]
 
-The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files, provide Tree-sitter highlighting, format on save, and a sync task, and be published to the Zed extension registry.
+The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files,
+provide Tree-sitter highlighting, format on save, and a sync task, and
+be published to the Zed extension registry.
 
 ## REQ-8830
 
@@ -83,9 +110,12 @@ The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files, provide Tre
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/vim/coc-vlie/test/client.test.ts, editors/vim/coc-vlie/test/server.test.ts, editors/vim/test/coc.vim, editors/vim/test/ale.vim]
+- tests: [editors/vim/coc-vlie/test/client.test.ts,
+  editors/vim/coc-vlie/test/server.test.ts, editors/vim/test/coc.vim,
+  editors/vim/test/ale.vim]
 
-Vim users SHOULD be able to install Vlie with `:CocInstall coc-vlie` and use it through ALE with a documented configuration.
+Vim users SHOULD be able to install Vlie with `:CocInstall coc-vlie` and
+use it through ALE with a documented configuration.
 
 ## REQ-8831
 
@@ -95,7 +125,9 @@ Vim users SHOULD be able to install Vlie with `:CocInstall coc-vlie` and use it 
 - verification: behavioural
 - tests: [editors/test_clients.py]
 
-Installing `LSP` and an `LSP-vlie` package in Sublime Text SHOULD start the server for Java files with diagnostics, completion, definition, and hover working.
+Installing `LSP` and an `LSP-vlie` package in Sublime Text SHOULD start
+the server for Java files with diagnostics, completion, definition, and
+hover working.
 
 ## REQ-8832
 
@@ -104,7 +136,9 @@ Installing `LSP` and an `LSP-vlie` package in Sublime Text SHOULD start the serv
 - revised: 2026-12-19
 - verification: behavioural
 
-The IDE plugin SHOULD run Vlie alongside the IDE's native Java analysis, showing Vlie diagnostics as problem markers tagged "Vlie" and ranking Vlie completions below the IDE's own.
+The IDE plugin SHOULD run Vlie alongside the IDE's native Java analysis,
+showing Vlie diagnostics as problem markers tagged "Vlie" and ranking
+Vlie completions below the IDE's own.
 
 ## REQ-9965
 
@@ -112,11 +146,16 @@ The IDE plugin SHOULD run Vlie alongside the IDE's native Java analysis, showing
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts]
 
-Each editor plugin MUST carry the exact SemVer version of the `vlie` server release it ships, so plugin `0.4.2` installs and targets server `0.4.2`.
+Each editor plugin MUST carry the exact SemVer version of the `vlie`
+server release it ships, so plugin `0.4.2` installs and targets server
+`0.4.2`.
 
-Users rely on a single version number to know which server release a plugin runs; keeping every plugin versioned in lockstep with the server prevents version drift between plugins and server binaries.
+Users rely on a single version number to know which server release a
+plugin runs; keeping every plugin versioned in lockstep with the server
+prevents version drift between plugins and server binaries.
 
 ## REQ-9967
 
@@ -124,11 +163,20 @@ Users rely on a single version number to know which server release a plugin runs
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vscode/test/package.test.ts, tools/test-release-workflow.py, editors/vim/coc-vlie/test/server.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts,
+  editors/vscode/test/package.test.ts, tools/test-release-workflow.py,
+  editors/vim/coc-vlie/test/server.test.ts]
 
-Pushing a release tag `v<version>` MUST trigger CI to build the `vlie` and `vlied` binaries for every supported platform, package the pair together, and publish each platform release archive together with its SHA-256 checksum as an asset of the GitHub release for that tag.
+Pushing a release tag `v<version>` MUST trigger CI to build the `vlie`
+and `vlied` binaries for every supported platform, package the pair
+together, and publish each platform release archive together with its
+SHA-256 checksum as an asset of the GitHub release for that tag.
 
-Editor plugins download the server binaries from those GitHub release assets and verify their checksums before execution wherever the editor's extension API exposes the archive, so omitting any supported platform or checksum breaks installation on that platform.
+Editor plugins download the server binaries from those GitHub release
+assets and verify their checksums before execution wherever the editor's
+extension API exposes the archive, so omitting any supported platform or
+checksum breaks installation on that platform.
 
 ## REQ-9968
 
@@ -136,13 +184,24 @@ Editor plugins download the server binaries from those GitHub release assets and
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts, editors/vim/coc-vlie/test/client.test.ts, editors/vscode/test/server.test.ts, editors/vscode/test/version.test.ts, editors/vim/coc-vlie/test/server.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts,
+  editors/vim/coc-vlie/test/client.test.ts,
+  editors/vscode/test/server.test.ts,
+  editors/vscode/test/version.test.ts,
+  editors/vim/coc-vlie/test/server.test.ts]
 
-When an editor plugin starts a `vlie` server it didn't ship, from `PATH` or a path override, and the `serverInfo.version` of `initialize` differs from the plugin's own version in its major or minor number, the plugin MUST warn the user once and keep the server running.
+When an editor plugin starts a `vlie` server it didn't ship, from `PATH`
+or a path override, and the `serverInfo.version` of `initialize` differs
+from the plugin's own version in its major or minor number, the plugin
+MUST warn the user once and keep the server running.
 
-The compatibility check MUST accept SemVer pre-release suffixes and compare the major and minor components of the parsed versions.
+The compatibility check MUST accept SemVer pre-release suffixes and
+compare the major and minor components of the parsed versions.
 
-SemVer lets a minor release add what a plugin then uses and a major one break it, so a mismatch there is where a plugin can fail, and the server still answers what it can.
+SemVer lets a minor release add what a plugin then uses and a major one
+break it, so a mismatch there is where a plugin can fail, and the server
+still answers what it can.
 
 ## REQ-9970
 
@@ -150,11 +209,16 @@ SemVer lets a minor release add what a plugin then uses and a major one break it
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts]
 
-An editor plugin that does not bundle the `vlie` binary MUST download the release asset tagged `v<version>` matching its own version, and MUST NOT download the latest release in its place.
+An editor plugin that does not bundle the `vlie` binary MUST download
+the release asset tagged `v<version>` matching its own version, and MUST
+NOT download the latest release in its place.
 
-Downloading the latest release could run a server of a different version whenever a newer or parallel release exists; looking up the release by its exact `v<version>` tag keeps the plugin and server versions aligned.
+Downloading the latest release could run a server of a different version
+whenever a newer or parallel release exists; looking up the release by
+its exact `v<version>` tag keeps the plugin and server versions aligned.
 
 ## REQ-9973
 
@@ -163,9 +227,16 @@ Downloading the latest release could run a server of a different version wheneve
 - revised: 2026-12-19
 - verification: behavioural
 
-By the first `vlie` release after a Java or Kotlin release makes a syntax final, every grammar in `vlie-grammars` MUST read that syntax the way the language defines it: with no error, and in a TextMate grammar with each keyword and name in the scope the same token gets elsewhere.
+By the first `vlie` release after a Java or Kotlin release makes a
+syntax final, every grammar in `vlie-grammars` MUST read that syntax the
+way the language defines it: with no error, and in a TextMate grammar
+with each keyword and name in the scope the same token gets elsewhere.
 
-A user who writes `import module java.base;` on Java 25 sees it colored as a package name, or a Tree-sitter `ERROR` node, until the grammar catches up, and the editor is the first place the user meets a new language version. The owner asked on 2026-11-27 that the grammars work with the latest Java and Kotlin.
+A user who writes `import module java.base;` on Java 25 sees it colored
+as a package name, or a Tree-sitter `ERROR` node, until the grammar
+catches up, and the editor is the first place the user meets a new
+language version. The owner asked on 2026-11-27 that the grammars work
+with the latest Java and Kotlin.
 
 ## REQ-9974
 
@@ -174,9 +245,14 @@ A user who writes `import module java.base;` on Java 25 sees it colored as a pac
 - revised: 2026-12-19
 - verification: behavioural
 
-Every grammar in `vlie-grammars` MUST read each Java and Kotlin file that `javac` or `kotlinc` accepts in the projects `vlie`'s corpus check runs on, with no Tree-sitter `ERROR` or `MISSING` node and no TextMate rule still open at the end of the file.
+Every grammar in `vlie-grammars` MUST read each Java and Kotlin file
+that `javac` or `kotlinc` accepts in the projects `vlie`'s corpus check
+runs on, with no Tree-sitter `ERROR` or `MISSING` node and no TextMate
+rule still open at the end of the file.
 
-A small hand-written corpus shows that a grammar reads the syntax its author thought of, while real projects hold the combinations nobody wrote down, and one rule left open colors the rest of a file wrongly.
+A small hand-written corpus shows that a grammar reads the syntax its
+author thought of, while real projects hold the combinations nobody
+wrote down, and one rule left open colors the rest of a file wrongly.
 
 ## REQ-9975
 
@@ -185,9 +261,13 @@ A small hand-written corpus shows that a grammar reads the syntax its author tho
 - revised: 2026-12-19
 - verification: behavioural
 
-Each Tree-sitter grammar that `vlie-grammars` pins MUST load in the oldest Zed, Neovim and Emacs release that a Vlie plugin of the same version supports.
+Each Tree-sitter grammar that `vlie-grammars` pins MUST load in the
+oldest Zed, Neovim and Emacs release that a Vlie plugin of the same
+version supports.
 
-An editor refuses a parser built for a newer Tree-sitter application binary interface (ABI) than its own, so a pin that builds in `vlie-grammars`'s CI can still leave a user with no highlighting at all.
+An editor refuses a parser built for a newer Tree-sitter application
+binary interface (ABI) than its own, so a pin that builds in
+`vlie-grammars`'s CI can still leave a user with no highlighting at all.
 
 ## REQ-9976
 
@@ -196,9 +276,13 @@ An editor refuses a parser built for a newer Tree-sitter application binary inte
 - revised: 2026-12-19
 - verification: behavioural
 
-When an upstream grammar that `vlie-grammars` pins or derives from gains a commit or a tag after the recorded one, `vlie-grammars` MUST report it to its maintainers within seven days, without moving the pin itself.
+When an upstream grammar that `vlie-grammars` pins or derives from gains
+a commit or a tag after the recorded one, `vlie-grammars` MUST report it
+to its maintainers within seven days, without moving the pin itself.
 
-A pinned grammar that nobody watches falls behind each language release unnoticed, and a pin that moves itself can rename a node every plugin's queries rely on.
+A pinned grammar that nobody watches falls behind each language release
+unnoticed, and a pin that moves itself can rename a node every plugin's
+queries rely on.
 
 ## REQ-9977
 
@@ -207,9 +291,12 @@ A pinned grammar that nobody watches falls behind each language release unnotice
 - revised: 2026-12-19
 - verification: static
 
-A `vlie-grammars` tag `v<version>` MUST point at a commit whose contents declare that same version.
+A `vlie-grammars` tag `v<version>` MUST point at a commit whose contents
+declare that same version.
 
-A plugin copies the tag of its own version, so a tag placed on a commit prepared for another version ships that version's grammars under this one's number.
+A plugin copies the tag of its own version, so a tag placed on a commit
+prepared for another version ships that version's grammars under this
+one's number.
 
 ## REQ-9978
 
@@ -218,9 +305,14 @@ A plugin copies the tag of its own version, so a tag placed on a commit prepared
 - revised: 2026-12-19
 - verification: behavioural
 
-Before the server indexes, every editor MUST highlight a Javadoc or KDoc block tag such as `@param name`, an inline tag such as `{@link List}` or `[List]`, and the Markdown of a `///` comment apart from the comment's plain text.
+Before the server indexes, every editor MUST highlight a Javadoc or KDoc
+block tag such as `@param name`, an inline tag such as `{@link List}` or
+`[List]`, and the Markdown of a `///` comment apart from the comment's
+plain text.
 
-A documentation comment shown as one gray block hides the parameter a `@param` names and the link a reader would follow, and the server's semantic tokens don't reach inside comments.
+A documentation comment shown as one gray block hides the parameter a
+`@param` names and the link a reader would follow, and the server's
+semantic tokens don't reach inside comments.
 
 ## REQ-9979
 
@@ -229,9 +321,14 @@ A documentation comment shown as one gray block hides the parameter a `@param` n
 - revised: 2026-12-19
 - verification: behavioural
 
-When a `// language=<id>` comment precedes a Java text block or a Kotlin string, an editor that can highlight one language inside another MUST highlight the string's content as that language, for at least SQL, JSON, XML, HTML and regular expressions.
+When a `// language=<id>` comment precedes a Java text block or a Kotlin
+string, an editor that can highlight one language inside another MUST
+highlight the string's content as that language, for at least SQL, JSON,
+XML, HTML and regular expressions.
 
-Queries, JSON and markup written in strings are where a typo hides longest, and the `// language=` comment is the marker Java and Kotlin code already carries for it.
+Queries, JSON and markup written in strings are where a typo hides
+longest, and the `// language=` comment is the marker Java and Kotlin
+code already carries for it.
 
 ## REQ-9980
 
@@ -240,9 +337,13 @@ Queries, JSON and markup written in strings are where a typo hides longest, and 
 - revised: 2026-12-19
 - verification: static
 
-Every Vlie plugin MUST open in each language exactly the file extensions and file names that `vlie-grammars` lists once for it, such as `.kts` and `build.gradle.kts` for Kotlin.
+Every Vlie plugin MUST open in each language exactly the file extensions
+and file names that `vlie-grammars` lists once for it, such as `.kts`
+and `build.gradle.kts` for Kotlin.
 
-Four plugins that each list their own extensions drift, and a `settings.gradle.kts` that opens as Kotlin in one editor and as plain text in another is the result.
+Four plugins that each list their own extensions drift, and a
+`settings.gradle.kts` that opens as Kotlin in one editor and as plain
+text in another is the result.
 
 ## REQ-9981
 
@@ -252,9 +353,14 @@ Four plugins that each list their own extensions drift, and a `settings.gradle.k
 - verification: behavioural
 - tests: [crates/vlie-service/src/on_type.rs]
 
-When the user types a newline inside a `/** */` comment, `textDocument/onTypeFormatting` MUST start the new line with the comment's `*` prefix, aligned under the `*` on the line above.
+When the user types a newline inside a `/** */` comment,
+`textDocument/onTypeFormatting` MUST start the new line with the
+comment's `*` prefix, aligned under the `*` on the line above.
 
-Editor clients send `textDocument/onTypeFormatting` after a newline (in Visual Studio Code once the plugin enables `editor.formatOnType`), so continuing the comment on the server gives every editor uniform behavior rather than duplicating editor-specific rules.
+Editor clients send `textDocument/onTypeFormatting` after a newline (in
+Visual Studio Code once the plugin enables `editor.formatOnType`), so
+continuing the comment on the server gives every editor uniform behavior
+rather than duplicating editor-specific rules.
 
 ## REQ-9982
 
@@ -263,9 +369,13 @@ Editor clients send `textDocument/onTypeFormatting` after a newline (in Visual S
 - revised: 2026-12-19
 - verification: behavioural
 
-Double-clicking a Java or Kotlin identifier, or moving the cursor by word over one, MUST select or cross exactly the identifier as the language defines it, including a Java `$` and a Kotlin name in backticks, in every editor.
+Double-clicking a Java or Kotlin identifier, or moving the cursor by
+word over one, MUST select or cross exactly the identifier as the
+language defines it, including a Java `$` and a Kotlin name in
+backticks, in every editor.
 
-An editor's default word stops at `$`, so double-clicking `Outer$Inner` or a `` `weird name` `` selects half a name.
+An editor's default word stops at `$`, so double-clicking `Outer$Inner`
+or a `` `weird name` `` selects half a name.
 
 ## REQ-9983
 
@@ -274,9 +384,15 @@ An editor's default word stops at `$`, so double-clicking `Outer$Inner` or a `` 
 - revised: 2026-12-19
 - verification: behavioural
 
-Every Vlie editor plugin MUST open a `.star` rule file, such as one under `.vlie/rules`, as Starlark, with syntax highlighting, comment toggling, and bracket closing, without requiring any other extension to be installed.
+Every Vlie editor plugin MUST open a `.star` rule file, such as one
+under `.vlie/rules`, as Starlark, with syntax highlighting, comment
+toggling, and bracket closing, without requiring any other extension to
+be installed.
 
-Because the server reports diagnostics on `.star` files and editors such as Visual Studio Code have no built-in Starlark language support, bundling Starlark editing support prevents users from editing rule files as plain text while the server underlines diagnostics.
+Because the server reports diagnostics on `.star` files and editors such
+as Visual Studio Code have no built-in Starlark language support,
+bundling Starlark editing support prevents users from editing rule files
+as plain text while the server underlines diagnostics.
 
 ## REQ-9984
 
@@ -285,9 +401,13 @@ Because the server reports diagnostics on `.star` files and editors such as Visu
 - revised: 2026-12-19
 - verification: behavioural
 
-A `// region <name>` comment and the next `// endregion` comment at the same brace depth MUST bound a folding range of kind `region` in `textDocument/foldingRange`, for Java and Kotlin alike.
+A `// region <name>` comment and the next `// endregion` comment at the
+same brace depth MUST bound a folding range of kind `region` in
+`textDocument/foldingRange`, for Java and Kotlin alike.
 
-Projects use `// region` and `// endregion` markers to group members. Vlie returns folding ranges for those regions through LSP so clients fold them consistently.
+Projects use `// region` and `// endregion` markers to group members.
+Vlie returns folding ranges for those regions through LSP so clients
+fold them consistently.
 
 ## REQ-9986
 
@@ -295,11 +415,19 @@ Projects use `// region` and `// endregion` markers to group members. Vlie retur
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts]
 
-The `grammars/` directory MUST hold the Java and Kotlin TextMate grammars, the Java and Kotlin Tree-sitter grammars pinned to a recorded upstream commit, and one editor-neutral editing-rules file, and MUST NOT hold highlight or indent queries.
+The `grammars/` directory MUST hold the Java and Kotlin TextMate
+grammars, the Java and Kotlin Tree-sitter grammars pinned to a recorded
+upstream commit, and one editor-neutral editing-rules file, and MUST NOT
+hold highlight or indent queries.
 
-Editors consume grammars and editing rules uniformly, whereas editors such as Zed and Neovim use incompatible query capture names, so a shared query would break at least one editor. Keeping grammars in this repository lets every editor plugin read them at its own commit without version drift.
+Editors consume grammars and editing rules uniformly, whereas editors
+such as Zed and Neovim use incompatible query capture names, so a shared
+query would break at least one editor. Keeping grammars in this
+repository lets every editor plugin read them at its own commit without
+version drift.
 
 ## REQ-9987
 
@@ -307,11 +435,17 @@ Editors consume grammars and editing rules uniformly, whereas editors such as Ze
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts]
 
-Each editor plugin MUST live in this repository under `editors/<editor>/`, documented in this repository's single design record.
+Each editor plugin MUST live in this repository under
+`editors/<editor>/`, documented in this repository's single design
+record.
 
-Keeping editor plugins alongside the server allows a plugin change and its corresponding server contract change to land in a single pull request and lets automated checks validate references between the plugin documentation and the server contract.
+Keeping editor plugins alongside the server allows a plugin change and
+its corresponding server contract change to land in a single pull
+request and lets automated checks validate references between the plugin
+documentation and the server contract.
 
 ## REQ-9988
 
@@ -319,8 +453,18 @@ Keeping editor plugins alongside the server allows a plugin change and its corre
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/assets.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts,
+  editors/vscode/test/assets.test.ts]
 
-A pull request MUST run an editor plugin's checks or the grammars' checks only when the change modifies that component, or a specification, grammar, tool pin, or workflow that component relies on. As an exception, every pull request modifying `editors/` or `crates/vlie-lsp/` MUST run the VS Code and thin-client workflows, including their installed-client end-to-end jobs. A change to either of those workflow files also runs both workflows.
+A pull request MUST run an editor plugin's checks or the grammars'
+checks only when the change modifies that component, or a specification,
+grammar, tool pin, or workflow that component relies on. As an
+exception, every pull request modifying `editors/` or `crates/vlie-lsp/`
+MUST run the VS Code and thin-client workflows, including their
+installed-client end-to-end jobs. A change to either of those workflow
+files also runs both workflows.
 
-Scoping checks by affected path prevents unrelated server-only changes from paying the build and verification cost of every editor's toolchain. The installed-client checks exercise the shared server-client contract across editor changes and LSP changes.
+Scoping checks by affected path prevents unrelated server-only changes
+from paying the build and verification cost of every editor's toolchain.
+The installed-client checks exercise the shared server-client contract
+across editor changes and LSP changes.

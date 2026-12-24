@@ -13,6 +13,7 @@ mod crate_graph;
 mod crate_layering;
 mod crate_testing_docs;
 mod fixpoint_queries_never_evict;
+mod markdown;
 mod projects;
 mod requirements;
 mod semantic_tier_reads_no_inference;

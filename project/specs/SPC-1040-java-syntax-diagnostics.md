@@ -129,22 +129,110 @@ states:
 | Unassigned sequence holes     | `J01013`, `J01014`, `J01055`, `J01067`, `J01074`, `J01096`                                                                                                                                                                                                                                                                                                                                   |
 | Emitting crates               | `vlie-parser` (lexer for `J01102`, parser for `J01001`–`J01064`, `J01069`–`J01071`, `J01073`, `J01076`, `J01083`, `J01099`–`J01100`, CST validator for `J01025`, `J01065`–`J01068`, `J01072`, `J01075`, `J01077`–`J01082`, `J01084`–`J01095`, `J01101`, `J01103`–`J01104`, `J01106`, and `queries.rs` for `J01098`), `vlie-infer` (`J01072`, `J01105`, `J01107`), `vlie-analysis` (`J01097`) |
 
-All 101 descriptors in theme `01` have `Counterpart::Javac` mappings in `crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and gold fixtures under `tests/diagnostics/java/01-syntax/`.
+All 101 descriptors in theme `01` have `Counterpart::Javac` mappings in
+`crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and
+gold fixtures under `tests/diagnostics/java/01-syntax/`.
 
 ## Scope
 
-Theme `01` covers Java syntactic diagnostics raised while building or validating the lossless CST: missing tokens (expected), tokens that cannot begin or continue a construct (unexpected or illegal start), malformed syntactic constructs, and premature end of file. It defines 101 implemented codes (`J01001`–`J01107`, excluding the 6 unassigned sequence holes `J01013`, `J01014`, `J01055`, `J01067`, `J01074`, and `J01096`). The whole-catalog contract lives in `SPC-1000`.
+Theme `01` covers Java syntactic diagnostics raised while building or
+validating the lossless CST: missing tokens (expected), tokens that
+cannot begin or continue a construct (unexpected or illegal start),
+malformed syntactic constructs, and premature end of file. It defines
+101 implemented codes (`J01001`–`J01107`, excluding the 6 unassigned
+sequence holes `J01013`, `J01014`, `J01055`, `J01067`, `J01074`, and
+`J01096`). The whole-catalog contract lives in `SPC-1000`.
 
 ## Boundary
 
-- **Parser model by-products**: Codes `J01001`–`J01064`, `J01069`–`J01071`, `J01073`, `J01076`, `J01083`, `J01099`, and `J01100` are emitted during parsing and carried in `parser_diagnostics` (the `full_cst` output) so the error frontier orders them with surrounding syntax errors. Missing-token diagnostics use a distinct code per missing construct rather than one generic `ExpectedToken` code with an argument, so users can identify and toggle each condition independently (`REQ-9205`), and live in the parser rather than the CST validator because the CST records only what the parser read, never what a production required.
-- **Lexer, CST validator, inference, and semantic codes**: `J01102` is emitted by the lexer (`vlie-parser/src/lexer/java/mod.rs`); `J01025` (interface fields), `J01065`–`J01068`, `J01072` (type positions), `J01075`, `J01077`–`J01082`, `J01084`–`J01095`, `J01101`, `J01103`–`J01104`, and `J01106` are checked by CST validator passes over the recovered tree; `J01072` (void operands/arguments), `J01105`, and `J01107` are emitted by type inference (`vlie-infer`); and `J01097` is emitted by semantic analysis (`vlie-analysis/src/semantic/java/context.rs`) because it checks against the declaring class.
-- **Related themes**: Well-formed but illegal `var` usage belongs to theme `02` (`SPC-1060`); `break`, `continue`, and `yield` misuse inside switch expressions belongs to theme `19` (`SPC-1340`); annotated record patterns belong to theme `15` (`J15038`, `SPC-1320`).
-- **Severities**: Every code in theme `01` has default severity `Error` except `J01098` (`level = Warning`, `lint = "always"`, `stage = Parser`). `syntax_diagnostics` (`crates/vlie-parser/src/queries.rs`) rewrites `J01083`'s extraneous semicolon before an import into `J01098` below Java 21; a file whose only parse finding is that semicolon counts as parsed so later stages run.
-- **Stage gating (`SPC-0240`)**: Every parser and syntax-analysis code of theme `01` except `J01065`, `J01072`, `J01101`, `J01105`, and `J01107` belongs to `javac`'s lexer or parser stage, so an `Error` halts attribution and keeps only lexer and parser findings. `J01065`, `J01072` (except `void[]`, which `javac`'s parser rejects at `[`), `J01101`, `J01105`, and `J01107` are attribution-stage checks hidden by a failed parse. `J01078`, `J01080`, and `J01082` are syntax errors checked after their construct is read (so an inner syntax error hides them), whereas `J01068` is an ordinary parser error never hidden that way.
-- **Recorded positions (`REQ-5353`)**: A code whose range covers a construct that does not hold `javac`'s reported position records that position in `Diagnostic::reported_at`. `javac`'s `accept` reports an expected token at the end of the preceding token, recorded by `J01005`, `J01006` (on a type declaration's name), `J01007` (in a parameter or `throws` clause), `J01035` (before `)`), `J01036`, `J01039`, `J01045` (after a primitive type), `J01048`, `J01049` (on an operator), `J01061`, and `J01040` (after a name). `J01018`, `J01024`, and `J01028` cover a `@` with no name and record its end; `J01041`, `J01047`, `J01050`–`J01052`, `J01056`, `J01058`, `J01059`, and `J01063` cover an annotation where a type or expression belongs and record the token after it. Because `javac` reads parentheses as an expression when an operand of `&` is not a type, `J01063` records the end of `)`; `J01017` after `,` records the end of `,`. A `(` opens a lambda only when `javac`'s `analyzeParens` reads one from the tokens inside, so `(123) ->`, `("x") ->`, and `(x + 1) ->` are parenthesized expressions and the following `->` triggers `J01001` at the end of `)` (`REQ-6802`). `J01040` after a primitive keyword records the keyword's start, `J01027` on `open` records the next token (where `javac` expects `module`), and `J01054` and `J01094` record the end of the name. `J01079`, `J01086`, `J01088`, `J01089`, and `J01092` record the token after their construct, `J01090` records the end of the created type, and `J01084` and `J01085` cover the trailing brackets after the name. An identifier after a field's complete declarator reports `J01001` for the missing `;` and reads the identifier as the next member's type rather than emitting `J01049`.
-- **Parser helpers**: `expect_diagnostic(TOKEN, Kind)` fires when the current token is not the expected one; at EOF it replaces the production's code with `J01053 PrematureEOF` once per file (`premature_eof_emitted`), so unwinding every open production at EOF does not cascade duplicate errors. `error_diagnostic(Kind)` records a diagnostic without consuming; `error_and_bump_diagnostic(Kind)` records a diagnostic, wraps the token in an `ERROR` node, and consumes it.
-- **Splitting `javac` umbrella keys**: Vlie intentionally splits `javac`'s umbrella syntax keys (`illegal.start.of.type`, `illegal.start.of.expr`, `expected`) into per-context codes (`J01027`–`J01052`, `J01056`–`J01063`) rather than mirroring `javac` 1:1, because finer-grained codes enable sharper, condition- and context-specific diagnostics and fixes. As a trade-off, multiple Vlie codes map many-to-one onto a single `javac` umbrella key in `Counterpart::Javac`, so oracle pairing relies on many-to-one key mapping rather than 1:1 code identity. Collapse a split if a downstream consumer requires strict 1:1 mapping from Vlie codes to `javac` keys, or if the parser cannot reliably distinguish two split sibling conditions at the site, causing fixtures to fire the wrong sibling code.
+- **Parser model by-products**: Codes `J01001`–`J01064`,
+  `J01069`–`J01071`, `J01073`, `J01076`, `J01083`, `J01099`, and
+  `J01100` are emitted during parsing and carried in
+  `parser_diagnostics` (the `full_cst` output) so the error frontier
+  orders them with surrounding syntax errors. Missing-token diagnostics
+  use a distinct code per missing construct rather than one generic
+  `ExpectedToken` code with an argument, so users can identify and
+  toggle each condition independently (`REQ-9205`), and live in the
+  parser rather than the CST validator because the CST records only what
+  the parser read, never what a production required.
+- **Lexer, CST validator, inference, and semantic codes**: `J01102` is
+  emitted by the lexer (`vlie-parser/src/lexer/java/mod.rs`); `J01025`
+  (interface fields), `J01065`–`J01068`, `J01072` (type positions),
+  `J01075`, `J01077`–`J01082`, `J01084`–`J01095`, `J01101`,
+  `J01103`–`J01104`, and `J01106` are checked by CST validator passes
+  over the recovered tree; `J01072` (void operands/arguments), `J01105`,
+  and `J01107` are emitted by type inference (`vlie-infer`); and
+  `J01097` is emitted by semantic analysis
+  (`vlie-analysis/src/semantic/java/context.rs`) because it checks
+  against the declaring class.
+- **Related themes**: Well-formed but illegal `var` usage belongs to
+  theme `02` (`SPC-1060`); `break`, `continue`, and `yield` misuse
+  inside switch expressions belongs to theme `19` (`SPC-1340`);
+  annotated record patterns belong to theme `15` (`J15038`, `SPC-1320`).
+- **Severities**: Every code in theme `01` has default severity `Error`
+  except `J01098` (`level = Warning`, `lint = "always"`,
+  `stage = Parser`). `syntax_diagnostics`
+  (`crates/vlie-parser/src/queries.rs`) rewrites `J01083`'s extraneous
+  semicolon before an import into `J01098` below Java 21; a file whose
+  only parse finding is that semicolon counts as parsed so later stages
+  run.
+- **Stage gating (`SPC-0240`)**: Every parser and syntax-analysis code
+  of theme `01` except `J01065`, `J01072`, `J01101`, `J01105`, and
+  `J01107` belongs to `javac`'s lexer or parser stage, so an `Error`
+  halts attribution and keeps only lexer and parser findings. `J01065`,
+  `J01072` (except `void[]`, which `javac`'s parser rejects at `[`),
+  `J01101`, `J01105`, and `J01107` are attribution-stage checks hidden
+  by a failed parse. `J01078`, `J01080`, and `J01082` are syntax errors
+  checked after their construct is read (so an inner syntax error hides
+  them), whereas `J01068` is an ordinary parser error never hidden that
+  way.
+- **Recorded positions (`REQ-5353`)**: A code whose range covers a
+  construct that does not hold `javac`'s reported position records that
+  position in `Diagnostic::reported_at`. `javac`'s `accept` reports an
+  expected token at the end of the preceding token, recorded by
+  `J01005`, `J01006` (on a type declaration's name), `J01007` (in a
+  parameter or `throws` clause), `J01035` (before `)`), `J01036`,
+  `J01039`, `J01045` (after a primitive type), `J01048`, `J01049` (on an
+  operator), `J01061`, and `J01040` (after a name). `J01018`, `J01024`,
+  and `J01028` cover a `@` with no name and record its end; `J01041`,
+  `J01047`, `J01050`–`J01052`, `J01056`, `J01058`, `J01059`, and
+  `J01063` cover an annotation where a type or expression belongs and
+  record the token after it. Because `javac` reads parentheses as an
+  expression when an operand of `&` is not a type, `J01063` records the
+  end of `)`; `J01017` after `,` records the end of `,`. A `(` opens a
+  lambda only when `javac`'s `analyzeParens` reads one from the tokens
+  inside, so `(123) ->`, `("x") ->`, and `(x + 1) ->` are parenthesized
+  expressions and the following `->` triggers `J01001` at the end of `)`
+  (`REQ-6802`). `J01040` after a primitive keyword records the keyword's
+  start, `J01027` on `open` records the next token (where `javac`
+  expects `module`), and `J01054` and `J01094` record the end of the
+  name. `J01079`, `J01086`, `J01088`, `J01089`, and `J01092` record the
+  token after their construct, `J01090` records the end of the created
+  type, and `J01084` and `J01085` cover the trailing brackets after the
+  name. An identifier after a field's complete declarator reports
+  `J01001` for the missing `;` and reads the identifier as the next
+  member's type rather than emitting `J01049`.
+- **Parser helpers**: `expect_diagnostic(TOKEN, Kind)` fires when the
+  current token is not the expected one; at EOF it replaces the
+  production's code with `J01053 PrematureEOF` once per file
+  (`premature_eof_emitted`), so unwinding every open production at EOF
+  does not cascade duplicate errors. `error_diagnostic(Kind)` records a
+  diagnostic without consuming; `error_and_bump_diagnostic(Kind)`
+  records a diagnostic, wraps the token in an `ERROR` node, and consumes
+  it.
+- **Splitting `javac` umbrella keys**: Vlie intentionally splits
+  `javac`'s umbrella syntax keys (`illegal.start.of.type`,
+  `illegal.start.of.expr`, `expected`) into per-context codes
+  (`J01027`–`J01052`, `J01056`–`J01063`) rather than mirroring `javac`
+  1:1, because finer-grained codes enable sharper, condition- and
+  context-specific diagnostics and fixes. As a trade-off, multiple Vlie
+  codes map many-to-one onto a single `javac` umbrella key in
+  `Counterpart::Javac`, so oracle pairing relies on many-to-one key
+  mapping rather than 1:1 code identity. Collapse a split if a
+  downstream consumer requires strict 1:1 mapping from Vlie codes to
+  `javac` keys, or if the parser cannot reliably distinguish two split
+  sibling conditions at the site, causing fixtures to fire the wrong
+  sibling code.
 
 ## Behaviour
 
@@ -182,7 +270,11 @@ Theme `01` covers Java syntactic diagnostics raised while building or validating
 
 ### Unexpected-token codes (parser)
 
-Each code below fires when the named production cannot start or continue its construct from the current token; unless stated, the parser calls `error_and_bump_diagnostic`. Splitting javac's umbrella keys (`illegal.start.of.type`, `illegal.start.of.expr`, `expected`) into per-context codes is Vlie-specific.
+Each code below fires when the named production cannot start or continue
+its construct from the current token; unless stated, the parser calls
+`error_and_bump_diagnostic`. Splitting javac's umbrella keys
+(`illegal.start.of.type`, `illegal.start.of.expr`, `expected`) into
+per-context codes is Vlie-specific.
 
 | Code     | Name                          | Production and condition                                                                                                                                                           | javac ref                                                                                                                                                                              | Req      |
 | -------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------- |
@@ -268,82 +360,159 @@ Each code below fires when the named production cannot start or continue its con
 
 ### Messages
 
-- `J01001`: `"A semicolon is required to end this statement. Add ';' after the expression."`
-- `J01002`: `"A closing parenthesis ')' is required to close this '(' construct. Add ')'."`
-- `J01003`: `"A closing bracket ']' is required to close the array dimension. Add ']' after the index expression."`
-- `J01004`: `"A closing brace '}' is required to close this block. Add '}'."`
-- `J01005`: `"A comma is required to separate elements in this list. Add ',' between the items."`
-- `J01006`: `"An identifier (name) is required here. Provide a valid name."`
-- `J01007`: `"A type name is required here (e.g. a class or interface name). Provide a valid type."`
-- `J01008`: `"An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression."`
-- `J01009`: `"A colon ':' is required here (e.g. in a ternary expression or enhanced-for loop). Add ':'."`
-- `J01010`: `"An arrow '->' is required here (e.g. in a lambda or switch rule). Add '->'."`
-- `J01011`: `"The keyword 'extends' or 'implements' is required here after the class/interface name. Add the appropriate keyword and a type."`
-- `J01012`: `"A colon ':' is required between the variable and the iterable in a for-each loop. Add ':'."`
-- `J01015`: `"A dot '.' is required here to continue a qualified name or member access. Add '.'."`
-- `J01016`: `"A qualified name (e.g. java.lang.String) is required here. Provide a valid name."`
-- `J01017`: `"A lambda parameter (identifier or parameter list) is required here. Provide a valid lambda parameter."`
-- `J01018`: `"An annotation name is required after '@'. Provide the name of the annotation type."`
-- `J01019`: `"A member name is required here after '.'. Provide a valid field or method name."`
-- `J01020`: `"A module directive (requires, exports, opens, uses, provides) is required here. Provide a valid directive."`
-- `J01021`: `"An opening brace '{' is required here to start a block or body. Add '{'."`
+- `J01001`:
+  `"A semicolon is required to end this statement. Add ';' after the expression."`
+- `J01002`:
+  `"A closing parenthesis ')' is required to close this '(' construct. Add ')'."`
+- `J01003`:
+  `"A closing bracket ']' is required to close the array dimension. Add ']' after the index expression."`
+- `J01004`:
+  `"A closing brace '}' is required to close this block. Add '}'."`
+- `J01005`:
+  `"A comma is required to separate elements in this list. Add ',' between the items."`
+- `J01006`:
+  `"An identifier (name) is required here. Provide a valid name."`
+- `J01007`:
+  `"A type name is required here (e.g. a class or interface name). Provide a valid type."`
+- `J01008`:
+  `"An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression."`
+- `J01009`:
+  `"A colon ':' is required here (e.g. in a ternary expression or enhanced-for loop). Add ':'."`
+- `J01010`:
+  `"An arrow '->' is required here (e.g. in a lambda or switch rule). Add '->'."`
+- `J01011`:
+  `"The keyword 'extends' or 'implements' is required here after the class/interface name. Add the appropriate keyword and a type."`
+- `J01012`:
+  `"A colon ':' is required between the variable and the iterable in a for-each loop. Add ':'."`
+- `J01015`:
+  `"A dot '.' is required here to continue a qualified name or member access. Add '.'."`
+- `J01016`:
+  `"A qualified name (e.g. java.lang.String) is required here. Provide a valid name."`
+- `J01017`:
+  `"A lambda parameter (identifier or parameter list) is required here. Provide a valid lambda parameter."`
+- `J01018`:
+  `"An annotation name is required after '@'. Provide the name of the annotation type."`
+- `J01019`:
+  `"A member name is required here after '.'. Provide a valid field or method name."`
+- `J01020`:
+  `"A module directive (requires, exports, opens, uses, provides) is required here. Provide a valid directive."`
+- `J01021`:
+  `"An opening brace '{' is required here to start a block or body. Add '{'."`
 - `J01022`: `"An opening parenthesis '(' is required here. Add '('."`
-- `J01023`: `"The keyword 'while' is required here to close a do-while loop. Add 'while (...);'."`
-- `J01024`: `"An '@' is required here to start an annotation. Add '@' followed by the annotation name."`
-- `J01025`: `"An '=' is required here (e.g. in a variable declaration or annotation element). Add '='."`
-- `J01026`: `"A closing '>' is required to close the type argument list. Add '>'."`
-- `J01027`: `"This token cannot appear here in a declaration. Remove it or fix the surrounding declaration syntax."`
-- `J01028`: `"This token cannot start or continue a statement here. Remove it or fix the surrounding statement syntax."`
-- `J01029`: `"This token cannot appear in an expression here. Remove it or fix the expression syntax."`
-- `J01030`: `"This token cannot appear in a type here. Remove it or provide a valid type."`
-- `J01031`: `"This token is not valid after a case label. Add ':' or '->' and a statement or expression."`
-- `J01032`: `"A ':' is not valid here in a for statement. Use '=', ';', or switch to a for-each loop."`
-- `J01033`: `"This token cannot appear directly in a class body. Remove it or wrap it in a valid member declaration."`
-- `J01034`: `"This token cannot appear after '::' in a method reference. Provide a valid method name."`
-- `J01035`: `"This token cannot appear in an annotation argument. Provide a valid constant expression or annotation."`
-- `J01036`: `"This token cannot appear in an import declaration. Fix the import path."`
-- `J01037`: `"This token cannot appear in a record component. Provide a valid component type and name."`
-- `J01038`: `"This token cannot appear directly in an enum body. Remove it or wrap it in a valid enum member."`
-- `J01039`: `"This token cannot appear in a module declaration. Use a valid module directive."`
-- `J01040`: `"This token cannot appear in a type parameter. Provide a valid type parameter (e.g. 'T extends Foo')."`
-- `J01041`: `"This token cannot appear directly in a record body. Remove it or wrap it in a valid record member."`
-- `J01042`: `"This token cannot appear directly in a switch body. Use 'case' or 'default' labels."`
-- `J01043`: `"This token cannot appear in a return statement. Fix or remove the return expression."`
-- `J01044`: `"This token cannot appear in a throw statement. Provide a valid throwable expression."`
-- `J01045`: `"This token cannot appear in a parameter list. Provide valid parameter declarations."`
-- `J01046`: `"This token cannot appear in an assert statement. Provide a valid boolean expression."`
-- `J01047`: `"This token cannot appear directly in a try block. Use valid statements inside the try body."`
-- `J01048`: `"This token cannot appear in a method declaration. Fix the return type, name, or parameter list."`
-- `J01049`: `"This token cannot appear in a field declaration. Fix the field type, name, or initializer."`
-- `J01050`: `"This token cannot appear as the body of an if statement. Provide a valid statement."`
-- `J01051`: `"This token cannot appear as the body of a while loop. Provide a valid statement."`
-- `J01052`: `"This token cannot appear as the body of a for loop. Provide a valid statement."`
-- `J01053`: `"The file ended while the parser was still reading a construct. Complete or close the unfinished code."`
-- `J01054`: `"A type is missing in this declaration. Provide a valid type before the variable or field name."`
-- `J01056`: `"This token cannot appear in a ternary expression. Provide valid condition, then-value, and else-value."`
-- `J01057`: `"This token cannot appear in a cast expression. Provide a valid type inside '(' ')'."`
-- `J01058`: `"This token cannot appear in a switch expression. Use valid case rules or statements."`
-- `J01059`: `"This token cannot start or continue a primary expression. Provide a valid literal, name, or parenthesized expression."`
-- `J01060`: `"This token cannot appear in a type argument list. Provide valid type arguments inside '<' '>'."`
-- `J01061`: `"This token cannot appear between type parameters. Provide valid type parameter declarations."`
-- `J01062`: `"This token cannot appear in a wildcard type. Use '? extends T' or '? super T'."`
-- `J01063`: `"This token cannot appear in an intersection type. Separate type bounds with '&'."`
-- `J01064`: `"A 'yield' statement in a switch expression requires a value. Add an expression after 'yield'."`
-- `J01065`: `"A switch block cannot mix ':' (traditional) and '->' (rule) styles. Use one style consistently."`
-- `J01066`: `"A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all."`
-- `J01068`: `"A 'try' block must have at least one 'catch' clause, a 'finally' clause, or a resource declaration. Add one."`
-- `J01069`: `"A 'catch' block must follow a 'try' block. Add a matching 'try' or remove the 'catch'."`
-- `J01070`: `"A 'finally' block must follow a 'try' block. Add a matching 'try' or remove the 'finally'."`
-- `J01071`: `"An 'else' clause must follow an 'if' statement. Add a matching 'if' or remove the 'else'."`
-- `J01072`: `"The type 'void' cannot be used in this position. Use a concrete type instead."`
-- `J01073`: `"This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements."`
-- `J01075`: `"A type declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }', or move it out."`
-- `J01076`: `"A 'case' or 'default' label appears outside a 'switch' block. Move it inside a 'switch' or remove it."`
-- `J01077`–`J01095` and `J01097`–`J01107`: each uses the message template in `crates/vlie-common/src/diagnostics/kind.rs` (for example, `J01077`'s `"A variable declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }'."`); `J01087` interpolates the restricted identifier and `J01097` interpolates the declaring class.
+- `J01023`:
+  `"The keyword 'while' is required here to close a do-while loop. Add 'while (...);'."`
+- `J01024`:
+  `"An '@' is required here to start an annotation. Add '@' followed by the annotation name."`
+- `J01025`:
+  `"An '=' is required here (e.g. in a variable declaration or annotation element). Add '='."`
+- `J01026`:
+  `"A closing '>' is required to close the type argument list. Add '>'."`
+- `J01027`:
+  `"This token cannot appear here in a declaration. Remove it or fix the surrounding declaration syntax."`
+- `J01028`:
+  `"This token cannot start or continue a statement here. Remove it or fix the surrounding statement syntax."`
+- `J01029`:
+  `"This token cannot appear in an expression here. Remove it or fix the expression syntax."`
+- `J01030`:
+  `"This token cannot appear in a type here. Remove it or provide a valid type."`
+- `J01031`:
+  `"This token is not valid after a case label. Add ':' or '->' and a statement or expression."`
+- `J01032`:
+  `"A ':' is not valid here in a for statement. Use '=', ';', or switch to a for-each loop."`
+- `J01033`:
+  `"This token cannot appear directly in a class body. Remove it or wrap it in a valid member declaration."`
+- `J01034`:
+  `"This token cannot appear after '::' in a method reference. Provide a valid method name."`
+- `J01035`:
+  `"This token cannot appear in an annotation argument. Provide a valid constant expression or annotation."`
+- `J01036`:
+  `"This token cannot appear in an import declaration. Fix the import path."`
+- `J01037`:
+  `"This token cannot appear in a record component. Provide a valid component type and name."`
+- `J01038`:
+  `"This token cannot appear directly in an enum body. Remove it or wrap it in a valid enum member."`
+- `J01039`:
+  `"This token cannot appear in a module declaration. Use a valid module directive."`
+- `J01040`:
+  `"This token cannot appear in a type parameter. Provide a valid type parameter (e.g. 'T extends Foo')."`
+- `J01041`:
+  `"This token cannot appear directly in a record body. Remove it or wrap it in a valid record member."`
+- `J01042`:
+  `"This token cannot appear directly in a switch body. Use 'case' or 'default' labels."`
+- `J01043`:
+  `"This token cannot appear in a return statement. Fix or remove the return expression."`
+- `J01044`:
+  `"This token cannot appear in a throw statement. Provide a valid throwable expression."`
+- `J01045`:
+  `"This token cannot appear in a parameter list. Provide valid parameter declarations."`
+- `J01046`:
+  `"This token cannot appear in an assert statement. Provide a valid boolean expression."`
+- `J01047`:
+  `"This token cannot appear directly in a try block. Use valid statements inside the try body."`
+- `J01048`:
+  `"This token cannot appear in a method declaration. Fix the return type, name, or parameter list."`
+- `J01049`:
+  `"This token cannot appear in a field declaration. Fix the field type, name, or initializer."`
+- `J01050`:
+  `"This token cannot appear as the body of an if statement. Provide a valid statement."`
+- `J01051`:
+  `"This token cannot appear as the body of a while loop. Provide a valid statement."`
+- `J01052`:
+  `"This token cannot appear as the body of a for loop. Provide a valid statement."`
+- `J01053`:
+  `"The file ended while the parser was still reading a construct. Complete or close the unfinished code."`
+- `J01054`:
+  `"A type is missing in this declaration. Provide a valid type before the variable or field name."`
+- `J01056`:
+  `"This token cannot appear in a ternary expression. Provide valid condition, then-value, and else-value."`
+- `J01057`:
+  `"This token cannot appear in a cast expression. Provide a valid type inside '(' ')'."`
+- `J01058`:
+  `"This token cannot appear in a switch expression. Use valid case rules or statements."`
+- `J01059`:
+  `"This token cannot start or continue a primary expression. Provide a valid literal, name, or parenthesized expression."`
+- `J01060`:
+  `"This token cannot appear in a type argument list. Provide valid type arguments inside '<' '>'."`
+- `J01061`:
+  `"This token cannot appear between type parameters. Provide valid type parameter declarations."`
+- `J01062`:
+  `"This token cannot appear in a wildcard type. Use '? extends T' or '? super T'."`
+- `J01063`:
+  `"This token cannot appear in an intersection type. Separate type bounds with '&'."`
+- `J01064`:
+  `"A 'yield' statement in a switch expression requires a value. Add an expression after 'yield'."`
+- `J01065`:
+  `"A switch block cannot mix ':' (traditional) and '->' (rule) styles. Use one style consistently."`
+- `J01066`:
+  `"A lambda parameter list cannot mix typed and untyped parameters. Either provide types for all parameters or omit types for all."`
+- `J01068`:
+  `"A 'try' block must have at least one 'catch' clause, a 'finally' clause, or a resource declaration. Add one."`
+- `J01069`:
+  `"A 'catch' block must follow a 'try' block. Add a matching 'try' or remove the 'catch'."`
+- `J01070`:
+  `"A 'finally' block must follow a 'try' block. Add a matching 'try' or remove the 'finally'."`
+- `J01071`:
+  `"An 'else' clause must follow an 'if' statement. Add a matching 'if' or remove the 'else'."`
+- `J01072`:
+  `"The type 'void' cannot be used in this position. Use a concrete type instead."`
+- `J01073`:
+  `"This expression cannot be used as a statement. Only assignments, calls, increments, decrements, object creations, and lambda calls are valid statements."`
+- `J01075`:
+  `"A type declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }', or move it out."`
+- `J01076`:
+  `"A 'case' or 'default' label appears outside a 'switch' block. Move it inside a 'switch' or remove it."`
+- `J01077`–`J01095` and `J01097`–`J01107`: each uses the message
+  template in `crates/vlie-common/src/diagnostics/kind.rs` (for example,
+  `J01077`'s
+  `"A variable declaration is not allowed as the body of a control-flow statement. Wrap it in a block '{ ... }'."`);
+  `J01087` interpolates the restricted identifier and `J01097`
+  interpolates the declaring class.
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                              | What the fixture shows                                                                                                                                                                                                          |
 | -------- | ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -645,7 +814,10 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ### Parser recovery
 
-Recovery is fuel-bounded and emit-and-continue: a failed production records a diagnostic, wraps the offending span in an `ERROR` node when it consumes a token, and keeps building the tree so later siblings still parse.
+Recovery is fuel-bounded and emit-and-continue: a failed production
+records a diagnostic, wraps the offending span in an `ERROR` node when
+it consumes a token, and keeps building the tree so later siblings still
+parse.
 
 | Codes                                                                          | Recovery                                                                                                                                                                                                                                                                                                                        |
 | ------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -671,23 +843,113 @@ Recovery is fuel-bounded and emit-and-continue: a failed production records a di
 
 ### One error per fault
 
-A Java parse reports one error per fault, where `javac`'s parser reports one key (`REQ-9767`, `REQ-8087`). Three rules in the parser enforce this without post-hoc dropping:
+A Java parse reports one error per fault, where `javac`'s parser reports
+one key (`REQ-9767`, `REQ-8087`). Three rules in the parser enforce this
+without post-hoc dropping:
 
-- **The error frontier**: Every syntax error has an anchor—the start of the offending token, or for a missing token (`expect_diagnostic`), the end of the preceding token. An error whose anchor is not past the furthest anchor so far is suppressed, and every error (reported or suppressed) advances the frontier. A lexer fault counts as an error at its position once the parser reaches its token. A token lost to a lexer fault (unclosed literal, bad escape, `..`, or stray character) is not read as an operand, whereas a fault in a numeric literal or Unicode escape leaves the literal usable as an operand. At EOF, a missing token is anchored after the last token (`J01053`), and an unclosed comment at EOF counts as its own trailing token. Missing tokens and EOF errors report as empty point ranges; `error_and_bump_diagnostic` advances the frontier to the consumed token's end. Keywords written as names (`J01099`, `J27020`, `J27021`) bypass the frontier, matching javac.
-- **Resynchronization**: After a construct ends inside a fault, the enclosing loop skips tokens silently up to a valid start token: a class, interface, record, or enum body stops at `;` (consumed), a brace, a modifier, `@`, `<`, a primitive type, `void`, `class`, `interface`, `enum`, or a name; a block also stops at a statement keyword; a compilation unit stops at `class`, `interface`, `enum`, `@`, `public`, `final`, `abstract`, or `;`. A class body missing `{` skips to a member start and opens only at `{`; an enum body reads its entries regardless. A parameter list skips to `)`, a module body skips to `}`, and an import after a trailing `.` skips to `;`. One skip passes at most 50 tokens (`MAX_RECOVERY_TOKENS`). When a skip stops at that budget the parser reports nothing for the tokens left, which belong to the same fault, until it passes a `;`, `{`, or `}`, so a fault longer than 50 tokens still gives one error.
-- **Constructs read whole**: A complete parameterized type selected as a method-reference qualifier without `::` reports `J01029` at the next token. If its array bracket opens onto an index expression, the parser reports `J01003` after the opening bracket and reads the index as part of the erroneous operand. A statement starting with `catch`, `finally`, `else`, `case`, or `default` reports at its keyword and reads its clause whole (`J01069`, `J01070`, `J01071`, `J01076`). A statement or initializer starting with an infix or assignment operator reads the operator and operand as one erroneous expression (`J01007` at `=`, `J01028`/`J01029` otherwise). A `case` label followed by a statement reports `J01010` and reads the following statements. A `<` followed by a type argument and a name opens type arguments missing `>` (`J01026`), and a bare `@` leaves the following token to the declaration. An instance initializer in a record reads whole (`J14005`), and enum entries classify as constant or member by their leading tokens (`J01038`, `J01100`).
+- **The error frontier**: Every syntax error has an anchor—the start of
+  the offending token, or for a missing token (`expect_diagnostic`), the
+  end of the preceding token. An error whose anchor is not past the
+  furthest anchor so far is suppressed, and every error (reported or
+  suppressed) advances the frontier. A lexer fault counts as an error at
+  its position once the parser reaches its token. A token lost to a
+  lexer fault (unclosed literal, bad escape, `..`, or stray character)
+  is not read as an operand, whereas a fault in a numeric literal or
+  Unicode escape leaves the literal usable as an operand. At EOF, a
+  missing token is anchored after the last token (`J01053`), and an
+  unclosed comment at EOF counts as its own trailing token. Missing
+  tokens and EOF errors report as empty point ranges;
+  `error_and_bump_diagnostic` advances the frontier to the consumed
+  token's end. Keywords written as names (`J01099`, `J27020`, `J27021`)
+  bypass the frontier, matching javac.
+- **Resynchronization**: After a construct ends inside a fault, the
+  enclosing loop skips tokens silently up to a valid start token: a
+  class, interface, record, or enum body stops at `;` (consumed), a
+  brace, a modifier, `@`, `<`, a primitive type, `void`, `class`,
+  `interface`, `enum`, or a name; a block also stops at a statement
+  keyword; a compilation unit stops at `class`, `interface`, `enum`,
+  `@`, `public`, `final`, `abstract`, or `;`. A class body missing `{`
+  skips to a member start and opens only at `{`; an enum body reads its
+  entries regardless. A parameter list skips to `)`, a module body skips
+  to `}`, and an import after a trailing `.` skips to `;`. One skip
+  passes at most 50 tokens (`MAX_RECOVERY_TOKENS`). When a skip stops at
+  that budget the parser reports nothing for the tokens left, which
+  belong to the same fault, until it passes a `;`, `{`, or `}`, so a
+  fault longer than 50 tokens still gives one error.
+- **Constructs read whole**: A complete parameterized type selected as a
+  method-reference qualifier without `::` reports `J01029` at the next
+  token. If its array bracket opens onto an index expression, the parser
+  reports `J01003` after the opening bracket and reads the index as part
+  of the erroneous operand. A statement starting with `catch`,
+  `finally`, `else`, `case`, or `default` reports at its keyword and
+  reads its clause whole (`J01069`, `J01070`, `J01071`, `J01076`). A
+  statement or initializer starting with an infix or assignment operator
+  reads the operator and operand as one erroneous expression (`J01007`
+  at `=`, `J01028`/`J01029` otherwise). A `case` label followed by a
+  statement reports `J01010` and reads the following statements. A `<`
+  followed by a type argument and a name opens type arguments missing
+  `>` (`J01026`), and a bare `@` leaves the following token to the
+  declaration. An instance initializer in a record reads whole
+  (`J14005`), and enum entries classify as constant or member by their
+  leading tokens (`J01038`, `J01100`).
 
-The lexer reads `'` followed by a line terminator as one character literal closed by the next `'` (`J00009`), an unclosed text block's lines after the first as code (`J00018`), and a text-block opener with trailing text on its line as the opener alone (`J00019`).
+The lexer reads `'` followed by a line terminator as one character
+literal closed by the next `'` (`J00009`), an unclosed text block's
+lines after the first as code (`J00018`), and a text-block opener with
+trailing text on its line as the opener alone (`J00019`).
 
 ### CST validator recovery
 
-The CST validator checks (`J01065`–`J01068`, `J01072`, `J01075`, `J01077`–`J01095`, `J01101`, `J01103`–`J01104`, `J01106`) perform no tree recovery: the parser produces a complete, error-recovered CST, each check appends its diagnostics, and the single pre-order walk continues over the whole tree (`REQ-1273`).
+The CST validator checks (`J01065`–`J01068`, `J01072`, `J01075`,
+`J01077`–`J01095`, `J01101`, `J01103`–`J01104`, `J01106`) perform no
+tree recovery: the parser produces a complete, error-recovered CST, each
+check appends its diagnostics, and the single pre-order walk continues
+over the whole tree (`REQ-1273`).
 
 ### Unassigned sequence holes and related rules
 
-- **Permanent holes (`J01013`, `J01014`, `J01055`, `J01067`, `J01074`, `J01096`)**: All six are permanently unassigned holes in `crates/vlie-common/src/diagnostics/kind.rs`:
-- **`J01013` and `J01014` (`ExpectedPackage`, `ExpectedImport`)**: Permanently unassigned because `parse_compilation_unit` enters `parse_package_decl` and `parse_import_decl` only once the `package` or `import` keyword is present, making keyword-expectation diagnostics unreachable. The only reachable failure is a missing or malformed qualified name after the keyword, which `J01016 ExpectedQualifiedName` owns for both `package` and `import` declarations. As a trade-off, sharing `J01016` across both declarations means its message cannot name whether the malformed name belongs to a `package` or `import` declaration, and leaves permanent holes at `J01013` and `J01014`. Revisit only if the parser adds a recovery path that enters `package` or `import` parsing without its keyword (making a keyword-expectation site reachable), or if users or corpus feedback show that sharing `J01016` across `import` and `package` prevents telling which declaration is malformed.
-- **`J01055` (`AnnotationWithoutTargetType`)**: Permanently unassigned and never reassigned because no parser path produces a distinct "annotation without a following type" diagnostic for malformed annotation names, and `J01018 ExpectedAnnotationName` reports the missing-name fault more specifically. A dedicated code is justified only if a parser path produces a well-formed annotation with no following construct that context-specific rules do not already cover: top-level trailing annotations at EOF are accepted per `javac` 25 (`J01027` near miss), top-level annotations before `;` report `J01027`, record-body dangling annotations report `J01041`, and `try`/`if`/`while`/`for` dangling annotations report `J01047`/`J01050`/`J01051`/`J01052`.
-- **`J01074` (duplicate orphaned `default` slot)**: Permanently unassigned because orphaned `case` and orphaned `default` share one `javac` key (`compiler.err.orphaned`) and one recovery path under `J01076 OrphanedCaseOrDefault`, while `J01081 DefaultLabelNotAllowed` owns the distinct `compiler.err.default.label.not.allowed` rule inside a switch case label list (and duplicate `default` inside a switch belongs to `J22005`). Split orphaned `default` out of `J01076` only if it requires distinct parser recovery or a fix where a shared message misleads.
-- **`J01067` and `J01096`**: Permanently unassigned; `J27014` (`SPC-1480`) maps `compiler.err.intf.not.allowed.here`.
-- **Annotated record patterns**: `compiler.err.record.patterns.annotations.not.allowed` is implemented in theme `15` as `J15038 AnnotatedRecordPattern` (`SPC-1320`, `stage = Parser`).
+- **Permanent holes (`J01013`, `J01014`, `J01055`, `J01067`, `J01074`,
+  `J01096`)**: All six are permanently unassigned holes in
+  `crates/vlie-common/src/diagnostics/kind.rs`:
+- **`J01013` and `J01014` (`ExpectedPackage`, `ExpectedImport`)**:
+  Permanently unassigned because `parse_compilation_unit` enters
+  `parse_package_decl` and `parse_import_decl` only once the `package`
+  or `import` keyword is present, making keyword-expectation diagnostics
+  unreachable. The only reachable failure is a missing or malformed
+  qualified name after the keyword, which `J01016 ExpectedQualifiedName`
+  owns for both `package` and `import` declarations. As a trade-off,
+  sharing `J01016` across both declarations means its message cannot
+  name whether the malformed name belongs to a `package` or `import`
+  declaration, and leaves permanent holes at `J01013` and `J01014`.
+  Revisit only if the parser adds a recovery path that enters `package`
+  or `import` parsing without its keyword (making a keyword-expectation
+  site reachable), or if users or corpus feedback show that sharing
+  `J01016` across `import` and `package` prevents telling which
+  declaration is malformed.
+- **`J01055` (`AnnotationWithoutTargetType`)**: Permanently unassigned
+  and never reassigned because no parser path produces a distinct
+  "annotation without a following type" diagnostic for malformed
+  annotation names, and `J01018 ExpectedAnnotationName` reports the
+  missing-name fault more specifically. A dedicated code is justified
+  only if a parser path produces a well-formed annotation with no
+  following construct that context-specific rules do not already cover:
+  top-level trailing annotations at EOF are accepted per `javac` 25
+  (`J01027` near miss), top-level annotations before `;` report
+  `J01027`, record-body dangling annotations report `J01041`, and
+  `try`/`if`/`while`/`for` dangling annotations report
+  `J01047`/`J01050`/`J01051`/`J01052`.
+- **`J01074` (duplicate orphaned `default` slot)**: Permanently
+  unassigned because orphaned `case` and orphaned `default` share one
+  `javac` key (`compiler.err.orphaned`) and one recovery path under
+  `J01076 OrphanedCaseOrDefault`, while `J01081 DefaultLabelNotAllowed`
+  owns the distinct `compiler.err.default.label.not.allowed` rule inside
+  a switch case label list (and duplicate `default` inside a switch
+  belongs to `J22005`). Split orphaned `default` out of `J01076` only if
+  it requires distinct parser recovery or a fix where a shared message
+  misleads.
+- **`J01067` and `J01096`**: Permanently unassigned; `J27014`
+  (`SPC-1480`) maps `compiler.err.intf.not.allowed.here`.
+- **Annotated record patterns**:
+  `compiler.err.record.patterns.annotations.not.allowed` is implemented
+  in theme `15` as `J15038 AnnotatedRecordPattern` (`SPC-1320`,
+  `stage = Parser`).

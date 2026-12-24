@@ -46,9 +46,15 @@ states:
 
 ## Status
 
-Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and has **0** reserved codes: **25** errors and **5** warnings (`J13015` and `J13018` in `unchecked`; `J13016`, `J13017` and `J13025` in `overrides`, all off by default), backed by **156** gold fixtures grouped below by the primary diagnostic each fixture tests.
+Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and
+has **0** reserved codes: **25** errors and **5** warnings (`J13015` and
+`J13018` in `unchecked`; `J13016`, `J13017` and `J13025` in `overrides`,
+all off by default), backed by **156** gold fixtures grouped below by
+the primary diagnostic each fixture tests.
 
-- **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`, `semantic/java/checked.rs`, `semantic/java/name_clash.rs`, `semantic/java/redeclaration.rs`).
+- **Emitting crate:** `vlie-analysis` (`semantic/java/inheritance.rs`,
+  `semantic/java/checked.rs`, `semantic/java/name_clash.rs`,
+  `semantic/java/redeclaration.rs`).
 
 | Code     | Variant                             | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
 | -------- | ----------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
@@ -85,319 +91,584 @@ Theme `13` implements **30** diagnostic codes (`J13001`–`J13030`) and has **0*
 
 ## Scope
 
-Theme `13` covers Java inheritance- and override-legality diagnostics (`J13001`–`J13030`): cyclic inheritance, conflicting generic supertype parameterizations, repeated interfaces, incompatible return types, weaker access privileges, broadened checked exceptions, overriding `final` methods, unimplemented abstract methods, same-erasure name clashes (same-class and inherited), concrete and return-type inheritance conflicts, inheriting from `final` or anonymous classes, invalid `@Override` annotations, static/instance override mismatches, default methods overriding `Object` members, non-overriding methods in diamond anonymous classes, `equals` without `hashCode`, varargs override mismatches, and unchecked override `throws` and return conversions.
+Theme `13` covers Java inheritance- and override-legality diagnostics
+(`J13001`–`J13030`): cyclic inheritance, conflicting generic supertype
+parameterizations, repeated interfaces, incompatible return types,
+weaker access privileges, broadened checked exceptions, overriding
+`final` methods, unimplemented abstract methods, same-erasure name
+clashes (same-class and inherited), concrete and return-type inheritance
+conflicts, inheriting from `final` or anonymous classes, invalid
+`@Override` annotations, static/instance override mismatches, default
+methods overriding `Object` members, non-overriding methods in diamond
+anonymous classes, `equals` without `hashCode`, varargs override
+mismatches, and unchecked override `throws` and return conversions.
 
 ## Boundary
 
-- Every code runs as a `Semantic`-stage visitor in `vlie-analysis` over the typed model, pairing each member with the supertype members it overrides or hides; none is produced while typing an expression. Declaration-relationship checks belong in `vlie-analysis` rather than item-tree construction (item trees stay single-file without cross-file Salsa dependencies), syntax analysis (resolved declarations and supertypes are required), or the body-inference walk (no expression types are needed; rules that require expression types, such as `J07004`, live in `vlie-infer`).
-- Semantic checks resolve a top-level or member class's own `TypeId` from its package and enclosing class names (`checked::class_self_tid`), rather than looking up its simple name inside its body where an inherited member type of the same name can shadow it (JLS 6.4.1, 8.5, `REQ-6869`).
+- Every code runs as a `Semantic`-stage visitor in `vlie-analysis` over
+  the typed model, pairing each member with the supertype members it
+  overrides or hides; none is produced while typing an expression.
+  Declaration-relationship checks belong in `vlie-analysis` rather than
+  item-tree construction (item trees stay single-file without cross-file
+  Salsa dependencies), syntax analysis (resolved declarations and
+  supertypes are required), or the body-inference walk (no expression
+  types are needed; rules that require expression types, such as
+  `J07004`, live in `vlie-infer`).
+- Semantic checks resolve a top-level or member class's own `TypeId`
+  from its package and enclosing class names
+  (`checked::class_self_tid`), rather than looking up its simple name
+  inside its body where an inherited member type of the same name can
+  shadow it (JLS 6.4.1, 8.5, `REQ-6869`).
 - Every code except `J13006` is Java-only.
-- Override pairing compares names and parameter erasures as members of the subclass. Generic subsignatures use the method variables in declaration order. Each rule reports at most once per declared method. A static mismatch ends comparison of that pair.
-- Exact duplicate methods are redeclarations handled outside `J13009` (theme `05`).
-- Every code except `J13015`–`J13018` and `J13025` has `Error` severity. `J13015` and `J13018` are warnings in `unchecked`, and `J13016`, `J13017` and `J13025` are warnings in `overrides`—all off by default without `-Xlint`.
+- Override pairing compares names and parameter erasures as members of
+  the subclass. Generic subsignatures use the method variables in
+  declaration order. Each rule reports at most once per declared method.
+  A static mismatch ends comparison of that pair.
+- Exact duplicate methods are redeclarations handled outside `J13009`
+  (theme `05`).
+- Every code except `J13015`–`J13018` and `J13025` has `Error` severity.
+  `J13015` and `J13018` are warnings in `unchecked`, and `J13016`,
+  `J13017` and `J13025` are warnings in `overrides`—all off by default
+  without `-Xlint`.
 
 ## Behaviour
 
 ### Inherited methods and supertype identity
 
-The override and hiding rules of JLS 8.4.8 apply to every inherited method, regardless of return type or `static` modifier (`REQ-9739`). For each type, inheritance analysis computes its inherited methods—excluding `private` methods and static interface methods, and reading library supertypes from stubs identically to source members—and checks JLS 8.4.8.1–8.4.8.3:
+The override and hiding rules of JLS 8.4.8 apply to every inherited
+method, regardless of return type or `static` modifier (`REQ-9739`). For
+each type, inheritance analysis computes its inherited methods—excluding
+`private` methods and static interface methods, and reading library
+supertypes from stubs identically to source members—and checks JLS
+8.4.8.1–8.4.8.3:
 
-- An instance method cannot override a static method, and a static method cannot hide an instance method (`J13013`).
+- An instance method cannot override a static method, and a static
+  method cannot hide an instance method (`J13013`).
 - `@Override` on a static method is an error (`J13014`, JLS 9.6.4.4).
-- Return types must be substitutable (JLS 8.4.8.3) across primitive, `void`, and generic returns, substituting the subclass's supertype arguments (`J13004`).
-- `private` supertype methods are never inherited, so a subclass method matching a `private final` superclass method never triggers `J13007`.
-- Unimplemented abstract methods are checked across library supertypes as well (`J13008`, JLS 8.1.1.1).
+- Return types must be substitutable (JLS 8.4.8.3) across primitive,
+  `void`, and generic returns, substituting the subclass's supertype
+  arguments (`J13004`).
+- `private` supertype methods are never inherited, so a subclass method
+  matching a `private final` superclass method never triggers `J13007`.
+- Unimplemented abstract methods are checked across library supertypes
+  as well (`J13008`, JLS 8.1.1.1).
 
-`vlie_infer::inherited_method_closure` memoizes the superclass and interface graph by `ClassViewKey` and `TypeId`. It stores owned signatures in declaration lookup order, including member parameter erasures, visibility, modifiers, method indices and type shapes. It excludes private supertype members, static interface methods and package-private methods outside their package. Interfaces see only public `Object` methods (JLS 9.2). The query shares the inference memo budget. Reading library stubs must keep the increase in probe-set analysis time within 10%.
+`vlie_infer::inherited_method_closure` memoizes the superclass and
+interface graph by `ClassViewKey` and `TypeId`. It stores owned
+signatures in declaration lookup order, including member parameter
+erasures, visibility, modifiers, method indices and type shapes. It
+excludes private supertype members, static interface methods and
+package-private methods outside their package. Interfaces see only
+public `Object` methods (JLS 9.2). The query shares the inference memo
+budget. Reading library stubs must keep the increase in probe-set
+analysis time within 10%.
 
-Pairwise checks use the resolved portion of the graph. Missing supertypes or unsettled diamond arguments leave the closure incomplete, so `J13008`, `J13010`, `J13012`, `J13020`, `J13021`, `J13022` and `J11009` stay silent. Each declaration accounts for its superclass and interfaces separately (`SPC-0720`). An implicit or recovery `Object` edge leaves a missing declaration unresolved, including in local and anonymous classes.
+Pairwise checks use the resolved portion of the graph. Missing
+supertypes or unsettled diamond arguments leave the closure incomplete,
+so `J13008`, `J13010`, `J13012`, `J13020`, `J13021`, `J13022` and
+`J11009` stay silent. Each declaration accounts for its superclass and
+interfaces separately (`SPC-0720`). An implicit or recovery `Object`
+edge leaves a missing declaration unresolved, including in local and
+anonymous classes.
 
-Field and member type lookup follows each inheritance path independently (JLS 8.3, 8.5). `SPC-1140` defines `J06003` for ambiguous uses.
+Field and member type lookup follows each inheritance path independently
+(JLS 8.3, 8.5). `SPC-1140` defines `J06003` for ambiguous uses.
 
-Supertypes compare by resolved type rather than source text. Repeating the same interface in a direct `implements` or `extends` clause, however spelled (`implements Runnable, java.lang.Runnable`), reports `J13003` (`REQ-9756`, JLS 8.1.5, 9.1.3). Inheriting two different parameterizations of one generic interface anywhere in the supertype closure reports `J13002` (`REQ-9757`, JLS 8.1.5).
+Supertypes compare by resolved type rather than source text. Repeating
+the same interface in a direct `implements` or `extends` clause, however
+spelled (`implements Runnable, java.lang.Runnable`), reports `J13003`
+(`REQ-9756`, JLS 8.1.5, 9.1.3). Inheriting two different
+parameterizations of one generic interface anywhere in the supertype
+closure reports `J13002` (`REQ-9757`, JLS 8.1.5).
 
 ### J13001 CyclicInheritance
 
-A node-capped breadth-first walk from a declaration over the resolved `extends`/`implements` closure finds an edge back to the starting type (`REQ-4750`). The cycle is reported once, at its member declared first by file path and then by source position, matching `javac` 25.
+A node-capped breadth-first walk from a declaration over the resolved
+`extends`/`implements` closure finds an edge back to the starting type
+(`REQ-4750`). The cycle is reported once, at its member declared first
+by file path and then by source position, matching `javac` 25.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`, `semantic/java/redeclaration.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`, `semantic/java/redeclaration.rs`)
 - **javac ref:** `compiler.err.cyclic.inheritance`
-- **Message:** `"Cyclic inheritance involving '{0}'. Remove one edge so the supertype hierarchy is acyclic."`
+- **Message:**
+  `"Cyclic inheritance involving '{0}'. Remove one edge so the supertype hierarchy is acyclic."`
 
 ### J13002 InheritsGenericWithDifferentArgs
 
-A type's supertype closure—including its superclass chain—contains two different parameterizations of the same generic type, compared resolved: two entries in the same clause compare by resolved argument types, and all others as printed (`REQ-4751`, `REQ-9757`). A class reporting `J13002` does not also report `J13008`.
+A type's supertype closure—including its superclass chain—contains two
+different parameterizations of the same generic type, compared resolved:
+two entries in the same clause compare by resolved argument types, and
+all others as printed (`REQ-4751`, `REQ-9757`). A class reporting
+`J13002` does not also report `J13008`.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.cant.inherit.diff.arg`
-- **Message:** `"'{0}' cannot be inherited with different arguments '{1}' and '{2}'. A type may implement a generic interface with only one parameterization."`
+- **Message:**
+  `"'{0}' cannot be inherited with different arguments '{1}' and '{2}'. A type may implement a generic interface with only one parameterization."`
 
 ### J13003 RepeatedInterface
 
-Two entries in one `implements` (class) or `extends` (interface) list resolve to the same interface, regardless of type arguments (`REQ-4752`, `REQ-9756`, JLS 8.1.5). Unresolved entries are never compared. The duplicate entry is flagged, positioned at its type arguments when present.
+Two entries in one `implements` (class) or `extends` (interface) list
+resolve to the same interface, regardless of type arguments (`REQ-4752`,
+`REQ-9756`, JLS 8.1.5). Unresolved entries are never compared. The
+duplicate entry is flagged, positioned at its type arguments when
+present.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.repeated.interface`
-- **Message:** `"Interface '{0}' is listed more than once. Remove the duplicate."`
+- **Message:**
+  `"Interface '{0}' is listed more than once. Remove the duplicate."`
 
 ### J13004 OverrideIncompatibleReturn
 
-An overriding or hiding method has a return type incompatible with its target in source or a class file (`REQ-4753`, `REQ-9739`, JLS 8.4.5, 8.4.8.3, 9.4.1). Primitive and `void` returns must match exactly. Reference returns use subtyping after substitution of enclosing and supertype arguments, with erasure for raw receivers. Matching generic methods rename variables by position and compare them as rigid variables. Non-generic overrides of generic methods compare against erasure when the return mentions a method variable outside a lower wildcard bound. Kotlin expression bodies supply their inferred JVM return type.
+An overriding or hiding method has a return type incompatible with its
+target in source or a class file (`REQ-4753`, `REQ-9739`, JLS 8.4.5,
+8.4.8.3, 9.4.1). Primitive and `void` returns must match exactly.
+Reference returns use subtyping after substitution of enclosing and
+supertype arguments, with erasure for raw receivers. Matching generic
+methods rename variables by position and compare them as rigid
+variables. Non-generic overrides of generic methods compare against
+erasure when the return mentions a method variable outside a lower
+wildcard bound. Kotlin expression bodies supply their inferred JVM
+return type.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.override.incompatible.ret`
-- **Message:** `"Return type is not compatible with the overridden method. Use a subtype of the overridden return type."`
+- **Message:**
+  `"Return type is not compatible with the overridden method. Use a subtype of the overridden return type."`
 
 ### J13005 OverrideWeakerAccess
 
-The override's visibility rank is lower than the overridden method's, with an interface method lacking an access modifier ranking as `public` (`REQ-4754`, JLS 9.4). The same access comparison applies to source and class-file methods after parameter substitution. Applies to interface methods overriding superinterface methods (JLS 9.4.1).
+The override's visibility rank is lower than the overridden method's,
+with an interface method lacking an access modifier ranking as `public`
+(`REQ-4754`, JLS 9.4). The same access comparison applies to source and
+class-file methods after parameter substitution. Applies to interface
+methods overriding superinterface methods (JLS 9.4.1).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.override.weaker.access`
-- **Message:** `"Cannot assign weaker access privileges ('{0}') than the overridden '{1}' method. Widen the override's visibility."`
+- **Message:**
+  `"Cannot assign weaker access privileges ('{0}') than the overridden '{1}' method. Widen the override's visibility."`
 
 ### J13006 OverrideThrowsBroaderChecked
 
-An overriding method's `throws` clause lists a checked exception not covered by any exception declared by an overridden method—checked across every source and class-file method in the supertype closure matched by name and parameter erasures (`vlie_infer::overridden_methods`, JLS 8.4.8.1, 8.4.8.3), never a same-named overload (`REQ-4755`). `throws` clauses are read as members of the subclass, substituting class type variables through direct and indirect supertypes and adapting matching method type variables or erasing them for raw supertypes. An exception covered only through the erasure of the overridden method's own type variable reports `J13015` instead.
+An overriding method's `throws` clause lists a checked exception not
+covered by any exception declared by an overridden method—checked across
+every source and class-file method in the supertype closure matched by
+name and parameter erasures (`vlie_infer::overridden_methods`, JLS
+8.4.8.1, 8.4.8.3), never a same-named overload (`REQ-4755`). `throws`
+clauses are read as members of the subclass, substituting class type
+variables through direct and indirect supertypes and adapting matching
+method type variables or erasing them for raw supertypes. An exception
+covered only through the erasure of the overridden method's own type
+variable reports `J13015` instead.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/checked.rs`)
 - **javac ref:** `compiler.err.override.meth.doesnt.throw`
-- **Message:** `"Overridden method does not throw '{0}'. An override may not add checked exceptions — remove it, or catch internally."`
+- **Message:**
+  `"Overridden method does not throw '{0}'. An override may not add checked exceptions — remove it, or catch internally."`
 
 ### J13007 OverridesFinalStaticOrPrivate
 
-An overriding method targets a supertype method marked `final`, including class-file methods matched as in `J13005` (`REQ-4756`). `private` methods and static interface methods are never inherited (JLS 8.4.8) and therefore never overridden. Applies to both classes and interfaces (JLS 9.4.1).
+An overriding method targets a supertype method marked `final`,
+including class-file methods matched as in `J13005` (`REQ-4756`).
+`private` methods and static interface methods are never inherited (JLS
+8.4.8) and therefore never overridden. Applies to both classes and
+interfaces (JLS 9.4.1).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.override.meth`
-- **Message:** `"Cannot override the final method '{0}' from the supertype. Remove 'final' on the base, or rename the method."`
+- **Message:**
+  `"Cannot override the final method '{0}' from the supertype. Remove 'final' on the base, or rename the method."`
 
 ### J13008 AbstractMethodNotImplemented
 
-A concrete class—named, local, anonymous, or an enum constant's class body—leaves an abstract method of itself or its supertype closure unimplemented, located by `vlie_infer::first_unimplemented_abstract` (`REQ-6846`). Traversal checks the class's own methods, then depth-first through its superclass and superinterface closures (each type's methods last declared first, visiting only abstract classes and interfaces):
+A concrete class—named, local, anonymous, or an enum constant's class
+body—leaves an abstract method of itself or its supertype closure
+unimplemented, located by `vlie_infer::first_unimplemented_abstract`
+(`REQ-6846`). Traversal checks the class's own methods, then depth-first
+through its superclass and superinterface closures (each type's methods
+last declared first, visiting only abstract classes and interfaces):
 
-- A concrete superclass terminates upward search (`firstUnimplementedAbstractImpl` stops at concrete classes and searches nothing above them, so a concrete superclass from another JVM language such as Groovy with synthetic `GroovyObject` methods leaves its Java subclass clean).
-- Supertypes named in the wrong clause (`extends` versus `implements`) are dropped from the closure after `J14009`.
-- A method is implemented by the first override along the superclass chain or by a subinterface of its owner, comparing parameter erasures as members of both the checked class and the overriding method's own class (JLS 8.4.8) so a raw subclass of `Enum` still inherits `compareTo` implemented.
-- `first_unimplemented_abstract` is a plain function over memoized member-reading queries rather than a per-class Salsa query because only `J13008` and `J14008` consult it once per class. This design is revisited only if `javac` reports every unimplemented method rather than the first or checks anonymous classes outside attribution.
+- A concrete superclass terminates upward search
+  (`firstUnimplementedAbstractImpl` stops at concrete classes and
+  searches nothing above them, so a concrete superclass from another JVM
+  language such as Groovy with synthetic `GroovyObject` methods leaves
+  its Java subclass clean).
+- Supertypes named in the wrong clause (`extends` versus `implements`)
+  are dropped from the closure after `J14009`.
+- A method is implemented by the first override along the superclass
+  chain or by a subinterface of its owner, comparing parameter erasures
+  as members of both the checked class and the overriding method's own
+  class (JLS 8.4.8) so a raw subclass of `Enum` still inherits
+  `compareTo` implemented.
+- `first_unimplemented_abstract` is a plain function over memoized
+  member-reading queries rather than a per-class Salsa query because
+  only `J13008` and `J14008` consult it once per class. This design is
+  revisited only if `javac` reports every unimplemented method rather
+  than the first or checks anonymous classes outside attribution.
 
-Reports once per class for the first unimplemented method in `javac`'s order (`Check.checkAllDefined`), positioned at the class header, an anonymous body's `{`, or an enum constant's name. An enum with any constant class body is checked through its constant bodies. An unresolved supertype or unsettled diamond anonymous class leaves the check silent.
+Reports once per class for the first unimplemented method in `javac`'s
+order (`Check.checkAllDefined`), positioned at the class header, an
+anonymous body's `{`, or an enum constant's name. An enum with any
+constant class body is checked through its constant bodies. An
+unresolved supertype or unsettled diamond anonymous class leaves the
+check silent.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.does.not.override.abstract`
-- **Message:** `"'{0}' is not abstract and does not override abstract method '{1}' in '{2}'. Implement '{1}', or declare '{0}' abstract."`
+- **Message:**
+  `"'{0}' is not abstract and does not override abstract method '{1}' in '{2}'. Implement '{1}', or declare '{0}' abstract."`
 
 ### J13009 NameClashSameErasure
 
-Two methods declared in the same class share an erased signature (type arguments dropped and class type variables erased to their bounds) while differing in source signature (`REQ-4758`).
+Two methods declared in the same class share an erased signature (type
+arguments dropped and class type variables erased to their bounds) while
+differing in source signature (`REQ-4758`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.name.clash.same.erasure`
-- **Message:** `"Name clash: both '{0}' methods have the same erasure. Rename one, or change the parameter types."`
+- **Message:**
+  `"Name clash: both '{0}' methods have the same erasure. Rename one, or change the parameter types."`
 
 ### J13010 InheritsUnrelatedDefaults
 
-Two unrelated interfaces contribute `default` methods of one signature that nothing overrides (`REQ-4759`).
+Two unrelated interfaces contribute `default` methods of one signature
+that nothing overrides (`REQ-4759`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.types.incompatible(incompatible.unrelated.defaults)`
-- **Message:** `"Method '{0}' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict."`
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
+- **javac ref:**
+  `compiler.err.types.incompatible(incompatible.unrelated.defaults)`
+- **Message:**
+  `"Method '{0}' is inherited as defaults from unrelated interfaces, and nothing overrides it. Override it here to resolve the conflict."`
 
 ### J13026 InheritsDefaultAndAbstract
 
-Two unrelated supertypes contribute a `default` method and an abstract method of one signature that nothing overrides (`REQ-4759`).
+Two unrelated supertypes contribute a `default` method and an abstract
+method of one signature that nothing overrides (`REQ-4759`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.types.incompatible(incompatible.abstract.default)`
-- **Message:** `"Method '{0}' is inherited as a default from one interface and abstract from another, and nothing overrides it. Override it here to resolve the conflict."`
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
+- **javac ref:**
+  `compiler.err.types.incompatible(incompatible.abstract.default)`
+- **Message:**
+  `"Method '{0}' is inherited as a default from one interface and abstract from another, and nothing overrides it. Override it here to resolve the conflict."`
 
 ### J13027 InheritsIncompatibleReturns
 
-Two unrelated supertypes contribute methods of one signature whose return types neither can stand for the other (`REQ-4759`).
+Two unrelated supertypes contribute methods of one signature whose
+return types neither can stand for the other (`REQ-4759`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.types.incompatible(incompatible.diff.ret)`
-- **Message:** `"Method '{0}' is inherited with return types neither of which can stand for the other. Override it here, or inherit from one of the interfaces only."`
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
+- **javac ref:**
+  `compiler.err.types.incompatible(incompatible.diff.ret)`
+- **Message:**
+  `"Method '{0}' is inherited with return types neither of which can stand for the other. Override it here, or inherit from one of the interfaces only."`
 
 ### J13011 CannotInheritFromFinal
 
 A class extends a `final` class (`REQ-4760`, `REQ-5623`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`, `lib.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`, `lib.rs`)
 - **javac ref:** `compiler.err.cant.inherit.from.final`
-- **Message:** `"Cannot inherit from final class '{0}'. Remove 'final' on '{0}', or use composition."`
+- **Message:**
+  `"Cannot inherit from final class '{0}'. Remove 'final' on '{0}', or use composition."`
 
 ### J13028 CannotInheritFromAnonymous
 
 A supertype clause names an anonymous class (`REQ-4760`, `REQ-5623`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`, `lib.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`, `lib.rs`)
 - **javac ref:** `compiler.err.cant.inherit.from.anon`
-- **Message:** `"Cannot inherit from anonymous class '{0}'. Give the class a name, or use composition."`
+- **Message:**
+  `"Cannot inherit from anonymous class '{0}'. Give the class a name, or use composition."`
 
 ### J13012 NotAnOverride
 
-A method annotated `@Override` overrides no method in its type's supertype closure (`REQ-4761`, JLS 8.4.8.1). `NotAnOverrideVisitor` (`crates/vlie-analysis/src/semantic/java/inheritance.rs`) resolves the visited class through its enclosing-class chain via `qualified_class_ref`—rather than bare simple name, which can collide with an unrelated same-named nested class in another compilation unit of the same package and produce false-positive `J13012` errors—and delegates supertype-closure resolution to `vlie_infer::overridden_methods` (resolving each `extends`/`implements` clause in its declaring class's scope via `direct_supertypes` and `resolve_type_ref_to_id_in_class_scope`, JLS 6.5.5.1, instead of walking CST clauses directly). The enclosing-class scope walk must agree with JLS 6.5.5.1 and 8.1.4 scoping (without pulling a class's own inherited member types into its own supertype clause); any case where class-scope resolution prefers a member type where `javac` picks an import or package type breaks override resolution and must match `javac`. Overridden candidates are matched by name and member-instantiated parameter erasures. An interface's closure includes only `Object`'s `public` methods (JLS 9.2), and a record's component accessors are exempt (JLS 9.6.4.4). An unreadable closure or signature leaves the method unchecked; `Object` method names are exempt only when the classpath lacks `Object`. Reported at the `@Override` annotation.
+A method annotated `@Override` overrides no method in its type's
+supertype closure (`REQ-4761`, JLS 8.4.8.1). `NotAnOverrideVisitor`
+(`crates/vlie-analysis/src/semantic/java/inheritance.rs`) resolves the
+visited class through its enclosing-class chain via
+`qualified_class_ref`—rather than bare simple name, which can collide
+with an unrelated same-named nested class in another compilation unit of
+the same package and produce false-positive `J13012` errors—and
+delegates supertype-closure resolution to
+`vlie_infer::overridden_methods` (resolving each `extends`/`implements`
+clause in its declaring class's scope via `direct_supertypes` and
+`resolve_type_ref_to_id_in_class_scope`, JLS 6.5.5.1, instead of walking
+CST clauses directly). The enclosing-class scope walk must agree with
+JLS 6.5.5.1 and 8.1.4 scoping (without pulling a class's own inherited
+member types into its own supertype clause); any case where class-scope
+resolution prefers a member type where `javac` picks an import or
+package type breaks override resolution and must match `javac`.
+Overridden candidates are matched by name and member-instantiated
+parameter erasures. An interface's closure includes only `Object`'s
+`public` methods (JLS 9.2), and a record's component accessors are
+exempt (JLS 9.6.4.4). An unreadable closure or signature leaves the
+method unchecked; `Object` method names are exempt only when the
+classpath lacks `Object`. Reported at the `@Override` annotation.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.method.does.not.override.superclass`
-- **Message:** `"Method '{0}' does not override or implement a method from a supertype. Remove '@Override', or fix the signature."`
+- **Message:**
+  `"Method '{0}' does not override or implement a method from a supertype. Remove '@Override', or fix the signature."`
 
 ### J13013 InstanceMethodOverridesStatic
 
 An instance method overrides a static one (JLS 8.4.8.1) (`REQ-9739`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.override.meth`
-- **Message:** `"'{0}' cannot override the static method of the supertype. Make both methods static or both instance methods."`
+- **Message:**
+  `"'{0}' cannot override the static method of the supertype. Make both methods static or both instance methods."`
 
 ### J13029 StaticMethodHidesInstance
 
 A static method hides an instance one (JLS 8.4.8.2) (`REQ-9739`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.override.static`
-- **Message:** `"'{0}' cannot hide the instance method of the supertype. Make both methods static or both instance methods."`
+- **Message:**
+  `"'{0}' cannot hide the instance method of the supertype. Make both methods static or both instance methods."`
 
 ### J13014 StaticMethodAnnotatedOverride
 
-A `static` method carries `@Override`, which is invalid because static methods hide rather than override (`REQ-9739`, JLS 9.6.4.4). Reported at the `@Override` annotation.
+A `static` method carries `@Override`, which is invalid because static
+methods hide rather than override (`REQ-9739`, JLS 9.6.4.4). Reported at
+the `@Override` annotation.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.static.methods.cannot.be.annotated.with.override`
-- **Message:** `"Static method '{0}' cannot be annotated '@Override': a static method hides and doesn't override. Remove '@Override'."`
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
+- **javac ref:**
+  `compiler.err.static.methods.cannot.be.annotated.with.override`
+- **Message:**
+  `"Static method '{0}' cannot be annotated '@Override': a static method hides and doesn't override. Remove '@Override'."`
 
 ### J13015 UncheckedOverrideThrows
 
-A non-generic override of a generic method throws a checked exception covered by the overridden method's `throws` clause only after erasing the overridden method's type variable (`REQ-4763`, JLS 8.4.8.3).
+A non-generic override of a generic method throws a checked exception
+covered by the overridden method's `throws` clause only after erasing
+the overridden method's type variable (`REQ-4763`, JLS 8.4.8.3).
 
 - **Level:** Warning (`lint = "unchecked"`, off by default)
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/checked.rs`)
 - **javac ref:** `compiler.warn.override.unchecked.thrown`
-- **Message:** `"'{0}' throws '{1}', which the generic method it overrides allows only after erasure. Make the override generic, or throw a narrower exception."`
+- **Message:**
+  `"'{0}' throws '{1}', which the generic method it overrides allows only after erasure. Make the override generic, or throw a narrower exception."`
 
 ### J13016 EqualsWithoutHashCode
 
-A non-abstract class (named, local, or anonymous; excluding enums and records) declares `equals(Object)`—with resolved parameter type, including `native` declarations—while neither it nor any superclass below `Object` declares `hashCode`, matching `Types.implementation` along the superclass chain (`REQ-5689`). Reported at the `class` keyword or an anonymous class body's `{` by `EqualsWithoutHashCodeCheck`. Anonymous `java.util.Comparator` subclasses (exempt in `javac`) and classes with an unresolved superclass are skipped.
+A non-abstract class (named, local, or anonymous; excluding enums and
+records) declares `equals(Object)`—with resolved parameter type,
+including `native` declarations—while neither it nor any superclass
+below `Object` declares `hashCode`, matching `Types.implementation`
+along the superclass chain (`REQ-5689`). Reported at the `class` keyword
+or an anonymous class body's `{` by `EqualsWithoutHashCodeCheck`.
+Anonymous `java.util.Comparator` subclasses (exempt in `javac`) and
+classes with an unresolved superclass are skipped.
 
 - **Level:** Warning (`lint = "overrides"`, off by default)
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.warn.override.equals.but.not.hashcode`
-- **Message:** `"This class overrides 'equals' but not 'hashCode', so equal instances can hash differently. Override 'hashCode' too."`
+- **Message:**
+  `"This class overrides 'equals' but not 'hashCode', so equal instances can hash differently. Override 'hashCode' too."`
 
 ### J13017 OverrideDropsVarargs
 
-An overriding method declares an array parameter where the overridden method declares varargs, dropping the `...` (`REQ-4766`).
+An overriding method declares an array parameter where the overridden
+method declares varargs, dropping the `...` (`REQ-4766`).
 
 - **Level:** Warning (`lint = "overrides"`, off by default)
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.warn.override.varargs.extra`
-- **Message:** `"'{0}' overrides a method that takes a variable number of arguments, but its parameter lacks the '...'. Declare the parameter with '...' as the overridden method does."`
+- **Message:**
+  `"'{0}' overrides a method that takes a variable number of arguments, but its parameter lacks the '...'. Declare the parameter with '...' as the overridden method does."`
 
 ### J13025 OverrideAddsVarargs
 
-An overriding method declares varargs where the overridden method declares an array parameter, adding a `...` (`REQ-4766`).
+An overriding method declares varargs where the overridden method
+declares an array parameter, adding a `...` (`REQ-4766`).
 
 - **Level:** Warning (`lint = "overrides"`, off by default)
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.warn.override.varargs.missing`
-- **Message:** `"'{0}' overrides a method that takes an array, but its parameter adds a '...'. Declare the parameter as an array as the overridden method does."`
+- **Message:**
+  `"'{0}' overrides a method that takes an array, but its parameter adds a '...'. Declare the parameter as an array as the overridden method does."`
 
 ### J13018 UncheckedOverrideReturn
 
-A source method overrides a source or class-file supertype method and its reference return type is return-type-substitutable only through an unchecked conversion (`REQ-4767`, JLS 8.4.8.3, 5.1.9): either it is raw (or reaches the overridden return type's class only through a raw supertype) while the overridden return type has a non-`?` type argument, or the method is non-generic, overrides a generic method whose return type mentions that method's type variable outside a `? super` bound, and returns a subtype of the erasure of that return type. Reported at the overriding method's name.
+A source method overrides a source or class-file supertype method and
+its reference return type is return-type-substitutable only through an
+unchecked conversion (`REQ-4767`, JLS 8.4.8.3, 5.1.9): either it is raw
+(or reaches the overridden return type's class only through a raw
+supertype) while the overridden return type has a non-`?` type argument,
+or the method is non-generic, overrides a generic method whose return
+type mentions that method's type variable outside a `? super` bound, and
+returns a subtype of the erasure of that return type. Reported at the
+overriding method's name.
 
-Also reported at the `class` keyword of a class that inherits from a source or class-file superclass an implementation of an abstract method in its closure whose return type—read as members of the class, with the implementation erased when reached through a raw superclass—is substitutable only by an unchecked conversion (`Check.checkImplementations`, `REQ-4767`).
+Also reported at the `class` keyword of a class that inherits from a
+source or class-file superclass an implementation of an abstract method
+in its closure whose return type—read as members of the class, with the
+implementation erased when reached through a raw superclass—is
+substitutable only by an unchecked conversion
+(`Check.checkImplementations`, `REQ-4767`).
 
 - **Level:** Warning (`lint = "unchecked"`, off by default)
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.warn.override.unchecked.ret`
-- **Message:** `"'{0}' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters."`
+- **Message:**
+  `"'{0}' returns a type that matches the overridden method's return type only by an unchecked conversion. Give the return type its type arguments, or declare the overridden method's type parameters."`
 
 ### J13019 DefaultOverridesObjectMember
 
-An interface declares a `default` method with the signature of `Object`'s `toString`, `hashCode`, or `equals(Object)` (`REQ-5446`, JLS 9.4.1.2). Reported at the method's name.
+An interface declares a `default` method with the signature of
+`Object`'s `toString`, `hashCode`, or `equals(Object)` (`REQ-5446`, JLS
+9.4.1.2). Reported at the method's name.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.default.overrides.object.member`
-- **Message:** `"The default method '{0}' has the signature of a public method of 'Object', which every class implements, so the default never runs. Remove it, or make it abstract."`
+- **Message:**
+  `"The default method '{0}' has the signature of a public method of 'Object', which every class implements, so the default never runs. Remove it, or make it abstract."`
 
 ### J13020 AnonymousDiamondMethodNotOverride
 
-An anonymous class created with `<>` declares a non-`private`, non-`static` method whose name and instantiated parameter erasures match no instance method in its supertype closure or `Object` (`REQ-5447`, JLS 15.9.5). A parameter type written as a simple name resolves in the anonymous class's body: a member type that the class's package can access and that a supertype declares or inherits is inherited (JLS 8.5), including through a local superclass, and one it can't access, such as a package-private member type of a superclass in another package, is not inherited but still hides the member type that superclass would inherit under the name, so the name falls through to the file's imports.
+An anonymous class created with `<>` declares a non-`private`,
+non-`static` method whose name and instantiated parameter erasures match
+no instance method in its supertype closure or `Object` (`REQ-5447`, JLS
+15.9.5). A parameter type written as a simple name resolves in the
+anonymous class's body: a member type that the class's package can
+access and that a supertype declares or inherits is inherited (JLS 8.5),
+including through a local superclass, and one it can't access, such as a
+package-private member type of a superclass in another package, is not
+inherited but still hides the member type that superclass would inherit
+under the name, so the name falls through to the file's imports.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.anonymous.diamond.method.does.not.override.superclass`
-- **Message:** `"An anonymous class created with '<>' may declare only methods that override its supertype's, and '{0}' overrides none. Make it private, give the type arguments, or remove it."`
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
+- **javac ref:**
+  `compiler.err.anonymous.diamond.method.does.not.override.superclass`
+- **Message:**
+  `"An anonymous class created with '<>' may declare only methods that override its supertype's, and '{0}' overrides none. Make it private, give the type arguments, or remove it."`
 
 ### J13021 ConcreteMethodsCollide
 
-A superclass, as parameterized by the subclass, declares two concrete instance methods whose distinct declared signatures become identical, and the subclass does not override that signature (`REQ-5448`, JLS 8.4.8.4). Reported at the subclass header.
+A superclass, as parameterized by the subclass, declares two concrete
+instance methods whose distinct declared signatures become identical,
+and the subclass does not override that signature (`REQ-5448`, JLS
+8.4.8.4). Reported at the subclass header.
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.concrete.inheritance.conflict`
-- **Message:** `"'{1}' declares two concrete methods '{0}' that have the same signature as this class parameterizes '{1}', so the class inherits both. Give the type arguments that keep them apart, or override '{0}'."`
+- **Message:**
+  `"'{1}' declares two concrete methods '{0}' that have the same signature as this class parameterizes '{1}', so the class inherits both. Give the type arguments that keep them apart, or override '{0}'."`
 
 ### J13022 InheritedReturnTypesCollide
 
-A direct supertype, as parameterized by the subtype, declares two instance methods whose distinct declared signatures become identical and whose return types are mutually non-substitutable, compared as in `J13010` (`REQ-5449`, JLS 9.4.1.3).
+A direct supertype, as parameterized by the subtype, declares two
+instance methods whose distinct declared signatures become identical and
+whose return types are mutually non-substitutable, compared as in
+`J13010` (`REQ-5449`, JLS 9.4.1.3).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.incompatible.diff.ret.same.type`
-- **Message:** `"'{1}' declares two methods '{0}' that have the same signature as this type parameterizes '{1}' but different return types. Give type arguments that keep them apart."`
+- **Message:**
+  `"'{1}' declares two methods '{0}' that have the same signature as this type parameterizes '{1}' but different return types. Give type arguments that keep them apart."`
 
 ### J13023 InheritedNameClash
 
-A declared instance method has the same erasure as an inherited instance method of the same name from a source or class-file supertype, but its signature—read as a member of the class with supertype type arguments substituted—is not a subsignature of that inherited member (`REQ-5450`, JLS 8.4.2, 8.4.8.3). Generic declarations must agree in parameter count, bounds and parameter types after renaming. A non-generic method can also match the erased signature. An unresolved overload leaves the remaining candidates checkable. Under identical declared erasures, a resolved difference suffices even if another argument is unknown.
+A declared instance method has the same erasure as an inherited instance
+method of the same name from a source or class-file supertype, but its
+signature—read as a member of the class with supertype type arguments
+substituted—is not a subsignature of that inherited member (`REQ-5450`,
+JLS 8.4.2, 8.4.8.3). Generic declarations must agree in parameter count,
+bounds and parameter types after renaming. A non-generic method can also
+match the erased signature. An unresolved overload leaves the remaining
+candidates checkable. Under identical declared erasures, a resolved
+difference suffices even if another argument is unknown.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/name_clash.rs`)
 - **javac ref:** `compiler.err.name.clash.same.erasure.no.override`
-- **Message:** `"'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types."`
+- **Message:**
+  `"'{0}' has the same erasure as the '{0}' it inherits from '{1}' but not the same signature, so it doesn't override it, and the two clash. Rename one, or give both the same parameter types."`
 
 ### J13030 InheritedStaticNameClash
 
-A declared static method has the same erasure as an inherited static method of the same name, but its signature is not a subsignature of that inherited member, so it does not hide it (`REQ-5450`, JLS 8.4.2, 8.4.8.3). The signature comparison is the one of `J13023`.
+A declared static method has the same erasure as an inherited static
+method of the same name, but its signature is not a subsignature of that
+inherited member, so it does not hide it (`REQ-5450`, JLS 8.4.2,
+8.4.8.3). The signature comparison is the one of `J13023`.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/name_clash.rs`)
 - **javac ref:** `compiler.err.name.clash.same.erasure.no.hide`
-- **Message:** `"Static '{0}' has the same erasure as the static '{0}' it inherits from '{1}' but not the same signature, so it doesn't hide it, and the two clash. Rename one, or give both the same parameter types."`
+- **Message:**
+  `"Static '{0}' has the same erasure as the static '{0}' it inherits from '{1}' but not the same signature, so it doesn't hide it, and the two clash. Rename one, or give both the same parameter types."`
 
 ### J13024 InheritedMethodsNameClash
 
-A declared instance method overrides an inherited method (read as a member of the class) whose declared parameter types share the erasure of another inherited instance method that it does not override, causing the two inherited methods to clash (`REQ-5462`, JLS 8.4.8.3). Generic methods use the same subsignature comparison as `J13023`.
+A declared instance method overrides an inherited method (read as a
+member of the class) whose declared parameter types share the erasure of
+another inherited instance method that it does not override, causing the
+two inherited methods to clash (`REQ-5462`, JLS 8.4.8.3). Generic
+methods use the same subsignature comparison as `J13023`.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/name_clash.rs`)
 - **javac ref:** `compiler.err.name.clash.same.erasure.no.override.1`
-- **Message:** `"'{0}' overrides the '{0}' of '{1}', whose erasure is that of the '{0}' of '{2}', which it doesn't override, so the two clash. Override both with one signature, or rename one."`
+- **Message:**
+  `"'{0}' overrides the '{0}' of '{1}', whose erasure is that of the '{0}' of '{2}', which it doesn't override, so the two clash. Override both with one signature, or rename one."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (REQ-9433). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(REQ-9433). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                        | What the fixture shows                                                                                                                                                                                                                                                    |
 | -------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -583,7 +854,8 @@ Each condition each code's rule has, and so each fixture the theme needs (REQ-94
 
 ## Failure paths
 
-Each failure enters or retains the member best-effort so downstream references and typing continue without cascading errors.
+Each failure enters or retains the member best-effort so downstream
+references and typing continue without cascading errors.
 
 | Code     | Recovery                                                                                    |
 | -------- | ------------------------------------------------------------------------------------------- |
@@ -620,7 +892,24 @@ Each failure enters or retains the member best-effort so downstream references a
 
 ## javac 25 reachability notes
 
-On `javac` 25.0.5 (`jdk-25.0.5+8`), two theme-13 diagnostic keys have special reachability constraints:
+On `javac` 25.0.5 (`jdk-25.0.5+8`), two theme-13 diagnostic keys have
+special reachability constraints:
 
-- `compiler.warn.override.bridge` is unreachable from Java source. `Check.checkOverride` warns only when the overridden method carries `BRIDGE`, which `TransTypes` attaches to post-attribution bridges and `ClassReader` reads only from `ACC_BRIDGE` or a legacy `Bridge` attribute; `ClassReader.enterMember` skips synthetic non-lambda members, and every bridge `javac` writes carries `ACC_BRIDGE | ACC_SYNTHETIC`. Only a hand-crafted class file with a non-synthetic bridge reaches it (`examples.not-yet.txt` in `javac`).
-- `compiler.err.cant.inherit.from.anon` is reachable only through a class file: `Attr.checkBase` reports it when a supertype clause names an anonymous class by binary name (for example, `class X extends Outer$1 {}` in the same package as `Outer`). `J13011` detects this from the stub reader's mark (`REQ-5623`). Because the gold harness places fixture JARs on the module path where source cannot share a JAR's package, this condition is covered by the unit test `an_anonymous_class_file_supertype_is_j13011` in `crates/vlie-analysis/src/lib.rs` over a class directory rather than a gold fixture.
+- `compiler.warn.override.bridge` is unreachable from Java source.
+  `Check.checkOverride` warns only when the overridden method carries
+  `BRIDGE`, which `TransTypes` attaches to post-attribution bridges and
+  `ClassReader` reads only from `ACC_BRIDGE` or a legacy `Bridge`
+  attribute; `ClassReader.enterMember` skips synthetic non-lambda
+  members, and every bridge `javac` writes carries
+  `ACC_BRIDGE | ACC_SYNTHETIC`. Only a hand-crafted class file with a
+  non-synthetic bridge reaches it (`examples.not-yet.txt` in `javac`).
+- `compiler.err.cant.inherit.from.anon` is reachable only through a
+  class file: `Attr.checkBase` reports it when a supertype clause names
+  an anonymous class by binary name (for example,
+  `class X extends Outer$1 {}` in the same package as `Outer`). `J13011`
+  detects this from the stub reader's mark (`REQ-5623`). Because the
+  gold harness places fixture JARs on the module path where source
+  cannot share a JAR's package, this condition is covered by the unit
+  test `an_anonymous_class_file_supertype_is_j13011` in
+  `crates/vlie-analysis/src/lib.rs` over a class directory rather than a
+  gold fixture.

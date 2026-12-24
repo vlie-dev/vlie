@@ -14,7 +14,9 @@ revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Type inference MUST assign a `Type` to every expression in a function body and resolve every call, field access, and method reference to its declaration target.
+Type inference MUST assign a `Type` to every expression in a function
+body and resolve every call, field access, and method reference to its
+declaration target.
 
 ## REQ-2201
 
@@ -24,7 +26,8 @@ Type inference MUST assign a `Type` to every expression in a function body and r
 - verification: static
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Type inference MUST run per function as a Salsa-tracked query that produces an `InferenceResult` side table.
+Type inference MUST run per function as a Salsa-tracked query that
+produces an `InferenceResult` side table.
 
 ## REQ-2202
 
@@ -32,9 +35,11 @@ Type inference MUST run per function as a Salsa-tracked query that produces an `
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-resolve/src/constant.rs, crates/vlie-infer/src/walk/tests.rs]
+- tests: [crates/vlie-resolve/src/constant.rs,
+  crates/vlie-infer/src/walk/tests.rs]
 
-The body walk MUST NOT track expression-nesting depth on the native stack.
+The body walk MUST NOT track expression-nesting depth on the native
+stack.
 
 ## REQ-2203
 
@@ -42,9 +47,12 @@ The body walk MUST NOT track expression-nesting depth on the native stack.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/layers/types/kotlin/DeclaredReturnTypeGuidesGenericCalls.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/types/kotlin/DeclaredReturnTypeGuidesGenericCalls.kt]
 
-The body walk MUST carry an expected type down to an expression wherever one is known, such as an assignment right-hand side, an argument position, or a return expression, and pass inferred types up.
+The body walk MUST carry an expected type down to an expression wherever
+one is known, such as an assignment right-hand side, an argument
+position, or a return expression, and pass inferred types up.
 
 ## REQ-2204
 
@@ -54,7 +62,8 @@ The body walk MUST carry an expected type down to an expression wherever one is 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-An inference variable still unsolved at fixup, with no lower bounds, MUST become `Error`.
+An inference variable still unsolved at fixup, with no lower bounds,
+MUST become `Error`.
 
 ## REQ-2205
 
@@ -64,7 +73,8 @@ An inference variable still unsolved at fixup, with no lower bounds, MUST become
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When an earlier unresolved name or `Error` type already explains an expression, inference MUST report only the most local cause.
+When an earlier unresolved name or `Error` type already explains an
+expression, inference MUST report only the most local cause.
 
 ## REQ-2206
 
@@ -74,7 +84,8 @@ When an earlier unresolved name or `Error` type already explains an expression, 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a name does not resolve, inference MUST type the expression as `Error` and emit a diagnostic.
+When a name does not resolve, inference MUST type the expression as
+`Error` and emit a diagnostic.
 
 ## REQ-2207
 
@@ -84,7 +95,8 @@ When a name does not resolve, inference MUST type the expression as `Error` and 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When overload resolution is ambiguous, inference MUST type the call as `Error` and emit a diagnostic.
+When overload resolution is ambiguous, inference MUST type the call as
+`Error` and emit a diagnostic.
 
 ## REQ-2208
 
@@ -94,7 +106,9 @@ When overload resolution is ambiguous, inference MUST type the call as `Error` a
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a let binding's initializer is incompatible with its declared type, inference MUST emit `TypeMismatch` and keep the declared type for the binding, so downstream inference is not polluted by the error.
+When a let binding's initializer is incompatible with its declared type,
+inference MUST emit `TypeMismatch` and keep the declared type for the
+binding, so downstream inference is not polluted by the error.
 
 ## REQ-2209
 
@@ -103,7 +117,9 @@ When a let binding's initializer is incompatible with its declared type, inferen
 - revised: 2026-12-19
 - verification: behavioural
 
-When an unsolved inference variable has accumulated lower bounds, inference MUST resolve it to the least upper bound of those bounds rather than to `Error`.
+When an unsolved inference variable has accumulated lower bounds,
+inference MUST resolve it to the least upper bound of those bounds
+rather than to `Error`.
 
 ## REQ-2210
 
@@ -113,7 +129,8 @@ When an unsolved inference variable has accumulated lower bounds, inference MUST
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Inference of mutually recursive function bodies MUST converge from an empty initial result instead of panicking.
+Inference of mutually recursive function bodies MUST converge from an
+empty initial result instead of panicking.
 
 ## REQ-2211
 
@@ -123,7 +140,8 @@ Inference of mutually recursive function bodies MUST converge from an empty init
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-`InferenceResult` MUST record, for navigation, the resolved target of every call, field access, and method reference as a `DefId`.
+`InferenceResult` MUST record, for navigation, the resolved target of
+every call, field access, and method reference as a `DefId`.
 
 ## REQ-2212
 
@@ -133,7 +151,8 @@ Inference of mutually recursive function bodies MUST converge from an empty init
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Inside a method declared in an anonymous class body, `this` MUST type as the anonymous class, not the top-level enclosing class.
+Inside a method declared in an anonymous class body, `this` MUST type as
+the anonymous class, not the top-level enclosing class.
 
 ## REQ-2250
 
@@ -141,9 +160,13 @@ Inside a method declared in an anonymous class body, `this` MUST type as the ano
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/SmartCastNegativeIsElse.kt, crates/vlie-infer/src/refinements.rs]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNegativeIsElse.kt,
+  crates/vlie-infer/src/refinements.rs]
 
-When a condition is an `is` check against type `T`, inference MUST narrow the binding to `T` in the `then` branch and record that it is not `T` in the `else` branch.
+When a condition is an `is` check against type `T`, inference MUST
+narrow the binding to `T` in the `then` branch and record that it is not
+`T` in the `else` branch.
 
 ## REQ-2251
 
@@ -151,9 +174,21 @@ When a condition is an `is` check against type `T`, inference MUST narrow the bi
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt, tests/diagnostics/kotlin/17-smart-casts/CastStatementSmartCastsItsOperandIsClean.kt, tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberKeepsStableSmartCastsIsClean.kt, tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt]
+- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CastStatementSmartCastsItsOperandIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberKeepsStableSmartCastsIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt]
 
-When a binding is tested with `!= null` or `== null`, or asserted with `!!`, inference MUST narrow it to non-null in the branch or continuation where the test guarantees a value. A smart cast established inside a lambda MUST stay local to its body, even when a contract guarantees that the lambda runs.
+When a binding is tested with `!= null` or `== null`, or asserted with
+`!!`, inference MUST narrow it to non-null in the branch or continuation
+where the test guarantees a value. A smart cast established inside a
+lambda MUST stay local to its body, even when a contract guarantees that
+the lambda runs.
 
 ## REQ-2252
 
@@ -161,9 +196,15 @@ When a binding is tested with `!= null` or `== null`, or asserted with `!!`, inf
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt, crates/vlie-infer/src/refinements.rs, crates/vlie-infer/tests/refinements.rs]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
+  crates/vlie-infer/src/refinements.rs,
+  crates/vlie-infer/tests/refinements.rs]
 
-When a binding is reassigned, inference MUST clear every narrowing recorded for that binding.
+When a binding is reassigned, inference MUST clear every narrowing
+recorded for that binding.
 
 ## REQ-2253
 
@@ -171,9 +212,14 @@ When a binding is reassigned, inference MUST clear every narrowing recorded for 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt, crates/vlie-infer/src/refinements.rs, tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt]
+- tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
+  crates/vlie-infer/src/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt]
 
-On loop entry, inference MUST clear narrowings only for bindings assigned somewhere in the loop body, so a binding the loop never writes keeps its narrowing across iterations.
+On loop entry, inference MUST clear narrowings only for bindings
+assigned somewhere in the loop body, so a binding the loop never writes
+keeps its narrowing across iterations.
 
 ## REQ-2254
 
@@ -181,9 +227,15 @@ On loop entry, inference MUST clear narrowings only for bindings assigned somewh
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, crates/vlie-infer/src/refinements.rs, tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
+  crates/vlie-infer/src/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt]
 
-After an `if` with or without an `else`, inference MUST keep facts common to the continuing paths. If one branch diverges with non-null `Never`, the other branch supplies the continuation.
+After an `if` with or without an `else`, inference MUST keep facts
+common to the continuing paths. If one branch diverges with non-null
+`Never`, the other branch supplies the continuation.
 
 ## REQ-2255
 
@@ -193,7 +245,9 @@ After an `if` with or without an `else`, inference MUST keep facts common to the
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt]
 
-When `if (a == null || b == null)` guards a diverging branch, inference MUST narrow both `a` and `b` to non-null in the fall-through continuation.
+When `if (a == null || b == null)` guards a diverging branch, inference
+MUST narrow both `a` and `b` to non-null in the fall-through
+continuation.
 
 ## REQ-2256
 
@@ -201,9 +255,15 @@ When `if (a == null || b == null)` guards a diverging branch, inference MUST nar
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/SmartCastNullBranchDoesNotDiverge.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/SmartCastNullBranchDoesNotDiverge.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastTryNormalContinuation.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt]
 
-A branch-specific narrowing MUST reach the continuation only if every other path diverges with non-null `Never`. A null literal completes normally.
+A branch-specific narrowing MUST reach the continuation only if every
+other path diverges with non-null `Never`. A null literal completes
+normally.
 
 ## REQ-2257
 
@@ -211,9 +271,14 @@ A branch-specific narrowing MUST reach the continuation only if every other path
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyContracts.kt, tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt, crates/vlie-infer/tests/refinements.rs]
+- tests:
+  [tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
+  crates/vlie-infer/tests/refinements.rs]
 
-After a call to `checkNotNull(x)`, `requireNotNull(x)`, or `requireNonNull(x)`, inference MUST narrow the first argument's binding to non-null in the continuation.
+After a call to `checkNotNull(x)`, `requireNotNull(x)`, or
+`requireNonNull(x)`, inference MUST narrow the first argument's binding
+to non-null in the continuation.
 
 ## REQ-2260
 
@@ -223,7 +288,9 @@ After a call to `checkNotNull(x)`, `requireNotNull(x)`, or `requireNonNull(x)`, 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a lambda's expected type is a function type with receiver `T`, inference MUST type the lambda body with `T` as the implicit `this`, so scope functions such as `let`, `run`, `apply`, `also`, and `with` work.
+When a lambda's expected type is a function type with receiver `T`,
+inference MUST type the lambda body with `T` as the implicit `this`, so
+scope functions such as `let`, `run`, `apply`, `also`, and `with` work.
 
 ## REQ-2261
 
@@ -233,7 +300,9 @@ When a lambda's expected type is a function type with receiver `T`, inference MU
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a lambda has neither explicit parameter types nor an expected type that supplies them, inference MUST defer its body to the deferred-lambda phase and re-analyze it if its variable is resolved by then.
+When a lambda has neither explicit parameter types nor an expected type
+that supplies them, inference MUST defer its body to the deferred-lambda
+phase and re-analyze it if its variable is resolved by then.
 
 ## REQ-2262
 
@@ -241,9 +310,16 @@ When a lambda has neither explicit parameter types nor an expected type that sup
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt, tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt, tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsClean.kt, tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/OperatorResultsAreTypedFromTheirFunctions.kt,
+  tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsClean.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/LibraryIndexOperatorIsTypedIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
 
-An index read `a[i]` MUST type as the return of the receiver's `get` operator, found through the receiver's supertypes, with the receiver's actual type arguments substituted.
+An index read `a[i]` MUST type as the return of the receiver's `get`
+operator, found through the receiver's supertypes, with the receiver's
+actual type arguments substituted.
 
 ## REQ-2263
 
@@ -253,7 +329,11 @@ An index read `a[i]` MUST type as the return of the receiver's `get` operator, f
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a classpath parameter's type is `kotlin.jvm.functions.FunctionN` whose last-but-one type argument is `kotlin.coroutines.Continuation<? super R>`, inference MUST generate the lambda-body constraint against the Kotlin-level return `R` rather than the erased `Object` return, so `runBlocking { 42 }` types as `Int`.
+When a classpath parameter's type is `kotlin.jvm.functions.FunctionN`
+whose last-but-one type argument is
+`kotlin.coroutines.Continuation<? super R>`, inference MUST generate the
+lambda-body constraint against the Kotlin-level return `R` rather than
+the erased `Object` return, so `runBlocking { 42 }` types as `Int`.
 
 ## REQ-2264
 
@@ -263,7 +343,9 @@ When a classpath parameter's type is `kotlin.jvm.functions.FunctionN` whose last
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A suspend function type recognized from its JVM encoding MUST surface as a function type marked `suspend`, the same representation a source `suspend fun` produces.
+A suspend function type recognized from its JVM encoding MUST surface as
+a function type marked `suspend`, the same representation a source
+`suspend fun` produces.
 
 ## REQ-2265
 
@@ -271,9 +353,12 @@ A suspend function type recognized from its JVM encoding MUST surface as a funct
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/11-call-application/TrailingLambdaAfterArgumentsIsClean.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/11-call-application/TrailingLambdaAfterArgumentsIsClean.kt]
 
-A Kotlin trailing lambda MUST bind to the callee's last parameter with the defaulted parameters before it omitted, for classpath callees as for source callees.
+A Kotlin trailing lambda MUST bind to the callee's last parameter with
+the defaulted parameters before it omitted, for classpath callees as for
+source callees.
 
 ## REQ-2266
 
@@ -281,9 +366,14 @@ A Kotlin trailing lambda MUST bind to the callee's last parameter with the defau
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/kotlin/10-type-inference/ExtensionWinsOverAnEnclosingMemberOnAReceiver.kt, tests/pipeline/kotlin/01-expressions/MultiIndex.kt, tests/pipeline/kotlin/03-declarations/Lambda.kt]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/ExtensionWinsOverAnEnclosingMemberOnAReceiver.kt,
+  tests/pipeline/kotlin/01-expressions/MultiIndex.kt,
+  tests/pipeline/kotlin/03-declarations/Lambda.kt]
 
-An extension function candidate, collected from the file import map and the enclosing scopes, MUST apply only when the call's receiver type is compatible with its declared receiver.
+An extension function candidate, collected from the file import map and
+the enclosing scopes, MUST apply only when the call's receiver type is
+compatible with its declared receiver.
 
 ## REQ-2300
 
@@ -291,9 +381,12 @@ An extension function candidate, collected from the file import map and the encl
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a call's receiver type is an applied type `T`, call inference MUST search `T`'s class for methods of that name before falling back to scope-based resolution.
+When a call's receiver type is an applied type `T`, call inference MUST
+search `T`'s class for methods of that name before falling back to
+scope-based resolution.
 
 ## REQ-2301
 
@@ -301,9 +394,12 @@ When a call's receiver type is an applied type `T`, call inference MUST search `
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-Call inference MUST push each argument's parameter type from the call signature as that argument's expected type, so a lambda argument receives its context type.
+Call inference MUST push each argument's parameter type from the call
+signature as that argument's expected type, so a lambda argument
+receives its context type.
 
 ## REQ-2302
 
@@ -311,9 +407,12 @@ Call inference MUST push each argument's parameter type from the call signature 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A diamond `new Foo<>(args)` MUST have `Foo`'s type arguments inferred, so reading the constructed value's element type, as in `for (var e: new TreeSet<>(strings))`, does not fall back to `Error`.
+A diamond `new Foo<>(args)` MUST have `Foo`'s type arguments inferred,
+so reading the constructed value's element type, as in
+`for (var e: new TreeSet<>(strings))`, does not fall back to `Error`.
 
 ## REQ-2304
 
@@ -321,9 +420,13 @@ A diamond `new Foo<>(args)` MUST have `Foo`'s type arguments inferred, so readin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-The analyzer MUST NOT report the legacy pre-Java-8 `TypeVariableOccursMoreThanOnce` inference error, because modern javac defaults a type variable that occurs more than once rather than erroring.
+The analyzer MUST NOT report the legacy pre-Java-8
+`TypeVariableOccursMoreThanOnce` inference error, because modern javac
+defaults a type variable that occurs more than once rather than
+erroring.
 
 ## REQ-2310
 
@@ -331,9 +434,13 @@ The analyzer MUST NOT report the legacy pre-Java-8 `TypeVariableOccursMoreThanOn
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a method reference's expected type is a single-abstract-method interface whose return is resolved, inference MUST match arity, accounting for the bound, unbound, or static receiver shift, and type the reference as that interface.
+When a method reference's expected type is a single-abstract-method
+interface whose return is resolved, inference MUST match arity,
+accounting for the bound, unbound, or static receiver shift, and type
+the reference as that interface.
 
 ## REQ-2311
 
@@ -341,9 +448,14 @@ When a method reference's expected type is a single-abstract-method interface wh
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a method reference's target interface still carries an unresolved return, inference MUST describe the reference by the method it names, its declared parameter and return types with the owner's and the method's own type parameters solved from the target, so the enclosing call's type parameter is inferred from it.
+When a method reference's target interface still carries an unresolved
+return, inference MUST describe the reference by the method it names,
+its declared parameter and return types with the owner's and the
+method's own type parameters solved from the target, so the enclosing
+call's type parameter is inferred from it.
 
 ## REQ-2312
 
@@ -351,9 +463,12 @@ When a method reference's target interface still carries an unresolved return, i
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a method reference has no single-abstract-method expected type, inference MUST type it as a function type built from the resolved method's own signature.
+When a method reference has no single-abstract-method expected type,
+inference MUST type it as a function type built from the resolved
+method's own signature.
 
 ## REQ-2313
 
@@ -361,9 +476,13 @@ When a method reference has no single-abstract-method expected type, inference M
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs, tests/diagnostics/java/01-syntax/TypeArgumentContinuations.java]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/java/01-syntax/TypeArgumentContinuations.java]
 
-A method-reference qualifier written with explicit type arguments, such as `ArrayList<Double>::new`, MUST keep those type arguments in the qualifier type.
+A method-reference qualifier written with explicit type arguments, such
+as `ArrayList<Double>::new`, MUST keep those type arguments in the
+qualifier type.
 
 ## REQ-2322
 
@@ -371,9 +490,12 @@ A method-reference qualifier written with explicit type arguments, such as `Arra
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When standalone typing leaves every same-arity candidate inapplicable, call inference MUST type each generic-invocation argument once per candidate against that candidate's parameter type (JLS 18.5.1).
+When standalone typing leaves every same-arity candidate inapplicable,
+call inference MUST type each generic-invocation argument once per
+candidate against that candidate's parameter type (JLS 18.5.1).
 
 ## REQ-2323
 
@@ -381,9 +503,11 @@ When standalone typing leaves every same-arity candidate inapplicable, call infe
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-Diagnostics produced while re-typing an argument against a candidate that may lose MUST be discarded.
+Diagnostics produced while re-typing an argument against a candidate
+that may lose MUST be discarded.
 
 ## REQ-2330
 
@@ -391,9 +515,11 @@ Diagnostics produced while re-typing an argument against a candidate that may lo
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A variable-arity candidate MUST be arity-eligible for any call passing at least its fixed parameter count of arguments.
+A variable-arity candidate MUST be arity-eligible for any call passing
+at least its fixed parameter count of arguments.
 
 ## REQ-2331
 
@@ -401,9 +527,13 @@ A variable-arity candidate MUST be arity-eligible for any call passing at least 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a call passes more arguments than a variable-arity callee declares parameters, each argument in the vararg position MUST receive the vararg's element type as its expected type, for source and classpath callees alike.
+When a call passes more arguments than a variable-arity callee declares
+parameters, each argument in the vararg position MUST receive the
+vararg's element type as its expected type, for source and classpath
+callees alike.
 
 ## REQ-2332
 
@@ -412,7 +542,9 @@ When a call passes more arguments than a variable-arity callee declares paramete
 - revised: 2026-12-19
 - verification: behavioural
 
-A single array-typed argument in a vararg position MUST be accepted as the vararg array itself (JLS 15.12.4.2 direct array pass), binding the vararg's element type from the array's element type.
+A single array-typed argument in a vararg position MUST be accepted as
+the vararg array itself (JLS 15.12.4.2 direct array pass), binding the
+vararg's element type from the array's element type.
 
 ## REQ-2333
 
@@ -420,9 +552,13 @@ A single array-typed argument in a vararg position MUST be accepted as the varar
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A call's target type MUST propagate into the expected types of its not-yet-evaluated poly-expression arguments, so a nested generic call such as `Stream.of(Tuple.of(Tuple.of(1, 1), "a"))` assigned to a widened target infers against that target (JLS 18.5.2).
+A call's target type MUST propagate into the expected types of its
+not-yet-evaluated poly-expression arguments, so a nested generic call
+such as `Stream.of(Tuple.of(Tuple.of(1, 1), "a"))` assigned to a widened
+target infers against that target (JLS 18.5.2).
 
 ## REQ-2334
 
@@ -430,9 +566,12 @@ A call's target type MUST propagate into the expected types of its not-yet-evalu
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-Receiver-directed method lookup MUST choose among every applicable candidate by the JLS 15.12.2.5 most-specific comparison, never by declaration order.
+Receiver-directed method lookup MUST choose among every applicable
+candidate by the JLS 15.12.2.5 most-specific comparison, never by
+declaration order.
 
 ## REQ-2340
 
@@ -440,9 +579,12 @@ Receiver-directed method lookup MUST choose among every applicable candidate by 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a lambda argument's body is only value-compatible or only void-compatible (JLS 15.27.2), overload resolution MUST exclude a candidate whose functional-interface method's void-ness contradicts it.
+When a lambda argument's body is only value-compatible or only
+void-compatible (JLS 15.27.2), overload resolution MUST exclude a
+candidate whose functional-interface method's void-ness contradicts it.
 
 ## REQ-2341
 
@@ -450,9 +592,11 @@ When a lambda argument's body is only value-compatible or only void-compatible (
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-The lambda body-shape filter MUST NOT reduce an applicable candidate set to empty; when it would, the unfiltered set stands.
+The lambda body-shape filter MUST NOT reduce an applicable candidate set
+to empty; when it would, the unfiltered set stands.
 
 ## REQ-2342
 
@@ -460,9 +604,11 @@ The lambda body-shape filter MUST NOT reduce an applicable candidate set to empt
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-Candidate selection and the independent ambiguity diagnostic MUST apply the same lambda body-shape predicates, so the two stay consistent.
+Candidate selection and the independent ambiguity diagnostic MUST apply
+the same lambda body-shape predicates, so the two stay consistent.
 
 ## REQ-2344
 
@@ -470,9 +616,12 @@ Candidate selection and the independent ambiguity diagnostic MUST apply the same
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a classpath method is declared on an ancestor of the receiver's class, the expected types pushed into its arguments MUST carry the class-level type arguments as seen at that ancestor.
+When a classpath method is declared on an ancestor of the receiver's
+class, the expected types pushed into its arguments MUST carry the
+class-level type arguments as seen at that ancestor.
 
 ## REQ-2345
 
@@ -480,9 +629,12 @@ When a classpath method is declared on an ancestor of the receiver's class, the 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A wildcard type argument on a call's receiver MUST be capture-converted (JLS 5.1.10) before it substitutes a class type parameter, never replaced by `Object`.
+A wildcard type argument on a call's receiver MUST be capture-converted
+(JLS 5.1.10) before it substitutes a class type parameter, never
+replaced by `Object`.
 
 ## REQ-2346
 
@@ -490,9 +642,12 @@ A wildcard type argument on a call's receiver MUST be capture-converted (JLS 5.1
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A classpath method's variable arity MUST come from the classfile's `ACC_VARARGS` flag, so source and classpath candidates answer the vararg question the same way.
+A classpath method's variable arity MUST come from the classfile's
+`ACC_VARARGS` flag, so source and classpath candidates answer the vararg
+question the same way.
 
 ## REQ-2347
 
@@ -502,7 +657,13 @@ A classpath method's variable arity MUST come from the classfile's `ACC_VARARGS`
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When Java code accesses a non-static field or method through a raw type, the type inference MUST give the field, the method's parameters and the method's return type the erasure of their declared types, because JLS 4.8 makes a raw type's members erased, so `((NodeWithOptionalScope) this).getScope().get()` has type `Object` and javac needs the cast to `Expression` that Vlie reports as redundant today.
+When Java code accesses a non-static field or method through a raw type,
+the type inference MUST give the field, the method's parameters and the
+method's return type the erasure of their declared types, because JLS
+4.8 makes a raw type's members erased, so
+`((NodeWithOptionalScope) this).getScope().get()` has type `Object` and
+javac needs the cast to `Expression` that Vlie reports as redundant
+today.
 
 ## REQ-2348
 
@@ -512,7 +673,13 @@ When Java code accesses a non-static field or method through a raw type, the typ
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When Java code creates an instance of a raw type, the type inference MUST check the arguments against the erasure of the constructor's declared parameter types, a generic constructor's own type parameters erased too, because JLS 4.8 makes a raw type's constructors erased, so `new Box(1)` for `<U extends T> Box(U u)` in `Box<T extends CharSequence>` is the error javac reports, an `int` being no `CharSequence`.
+When Java code creates an instance of a raw type, the type inference
+MUST check the arguments against the erasure of the constructor's
+declared parameter types, a generic constructor's own type parameters
+erased too, because JLS 4.8 makes a raw type's constructors erased, so
+`new Box(1)` for `<U extends T> Box(U u)` in
+`Box<T extends CharSequence>` is the error javac reports, an `int` being
+no `CharSequence`.
 
 ## REQ-2350
 
@@ -520,9 +687,12 @@ When Java code creates an instance of a raw type, the type inference MUST check 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A type parameter solvable from a plain argument MUST inform the expected type of a later lambda or method-reference argument of the same call, whatever their lexical order.
+A type parameter solvable from a plain argument MUST inform the expected
+type of a later lambda or method-reference argument of the same call,
+whatever their lexical order.
 
 ## REQ-2351
 
@@ -530,9 +700,13 @@ A type parameter solvable from a plain argument MUST inform the expected type of
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A type parameter that appears only in a callback argument's return position MUST be solved from that callback body's inferred return type, as in `map((k, v) -> Tuple.of(...))` against `<K2, V2> HashMap<K2, V2> map(BiFunction<? super K, ? super V, Tuple2<K2, V2>>)`.
+A type parameter that appears only in a callback argument's return
+position MUST be solved from that callback body's inferred return type,
+as in `map((k, v) -> Tuple.of(...))` against
+`<K2, V2> HashMap<K2, V2> map(BiFunction<? super K, ? super V, Tuple2<K2, V2>>)`.
 
 ## REQ-2352
 
@@ -540,9 +714,11 @@ A type parameter that appears only in a callback argument's return position MUST
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-A call with no lambda or method-reference arguments MUST evaluate its arguments in their original lexical order.
+A call with no lambda or method-reference arguments MUST evaluate its
+arguments in their original lexical order.
 
 ## REQ-2401
 
@@ -552,7 +728,8 @@ A call with no lambda or method-reference arguments MUST evaluate its arguments 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-An inference variable MUST NOT escape a call's own resolution into `InferenceResult`, a Salsa-stored value, or a diagnostic message.
+An inference variable MUST NOT escape a call's own resolution into
+`InferenceResult`, a Salsa-stored value, or a diagnostic message.
 
 ## REQ-2402
 
@@ -562,7 +739,9 @@ An inference variable MUST NOT escape a call's own resolution into `InferenceRes
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Inference diagnostics MUST be emitted from resolution outcomes, never from intermediate solver states, so a bound refined later cannot leave a stale report.
+Inference diagnostics MUST be emitted from resolution outcomes, never
+from intermediate solver states, so a bound refined later cannot leave a
+stale report.
 
 ## REQ-2403
 
@@ -582,7 +761,8 @@ Bound sets and fixation order MUST NOT depend on hash iteration order.
 - verification: static
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-`InferenceResult` MUST stay `PartialEq`-stable, because Salsa 0.28 decides backdating by it.
+`InferenceResult` MUST stay `PartialEq`-stable, because Salsa 0.28
+decides backdating by it.
 
 ## REQ-2405
 
@@ -591,7 +771,9 @@ Bound sets and fixation order MUST NOT depend on hash iteration order.
 - revised: 2026-12-19
 - verification: behavioural
 
-Every bound MUST carry its provenance, the constraint and earlier bounds it derives from, so an inference failure such as J10002 or K10003 is attributed to a source position rather than to the solver.
+Every bound MUST carry its provenance, the constraint and earlier bounds
+it derives from, so an inference failure such as J10002 or K10003 is
+attributed to a source position rather than to the solver.
 
 ## REQ-2406
 
@@ -611,7 +793,9 @@ Incorporation MUST drain to a fixpoint under an explicit iteration cap.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Resolving an inference variable MUST be able to report failure, as javac's no-unique-minimal and no-unique-maximal instance states do, instead of defaulting to some type.
+Resolving an inference variable MUST be able to report failure, as
+javac's no-unique-minimal and no-unique-maximal instance states do,
+instead of defaulting to some type.
 
 ## REQ-2408
 
@@ -621,7 +805,11 @@ Resolving an inference variable MUST be able to report failure, as javac's no-un
 - verification: judgement
 - verifier: person
 
-Each language policy's variable-scheduling order MUST reproduce the observable fixing order of its compiler, learned by reading javac's `Infer.java` or Kotlin K2's `VariableFixationFinder` and never re-derived from the language specification, and Vlie copies neither compiler's code nor its structure.
+Each language policy's variable-scheduling order MUST reproduce the
+observable fixing order of its compiler, learned by reading javac's
+`Infer.java` or Kotlin K2's `VariableFixationFinder` and never
+re-derived from the language specification, and Vlie copies neither
+compiler's code nor its structure.
 
 ## REQ-2409
 
@@ -631,7 +819,8 @@ Each language policy's variable-scheduling order MUST reproduce the observable f
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A nested generic invocation's inference variables MUST be solved together with the enclosing call's, as JLS 18.5.2 requires.
+A nested generic invocation's inference variables MUST be solved
+together with the enclosing call's, as JLS 18.5.2 requires.
 
 ## REQ-2410
 
@@ -641,7 +830,8 @@ A nested generic invocation's inference variables MUST be solved together with t
 - verification: static
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-An inference session MUST NOT outlive one function-body inference or leak variables across a Salsa query boundary.
+An inference session MUST NOT outlive one function-body inference or
+leak variables across a Salsa query boundary.
 
 ## REQ-2411
 
@@ -649,9 +839,14 @@ An inference session MUST NOT outlive one function-body inference or leak variab
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java, tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java, tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
+- tests:
+  [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
-When inference derives a contradiction, the analyzer MUST attribute it to a declared bound (J10003 or K10005) or to the call (J10002 or K10004), by where the contradiction arose.
+When inference derives a contradiction, the analyzer MUST attribute it
+to a declared bound (J10003 or K10005) or to the call (J10002 or
+K10004), by where the contradiction arose.
 
 ## REQ-2412
 
@@ -661,7 +856,8 @@ When inference derives a contradiction, the analyzer MUST attribute it to a decl
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Under the Kotlin policy, reduction MUST keep nullability and apply no boxing conversion.
+Under the Kotlin policy, reduction MUST keep nullability and apply no
+boxing conversion.
 
 ## REQ-2413
 
@@ -671,7 +867,9 @@ Under the Kotlin policy, reduction MUST keep nullability and apply no boxing con
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A typed lambda against a functional-interface parameter MUST reduce through the interface's function type (JLS 18.2.1), in Java and in Kotlin.
+A typed lambda against a functional-interface parameter MUST reduce
+through the interface's function type (JLS 18.2.1), in Java and in
+Kotlin.
 
 ## REQ-2414
 
@@ -681,7 +879,9 @@ A typed lambda against a functional-interface parameter MUST reduce through the 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a call has no target type and nothing constrains one of its type parameters, the engine MUST resolve that parameter to its declared bound (JLS 18.4).
+When a call has no target type and nothing constrains one of its type
+parameters, the engine MUST resolve that parameter to its declared bound
+(JLS 18.4).
 
 ## REQ-2415
 
@@ -691,7 +891,9 @@ When a call has no target type and nothing constrains one of its type parameters
 - verification: behavioural
 - tests: [crates/vlie-infer/src/infer/java.rs]
 
-When an unresolved argument or target could have informed a type parameter, the engine MUST leave that parameter unresolved rather than resolve it from its declared bound.
+When an unresolved argument or target could have informed a type
+parameter, the engine MUST leave that parameter unresolved rather than
+resolve it from its declared bound.
 
 ## REQ-2416
 
@@ -701,7 +903,10 @@ When an unresolved argument or target could have informed a type parameter, the 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Explicit type arguments on a generic call, such as `Either.<String,Integer>right(1)`, MUST instantiate the method's type parameters directly, for source and classpath methods, resolved in the scope where the witness is written (JLS 15.12.2.1, 6.5.5.1).
+Explicit type arguments on a generic call, such as
+`Either.<String,Integer>right(1)`, MUST instantiate the method's type
+parameters directly, for source and classpath methods, resolved in the
+scope where the witness is written (JLS 15.12.2.1, 6.5.5.1).
 
 ## REQ-2417
 
@@ -711,7 +916,8 @@ Explicit type arguments on a generic call, such as `Either.<String,Integer>right
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-An argument typed `Error` or carrying a postponed marker MUST contribute no bounds to inference.
+An argument typed `Error` or carrying a postponed marker MUST contribute
+no bounds to inference.
 
 ## REQ-2418
 
@@ -721,7 +927,8 @@ An argument typed `Error` or carrying a postponed marker MUST contribute no boun
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A difference in nullability alone MUST NOT drive an inference type mismatch.
+A difference in nullability alone MUST NOT drive an inference type
+mismatch.
 
 ## REQ-2419
 
@@ -731,7 +938,8 @@ A difference in nullability alone MUST NOT drive an inference type mismatch.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Calling `clone()` on an array MUST return the array's own type (JLS 10.7).
+Calling `clone()` on an array MUST return the array's own type (JLS
+10.7).
 
 ## REQ-2420
 
@@ -741,7 +949,8 @@ Calling `clone()` on an array MUST return the array's own type (JLS 10.7).
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A Java enum's implicit supertype `Enum<E>` MUST be parameterized by the enum itself (JLS 8.9).
+A Java enum's implicit supertype `Enum<E>` MUST be parameterized by the
+enum itself (JLS 8.9).
 
 ## REQ-2421
 
@@ -751,7 +960,8 @@ A Java enum's implicit supertype `Enum<E>` MUST be parameterized by the enum its
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Type-argument compatibility MUST recurse into invariant positions, applying the same per-position rules at every nesting level.
+Type-argument compatibility MUST recurse into invariant positions,
+applying the same per-position rules at every nesting level.
 
 ## REQ-2422
 
@@ -761,7 +971,8 @@ Type-argument compatibility MUST recurse into invariant positions, applying the 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A bare self-call inside a generic class MUST substitute the class's type parameter `E` with itself, not with `Error`.
+A bare self-call inside a generic class MUST substitute the class's type
+parameter `E` with itself, not with `Error`.
 
 ## REQ-2423
 
@@ -771,7 +982,8 @@ A bare self-call inside a generic class MUST substitute the class's type paramet
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A callee's parameter and return type references MUST resolve in the import scope of the file that declares the callee, not the caller's.
+A callee's parameter and return type references MUST resolve in the
+import scope of the file that declares the callee, not the caller's.
 
 ## REQ-2424
 
@@ -781,7 +993,8 @@ A callee's parameter and return type references MUST resolve in the import scope
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A nested-type name in a callee's return type MUST be looked up against the callee's real enclosing owner.
+A nested-type name in a callee's return type MUST be looked up against
+the callee's real enclosing owner.
 
 ## REQ-2425
 
@@ -790,7 +1003,9 @@ A nested-type name in a callee's return type MUST be looked up against the calle
 - revised: 2026-12-19
 - verification: behavioural
 
-A method's own type parameters MUST keep their declared bounds inside the method's body, so `getAnnotation(acls)` inside `<A extends Annotation>` satisfies `A <: Annotation`.
+A method's own type parameters MUST keep their declared bounds inside
+the method's body, so `getAnnotation(acls)` inside
+`<A extends Annotation>` satisfies `A <: Annotation`.
 
 ## REQ-2430
 
@@ -800,7 +1015,9 @@ A method's own type parameters MUST keep their declared bounds inside the method
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Overload applicability MUST run the JLS 15.12.2 phases, strict, loose, then variable arity, and stop at the first phase with a non-empty candidate set.
+Overload applicability MUST run the JLS 15.12.2 phases, strict, loose,
+then variable arity, and stop at the first phase with a non-empty
+candidate set.
 
 ## REQ-2431
 
@@ -810,7 +1027,8 @@ Overload applicability MUST run the JLS 15.12.2 phases, strict, loose, then vari
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Overload selection MUST be able to answer that no candidate is applicable, leaving any error-recovery choice to its caller.
+Overload selection MUST be able to answer that no candidate is
+applicable, leaving any error-recovery choice to its caller.
 
 ## REQ-2432
 
@@ -820,7 +1038,9 @@ Overload selection MUST be able to answer that no candidate is applicable, leavi
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-In the strict phase, a primitive argument for a reference parameter, or a reference argument for a primitive parameter, MUST make the candidate inapplicable.
+In the strict phase, a primitive argument for a reference parameter, or
+a reference argument for a primitive parameter, MUST make the candidate
+inapplicable.
 
 ## REQ-2433
 
@@ -828,11 +1048,17 @@ In the strict phase, a primitive argument for a reference parameter, or a refere
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation.java]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/11-call-application/PolymorphicSignatureInvocation.java]
 
-An ordinary Java variable-arity method MUST compete in the strict and loose phases with its `T...` parameter taken as `T[]`, and only the variable-arity phase expands its tail to the element type.
+An ordinary Java variable-arity method MUST compete in the strict and
+loose phases with its `T...` parameter taken as `T[]`, and only the
+variable-arity phase expands its tail to the element type.
 
-A signature-polymorphic Java invocation MUST accept any number of standalone arguments in the strict phase without boxing or creating a varargs array. A `void` expression, bare lambda, or bare method reference cannot supply an argument (JLS 15.12.3).
+A signature-polymorphic Java invocation MUST accept any number of
+standalone arguments in the strict phase without boxing or creating a
+varargs array. A `void` expression, bare lambda, or bare method
+reference cannot supply an argument (JLS 15.12.3).
 
 ## REQ-2434
 
@@ -842,7 +1068,9 @@ A signature-polymorphic Java invocation MUST accept any number of standalone arg
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Overload resolution MUST NOT prefer a fixed-arity declaration over a variable-arity one merely for being fixed-arity, because that is not a JLS rule.
+Overload resolution MUST NOT prefer a fixed-arity declaration over a
+variable-arity one merely for being fixed-arity, because that is not a
+JLS rule.
 
 ## REQ-2435
 
@@ -852,7 +1080,9 @@ Overload resolution MUST NOT prefer a fixed-arity declaration over a variable-ar
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A Kotlin `vararg` parameter MUST make its function a candidate in the variable-arity phase only, since without a spread it cannot take an array.
+A Kotlin `vararg` parameter MUST make its function a candidate in the
+variable-arity phase only, since without a spread it cannot take an
+array.
 
 ## REQ-2436
 
@@ -862,7 +1092,9 @@ A Kotlin `vararg` parameter MUST make its function a candidate in the variable-a
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A lambda argument MUST be potentially applicable only to a functional-interface parameter whose method arity matches the lambda's, never to a parameter that is not a functional interface (JLS 15.12.2.1).
+A lambda argument MUST be potentially applicable only to a
+functional-interface parameter whose method arity matches the lambda's,
+never to a parameter that is not a functional interface (JLS 15.12.2.1).
 
 ## REQ-2437
 
@@ -870,9 +1102,12 @@ A lambda argument MUST be potentially applicable only to a functional-interface 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-infer/src/subtype_checker/tests.rs, tests/layers/types/kotlin/SamConversion.kt]
+- tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/layers/types/kotlin/SamConversion.kt]
 
-When deciding whether an interface is functional, an abstract method that overrides a public method of `Object` MUST NOT count, so `Comparator` is functional (JLS 9.8).
+When deciding whether an interface is functional, an abstract method
+that overrides a public method of `Object` MUST NOT count, so
+`Comparator` is functional (JLS 9.8).
 
 ## REQ-2438
 
@@ -882,7 +1117,10 @@ When deciding whether an interface is functional, an abstract method that overri
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When comparing `m1` against a generic `m2` for most-specific selection, the engine MUST treat `m2`'s type parameters as inference variables and `m1`'s as type variables (JLS 18.5.4), so `of(T[])` and `of(T)` are not each more specific than the other.
+When comparing `m1` against a generic `m2` for most-specific selection,
+the engine MUST treat `m2`'s type parameters as inference variables and
+`m1`'s as type variables (JLS 18.5.4), so `of(T[])` and `of(T)` are not
+each more specific than the other.
 
 ## REQ-2439
 
@@ -892,7 +1130,10 @@ When comparing `m1` against a generic `m2` for most-specific selection, the engi
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A type variable on the left of `S <: T`, where `T` is neither an inference variable nor proper, MUST reduce through its declared upper bounds, with `Object` as the only supertype of an unbounded type variable (JLS 18.2.3).
+A type variable on the left of `S <: T`, where `T` is neither an
+inference variable nor proper, MUST reduce through its declared upper
+bounds, with `Object` as the only supertype of an unbounded type
+variable (JLS 18.2.3).
 
 ## REQ-2440
 
@@ -902,7 +1143,10 @@ A type variable on the left of `S <: T`, where `T` is neither an inference varia
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Reduction MUST answer "no information" only where a fact is genuinely missing; where no supertype of `S` and no bound of a type variable is a parameterization of `T`'s class, the subtype checker's nominal answer decides.
+Reduction MUST answer "no information" only where a fact is genuinely
+missing; where no supertype of `S` and no bound of a type variable is a
+parameterization of `T`'s class, the subtype checker's nominal answer
+decides.
 
 ## REQ-2441
 
@@ -911,7 +1155,8 @@ Reduction MUST answer "no information" only where a fact is genuinely missing; w
 - revised: 2026-12-19
 - verification: behavioural
 
-Every method's type parameters MUST have an owner that identifies that method's declaration and answers their declared bounds.
+Every method's type parameters MUST have an owner that identifies that
+method's declaration and answers their declared bounds.
 
 ## REQ-2442
 
@@ -920,7 +1165,10 @@ Every method's type parameters MUST have an owner that identifies that method's 
 - revised: 2026-12-19
 - verification: behavioural
 
-The engine MUST substitute a callee's placeholders only in the callee's parameter, return, and bound types, never in argument types, so a recursive call's placeholders never collide with the caller's own type variables.
+The engine MUST substitute a callee's placeholders only in the callee's
+parameter, return, and bound types, never in argument types, so a
+recursive call's placeholders never collide with the caller's own type
+variables.
 
 ## REQ-2443
 
@@ -928,9 +1176,14 @@ The engine MUST substitute a callee's placeholders only in the callee's paramete
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java, tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java, tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
+- tests:
+  [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
 
-Candidate selection, the ambiguity diagnostics J11006 and K06008, the classpath member scan, and method-reference resolution MUST run the same phases, applicability test, and specificity comparison.
+Candidate selection, the ambiguity diagnostics J11006 and K06008, the
+classpath member scan, and method-reference resolution MUST run the same
+phases, applicability test, and specificity comparison.
 
 ## REQ-2444
 
@@ -940,7 +1193,10 @@ Candidate selection, the ambiguity diagnostics J11006 and K06008, the classpath 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-An unqualified call to an inherited member MUST substitute the declaring type's parameters with their arguments as seen from the enclosing type, so `HashMap<K, V>` calling `Value<T>.toJavaMap(...)` sees `T` as `Tuple2<K, V>` (JLS 15.12.1).
+An unqualified call to an inherited member MUST substitute the declaring
+type's parameters with their arguments as seen from the enclosing type,
+so `HashMap<K, V>` calling `Value<T>.toJavaMap(...)` sees `T` as
+`Tuple2<K, V>` (JLS 15.12.1).
 
 ## REQ-2450
 
@@ -950,7 +1206,11 @@ An unqualified call to an inherited member MUST substitute the declaring type's 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a call in argument position has a target that is not yet proper, a type parameter its own arguments bound only from below MUST be left for the enclosing call to widen, so `two(ofLower(new A()), ofLower(new B()))` infers `X = Object` as javac does.
+When a call in argument position has a target that is not yet proper, a
+type parameter its own arguments bound only from below MUST be left for
+the enclosing call to widen, so
+`two(ofLower(new A()), ofLower(new B()))` infers `X = Object` as javac
+does.
 
 ## REQ-2452
 
@@ -960,7 +1220,10 @@ When a call in argument position has a target that is not yet proper, a type par
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When nested calls pin the same enclosing variable to incompatible types through equality constraints, as `two(ofExact(...), ofExact(...))` or `two(aBoxOfA, aBoxOfB)` do, the analyzer MUST report the incompatible equality constraints.
+When nested calls pin the same enclosing variable to incompatible types
+through equality constraints, as `two(ofExact(...), ofExact(...))` or
+`two(aBoxOfA, aBoxOfB)` do, the analyzer MUST report the incompatible
+equality constraints.
 
 ## REQ-2454
 
@@ -968,9 +1231,13 @@ When nested calls pin the same enclosing variable to incompatible types through 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java, tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java]
 
-A lambda block body with no `return Expression;` that cannot complete normally MUST contribute the bottom type `Never` as its return, not `Unit`, so it satisfies any bound (JLS 15.27.2, 18.2.1).
+A lambda block body with no `return Expression;` that cannot complete
+normally MUST contribute the bottom type `Never` as its return, not
+`Unit`, so it satisfies any bound (JLS 15.27.2, 18.2.1).
 
 ## REQ-2455
 
@@ -980,7 +1247,8 @@ A lambda block body with no `return Expression;` that cannot complete normally M
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A block MUST give its statements no target type, while its tail expression keeps the enclosing target.
+A block MUST give its statements no target type, while its tail
+expression keeps the enclosing target.
 
 ## REQ-2456
 
@@ -988,11 +1256,22 @@ A block MUST give its statements no target type, while its tail expression keeps
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/layers/types/java/PolymorphicSignatureTypes.java, tests/layers/types/java/PolymorphicSignatureStatementContexts.java, tests/layers/types/java/PolymorphicSignatureReleaseEight.java, tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/layers/types/java/PolymorphicSignatureTypes.java,
+  tests/layers/types/java/PolymorphicSignatureStatementContexts.java,
+  tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
+  tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java]
 
-A call MUST receive a target type only in an assignment or invocation context, so a cast operand, a condition, a switch scrutinee, an operator operand, an index, and an `instanceof` operand get none (JLS 15.12, 18.5.2.1).
+A call MUST receive a target type only in an assignment or invocation
+context, so a cast operand, a condition, a switch scrutinee, an operator
+operand, an index, and an `instanceof` operand get none (JLS 15.12,
+18.5.2.1).
 
-For a signature-polymorphic method declared to return `Object`, the invocation descriptor MUST use `void` for an expression statement, the erased cast type for a direct cast operand, and `Object` otherwise. A method with any other declared result MUST keep it. The descriptor does not supply an inference target (JLS 15.12.3).
+For a signature-polymorphic method declared to return `Object`, the
+invocation descriptor MUST use `void` for an expression statement, the
+erased cast type for a direct cast operand, and `Object` otherwise. A
+method with any other declared result MUST keep it. The descriptor does
+not supply an inference target (JLS 15.12.3).
 
 ## REQ-2457
 
@@ -1002,7 +1281,8 @@ For a signature-polymorphic method declared to return `Object`, the invocation d
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A lambda or method-reference operand of a cast MUST take the cast type as its target (JLS 15.27.3).
+A lambda or method-reference operand of a cast MUST take the cast type
+as its target (JLS 15.27.3).
 
 ## REQ-2458
 
@@ -1012,7 +1292,9 @@ A lambda or method-reference operand of a cast MUST take the cast type as its ta
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A Java `return` value MUST take the method's declared return type as its target (JLS 14.17), as a `yield` value takes its switch expression's target.
+A Java `return` value MUST take the method's declared return type as its
+target (JLS 14.17), as a `yield` value takes its switch expression's
+target.
 
 ## REQ-2459
 
@@ -1022,7 +1304,9 @@ A Java `return` value MUST take the method's declared return type as its target 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A call's target type MUST constrain a bare type parameter in its return type as an upper bound, not as an equality, while nested invariant arguments stay equalities (JLS 18.5.2.1).
+A call's target type MUST constrain a bare type parameter in its return
+type as an upper bound, not as an equality, while nested invariant
+arguments stay equalities (JLS 18.5.2.1).
 
 ## REQ-2460
 
@@ -1032,7 +1316,10 @@ A call's target type MUST constrain a bare type parameter in its return type as 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The null literal MUST be applicable only to a reference parameter, never to a primitive parameter (JLS 4.1), so `assertEquals(null, anInteger)` does not tie `assertEquals(int, Integer)` with `assertEquals(Integer, Integer)`.
+The null literal MUST be applicable only to a reference parameter, never
+to a primitive parameter (JLS 4.1), so `assertEquals(null, anInteger)`
+does not tie `assertEquals(int, Integer)` with
+`assertEquals(Integer, Integer)`.
 
 ## REQ-2461
 
@@ -1041,7 +1328,9 @@ The null literal MUST be applicable only to a reference parameter, never to a pr
 - revised: 2026-12-19
 - verification: behavioural
 
-A declared Java array type, source or classpath, MUST carry platform nullability like every other unannotated reference, while an array creation expression stays non-null.
+A declared Java array type, source or classpath, MUST carry platform
+nullability like every other unannotated reference, while an array
+creation expression stays non-null.
 
 ## REQ-2463
 
@@ -1051,7 +1340,8 @@ A declared Java array type, source or classpath, MUST carry platform nullability
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-An argument whose declared type directly extends a type parameter's declared bound MUST satisfy that bound.
+An argument whose declared type directly extends a type parameter's
+declared bound MUST satisfy that bound.
 
 ## REQ-2464
 
@@ -1059,9 +1349,17 @@ An argument whose declared type directly extends a type parameter's declared bou
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java, tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java, tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
+- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
+  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
-When a call's target contradicts its arguments and the arguments alone are consistent, the analyzer MUST report the mismatch once. A return type that no instantiation fits to the target is the assignment's own J08001, javac's `infer.no.conforming.instance.exists`; a Java invocation whose target's bounds contradict the arguments' is the invocation's J10002, javac's `incompatible.bounds`, and its type is then unknown so the assignment reports nothing more.
+When a call's target contradicts its arguments and the arguments alone
+are consistent, the analyzer MUST report the mismatch once. A return
+type that no instantiation fits to the target is the assignment's own
+J08001, javac's `infer.no.conforming.instance.exists`; a Java invocation
+whose target's bounds contradict the arguments' is the invocation's
+J10002, javac's `incompatible.bounds`, and its type is then unknown so
+the assignment reports nothing more.
 
 ## REQ-2465
 
@@ -1071,7 +1369,9 @@ When a call's target contradicts its arguments and the arguments alone are consi
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A call in argument position whose target is not yet a proper type MUST NOT resolve its variables from their upper bounds, leaving them to the enclosing call (JLS 18.5.2).
+A call in argument position whose target is not yet a proper type MUST
+NOT resolve its variables from their upper bounds, leaving them to the
+enclosing call (JLS 18.5.2).
 
 ## REQ-2470
 
@@ -1081,7 +1381,9 @@ A call in argument position whose target is not yet a proper type MUST NOT resol
 - verification: judgement
 - verifier: person
 
-Every row of the constraint-inference re-derivation inventory MUST land with a test that fails before the change and passes after it, at the level where the behavior lives, plus a full-corpus check.
+Every row of the constraint-inference re-derivation inventory MUST land
+with a test that fails before the change and passes after it, at the
+level where the behavior lives, plus a full-corpus check.
 
 ## REQ-2471
 
@@ -1091,7 +1393,8 @@ Every row of the constraint-inference re-derivation inventory MUST land with a t
 - verification: judgement
 - verifier: person
 
-A test that passes with its fix disabled MUST be deleted, because it is not evidence.
+A test that passes with its fix disabled MUST be deleted, because it is
+not evidence.
 
 ## REQ-2472
 
@@ -1101,7 +1404,9 @@ A test that passes with its fix disabled MUST be deleted, because it is not evid
 - verification: evaluation
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Every inference change MUST report per-code, per-project corpus deltas with determinism confirmed by three runs, because a single count on a nondeterministic corpus is not a measurement.
+Every inference change MUST report per-code, per-project corpus deltas
+with determinism confirmed by three runs, because a single count on a
+nondeterministic corpus is not a measurement.
 
 ## REQ-2473
 
@@ -1111,7 +1416,9 @@ Every inference change MUST report per-code, per-project corpus deltas with dete
 - verification: evaluation
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Every inference-engine change MUST be timed with `VLIE_TIMINGS=1` before and after on at least hikaricp and elasticsearch, rather than assumed performance-neutral.
+Every inference-engine change MUST be timed with `VLIE_TIMINGS=1` before
+and after on at least hikaricp and elasticsearch, rather than assumed
+performance-neutral.
 
 ## REQ-2474
 
@@ -1121,7 +1428,10 @@ Every inference-engine change MUST be timed with `VLIE_TIMINGS=1` before and aft
 - verification: judgement
 - verifier: person
 
-When inventory rows 15, 16, or 17 (declared-bound resolution, nullability-only differences, invariant-position recursion) still need a hand-written guard under the constraint engine, the need MUST be reported as a model defect rather than patched.
+When inventory rows 15, 16, or 17 (declared-bound resolution,
+nullability-only differences, invariant-position recursion) still need a
+hand-written guard under the constraint engine, the need MUST be
+reported as a model defect rather than patched.
 
 ## REQ-2475
 
@@ -1131,7 +1441,9 @@ When inventory rows 15, 16, or 17 (declared-bound resolution, nullability-only d
 - verification: judgement
 - verifier: person
 
-A change to the identity of method type parameters that reach a Salsa-stored result MUST be checked against Salsa backdating before it lands.
+A change to the identity of method type parameters that reach a
+Salsa-stored result MUST be checked against Salsa backdating before it
+lands.
 
 ## REQ-5829
 
@@ -1141,7 +1453,16 @@ A change to the identity of method type parameters that reach a Salsa-stored res
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Java invocation has an argument that isn't pertinent to applicability (JLS 15.12.2.2), such as an implicitly typed lambda, an inexact method reference, or a generic method invocation holding one, the method Vlie selects and the diagnostics it reports MUST NOT depend on the order the candidates are declared in or on the type that argument would get against any one candidate, so vavr's `of('1','2','3').maxBy(Comparator.comparingInt(i -> i))` against `maxBy(Comparator<? super T>)` and `maxBy(Function<? super T, ? extends U>)` reports nothing, as javac 25 does.
+When a Java invocation has an argument that isn't pertinent to
+applicability (JLS 15.12.2.2), such as an implicitly typed lambda, an
+inexact method reference, or a generic method invocation holding one,
+the method Vlie selects and the diagnostics it reports MUST NOT depend
+on the order the candidates are declared in or on the type that argument
+would get against any one candidate, so vavr's
+`of('1','2','3').maxBy(Comparator.comparingInt(i -> i))` against
+`maxBy(Comparator<? super T>)` and
+`maxBy(Function<? super T, ? extends U>)` reports nothing, as javac 25
+does.
 
 ## REQ-5830
 
@@ -1151,9 +1472,16 @@ When a Java invocation has an argument that isn't pertinent to applicability (JL
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Java generic method invocation is an argument of an invocation with several candidates, Vlie MUST find a candidate applicable exactly when the nested invocation's type parameters, inferred together with that candidate's, meet its parameter in that phase, as javac 25 decides, so guava's `ImmutableSet.of(...)` flooding tests and junit's `SuiteTestDescriptor` line 169 report nothing.
+When a Java generic method invocation is an argument of an invocation
+with several candidates, Vlie MUST find a candidate applicable exactly
+when the nested invocation's type parameters, inferred together with
+that candidate's, meet its parameter in that phase, as javac 25 decides,
+so guava's `ImmutableSet.of(...)` flooding tests and junit's
+`SuiteTestDescriptor` line 169 report nothing.
 
-A nested invocation inferred on its own first resolves a variable such as a callback's input to `Object`, and that guess then rejects or misdirects a candidate javac accepts.
+A nested invocation inferred on its own first resolves a variable such
+as a callback's input to `Object`, and that guess then rejects or
+misdirects a candidate javac accepts.
 
 ## REQ-5831
 
@@ -1163,9 +1491,17 @@ A nested invocation inferred on its own first resolves a variable such as a call
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The type Vlie records for a Java generic method invocation or diamond creation that is an argument of another invocation MUST be its type under the enclosing invocation's completed inference, a type with no inference variable in it, so `new Holder<>(List.of(new B1<>(), new B2<>()))` with `Holder(List<Binder<Object>>)` records `List<Binder<Object>>` for the `List.of` call.
+The type Vlie records for a Java generic method invocation or diamond
+creation that is an argument of another invocation MUST be its type
+under the enclosing invocation's completed inference, a type with no
+inference variable in it, so
+`new Holder<>(List.of(new B1<>(), new B2<>()))` with
+`Holder(List<Binder<Object>>)` records `List<Binder<Object>>` for the
+`List.of` call.
 
-Hover, the checks after inference and every later query read the recorded type, so a type taken from a solve done only to test applicability leaks a guess into all of them.
+Hover, the checks after inference and every later query read the
+recorded type, so a type taken from a solve done only to test
+applicability leaks a guess into all of them.
 
 ## REQ-5832
 
@@ -1173,9 +1509,19 @@ Hover, the checks after inference and every later query read the recorded type, 
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java, tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java, tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
+- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
+  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
-When an implicitly typed lambda or an inexact method reference is an argument of a Java generic method invocation, the type arguments Vlie infers for the invocation MUST be those javac 25 infers from the lambda's result expressions or the reference's compile-time declaration, whatever type the argument would have against a target the other arguments gave it alone, so spring's `ChannelSendOperatorTests` line 156 infers `Flux.create`'s `T` from the sink's use and reports no J08001, and `s.collect(Collectors.toMap(i -> i, i -> i))` infers `Map<Integer, Integer>`.
+When an implicitly typed lambda or an inexact method reference is an
+argument of a Java generic method invocation, the type arguments Vlie
+infers for the invocation MUST be those javac 25 infers from the
+lambda's result expressions or the reference's compile-time declaration,
+whatever type the argument would have against a target the other
+arguments gave it alone, so spring's `ChannelSendOperatorTests` line 156
+infers `Flux.create`'s `T` from the sink's use and reports no J08001,
+and `s.collect(Collectors.toMap(i -> i, i -> i))` infers
+`Map<Integer, Integer>`.
 
 ## REQ-5833
 
@@ -1185,7 +1531,11 @@ When an implicitly typed lambda or an inexact method reference is an argument of
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The parameters of an explicitly typed Java lambda MUST have their declared types in the lambda's body whatever function type the lambda is checked against, so error-prone's `Fl.from(units).concat((Unit input) -> input.decls())` over a `List<JUnit>` calls `Unit.decls()` and reports nothing (JLS 15.27.1).
+The parameters of an explicitly typed Java lambda MUST have their
+declared types in the lambda's body whatever function type the lambda is
+checked against, so error-prone's
+`Fl.from(units).concat((Unit input) -> input.decls())` over a
+`List<JUnit>` calls `Unit.decls()` and reports nothing (JLS 15.27.1).
 
 ## REQ-5834
 
@@ -1195,7 +1545,12 @@ The parameters of an explicitly typed Java lambda MUST have their declared types
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Java block lambda has several result expressions, Vlie MUST accept the lambda against a function type exactly when each result expression on its own is compatible with the function type's result, and infer from each one, whatever their types have in common, so spring's `ClientCodecConfigurerTests` line 289, whose results include a capture, reports nothing (JLS 15.27.3, 18.2.1).
+When a Java block lambda has several result expressions, Vlie MUST
+accept the lambda against a function type exactly when each result
+expression on its own is compatible with the function type's result, and
+infer from each one, whatever their types have in common, so spring's
+`ClientCodecConfigurerTests` line 289, whose results include a capture,
+reports nothing (JLS 15.27.3, 18.2.1).
 
 ## REQ-5835
 
@@ -1205,7 +1560,13 @@ When a Java block lambda has several result expressions, Vlie MUST accept the la
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a wildcard-parameterized argument of a Java generic method invocation decides a type parameter that a lambda argument takes as a parameter, the lambda's parameter MUST have the capture of that wildcard as its type, never the wildcard's bound, so a `Pub<?>` argument gives the lambda a parameter of the capture's type, not `Object`, and micronaut's `PythonProxyCreator` line 796 and spring's `AnnotationUtils` line 626 report nothing (JLS 5.1.10, 18.5.2.2).
+When a wildcard-parameterized argument of a Java generic method
+invocation decides a type parameter that a lambda argument takes as a
+parameter, the lambda's parameter MUST have the capture of that wildcard
+as its type, never the wildcard's bound, so a `Pub<?>` argument gives
+the lambda a parameter of the capture's type, not `Object`, and
+micronaut's `PythonProxyCreator` line 796 and spring's `AnnotationUtils`
+line 626 report nothing (JLS 5.1.10, 18.5.2.2).
 
 ## REQ-5836
 
@@ -1213,9 +1574,16 @@ When a wildcard-parameterized argument of a Java generic method invocation decid
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_raw_generic_constructor_reference_joins_the_invocation_negative.java]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_raw_generic_constructor_reference_joins_the_invocation_negative.java]
 
-When an inexact constructor reference to a generic class, such as `LinkedHashMap::new`, is an argument of a Java generic method invocation, Vlie MUST infer the class's type arguments with the rest of the invocation, so a later lambda argument whose parameter has that class type, such as `(cookies, cookie) -> cookies.add(cookie)` in spring's `ExchangeResult` line 164, resolves its members and reports nothing (JLS 15.13.1, 18.2.1).
+When an inexact constructor reference to a generic class, such as
+`LinkedHashMap::new`, is an argument of a Java generic method
+invocation, Vlie MUST infer the class's type arguments with the rest of
+the invocation, so a later lambda argument whose parameter has that
+class type, such as `(cookies, cookie) -> cookies.add(cookie)` in
+spring's `ExchangeResult` line 164, resolves its members and reports
+nothing (JLS 15.13.1, 18.2.1).
 
 ## REQ-5837
 
@@ -1225,7 +1593,11 @@ When an inexact constructor reference to a generic class, such as `LinkedHashMap
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Whether a Java method reference is exact, and which method it names, MUST be decided from the methods accessible where the reference is written, so a reference to a package-private method from the same package, as in spoon's `InlinedStatementConfigurator` line 92, is exact and reports nothing (JLS 15.13.1).
+Whether a Java method reference is exact, and which method it names,
+MUST be decided from the methods accessible where the reference is
+written, so a reference to a package-private method from the same
+package, as in spoon's `InlinedStatementConfigurator` line 92, is exact
+and reports nothing (JLS 15.13.1).
 
 ## REQ-5838
 
@@ -1235,7 +1607,14 @@ Whether a Java method reference is exact, and which method it names, MUST be dec
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Java method reference's receiver is an expression of a parameterized type, the referenced method's parameter and result types MUST be instantiated with the receiver's type arguments, both to decide whether the reference is exact and to infer the enclosing invocation, so `using(() -> null, v -> range(v != null ? v: 0, 5), r::set)` with `AtomicReference<Integer> r` infers `Integer` and reports nothing, as rxjava's `StreamableUsingTest` lines 42 and 53 need (JLS 15.13.1, 18.2.1).
+When a Java method reference's receiver is an expression of a
+parameterized type, the referenced method's parameter and result types
+MUST be instantiated with the receiver's type arguments, both to decide
+whether the reference is exact and to infer the enclosing invocation, so
+`using(() -> null, v -> range(v != null ? v: 0, 5), r::set)` with
+`AtomicReference<Integer> r` infers `Integer` and reports nothing, as
+rxjava's `StreamableUsingTest` lines 42 and 53 need (JLS 15.13.1,
+18.2.1).
 
 ## REQ-5839
 
@@ -1245,7 +1624,11 @@ When a Java method reference's receiver is an expression of a parameterized type
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Java method reference's qualifier is a raw type and the function type's first parameter is a parameterization of that type or of a subtype of it, Vlie MUST search the referenced method in that parameterization, so `G::add` written inside `G<T>`, as in pmd's `OverloadSet` line 100, reports nothing (JLS 15.13.1).
+When a Java method reference's qualifier is a raw type and the function
+type's first parameter is a parameterization of that type or of a
+subtype of it, Vlie MUST search the referenced method in that
+parameterization, so `G::add` written inside `G<T>`, as in pmd's
+`OverloadSet` line 100, reports nothing (JLS 15.13.1).
 
 ## REQ-5887
 
@@ -1253,9 +1636,26 @@ When a Java method reference's qualifier is a raw type and the function type's f
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java, tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_second_search_needs_a_bound_reaching_the_qualifier.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unresolved_bound.java]
+- tests:
+  [tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
+  tests/diagnostics/java/08-type-compatibility/InvalidMethodReference_second_search_needs_a_bound_reaching_the_qualifier.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unresolved_bound.java]
 
-When the compile-time declaration search of a type-qualified Java method reference reads a function type whose first parameter is a type variable of the enclosing body, a capture or an intersection, Vlie MUST run the second, unbound-receiver search only when that parameter's bounds reach the qualifier's class, so palatable-lambda's `maybeS.zip(((PrismResult<?>) other).maybeS.fmap(fn2(Objects::equals))).orElse(true)` returned as a `boolean` reports no J08001, because javac 25 runs the second search only for a first parameter that is a subtype of the qualifier's type (JLS 15.13.1), and a type variable or capture is one only through its bounds (JLS 4.10.2). `Objects::equals` there finds the static `equals(Object, Object)` alone, not also the `equals(Object)` that `Objects` inherits. A declared bound Vlie can't resolve MUST NOT rule the search out, because the bound may reach the qualifier's class, and javac reports a bound naming no type only where the name is written.
+When the compile-time declaration search of a type-qualified Java method
+reference reads a function type whose first parameter is a type variable
+of the enclosing body, a capture or an intersection, Vlie MUST run the
+second, unbound-receiver search only when that parameter's bounds reach
+the qualifier's class, so palatable-lambda's
+`maybeS.zip(((PrismResult<?>) other).maybeS.fmap(fn2(Objects::equals))).orElse(true)`
+returned as a `boolean` reports no J08001, because javac 25 runs the
+second search only for a first parameter that is a subtype of the
+qualifier's type (JLS 15.13.1), and a type variable or capture is one
+only through its bounds (JLS 4.10.2). `Objects::equals` there finds the
+static `equals(Object, Object)` alone, not also the `equals(Object)`
+that `Objects` inherits. A declared bound Vlie can't resolve MUST NOT
+rule the search out, because the bound may reach the qualifier's class,
+and javac reports a bound naming no type only where the name is written.
 
 ## REQ-5840
 
@@ -1263,9 +1663,18 @@ When the compile-time declaration search of a type-qualified Java method referen
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java, tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java, tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
+- tests:
+  [tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_block_lambda_results_checked_each_negative.java,
+  tests/diagnostics/java/08-type-compatibility/LambdaBodyIncompatible_blocks_that_complete_abruptly_negative.java]
 
-When a Java lambda argument of a generic method invocation is compatible with its function type only because a result expression is converted by unchecked conversion, Vlie MUST treat the invocation as unchecked, erasing its return type and reporting the unchecked warnings javac 25 reports, so `switchIfEmpty(Fx.defer(() -> (Fx) ev()))`, as in spring's `CacheAspectSupport` lines 1233 to 1250, gets javac's warnings and no J08009 (JLS 15.12.2.6, 18.5.2.1).
+When a Java lambda argument of a generic method invocation is compatible
+with its function type only because a result expression is converted by
+unchecked conversion, Vlie MUST treat the invocation as unchecked,
+erasing its return type and reporting the unchecked warnings javac 25
+reports, so `switchIfEmpty(Fx.defer(() -> (Fx) ev()))`, as in spring's
+`CacheAspectSupport` lines 1233 to 1250, gets javac's warnings and no
+J08009 (JLS 15.12.2.6, 18.5.2.1).
 
 ## REQ-5841
 
@@ -1273,11 +1682,20 @@ When a Java lambda argument of a generic method invocation is compatible with it
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java, tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java, tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
+- tests:
+  [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
 
-When an implicitly typed lambda or an inexact method reference argument leaves more than one applicable Java method of which none is more specific by JLS 15.12.2.5, Vlie MUST report J11006, so `m(x -> x.foo())` against `m(Function<T, String>)` and `m(Predicate<T>)` is ambiguous as javac 25 reports it.
+When an implicitly typed lambda or an inexact method reference argument
+leaves more than one applicable Java method of which none is more
+specific by JLS 15.12.2.5, Vlie MUST report J11006, so `m(x -> x.foo())`
+against `m(Function<T, String>)` and `m(Predicate<T>)` is ambiguous as
+javac 25 reports it.
 
-The functional-interface clause of 15.12.2.5 compares only explicitly typed lambdas and exact references, so for these arguments neither candidate is more specific.
+The functional-interface clause of 15.12.2.5 compares only explicitly
+typed lambdas and exact references, so for these arguments neither
+candidate is more specific.
 
 ## REQ-5842
 
@@ -1285,9 +1703,20 @@ The functional-interface clause of 15.12.2.5 compares only explicitly typed lamb
 - status: approved
 - revised: 2026-12-07
 - verification: behavioural
-- tests: [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java, tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java, tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
+- tests:
+  [tests/diagnostics/java/11-call-application/AmbiguousCall_poly_array_boxing_mref_negative.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_002.java]
 
-When more than one Java method is maximally specific, Vlie MUST choose one exactly when JLS 15.12.2.5 chooses one among methods whose signatures are override-equivalent by JLS 8.4.2, type-parameter bounds and subsignature by erasure included, namely a method that overrides the others, else the one method that isn't abstract, else, when all are abstract, the one whose signature and return type are most specific, and otherwise report J11006, so `new C<String>().m("x")` with `m(T)` and `m(String)` is ambiguous and `k.m(new ArrayList<String>())`, where `K` inherits `m(List)` and `<T> m(List<T>)`, is not (JLS 15.12.2.5).
+When more than one Java method is maximally specific, Vlie MUST choose
+one exactly when JLS 15.12.2.5 chooses one among methods whose
+signatures are override-equivalent by JLS 8.4.2, type-parameter bounds
+and subsignature by erasure included, namely a method that overrides the
+others, else the one method that isn't abstract, else, when all are
+abstract, the one whose signature and return type are most specific, and
+otherwise report J11006, so `new C<String>().m("x")` with `m(T)` and
+`m(String)` is ambiguous and `k.m(new ArrayList<String>())`, where `K`
+inherits `m(List)` and `<T> m(List<T>)`, is not (JLS 15.12.2.5).
 
 ## REQ-5843
 
@@ -1297,7 +1726,13 @@ When more than one Java method is maximally specific, Vlie MUST choose one exact
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A Java invocation of a method Vlie reads from a class file or from a Kotlin declaration MUST get the same diagnostics, on the same lines with the same codes, and the same type as the same invocation of the method declared in Java source, so `Collections.max(List.of(new Object()))` reports the error that the source declaration's call reports, and `ex.submit(() -> "x")` assigned to `Future<Integer>` is checked against its target.
+A Java invocation of a method Vlie reads from a class file or from a
+Kotlin declaration MUST get the same diagnostics, on the same lines with
+the same codes, and the same type as the same invocation of the method
+declared in Java source, so `Collections.max(List.of(new Object()))`
+reports the error that the source declaration's call reports, and
+`ex.submit(() -> "x")` assigned to `Future<Integer>` is checked against
+its target.
 
 ## REQ-5844
 
@@ -1307,7 +1742,14 @@ A Java invocation of a method Vlie reads from a class file or from a Kotlin decl
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When an explicitly typed Java lambda's target is a wildcard-parameterized functional interface, Vlie MUST report the lambda incompatible exactly when the parameterization JLS 18.5.3 infers from the lambda's parameter types isn't a subtype of the target, or no such parameterization exists, so `Predicate<? super Number> p = (Integer i) -> true;` is an error and `Predicate<? extends Number> p = (Integer i) -> true;` is not, as javac 25 decides.
+When an explicitly typed Java lambda's target is a
+wildcard-parameterized functional interface, Vlie MUST report the lambda
+incompatible exactly when the parameterization JLS 18.5.3 infers from
+the lambda's parameter types isn't a subtype of the target, or no such
+parameterization exists, so
+`Predicate<? super Number> p = (Integer i) -> true;` is an error and
+`Predicate<? extends Number> p = (Integer i) -> true;` is not, as javac
+25 decides.
 
 ## REQ-5845
 
@@ -1317,7 +1759,14 @@ When an explicitly typed Java lambda's target is a wildcard-parameterized functi
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a Java generic method invocation is an argument whose return type's inference variable meets one of JLS 18.5.2.1's conditions for resolving it before the enclosing inference, such as two lower bounds that are different parameterizations of one generic class, Vlie MUST infer the enclosing invocation with that variable resolved, so `take(pick(arrayListOfString, arrayListOfInteger))` for `<T> T pick(T, T)` and `<U> int take(List<U>)` reports nothing, as javac 25 does.
+When a Java generic method invocation is an argument whose return type's
+inference variable meets one of JLS 18.5.2.1's conditions for resolving
+it before the enclosing inference, such as two lower bounds that are
+different parameterizations of one generic class, Vlie MUST infer the
+enclosing invocation with that variable resolved, so
+`take(pick(arrayListOfString, arrayListOfInteger))` for
+`<T> T pick(T, T)` and `<U> int take(List<U>)` reports nothing, as javac
+25 does.
 
 ## REQ-5846
 
@@ -1327,7 +1776,10 @@ When a Java generic method invocation is an argument whose return type's inferen
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The least upper bound Vlie computes for a set of Java types MUST NOT depend on the order of the types, so `pick3(li, ll, ln)` and `pick3(ln, li, ll)` with `List<Integer> li`, `List<Long> ll` and `List<Number> ln` give the same type (JLS 4.10.4).
+The least upper bound Vlie computes for a set of Java types MUST NOT
+depend on the order of the types, so `pick3(li, ll, ln)` and
+`pick3(ln, li, ll)` with `List<Integer> li`, `List<Long> ll` and
+`List<Number> ln` give the same type (JLS 4.10.4).
 
 ## REQ-5847
 
@@ -1337,7 +1789,11 @@ The least upper bound Vlie computes for a set of Java types MUST NOT depend on t
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When the least upper bound of Java types names a generic class, each type argument Vlie gives it MUST be the one javac 25 gives: an argument that contains the others, or otherwise a wildcard bounded by their least upper bound, so `pick(List.of("a"), List.of(1)).get(0)` can be assigned to `Serializable` and to `Comparable<?>` (JLS 4.10.4).
+When the least upper bound of Java types names a generic class, each
+type argument Vlie gives it MUST be the one javac 25 gives: an argument
+that contains the others, or otherwise a wildcard bounded by their least
+upper bound, so `pick(List.of("a"), List.of(1)).get(0)` can be assigned
+to `Serializable` and to `Comparable<?>` (JLS 4.10.4).
 
 ## REQ-5848
 
@@ -1347,9 +1803,15 @@ When the least upper bound of Java types names a generic class, each type argume
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When resolving a set of Java inference variables from their proper bounds gives an instantiation that contradicts the bound set, Vlie MUST resolve them as fresh type variables, as JLS 18.4's second method does, before it reports the inference as failed, so every invocation javac 25 infers through that method produces no error.
+When resolving a set of Java inference variables from their proper
+bounds gives an instantiation that contradicts the bound set, Vlie MUST
+resolve them as fresh type variables, as JLS 18.4's second method does,
+before it reports the inference as failed, so every invocation javac 25
+infers through that method produces no error.
 
-This fallback applies even where no known program outside self-referential bounds reaches it, because JLS 18.4 mandates it as part of inference variable resolution.
+This fallback applies even where no known program outside
+self-referential bounds reaches it, because JLS 18.4 mandates it as part
+of inference variable resolution.
 
 ## REQ-5849
 
@@ -1357,9 +1819,16 @@ This fallback applies even where no known program outside self-referential bound
 - status: approved
 - revised: 2026-12-06
 - verification: behavioural
-- tests: [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java, tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java, tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
+- tests:
+  [tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_002.java,
+  tests/diagnostics/java/10-type-inference/IncompatibleInferenceBounds_003.java]
 
-When two bounds of Java inference variables conflict only through a bound between the variables, Vlie MUST report J10002 where javac 25 reports `incompatible.bounds`, so `m("s", List.of(1))` for `<T, U extends T> m(U, List<T>)` reports J10002, not J10003 (JLS 18.3.1).
+When two bounds of Java inference variables conflict only through a
+bound between the variables, Vlie MUST report J10002 where javac 25
+reports `incompatible.bounds`, so `m("s", List.of(1))` for
+`<T, U extends T> m(U, List<T>)` reports J10002, not J10003 (JLS
+18.3.1).
 
 ## REQ-5850
 
@@ -1369,9 +1838,16 @@ When two bounds of Java inference variables conflict only through a bound betwee
 - verification: behavioural
 - tests: [crates/vlie-infer/src/infer/java.rs]
 
-Nullness at any depth of a Java type, in a type argument or an array element as at the top level, MUST NOT decide whether Java code converts, subtypes or infers one type against another, so `eb(D::fp)` with `FB<T> { T create(Supplier<@Nullable String> m); }`, junit's `AssertTimeoutPreemptively` lines 66 to 85 and spring's `BeanDefinitionPropertiesCodeGenerator` line 124, a `this::inst` reference to a method with a `String[]` parameter, report nothing.
+Nullness at any depth of a Java type, in a type argument or an array
+element as at the top level, MUST NOT decide whether Java code converts,
+subtypes or infers one type against another, so `eb(D::fp)` with
+`FB<T> { T create(Supplier<@Nullable String> m); }`, junit's
+`AssertTimeoutPreemptively` lines 66 to 85 and spring's
+`BeanDefinitionPropertiesCodeGenerator` line 124, a `this::inst`
+reference to a method with a `String[]` parameter, report nothing.
 
-javac ignores type-use annotations in subtyping, and Java has one nullness diagnostic, which nullness decides alone.
+javac ignores type-use annotations in subtyping, and Java has one
+nullness diagnostic, which nullness decides alone.
 
 ## REQ-5871
 
@@ -1379,9 +1855,16 @@ javac ignores type-use annotations in subtyping, and Java has one nullness diagn
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java, tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_throwing_switch_lambda_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_completing_switch_lambda.java]
 
-When a Java block lambda's body has no result expression and can't complete normally, Vlie MUST accept it against a function type with any result and infer nothing from that result, so `select((Ty element) -> { throw new X(); })` against `<R extends El> select(Filter<R>)` whose method returns `boolean`, as in spoon's `FilterTest` line 1087, reports nothing (JLS 15.27.2, 18.2.1).
+When a Java block lambda's body has no result expression and can't
+complete normally, Vlie MUST accept it against a function type with any
+result and infer nothing from that result, so
+`select((Ty element) -> { throw new X(); })` against
+`<R extends El> select(Filter<R>)` whose method returns `boolean`, as in
+spoon's `FilterTest` line 1087, reports nothing (JLS 15.27.2, 18.2.1).
 
 ## REQ-5872
 
@@ -1391,7 +1874,13 @@ When a Java block lambda's body has no result expression and can't complete norm
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When an argument of a Java invocation is a switch or conditional expression whose results are explicitly typed lambdas or exact method references, Vlie MUST find a candidate applicable exactly when each result is compatible with that candidate's parameter, so `m(switch (k) { default -> (String s) -> 1; })` against `m(Function<String, Integer>)` and `m(ToIntFunction<Integer>)` selects the `Function` method, as javac 25 does.
+When an argument of a Java invocation is a switch or conditional
+expression whose results are explicitly typed lambdas or exact method
+references, Vlie MUST find a candidate applicable exactly when each
+result is compatible with that candidate's parameter, so
+`m(switch (k) { default -> (String s) -> 1; })` against
+`m(Function<String, Integer>)` and `m(ToIntFunction<Integer>)` selects
+the `Function` method, as javac 25 does.
 
 ## REQ-7902
 
@@ -1401,7 +1890,12 @@ When an argument of a Java invocation is a switch or conditional expression whos
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs]
 
-The common-supertype (LUB) computation MUST treat a postponed builder-receiver variable (`TypeKind::InferVar` with `InferVarFlavour::BuilderReceiver`, formerly `TypeKind::Postponed`) as absorbing in both argument orders, so an unsolved postponed variable never leaks into a call's result type. (representation from crates/vlie-types/src/kind.rs, medium)
+The common-supertype (LUB) computation MUST treat a postponed
+builder-receiver variable (`TypeKind::InferVar` with
+`InferVarFlavour::BuilderReceiver`, formerly `TypeKind::Postponed`) as
+absorbing in both argument orders, so an unsolved postponed variable
+never leaks into a call's result type. (representation from
+crates/vlie-types/src/kind.rs, medium)
 
 ## REQ-7911
 
@@ -1409,9 +1903,11 @@ The common-supertype (LUB) computation MUST treat a postponed builder-receiver v
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-Java overload resolution MUST treat a `T...` parameter as variadic and a `T[]` parameter as non-variadic.
+Java overload resolution MUST treat a `T...` parameter as variadic and a
+`T[]` parameter as non-variadic.
 
 ## REQ-7922
 
@@ -1419,9 +1915,14 @@ Java overload resolution MUST treat a `T...` parameter as variadic and a `T[]` p
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/layers/types/kotlin/SamConversion.kt, tests/layers/types/java/LambdaToKotlinInterfaceWithoutFun.java, tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt, tests/layers/types/kotlin/ImplicitIt.kt, tests/diagnostics/kotlin/10-type-inference/SamConstructorLambdasTakeTheInterfacesParameters.kt]
+- tests: [tests/layers/types/kotlin/SamConversion.kt,
+  tests/layers/types/java/LambdaToKotlinInterfaceWithoutFun.java,
+  tests/diagnostics/kotlin/08-type-compatibility/ImplicitItLambdaToFunInterfaceIsClean.kt,
+  tests/layers/types/kotlin/ImplicitIt.kt,
+  tests/diagnostics/kotlin/10-type-inference/SamConstructorLambdasTakeTheInterfacesParameters.kt]
 
-SAM conversion MUST type the converted lambda as the SAM interface type, for any interface with exactly one abstract method.
+SAM conversion MUST type the converted lambda as the SAM interface type,
+for any interface with exactly one abstract method.
 
 ## REQ-8550
 
@@ -1429,9 +1930,13 @@ SAM conversion MUST type the converted lambda as the SAM interface type, for any
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-When a generic varargs method is called with loose arguments, as in `Arrays.asList("a", "b", "c")`, type inference MUST bind the type parameter from each argument's type against the varargs element type, giving `List<String>`.
+When a generic varargs method is called with loose arguments, as in
+`Arrays.asList("a", "b", "c")`, type inference MUST bind the type
+parameter from each argument's type against the varargs element type,
+giving `List<String>`.
 
 ## REQ-8552
 
@@ -1439,9 +1944,11 @@ When a generic varargs method is called with loose arguments, as in `Arrays.asLi
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/it/projects.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/it/projects.rs]
 
-The source and bytecode generic-method-call paths SHOULD bind varargs type parameters the same way.
+The source and bytecode generic-method-call paths SHOULD bind varargs
+type parameters the same way.
 
 ## REQ-8553
 
@@ -1450,7 +1957,10 @@ The source and bytecode generic-method-call paths SHOULD bind varargs type param
 - revised: 2026-12-19
 - verification: behavioural
 
-A class-level and a method-level type parameter at the same positional index, such as `Optional<T>`'s `T` and `orElseThrow`'s `X`, MUST be solved independently, so method-level solving never overwrites the class-level return type.
+A class-level and a method-level type parameter at the same positional
+index, such as `Optional<T>`'s `T` and `orElseThrow`'s `X`, MUST be
+solved independently, so method-level solving never overwrites the
+class-level return type.
 
 ## REQ-8554
 
@@ -1458,9 +1968,18 @@ A class-level and a method-level type parameter at the same positional index, su
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-hir/src/scope_index.rs, crates/vlie-resolve/src/resolve/tests.rs, crates/vlie-resolve/tests/scope_lookup.rs, crates/vlie-analysis/src/incremental_property.rs]
+- tests: [crates/vlie-hir/src/scope_index.rs,
+  crates/vlie-resolve/src/resolve/tests.rs,
+  crates/vlie-resolve/tests/scope_lookup.rs,
+  crates/vlie-analysis/src/incremental_property.rs]
 
-Repeated uses of a name in one scope SHOULD retrieve the reusable answer in constant time from a per-scope name map. Building that answer SHOULD read only the declarations of the requested name around the scope from the body's scope index. Use-site conditions and caller-supplied types are evaluated at the use. Per-scope visible-name and lookup memo entries SHOULD be bounded by the number of scopes and the distinct names used in them.
+Repeated uses of a name in one scope SHOULD retrieve the reusable answer
+in constant time from a per-scope name map. Building that answer SHOULD
+read only the declarations of the requested name around the scope from
+the body's scope index. Use-site conditions and caller-supplied types
+are evaluated at the use. Per-scope visible-name and lookup memo entries
+SHOULD be bounded by the number of scopes and the distinct names used in
+them.
 
 ## REQ-8555
 
@@ -1470,7 +1989,9 @@ Repeated uses of a name in one scope SHOULD retrieve the reusable answer in cons
 - verification: judgement
 - verifier: person
 
-Every allocation-reduction change MUST report a before and after allocation count, with any wall-time claim stated against each project's own run-to-run spread.
+Every allocation-reduction change MUST report a before and after
+allocation count, with any wall-time claim stated against each project's
+own run-to-run spread.
 
 ## REQ-8556
 
@@ -1480,7 +2001,9 @@ Every allocation-reduction change MUST report a before and after allocation coun
 - verification: static
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-The `InferenceResult` returned by the tracked inference query MUST NOT be allocated in a per-body scratch arena, because it outlives the body walk.
+The `InferenceResult` returned by the tracked inference query MUST NOT
+be allocated in a per-body scratch arena, because it outlives the body
+walk.
 
 ## REQ-9302
 
@@ -1490,7 +2013,9 @@ The `InferenceResult` returned by the tracked inference query MUST NOT be alloca
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt]
 
-When a guard's failing branch always diverges, as in `if (x == null) return`, inference MUST keep the guard's narrowing for the code after the guard.
+When a guard's failing branch always diverges, as in
+`if (x == null) return`, inference MUST keep the guard's narrowing for
+the code after the guard.
 
 ## REQ-9311
 
@@ -1500,7 +2025,8 @@ When a guard's failing branch always diverges, as in `if (x == null) return`, in
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Builder-inference diagnostics MUST NOT flag an ordinary valid builder call.
+Builder-inference diagnostics MUST NOT flag an ordinary valid builder
+call.
 
 ## REQ-9312
 
@@ -1510,7 +2036,8 @@ Builder-inference diagnostics MUST NOT flag an ordinary valid builder call.
 - verification: evaluation
 - tests: [crates/vlie-corpus/src/main.rs]
 
-`vlie check` MUST NOT report an error diagnostic on code that compiles cleanly with javac and kotlinc.
+`vlie check` MUST NOT report an error diagnostic on code that compiles
+cleanly with javac and kotlinc.
 
 ## REQ-6887
 
@@ -1518,9 +2045,14 @@ Builder-inference diagnostics MUST NOT flag an ordinary valid builder call.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/08-type-compatibility/LocalFunctionSignatures.kt, tests/diagnostics/kotlin/10-type-inference/FunctionValueTypesItsCallbacks.kt, tests/layers/types/kotlin/ImplicitIt.kt]
+- tests:
+  [tests/diagnostics/kotlin/08-type-compatibility/LocalFunctionSignatures.kt,
+  tests/diagnostics/kotlin/10-type-inference/FunctionValueTypesItsCallbacks.kt,
+  tests/layers/types/kotlin/ImplicitIt.kt]
 
-A call to a Kotlin local function, from its own body too, and a call through a value of a function type MUST have the declared or inferred result as its type.
+A call to a Kotlin local function, from its own body too, and a call
+through a value of a function type MUST have the declared or inferred
+result as its type.
 
 ## REQ-6889
 
@@ -1528,9 +2060,12 @@ A call to a Kotlin local function, from its own body too, and a call through a v
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/08-type-compatibility/ClassReferences.kt]
+- tests:
+  [tests/diagnostics/kotlin/08-type-compatibility/ClassReferences.kt]
 
-Kotlin's `X::class` MUST have the type `KClass<X>` and `X::class.java` the type `Class<X>`, for a simple, nested or qualified name `X`, with a non-null `X`.
+Kotlin's `X::class` MUST have the type `KClass<X>` and `X::class.java`
+the type `Class<X>`, for a simple, nested or qualified name `X`, with a
+non-null `X`.
 
 ## REQ-6939
 
@@ -1538,11 +2073,18 @@ Kotlin's `X::class` MUST have the type `KClass<X>` and `X::class.java` the type 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/SafeCallReceiverIsNonNullIsClean.kt, tests/diagnostics/kotlin/10-type-inference/ExpectedTypeOfConstructorLambdaIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/SafeCallReceiverIsNonNullIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ExpectedTypeOfConstructorLambdaIsClean.kt]
 
-The receiver of a Kotlin safe call `x?.f()` MUST have the type of `x` without its null, so `it` in `x?.let { }` holds no null. The parameters of a Kotlin constructor MUST give its arguments their expected types in a call, in a supertype list and in an object expression.
+The receiver of a Kotlin safe call `x?.f()` MUST have the type of `x`
+without its null, so `it` in `x?.let { }` holds no null. The parameters
+of a Kotlin constructor MUST give its arguments their expected types in
+a call, in a supertype list and in an object expression.
 
-Without the first, every use of `it` in `x?.let { }` is reported as nullable, and without the second a lambda passed to a constructor has no parameter types and no receiver.
+Without the first, every use of `it` in `x?.let { }` is reported as
+nullable, and without the second a lambda passed to a constructor has no
+parameter types and no receiver.
 
 ## REQ-6955
 
@@ -1550,6 +2092,10 @@ Without the first, every use of `it` in `x?.let { }` is reported as nullable, an
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/11-call-application/ExplicitTypeArgumentsTypeALambda.kt]
+- tests:
+  [tests/diagnostics/kotlin/11-call-application/ExplicitTypeArgumentsTypeALambda.kt]
 
-When a Kotlin call writes as many type arguments as the callee declares type parameters, the type inference MUST use them as the type parameters' types to select the callee and to type the call's lambda arguments.
+When a Kotlin call writes as many type arguments as the callee declares
+type parameters, the type inference MUST use them as the type
+parameters' types to select the callee and to type the call's lambda
+arguments.

@@ -12,9 +12,11 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-CFG construction MUST read only the HIR `Body` and its scope tree, never a type-inference result.
+CFG construction MUST read only the HIR `Body` and its scope tree, never
+a type-inference result.
 
 ## REQ-2701
 
@@ -22,9 +24,11 @@ CFG construction MUST read only the HIR `Body` and its scope tree, never a type-
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-When a `while`, `do`/`while` or basic `for` loop has a constant condition, the CFG MUST keep only the edge that condition takes.
+When a `while`, `do`/`while` or basic `for` loop has a constant
+condition, the CFG MUST keep only the edge that condition takes.
 
 ## REQ-2702
 
@@ -32,9 +36,12 @@ When a `while`, `do`/`while` or basic `for` loop has a constant condition, the C
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-The CFG MUST keep both branches of a source `if` statement reachable whenever the `if` itself is reachable, even when its condition is a constant.
+The CFG MUST keep both branches of a source `if` statement reachable
+whenever the `if` itself is reachable, even when its condition is a
+constant.
 
 ## REQ-2703
 
@@ -42,9 +49,11 @@ The CFG MUST keep both branches of a source `if` statement reachable whenever th
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-When a label names a block, as in `outer: { for (...)... }`, the CFG MUST NOT attach that label to a loop nested in the block.
+When a label names a block, as in `outer: { for (...)... }`, the CFG
+MUST NOT attach that label to a loop nested in the block.
 
 ## REQ-2704
 
@@ -52,9 +61,11 @@ When a label names a block, as in `outer: { for (...)... }`, the CFG MUST NOT at
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-A `break label` MUST transfer control to the point after the labeled statement it names, whether that statement is a loop or a labeled block.
+A `break label` MUST transfer control to the point after the labeled
+statement it names, whether that statement is a loop or a labeled block.
 
 ## REQ-2721
 
@@ -62,7 +73,8 @@ A `break label` MUST transfer control to the point after the labeled statement i
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 The non-local jump check MUST NOT run on a Java file.
 
@@ -72,9 +84,14 @@ The non-local jump check MUST NOT run on a Java file.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/10-type-inference/CannotInferLocalVariableType_self_reference.java, tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_declared_in_fallthrough_group_negative.java, tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_field_named_before_switch_block_local_negative.java]
+- tests:
+  [tests/diagnostics/java/10-type-inference/CannotInferLocalVariableType_self_reference.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_declared_in_fallthrough_group_negative.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/UninitializedVariable_field_named_before_switch_block_local_negative.java]
 
-The per-binding flow diagnostics (`J21001`, `K21001`, `J21002`, `J21005`, `J21006`, `K21002`, `J21003` and `J21007`) MUST be reported even when the body contains an `Expr::Missing` node elsewhere.
+The per-binding flow diagnostics (`J21001`, `K21001`, `J21002`,
+`J21005`, `J21006`, `K21002`, `J21003` and `J21007`) MUST be reported
+even when the body contains an `Expr::Missing` node elsewhere.
 
 ## REQ-2723
 
@@ -82,9 +99,15 @@ The per-binding flow diagnostics (`J21001`, `K21001`, `J21002`, `J21005`, `J2100
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_002.java]
+- tests:
+  [tests/diagnostics/java/19-control-flow-jumps/CaseFallThrough_unreachable_switch.java,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_002.java]
 
-When a function body contains an `Expr::Missing` node, the flow analysis MUST NOT report the reachability or completion diagnostics `J20001`, `K20003`, `J20003`, `K20001`, `J20006`, `J20007` or `J22001` for that body.
+When a function body contains an `Expr::Missing` node, the flow analysis
+MUST NOT report the reachability or completion diagnostics `J20001`,
+`K20003`, `J20003`, `K20001`, `J20006`, `J20007` or `J22001` for that
+body.
 
 ## REQ-2724
 
@@ -94,7 +117,8 @@ When a function body contains an `Expr::Missing` node, the flow analysis MUST NO
 - verification: behavioural
 - tests: [crates/vlie-cfg/src/dataflow.rs]
 
-The dataflow solver and the dominator computation MUST stop after at most 10,000 fixpoint rounds and return their last state.
+The dataflow solver and the dominator computation MUST stop after at
+most 10,000 fixpoint rounds and return their last state.
 
 ## REQ-2725
 
@@ -103,7 +127,8 @@ The dataflow solver and the dominator computation MUST stop after at most 10,000
 - revised: 2026-12-19
 - verification: static
 
-The SSA renaming walk over the dominator tree MUST NOT use native call recursion.
+The SSA renaming walk over the dominator tree MUST NOT use native call
+recursion.
 
 ## REQ-2726
 
@@ -111,9 +136,11 @@ The SSA renaming walk over the dominator tree MUST NOT use native call recursion
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Every dataflow operation over a CFG MUST be total, with no case that panics.
+Every dataflow operation over a CFG MUST be total, with no case that
+panics.
 
 ## REQ-2727
 
@@ -133,7 +160,8 @@ CFG construction for one function body SHOULD take less than 1 ms.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/flow.rs]
 
-Definite-assignment analysis of one function body SHOULD take less than 0.5 ms.
+Definite-assignment analysis of one function body SHOULD take less than
+0.5 ms.
 
 ## REQ-2729
 
@@ -161,9 +189,11 @@ Reachability analysis of one function body SHOULD take less than 0.1 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Smart casts and local nullability narrowing MUST be computed during type inference, not by the CFG analyses.
+Smart casts and local nullability narrowing MUST be computed during type
+inference, not by the CFG analyses.
 
 ## REQ-2734
 
@@ -171,9 +201,11 @@ Smart casts and local nullability narrowing MUST be computed during type inferen
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Flow diagnostics MUST be computed for each function body independently of every other body in the file.
+Flow diagnostics MUST be computed for each function body independently
+of every other body in the file.
 
 ## REQ-2735
 
@@ -183,7 +215,8 @@ Flow diagnostics MUST be computed for each function body independently of every 
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs]
 
-Definite-assignment analysis MUST treat every function parameter as definitely assigned at the function's entry.
+Definite-assignment analysis MUST treat every function parameter as
+definitely assigned at the function's entry.
 
 ## REQ-2736
 
@@ -191,11 +224,18 @@ Definite-assignment analysis MUST treat every function parameter as definitely a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Kotlin flow analysis MUST analyze every catch block and finally block of a try expression from the state before the try met with every state inside the try block, whatever the try block contains.
+Kotlin flow analysis MUST analyze every catch block and finally block of
+a try expression from the state before the try met with every state
+inside the try block, whatever the try block contains.
 
-kotlinc reports `var x: Int; try { x = 1 } catch (e: RuntimeException) { println(x) }` as reading an uninitialized variable and gives no unreachable-code warning for the catch block of an empty try, so a catch reached only from calls inside the try misses the first and reports the second.
+kotlinc reports
+`var x: Int; try { x = 1 } catch (e: RuntimeException) { println(x) }`
+as reading an uninitialized variable and gives no unreachable-code
+warning for the catch block of an empty try, so a catch reached only
+from calls inside the try misses the first and reports the second.
 
 ## REQ-2850
 
@@ -203,9 +243,12 @@ kotlinc reports `var x: Int; try { x = 1 } catch (e: RuntimeException) { println
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-The analyzer MUST classify a type as a checked exception exactly when it is a subtype of `java.lang.Throwable` and of neither `java.lang.RuntimeException` nor `java.lang.Error`.
+The analyzer MUST classify a type as a checked exception exactly when it
+is a subtype of `java.lang.Throwable` and of neither
+`java.lang.RuntimeException` nor `java.lang.Error`.
 
 ## REQ-2851
 
@@ -213,9 +256,11 @@ The analyzer MUST classify a type as a checked exception exactly when it is a su
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-When `java.lang.Throwable` does not resolve, the analyzer MUST NOT report any checked-exception diagnostic.
+When `java.lang.Throwable` does not resolve, the analyzer MUST NOT
+report any checked-exception diagnostic.
 
 ## REQ-7170
 
@@ -224,7 +269,11 @@ When `java.lang.Throwable` does not resolve, the analyzer MUST NOT report any ch
 - revised: 2026-12-19
 - verification: behavioural
 
-The inspection-level dataflow analysis SHOULD enforce a deterministic hard step budget per analyzed method rather than a wall-clock timeout, because bounding steps keeps the IDE responsive on pathological control-flow graphs while preserving Salsa query determinism and memoization.
+The inspection-level dataflow analysis SHOULD enforce a deterministic
+hard step budget per analyzed method rather than a wall-clock timeout,
+because bounding steps keeps the IDE responsive on pathological
+control-flow graphs while preserving Salsa query determinism and
+memoization.
 
 ## REQ-7171
 
@@ -232,9 +281,11 @@ The inspection-level dataflow analysis SHOULD enforce a deterministic hard step 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-The dataflow worklist MUST terminate on every function body, merging states at join points so the number of tracked states stays bounded.
+The dataflow worklist MUST terminate on every function body, merging
+states at join points so the number of tracked states stays bounded.
 
 ## REQ-7551
 
@@ -242,9 +293,18 @@ The dataflow worklist MUST terminate on every function body, merging states at j
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java, tests/diagnostics/java/21-definite-assignment-and-finality, tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt, tests/layers/flow/kotlin/DeadCodeAfterJump.kt]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt,
+  tests/layers/flow/kotlin/DeadCodeAfterJump.kt]
 
-The flow stage MUST keep unreachable and erroneous nodes in the CFG and analyze their successors, so later diagnostics still surface.
+The flow stage MUST keep unreachable and erroneous nodes in the CFG and
+analyze their successors, so later diagnostics still surface.
 
 ## REQ-7555
 
@@ -254,7 +314,8 @@ The flow stage MUST keep unreachable and erroneous nodes in the CFG and analyze 
 - verification: behavioural
 - tests: [crates/vlie-cfg/tests/cfg.rs]
 
-The flow analyzer MUST report every flow finding in a function body, not stop at the first.
+The flow analyzer MUST report every flow finding in a function body, not
+stop at the first.
 
 ## REQ-7556
 
@@ -262,9 +323,12 @@ The flow analyzer MUST report every flow finding in a function body, not stop at
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-The analyzer MUST NOT report Kotlin unreachable code as an error, since kotlinc treats `UNREACHABLE_CODE` as a warning while javac treats an unreachable statement as an error.
+The analyzer MUST NOT report Kotlin unreachable code as an error, since
+kotlinc treats `UNREACHABLE_CODE` as a warning while javac treats an
+unreachable statement as an error.
 
 ## REQ-7557
 
@@ -273,7 +337,9 @@ The analyzer MUST NOT report Kotlin unreachable code as an error, since kotlinc 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin `when` statement over an enum, sealed, or Boolean subject has no `else` and does not cover every case, the analyzer MUST report an error.
+When a Kotlin `when` statement over an enum, sealed, or Boolean subject
+has no `else` and does not cover every case, the analyzer MUST report an
+error.
 
 ## REQ-7560
 
@@ -281,9 +347,11 @@ When a Kotlin `when` statement over an enum, sealed, or Boolean subject has no `
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Checked-exception diagnostics MUST match each thrown type against the declared type of each catch clause.
+Checked-exception diagnostics MUST match each thrown type against the
+declared type of each catch clause.
 
 ## REQ-7900
 
@@ -293,7 +361,8 @@ Checked-exception diagnostics MUST match each thrown type against the declared t
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/crate_layering.rs]
 
-Type inference MUST NOT depend on the CFG, which stays a pure diagnostic layer.
+Type inference MUST NOT depend on the CFG, which stays a pure diagnostic
+layer.
 
 ## REQ-8580
 
@@ -301,9 +370,11 @@ Type inference MUST NOT depend on the CFG, which stays a pure diagnostic layer.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Every Java or Kotlin body MUST lower to a basic-block control-flow graph with a single entry and a single exit.
+Every Java or Kotlin body MUST lower to a basic-block control-flow graph
+with a single entry and a single exit.
 
 ## REQ-8581
 
@@ -311,9 +382,13 @@ Every Java or Kotlin body MUST lower to a basic-block control-flow graph with a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-The control-flow graph MUST give `if`, loops, `break`, `continue`, `return`, `throw`, and `try`, `catch`, and `finally` their correct edges, with each throwing statement edged to its enclosing handler and `finally` duplicated for normal and exceptional exits.
+The control-flow graph MUST give `if`, loops, `break`, `continue`,
+`return`, `throw`, and `try`, `catch`, and `finally` their correct
+edges, with each throwing statement edged to its enclosing handler and
+`finally` duplicated for normal and exceptional exits.
 
 ## REQ-8583
 
@@ -321,9 +396,13 @@ The control-flow graph MUST give `if`, loops, `break`, `continue`, `return`, `th
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-cfg/tests/liveness.rs, tests/diagnostics/java/50-unused-code, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-cfg/tests/liveness.rs,
+  tests/diagnostics/java/50-unused-code,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings]
 
-Liveness analysis MUST report unused locals and dead stores in Java and Kotlin.
+Liveness analysis MUST report unused locals and dead stores in Java and
+Kotlin.
 
 ## REQ-8585
 
@@ -331,9 +410,11 @@ Liveness analysis MUST report unused locals and dead stores in Java and Kotlin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Editing one function body MUST recompute only that function's control-flow graph.
+Editing one function body MUST recompute only that function's
+control-flow graph.
 
 ## REQ-8587
 
@@ -341,9 +422,11 @@ Editing one function body MUST recompute only that function's control-flow graph
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/liveness.rs, crates/vlie-testsuite/tests/disabled_checks.rs]
+- tests: [crates/vlie-cfg/tests/liveness.rs,
+  crates/vlie-testsuite/tests/disabled_checks.rs]
 
-The project configuration MUST be able to disable the unused-variable and unreachable-code warnings and override their severity per code.
+The project configuration MUST be able to disable the unused-variable
+and unreachable-code warnings and override their severity per code.
 
 ## REQ-8589
 
@@ -351,9 +434,11 @@ The project configuration MUST be able to disable the unused-variable and unreac
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-A `catch` clause missing its exception type MUST be wired into the control-flow graph the same way as a well-typed one.
+A `catch` clause missing its exception type MUST be wired into the
+control-flow graph the same way as a well-typed one.
 
 ## REQ-8591
 
@@ -361,9 +446,11 @@ A `catch` clause missing its exception type MUST be wired into the control-flow 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-A failure in one function's, variable's, or analysis's flow computation MUST NOT stop flow diagnostics for the others.
+A failure in one function's, variable's, or analysis's flow computation
+MUST NOT stop flow diagnostics for the others.
 
 ## REQ-9306
 
@@ -371,6 +458,9 @@ A failure in one function's, variable's, or analysis's flow computation MUST NOT
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/java/21-definite-assignment-and-finality/AssignedAcrossFinallyJumpTargets.java]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/21-definite-assignment-and-finality/AssignedAcrossFinallyJumpTargets.java]
 
-When a `break`, `continue`, or `return` leaves a `try... finally`, the CFG MUST route it through the `finally` block before its target.
+When a `break`, `continue`, or `return` leaves a `try... finally`, the
+CFG MUST route it through the `finally` block before its target.

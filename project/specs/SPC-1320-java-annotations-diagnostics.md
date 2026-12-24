@@ -57,364 +57,657 @@ states:
 
 ## Status
 
-- **Implemented codes**: 44 (`J15001`–`J15044`) — 41 `Error` diagnostics (`J15001`–`J15015`, `J15019`–`J15044`) and 3 `Warning` diagnostics (`J15016` lint `dep-ann`, `J15017` lint `deprecation`, `J15018` lint `varargs`).
+- **Implemented codes**: 44 (`J15001`–`J15044`) — 41 `Error` diagnostics
+  (`J15001`–`J15015`, `J15019`–`J15044`) and 3 `Warning` diagnostics
+  (`J15016` lint `dep-ann`, `J15017` lint `deprecation`, `J15018` lint
+  `varargs`).
 - **Emitting crates**:
-- `vlie-analysis` (`semantic/java/annotations.rs`, `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`, `semantic/java/redeclaration.rs`): `J15001`–`J15015`, `J15017` (on `package-info.java`), `J15019`–`J15035`, `J15040`, `J15041`.
-- `vlie-parser` (`analysis/java/deprecation.rs`, `analysis/java/varargs.rs`, `analysis/java/annotation_syntax.rs`, `parser/java/declarations/01_modifiers_and_annotations.rs`): `J15016`, `J15017` (on local variables, parameters, catch parameters, and enhanced `for` variables), `J15018`, `J15036`–`J15039`, `J15042`–`J15044`.
+- `vlie-analysis` (`semantic/java/annotations.rs`,
+  `semantic/java/annotation_values.rs`, `semantic/java/deprecation.rs`,
+  `semantic/java/redeclaration.rs`): `J15001`–`J15015`, `J15017` (on
+  `package-info.java`), `J15019`–`J15035`, `J15040`, `J15041`.
+- `vlie-parser` (`analysis/java/deprecation.rs`,
+  `analysis/java/varargs.rs`, `analysis/java/annotation_syntax.rs`,
+  `parser/java/declarations/01_modifiers_and_annotations.rs`): `J15016`,
+  `J15017` (on local variables, parameters, catch parameters, and
+  enhanced `for` variables), `J15018`, `J15036`–`J15039`,
+  `J15042`–`J15044`.
 
 ## Scope
 
-Theme `15` covers Java annotation use and `@interface` declaration across 44 implemented codes (`J15001` through `J15044`): applicability against `@Target`, required element values, value types and forms, annotation-type kind, `@Repeatable` legality and container shape, cyclic element types, element shape, package and local `@interface` placement, `@FunctionalInterface`, repeated element values and targets, element types and names, `@deprecated` doc tags without `@Deprecated`, ineffective `@Deprecated`, redundant or invalid `@SafeVarargs`, unknown elements, `@interface` `extends` clauses, default values outside annotation interfaces, annotated record patterns, type annotations, and missing element values in array initializers.
+Theme `15` covers Java annotation use and `@interface` declaration
+across 44 implemented codes (`J15001` through `J15044`): applicability
+against `@Target`, required element values, value types and forms,
+annotation-type kind, `@Repeatable` legality and container shape, cyclic
+element types, element shape, package and local `@interface` placement,
+`@FunctionalInterface`, repeated element values and targets, element
+types and names, `@deprecated` doc tags without `@Deprecated`,
+ineffective `@Deprecated`, redundant or invalid `@SafeVarargs`, unknown
+elements, `@interface` `extends` clauses, default values outside
+annotation interfaces, annotated record patterns, type annotations, and
+missing element values in array initializers.
 
 ## Boundary
 
 - **Stage split**:
 - Parser error: `J15042` (`vlie-parser`).
-- CST validator checks (`vlie-parser`): `J15016` (lint `dep-ann`), `J15017` (lint `deprecation`, for local variables, formal parameters, catch parameters, and enhanced `for` variables), `J15018` (lint `varargs`), and `J15036`–`J15039`, `J15043`, and `J15044`. `J15038` carries `stage = Parser` because javac's parser reports it.
-- Semantic analysis checks (`vlie-analysis`): `J15001`–`J15015`, `J15017` on `package-info.java` (`IneffectivePackageDeprecationCheck`, which checks the file name and resolves `java.lang.Deprecated`), `J15019`–`J15035`, `J15040`, and `J15041`.
+- CST validator checks (`vlie-parser`): `J15016` (lint `dep-ann`),
+  `J15017` (lint `deprecation`, for local variables, formal parameters,
+  catch parameters, and enhanced `for` variables), `J15018` (lint
+  `varargs`), and `J15036`–`J15039`, `J15043`, and `J15044`. `J15038`
+  carries `stage = Parser` because javac's parser reports it.
+- Semantic analysis checks (`vlie-analysis`): `J15001`–`J15015`,
+  `J15017` on `package-info.java` (`IneffectivePackageDeprecationCheck`,
+  which checks the file name and resolves `java.lang.Deprecated`),
+  `J15019`–`J15035`, `J15040`, and `J15041`.
 - **Severities and lint categories**:
-- `Warning`: `J15016` (`dep-ann`, on by default from Java 9 and below 9 only when `-Xlint` or `[lint.rules]` enables it), `J15017` (`deprecation`, off by default, `Unnecessary` tag), and `J15018` (`varargs`, off by default, `Unnecessary` tag).
+- `Warning`: `J15016` (`dep-ann`, on by default from Java 9 and below 9
+  only when `-Xlint` or `[lint.rules]` enables it), `J15017`
+  (`deprecation`, off by default, `Unnecessary` tag), and `J15018`
+  (`varargs`, off by default, `Unnecessary` tag).
 - `Error`: all other 41 codes (`J15001`–`J15015`, `J15019`–`J15044`).
-- **Name resolution**: Every theme-15 annotation-use check resolves an annotation's full type name, qualifier included (a _TypeName_, JLS 9.7), through one class-scope resolution path (JLS 6.5.5.1): enclosing classes' member types take precedence over the package and imports, and an annotation modifying a type declaration resolves in the enclosing scope outside that type's body (JLS 6.3). Source `@interface` lookups match the full `class_path` rather than a single segment so nested `@interface` declarations work uniformly across `J15002`–`J15004`, `J15006`, `J15040`, and `J15041`. Resolving only the leading segment of a qualified annotation name (such as `@Outer.Marker` or `@Advice.OnMethodEnter`) would bind to the enclosing class and produce false `J15005` diagnostics, while resolving through the file import map alone would hide unqualified nested `@interface` types in scope and bind them to same-named top-level types. Each annotation use performs a position-dependent class-scope walk before consulting the file import map; revisit this path if a corpus project shows `javac` resolving an annotation through an import where Vlie binds it to a same-named enclosing member type, or if profiling shows class-scope annotation resolution taking a measurable share of `vlie check` time on an annotation-heavy project.
-- **Source-only meta-annotations**: Meta-annotation and container checks (`J15002`, `J15003`, `J15006`, `J15019`–`J15027`, `J15040`, `J15041`) apply only to source-declared `@interface` types, because bytecode stubs do not carry `@Target` or `@Repeatable`.
-- **Element value resolution**: The element value checks (`J15004`, `J15028`–`J15035`) read the element's declared type from the annotation interface's source declaration and resolve names in values as far as a simple name of a field of an enclosing class or its supertypes, a local constant in a body, or a type-qualified field name. Values whose meaning cannot be settled, or whose type does not convert to the element's type (which javac reports as a type error first), are left silent.
-- **Out-of-scope javac keys**: `compiler.err.annotation.array.too.large` (a class-file writer limit of 65,535 array elements, not a source rule), `compiler.err.bad.functional.intf.anno` (`@FunctionalInterface` on a non-type, rejected by `@Target(TYPE)` under `J15002`), and `compiler.err.annotation.unrecognized.attribute.name` (an unknown `ElementType` constant from a newer-release class file, unreachable in source) have no Vlie code.
+- **Name resolution**: Every theme-15 annotation-use check resolves an
+  annotation's full type name, qualifier included (a _TypeName_, JLS
+  9.7), through one class-scope resolution path (JLS 6.5.5.1): enclosing
+  classes' member types take precedence over the package and imports,
+  and an annotation modifying a type declaration resolves in the
+  enclosing scope outside that type's body (JLS 6.3). Source
+  `@interface` lookups match the full `class_path` rather than a single
+  segment so nested `@interface` declarations work uniformly across
+  `J15002`–`J15004`, `J15006`, `J15040`, and `J15041`. Resolving only
+  the leading segment of a qualified annotation name (such as
+  `@Outer.Marker` or `@Advice.OnMethodEnter`) would bind to the
+  enclosing class and produce false `J15005` diagnostics, while
+  resolving through the file import map alone would hide unqualified
+  nested `@interface` types in scope and bind them to same-named
+  top-level types. Each annotation use performs a position-dependent
+  class-scope walk before consulting the file import map; revisit this
+  path if a corpus project shows `javac` resolving an annotation through
+  an import where Vlie binds it to a same-named enclosing member type,
+  or if profiling shows class-scope annotation resolution taking a
+  measurable share of `vlie check` time on an annotation-heavy project.
+- **Source-only meta-annotations**: Meta-annotation and container checks
+  (`J15002`, `J15003`, `J15006`, `J15019`–`J15027`, `J15040`, `J15041`)
+  apply only to source-declared `@interface` types, because bytecode
+  stubs do not carry `@Target` or `@Repeatable`.
+- **Element value resolution**: The element value checks (`J15004`,
+  `J15028`–`J15035`) read the element's declared type from the
+  annotation interface's source declaration and resolve names in values
+  as far as a simple name of a field of an enclosing class or its
+  supertypes, a local constant in a body, or a type-qualified field
+  name. Values whose meaning cannot be settled, or whose type does not
+  convert to the element's type (which javac reports as a type error
+  first), are left silent.
+- **Out-of-scope javac keys**: `compiler.err.annotation.array.too.large`
+  (a class-file writer limit of 65,535 array elements, not a source
+  rule), `compiler.err.bad.functional.intf.anno` (`@FunctionalInterface`
+  on a non-type, rejected by `@Target(TYPE)` under `J15002`), and
+  `compiler.err.annotation.unrecognized.attribute.name` (an unknown
+  `ElementType` constant from a newer-release class file, unreachable in
+  source) have no Vlie code.
 
 ## Behaviour
 
-An error about an annotation use—such as `J15002`, `J15003`, `J15005`, `J15006`, `J15019`, `J15020`, `J15026`, `J15027`, or `J15040`—covers the whole annotation from its `@` through its arguments, matching where javac reports it (REQ-5354).
+An error about an annotation use—such as `J15002`, `J15003`, `J15005`,
+`J15006`, `J15019`, `J15020`, `J15026`, `J15027`, or `J15040`—covers the
+whole annotation from its `@` through its arguments, matching where
+javac reports it (REQ-5354).
 
 ### J15001 CyclicAnnotationElement
 
-For each `@interface` element, Vlie resolves the return type and walks its annotation-element closure with a visited set for a cycle back to the enclosing annotation type, direct (`A value`) or mutual (`X` and `Y`). A cycle is reported once, at the first cyclic element of the annotation type ordered first by file path and then by position, matching javac 25 (REQ-4850). The range covers the element's header (its type through its name).
+For each `@interface` element, Vlie resolves the return type and walks
+its annotation-element closure with a visited set for a cycle back to
+the enclosing annotation type, direct (`A value`) or mutual (`X` and
+`Y`). A cycle is reported once, at the first cyclic element of the
+annotation type ordered first by file path and then by position,
+matching javac 25 (REQ-4850). The range covers the element's header (its
+type through its name).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.cyclic.annotation.element`
-- Message: `"The type of element 'value' is cyclic. An annotation element cannot have its own (or a mutually-referencing) annotation type."`
+- Message:
+  `"The type of element 'value' is cyclic. An annotation element cannot have its own (or a mutually-referencing) annotation type."`
 
 ### J15002 AnnotationNotApplicable
 
-`AnnotationTargetCheck` reads a source `@interface`'s `@Target` and extracts `ElementType` constants by simple name (`ElementType.METHOD`, a statically imported bare `METHOD`, or a qualified form). Only declaration annotations are classified: annotations in a declaration's modifier list, annotations between a generic method's type parameters and its return type (which modify the method in javac, JLS 8.4, 9.7.4), or annotations ahead of the type of a package, module, type parameter, record component, or lambda parameter.
+`AnnotationTargetCheck` reads a source `@interface`'s `@Target` and
+extracts `ElementType` constants by simple name (`ElementType.METHOD`, a
+statically imported bare `METHOD`, or a qualified form). Only
+declaration annotations are classified: annotations in a declaration's
+modifier list, annotations between a generic method's type parameters
+and its return type (which modify the method in javac, JLS 8.4, 9.7.4),
+or annotations ahead of the type of a package, module, type parameter,
+record component, or lambda parameter.
 
-The modified declaration maps to an `ElementType` (JLS 9.6.4.1) and is checked for membership (REQ-4851):
+The modified declaration maps to an `ElementType` (JLS 9.6.4.1) and is
+checked for membership (REQ-4851):
 
-- A type declaration needs `TYPE`, and an `@interface` accepts `TYPE` or `ANNOTATION_TYPE`.
+- A type declaration needs `TYPE`, and an `@interface` accepts `TYPE` or
+  `ANNOTATION_TYPE`.
 - An enum constant is a `FIELD` (JLS 8.9.1).
-- A catch clause's exception parameter and a lambda parameter are `PARAMETER`.
-- A resource, basic `for` variable, enhanced `for` variable, and type pattern variable (top-level or in a record pattern, explicitly typed or `var`) are `LOCAL_VARIABLE` (JLS 14.30.1).
+- A catch clause's exception parameter and a lambda parameter are
+  `PARAMETER`.
+- A resource, basic `for` variable, enhanced `for` variable, and type
+  pattern variable (top-level or in a record pattern, explicitly typed
+  or `var`) are `LOCAL_VARIABLE` (JLS 14.30.1).
 - A package needs `PACKAGE` and a module needs `MODULE`.
 
-Annotations in a type position (covered by `J15040`), annotations used as another annotation's element value, and annotations on a variable-less type pattern (such as `o instanceof @A String`) modify no declaration and are not flagged here. Annotations on an unnamed pattern (`R(@A _)`) are discarded unresolved as javac does, and annotations on a record pattern are reported by `J15038`. `J15002` fires only for a local `@interface` with an explicit `@Target`, skips target lists containing `TYPE_USE`, and skips unclassifiable contexts.
+Annotations in a type position (covered by `J15040`), annotations used
+as another annotation's element value, and annotations on a
+variable-less type pattern (such as `o instanceof @A String`) modify no
+declaration and are not flagged here. Annotations on an unnamed pattern
+(`R(@A _)`) are discarded unresolved as javac does, and annotations on a
+record pattern are reported by `J15038`. `J15002` fires only for a local
+`@interface` with an explicit `@Target`, skips target lists containing
+`TYPE_USE`, and skips unclassifiable contexts.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.annotation.type.not.applicable`
-- Message: `"Annotation '@OnMethod' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'."`
+- Message:
+  `"Annotation '@OnMethod' is not applicable to this kind of declaration. Apply it only to the targets allowed by its '@Target'."`
 
 ### J15003 AnnotationMissingElementValue
 
-`AnnotationMissingElementCheck` resolves the annotation use to its local `@interface`, collects elements with no `default` clause, and matches them against supplied arguments: a `name = value` pair supplies `name` and a bare single value supplies `value`. One diagnostic names every unmatched required element in declaration order (REQ-4852). Silent when the type does not resolve to a local `@interface`.
+`AnnotationMissingElementCheck` resolves the annotation use to its local
+`@interface`, collects elements with no `default` clause, and matches
+them against supplied arguments: a `name = value` pair supplies `name`
+and a bare single value supplies `value`. One diagnostic names every
+unmatched required element in declaration order (REQ-4852). Silent when
+the type does not resolve to a local `@interface`.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.annotation.missing.default.value` (one element), `compiler.err.annotation.missing.default.value.1` (several elements)
-- Message: `"Annotation '@Tag' gives no value for 'name', which has no default. Give each listed element a value, or declare a default for it."`
+- javac ref: `compiler.err.annotation.missing.default.value` (one
+  element), `compiler.err.annotation.missing.default.value.1` (several
+  elements)
+- Message:
+  `"Annotation '@Tag' gives no value for 'name', which has no default. Give each listed element a value, or declare a default for it."`
 
 ### J15004 AnnotationValueWrongType
 
-`AnnotationElementValueCheck` reads the element's declared type from the annotation interface's item tree, resolved in that interface's scope, and checks each supplied literal under Java assignment conversion (JLS 5.1.2 widening plus JLS 5.2 constant narrowing of `int` and `char` literals whose values fit `byte`, `short`, or `char`). It also flags a nested annotation supplied for an element whose type is neither an annotation interface nor an array (REQ-4853). Other values and unresolved annotation types are handled by `J15028`–`J15035`.
+`AnnotationElementValueCheck` reads the element's declared type from the
+annotation interface's item tree, resolved in that interface's scope,
+and checks each supplied literal under Java assignment conversion (JLS
+5.1.2 widening plus JLS 5.2 constant narrowing of `int` and `char`
+literals whose values fit `byte`, `short`, or `char`). It also flags a
+nested annotation supplied for an element whose type is neither an
+annotation interface nor an array (REQ-4853). Other values and
+unresolved annotation types are handled by `J15028`–`J15035`.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.prob.found.req` (literal), `compiler.err.annotation.not.valid.for.type` (nested annotation)
-- Message: `"Annotation value for 'n' must be 'int'. Provide a constant of the element type."`
+- javac ref: `compiler.err.prob.found.req` (literal),
+  `compiler.err.annotation.not.valid.for.type` (nested annotation)
+- Message:
+  `"Annotation value for 'n' must be 'int'. Provide a constant of the element type."`
 
 ### J15005 NotAnAnnotationType
 
-An annotation `@X` whose full name resolves to a type that is not an `@interface` fires (REQ-4854); `@Outer.Marker` resolves to the nested annotation `Marker`, not `Outer`. Silent when `X` does not resolve.
+An annotation `@X` whose full name resolves to a type that is not an
+`@interface` fires (REQ-4854); `@Outer.Marker` resolves to the nested
+annotation `Marker`, not `Outer`. Silent when `X` does not resolve.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.prob.found.req` (with `compiler.misc.inconvertible.types`)
-- Message: `"'String' is not an annotation interface. Use an '@interface' type."`
+- javac ref: `compiler.err.prob.found.req` (with
+  `compiler.misc.inconvertible.types`)
+- Message:
+  `"'String' is not an annotation interface. Use an '@interface' type."`
 
 ### J15006 InvalidRepeatableAnnotation
 
-`RepeatableAnnotationCheck` flags the second and subsequent uses of an annotation type within one declaration's `MODIFIER_LIST`—including annotations between a generic method's type parameters and its return type—or among the annotations on one type, when the type resolves to a local `@interface` without `@Repeatable`. It also flags the first use when the type is `@Repeatable` but its container declares an element other than `value` without a default (`REQ-4855`).
+`RepeatableAnnotationCheck` flags the second and subsequent uses of an
+annotation type within one declaration's `MODIFIER_LIST`—including
+annotations between a generic method's type parameters and its return
+type—or among the annotations on one type, when the type resolves to a
+local `@interface` without `@Repeatable`. It also flags the first use
+when the type is `@Repeatable` but its container declares an element
+other than `value` without a default (`REQ-4855`).
 
-Sameness is resolved type identity rather than simple name, because generated code (such as Lombok output) places distinct `Generated` annotations (`@javax.annotation.Generated`, `@jakarta.annotation.Generated`, `@lombok.Generated`) on the same declaration. Grouping is limited to single JLS 9.7.5 contexts rather than arbitrary annotation lists, so annotations appearing as element values (such as `@JsonAppend(attrs = { @Attr("id"), @Attr("extra") })`) and type-use annotations on separate array dimensions (such as `new @A String @B(1) [1] @B(2) [2]`) are not treated as repeats. Both the repeated use and the earlier sibling must resolve, trading silence on repeats of an unresolvable annotation type for zero false positives; revisit this rule if a corpus project exhibits frequent repeats of an annotation type that `javac` resolves but Vlie cannot, or if JLS 9.7.5 changes repeat-grouping contexts.
+Sameness is resolved type identity rather than simple name, because
+generated code (such as Lombok output) places distinct `Generated`
+annotations (`@javax.annotation.Generated`,
+`@jakarta.annotation.Generated`, `@lombok.Generated`) on the same
+declaration. Grouping is limited to single JLS 9.7.5 contexts rather
+than arbitrary annotation lists, so annotations appearing as element
+values (such as `@JsonAppend(attrs = { @Attr("id"), @Attr("extra") })`)
+and type-use annotations on separate array dimensions (such as
+`new @A String @B(1) [1] @B(2) [2]`) are not treated as repeats. Both
+the repeated use and the earlier sibling must resolve, trading silence
+on repeats of an unresolvable annotation type for zero false positives;
+revisit this rule if a corpus project exhibits frequent repeats of an
+annotation type that `javac` resolves but Vlie cannot, or if JLS 9.7.5
+changes repeat-grouping contexts.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.duplicate.annotation.missing.container`, `compiler.err.duplicate.annotation.invalid.repeated`
-- Message: `"'@Tag' is not repeatable here. Declare it '@Repeatable' with a matching container annotation, or remove the duplicate."`
+- javac ref: `compiler.err.duplicate.annotation.missing.container`,
+  `compiler.err.duplicate.annotation.invalid.repeated`
+- Message:
+  `"'@Tag' is not repeatable here. Declare it '@Repeatable' with a matching container annotation, or remove the duplicate."`
 
 ### J15007 InvalidAnnotationElementShape
 
-Each `@interface` element declaring a non-empty `PARAM_LIST`, a `TYPE_PARAM_LIST`, or a `throws` clause fires (REQ-4856).
+Each `@interface` element declaring a non-empty `PARAM_LIST`, a
+`TYPE_PARAM_LIST`, or a `throws` clause fires (REQ-4856).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.intf.annotation.members.cant.have.params`, `compiler.err.intf.annotation.members.cant.have.type.params`, `compiler.err.throws.not.allowed.in.intf.annotation`
-- Message: `"Annotation elements cannot declare formal parameters, type parameters, or 'throws'. Declare 'value' with no parameters."`
+- javac ref: `compiler.err.intf.annotation.members.cant.have.params`,
+  `compiler.err.intf.annotation.members.cant.have.type.params`,
+  `compiler.err.throws.not.allowed.in.intf.annotation`
+- Message:
+  `"Annotation elements cannot declare formal parameters, type parameters, or 'throws'. Declare 'value' with no parameters."`
 
 ### J15008 PackageAnnotationOutsidePackageInfo
 
-An annotated package declaration in a file other than `package-info.java` fires at the first annotation (REQ-4857, JLS 7.4.1).
+An annotated package declaration in a file other than
+`package-info.java` fires at the first annotation (REQ-4857, JLS 7.4.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.pkg.annotations.sb.in.package-info.java`
-- Message: `"A package declaration may be annotated only in 'package-info.java'. Move the annotation there."`
+- Message:
+  `"A package declaration may be annotated only in 'package-info.java'. Move the annotation there."`
 
 ### J15009 LocalAnnotationInterface
 
-An annotation interface declared inside a block fires over its header, from `@interface` through its name (REQ-4858, JLS 14.3).
+An annotation interface declared inside a block fires over its header,
+from `@interface` through its name (REQ-4858, JLS 14.3).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.annotation.decl.not.allowed.here`
-- Message: `"An annotation interface cannot be declared locally. Declare it as a member or top-level type."`
+- Message:
+  `"An annotation interface cannot be declared locally. Declare it as a member or top-level type."`
 
 ### J15010 AnnotationInterfaceTypeParameters
 
-An annotation interface declaring type parameters fires at its type parameter list (REQ-4859, JLS 9.6).
+An annotation interface declaring type parameters fires at its type
+parameter list (REQ-4859, JLS 9.6).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.intf.annotation.cant.have.type.params`
-- Message: `"An annotation interface cannot have type parameters. Remove them."`
+- Message:
+  `"An annotation interface cannot have type parameters. Remove them."`
 
 ### J15011 InvalidFunctionalInterfaceAnnotation
 
-`@FunctionalInterface` (resolved to `java.lang.FunctionalInterface`) on a class, enum, record, annotation interface, or interface whose abstract methods (declared and inherited, excluding methods matching a public method of `Object` and those overridden by a `default` method) do not count to exactly one fires at the annotation (REQ-4860, JLS 9.6.4.9, 9.8). Methods are distinguished by name and arity; an interface whose hierarchy cannot be read reports nothing.
+`@FunctionalInterface` (resolved to `java.lang.FunctionalInterface`) on
+a class, enum, record, annotation interface, or interface whose abstract
+methods (declared and inherited, excluding methods matching a public
+method of `Object` and those overridden by a `default` method) do not
+count to exactly one fires at the annotation (REQ-4860, JLS 9.6.4.9,
+9.8). Methods are distinguished by name and arity; an interface whose
+hierarchy cannot be read reports nothing.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.bad.functional.intf.anno.1`
-- Message: `"'Two' is annotated '@FunctionalInterface' but is no functional interface. Give the interface exactly one abstract method, or remove the annotation."`
+- Message:
+  `"'Two' is annotated '@FunctionalInterface' but is no functional interface. Give the interface exactly one abstract method, or remove the annotation."`
 
 ### J15012 DuplicateAnnotationMemberValue
 
-An annotation use supplying a value for the same element twice fires at the second element name (REQ-4861, JLS 9.7.1).
+An annotation use supplying a value for the same element twice fires at
+the second element name (REQ-4861, JLS 9.7.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.duplicate.annotation.member.value`
-- Message: `"Element 'min' is given a value twice in this annotation. Keep one."`
+- Message:
+  `"Element 'min' is given a value twice in this annotation. Keep one."`
 
 ### J15013 RepeatedAnnotationTarget
 
-A `@Target` annotation whose value lists the same `ElementType` constant twice fires at the repetition (REQ-4862, JLS 9.6.4.1).
+A `@Target` annotation whose value lists the same `ElementType` constant
+twice fires at the repetition (REQ-4862, JLS 9.6.4.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.repeated.annotation.target`
-- Message: `"'TYPE' is listed twice in '@Target'. Remove the repetition."`
+- Message:
+  `"'TYPE' is listed twice in '@Target'. Remove the repetition."`
 
 ### J15014 InvalidAnnotationMemberType
 
-An annotation interface element whose type is not a primitive type, `String`, `Class` (or a parameterization of `Class`), an enum, an annotation interface, or a one-dimensional array of one of those types fires at the element's type (REQ-4863, JLS 9.6.1). Unresolved types are left to `J06007`.
+An annotation interface element whose type is not a primitive type,
+`String`, `Class` (or a parameterization of `Class`), an enum, an
+annotation interface, or a one-dimensional array of one of those types
+fires at the element's type (REQ-4863, JLS 9.6.1). Unresolved types are
+left to `J06007`.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.invalid.annotation.member.type`
-- Message: `"Element 'any' has a type an annotation element cannot have. Use a primitive, 'String', 'Class', an enum, an annotation or a one-dimensional array of one."`
+- Message:
+  `"Element 'any' has a type an annotation element cannot have. Use a primitive, 'String', 'Class', an enum, an annotation or a one-dimensional array of one."`
 
 ### J15015 AnnotationMemberClash
 
-An annotation interface element with the name and parameterless shape of a public method of `Object` or `java.lang.annotation.Annotation` (`hashCode`, `toString`, `annotationType`) fires at its name (REQ-4864, JLS 9.6.1).
+An annotation interface element with the name and parameterless shape of
+a public method of `Object` or `java.lang.annotation.Annotation`
+(`hashCode`, `toString`, `annotationType`) fires at its name (REQ-4864,
+JLS 9.6.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.intf.annotation.member.clash`
-- Message: `"Element 'hashCode' clashes with 'hashCode' of 'Annotation'. Rename the element."`
+- Message:
+  `"Element 'hashCode' clashes with 'hashCode' of 'Annotation'. Rename the element."`
 
 ### J15016 JMissingDeprecatedAnnotation
 
-A class, interface, enum, record, annotation interface, method, constructor, field, or enum constant whose leading doc comments carry the `@deprecated` block tag without a `@Deprecated` or `@java.lang.Deprecated` annotation fires at its name, at each variable declared by a field declaration, or at the keyword introducing a type declaration (REQ-5724, JLS 9.6.4.6). It is enabled by default from Java 9 onward (matching javac's `dep-ann` default from source level 9) and at any release under `-Xlint:dep-ann` or `-Xlint:all`; `-Xlint:-dep-ann` disables it (REQ-1289). A block tag starts a line after leading `*`s and whitespace and ends at whitespace, `*`, or the end of the comment, so `{@deprecated}` and mid-line mentions do not trigger it. Every leading doc comment before the declaration is checked, not only the last.
+A class, interface, enum, record, annotation interface, method,
+constructor, field, or enum constant whose leading doc comments carry
+the `@deprecated` block tag without a `@Deprecated` or
+`@java.lang.Deprecated` annotation fires at its name, at each variable
+declared by a field declaration, or at the keyword introducing a type
+declaration (REQ-5724, JLS 9.6.4.6). It is enabled by default from Java
+9 onward (matching javac's `dep-ann` default from source level 9) and at
+any release under `-Xlint:dep-ann` or `-Xlint:all`; `-Xlint:-dep-ann`
+disables it (REQ-1289). A block tag starts a line after leading `*`s and
+whitespace and ends at whitespace, `*`, or the end of the comment, so
+`{@deprecated}` and mid-line mentions do not trigger it. Every leading
+doc comment before the declaration is checked, not only the last.
 
-- Level: `Warning` | Lint: `dep-ann` (default on from Java 9) | Stage: CST validator (`vlie-parser`)
+- Level: `Warning` | Lint: `dep-ann` (default on from Java 9) | Stage:
+  CST validator (`vlie-parser`)
 - javac ref: `compiler.warn.missing.deprecated.annotation`
-- Message: `"This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation."`
+- Message:
+  `"This declaration's doc comment has the '@deprecated' tag but the declaration has no '@Deprecated' annotation. Add the annotation."`
 
 ### J15017 IneffectiveDeprecatedAnnotation
 
-`@Deprecated` or `@java.lang.Deprecated` on a formal parameter, exception parameter, or local variable—including a `for` variable, enhanced `for` variable, or try-with-resources resource—fires at each variable's name, because no use can observe the mark (REQ-4867, JLS 9.6.4.6). An annotation resolving to `java.lang.Deprecated` on the package declaration of a `package-info.java` fires at the package name (at the last `.` for a qualified name), matching javac's `Attr.attribPackage` (REQ-5720). A pattern variable is not checked by javac, so `@Deprecated` on one is silent. An ineffective `@Deprecated` inside an enclosing deprecated declaration (marked by `@Deprecated` or a `@deprecated` doc tag) is suppressed (REQ-5798).
+`@Deprecated` or `@java.lang.Deprecated` on a formal parameter,
+exception parameter, or local variable—including a `for` variable,
+enhanced `for` variable, or try-with-resources resource—fires at each
+variable's name, because no use can observe the mark (REQ-4867, JLS
+9.6.4.6). An annotation resolving to `java.lang.Deprecated` on the
+package declaration of a `package-info.java` fires at the package name
+(at the last `.` for a qualified name), matching javac's
+`Attr.attribPackage` (REQ-5720). A pattern variable is not checked by
+javac, so `@Deprecated` on one is silent. An ineffective `@Deprecated`
+inside an enclosing deprecated declaration (marked by `@Deprecated` or a
+`@deprecated` doc tag) is suppressed (REQ-5798).
 
-- Level: `Warning` | Lint: `deprecation` (default off) | Tag: `Unnecessary` | Stage: CST validator (`vlie-parser`) and semantic analysis (`vlie-analysis` for `package-info.java`)
+- Level: `Warning` | Lint: `deprecation` (default off) | Tag:
+  `Unnecessary` | Stage: CST validator (`vlie-parser`) and semantic
+  analysis (`vlie-analysis` for `package-info.java`)
 - javac ref: `compiler.warn.deprecated.annotation.has.no.effect`
-- Message: `"'@Deprecated' has no effect on a local variable. Remove it."` (substituting `parameter`, `catch parameter`, or `package declaration` as appropriate)
+- Message:
+  `"'@Deprecated' has no effect on a local variable. Remove it."`
+  (substituting `parameter`, `catch parameter`, or `package declaration`
+  as appropriate)
 
 ### J15018 RedundantSafeVarargs
 
-`@SafeVarargs` on a method or constructor whose varargs element type is reifiable (a primitive, a class type with no type arguments or only unbounded `?` wildcards, or an array of one) fires at the method's or constructor's name (REQ-4868, JLS 9.6.4.7).
+`@SafeVarargs` on a method or constructor whose varargs element type is
+reifiable (a primitive, a class type with no type arguments or only
+unbounded `?` wildcards, or an array of one) fires at the method's or
+constructor's name (REQ-4868, JLS 9.6.4.7).
 
-- Level: `Warning` | Lint: `varargs` (default off) | Tag: `Unnecessary` | Stage: CST validator (`vlie-parser`)
+- Level: `Warning` | Lint: `varargs` (default off) | Tag: `Unnecessary`
+  | Stage: CST validator (`vlie-parser`)
 - javac ref: `compiler.warn.varargs.redundant.trustme.anno`
-- Message: `"'@SafeVarargs' is redundant here: the varargs element type is reifiable. Remove it."`
+- Message:
+  `"'@SafeVarargs' is redundant here: the varargs element type is reifiable. Remove it."`
 
 ### J15019 RepeatableContainerWithoutValue
 
-`RepeatableContainerCheck` reads `@Repeatable(C.class)` on a source annotation interface `A`, resolves `C` in `A`'s scope, and fires at `@Repeatable` when `C` is a source annotation interface that declares no `value` element (REQ-5359, JLS 9.6.3). A repeated use of `A` also reports `J15019` at each repeated annotation.
+`RepeatableContainerCheck` reads `@Repeatable(C.class)` on a source
+annotation interface `A`, resolves `C` in `A`'s scope, and fires at
+`@Repeatable` when `C` is a source annotation interface that declares no
+`value` element (REQ-5359, JLS 9.6.3). A repeated use of `A` also
+reports `J15019` at each repeated annotation.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.invalid.repeatable.annotation.no.value`
-- Message: `"Containing annotation interface 'Tags' declares no 'value' element. Declare 'Tag[] value' in 'Tags'."`
+- Message:
+  `"Containing annotation interface 'Tags' declares no 'value' element. Declare 'Tag[] value' in 'Tags'."`
 
 ### J15020 RepeatableContainerValueType
 
-Fires at `@Repeatable(C.class)` when the source container `C` declares `value` with a return type other than `A[]` (REQ-5360, JLS 9.6.3). A repeated use of `A` also reports `J15020` at each repeated annotation.
+Fires at `@Repeatable(C.class)` when the source container `C` declares
+`value` with a return type other than `A[]` (REQ-5360, JLS 9.6.3). A
+repeated use of `A` also reports `J15020` at each repeated annotation.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.invalid.repeatable.annotation.value.return`
-- Message: `"Element 'value' of containing annotation interface 'Tags' must return 'Tag[]'. Change its return type."`
+- Message:
+  `"Element 'value' of containing annotation interface 'Tags' must return 'Tag[]'. Change its return type."`
 
 ### J15021 RepeatableContainerElementWithoutDefault
 
-Fires at `@Repeatable(C.class)` when the source container `C` declares an element other than `value` with no default value, naming the last such element as javac does (REQ-5361, JLS 9.6.3).
+Fires at `@Repeatable(C.class)` when the source container `C` declares
+an element other than `value` with no default value, naming the last
+such element as javac does (REQ-5361, JLS 9.6.3).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.invalid.repeatable.annotation.elem.nondefault`
-- Message: `"Element 'origin' of containing annotation interface 'Tags' has no default value. Give it a default, or remove it."`
+- javac ref:
+  `compiler.err.invalid.repeatable.annotation.elem.nondefault`
+- Message:
+  `"Element 'origin' of containing annotation interface 'Tags' has no default value. Give it a default, or remove it."`
 
 ### J15022 RepeatableContainerRetention
 
-Fires at `@Repeatable(C.class)` when the source container `C`'s retention policy is shorter than `A`'s, ordered `SOURCE < CLASS (default) < RUNTIME` (REQ-5362, JLS 9.6.3).
+Fires at `@Repeatable(C.class)` when the source container `C`'s
+retention policy is shorter than `A`'s, ordered
+`SOURCE < CLASS (default) < RUNTIME` (REQ-5362, JLS 9.6.3).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.invalid.repeatable.annotation.retention`
-- Message: `"Containing annotation interface 'Tags' has retention SOURCE, shorter than the CLASS retention of 'Tag'. Give 'Tags' at least the retention of 'Tag'."`
+- Message:
+  `"Containing annotation interface 'Tags' has retention SOURCE, shorter than the CLASS retention of 'Tag'. Give 'Tags' at least the retention of 'Tag'."`
 
 ### J15023 RepeatableContainerTarget
 
-Fires at `@Repeatable(C.class)` when the source container `C` applies to a target kind that `A` does not cover (REQ-5363, JLS 9.6.3). An interface without `@Target` applies to every declaration context except `TYPE_PARAMETER`, and to no type context, matching javac 25's reading of JLS 9.6.4.1; `A`'s `TYPE_USE` covers `TYPE`, `ANNOTATION_TYPE`, and `TYPE_PARAMETER`, and `TYPE` covers `ANNOTATION_TYPE`.
+Fires at `@Repeatable(C.class)` when the source container `C` applies to
+a target kind that `A` does not cover (REQ-5363, JLS 9.6.3). An
+interface without `@Target` applies to every declaration context except
+`TYPE_PARAMETER`, and to no type context, matching javac 25's reading of
+JLS 9.6.4.1; `A`'s `TYPE_USE` covers `TYPE`, `ANNOTATION_TYPE`, and
+`TYPE_PARAMETER`, and `TYPE` covers `ANNOTATION_TYPE`.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.invalid.repeatable.annotation.incompatible.target`
-- Message: `"Containing annotation interface 'Tags' applies to more kinds of program element than 'Tag'. Narrow the '@Target' of 'Tags'."`
+- javac ref:
+  `compiler.err.invalid.repeatable.annotation.incompatible.target`
+- Message:
+  `"Containing annotation interface 'Tags' applies to more kinds of program element than 'Tag'. Narrow the '@Target' of 'Tags'."`
 
 ### J15024 RepeatableContainerNotDocumented
 
-Fires at `@Repeatable(C.class)` when `A` is `@Documented` and its source container `C` is not (REQ-5364, JLS 9.6.3).
+Fires at `@Repeatable(C.class)` when `A` is `@Documented` and its source
+container `C` is not (REQ-5364, JLS 9.6.3).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.invalid.repeatable.annotation.not.documented`
-- Message: `"Containing annotation interface 'Tags' is not '@Documented' though 'Tag' is. Annotate 'Tags' '@Documented'."`
+- Message:
+  `"Containing annotation interface 'Tags' is not '@Documented' though 'Tag' is. Annotate 'Tags' '@Documented'."`
 
 ### J15025 RepeatableContainerNotInherited
 
-Fires at `@Repeatable(C.class)` when `A` is `@Inherited` and its source container `C` is not (REQ-5365, JLS 9.6.3).
+Fires at `@Repeatable(C.class)` when `A` is `@Inherited` and its source
+container `C` is not (REQ-5365, JLS 9.6.3).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.invalid.repeatable.annotation.not.inherited`
-- Message: `"Containing annotation interface 'Tags' is not '@Inherited' though 'Tag' is. Annotate 'Tags' '@Inherited'."`
+- Message:
+  `"Containing annotation interface 'Tags' is not '@Inherited' though 'Tag' is. Annotate 'Tags' '@Inherited'."`
 
 ### J15026 RepeatedAnnotationWithContainer
 
-A repeatable annotation with a valid source container written more than once on one declaration that also carries an explicit annotation of its container fires at the container annotation (REQ-5366, JLS 9.7.5).
+A repeatable annotation with a valid source container written more than
+once on one declaration that also carries an explicit annotation of its
+container fires at the container annotation (REQ-5366, JLS 9.7.5).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.invalid.repeatable.annotation.repeated.and.container.present`
-- Message: `"'@Tags' is written here although the repeated annotations it contains are too. Keep the repeated annotations, or the container alone."`
+- javac ref:
+  `compiler.err.invalid.repeatable.annotation.repeated.and.container.present`
+- Message:
+  `"'@Tags' is written here although the repeated annotations it contains are too. Keep the repeated annotations, or the container alone."`
 
 ### J15027 RepeatableContainerNotApplicable
 
-A repeatable annotation with a valid source container repeated on a declaration whose kind the container's targets do not admit, or on a type when the repeatable interface targets `TYPE_USE` and the container does not, fires at the first repeated annotation (REQ-5367, JLS 9.7.5). A container with `TYPE_USE` applies to every declaration with a type, and a type parameter with a container lacking `@Target` is left unreported.
+A repeatable annotation with a valid source container repeated on a
+declaration whose kind the container's targets do not admit, or on a
+type when the repeatable interface targets `TYPE_USE` and the container
+does not, fires at the first repeated annotation (REQ-5367, JLS 9.7.5).
+A container with `TYPE_USE` applies to every declaration with a type,
+and a type parameter with a container lacking `@Target` is left
+unreported.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.invalid.repeatable.annotation.not.applicable` (declaration), `compiler.err.invalid.repeatable.annotation.not.applicable.in.context` (type context)
-- Message: `"'@Tag' is repeated where its containing annotation interface 'Tags' is not applicable. Widen the '@Target' of 'Tags', or don't repeat '@Tag'."`
+- javac ref: `compiler.err.invalid.repeatable.annotation.not.applicable`
+  (declaration),
+  `compiler.err.invalid.repeatable.annotation.not.applicable.in.context`
+  (type context)
+- Message:
+  `"'@Tag' is repeated where its containing annotation interface 'Tags' is not applicable. Widen the '@Target' of 'Tags', or don't repeat '@Tag'."`
 
 ### J15028 NonConstantAnnotationValue
 
-`AnnotationElementValueCheck` checks element values of annotations whose interface is declared in source (JLS 9.7.1). A primitive or `String` element whose value is `null`, reads a field that is not a constant variable (JLS 4.12.4, 15.29), or—on a declaration inside a body—reads a non-`final` local variable or a parameter (REQ-5368), alone or as an operand of an operator, fires `J15028` when every literal and field read converts to the element's type and no comparison or condition changes its type (REQ-5368). A value that reads a local variable or parameter is reported by `LocalAnnotationValueCheck` (HIR analysis, `crates/vlie-analysis/src/hir/java/annotation_values.rs`), which takes the local's category from the type inference gave it, so a `var` local, a pattern binding, a lambda parameter and a parameter of an inner class's method count as a declared one does; the semantic check reports the values that read none.
+`AnnotationElementValueCheck` checks element values of annotations whose
+interface is declared in source (JLS 9.7.1). A primitive or `String`
+element whose value is `null`, reads a field that is not a constant
+variable (JLS 4.12.4, 15.29), or—on a declaration inside a body—reads a
+non-`final` local variable or a parameter (REQ-5368), alone or as an
+operand of an operator, fires `J15028` when every literal and field read
+converts to the element's type and no comparison or condition changes
+its type (REQ-5368). A value that reads a local variable or parameter is
+reported by `LocalAnnotationValueCheck` (HIR analysis,
+`crates/vlie-analysis/src/hir/java/annotation_values.rs`), which takes
+the local's category from the type inference gave it, so a `var` local,
+a pattern binding, a lambda parameter and a parameter of an inner
+class's method count as a declared one does; the semantic check reports
+the values that read none.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.attribute.value.must.be.constant`
-- Message: `"The value of element 'value' must be a constant expression. Use a literal or a constant variable."`
+- Message:
+  `"The value of element 'value' must be a constant expression. Use a literal or a constant variable."`
 
 ### J15029 AnnotationValueNotAllowed
 
-An annotation element value containing a method call, object creation, lambda, method reference, assignment, increment/decrement, `instanceof`, `switch`, or array access fires `J15029` (REQ-5369, JLS 9.7.1).
+An annotation element value containing a method call, object creation,
+lambda, method reference, assignment, increment/decrement, `instanceof`,
+`switch`, or array access fires `J15029` (REQ-5369, JLS 9.7.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.expression.not.allowable.as.annotation.value`
-- Message: `"This expression can't be an annotation element value. Use a constant expression, a class literal, an enum constant or an annotation."`
+- Message:
+  `"This expression can't be an annotation element value. Use a constant expression, a class literal, an enum constant or an annotation."`
 
 ### J15030 AnnotationValueNotClassLiteral
 
-A `Class`-typed annotation element whose value has type `Class` but is not a class literal—such as a `Class`-typed field, a parenthesized class literal, or a conditional expression of class literals—fires `J15030` (REQ-5370, JLS 9.7.1).
+A `Class`-typed annotation element whose value has type `Class` but is
+not a class literal—such as a `Class`-typed field, a parenthesized class
+literal, or a conditional expression of class literals—fires `J15030`
+(REQ-5370, JLS 9.7.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.annotation.value.must.be.class.literal`
-- Message: `"The value of element 'value' must be a class literal, such as 'String.class'."`
+- Message:
+  `"The value of element 'value' must be a class literal, such as 'String.class'."`
 
 ### J15031 AnnotationValueNotEnumConstant
 
-An enum-typed annotation element whose value names a field of the enum's type that is not an enum constant fires `J15031` (REQ-5371, JLS 9.7.1).
+An enum-typed annotation element whose value names a field of the enum's
+type that is not an enum constant fires `J15031` (REQ-5371, JLS 9.7.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.enum.annotation.must.be.enum.constant`
-- Message: `"The value of element 'mode' must be an enum constant of 'Mode'. Name the constant itself."`
+- Message:
+  `"The value of element 'mode' must be an enum constant of 'Mode'. Name the constant itself."`
 
 ### J15032 AnnotationValueNotAnnotation
 
-An annotation-typed element supplied with any value other than an annotation fires `J15032` (REQ-5372, JLS 9.7.1).
+An annotation-typed element supplied with any value other than an
+annotation fires `J15032` (REQ-5372, JLS 9.7.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.annotation.value.must.be.annotation`
-- Message: `"The value of element 'inner' must be an annotation '@Inner(...)'."`
+- Message:
+  `"The value of element 'inner' must be an annotation '@Inner(...)'."`
 
 ### J15033 ArrayCreationInAnnotation
 
-An array creation expression (`new T[] { ... }`) supplied as an annotation element value fires `J15033` (REQ-5373, JLS 9.7.1).
+An array creation expression (`new T[] { ... }`) supplied as an
+annotation element value fires `J15033` (REQ-5373, JLS 9.7.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.new.not.allowed.in.annotation`
-- Message: `"'new' is not allowed in an annotation. Write the elements in braces, as '{ ... }'."`
+- Message:
+  `"'new' is not allowed in an annotation. Write the elements in braces, as '{ ... }'."`
 
 ### J15034 AnnotationArrayForNonArrayElement
 
-An array initializer or array creation expression supplied for an element whose type is not an array fires `J15034`, covering the initializer from its `{` or the creation expression (REQ-5374, JLS 9.7.1).
+An array initializer or array creation expression supplied for an
+element whose type is not an array fires `J15034`, covering the
+initializer from its `{` or the creation expression (REQ-5374, JLS
+9.7.1).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.annotation.value.not.allowable.type`
-- Message: `"Element 'value' is not an array, so it takes a single value, not an array."`
+- Message:
+  `"Element 'value' is not an array, so it takes a single value, not an array."`
 
 ### J15035 UnknownAnnotationElement
 
-An element-value pair naming no element declared by the source annotation interface fires `J15035` at the element name (REQ-5375, JLS 9.7.1). javac reports `compiler.err.cant.resolve.location.args` for an undeclared name, or `compiler.err.no.annotation.member` when the name matches a method inherited from `Object` or `Annotation` (such as `hashCode`).
+An element-value pair naming no element declared by the source
+annotation interface fires `J15035` at the element name (REQ-5375, JLS
+9.7.1). javac reports `compiler.err.cant.resolve.location.args` for an
+undeclared name, or `compiler.err.no.annotation.member` when the name
+matches a method inherited from `Object` or `Annotation` (such as
+`hashCode`).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.cant.resolve.location.args`, `compiler.err.no.annotation.member`
-- Message: `"Annotation interface 'Range' declares no element 'low'. Use one of its elements."`
+- javac ref: `compiler.err.cant.resolve.location.args`,
+  `compiler.err.no.annotation.member`
+- Message:
+  `"Annotation interface 'Range' declares no element 'low'. Use one of its elements."`
 
 ### J15036 AnnotationInterfaceExtends
 
-An annotation interface declared with an `extends` clause fires at the clause's first type (REQ-5376, JLS 9.6).
+An annotation interface declared with an `extends` clause fires at the
+clause's first type (REQ-5376, JLS 9.6).
 
 - Level: `Error` | Stage: CST validator (`vlie-parser`)
 - javac ref: `compiler.err.cant.extend.intf.annotation`
-- Message: `"An annotation interface cannot extend another interface. Remove the 'extends' clause."`
+- Message:
+  `"An annotation interface cannot extend another interface. Remove the 'extends' clause."`
 
 ### J15037 DefaultValueOutsideAnnotationInterface
 
-A method of a class, enum, record, anonymous class, or non-annotation interface written with a `default` value (as an annotation element is) fires at its name (REQ-5377, JLS 9.6.2). An interface method's `default` modifier is not a default value.
+A method of a class, enum, record, anonymous class, or non-annotation
+interface written with a `default` value (as an annotation element is)
+fires at its name (REQ-5377, JLS 9.6.2). An interface method's `default`
+modifier is not a default value.
 
 - Level: `Error` | Stage: CST validator (`vlie-parser`)
 - javac ref: `compiler.err.default.allowed.in.intf.annotation.member`
-- Message: `"Only an annotation interface element can declare a default value. Remove 'default ...', or declare an '@interface'."`
+- Message:
+  `"Only an annotation interface element can declare a default value. Remove 'default ...', or declare an '@interface'."`
 
 ### J15038 AnnotatedRecordPattern
 
-An annotation ahead of a record pattern fires at the annotation and counts as a parser-stage error (`stage = Parser`) (REQ-5378, JLS 14.30.1).
+An annotation ahead of a record pattern fires at the annotation and
+counts as a parser-stage error (`stage = Parser`) (REQ-5378, JLS
+14.30.1).
 
-- Level: `Error` | Stage: CST validator (`vlie-parser`, `stage = Parser`)
+- Level: `Error` | Stage: CST validator (`vlie-parser`,
+  `stage = Parser`)
 - javac ref: `compiler.err.record.patterns.annotations.not.allowed`
-- Message: `"A record pattern cannot be annotated. Remove the annotation."`
+- Message:
+  `"A record pattern cannot be annotated. Remove the annotation."`
 
 ### J15039 SafeVarargsOnNonVarargs
 
-`@SafeVarargs` on a method or constructor with no varargs parameter (`REQ-6029`, `REQ-6030`).
+`@SafeVarargs` on a method or constructor with no varargs parameter
+(`REQ-6029`, `REQ-6030`).
 
 - Level: `Error` | Stage: CST validator (`vlie-parser`)
 - javac ref: `compiler.err.varargs.invalid.trustme.anno`
-- Message: `"'@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it."`
+- Message:
+  `"'@SafeVarargs' is not allowed on a method or constructor without a varargs parameter. Remove it."`
 
 ### J15043 SafeVarargsOnOverridableMethod
 
-`@SafeVarargs` on a varargs method that can be overridden (`REQ-6029`, `REQ-6030`).
+`@SafeVarargs` on a varargs method that can be overridden (`REQ-6029`,
+`REQ-6030`).
 
 - Level: `Error` | Stage: CST validator (`vlie-parser`)
 - javac ref: `compiler.err.varargs.invalid.trustme.anno`
-- Message: `"'@SafeVarargs' is not allowed on a varargs method that can be overridden. Make the method static, final or private, or remove the annotation."`
+- Message:
+  `"'@SafeVarargs' is not allowed on a varargs method that can be overridden. Make the method static, final or private, or remove the annotation."`
 
 ### J15044 SafeVarargsOnRecordComponent
 
@@ -422,35 +715,61 @@ An annotation ahead of a record pattern fires at the annotation and counts as a 
 
 - Level: `Error` | Stage: CST validator (`vlie-parser`)
 - javac ref: `compiler.err.varargs.invalid.trustme.anno`
-- Message: `"'@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Remove it."`
+- Message:
+  `"'@SafeVarargs' is not allowed on a record component, whose accessor takes no varargs. Remove it."`
 
 ### J15040 TypeAnnotationNotApplicable
 
-An annotation of a source annotation interface whose targets lack `TYPE_USE` (including one with no `@Target`), placed in a type context and modifying no declaration—such as in a type argument, on an array dimension, or on the type of an object creation—fires at the annotation (REQ-5420, JLS 9.6.4.1, 9.7.4). Annotations in a modifier list, in an element value, or inside an error node are skipped.
+An annotation of a source annotation interface whose targets lack
+`TYPE_USE` (including one with no `@Target`), placed in a type context
+and modifying no declaration—such as in a type argument, on an array
+dimension, or on the type of an object creation—fires at the annotation
+(REQ-5420, JLS 9.6.4.1, 9.7.4). Annotations in a modifier list, in an
+element value, or inside an error node are skipped.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.annotation.type.not.applicable.to.type`
-- Message: `"Annotation '@Plain' is not applicable in a type context. Add 'ElementType.TYPE_USE' to its '@Target', or move it onto a declaration."`
+- Message:
+  `"Annotation '@Plain' is not applicable in a type context. Add 'ElementType.TYPE_USE' to its '@Target', or move it onto a declaration."`
 
 ### J15041 InadmissibleTypeAnnotation
 
-A field, method, parameter, or local variable modified by a source-declared annotation that applies only as a type annotation there (targets `TYPE_USE` and not the declaration's kind), whose declared type is written `Outer.Inner` where `Outer` resolves to a type and `Inner` is a static member type of `Outer`, fires once at the first such annotation, because the annotation would annotate `Outer`, which only scopes the name (REQ-5421, JLS 9.7.4). An annotation on a later segment (`Outer.@A Inner`) doesn't change that, and an array type is judged by its element type. A type with type arguments inside its name, or an `Inner` that is a non-static inner class, is not flagged. The diagnostic covers the annotation and records the last `.` of the type, or the last segment's first annotation when it has one, as its reported position to match javac.
+A field, method, parameter, or local variable modified by a
+source-declared annotation that applies only as a type annotation there
+(targets `TYPE_USE` and not the declaration's kind), whose declared type
+is written `Outer.Inner` where `Outer` resolves to a type and `Inner` is
+a static member type of `Outer`, fires once at the first such
+annotation, because the annotation would annotate `Outer`, which only
+scopes the name (REQ-5421, JLS 9.7.4). An annotation on a later segment
+(`Outer.@A Inner`) doesn't change that, and an array type is judged by
+its element type. A type with type arguments inside its name, or an
+`Inner` that is a non-static inner class, is not flagged. The diagnostic
+covers the annotation and records the last `.` of the type, or the last
+segment's first annotation when it has one, as its reported position to
+match javac.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.type.annotation.inadmissible`
-- Message: `"A type annotation cannot annotate 'Outer' here, because 'Outer' only qualifies 'Inner'. Write the annotation right before 'Inner', as 'Outer.@A Inner'."`
+- Message:
+  `"A type annotation cannot annotate 'Outer' here, because 'Outer' only qualifies 'Inner'. Write the annotation right before 'Inner', as 'Outer.@A Inner'."`
 
 ### J15042 MissingAnnotationArrayElement
 
-An element value array initializer opening with a comma not immediately followed by `}` fires as an empty range at the comma's end, where javac reports the missing value (REQ-5422, JLS 9.7.1); `{,}` is a valid empty initializer.
+An element value array initializer opening with a comma not immediately
+followed by `}` fires as an empty range at the comma's end, where javac
+reports the missing value (REQ-5422, JLS 9.7.1); `{,}` is a valid empty
+initializer.
 
 - Level: `Error` | Stage: parser (`vlie-parser`)
 - javac ref: `compiler.err.annotation.missing.element.value`
-- Message: `"An element value is missing after the opening ','. Remove the comma, or write a value before it."`
+- Message:
+  `"An element value is missing after the opening ','. Remove the comma, or write a value before it."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                      | What the fixture shows                                                                                                                                                                                                |
 | -------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -626,7 +945,8 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ## Failure paths
 
-Each failure keeps the annotated declaration usable so a bad annotation never masks it.
+Each failure keeps the annotated declaration usable so a bad annotation
+never masks it.
 
 | Code     | Recovery                                                                                         |
 | -------- | ------------------------------------------------------------------------------------------------ |

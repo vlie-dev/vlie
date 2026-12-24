@@ -30,42 +30,102 @@ states:
 | Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                      |
 | Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                  |
 
-Classpath `.kotlin_builtins` decoding, the synthesized function classes, the classpath-less `KotlinBuiltinDecl` fallback, the `jvm_mapped_name` and `same_mapped_type` relations, and the Kotlin reading of a Java type are implemented.
+Classpath `.kotlin_builtins` decoding, the synthesized function classes,
+the classpath-less `KotlinBuiltinDecl` fallback, the `jvm_mapped_name`
+and `same_mapped_type` relations, and the Kotlin reading of a Java type
+are implemented.
 
 ## Scope
 
-This specification defines how Kotlin's core types (`kotlin.Any`, `kotlin.String`, `kotlin.Int`, `kotlin.collections.List`, and siblings) resolve from `kotlin-stdlib` `.kotlin_builtins` resources or the classpath-less fallback, how Kotlin core types correspond to JVM mapped types across language boundaries, and how Kotlin reads a Java declaration's types.
+This specification defines how Kotlin's core types (`kotlin.Any`,
+`kotlin.String`, `kotlin.Int`, `kotlin.collections.List`, and siblings)
+resolve from `kotlin-stdlib` `.kotlin_builtins` resources or the
+classpath-less fallback, how Kotlin core types correspond to JVM mapped
+types across language boundaries, and how Kotlin reads a Java
+declaration's types.
 
-It is a child of `SPC-0500`. General Kotlin-to-Java source projection (`vlie_def::jvm_projection`) is covered in `SPC-0500`.
+It is a child of `SPC-0500`. General Kotlin-to-Java source projection
+(`vlie_def::jvm_projection`) is covered in `SPC-0500`.
 
 ## Boundary
 
-- **`vlie-stubs::kotlin_builtins`**: Decodes `ProtoBuf.PackageFragment` resources (`kotlin/*.kotlin_builtins` inside `kotlin-stdlib.jar`) into `ClassStub` values with `nullability_default: Nullability::NonNull`, and synthesizes the function classes no resource declares.
-- **`vlie-def::decl_provider`**: Owns `kotlin_builtin_type_id`, `is_kotlin_builtin`, `KotlinBuiltinDecl` (classpath-less fallback), `jvm_mapped_name`, `kotlin_mapped_name`, `kotlin_inherited_name`, and `same_mapped_type`.
-- **`vlie-def::jvm_projection`** and **`vlie-infer::java_view`**: Consume `jvm_mapped_name` when projecting Kotlin declarations and inferred types to Java callers.
-- **`vlie-infer::subtype_checker`** and **`vlie-infer::infer::java::reduce_with`**: Consume `same_mapped_type` for nominal identity and generic constraint decomposition.
-- **`vlie-infer::kotlin_view`**: Builds each language's value types and reads a Java type as the Kotlin type it stands for.
+- **`vlie-stubs::kotlin_builtins`**: Decodes `ProtoBuf.PackageFragment`
+  resources (`kotlin/*.kotlin_builtins` inside `kotlin-stdlib.jar`) into
+  `ClassStub` values with `nullability_default: Nullability::NonNull`,
+  and synthesizes the function classes no resource declares.
+- **`vlie-def::decl_provider`**: Owns `kotlin_builtin_type_id`,
+  `is_kotlin_builtin`, `KotlinBuiltinDecl` (classpath-less fallback),
+  `jvm_mapped_name`, `kotlin_mapped_name`, `kotlin_inherited_name`, and
+  `same_mapped_type`.
+- **`vlie-def::jvm_projection`** and **`vlie-infer::java_view`**:
+  Consume `jvm_mapped_name` when projecting Kotlin declarations and
+  inferred types to Java callers.
+- **`vlie-infer::subtype_checker`** and
+  **`vlie-infer::infer::java::reduce_with`**: Consume `same_mapped_type`
+  for nominal identity and generic constraint decomposition.
+- **`vlie-infer::kotlin_view`**: Builds each language's value types and
+  reads a Java type as the Kotlin type it stands for.
 
 ## Behaviour
 
-`jvm_mapped_name(fqn, platform)` and `same_mapped_type(db, platform, a, b)` use JVM aliases only for JVM and Android. A Common, JS or Native view keeps Kotlin identities distinct from Java names.
+`jvm_mapped_name(fqn, platform)` and
+`same_mapped_type(db, platform, a, b)` use JVM aliases only for JVM and
+Android. A Common, JS or Native view keeps Kotlin identities distinct
+from Java names.
 
 ### Resolution of core types
 
-- `kotlin_builtin_type_id(db, name)` (`crates/vlie-def/src/decl_provider/kotlin_builtins.rs`) finds the builtin's package among `kotlin`, `kotlin.collections` and `kotlin.sequences` and searches the classpath there, so `kotlin-stdlib`'s own declaration wins whenever present (REQ-2154). `kotlin_builtin_type_id_from` and `kotlin_builtin_type_id_in_view` look first at the workspace declarations a file or a class view sees, because the sources of the standard library declare the builtins themselves.
-- Core type members are decoded from `kotlin-stdlib`'s `.kotlin_builtins` rather than hand-written in `KotlinBuiltinDecl`, because `kotlin.collections` alone declares hundreds of generic members that would drift across stdlib releases.
-- The classpath-first lookup lives inside `kotlin_builtin_type_id` rather than only at name-resolution call sites, because literal typing mints string and numeric literal types directly through `kotlin_builtin_type_id`; bypassing it leaves member accesses on literals (such as `"abc".length`) unresolved.
-- When no library declares the builtin, the lookup mints a stable `TypeId` with `DeclOrigin::Error` and the builtin's own name, `kotlin.collections.List` for `List`, backed by `KotlinBuiltinDecl` (REQ-2150, REQ-9108).
-- `KotlinBuiltinDecl` models each builtin's package, `DeclKind`, supertypes with their type arguments, and type parameters with their variance, and has no members:
-  - `kotlin`: `Any`, `Unit`, `Nothing`, `Number`, the signed and unsigned integers, `Float`, `Double`, `Char`, `Boolean`, `CharSequence`, `Comparable`, `String`, `Enum`, `Throwable`, `Annotation`, `Function`, `Array`, and the array class of each primitive and unsigned type.
-  - `kotlin.collections`: the read-only and mutable `Iterable`, `Collection`, `List`, `Set`, `Map`, `Iterator` and `ListIterator`. `kotlin.sequences`: `Sequence`.
-  - `kotlin.Function0` to `Function22` and `kotlin.coroutines.SuspendFunction0` to `SuspendFunction22`. A completion doesn't offer these.
+- `kotlin_builtin_type_id(db, name)`
+  (`crates/vlie-def/src/decl_provider/kotlin_builtins.rs`) finds the
+  builtin's package among `kotlin`, `kotlin.collections` and
+  `kotlin.sequences` and searches the classpath there, so
+  `kotlin-stdlib`'s own declaration wins whenever present (REQ-2154).
+  `kotlin_builtin_type_id_from` and `kotlin_builtin_type_id_in_view`
+  look first at the workspace declarations a file or a class view sees,
+  because the sources of the standard library declare the builtins
+  themselves.
+- Core type members are decoded from `kotlin-stdlib`'s
+  `.kotlin_builtins` rather than hand-written in `KotlinBuiltinDecl`,
+  because `kotlin.collections` alone declares hundreds of generic
+  members that would drift across stdlib releases.
+- The classpath-first lookup lives inside `kotlin_builtin_type_id`
+  rather than only at name-resolution call sites, because literal typing
+  mints string and numeric literal types directly through
+  `kotlin_builtin_type_id`; bypassing it leaves member accesses on
+  literals (such as `"abc".length`) unresolved.
+- When no library declares the builtin, the lookup mints a stable
+  `TypeId` with `DeclOrigin::Error` and the builtin's own name,
+  `kotlin.collections.List` for `List`, backed by `KotlinBuiltinDecl`
+  (REQ-2150, REQ-9108).
+- `KotlinBuiltinDecl` models each builtin's package, `DeclKind`,
+  supertypes with their type arguments, and type parameters with their
+  variance, and has no members:
+  - `kotlin`: `Any`, `Unit`, `Nothing`, `Number`, the signed and
+    unsigned integers, `Float`, `Double`, `Char`, `Boolean`,
+    `CharSequence`, `Comparable`, `String`, `Enum`, `Throwable`,
+    `Annotation`, `Function`, `Array`, and the array class of each
+    primitive and unsigned type.
+  - `kotlin.collections`: the read-only and mutable `Iterable`,
+    `Collection`, `List`, `Set`, `Map`, `Iterator` and `ListIterator`.
+    `kotlin.sequences`: `Sequence`.
+  - `kotlin.Function0` to `Function22` and
+    `kotlin.coroutines.SuspendFunction0` to `SuspendFunction22`. A
+    completion doesn't offer these.
 
-Kotlin numeric value types are nominal classes. Each of `Byte`, `Short`, `Int`, `Long`, `Float`, and `Double` has `Comparable` of itself as a supertype, including in the classpath-less fallback. `vlie-infer::kotlin_view::value_type` constructs these Kotlin class types in the Kotlin view and JVM primitives in the Java view.
+Kotlin numeric value types are nominal classes. Each of `Byte`, `Short`,
+`Int`, `Long`, `Float`, and `Double` has `Comparable` of itself as a
+supertype, including in the classpath-less fallback.
+`vlie-infer::kotlin_view::value_type` constructs these Kotlin class
+types in the Kotlin view and JVM primitives in the Java view.
 
 ### Decoding `.kotlin_builtins`
 
-`parse_builtins_classes` (`crates/vlie-stubs/src/kotlin_builtins.rs`) strips the big-endian `BinaryVersion` header and decodes a `ProtoBuf.PackageFragment`. A metadata `.klib`'s `.knm` files hold the same messages without the header. Malformed input degrades to an empty vector without panicking, and a class that doesn't decode is left out alone.
+`parse_builtins_classes` (`crates/vlie-stubs/src/kotlin_builtins.rs`)
+strips the big-endian `BinaryVersion` header and decodes a
+`ProtoBuf.PackageFragment`. A metadata `.klib`'s `.knm` files hold the
+same messages without the header. Malformed input degrades to an empty
+vector without panicking, and a class that doesn't decode is left out
+alone.
 
 | `PackageFragment` field | Content                                                                     |
 | ----------------------- | --------------------------------------------------------------------------- |
@@ -74,18 +134,28 @@ Kotlin numeric value types are nominal classes. Each of `Byte`, `Short`, `Int`, 
 | `3`                     | `package_`, whose functions, properties and aliases make a file facade stub |
 | `4`                     | `class_`, repeated                                                          |
 
-The messages inside are those of `@kotlin.Metadata`, and one reader decodes both (`kotlin_proto`, `SPC-0730`; REQ-2155). Each class becomes a `ClassStub` with:
+The messages inside are those of `@kotlin.Metadata`, and one reader
+decodes both (`kotlin_proto`, `SPC-0730`; REQ-2155). Each class becomes
+a `ClassStub` with:
 
 - Its FQN, kind, visibility and modality.
-- Its type parameters with their variance and bounds, in declaration order for positional substitution, and its parameterized supertypes in `ClassStub::interfaces` (REQ-2158).
-- Its constructors, functions and properties. A property adds a `Property` member and the getter, and for a `var` the setter, a Java caller names.
-- The decoded metadata in `ClassStub::kotlin_info`, which Kotlin callers read types and nullability from.
+- Its type parameters with their variance and bounds, in declaration
+  order for positional substitution, and its parameterized supertypes in
+  `ClassStub::interfaces` (REQ-2158).
+- Its constructors, functions and properties. A property adds a
+  `Property` member and the getter, and for a `var` the setter, a Java
+  caller names.
+- The decoded metadata in `ClassStub::kotlin_info`, which Kotlin callers
+  read types and nullability from.
 
-Every such stub sets `nullability_default: Nullability::NonNull`, which `BytecodeTypeDecl` stamps on the signatures it reads from the stub, so Kotlin core members don't surface as Java platform types (REQ-2159).
+Every such stub sets `nullability_default: Nullability::NonNull`, which
+`BytecodeTypeDecl` stamps on the signatures it reads from the stub, so
+Kotlin core members don't surface as Java platform types (REQ-2159).
 
 ### Function classes
 
-kotlinc synthesizes the classes of function types rather than reading them, and so does `synthetic_function_classes`, for arities 0 to 32:
+kotlinc synthesizes the classes of function types rather than reading
+them, and so does `synthetic_function_classes`, for arities 0 to 32:
 
 | Class                                | Supertypes                                                                           |
 | ------------------------------------ | ------------------------------------------------------------------------------------ |
@@ -94,22 +164,31 @@ kotlinc synthesizes the classes of function types rather than reading them, and 
 | `kotlin.reflect.KFunctionN`          | `kotlin.reflect.KFunction<R>` and `kotlin.FunctionN<P1, …, PN, R>`                   |
 | `kotlin.reflect.KSuspendFunctionN`   | `kotlin.reflect.KFunction<R>` and `kotlin.coroutines.SuspendFunctionN<P1, …, PN, R>` |
 
-All four families have contravariant parameters `P1, …, PN` and a covariant result `R`.
-The ordinary and suspend function classes declare abstract `operator fun invoke`.
-The suspend class marks it as `suspend`. The two reflection families inherit `invoke` from
-the function interface of the same arity. Kotlin source resolves these reflection classifiers
-in imports and type positions through the classpath, and a callable reference can have
-the corresponding reflection type.
+All four families have contravariant parameters `P1, …, PN` and a
+covariant result `R`. The ordinary and suspend function classes declare
+abstract `operator fun invoke`. The suspend class marks it as `suspend`.
+The two reflection families inherit `invoke` from the function interface
+of the same arity. Kotlin source resolves these reflection classifiers
+in imports and type positions through the classpath, and a callable
+reference can have the corresponding reflection type.
 
-A Kotlin class that lists a function type among its supertypes, directly or through a type
-alias, implements that type's class. Function types against these classes are covered in
-`SPC-0510`.
+A Kotlin class that lists a function type among its supertypes, directly
+or through a type alias, implements that type's class. Function types
+against these classes are covered in `SPC-0510`.
 
 ### JVM mapped types
 
-Kotlin core types keep distinct `TypeId`s rather than mapping to JVM `TypeId`s at resolution time, because resolution-time mapping erases the read-only/mutable distinction where it is recoverable, leaks `java.util.List` into Kotlin diagnostics and hover, and drops Kotlin-specific nullability and variance. The Kotlin-to-JVM correspondence is therefore modeled as a relation (`jvm_mapped_name` / `same_mapped_type`), not a representation identity.
+Kotlin core types keep distinct `TypeId`s rather than mapping to JVM
+`TypeId`s at resolution time, because resolution-time mapping erases the
+read-only/mutable distinction where it is recoverable, leaks
+`java.util.List` into Kotlin diagnostics and hover, and drops
+Kotlin-specific nullability and variance. The Kotlin-to-JVM
+correspondence is therefore modeled as a relation (`jvm_mapped_name` /
+`same_mapped_type`), not a representation identity.
 
-`vlie_def::jvm_mapped_name` (`crates/vlie-def/src/decl_provider.rs`) canonicalizes Kotlin core and collection FQNs to their JVM counterparts, returning unmapped names unchanged (REQ-2151):
+`vlie_def::jvm_mapped_name` (`crates/vlie-def/src/decl_provider.rs`)
+canonicalizes Kotlin core and collection FQNs to their JVM counterparts,
+returning unmapped names unchanged (REQ-2151):
 
 | Kotlin FQN                                                                   | JVM FQN                           |
 | ---------------------------------------------------------------------------- | --------------------------------- |
@@ -131,30 +210,61 @@ Kotlin core types keep distinct `TypeId`s rather than mapping to JVM `TypeId`s a
 | `kotlin.collections.Iterator`, `kotlin.collections.MutableIterator`          | `java.util.Iterator`              |
 | `kotlin.collections.ListIterator`, `kotlin.collections.MutableListIterator`  | `java.util.ListIterator`          |
 
-`vlie_def::kotlin_mapped_name` gives the inverse, a collection's read-only form, with `java.util.Map.Entry` as `kotlin.collections.Map.Entry`. `vlie_def::kotlin_inherited_name` gives a collection's mutable form, which is the type a Java class that implements `java.util.Collection` has the members and supertypes of.
+`vlie_def::kotlin_mapped_name` gives the inverse, a collection's
+read-only form, with `java.util.Map.Entry` as
+`kotlin.collections.Map.Entry`. `vlie_def::kotlin_inherited_name` gives
+a collection's mutable form, which is the type a Java class that
+implements `java.util.Collection` has the members and supertypes of.
 
-Each of the 16 rows has its own test in the `mapped_types` module of `decl_provider.rs`. It covers `jvm_mapped_name` on JVM and non-JVM targets, the read-only and mutable Kotlin names that share one JVM name, and the `kotlin_mapped_name` inverse.
+Each of the 16 rows has its own test in the `mapped_types` module of
+`decl_provider.rs`. It covers `jvm_mapped_name` on JVM and non-JVM
+targets, the read-only and mutable Kotlin names that share one JVM name,
+and the `kotlin_mapped_name` inverse.
 
-`vlie_def::same_mapped_type(db, platform, a, b)` returns `true` when `a == b` or when one is a Kotlin name for the JVM class the other is:
+`vlie_def::same_mapped_type(db, platform, a, b)` returns `true` when
+`a == b` or when one is a Kotlin name for the JVM class the other is:
 
-- a row of the table above, so a `java.util.List` is both a `List` and a `MutableList`,
-- `kotlin.Int` and `java.lang.Integer`, and the other primitives' wrappers,
+- a row of the table above, so a `java.util.List` is both a `List` and a
+  `MutableList`,
+- `kotlin.Int` and `java.lang.Integer`, and the other primitives'
+  wrappers,
 - `kotlin.FunctionN` and `kotlin.jvm.functions.FunctionN`.
 
-Two Kotlin names are never one type, so a `List` is no `MutableList` although both denote `java.util.List`. Only JVM and Android compilations map these names. Other targets require identical type IDs.
+Two Kotlin names are never one type, so a `List` is no `MutableList`
+although both denote `java.util.List`. Only JVM and Android compilations
+map these names. Other targets require identical type IDs.
 
 Current consumers:
 
-- **`SubtypeChecker`** (`crates/vlie-infer/src/subtype_checker/mod.rs`): Uses `same_mapped_type` in `check_nominal_subtype_impl` and `raw_subtype` so `java.util.List<String>` and `kotlin.collections.List<String>` share base identity and compare type arguments positionally (REQ-2151, REQ-2153).
-- **Constraint reduction** (`crates/vlie-infer/src/infer/java.rs::reduce_with`): Decomposes type arguments positionally when `lb != rb`, `la.len == ra.len`, and `same_mapped_type(db, lb, rb)` holds (REQ-2153, REQ-2157).
-- **`TypePrinter`** (`crates/vlie-infer/src/type_printer.rs`): Spells a mapped class in the requesting file's language, with `kotlin_mapped_name` in Kotlin style and `jvm_mapped_name` in Java style (REQ-2152).
-- **Kotlin-to-Java projection** (`vlie_def::jvm_projection`, `vlie_infer::java_view`): Uses `jvm_mapped_name` alongside separate rules for primitives, boxed wrappers, `Array`, `IntArray`, `Unit`, `Nothing`, and `FunctionN`.
+- **`SubtypeChecker`** (`crates/vlie-infer/src/subtype_checker/mod.rs`):
+  Uses `same_mapped_type` in `check_nominal_subtype_impl` and
+  `raw_subtype` so `java.util.List<String>` and
+  `kotlin.collections.List<String>` share base identity and compare type
+  arguments positionally (REQ-2151, REQ-2153).
+- **Constraint reduction**
+  (`crates/vlie-infer/src/infer/java.rs::reduce_with`): Decomposes type
+  arguments positionally when `lb != rb`, `la.len == ra.len`, and
+  `same_mapped_type(db, lb, rb)` holds (REQ-2153, REQ-2157).
+- **`TypePrinter`** (`crates/vlie-infer/src/type_printer.rs`): Spells a
+  mapped class in the requesting file's language, with
+  `kotlin_mapped_name` in Kotlin style and `jvm_mapped_name` in Java
+  style (REQ-2152).
+- **Kotlin-to-Java projection** (`vlie_def::jvm_projection`,
+  `vlie_infer::java_view`): Uses `jvm_mapped_name` alongside separate
+  rules for primitives, boxed wrappers, `Array`, `IntArray`, `Unit`,
+  `Nothing`, and `FunctionN`.
 
-`parameterized_supertypes` gives a Java class that Kotlin reads the supertypes of its mapped counterparts as well (`kotlin_view::kotlin_side`), so a Java class that implements `java.util.List<String>` is a `MutableList<String>`, a `List<String>` and a `Collection<String>`.
+`parameterized_supertypes` gives a Java class that Kotlin reads the
+supertypes of its mapped counterparts as well
+(`kotlin_view::kotlin_side`), so a Java class that implements
+`java.util.List<String>` is a `MutableList<String>`, a `List<String>`
+and a `Collection<String>`.
 
 ### Java members of mapped types
 
-A mapped Kotlin type shows Kotlin some members of its Java class that it doesn't declare itself. `vlie_def::shown_java_members` lists them (REQ-6910):
+A mapped Kotlin type shows Kotlin some members of its Java class that it
+doesn't declare itself. `vlie_def::shown_java_members` lists them
+(REQ-6910):
 
 | Kotlin type                            | Java members                                                                                                                                  |
 | -------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -168,16 +278,40 @@ A mapped Kotlin type shows Kotlin some members of its Java class that it doesn't
 | `kotlin.collections.Map`               | `forEach`, `getOrDefault`                                                                                                                     |
 | `kotlin.collections.MutableMap`        | `compute`, `computeIfAbsent`, `computeIfPresent`, `merge`, `putIfAbsent`, `remove`, `replace`, `replaceAll`                                   |
 
-A subtype inherits them. Any other member of the Java class is hidden, so `"a".getBytes()` is unresolved, and a read-only collection shows no member that writes. `walk/mapped_members.rs` asks for them after the type's own members and after the extensions whose shape the call has, so `map.forEach { (k, v) -> }` calls the standard library's extension and `map.forEach { k, v -> }` calls `java.util.Map.forEach`. The extension call shape accounts for omitted default arguments in Kotlin extensions (SPC-0550). A getter among the Java members reads as a property, `error.localizedMessage`.
+A subtype inherits them. Any other member of the Java class is hidden,
+so `"a".getBytes()` is unresolved, and a read-only collection shows no
+member that writes. `walk/mapped_members.rs` asks for them after the
+type's own members and after the extensions whose shape the call has, so
+`map.forEach { (k, v) -> }` calls the standard library's extension and
+`map.forEach { k, v -> }` calls `java.util.Map.forEach`. The extension
+call shape accounts for omitted default arguments in Kotlin extensions
+(SPC-0550). A getter among the Java members reads as a property,
+`error.localizedMessage`.
 
-`String`, `Number`, `Enum`, `Throwable`, the primitives' classes and the array classes are subtypes of `java.io.Serializable` to Kotlin, and an array is a `java.lang.Cloneable` and a `kotlin.Cloneable` (`vlie_infer::undeclared_jvm_interfaces`), although no declaration of theirs says so. Both rules hold for JVM and Android compilations.
+`String`, `Number`, `Enum`, `Throwable`, the primitives' classes and the
+array classes are subtypes of `java.io.Serializable` to Kotlin, and an
+array is a `java.lang.Cloneable` and a `kotlin.Cloneable`
+(`vlie_infer::undeclared_jvm_interfaces`), although no declaration of
+theirs says so. Both rules hold for JVM and Android compilations.
 
 ### Java types in Kotlin
 
-Only Java has `int`, `void` and array types. `kotlin_view::java_type_for_kotlin` reads such a type as the Kotlin class that stands for it, for a value, a parameter, a receiver and a type argument alike: `int` and `Integer` as `kotlin.Int`, `void` as `kotlin.Unit`, `int[]` as `kotlin.IntArray`, `T[]` as `kotlin.Array<T>`, and a mapped class of `java.lang` as its Kotlin name. `counter.count.plus(1)` on a Java `int` field therefore resolves against `kotlin.Int`. A mapped collection interface keeps its Java name, since it stands for the read-only and the mutable interface at once.
+Only Java has `int`, `void` and array types.
+`kotlin_view::java_type_for_kotlin` reads such a type as the Kotlin
+class that stands for it, for a value, a parameter, a receiver and a
+type argument alike: `int` and `Integer` as `kotlin.Int`, `void` as
+`kotlin.Unit`, `int[]` as `kotlin.IntArray`, `T[]` as `kotlin.Array<T>`,
+and a mapped class of `java.lang` as its Kotlin name.
+`counter.count.plus(1)` on a Java `int` field therefore resolves against
+`kotlin.Int`. A mapped collection interface keeps its Java name, since
+it stands for the read-only and the mutable interface at once.
 
 Java's primitive-member diagnostic (`J08003`) runs on Java files only.
 
 ## Failure paths
 
-Unresolved names, cyclic type definitions, and malformed signatures lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading type-mismatch diagnostics while preserving downstream inference progress. Recursive type traversal and constraint solving enforce bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.
+Unresolved names, cyclic type definitions, and malformed signatures
+lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading
+type-mismatch diagnostics while preserving downstream inference
+progress. Recursive type traversal and constraint solving enforce
+bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.

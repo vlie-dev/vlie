@@ -14,7 +14,8 @@ revised: 2026-12-22
 - verification: static
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-A semantic structure produced by or after lowering MUST NOT store a `SyntaxNode`.
+A semantic structure produced by or after lowering MUST NOT store a
+`SyntaxNode`.
 
 ## REQ-2601
 
@@ -24,7 +25,8 @@ A semantic structure produced by or after lowering MUST NOT store a `SyntaxNode`
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Every ID referenced from a node of a lowered `Body` MUST resolve to an entry of its arena.
+Every ID referenced from a node of a lowered `Body` MUST resolve to an
+entry of its arena.
 
 ## REQ-2602
 
@@ -34,7 +36,8 @@ Every ID referenced from a node of a lowered `Body` MUST resolve to an entry of 
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Every HIR node that lowering did not synthesize MUST have a `CstPtr` in the body source map's back-map.
+Every HIR node that lowering did not synthesize MUST have a `CstPtr` in
+the body source map's back-map.
 
 ## REQ-2603
 
@@ -42,9 +45,11 @@ Every HIR node that lowering did not synthesize MUST have a `CstPtr` in the body
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/src/tests.rs, crates/vlie-hir/tests/it/lower_kotlin_tests.rs]
+- tests: [crates/vlie-hir/src/tests.rs,
+  crates/vlie-hir/tests/it/lower_kotlin_tests.rs]
 
-The `call` of an `Expr::SafeCall` MUST be an `Expr::Call` or an `Expr::FieldAccess`.
+The `call` of an `Expr::SafeCall` MUST be an `Expr::Call` or an
+`Expr::FieldAccess`.
 
 ## REQ-2604
 
@@ -54,7 +59,8 @@ The `call` of an `Expr::SafeCall` MUST be an `Expr::Call` or an `Expr::FieldAcce
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Every anonymous class or Kotlin object literal MUST receive a `TypeId` distinct from every other anonymous class's.
+Every anonymous class or Kotlin object literal MUST receive a `TypeId`
+distinct from every other anonymous class's.
 
 ## REQ-2605
 
@@ -64,7 +70,9 @@ Every anonymous class or Kotlin object literal MUST receive a `TypeId` distinct 
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-A function that has no body by declaration (abstract, interface, native, `expect` or a primary constructor) MUST lower to a `Body` whose `body_expr` is `None`, not `Expr::Missing`.
+A function that has no body by declaration (abstract, interface, native,
+`expect` or a primary constructor) MUST lower to a `Body` whose
+`body_expr` is `None`, not `Expr::Missing`.
 
 ## REQ-2606
 
@@ -72,9 +80,12 @@ A function that has no body by declaration (abstract, interface, native, `expect
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs, crates/vlie-corpus/src/corpus/check/hir.rs, tests/layers/cst/java/TypeOperandRecovery.java]
+- tests: [crates/vlie-hir/tests/it/main.rs,
+  crates/vlie-corpus/src/corpus/check/hir.rs,
+  tests/layers/cst/java/TypeOperandRecovery.java]
 
-Every `Expr::Missing` that lowering produces for source text MUST map in the source map to a CST `ERROR` node.
+Every `Expr::Missing` that lowering produces for source text MUST map in
+the source map to a CST `ERROR` node.
 
 ## REQ-2607
 
@@ -82,9 +93,13 @@ Every `Expr::Missing` that lowering produces for source text MUST map in the sou
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs, crates/vlie-hir/tests/it/lower_misc_tests.rs, crates/vlie-hir/src/lower/lower_java/absent_operator_tests.rs, crates/vlie-hir/src/lower/lower_kotlin/absent_operator_tests.rs]
+- tests: [crates/vlie-hir/tests/it/main.rs,
+  crates/vlie-hir/tests/it/lower_misc_tests.rs,
+  crates/vlie-hir/src/lower/lower_java/absent_operator_tests.rs,
+  crates/vlie-hir/src/lower/lower_kotlin/absent_operator_tests.rs]
 
-When the operator token of a binary or unary expression is absent, lowering MUST produce `Expr::Missing` rather than a default operator.
+When the operator token of a binary or unary expression is absent,
+lowering MUST produce `Expr::Missing` rather than a default operator.
 
 ## REQ-2608
 
@@ -94,7 +109,9 @@ When the operator token of a binary or unary expression is absent, lowering MUST
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Lowering MUST keep Java's short-circuit `&&` and `||` (`BinaryOp::And`, `BinaryOp::Or`) distinct from `&`, `|`, `&=` and `|=` (`BinaryOp::BitAnd`, `BinaryOp::BitOr`).
+Lowering MUST keep Java's short-circuit `&&` and `||` (`BinaryOp::And`,
+`BinaryOp::Or`) distinct from `&`, `|`, `&=` and `|=`
+(`BinaryOp::BitAnd`, `BinaryOp::BitOr`).
 
 ## REQ-2609
 
@@ -104,7 +121,8 @@ Lowering MUST keep Java's short-circuit `&&` and `||` (`BinaryOp::And`, `BinaryO
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-When the switch fall-through predicate meets a construct it cannot model, it MUST answer that the arm may complete normally.
+When the switch fall-through predicate meets a construct it cannot
+model, it MUST answer that the arm may complete normally.
 
 ## REQ-2610
 
@@ -114,7 +132,10 @@ When the switch fall-through predicate meets a construct it cannot model, it MUS
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-The switch fall-through predicate MUST treat a block, an `if`/`else` whose both branches cannot complete normally, a `try`/`catch`/`finally` or a `synchronized` statement that cannot complete normally as ending the arm.
+The switch fall-through predicate MUST treat a block, an `if`/`else`
+whose both branches cannot complete normally, a `try`/`catch`/`finally`
+or a `synchronized` statement that cannot complete normally as ending
+the arm.
 
 ## REQ-2612
 
@@ -124,7 +145,8 @@ The switch fall-through predicate MUST treat a block, an `if`/`else` whose both 
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-HIR lowering MUST NOT report a diagnostic for Java switch-statement fall-through.
+HIR lowering MUST NOT report a diagnostic for Java switch-statement
+fall-through.
 
 ## REQ-2617
 
@@ -134,7 +156,8 @@ HIR lowering MUST NOT report a diagnostic for Java switch-statement fall-through
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-The desugared Java try-with-resources MUST close its resources in reverse declaration order.
+The desugared Java try-with-resources MUST close its resources in
+reverse declaration order.
 
 ## REQ-2618
 
@@ -144,7 +167,9 @@ The desugared Java try-with-resources MUST close its resources in reverse declar
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-When a Java try-with-resources statement has its own `finally` clause, the desugared `finally` MUST run that clause after the synthetic `close()` calls.
+When a Java try-with-resources statement has its own `finally` clause,
+the desugared `finally` MUST run that clause after the synthetic
+`close()` calls.
 
 ## REQ-2619
 
@@ -154,7 +179,8 @@ When a Java try-with-resources statement has its own `finally` clause, the desug
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Lowering MUST NOT lower a type-use annotation in a Java local variable declaration, as in `var x@A[] = null`, as the declaration's initializer.
+Lowering MUST NOT lower a type-use annotation in a Java local variable
+declaration, as in `var x@A[] = null`, as the declaration's initializer.
 
 ## REQ-2620
 
@@ -164,7 +190,8 @@ Lowering MUST NOT lower a type-use annotation in a Java local variable declarati
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Lowering MUST NOT lower a type-use annotation in a Java array creation, method reference or cast as a dimension or operand expression.
+Lowering MUST NOT lower a type-use annotation in a Java array creation,
+method reference or cast as a dimension or operand expression.
 
 ## REQ-2621
 
@@ -174,7 +201,8 @@ Lowering MUST NOT lower a type-use annotation in a Java array creation, method r
 - verification: static
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-A `DefKind::Local` definition ID MUST NOT be cached across revisions of `inference`.
+A `DefKind::Local` definition ID MUST NOT be cached across revisions of
+`inference`.
 
 ## REQ-2622
 
@@ -184,7 +212,8 @@ A `DefKind::Local` definition ID MUST NOT be cached across revisions of `inferen
 - verification: static
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-A lowered `Body` MUST NOT be mutated; an edit reaches the HIR only through a CST change and a fresh lowering.
+A lowered `Body` MUST NOT be mutated; an edit reaches the HIR only
+through a CST change and a fresh lowering.
 
 ## REQ-2623
 
@@ -194,7 +223,8 @@ A lowered `Body` MUST NOT be mutated; an edit reaches the HIR only through a CST
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Lowering MUST NOT concatenate a following arm's statements onto an arrow-form switch rule (`case P -> body`).
+Lowering MUST NOT concatenate a following arm's statements onto an
+arrow-form switch rule (`case P -> body`).
 
 ## REQ-2624
 
@@ -204,7 +234,10 @@ Lowering MUST NOT concatenate a following arm's statements onto an arrow-form sw
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-HIR lowering MUST NOT report a diagnostic, because every check that reads only the tree's structure, such as an undefined label, an empty `when`, a valueless `yield`, or a jump outside its loop or switch, belongs to syntax analysis.
+HIR lowering MUST NOT report a diagnostic, because every check that
+reads only the tree's structure, such as an undefined label, an empty
+`when`, a valueless `yield`, or a jump outside its loop or switch,
+belongs to syntax analysis.
 
 ## REQ-2625
 
@@ -214,7 +247,9 @@ HIR lowering MUST NOT report a diagnostic, because every check that reads only t
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Lowering MUST lower each colon-form switch case group's statements once, in one scope shared by the whole switch body, so a local declared in a group has one binding that a later group can read, as JLS 6.3 scopes it.
+Lowering MUST lower each colon-form switch case group's statements once,
+in one scope shared by the whole switch body, so a local declared in a
+group has one binding that a later group can read, as JLS 6.3 scopes it.
 
 ## REQ-7607
 
@@ -222,9 +257,13 @@ Lowering MUST lower each colon-form switch case group's statements once, in one 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/main.rs, crates/vlie-hir/tests/it/lower_misc_tests.rs, crates/vlie-hir/src/lower/lower_java/absent_operator_tests.rs, crates/vlie-hir/src/lower/lower_kotlin/absent_operator_tests.rs]
+- tests: [crates/vlie-hir/tests/it/main.rs,
+  crates/vlie-hir/tests/it/lower_misc_tests.rs,
+  crates/vlie-hir/src/lower/lower_java/absent_operator_tests.rs,
+  crates/vlie-hir/src/lower/lower_kotlin/absent_operator_tests.rs]
 
-Every `Expr::Missing` and `Pat::Missing` that HIR lowering allocates SHOULD carry a source pointer to its recovery span.
+Every `Expr::Missing` and `Pat::Missing` that HIR lowering allocates
+SHOULD carry a source pointer to its recovery span.
 
 ## REQ-7905
 
@@ -234,7 +273,9 @@ Every `Expr::Missing` and `Pat::Missing` that HIR lowering allocates SHOULD carr
 - verification: behavioural
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-A local property's `by` delegate expression MUST be lowered and typed on its own, distinct from the binding's initializer, since a delegate's type is not the binding's type.
+A local property's `by` delegate expression MUST be lowered and typed on
+its own, distinct from the binding's initializer, since a delegate's
+type is not the binding's type.
 
 ## REQ-9307
 
@@ -242,9 +283,11 @@ A local property's `by` delegate expression MUST be lowered and typed on its own
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-hir/tests/it/lower_kotlin_tests.rs, tests/diagnostics/kotlin/06-resolution/InBodyCallsResolveToMembers.kt]
+- tests: [crates/vlie-hir/tests/it/lower_kotlin_tests.rs,
+  tests/diagnostics/kotlin/06-resolution/InBodyCallsResolveToMembers.kt]
 
-A Kotlin call written `g(...)` or `a.b(...)` MUST reach name resolution as a method reference.
+A Kotlin call written `g(...)` or `a.b(...)` MUST reach name resolution
+as a method reference.
 
 ## REQ-9313
 
@@ -255,7 +298,17 @@ A Kotlin call written `g(...)` or `a.b(...)` MUST reach name resolution as a met
 - elaborates: [REQ-7200]
 - tests: [crates/vlie-hir/tests/it/main.rs]
 
-Lowering MUST give each Java enum constant a body of its own whose expression is the class instance creation that initializes it, `new E(args)` with the constant's arguments, and with a class body an anonymous class extending the enum whose members are bodies of their own, mapped to the constant's argument list, or to its name when it has none, so that inference, overload resolution, the `unchecked` lints and the exception check read it as a creation, because javac 25's `JavacParser.enumeratorDeclaration` builds that creation at that position as the constant's initializer and `Attr.visitNewClass` attributes it. `FIRST("one")` against `E(int)` was never checked, because no body held the arguments.
+Lowering MUST give each Java enum constant a body of its own whose
+expression is the class instance creation that initializes it,
+`new E(args)` with the constant's arguments, and with a class body an
+anonymous class extending the enum whose members are bodies of their
+own, mapped to the constant's argument list, or to its name when it has
+none, so that inference, overload resolution, the `unchecked` lints and
+the exception check read it as a creation, because javac 25's
+`JavacParser.enumeratorDeclaration` builds that creation at that
+position as the constant's initializer and `Attr.visitNewClass`
+attributes it. `FIRST("one")` against `E(int)` was never checked,
+because no body held the arguments.
 
 ## REQ-6885
 
@@ -263,9 +316,17 @@ Lowering MUST give each Java enum constant a body of its own whose expression is
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/layers/items/kotlin/LosslessLowering.kt, crates/vlie-hir/src/tests.rs]
+- tests: [tests/layers/items/kotlin/LosslessLowering.kt,
+  crates/vlie-hir/src/tests.rs]
 
-Lowering a Kotlin body MUST keep what its source distinguishes: a call's type arguments, `===` from `==`, `!is` from `is`, `in` and `!in` conditions from equality ones, `..<` from `..`, unary `+`, a loop variable's written type, the label of a loop or function literal, `super<I>@Outer`, a class reference, whether a `when`'s value is used, and a local or anonymous function's receiver, type parameters and result. Lowering MUST evaluate a destructured value once, and no expression may be the operand of two components.
+Lowering a Kotlin body MUST keep what its source distinguishes: a call's
+type arguments, `===` from `==`, `!is` from `is`, `in` and `!in`
+conditions from equality ones, `..<` from `..`, unary `+`, a loop
+variable's written type, the label of a loop or function literal,
+`super<I>@Outer`, a class reference, whether a `when`'s value is used,
+and a local or anonymous function's receiver, type parameters and
+result. Lowering MUST evaluate a destructured value once, and no
+expression may be the operand of two components.
 
 ## REQ-6891
 
@@ -273,9 +334,15 @@ Lowering a Kotlin body MUST keep what its source distinguishes: a call's type ar
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-hir/src/tests.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-hir/src/tests.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-Every Kotlin body MUST be lowered, inferred and checked: a function's, an accessor's, an enum entry's creation, a top-level property's value, and, as one body in the order they run, the primary constructor's default values, the superclass constructor's arguments, the supertypes' delegates, the property values and the `init` blocks of each class or object, at every nesting depth and inside other bodies.
+Every Kotlin body MUST be lowered, inferred and checked: a function's,
+an accessor's, an enum entry's creation, a top-level property's value,
+and, as one body in the order they run, the primary constructor's
+default values, the superclass constructor's arguments, the supertypes'
+delegates, the property values and the `init` blocks of each class or
+object, at every nesting depth and inside other bodies.
 
 ## REQ-6893
 
@@ -283,9 +350,12 @@ Every Kotlin body MUST be lowered, inferred and checked: a function's, an access
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java]
 
-A `continue` in a basic `for` MUST run the loop's update list before its condition (JLS 14.14.1.3), and one in a `do`-`while` MUST run the condition test.
+A `continue` in a basic `for` MUST run the loop's update list before its
+condition (JLS 14.14.1.3), and one in a `do`-`while` MUST run the
+condition test.
 
 ## REQ-6895
 
@@ -293,9 +363,13 @@ A `continue` in a basic `for` MUST run the loop's update list before its conditi
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java, tests/diagnostics/java/08-type-compatibility/TypeMismatch_assert_statement.java]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_assert_and_for_update.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_assert_statement.java]
 
-A Java `assert` MUST be analyzed as a statement that may evaluate neither its condition nor its message (JLS 14.10 and 16.2.10), whose condition is `boolean` or `Boolean` and whose message has a value.
+A Java `assert` MUST be analyzed as a statement that may evaluate
+neither its condition nor its message (JLS 14.10 and 16.2.10), whose
+condition is `boolean` or `Boolean` and whose message has a value.
 
 ## REQ-6897
 
@@ -303,9 +377,13 @@ A Java `assert` MUST be analyzed as a statement that may evaluate neither its co
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, tests/pipeline/java/02-statements/TryWithResources.java]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  tests/pipeline/java/02-statements/TryWithResources.java]
 
-Each resource of a Java try-with-resources MUST be closed on its own, whatever the close of another one throws, and an exception a close throws while another exception is on its way MUST be treated as suppressed by that one (JLS 14.20.3.1).
+Each resource of a Java try-with-resources MUST be closed on its own,
+whatever the close of another one throws, and an exception a close
+throws while another exception is on its way MUST be treated as
+suppressed by that one (JLS 14.20.3.1).
 
 ## REQ-6899
 
@@ -315,7 +393,9 @@ Each resource of a Java try-with-resources MUST be closed on its own, whatever t
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-An enhanced `for` over an array MUST be analyzed as accesses to the array, and one over an `Iterable` as calls of its `iterator()` and of that iterator's `hasNext()` and `next()` (JLS 14.14.2).
+An enhanced `for` over an array MUST be analyzed as accesses to the
+array, and one over an `Iterable` as calls of its `iterator()` and of
+that iterator's `hasNext()` and `next()` (JLS 14.14.2).
 
 ## REQ-5631
 
@@ -323,6 +403,11 @@ An enhanced `for` over an array MUST be analyzed as accesses to the array, and o
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-hir/src/tests.rs, crates/vlie-service/src/navigation.rs]
+- tests: [crates/vlie-hir/src/tests.rs,
+  crates/vlie-service/src/navigation.rs]
 
-Every value an annotation gives its elements MUST belong to a lowered body, in Java and in Kotlin, whatever the annotation is on: a file, a package, a declaration, a parameter, a local or an expression. A name in such a value MUST resolve in the scope of the annotated declaration, and the value MUST take no part in control flow.
+Every value an annotation gives its elements MUST belong to a lowered
+body, in Java and in Kotlin, whatever the annotation is on: a file, a
+package, a declaration, a parameter, a local or an expression. A name in
+such a value MUST resolve in the scope of the annotated declaration, and
+the value MUST take no part in control flow.

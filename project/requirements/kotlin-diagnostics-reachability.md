@@ -12,9 +12,18 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/20-reachability-and-returns/IfWithoutElseFallsThrough.kt, tests/diagnostics/kotlin/20-reachability-and-returns/LabeledLoopJumpsStayInTheFunction.kt, tests/diagnostics/kotlin/20-reachability-and-returns/BreakInWhenLeavesTheLoop.kt, tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsClean.kt, tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsFlagged.kt, tests/diagnostics/kotlin/20-reachability-and-returns/ObjectExpressionFunctionMissingReturnIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/20-reachability-and-returns/IfWithoutElseFallsThrough.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/LabeledLoopJumpsStayInTheFunction.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/BreakInWhenLeavesTheLoop.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsClean.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsFlagged.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ObjectExpressionFunctionMissingReturnIsFlagged.kt]
 
-When a reachable path of a Kotlin block-body function declared to return a type other than Unit or Nothing reaches the closing brace without returning, the flow analysis MUST report K20001 NoReturnInFunctionWithBlockBody.
+When a reachable path of a Kotlin block-body function declared to return
+a type other than Unit or Nothing reaches the closing brace without
+returning, the flow analysis MUST report K20001
+NoReturnInFunctionWithBlockBody.
 
 ## REQ-6552
 
@@ -22,9 +31,16 @@ When a reachable path of a Kotlin block-body function declared to return a type 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInExpressionBody.kt, tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInsideObjectPropertyGetterInExprBodyIsClean.kt, crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs]
+- tests:
+  [tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInExpressionBody.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInsideObjectPropertyGetterInExprBodyIsClean.kt,
+  crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs]
 
-When an unlabeled explicit return targeting an expression-body Kotlin function appears directly inside its expression body (outside any nested lambda, function, object, class, property accessor, constructor, or init block), the syntax analysis MUST report K20002 ReturnInFunctionWithExpressionBody.
+When an unlabeled explicit return targeting an expression-body Kotlin
+function appears directly inside its expression body (outside any nested
+lambda, function, object, class, property accessor, constructor, or init
+block), the syntax analysis MUST report K20002
+ReturnInFunctionWithExpressionBody.
 
 ## REQ-6593
 
@@ -32,6 +48,10 @@ When an unlabeled explicit return targeting an expression-body Kotlin function a
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterReturnIsFlagged.kt, tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterForLoopIsReachable.kt]
+- tests:
+  [tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterForLoopIsReachable.kt]
 
-When a Kotlin function's control-flow graph has expressions with no path from entry, the flow analysis MUST report the warning K20003 UnreachableCode once, at the earliest such expression.
+When a Kotlin function's control-flow graph has expressions with no path
+from entry, the flow analysis MUST report the warning K20003
+UnreachableCode once, at the earliest such expression.

@@ -59,36 +59,102 @@ states:
 | Parent specification     | `SPC-0540` (type inference of function bodies)                                                                                                                                        |
 | Related specifications   | `SPC-0570` (constraint inference engine), `SPC-0580` (applicability, capture, and target typing), `SPC-0560` (Kotlin inference and smart casts)                                       |
 
-Java call inference, JLS §15.12.2 phased overload selection, Kotlin scope-level overload selection, uniform invocation signatures across source, bytecode, and Kotlin JVM-projected declarations, JLS §18.5.2 check-phase dependency ordering (`walk/java_call.rs`), generic varargs binding, independent class/method type-parameter solving, constructor overload resolution, source and bytecode diamond inference (including anonymous diamonds and generic constructors), method references, inherited member and field lookup, and two-stage Kotlin call scheduling are implemented.
+Java call inference, JLS §15.12.2 phased overload selection, Kotlin
+scope-level overload selection, uniform invocation signatures across
+source, bytecode, and Kotlin JVM-projected declarations, JLS §18.5.2
+check-phase dependency ordering (`walk/java_call.rs`), generic varargs
+binding, independent class/method type-parameter solving, constructor
+overload resolution, source and bytecode diamond inference (including
+anonymous diamonds and generic constructors), method references,
+inherited member and field lookup, and two-stage Kotlin call scheduling
+are implemented.
 
 ## Scope
 
-This specification defines how the body walk types method calls, constructor and diamond creations, field/property accesses, and method references: receiver-aware and inherited member lookup, unified `Candidate` construction, Java vs. Kotlin argument scheduling, language-specific overload selection, varargs handling, lambda shape narrowing, and diamond inference.
+This specification defines how the body walk types method calls,
+constructor and diamond creations, field/property accesses, and method
+references: receiver-aware and inherited member lookup, unified
+`Candidate` construction, Java vs. Kotlin argument scheduling,
+language-specific overload selection, varargs handling, lambda shape
+narrowing, and diamond inference.
 
-It is a child of `SPC-0540`. Constraint reduction, incorporation, and JLS §18.4 resolution rules live in `SPC-0570` and `SPC-0580`; Kotlin smart casts and Kotlin-specific language features live in `SPC-0560`.
+It is a child of `SPC-0540`. Constraint reduction, incorporation, and
+JLS §18.4 resolution rules live in `SPC-0570` and `SPC-0580`; Kotlin
+smart casts and Kotlin-specific language features live in `SPC-0560`.
 
 ## Boundary
 
-- **`walk/candidate.rs`**: Builds one uniform `Candidate<'db>` per potentially applicable method, constructor, or top-level function from `DeclProvider` / `declarations_in` — covering Java source, bytecode stubs, local/anonymous classes, and Kotlin source declarations via `vlie_def::jvm_projection`.
-- **`walk/java_call.rs`**: Drives Java invocation scheduling (`schedule_call`), argument leaf splitting (`Arguments::of`), JLS §18.5.2.2 check-phase dependency ordering (`attribute_in_order`), and generic invocation solving (`infer_generic_invocation`).
-- **`walk/call.rs`**: Drives Kotlin call scheduling (`schedule_call`), `infer_call_combine`, receiver and supertype method lookup (`lookup_method_in_type`, `lookup_method_in_type_direct`), constructor diagnosis (`diagnose_constructor_call`), diamond candidate construction and solving (`diamond_constructor_candidates`, `solve_diamond`), and Java-getter-as-Kotlin-property lookup (`java_getter_as_property`).
-- **`walk/overload.rs`**: Implements Java phased applicability (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5 specificity (`more_specific`, `most_specific`), lambda/method-reference shape filtering (`functional_shape`, `lambda_shapes_match`), `search_is_ambiguous`, and call diagnostics (`diagnose_call_application`).
-- **`walk/kotlin_call.rs` and `walk/kotlin_call/`**: Build Kotlin candidates, select within each scope level, map value arguments and report Kotlin call-application diagnostics.
-- **`walk/func.rs`**: Implements method reference typing (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`, `exact_constructor`), SAM extraction (`extract_sam_signature`), and Kotlin call-signature pre-resolution (`resolve_call_signature`, `positions_candidates_disagree_on`).
-- **`walk/resolve.rs`**: Implements `resolve_new_expr_type`, `infer_field_access`, `lookup_field_in_type`, and JLS §6.5.5 lexical nested-type lookup (`resolve_nested_in_lexical_scope`).
+- **`walk/candidate.rs`**: Builds one uniform `Candidate<'db>` per
+  potentially applicable method, constructor, or top-level function from
+  `DeclProvider` / `declarations_in` — covering Java source, bytecode
+  stubs, local/anonymous classes, and Kotlin source declarations via
+  `vlie_def::jvm_projection`.
+- **`walk/java_call.rs`**: Drives Java invocation scheduling
+  (`schedule_call`), argument leaf splitting (`Arguments::of`), JLS
+  §18.5.2.2 check-phase dependency ordering (`attribute_in_order`), and
+  generic invocation solving (`infer_generic_invocation`).
+- **`walk/call.rs`**: Drives Kotlin call scheduling (`schedule_call`),
+  `infer_call_combine`, receiver and supertype method lookup
+  (`lookup_method_in_type`, `lookup_method_in_type_direct`), constructor
+  diagnosis (`diagnose_constructor_call`), diamond candidate
+  construction and solving (`diamond_constructor_candidates`,
+  `solve_diamond`), and Java-getter-as-Kotlin-property lookup
+  (`java_getter_as_property`).
+- **`walk/overload.rs`**: Implements Java phased applicability
+  (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5
+  specificity (`more_specific`, `most_specific`),
+  lambda/method-reference shape filtering (`functional_shape`,
+  `lambda_shapes_match`), `search_is_ambiguous`, and call diagnostics
+  (`diagnose_call_application`).
+- **`walk/kotlin_call.rs` and `walk/kotlin_call/`**: Build Kotlin
+  candidates, select within each scope level, map value arguments and
+  report Kotlin call-application diagnostics.
+- **`walk/func.rs`**: Implements method reference typing
+  (`infer_method_ref_combine`, `ReferenceSite`, `exact_method`,
+  `exact_constructor`), SAM extraction (`extract_sam_signature`), and
+  Kotlin call-signature pre-resolution (`resolve_call_signature`,
+  `positions_candidates_disagree_on`).
+- **`walk/resolve.rs`**: Implements `resolve_new_expr_type`,
+  `infer_field_access`, `lookup_field_in_type`, and JLS §6.5.5 lexical
+  nested-type lookup (`resolve_nested_in_lexical_scope`).
 
-All HIR- and syntax-shaped call preparation—candidate lookup, argument-to-parameter pairing, Kotlin trailing-lambda alignment, extension receiver checks, diamond candidates, deferred-lambda scheduling, and method-reference shaping—stays in `crates/vlie-infer/src/walk/` before entering `walk/solve.rs` and `crates/vlie-infer/src/infer/`. Shaping is not pushed into `InferencePolicy` because policies govern bound reduction, scheduling, and resolution without viewing HIR, keeping `infer/` free of syntax-shaped cases. Method references are not desugared to lambdas because a reference names a declaration whose own parameters and unbound-receiver arity shift drive `REQ-2310` and `REQ-2311`. Cost: call shaping stays large across `walk/{call,java_call,func}.rs` and debugging a call spans both the walk and the solver.
+All HIR- and syntax-shaped call preparation—candidate lookup,
+argument-to-parameter pairing, Kotlin trailing-lambda alignment,
+extension receiver checks, diamond candidates, deferred-lambda
+scheduling, and method-reference shaping—stays in
+`crates/vlie-infer/src/walk/` before entering `walk/solve.rs` and
+`crates/vlie-infer/src/infer/`. Shaping is not pushed into
+`InferencePolicy` because policies govern bound reduction, scheduling,
+and resolution without viewing HIR, keeping `infer/` free of
+syntax-shaped cases. Method references are not desugared to lambdas
+because a reference names a declaration whose own parameters and
+unbound-receiver arity shift drive `REQ-2310` and `REQ-2311`. Cost: call
+shaping stays large across `walk/{call,java_call,func}.rs` and debugging
+a call spans both the walk and the solver.
 
 ## Behaviour
 
 ### Invocation signature model (`walk/candidate.rs`)
 
-Every method, constructor, or top-level function considered by invocation inference has a `Candidate<'db>` signature:
+Every method, constructor, or top-level function considered by
+invocation inference has a `Candidate<'db>` signature:
 
-- Stores `name: ResolvedName`, `method_name`, `type_params: Option<OwnTypeParams>`, `params`, `result`, `varargs`, `polymorphic_signature`, `throws`, `thrown`, `accessible`, `is_abstract`, and `cls_subst`.
-- Raw receivers erase `type_params`, `params`, `result`, and `thrown` per JLS §4.8.
-- Class-level type parameters (`cls_subst`, capture-converted on Java receivers via `java_captured_type_args`) are substituted separately from the method's own type parameters (`OwnTypeParams.owner` = `vlie_def::method_type_param_owner`, distinct from the declaring class's `TypeId`), so class-level and method-level type parameters at the same index (such as `Optional<T>` and `orElseThrow<X>`) never collide (REQ-8553).
-- Generic type parameters in method parameter and return `TypeRef`s resolve to `TypeKind::TypeParam { owner, index }` placeholders via `resolve_type_ref_with_type_params`.
+- Stores `name: ResolvedName`, `method_name`,
+  `type_params: Option<OwnTypeParams>`, `params`, `result`, `varargs`,
+  `polymorphic_signature`, `throws`, `thrown`, `accessible`,
+  `is_abstract`, and `cls_subst`.
+- Raw receivers erase `type_params`, `params`, `result`, and `thrown`
+  per JLS §4.8.
+- Class-level type parameters (`cls_subst`, capture-converted on Java
+  receivers via `java_captured_type_args`) are substituted separately
+  from the method's own type parameters (`OwnTypeParams.owner` =
+  `vlie_def::method_type_param_owner`, distinct from the declaring
+  class's `TypeId`), so class-level and method-level type parameters at
+  the same index (such as `Optional<T>` and `orElseThrow<X>`) never
+  collide (REQ-8553).
+- Generic type parameters in method parameter and return `TypeRef`s
+  resolve to `TypeKind::TypeParam { owner, index }` placeholders via
+  `resolve_type_ref_with_type_params`.
 
 ### Java vs. Kotlin call scheduling
 
@@ -96,112 +162,527 @@ Every method, constructor, or top-level function considered by invocation infere
 
 Java calls follow JLS §15.12.2 and §18.5:
 
-1. `java_call::schedule_call` evaluates the outer instance (if any), receiver, and every argument with no expected type — no target is guessed from candidates before selection. Standalone expressions get their types; explicitly typed lambdas are attributed with their declared parameters; nested generic invocations and diamonds keep their `NestedCall` contexts open; implicitly typed lambdas and inexact method references wait.
-2. Overload selection (`overload::CallSelection`) runs JLS §15.12.2 phases — strict, loose (with boxing/unboxing), and variable-arity — and selects the unique most-specific candidate (JLS §15.12.2.5, REQ-8380). When no overload applies, inference takes a recovery candidate through `CallSelection::typed_candidate` alongside precise `J11001`–`J11004` diagnostics (REQ-8403) rather than scoring candidates by parameter-match closeness.
-3. For generic invocations, `Arguments::of` pairs each argument (splitting poly conditional and switch results via `split_leaves`) with its formal parameter (expanding varargs via `formal_at`), and `attribute_in_order` runs the JLS §18.5.2.2 check phase — attributing waiting lambdas and inexact method references in input/output dependency order (breaking cycles by first waiting argument), joining `NestedCall`, `JoinedLambda`, and generic `MethodRef` contexts into `solve::solve_joint`.
-4. For non-generic invocations, invocations with explicit method type arguments, and constructors, `walk/call.rs::check_selected_arguments` invokes the unified check phase in `walk/java_call.rs` (`check_arguments` / `check_against_formal` / `finish_lambda`, alongside `attribute_in_order`), attributing waiting Java lambda arguments — including overloaded calls and variable-arity tail arguments — once against the chosen method or constructor's instantiated parameter type (REQ-5700), setting parameter types and target return type and recording the functional-interface type. Explicit method type arguments substitute into the formal parameters before lambda attribution.
+1. `java_call::schedule_call` evaluates the outer instance (if any),
+   receiver, and every argument with no expected type — no target is
+   guessed from candidates before selection. Standalone expressions get
+   their types; explicitly typed lambdas are attributed with their
+   declared parameters; nested generic invocations and diamonds keep
+   their `NestedCall` contexts open; implicitly typed lambdas and
+   inexact method references wait.
+2. Overload selection (`overload::CallSelection`) runs JLS §15.12.2
+   phases — strict, loose (with boxing/unboxing), and variable-arity —
+   and selects the unique most-specific candidate (JLS §15.12.2.5,
+   REQ-8380). When no overload applies, inference takes a recovery
+   candidate through `CallSelection::typed_candidate` alongside precise
+   `J11001`–`J11004` diagnostics (REQ-8403) rather than scoring
+   candidates by parameter-match closeness.
+3. For generic invocations, `Arguments::of` pairs each argument
+   (splitting poly conditional and switch results via `split_leaves`)
+   with its formal parameter (expanding varargs via `formal_at`), and
+   `attribute_in_order` runs the JLS §18.5.2.2 check phase — attributing
+   waiting lambdas and inexact method references in input/output
+   dependency order (breaking cycles by first waiting argument), joining
+   `NestedCall`, `JoinedLambda`, and generic `MethodRef` contexts into
+   `solve::solve_joint`.
+4. For non-generic invocations, invocations with explicit method type
+   arguments, and constructors, `walk/call.rs::check_selected_arguments`
+   invokes the unified check phase in `walk/java_call.rs`
+   (`check_arguments` / `check_against_formal` / `finish_lambda`,
+   alongside `attribute_in_order`), attributing waiting Java lambda
+   arguments — including overloaded calls and variable-arity tail
+   arguments — once against the chosen method or constructor's
+   instantiated parameter type (REQ-5700), setting parameter types and
+   target return type and recording the functional-interface type.
+   Explicit method type arguments substitute into the formal parameters
+   before lambda attribution.
 
-For Java and Kotlin method and constructor calls with no applicable or uniquely most specific overload, selection retains the same-name declaration candidates as owned IDs in the inference result for navigation (SPC-0280). Java constructor creations, diamond creations, Java delegations, and Kotlin source delegations use their constructor selection. Kotlin method calls collect rejected receiver members and further visible callable layers after selection fails. Recovery typing uses the selected recovery candidate.
+For Java and Kotlin method and constructor calls with no applicable or
+uniquely most specific overload, selection retains the same-name
+declaration candidates as owned IDs in the inference result for
+navigation (SPC-0280). Java constructor creations, diamond creations,
+Java delegations, and Kotlin source delegations use their constructor
+selection. Kotlin method calls collect rejected receiver members and
+further visible callable layers after selection fails. Recovery typing
+uses the selected recovery candidate.
 
 #### Kotlin calls (`walk/call.rs`)
 
-Kotlin calls use two-stage callback scheduling in `call::schedule_call`. Both receiver-member and scope-resolved overload selection map named arguments, omitted defaults, and varargs to the call’s argument order before comparing applicability:
+Kotlin calls use two-stage callback scheduling in `call::schedule_call`.
+Both receiver-member and scope-resolved overload selection map named
+arguments, omitted defaults, and varargs to the call’s argument order
+before comparing applicability:
 
 1. Evaluate the receiver standalone, with no expected type.
-2. Pre-resolve per-argument expected types via `resolve_call_signature` / `class_call_signature` (walking supertypes when inherited, REQ-2301, REQ-5776), filtering candidates by `potentially_applicable` and `usable_for_lambdas` and suppressing positions where potentially applicable candidates disagree (`positions_candidates_disagree_on`, filtering out non-functional primitive/array parameters per REQ-5770, and in Kotlin a parameter that is a Kotlin interface declared without `fun`, so `value { v -> v.length }` beside `value(handler: Handler)` takes `value(handler: (String) -> Int)`). For calls passing a lambda or method reference, `usable_for_lambdas` skips any candidate whose callback function or SAM parameter types contain `Error` (the SAM return position is exempt because callee type parameters there solve from the callback body); if no candidate is usable, `None` is returned so no broken target is pushed into a callback.
-3. Split arguments syntactically into plain arguments and callbacks (`Expr::Lambda` / `Expr::MethodRef`): if both exist, evaluate plain arguments first in original order, re-resolve the signature with their concrete types, and push refined expected types to callbacks in original order (REQ-2350). Calls without callbacks evaluate all arguments in lexical order (REQ-2352). Type parameters appearing only in a callback's return position solve from the callback body's inferred return type (REQ-2351).
+2. Pre-resolve per-argument expected types via `resolve_call_signature`
+   / `class_call_signature` (walking supertypes when inherited,
+   REQ-2301, REQ-5776), filtering candidates by `potentially_applicable`
+   and `usable_for_lambdas` and suppressing positions where potentially
+   applicable candidates disagree (`positions_candidates_disagree_on`,
+   filtering out non-functional primitive/array parameters per REQ-5770,
+   and in Kotlin a parameter that is a Kotlin interface declared without
+   `fun`, so `value { v -> v.length }` beside `value(handler: Handler)`
+   takes `value(handler: (String) -> Int)`). For calls passing a lambda
+   or method reference, `usable_for_lambdas` skips any candidate whose
+   callback function or SAM parameter types contain `Error` (the SAM
+   return position is exempt because callee type parameters there solve
+   from the callback body); if no candidate is usable, `None` is
+   returned so no broken target is pushed into a callback.
+3. Split arguments syntactically into plain arguments and callbacks
+   (`Expr::Lambda` / `Expr::MethodRef`): if both exist, evaluate plain
+   arguments first in original order, re-resolve the signature with
+   their concrete types, and push refined expected types to callbacks in
+   original order (REQ-2350). Calls without callbacks evaluate all
+   arguments in lexical order (REQ-2352). Type parameters appearing only
+   in a callback's return position solve from the callback body's
+   inferred return type (REQ-2351).
 
-The callback and mapped-member paths use the same Kotlin argument mapping as selection and inference. For library extensions, the ambiguity check can group mapped declarations with equal parameter lists, vararg status, and default counts when each is at least as specific as the other. Receiver specificity compares the declared extension receiver types, using the receiver classifier when its declared type is unresolved.
+The callback and mapped-member paths use the same Kotlin argument
+mapping as selection and inference. For library extensions, the
+ambiguity check can group mapped declarations with equal parameter
+lists, vararg status, and default counts when each is at least as
+specific as the other. Receiver specificity compares the declared
+extension receiver types, using the receiver classifier when its
+declared type is unresolved.
 
-Kotlin specificity compares parameter types by subtyping. Between unrelated number types an `Int` parameter beats any other integer and a `Short` a `Byte`, a `UInt` and a `UShort` do the same among the unsigned types, and a `Double` beats a `Float` (`kotlin_view::is_preferred_number`). So `f(1)` picks `f(Short)` over `f(Byte)`, while `f(Long)` against `f(Short)` is ambiguous (`K06008`).
+Kotlin specificity compares parameter types by subtyping. Between
+unrelated number types an `Int` parameter beats any other integer and a
+`Short` a `Byte`, a `UInt` and a `UShort` do the same among the unsigned
+types, and a `Double` beats a `Float`
+(`kotlin_view::is_preferred_number`). So `f(1)` picks `f(Short)` over
+`f(Byte)`, while `f(Long)` against `f(Short)` is ambiguous (`K06008`).
 
-- **Varargs in overload selection (`walk/kotlin_call/selection.rs`)**: A function with a `vararg` parameter competes with the others, each of its arguments checked against the element type. Between two equally specific candidates the one without a `vararg` parameter wins.
-- **Class names as callees (`walk/call.rs`)**: A name that is a class calls one of its constructors that takes the arguments. When none does, and for an interface or an object, the `invoke` operator of the class's companion or of the object answers. A SAM conversion constructs a `fun interface` or a Java functional interface.
-- **Constructor calls (`infer_constructor_call`)**: The class's type parameters are inferred from the arguments and the expected type as a function's are. A constructor that would take the arguments but isn't visible reports `K04002`, in a call, a supertype's constructor call and `super(...)` alike.
+- **Varargs in overload selection (`walk/kotlin_call/selection.rs`)**: A
+  function with a `vararg` parameter competes with the others, each of
+  its arguments checked against the element type. Between two equally
+  specific candidates the one without a `vararg` parameter wins.
+- **Class names as callees (`walk/call.rs`)**: A name that is a class
+  calls one of its constructors that takes the arguments. When none
+  does, and for an interface or an object, the `invoke` operator of the
+  class's companion or of the object answers. A SAM conversion
+  constructs a `fun interface` or a Java functional interface.
+- **Constructor calls (`infer_constructor_call`)**: The class's type
+  parameters are inferred from the arguments and the expected type as a
+  function's are. A constructor that would take the arguments but isn't
+  visible reports `K04002`, in a call, a supertype's constructor call
+  and `super(...)` alike.
 
 ### Package-qualified calls
 
-A Kotlin call `a.b.f()` whose first name means no value or type is a call of the workspace's source top-level functions `f` in package `a.b` (`package_qualified_functions`, `walk/call.rs`), selected as a receiverless call is. A private function of another file is no candidate.
+A Kotlin call `a.b.f()` whose first name means no value or type is a
+call of the workspace's source top-level functions `f` in package `a.b`
+(`package_qualified_functions`, `walk/call.rs`), selected as a
+receiverless call is. A private function of another file is no
+candidate.
 
 ### Inherited member lookup and field access
 
-- **Receiver-aware lookup**: When the receiver is `Applied(T, args, outer)`, `lookup_method_in_type` searches `T` and its `parameterized_supertypes` closure (after `capture_receiver`) before falling back to scope-based resolution (REQ-2300, REQ-2320). Simple-name calls inside a local or anonymous class to its own declared methods read signatures via `vlie_hir::local_or_anon_member_method` (including generic methods), and a local class constructor's explicit or implicit `super(...)` call resolves its superclass through `supertypes::local_supertypes` / `local_superclass` because `DeclProvider::superclass` does not cover `DeclOrigin::Local`.
-- After Java overload selection, `infer_call_combine` checks whether the selected method needs an instance. A simple call uses the nearest enclosing class that declares or inherits the method. A type qualifier supplies no instance. When that receiver is unavailable, inference reports `J07001` and retains the selected method and result type (`SPC-1160`).
-- **Java record synthesis**: Record canonical constructors and component accessors are synthesized during ItemTree extraction, so `new Point(1, 2)` and `point.x` resolve with the component types (REQ-8488, REQ-8489).
-- Java arrays, type variables, captures and intersections search `java.lang.Object` when their bounds supply no method of the requested name. The resulting receiver selection drives both typing and applicability diagnostics. Array `clone()` returns the array type (JLS 10.7). The result of `getClass()` uses the erasure of the original receiver (JLS 4.3.2).
-- Record creations use the canonical constructor and any declared overloads (REQ-8488, REQ-8489). Source and local records supply component types through the declaration collector, including implicit parameters of compact constructors. Compiled records supply their class-file constructors.
+- **Receiver-aware lookup**: When the receiver is
+  `Applied(T, args, outer)`, `lookup_method_in_type` searches `T` and
+  its `parameterized_supertypes` closure (after `capture_receiver`)
+  before falling back to scope-based resolution (REQ-2300, REQ-2320).
+  Simple-name calls inside a local or anonymous class to its own
+  declared methods read signatures via
+  `vlie_hir::local_or_anon_member_method` (including generic methods),
+  and a local class constructor's explicit or implicit `super(...)` call
+  resolves its superclass through `supertypes::local_supertypes` /
+  `local_superclass` because `DeclProvider::superclass` does not cover
+  `DeclOrigin::Local`.
+- After Java overload selection, `infer_call_combine` checks whether the
+  selected method needs an instance. A simple call uses the nearest
+  enclosing class that declares or inherits the method. A type qualifier
+  supplies no instance. When that receiver is unavailable, inference
+  reports `J07001` and retains the selected method and result type
+  (`SPC-1160`).
+- **Java record synthesis**: Record canonical constructors and component
+  accessors are synthesized during ItemTree extraction, so
+  `new Point(1, 2)` and `point.x` resolve with the component types
+  (REQ-8488, REQ-8489).
+- Java arrays, type variables, captures and intersections search
+  `java.lang.Object` when their bounds supply no method of the requested
+  name. The resulting receiver selection drives both typing and
+  applicability diagnostics. Array `clone()` returns the array type (JLS
+  10.7). The result of `getClass()` uses the erasure of the original
+  receiver (JLS 4.3.2).
+- Record creations use the canonical constructor and any declared
+  overloads (REQ-8488, REQ-8489). Source and local records supply
+  component types through the declaration collector, including implicit
+  parameters of compact constructors. Compiled records supply their
+  class-file constructors.
 - **Cross-hierarchy selection and ordering**:
-- `CallMembers` filters out inaccessible members, private supertype methods, and interface statics; `inherited_overload_owner` checks the combined candidate set across the hierarchy first so a stricter inherited overload (such as `put(long, long)`) beats a looser subclass overload (`put(Long, Long)`).
-- `overriders_first` orders supertypes so an overriding subinterface answers before an overridden superinterface (REQ-5716).
-- Two passes of decreasing strictness prevent a same-named, inapplicable member on a subclass from shadowing an applicable inherited overload (REQ-2321).
-- `most_specific_inherited_result` implements JLS §15.12.2.5 (`Types.mergeAbstracts`) to pick the abstract superinterface method with the most specific return type among override-equivalent signatures.
-- Kotlin explicit-receiver calls select among all applicable members of the receiver type before consulting the scope tower for applicable extensions. Recovery among inapplicable members is available after the extension search.
-- **Read-only applicability and check-phase poly re-typing (JLS §18.5.1–§18.5.2)**: During Java overload selection, `walk/overload.rs::is_applicable` (`solve_for_applicability` / `nested_call_fits`) checks nested generic calls, diamonds, and reference conditionals read-only (`&InferenceContext`) without writing provisional expression types or diagnostics. After selection chooses a winner, the check phase invokes `retype_and_record_poly_argument` (`retype_poly_argument`) to re-type poly arguments against the selected candidate's formal parameter and record final expression types (REQ-2322, REQ-2323).
-- **Field and property access (`walk/resolve.rs::infer_field_access`)**: Handles captured receivers, type-parameter bounds, primitive dereference (`J08003`), Java array `.length` (including `J04004`), package-qualified static prefixes, Kotlin multi-file facades, inherited fields via `parameterized_supertypes`, and Java `getX`/`isX` getters read as Kotlin properties (`java_getter_as_property`, REQ-9917). A Kotlin package-qualified selection can resolve to a non-extension property declared in workspace source. A value or type with the leading segment's name hides the package. Inference records the declaring file facade and member index for the property and uses its type from the declaring file.
-- **Lexical nested-type resolution (JLS §6.5.5)**: `resolve_type_ref_with_owner` and `resolve_type_ref_with_type_params` search the declaring class's nested types and lexically enclosing classes outward before imports and packages (REQ-2324).
+- `CallMembers` filters out inaccessible members, private supertype
+  methods, and interface statics; `inherited_overload_owner` checks the
+  combined candidate set across the hierarchy first so a stricter
+  inherited overload (such as `put(long, long)`) beats a looser subclass
+  overload (`put(Long, Long)`).
+- `overriders_first` orders supertypes so an overriding subinterface
+  answers before an overridden superinterface (REQ-5716).
+- Two passes of decreasing strictness prevent a same-named, inapplicable
+  member on a subclass from shadowing an applicable inherited overload
+  (REQ-2321).
+- `most_specific_inherited_result` implements JLS §15.12.2.5
+  (`Types.mergeAbstracts`) to pick the abstract superinterface method
+  with the most specific return type among override-equivalent
+  signatures.
+- Kotlin explicit-receiver calls select among all applicable members of
+  the receiver type before consulting the scope tower for applicable
+  extensions. Recovery among inapplicable members is available after the
+  extension search.
+- **Read-only applicability and check-phase poly re-typing (JLS
+  §18.5.1–§18.5.2)**: During Java overload selection,
+  `walk/overload.rs::is_applicable` (`solve_for_applicability` /
+  `nested_call_fits`) checks nested generic calls, diamonds, and
+  reference conditionals read-only (`&InferenceContext`) without writing
+  provisional expression types or diagnostics. After selection chooses a
+  winner, the check phase invokes `retype_and_record_poly_argument`
+  (`retype_poly_argument`) to re-type poly arguments against the
+  selected candidate's formal parameter and record final expression
+  types (REQ-2322, REQ-2323).
+- **Field and property access (`walk/resolve.rs::infer_field_access`)**:
+  Handles captured receivers, type-parameter bounds, primitive
+  dereference (`J08003`), Java array `.length` (including `J04004`),
+  package-qualified static prefixes, Kotlin multi-file facades,
+  inherited fields via `parameterized_supertypes`, and Java `getX`/`isX`
+  getters read as Kotlin properties (`java_getter_as_property`,
+  REQ-9917). A Kotlin package-qualified selection can resolve to a
+  non-extension property declared in workspace source. A value or type
+  with the leading segment's name hides the package. Inference records
+  the declaring file facade and member index for the property and uses
+  its type from the declaring file.
+- **Lexical nested-type resolution (JLS §6.5.5)**:
+  `resolve_type_ref_with_owner` and `resolve_type_ref_with_type_params`
+  search the declaring class's nested types and lexically enclosing
+  classes outward before imports and packages (REQ-2324).
 
 ### Varargs
 
-- Java calls to a signature-polymorphic method use standalone argument types and the invocation result rules in `SPC-0580`. `DeclaredSignature`, `Declared`, and `Candidate` preserve the declaration flag independently of variable arity. Kotlin calls use ordinary parameter matching.
+- Java calls to a signature-polymorphic method use standalone argument
+  types and the invocation result rules in `SPC-0580`.
+  `DeclaredSignature`, `Declared`, and `Candidate` preserve the
+  declaration flag independently of variable arity. Kotlin calls use
+  ordinary parameter matching.
 
-- **Flagged-array representation and cross-language asymmetry**: Java source `T...` parameters (methods, constructors, and record components, with outer or element nullability determined by the annotation family in SPC-0500), bytecode (`ACC_VARARGS` read into both `MemberKind::Method::is_vararg` and `MemberKind::Constructor::is_vararg` in `vlie-stubs/src/class_parser.rs` and mapped to `Modifiers::VARARG` in `vlie-def/src/decl_provider.rs`), and Kotlin's JVM projection (`jvm_projection.rs`) model varargs parameters as a `Modifiers::VARARG`-flagged `TypeRef::Array` (`T[]`), not bare `T`. Modeling Java `T...` as flagged `T[]` allows overload resolution to expand the varargs tail (`T` per element) and accept a direct `T[]` argument while distinguishing `T...` from plain `T[]` strictly through `Modifiers::VARARG` rather than a trailing-array heuristic (REQ-2346, REQ-7911). By contrast, Kotlin's declared view (`collector/kotlin/decl.rs`) keeps `Modifiers::VARARG` on the unwrapped element type `T` (matching `Candidate::params`).
-- **Propagation and consumer invariants**: `vlie-resolve::bytecode_member_arity`, `vlie-infer::member_parameters::declared_signature`, `Candidate::of`, and `walk/func.rs::own_candidate_param_refs` all key off `Modifiers::VARARG` (`Candidate::varargs`). Every declaration origin and every consumer that builds, substitutes, or compares parameter lists must preserve `Modifiers::VARARG`, because dropping or ignoring the flag silently treats `T...` as `T[]` (which JLS §8.4.2 signature/override-equivalence in `MethodSignature` and synthesized record fields and accessors for varargs record components deliberately rely upon). Preserving the flag also lets `J11004` (`VarargsArgumentMismatch`) pinpoint the specific non-convertible element argument of a single varargs candidate while keeping direct `T[]` passes valid.
-- **Arity, expansion, and coupling invariants**: Arity checks accept `arg_count + 1 >= params.len` for varargs candidates (REQ-2330). Varargs arity eligibility (REQ-2330), element expansion (REQ-2331), nested poly-expression target propagation and joint solving (REQ-2333), and JLS §15.12.2.5 most-specific selection (REQ-2334) are coupled constraints that cannot be relaxed independently: enabling varargs arity without nested poly target propagation and joint solving causes nested generic calls like `Stream.of(Tuple.of(Tuple.of(1, 1), "a"))` to fail invariant outer checks, and enabling varargs arity without most-specific comparison across all applicable candidates allows an unconstrained generic varargs sibling (`of(T...)`) to beat a more specific fixed-arity overload (`of(Comparator<? super T>, T)`).
-- **Source and bytecode expansion**: Both source and classpath callees walk `parameterized_supertypes` to the declaring ancestor via unified `Candidate::of` (`walk/candidate.rs`, REQ-2344) and `resolve_call_signature` / `class_call_signature` (`walk/func.rs`), converting wildcard receiver arguments through `java_captured_type_args` (Java) or `type_args_as_solved` (Kotlin, REQ-2345). For Java, vararg element expansion happens in the check phase (`walk/java_call.rs::formal_at`, REQ-2331, REQ-8550, REQ-8552) rather than pre-selection, while a single trailing array-typed argument takes the direct array pass per JLS §15.12.4.2 (REQ-2332). For Kotlin, `generic_param_types` folds `ctx.current_expected` into early expected-type computation when resolved (REQ-2333), and `walk/func.rs::expand_vararg_params` expands trailing arguments past fixed arity to the element type; at equal arity (`arg_count == declared.len`), `vararg_slot_takes_element` distinguishes direct-array/`null` pass (array type), element pass (element type), or undecided (`None`, pushing no guess).
-- `lookup_method_in_type_direct` compares applicable candidates with JLS §15.12.2.5 specificity over fixed and variadic shapes (REQ-2334).
+- **Flagged-array representation and cross-language asymmetry**: Java
+  source `T...` parameters (methods, constructors, and record
+  components, with outer or element nullability determined by the
+  annotation family in SPC-0500), bytecode (`ACC_VARARGS` read into both
+  `MemberKind::Method::is_vararg` and
+  `MemberKind::Constructor::is_vararg` in
+  `vlie-stubs/src/class_parser.rs` and mapped to `Modifiers::VARARG` in
+  `vlie-def/src/decl_provider.rs`), and Kotlin's JVM projection
+  (`jvm_projection.rs`) model varargs parameters as a
+  `Modifiers::VARARG`-flagged `TypeRef::Array` (`T[]`), not bare `T`.
+  Modeling Java `T...` as flagged `T[]` allows overload resolution to
+  expand the varargs tail (`T` per element) and accept a direct `T[]`
+  argument while distinguishing `T...` from plain `T[]` strictly through
+  `Modifiers::VARARG` rather than a trailing-array heuristic (REQ-2346,
+  REQ-7911). By contrast, Kotlin's declared view
+  (`collector/kotlin/decl.rs`) keeps `Modifiers::VARARG` on the
+  unwrapped element type `T` (matching `Candidate::params`).
+- **Propagation and consumer invariants**:
+  `vlie-resolve::bytecode_member_arity`,
+  `vlie-infer::member_parameters::declared_signature`, `Candidate::of`,
+  and `walk/func.rs::own_candidate_param_refs` all key off
+  `Modifiers::VARARG` (`Candidate::varargs`). Every declaration origin
+  and every consumer that builds, substitutes, or compares parameter
+  lists must preserve `Modifiers::VARARG`, because dropping or ignoring
+  the flag silently treats `T...` as `T[]` (which JLS §8.4.2
+  signature/override-equivalence in `MethodSignature` and synthesized
+  record fields and accessors for varargs record components deliberately
+  rely upon). Preserving the flag also lets `J11004`
+  (`VarargsArgumentMismatch`) pinpoint the specific non-convertible
+  element argument of a single varargs candidate while keeping direct
+  `T[]` passes valid.
+- **Arity, expansion, and coupling invariants**: Arity checks accept
+  `arg_count + 1 >= params.len` for varargs candidates (REQ-2330).
+  Varargs arity eligibility (REQ-2330), element expansion (REQ-2331),
+  nested poly-expression target propagation and joint solving
+  (REQ-2333), and JLS §15.12.2.5 most-specific selection (REQ-2334) are
+  coupled constraints that cannot be relaxed independently: enabling
+  varargs arity without nested poly target propagation and joint solving
+  causes nested generic calls like
+  `Stream.of(Tuple.of(Tuple.of(1, 1), "a"))` to fail invariant outer
+  checks, and enabling varargs arity without most-specific comparison
+  across all applicable candidates allows an unconstrained generic
+  varargs sibling (`of(T...)`) to beat a more specific fixed-arity
+  overload (`of(Comparator<? super T>, T)`).
+- **Source and bytecode expansion**: Both source and classpath callees
+  walk `parameterized_supertypes` to the declaring ancestor via unified
+  `Candidate::of` (`walk/candidate.rs`, REQ-2344) and
+  `resolve_call_signature` / `class_call_signature` (`walk/func.rs`),
+  converting wildcard receiver arguments through
+  `java_captured_type_args` (Java) or `type_args_as_solved` (Kotlin,
+  REQ-2345). For Java, vararg element expansion happens in the check
+  phase (`walk/java_call.rs::formal_at`, REQ-2331, REQ-8550, REQ-8552)
+  rather than pre-selection, while a single trailing array-typed
+  argument takes the direct array pass per JLS §15.12.4.2 (REQ-2332).
+  For Kotlin, `generic_param_types` folds `ctx.current_expected` into
+  early expected-type computation when resolved (REQ-2333), and
+  `walk/func.rs::expand_vararg_params` expands trailing arguments past
+  fixed arity to the element type; at equal arity
+  (`arg_count == declared.len`), `vararg_slot_takes_element`
+  distinguishes direct-array/`null` pass (array type), element pass
+  (element type), or undecided (`None`, pushing no guess).
+- `lookup_method_in_type_direct` compares applicable candidates with JLS
+  §15.12.2.5 specificity over fixed and variadic shapes (REQ-2334).
 
 ### Constructors and diamond inference
 
-- **Constructor overload resolution (`walk/call.rs::diagnose_constructor_call`)**: Runs JLS §15.9.3 / §8.8.7.1 phased overload selection for Java `new` expressions, anonymous class creations, and `this(...)`/`super(...)` calls — filtering inaccessible and cross-package `protected` constructors (JLS §6.6.2.2), checking default zero-argument constructors on source and local classes, recording `constructor_resolutions`, solving generic constructors via `java_call::infer_generic_invocation`, and diagnosing argument mismatches (`J11001`, `J11002`, `J11003`, `J11004`, `J11006`). Local constructors use the declaring body's member indices and class type parameters. Local and anonymous declarations share their enclosing top-level class's private access (JLS 6.6.1).
-- After selecting a non-diamond constructor (`new`, `super(...)`, `this(...)`), `diagnose_constructor_call` completes deferred poly arguments (generic method invocations still at applicability inference, diamonds, lambdas, and method references): generic constructors run `java_call::infer_generic_invocation` (and `finish`), while non-generic constructors run `check_selected_arguments` -> `java_call::check_arguments`, re-typing each poly argument via `retype_and_record_poly_argument` against the selected constructor's instantiated formal parameter (or varargs element type via `formal_at`), skipping any formal that still names unsubstituted class or own type parameters, so `method_type_args` and final expression types are recorded for downstream invocation lints (`J09016`, `J09017`, `J09011`).
-- **Diamond inference (`diamond_constructor_candidates`, `solve_diamond`)**: Handles source classes, bytecode classes, local classes, anonymous diamond creations (including interfaces `new Publisher<> {}`), and generic constructors by combining class type parameters (`0..cls_count`) and constructor type parameters (`cls_count..`) into synthetic generic candidates with distinct owners for JLS §18.5.4 specificity (REQ-2302).
-- Target types propagate through supertype chains (`Set<String> s = new TreeSet<>(cmp)`).
-- **Poly arguments and conditionals (`REQ-5642`, `REQ-5644`)**: A reference conditional argument to a diamond constrains the constructor parameter by each arm independently (and takes the parameter's type per JLS §15.25.3 when both arms fit). `solve_diamond` retypes poly arguments (generic calls, nested diamonds, and conditionals with a poly arm) against the provisional solution from the remaining arguments even without an outer target.
-- **Two-step diamond diagnosis and applicability**: `diagnose_constructor_call` runs `diagnose_call_application` in diamond mode with no arity pre-filter across overloads, reporting `J10001 DiamondInferenceFailure` on failed selection (keeping `J11003`/`J11004` only when a single constructor rejects an argument whose parameter mentions no type parameter). When constructor selection succeeds, `diamond_applicability_fails` runs an argument-only applicability solve (excluding the target type so target-only contradictions remain `J08001` rather than `J10001`) and fires `J10001` if every arity-matching constructor produces contradictory bounds. Diamonds on non-generic types also report `J10001` (REQ-6019, REQ-6020); unchecked diamond conversions erase the created type per JLS §18.5.2.1.
-- **Anonymous diamond creations**: Run constructor selection against the extended class (`diagnose_constructor_call` with `diamond = true`) followed by `check_anonymous_diamond`, which verifies denotability (`Solution::denotable`) and reports `J10001` on capture or intersection arguments.
+- **Constructor overload resolution
+  (`walk/call.rs::diagnose_constructor_call`)**: Runs JLS §15.9.3 /
+  §8.8.7.1 phased overload selection for Java `new` expressions,
+  anonymous class creations, and `this(...)`/`super(...)` calls —
+  filtering inaccessible and cross-package `protected` constructors (JLS
+  §6.6.2.2), checking default zero-argument constructors on source and
+  local classes, recording `constructor_resolutions`, solving generic
+  constructors via `java_call::infer_generic_invocation`, and diagnosing
+  argument mismatches (`J11001`, `J11002`, `J11003`, `J11004`,
+  `J11006`). Local constructors use the declaring body's member indices
+  and class type parameters. Local and anonymous declarations share
+  their enclosing top-level class's private access (JLS 6.6.1).
+- After selecting a non-diamond constructor (`new`, `super(...)`,
+  `this(...)`), `diagnose_constructor_call` completes deferred poly
+  arguments (generic method invocations still at applicability
+  inference, diamonds, lambdas, and method references): generic
+  constructors run `java_call::infer_generic_invocation` (and `finish`),
+  while non-generic constructors run `check_selected_arguments` ->
+  `java_call::check_arguments`, re-typing each poly argument via
+  `retype_and_record_poly_argument` against the selected constructor's
+  instantiated formal parameter (or varargs element type via
+  `formal_at`), skipping any formal that still names unsubstituted class
+  or own type parameters, so `method_type_args` and final expression
+  types are recorded for downstream invocation lints (`J09016`,
+  `J09017`, `J09011`).
+- **Diamond inference (`diamond_constructor_candidates`,
+  `solve_diamond`)**: Handles source classes, bytecode classes, local
+  classes, anonymous diamond creations (including interfaces
+  `new Publisher<> {}`), and generic constructors by combining class
+  type parameters (`0..cls_count`) and constructor type parameters
+  (`cls_count..`) into synthetic generic candidates with distinct owners
+  for JLS §18.5.4 specificity (REQ-2302).
+- Target types propagate through supertype chains
+  (`Set<String> s = new TreeSet<>(cmp)`).
+- **Poly arguments and conditionals (`REQ-5642`, `REQ-5644`)**: A
+  reference conditional argument to a diamond constrains the constructor
+  parameter by each arm independently (and takes the parameter's type
+  per JLS §15.25.3 when both arms fit). `solve_diamond` retypes poly
+  arguments (generic calls, nested diamonds, and conditionals with a
+  poly arm) against the provisional solution from the remaining
+  arguments even without an outer target.
+- **Two-step diamond diagnosis and applicability**:
+  `diagnose_constructor_call` runs `diagnose_call_application` in
+  diamond mode with no arity pre-filter across overloads, reporting
+  `J10001 DiamondInferenceFailure` on failed selection (keeping
+  `J11003`/`J11004` only when a single constructor rejects an argument
+  whose parameter mentions no type parameter). When constructor
+  selection succeeds, `diamond_applicability_fails` runs an
+  argument-only applicability solve (excluding the target type so
+  target-only contradictions remain `J08001` rather than `J10001`) and
+  fires `J10001` if every arity-matching constructor produces
+  contradictory bounds. Diamonds on non-generic types also report
+  `J10001` (REQ-6019, REQ-6020); unchecked diamond conversions erase the
+  created type per JLS §18.5.2.1.
+- **Anonymous diamond creations**: Run constructor selection against the
+  extended class (`diagnose_constructor_call` with `diamond = true`)
+  followed by `check_anonymous_diamond`, which verifies denotability
+  (`Solution::denotable`) and reports `J10001` on capture or
+  intersection arguments.
 - Legacy `TypeVariableOccursMoreThanOnce` is not modeled (REQ-2304).
 
 ### Method references (`walk/func.rs`)
 
-Bound references on local and anonymous classes use the full method set from `ReferenceSite`. The target function type selects among overloads, including methods of equal arity.
+Bound references on local and anonymous classes use the full method set
+from `ReferenceSite`. The target function type selects among overloads,
+including methods of equal arity.
 
-`infer_method_ref_combine` resolves `receiver::method`, `Type::method`, `Type::new`, and `T[]::new`. `ReferencedMethod` is built once from `Candidate::of` for both source and bytecode declarations so standalone instantiation and joint solving read the same signature:
+`infer_method_ref_combine` resolves `receiver::method`, `Type::method`,
+`Type::new`, and `T[]::new`. `ReferencedMethod` is built once from
+`Candidate::of` for both source and bytecode declarations so standalone
+instantiation and joint solving read the same signature:
 
-- Determines bound vs. unbound vs. static shape, prepending the receiver parameter for unbound instance references.
-- For a type variable, capture, or intersection, `reference_members` gathers methods from every applied bound in declaration order. It counts a shared inherited declaration once and retains the contributing bounds' type arguments for substitution. The receiver parameter of an unbound `T::m` is the symbolic type variable `T`, even when a later bound supplies the method. Inference records that type on the qualifier path and keeps the reference unbound when checking it against the selected target.
-- **Explicit method type arguments (`REQ-5820`)**: Explicit type arguments after `::` (`Expr::MethodRef::type_args`, lowered from the post-`::` `TYPE_ARG_LIST` in `lower_java/expr.rs`) are resolved in body scope by `method_ref_type_args` and passed as `exact` bounds to `ReferencedMethod::instantiate`, making the reference exact per JLS §15.13.1 when single, non-varargs, and non-raw.
-- **SAM context**: Matches arity with bound/unbound/static adjustment and returns the SAM interface type (REQ-2310). When the SAM return contains an unsolved outer inference variable, builds a `Function` from the referenced method's signature with class and method type parameters solved from the SAM parameters (JLS §18.5.2, REQ-2311). For a constructor reference `C::new` with an unsolved SAM return, `constructor_ref_signature` returns the constructor's parameters and created class type with generic class type arguments inferred from the SAM parameters as for a diamond (`REQ-5745`); in the check phase, raw generic constructor references with unresolved class type arguments join via `raw_generic_constructor_reference` in `walk/java_call.rs` (`REQ-5836`).
-- **No SAM context**: Constructs `TypeKind::Function` from the resolved method signature (REQ-2312).
-- **Parameterized qualifiers**: Lowering reads the qualifier's class or array type CST, preserving its type arguments in `Expr::MethodRef::type_ref` (`ArrayList<Double>::new`, `Foo<Integer>::valueOf`). The reference site records qualifier arguments separately from explicit arguments after `::` (REQ-2313).
-- **Exactness and ambiguity**: `exact_method` and `exact_constructor` implement JLS §15.13.1 exactness; `overload::search_is_ambiguous` detects ambiguous compile-time declarations; inexact generic method references join the enclosing call's constraint set via `JoinedKind::MethodRef`.
+- Determines bound vs. unbound vs. static shape, prepending the receiver
+  parameter for unbound instance references.
+- For a type variable, capture, or intersection, `reference_members`
+  gathers methods from every applied bound in declaration order. It
+  counts a shared inherited declaration once and retains the
+  contributing bounds' type arguments for substitution. The receiver
+  parameter of an unbound `T::m` is the symbolic type variable `T`, even
+  when a later bound supplies the method. Inference records that type on
+  the qualifier path and keeps the reference unbound when checking it
+  against the selected target.
+- **Explicit method type arguments (`REQ-5820`)**: Explicit type
+  arguments after `::` (`Expr::MethodRef::type_args`, lowered from the
+  post-`::` `TYPE_ARG_LIST` in `lower_java/expr.rs`) are resolved in
+  body scope by `method_ref_type_args` and passed as `exact` bounds to
+  `ReferencedMethod::instantiate`, making the reference exact per JLS
+  §15.13.1 when single, non-varargs, and non-raw.
+- **SAM context**: Matches arity with bound/unbound/static adjustment
+  and returns the SAM interface type (REQ-2310). When the SAM return
+  contains an unsolved outer inference variable, builds a `Function`
+  from the referenced method's signature with class and method type
+  parameters solved from the SAM parameters (JLS §18.5.2, REQ-2311). For
+  a constructor reference `C::new` with an unsolved SAM return,
+  `constructor_ref_signature` returns the constructor's parameters and
+  created class type with generic class type arguments inferred from the
+  SAM parameters as for a diamond (`REQ-5745`); in the check phase, raw
+  generic constructor references with unresolved class type arguments
+  join via `raw_generic_constructor_reference` in `walk/java_call.rs`
+  (`REQ-5836`).
+- **No SAM context**: Constructs `TypeKind::Function` from the resolved
+  method signature (REQ-2312).
+- **Parameterized qualifiers**: Lowering reads the qualifier's class or
+  array type CST, preserving its type arguments in
+  `Expr::MethodRef::type_ref` (`ArrayList<Double>::new`,
+  `Foo<Integer>::valueOf`). The reference site records qualifier
+  arguments separately from explicit arguments after `::` (REQ-2313).
+- **Exactness and ambiguity**: `exact_method` and `exact_constructor`
+  implement JLS §15.13.1 exactness; `overload::search_is_ambiguous`
+  detects ambiguous compile-time declarations; inexact generic method
+  references join the enclosing call's constraint set via
+  `JoinedKind::MethodRef`.
 
 ### Lambda and method-reference body-shape narrowing
 
-`functional_shape` and `lambda_body_compatibility` (`walk/overload.rs`) classify lambda bodies for value- and void-compatibility (JLS §15.27.2), plus method-reference arity and exact-reference parameter/return compatibility (JLS §15.12.2.1):
+`functional_shape` and `lambda_body_compatibility` (`walk/overload.rs`)
+classify lambda bodies for value- and void-compatibility (JLS §15.27.2),
+plus method-reference arity and exact-reference parameter/return
+compatibility (JLS §15.12.2.1):
 
-- **Block bodies** use `collect_reachable_returns` to distinguish bare and value returns outside nested lambdas. For a block with no returns, `vlie_resolve::completion::can_complete_normally` applies JLS §14.22. The block is void-compatible and is also value-compatible if it cannot complete normally (JLS §15.27.2). A switch with a default and only throwing exits qualifies. A reachable break from that switch allows normal completion.
-- **Unreadable-SAM tolerance and non-emptying fallback**: In `shape_matches`, when `extract_sam_signature` returns `None`, only types known to be non-functional (`is_never_functional`: in Java, classes, enums, records, arrays, primitives, or interfaces where `is_functional_interface == Some(false)`; in both languages, an interface the body's `SamRule` converts no lambda to, a Kotlin interface declared without `fun` in Kotlin, `walk/functional.rs` `takes_no_lambda`) are excluded; an interface whose SAM cannot be read due to a stub or classpath gap stays compatible (`true`). In `potentially_applicable`, when no candidate passes fixed or variable-arity shape matching (`!mask.iter.any(|p| p.fixed || p.variable)`), it returns an empty mask (`Vec::new`) so `applicable_by_phase` keeps the unfiltered candidate set (REQ-2340, REQ-2341). Hard-rejecting unreadable SAMs would turn third-party classpath or stub gaps (such as JUnit `assertTimeout(Duration, Executable)` vs. `assertTimeout(Duration, ThrowingSupplier<T>)`) into false `J11002 NoApplicableOverload` diagnostics, and keeping a lone candidate on void/value mismatch lets downstream lambda congruence checking report the body error on the lambda itself. Trade-off: where a classpath gap hides SAM return types, the filter falls back to the unfiltered set and cannot disambiguate void vs. value overloads.
-- **Diagnostic-path consistency**: `diagnose_call_application` runs `report_no_potentially_applicable` before `potentially_applicable` to report multi-candidate shape failures (`J11002`), lone-candidate lambda-arity and method-reference faults (`J08026`/`J08010`/`J08034`/`J11003`), and neither-compatible lambdas (`J10007`), while sharing `potentially_applicable` (`lambda_compat_shapes`, `result_shapes`, `lambda_shapes_match`, `result_shapes_match`) with `CallSelection` / `select_best_candidate` so selection and `J11006` ambiguity diagnosis stay consistent (REQ-2342).
+- **Block bodies** use `collect_reachable_returns` to distinguish bare
+  and value returns outside nested lambdas. For a block with no returns,
+  `vlie_resolve::completion::can_complete_normally` applies JLS §14.22.
+  The block is void-compatible and is also value-compatible if it cannot
+  complete normally (JLS §15.27.2). A switch with a default and only
+  throwing exits qualifies. A reachable break from that switch allows
+  normal completion.
+- **Unreadable-SAM tolerance and non-emptying fallback**: In
+  `shape_matches`, when `extract_sam_signature` returns `None`, only
+  types known to be non-functional (`is_never_functional`: in Java,
+  classes, enums, records, arrays, primitives, or interfaces where
+  `is_functional_interface == Some(false)`; in both languages, an
+  interface the body's `SamRule` converts no lambda to, a Kotlin
+  interface declared without `fun` in Kotlin, `walk/functional.rs`
+  `takes_no_lambda`) are excluded; an interface whose SAM cannot be read
+  due to a stub or classpath gap stays compatible (`true`). In
+  `potentially_applicable`, when no candidate passes fixed or
+  variable-arity shape matching
+  (`!mask.iter.any(|p| p.fixed || p.variable)`), it returns an empty
+  mask (`Vec::new`) so `applicable_by_phase` keeps the unfiltered
+  candidate set (REQ-2340, REQ-2341). Hard-rejecting unreadable SAMs
+  would turn third-party classpath or stub gaps (such as JUnit
+  `assertTimeout(Duration, Executable)` vs.
+  `assertTimeout(Duration, ThrowingSupplier<T>)`) into false
+  `J11002 NoApplicableOverload` diagnostics, and keeping a lone
+  candidate on void/value mismatch lets downstream lambda congruence
+  checking report the body error on the lambda itself. Trade-off: where
+  a classpath gap hides SAM return types, the filter falls back to the
+  unfiltered set and cannot disambiguate void vs. value overloads.
+- **Diagnostic-path consistency**: `diagnose_call_application` runs
+  `report_no_potentially_applicable` before `potentially_applicable` to
+  report multi-candidate shape failures (`J11002`), lone-candidate
+  lambda-arity and method-reference faults
+  (`J08026`/`J08010`/`J08034`/`J11003`), and neither-compatible lambdas
+  (`J10007`), while sharing `potentially_applicable`
+  (`lambda_compat_shapes`, `result_shapes`, `lambda_shapes_match`,
+  `result_shapes_match`) with `CallSelection` / `select_best_candidate`
+  so selection and `J11006` ambiguity diagnosis stay consistent
+  (REQ-2342).
 
 ### Java single-pass `CallSelection` and diamond creations
 
-Every Java invocation computes overload resolution once as a `CallSelection` (`crates/vlie-infer/src/walk/overload.rs`) consumed by both typing and diagnosis:
+Every Java invocation computes overload resolution once as a
+`CallSelection` (`crates/vlie-infer/src/walk/overload.rs`) consumed by
+both typing and diagnosis:
 
-- **Java receiver calls (`walk/call.rs`, `walk/java_call.rs`):** `receiver_call_candidates` gathers own and inherited methods (including local/anonymous class methods from their declaring body, dropping overridden supertype methods by erased parameter signature). `select_through_receiver` and `type_receiver_selection` select and type once; when no accessible method exists, inaccessible inherited candidates are retained so diagnosis reports `J04001` or applicability as `javac`'s `Resolve.findMethod` does. Inapplicable calls type through `CallSelection::typed_candidate` (`recovery_candidate`). Candidate arity checks use `Candidate::takes_arity`.
-- **Diamond creations:** `typing_diamond_selection` selects once among constructors viewed as generic methods over class + constructor type parameters (JLS §15.9.3), reusing the selection when argument types are unchanged; diagnosis reads the kept selection via `made_diamond_selection`.
+- **Java receiver calls (`walk/call.rs`, `walk/java_call.rs`):**
+  `receiver_call_candidates` gathers own and inherited methods
+  (including local/anonymous class methods from their declaring body,
+  dropping overridden supertype methods by erased parameter signature).
+  `select_through_receiver` and `type_receiver_selection` select and
+  type once; when no accessible method exists, inaccessible inherited
+  candidates are retained so diagnosis reports `J04001` or applicability
+  as `javac`'s `Resolve.findMethod` does. Inapplicable calls type
+  through `CallSelection::typed_candidate` (`recovery_candidate`).
+  Candidate arity checks use `Candidate::takes_arity`.
+- **Diamond creations:** `typing_diamond_selection` selects once among
+  constructors viewed as generic methods over class + constructor type
+  parameters (JLS §15.9.3), reusing the selection when argument types
+  are unchanged; diagnosis reads the kept selection via
+  `made_diamond_selection`.
 
 ### Kotlin candidate and scope tower
 
-`KotlinCandidate<'db>` (`walk/kotlin_call/selection.rs`) holds the invocation signature, dispatch and extension receivers, context parameter types, declaration modifiers (including `suspend`, `infix`, `operator`, and `inline`), and the value parameter records with names, default flags and vararg position. The signature carries the result type, including the implicit return inferred for an expression body. Reading the selected result records the implicit-return dependency. Kotlin metadata supplies the value and context parameter records for compiled declarations.
+`KotlinCandidate<'db>` (`walk/kotlin_call/selection.rs`) holds the
+invocation signature, dispatch and extension receivers, context
+parameter types, declaration modifiers (including `suspend`, `infix`,
+`operator`, and `inline`), and the value parameter records with names,
+default flags and vararg position. The signature carries the result
+type, including the implicit return inferred for an expression body.
+Reading the selected result records the implicit-return dependency.
+Kotlin metadata supplies the value and context parameter records for
+compiled declarations.
 
-- `KotlinSelection` tests a single level's candidates by mapping supplied arguments to their effective parameter types and checking assignability or solving the candidate's generic constraints. A Kotlin call uses one applicability rule for fixed and variable arity. Java's phase functions assert that their caller is Java.
-- `bare_call::callees` searches lexical declarations (local functions of a lexical block, callable values and local classifiers) and implicit receiver levels, then named imports, the same package, written star imports and default imports. The scope resolver groups captured declarations, including local extensions, by the enclosing body's lexical block as well. A callable value of extension-function type offers an implicit-receiver shape where a receiver fits and a shape accepting the receiver as the first written argument. The scope resolver includes source declarations and classpath facades in the corresponding package levels. The argument-applicability predicate allows a level with no applicable candidate to fall through. Constructors of a classifier participate in the call lookup alongside callable declarations of its name, including package-qualified calls, local classifiers, and nested classifiers declared or inherited by an enclosing class. Kotlin annotation classes are constructible, including the implicit zero-argument constructor of an annotation without an explicit primary constructor.
-- An explicit receiver's own and inherited members form one level (`receiver_members`). Extensions in scope supply successive levels; `extensions_in_scope_matching` filters by actual receiver and argument applicability before accepting a level. When no extension applies but the applicability search encountered a receiver-compatible declaration, `extension::call_names` can recover from the nearest receiver-compatible scope. A search with no receiver-compatible declaration does not repeat the visible extension lookup for recovery. Member recovery and unresolved-call diagnostics consume the empty candidate set.
-- Within the first applicable level, selection compares receiver and parameter specificity. Mutually specific candidates prefer a non-generic declaration, then a declaration without varargs, then the one with fewer omitted defaults. Effective generic signatures with equivalent formal parameters and bounds after renaming their type parameters compare as mutually specific. Mapped arguments retain their declared vararg status and omitted-default count for specificity. An ambiguity diagnostic reads the applicable candidates of the selected level, including ordinary calls through a lambda receiver and constructor calls, and the typing path can recover through an applicable candidate. Error-typed effective parameters or receivers suppress the ambiguity diagnosis.
-- Constructors use the same Kotlin applicability check, including the selection of a nested class's constructors through a qualified name. The constructor's type parameters and class type parameters participate in inference.
+- `KotlinSelection` tests a single level's candidates by mapping
+  supplied arguments to their effective parameter types and checking
+  assignability or solving the candidate's generic constraints. A Kotlin
+  call uses one applicability rule for fixed and variable arity. Java's
+  phase functions assert that their caller is Java.
+- `bare_call::callees` searches lexical declarations (local functions of
+  a lexical block, callable values and local classifiers) and implicit
+  receiver levels, then named imports, the same package, written star
+  imports and default imports. The scope resolver groups captured
+  declarations, including local extensions, by the enclosing body's
+  lexical block as well. A callable value of extension-function type
+  offers an implicit-receiver shape where a receiver fits and a shape
+  accepting the receiver as the first written argument. The scope
+  resolver includes source declarations and classpath facades in the
+  corresponding package levels. The argument-applicability predicate
+  allows a level with no applicable candidate to fall through.
+  Constructors of a classifier participate in the call lookup alongside
+  callable declarations of its name, including package-qualified calls,
+  local classifiers, and nested classifiers declared or inherited by an
+  enclosing class. Kotlin annotation classes are constructible,
+  including the implicit zero-argument constructor of an annotation
+  without an explicit primary constructor.
+- An explicit receiver's own and inherited members form one level
+  (`receiver_members`). Extensions in scope supply successive levels;
+  `extensions_in_scope_matching` filters by actual receiver and argument
+  applicability before accepting a level. When no extension applies but
+  the applicability search encountered a receiver-compatible
+  declaration, `extension::call_names` can recover from the nearest
+  receiver-compatible scope. A search with no receiver-compatible
+  declaration does not repeat the visible extension lookup for recovery.
+  Member recovery and unresolved-call diagnostics consume the empty
+  candidate set.
+- Within the first applicable level, selection compares receiver and
+  parameter specificity. Mutually specific candidates prefer a
+  non-generic declaration, then a declaration without varargs, then the
+  one with fewer omitted defaults. Effective generic signatures with
+  equivalent formal parameters and bounds after renaming their type
+  parameters compare as mutually specific. Mapped arguments retain their
+  declared vararg status and omitted-default count for specificity. An
+  ambiguity diagnostic reads the applicable candidates of the selected
+  level, including ordinary calls through a lambda receiver and
+  constructor calls, and the typing path can recover through an
+  applicable candidate. Error-typed effective parameters or receivers
+  suppress the ambiguity diagnosis.
+- Constructors use the same Kotlin applicability check, including the
+  selection of a nested class's constructors through a qualified name.
+  The constructor's type parameters and class type parameters
+  participate in inference.
 
-The scope-order and specificity contracts are exercised by `tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt`, `tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt`, and `tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt` (REQ-7341). `tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt` and the `comparable_extrema_choose_fixed_library_overloads` inference test check the inferred result and chosen fixed overload of generic library extrema.
+The scope-order and specificity contracts are exercised by
+`tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt`,
+`tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt`, and
+`tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt`
+(REQ-7341). `tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt`
+and the `comparable_extrema_choose_fixed_library_overloads` inference
+test check the inferred result and chosen fixed overload of generic
+library extrema.
 
 ## Failure paths
 
-Unresolved names, cyclic type definitions, and malformed signatures lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading type-mismatch diagnostics while preserving downstream inference progress. Recursive type traversal and constraint solving enforce bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.
+Unresolved names, cyclic type definitions, and malformed signatures
+lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading
+type-mismatch diagnostics while preserving downstream inference
+progress. Recursive type traversal and constraint solving enforce
+bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.

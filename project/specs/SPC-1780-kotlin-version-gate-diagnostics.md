@@ -40,24 +40,96 @@ states:
 
 ## Scope
 
-Theme `27` covers syntactically valid Kotlin constructs that require a newer target language version than the module's configured Kotlin version. It also covers constructs of experimental features, which no released version turns on. Seventeen error codes (`K27001` through `K27017`) are implemented.
+Theme `27` covers syntactically valid Kotlin constructs that require a
+newer target language version than the module's configured Kotlin
+version. It also covers constructs of experimental features, which no
+released version turns on. Seventeen error codes (`K27001` through
+`K27017`) are implemented.
 
 ## Boundary
 
-- The Kotlin parser accepts every gated construct unconditionally regardless of target version (`REQ-1172`). Each check emits its error only when `SyntaxContext::kotlin_version` (`crates/vlie-parser/src/analysis/mod.rs`) is strictly below the construct's stable-release threshold (`REQ-7220`).
-- `K27001`–`K27009` and `K27012` run in syntax analysis (`crates/vlie-parser/src/analysis/kotlin/version_gates.rs`) as direct `SyntaxCheck` implementations matched on a dedicated CST node or operator token, anchored on `node.text_range`; `K27012` anchors on the annotation entry.
-- `K27010`, `K27011` and `K27014`–`K27017` are rows of the `GATES` table in `analysis/kotlin/feature_gates.rs`. A row names the feature, its code and the syntax that uses it, and `TargetVersions::kotlin_feature_enabled` answers from `KOTLIN_FEATURES` (`SPC-0180`), which holds the release and the opt-in flag. `K27013` needs the call a lambda is passed to, so flow analysis reports it.
-- One code and check per construct: each version-gated Kotlin construct owns a finalized `K27NNN` code and dedicated structural CST/token check rather than a single generic `UnsupportedFeature` catch-all diagnostic. Every construct has its own `sinceVersion` and syntactic shape (mirroring kotlinc's per-`LanguageFeature` table), and no generic token-to-version lookup covers constructs without enumerating them. Adding a gate requires a finalized `K27NNN` code, a `sinceVersion` verified from a primary source (`kotlinlang.org` release notes or kotlinc's `LanguageFeature` table), and sound structural CST detection. This per-construct model holds unless kotlinc exposes a machine-readable `LanguageFeature` table pairing `sinceVersion` with syntactic markers for a generic reporter, or per-construct card count causes threshold drift caught by fixtures.
-- Each gate defaults to the construct's stable release (`REQ-7220`). Explicit opt-ins apply to the individual feature in the requesting compilation.
-- The named context parameter fixtures record kotlinc 2.4.20 accepting `-Xcontext-parameters` at language levels 2.1 and 2.2, the language switch at 2.1, and no flag at 2.4. At 2.3 without a flag the compiler reports `UNSUPPORTED_FEATURE`. Kotlinc 2.4.20 rejects the legacy receiver flag itself (`CONTEXT_PARAMETERS_ARE_DEPRECATED`) and reports `CONTEXT_RECEIVERS_DEPRECATED` on a bare list. Vlie retains the legacy opt-in for older projects under REQ-6856.
-- `K27006` (`ContextReceiverBelowMinVersion`) single-code threshold: `KT_CONTEXT_RECEIVER_LIST` gates at `KotlinVersion::V2_4`, where named `context(name: Type)` parameters are stable; legacy unnamed `context(Type)` receivers never stabilize. One diagnostic covers both forms, which share the node. A list naming its parameters is admitted when the kotlinc arguments pass `-Xcontext-parameters` (or `-XXLanguage:+ContextParameters`), and a list of bare receiver types at any version when they pass `-Xcontext-receivers` (or `-XXLanguage:+ContextReceivers`); a list is named when any of its `KT_PARAM` children has a `:`.
-- **Opt-ins:** `K27005` is not reported under `-Xwhen-guards` and `K27009` not under `-Xnested-type-aliases`, and `K27011` not under `-Xmulti-dollar-interpolation`, as kotlinc accepts those constructs early with the flag. `K27011` accepts `-Xmulti-dollar-interpolation`, `K27013` `-Xnon-local-break-continue`, `K27014` `-Xexplicit-backing-fields`, `K27015` `-Xlocal-type-aliases` and `K27016` `-Xcollection-literals`. Every feature also has its `-XXLanguage:+Feature` switch, the only one that enables `ContractSyntaxV2` (`K27017`). The flags reach the check through `TargetVersions::kotlin_features` (`SPC-0180`).
-- Thresholds are the construct's stable release, per the official Kotlin release notes: trailing commas in 1.4 (`kotlinlang.org/docs/whatsnew14.html`), multi-dollar interpolation in 2.2 (`kotlinlang.org/docs/whatsnew22.html`), and `@JvmStatic`/`@JvmField` in interface companions in 1.3 (`kotlinlang.org/docs/whatsnew13.html`). Each is reported once per construct at the offending token or annotation entry, so nested lists each report their own comma. Name-based destructuring (2.5) is not gated while `KotlinVersion::LATEST` is below 2.5.
-- Per-file target-version resolution and the full threshold catalog live in `SPC-0180`.
+- The Kotlin parser accepts every gated construct unconditionally
+  regardless of target version (`REQ-1172`). Each check emits its error
+  only when `SyntaxContext::kotlin_version`
+  (`crates/vlie-parser/src/analysis/mod.rs`) is strictly below the
+  construct's stable-release threshold (`REQ-7220`).
+- `K27001`–`K27009` and `K27012` run in syntax analysis
+  (`crates/vlie-parser/src/analysis/kotlin/version_gates.rs`) as direct
+  `SyntaxCheck` implementations matched on a dedicated CST node or
+  operator token, anchored on `node.text_range`; `K27012` anchors on the
+  annotation entry.
+- `K27010`, `K27011` and `K27014`–`K27017` are rows of the `GATES` table
+  in `analysis/kotlin/feature_gates.rs`. A row names the feature, its
+  code and the syntax that uses it, and
+  `TargetVersions::kotlin_feature_enabled` answers from
+  `KOTLIN_FEATURES` (`SPC-0180`), which holds the release and the opt-in
+  flag. `K27013` needs the call a lambda is passed to, so flow analysis
+  reports it.
+- One code and check per construct: each version-gated Kotlin construct
+  owns a finalized `K27NNN` code and dedicated structural CST/token
+  check rather than a single generic `UnsupportedFeature` catch-all
+  diagnostic. Every construct has its own `sinceVersion` and syntactic
+  shape (mirroring kotlinc's per-`LanguageFeature` table), and no
+  generic token-to-version lookup covers constructs without enumerating
+  them. Adding a gate requires a finalized `K27NNN` code, a
+  `sinceVersion` verified from a primary source (`kotlinlang.org`
+  release notes or kotlinc's `LanguageFeature` table), and sound
+  structural CST detection. This per-construct model holds unless
+  kotlinc exposes a machine-readable `LanguageFeature` table pairing
+  `sinceVersion` with syntactic markers for a generic reporter, or
+  per-construct card count causes threshold drift caught by fixtures.
+- Each gate defaults to the construct's stable release (`REQ-7220`).
+  Explicit opt-ins apply to the individual feature in the requesting
+  compilation.
+- The named context parameter fixtures record kotlinc 2.4.20 accepting
+  `-Xcontext-parameters` at language levels 2.1 and 2.2, the language
+  switch at 2.1, and no flag at 2.4. At 2.3 without a flag the compiler
+  reports `UNSUPPORTED_FEATURE`. Kotlinc 2.4.20 rejects the legacy
+  receiver flag itself (`CONTEXT_PARAMETERS_ARE_DEPRECATED`) and reports
+  `CONTEXT_RECEIVERS_DEPRECATED` on a bare list. Vlie retains the legacy
+  opt-in for older projects under REQ-6856.
+- `K27006` (`ContextReceiverBelowMinVersion`) single-code threshold:
+  `KT_CONTEXT_RECEIVER_LIST` gates at `KotlinVersion::V2_4`, where named
+  `context(name: Type)` parameters are stable; legacy unnamed
+  `context(Type)` receivers never stabilize. One diagnostic covers both
+  forms, which share the node. A list naming its parameters is admitted
+  when the kotlinc arguments pass `-Xcontext-parameters` (or
+  `-XXLanguage:+ContextParameters`), and a list of bare receiver types
+  at any version when they pass `-Xcontext-receivers` (or
+  `-XXLanguage:+ContextReceivers`); a list is named when any of its
+  `KT_PARAM` children has a `:`.
+- **Opt-ins:** `K27005` is not reported under `-Xwhen-guards` and
+  `K27009` not under `-Xnested-type-aliases`, and `K27011` not under
+  `-Xmulti-dollar-interpolation`, as kotlinc accepts those constructs
+  early with the flag. `K27011` accepts `-Xmulti-dollar-interpolation`,
+  `K27013` `-Xnon-local-break-continue`, `K27014`
+  `-Xexplicit-backing-fields`, `K27015` `-Xlocal-type-aliases` and
+  `K27016` `-Xcollection-literals`. Every feature also has its
+  `-XXLanguage:+Feature` switch, the only one that enables
+  `ContractSyntaxV2` (`K27017`). The flags reach the check through
+  `TargetVersions::kotlin_features` (`SPC-0180`).
+- Thresholds are the construct's stable release, per the official Kotlin
+  release notes: trailing commas in 1.4
+  (`kotlinlang.org/docs/whatsnew14.html`), multi-dollar interpolation in
+  2.2 (`kotlinlang.org/docs/whatsnew22.html`), and
+  `@JvmStatic`/`@JvmField` in interface companions in 1.3
+  (`kotlinlang.org/docs/whatsnew13.html`). Each is reported once per
+  construct at the offending token or annotation entry, so nested lists
+  each report their own comma. Name-based destructuring (2.5) is not
+  gated while `KotlinVersion::LATEST` is below 2.5.
+- Per-file target-version resolution and the full threshold catalog live
+  in `SPC-0180`.
 
 ## Behaviour
 
-Every implemented code in this theme has default severity `Error` and no lint category. Every code but `K27012` carries `Counterpart::Kotlinc(&["UNSUPPORTED_FEATURE"])` (with `UNSUPPORTED` as well for `K27016`) in `crates/vlie-common/src/diagnostics/kind.rs`. `K27012` carries `Counterpart::Kotlinc(&["JVM_STATIC_NOT_IN_OBJECT_OR_CLASS_COMPANION", "INAPPLICABLE_JVM_FIELD"])`, the names kotlinc reports for the construct below Kotlin 1.3 (`LanguageFeature.JvmStaticInInterface` and `JvmFieldInInterface`).
+Every implemented code in this theme has default severity `Error` and no
+lint category. Every code but `K27012` carries
+`Counterpart::Kotlinc(&["UNSUPPORTED_FEATURE"])` (with `UNSUPPORTED` as
+well for `K27016`) in `crates/vlie-common/src/diagnostics/kind.rs`.
+`K27012` carries
+`Counterpart::Kotlinc(&["JVM_STATIC_NOT_IN_OBJECT_OR_CLASS_COMPANION", "INAPPLICABLE_JVM_FIELD"])`,
+the names kotlinc reports for the construct below Kotlin 1.3
+(`LanguageFeature.JvmStaticInInterface` and `JvmFieldInInterface`).
 
 | Code     | Variant                                             | Level | Lint | Counterpart (`kind.rs`)                                                            | Stage           |
 | -------- | --------------------------------------------------- | ----- | ---- | ---------------------------------------------------------------------------------- | --------------- |
@@ -103,24 +175,44 @@ Every implemented code in this theme has default severity `Error` and no lint ca
 
 ### Message templates
 
-- `K27001`: `"Sealed interfaces require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use an abstract class instead."`
-- `K27002`: `"Value classes require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use a regular class."`
-- `K27003`: `"Functional interfaces require Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or use a regular interface with a single abstract method."`
-- `K27004`: `"Data objects require Kotlin 1.9+. Set 'languageVersion' to 1.9 or higher, or use a regular object."`
-- `K27005`: `"When guards require Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the branches using nested if-expressions."`
-- `K27006`: `"Context parameters require Kotlin 2.4+ for the stable form. Set 'languageVersion' to 2.4 or higher, or pass dependencies as explicit parameters."`
-- `K27007`: `"Definitely non-nullable types ('T & Any') require Kotlin 1.7+. Set 'languageVersion' to 1.7 or higher, or restructure the generic bound to avoid the intersection type."`
-- `K27008`: `"The '..<' operator requires Kotlin 1.8+. Set 'languageVersion' to 1.8 or higher, or use the 'until' function instead."`
-- `K27009`: `"A 'typealias' declared inside a class, interface, or object requires Kotlin 2.3+. Set 'languageVersion' to 2.3 or higher, or move the typealias to the top level."`
-- `K27010`: `"A trailing comma requires Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or remove the comma before the closing delimiter."`
-- `K27011`: `"Multi-dollar string interpolation requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or use a single-dollar string template."`
-- `K27012`: `"'@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation."`
-- `K27013`: `"A 'break' or 'continue' out of an inline lambda requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the loop."`
-- `K27014`: `"An explicit backing field requires Kotlin 2.4+. Set 'languageVersion' to 2.4 or higher, or declare a separate private property."`
-- `K27015`: `"Local type aliases are experimental. Enable them with '-Xlocal-type-aliases', or move the typealias to the top level."`
-- `K27016`: `"Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'."`
-- `K27017`: `"The 'contract [...]' clause is experimental. Enable it with '-XXLanguage:+ContractSyntaxV2', or call 'contract { ... }' in the body."`
+- `K27001`:
+  `"Sealed interfaces require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use an abstract class instead."`
+- `K27002`:
+  `"Value classes require Kotlin 1.5+. Set 'languageVersion' to 1.5 or higher, or use a regular class."`
+- `K27003`:
+  `"Functional interfaces require Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or use a regular interface with a single abstract method."`
+- `K27004`:
+  `"Data objects require Kotlin 1.9+. Set 'languageVersion' to 1.9 or higher, or use a regular object."`
+- `K27005`:
+  `"When guards require Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the branches using nested if-expressions."`
+- `K27006`:
+  `"Context parameters require Kotlin 2.4+ for the stable form. Set 'languageVersion' to 2.4 or higher, or pass dependencies as explicit parameters."`
+- `K27007`:
+  `"Definitely non-nullable types ('T & Any') require Kotlin 1.7+. Set 'languageVersion' to 1.7 or higher, or restructure the generic bound to avoid the intersection type."`
+- `K27008`:
+  `"The '..<' operator requires Kotlin 1.8+. Set 'languageVersion' to 1.8 or higher, or use the 'until' function instead."`
+- `K27009`:
+  `"A 'typealias' declared inside a class, interface, or object requires Kotlin 2.3+. Set 'languageVersion' to 2.3 or higher, or move the typealias to the top level."`
+- `K27010`:
+  `"A trailing comma requires Kotlin 1.4+. Set 'languageVersion' to 1.4 or higher, or remove the comma before the closing delimiter."`
+- `K27011`:
+  `"Multi-dollar string interpolation requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or use a single-dollar string template."`
+- `K27012`:
+  `"'@JvmStatic' and '@JvmField' on a member of an interface companion object require Kotlin 1.3+. Set 'languageVersion' to 1.3 or higher, or remove the annotation."`
+- `K27013`:
+  `"A 'break' or 'continue' out of an inline lambda requires Kotlin 2.2+. Set 'languageVersion' to 2.2 or higher, or restructure the loop."`
+- `K27014`:
+  `"An explicit backing field requires Kotlin 2.4+. Set 'languageVersion' to 2.4 or higher, or declare a separate private property."`
+- `K27015`:
+  `"Local type aliases are experimental. Enable them with '-Xlocal-type-aliases', or move the typealias to the top level."`
+- `K27016`:
+  `"Collection literals outside annotations are experimental. Enable them with '-Xcollection-literals', or call a function such as 'listOf'."`
+- `K27017`:
+  `"The 'contract [...]' clause is experimental. Enable it with '-XXLanguage:+ContractSyntaxV2', or call 'contract { ... }' in the body."`
 
 ## Failure paths
 
-- Every gate leaves the CST intact and continues; the gated declaration, `when` guard, context parameter list, type, range expression, or nested `typealias` remains fully parsed and passes through downstream semantic analysis.
+- Every gate leaves the CST intact and continues; the gated declaration,
+  `when` guard, context parameter list, type, range expression, or
+  nested `typealias` remains fully parsed and passes through downstream
+  semantic analysis.

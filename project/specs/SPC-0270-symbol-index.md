@@ -33,15 +33,40 @@ states:
 | Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                           |
 | Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,subtype_edges,dependencies,word_filter,text_search,symbol,usages}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
 
-Workspace declaration indexing (per-module FSTs behind `workspace/symbol`), per-file persistence in `vlie-store`, declaration fingerprinting, the Bloom-filter word index, trigram regex text search, and unified `SymbolId` identity are implemented in `vlie-service`. The service accepts a `SearchScope` for both searches. `Workspace` includes all workspace files, `SourceRoot(PathBuf)` restricts them to a directory, and `WorkspaceAndDeps` adds the types and members of every classpath archive for symbols and attached sources for text.
+Workspace declaration indexing (per-module FSTs behind
+`workspace/symbol`), per-file persistence in `vlie-store`, declaration
+fingerprinting, the Bloom-filter word index, trigram regex text search,
+and unified `SymbolId` identity are implemented in `vlie-service`. The
+service accepts a `SearchScope` for both searches. `Workspace` includes
+all workspace files, `SourceRoot(PathBuf)` restricts them to a
+directory, and `WorkspaceAndDeps` adds the types and members of every
+classpath archive for symbols and attached sources for text.
 
 ## Scope
 
-This specification owns Vlie's in-memory and persisted workspace indexes: the FST declaration index behind `workspace/symbol`, the index of top-level Kotlin declarations by name and by extension receiver, the subtype edges and declaration fingerprints that validate persisted usage lists, the per-file Bloom word filter that narrows reference search, the trigram index behind workspace regex text search, and the cross-request `SymbolId` identity. There is no separate `vlie-index` crate; the index queries live in `vlie-service`, except the module partition and the workspace's Kotlin tables, which name resolution reads in `vlie-def`, and persist through `vlie_def::persist` into `vlie-store` (`SPC-0175`). Reference verification and usage-index consumers live in `SPC-0290`, completion ranking in `SPC-0300`, and classpath archive stub and class index caching (`JarClassIndex`) in `vlie-stubs`. Each classpath archive's declaration FST (`LibrarySymbolIndex`) is built, persisted and read in `vlie-stubs` and searched by `workspace_symbols`.
+This specification owns Vlie's in-memory and persisted workspace
+indexes: the FST declaration index behind `workspace/symbol`, the index
+of top-level Kotlin declarations by name and by extension receiver, the
+subtype edges and declaration fingerprints that validate persisted usage
+lists, the per-file Bloom word filter that narrows reference search, the
+trigram index behind workspace regex text search, and the cross-request
+`SymbolId` identity. There is no separate `vlie-index` crate; the index
+queries live in `vlie-service`, except the module partition and the
+workspace's Kotlin tables, which name resolution reads in `vlie-def`,
+and persist through `vlie_def::persist` into `vlie-store` (`SPC-0175`).
+Reference verification and usage-index consumers live in `SPC-0290`,
+completion ranking in `SPC-0300`, and classpath archive stub and class
+index caching (`JarClassIndex`) in `vlie-stubs`. Each classpath
+archive's declaration FST (`LibrarySymbolIndex`) is built, persisted and
+read in `vlie-stubs` and searched by `workspace_symbols`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
@@ -148,16 +173,123 @@ pub struct SymbolId {
 
 ### Declaration index (`workspace/symbol`)
 
-- **Per-file outline extraction (`file_symbols`)**: Flattens `document_symbols` (built from `ItemTree` mapped back to CST ranges), omitting `SymbolKind::Constructor` because its enclosing class already names it. Each `FileSymbol` stores `name`, dotted `container` (package plus enclosing declarations), `kind`, `file`, full `range`, `selection_range`, and `deprecated`.
-- **Module sharding (`SymbolUnit`, `unit_index`)**: `symbol_units` partitions workspace files by `ModuleAssignments` (with unassigned files grouped into one unit with an empty module name). This satisfies `REQ-8601`'s source-root sharding requirement at module granularity via `SymbolUnit`, while library indexes in `vlie-stubs` remain completely decoupled per JAR. Each `unit_index` reads only its own `unit_files`, sorts symbols by `(name.to_lowercase, file, outline ordinal)`, and builds an immutable in-memory `fst::Map<Vec<u8>>` mapping each lowercased name to a packed `(start << 32) | len` run into `symbols: Box<[(FileId, usize)]>`. Editing a file rebuilds only its own module's FST (`REQ-8357`, `REQ-8601`). The FST itself is never persisted; on warm start it builds from stored per-file `OutlineIndex` entries without parsing closed files.
-- **Types for completion and imports.** The tracked `unit_types` query keeps only type declarations in workspace file and outline order for each module. It reads a matching archived outline in place or falls back to `file_symbols`. `workspace_types` borrows the resulting slices. Repeated requests reuse them without opening new LMDB transactions. File changes invalidate the affected module through its source and persisted inputs.
-- **Library declarations (`LibrarySymbolIndex`, `REQ-1322`, `REQ-7432`)**: Each classpath archive, at its target release and source set, has one `LibrarySymbolIndex` that holds the declarations `workspace/symbol` can return from it: every nameable type (`library_class_name` leaves out anonymous and local classes, `package-info`, `module-info`, the JDK's internal packages and Kotlin file facades, the same filter completion applies to import candidates) and the public and protected members of each class stub, as a method, field, enum constant or Kotlin property, each in its own kind. Constructors, private and package-private members, and members whose names hold `$` or `<` are left out because a class names its constructors and no source names the others. A Kotlin file facade, a part of a multi-file facade and the built-ins' synthetic facade are no types. The members of a facade have the facade as their container, a part's members have the facade the part names, and the synthetic facade's members have their package. Each entry holds `name`, `container` (the package and enclosing classes of a type, the owning class of a member, dotted as source spells them) and a `LibrarySymbolKind`. Entries sort by lowercased name, and an immutable FST maps each lowercased name to the packed `(start << 32) | len` run of entries with that name, as the module FSTs do. The index also holds the archive's top-level Kotlin declarations (`LibraryCallables`, below). All are stored as one rkyv value.
-- **Library index persistence and reuse**: `jar_symbol_index` reads the archive's class index, then a process-wide single-flight memo (the one the class index uses), then the shared library store's `decl_index` table, and only then builds the index from the archive's class stubs. The stored key is the archive's 16-byte content hash, a symbol marker, the symbol layout version (`LIBRARY_SYMBOL_SCHEMA_VERSION`), `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, the optional release and the optional source set, so an archive whose content changes or a build whose layout changes never reads another's entry, and retiring an archive deletes its symbol indexes with its stubs and class indexes. The build opens the archive once for every class whose stub the stub cache misses and checks for cancellation between classes. It queues its index on the cache writer thread, which commits the queued indexes in one transaction, so no query writes the store. An archive read without a nameable class is stored as an empty index, as is its class index. An archive that changed after the scan hashed it, or a class that could not be read, keeps the index out of the store and the memo. A stored index is served only after its FST verifies, every run it names lies inside its entries, and the table of Kotlin declarations is intact: every position names one of its rows, its receivers and declarations are in search order, and its extension rows list each extension once; one that fails is a miss and is built again. `vlie_stubs::index_builds` counts the class indexes and symbol indexes a process built from archives, and a process that starts on an unchanged classpath over a warm library cache builds none of either.
-- **Searching the libraries**: For `SearchScope::WorkspaceAndDeps`, `ranked_symbols` runs the subsequence automaton over each classpath archive's FST beside the module FSTs, in classpath order. An entry several archives hold is one candidate. `SearchScope::Workspace` and `SearchScope::SourceRoot` read no archive. A `FoundSymbol::Library` carries the name, the qualified name (`p.Outer.Inner` for a type, `p.Outer.method` for a member), the container and the `SymbolKind`; types and members compete in one ranking under one bound.
-- **Rationale and trade-offs**: Per-module FSTs are chosen over per-document hash sets (exact lookup only; prefix and fuzzy matching degrade to linear scan), mutable B-tree disk indexes (range scans lack fuzzy matching and clash with Salsa's immutable per-module outputs), persistent hash maps with memory overlays (exact lookup only; require a second index for prefix and fuzzy search), and linear name-hashed vectors (`workspace/symbol` becomes a linear scan). FSTs support exact, prefix, and fuzzy automaton search over immutable per-module maps at roughly 3–5x smaller footprint than hash maps and roughly 1–5 ms per-module rebuild cost. Because an FST cannot be mutated in place, editing one file rebuilds its entire owning module's FST whole, and all unassigned files share one empty-module unit.
-- **Automaton matching (`workspace_symbols`, `REQ-1316`)**: Queries run case-insensitively over every `UnitIndex` as two separate sequential FST searches per module — `fst::automaton::Subsequence` followed by `fst::automaton::Levenshtein` (edit distance 2) when the query has 3 to 16 Unicode scalar values (`REQ-1316`, `REQ-8600`). Gating the distance-2 Levenshtein automaton to `3..=16` scalar values avoids matching nearly every symbol within 2 edits on shorter queries and avoids inflating DFA size on longer queries. The search deduplicates matching runs and scores declarations within scope. Library declarations must match the subsequence and take no typo match. A max-heap holds the best 256 matches across all sources, with the worst retained match at the root. Only the final results are cloned.
-- **Repeated searches**. After checking availability, `workspace_symbols` interns the case-sensitive query and its scope. The `ranked_symbols` Salsa query keeps a base of 32 result vectors, scaled or flushed by `MemoBudget`. Its dependencies include the selected module indexes and, for searches that include dependencies, every classpath archive's `jar_symbol_index`. A changed declaration invalidates the corresponding answer even when the previous search found nothing.
-- **Ranking (`score`)**: Deterministic Vlie-owned ranking with no external matcher dependency:
+- **Per-file outline extraction (`file_symbols`)**: Flattens
+  `document_symbols` (built from `ItemTree` mapped back to CST ranges),
+  omitting `SymbolKind::Constructor` because its enclosing class already
+  names it. Each `FileSymbol` stores `name`, dotted `container` (package
+  plus enclosing declarations), `kind`, `file`, full `range`,
+  `selection_range`, and `deprecated`.
+- **Module sharding (`SymbolUnit`, `unit_index`)**: `symbol_units`
+  partitions workspace files by `ModuleAssignments` (with unassigned
+  files grouped into one unit with an empty module name). This satisfies
+  `REQ-8601`'s source-root sharding requirement at module granularity
+  via `SymbolUnit`, while library indexes in `vlie-stubs` remain
+  completely decoupled per JAR. Each `unit_index` reads only its own
+  `unit_files`, sorts symbols by
+  `(name.to_lowercase, file, outline ordinal)`, and builds an immutable
+  in-memory `fst::Map<Vec<u8>>` mapping each lowercased name to a packed
+  `(start << 32) | len` run into `symbols: Box<[(FileId, usize)]>`.
+  Editing a file rebuilds only its own module's FST (`REQ-8357`,
+  `REQ-8601`). The FST itself is never persisted; on warm start it
+  builds from stored per-file `OutlineIndex` entries without parsing
+  closed files.
+- **Types for completion and imports.** The tracked `unit_types` query
+  keeps only type declarations in workspace file and outline order for
+  each module. It reads a matching archived outline in place or falls
+  back to `file_symbols`. `workspace_types` borrows the resulting
+  slices. Repeated requests reuse them without opening new LMDB
+  transactions. File changes invalidate the affected module through its
+  source and persisted inputs.
+- **Library declarations (`LibrarySymbolIndex`, `REQ-1322`,
+  `REQ-7432`)**: Each classpath archive, at its target release and
+  source set, has one `LibrarySymbolIndex` that holds the declarations
+  `workspace/symbol` can return from it: every nameable type
+  (`library_class_name` leaves out anonymous and local classes,
+  `package-info`, `module-info`, the JDK's internal packages and Kotlin
+  file facades, the same filter completion applies to import candidates)
+  and the public and protected members of each class stub, as a method,
+  field, enum constant or Kotlin property, each in its own kind.
+  Constructors, private and package-private members, and members whose
+  names hold `$` or `<` are left out because a class names its
+  constructors and no source names the others. A Kotlin file facade, a
+  part of a multi-file facade and the built-ins' synthetic facade are no
+  types. The members of a facade have the facade as their container, a
+  part's members have the facade the part names, and the synthetic
+  facade's members have their package. Each entry holds `name`,
+  `container` (the package and enclosing classes of a type, the owning
+  class of a member, dotted as source spells them) and a
+  `LibrarySymbolKind`. Entries sort by lowercased name, and an immutable
+  FST maps each lowercased name to the packed `(start << 32) | len` run
+  of entries with that name, as the module FSTs do. The index also holds
+  the archive's top-level Kotlin declarations (`LibraryCallables`,
+  below). All are stored as one rkyv value.
+- **Library index persistence and reuse**: `jar_symbol_index` reads the
+  archive's class index, then a process-wide single-flight memo (the one
+  the class index uses), then the shared library store's `decl_index`
+  table, and only then builds the index from the archive's class stubs.
+  The stored key is the archive's 16-byte content hash, a symbol marker,
+  the symbol layout version (`LIBRARY_SYMBOL_SCHEMA_VERSION`),
+  `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, the optional release
+  and the optional source set, so an archive whose content changes or a
+  build whose layout changes never reads another's entry, and retiring
+  an archive deletes its symbol indexes with its stubs and class
+  indexes. The build opens the archive once for every class whose stub
+  the stub cache misses and checks for cancellation between classes. It
+  queues its index on the cache writer thread, which commits the queued
+  indexes in one transaction, so no query writes the store. An archive
+  read without a nameable class is stored as an empty index, as is its
+  class index. An archive that changed after the scan hashed it, or a
+  class that could not be read, keeps the index out of the store and the
+  memo. A stored index is served only after its FST verifies, every run
+  it names lies inside its entries, and the table of Kotlin declarations
+  is intact: every position names one of its rows, its receivers and
+  declarations are in search order, and its extension rows list each
+  extension once; one that fails is a miss and is built again.
+  `vlie_stubs::index_builds` counts the class indexes and symbol indexes
+  a process built from archives, and a process that starts on an
+  unchanged classpath over a warm library cache builds none of either.
+- **Searching the libraries**: For `SearchScope::WorkspaceAndDeps`,
+  `ranked_symbols` runs the subsequence automaton over each classpath
+  archive's FST beside the module FSTs, in classpath order. An entry
+  several archives hold is one candidate. `SearchScope::Workspace` and
+  `SearchScope::SourceRoot` read no archive. A `FoundSymbol::Library`
+  carries the name, the qualified name (`p.Outer.Inner` for a type,
+  `p.Outer.method` for a member), the container and the `SymbolKind`;
+  types and members compete in one ranking under one bound.
+- **Rationale and trade-offs**: Per-module FSTs are chosen over
+  per-document hash sets (exact lookup only; prefix and fuzzy matching
+  degrade to linear scan), mutable B-tree disk indexes (range scans lack
+  fuzzy matching and clash with Salsa's immutable per-module outputs),
+  persistent hash maps with memory overlays (exact lookup only; require
+  a second index for prefix and fuzzy search), and linear name-hashed
+  vectors (`workspace/symbol` becomes a linear scan). FSTs support
+  exact, prefix, and fuzzy automaton search over immutable per-module
+  maps at roughly 3–5x smaller footprint than hash maps and roughly 1–5
+  ms per-module rebuild cost. Because an FST cannot be mutated in place,
+  editing one file rebuilds its entire owning module's FST whole, and
+  all unassigned files share one empty-module unit.
+- **Automaton matching (`workspace_symbols`, `REQ-1316`)**: Queries run
+  case-insensitively over every `UnitIndex` as two separate sequential
+  FST searches per module — `fst::automaton::Subsequence` followed by
+  `fst::automaton::Levenshtein` (edit distance 2) when the query has 3
+  to 16 Unicode scalar values (`REQ-1316`, `REQ-8600`). Gating the
+  distance-2 Levenshtein automaton to `3..=16` scalar values avoids
+  matching nearly every symbol within 2 edits on shorter queries and
+  avoids inflating DFA size on longer queries. The search deduplicates
+  matching runs and scores declarations within scope. Library
+  declarations must match the subsequence and take no typo match. A
+  max-heap holds the best 256 matches across all sources, with the worst
+  retained match at the root. Only the final results are cloned.
+- **Repeated searches**. After checking availability,
+  `workspace_symbols` interns the case-sensitive query and its scope.
+  The `ranked_symbols` Salsa query keeps a base of 32 result vectors,
+  scaled or flushed by `MemoBudget`. Its dependencies include the
+  selected module indexes and, for searches that include dependencies,
+  every classpath archive's `jar_symbol_index`. A changed declaration
+  invalidates the corresponding answer even when the previous search
+  found nothing.
+- **Ranking (`score`)**: Deterministic Vlie-owned ranking with no
+  external matcher dependency:
 
 | Priority | Match kind                | Score                    | Rule                                                                                                                                                                                      |
 | -------- | ------------------------- | ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -169,13 +301,22 @@ pub struct SymbolId {
 | 6        | Subsequence               | `300`                    | Lowercased query is a character subsequence of lowercased name                                                                                                                            |
 | 7        | Typo (Levenshtein <= 2)   | `100`                    | Matched only by the distance-2 Levenshtein automaton                                                                                                                                      |
 
-Ties break by shorter byte length, then lexicographic name. Workspace declarations precede equally ranked library declarations. Workspace ties use file ID and declaration start, then index position. Library ties use the container, then the kind.
+Ties break by shorter byte length, then lexicographic name. Workspace
+declarations precede equally ranked library declarations. Workspace ties
+use file ID and declaration start, then index position. Library ties use
+the container, then the kind.
 
-- **LSP integration (`crates/vlie-lsp/src/navigation.rs`, `registration.rs`)**:
-- `workspace/symbol` registers at `AvailabilityLevel::FullyParsed` (`workspaceSymbolProvider`, `SearchScope::Workspace`).
-- Returns `WorkspaceSymbol` entries with full `Location` at `selection_range`, `SymbolTag::Deprecated` when deprecated, and `container_name` when non-empty.
-- Streams results via `partialResultToken` (`crate::delivery::stream_partial`) when the client supplies one.
-- `workspaceSymbol/resolve` is registered as an identity pass-through because every symbol already carries its full `Location`.
+- **LSP integration (`crates/vlie-lsp/src/navigation.rs`,
+  `registration.rs`)**:
+- `workspace/symbol` registers at `AvailabilityLevel::FullyParsed`
+  (`workspaceSymbolProvider`, `SearchScope::Workspace`).
+- Returns `WorkspaceSymbol` entries with full `Location` at
+  `selection_range`, `SymbolTag::Deprecated` when deprecated, and
+  `container_name` when non-empty.
+- Streams results via `partialResultToken`
+  (`crate::delivery::stream_partial`) when the client supplies one.
+- `workspaceSymbol/resolve` is registered as an identity pass-through
+  because every symbol already carries its full `Location`.
 
 | LSP request                   | Backing component                                                                                                                                                |
 | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -188,80 +329,352 @@ Ties break by shorter byte length, then lexicographic name. Workspace declaratio
 
 ### Top-level Kotlin declarations (`kotlin_callables`)
 
-Kotlin's top-level functions, properties and typealiases are indexed by simple name, and its extensions by receiver class, in two kinds of table that are never merged. A lookup answers "which package declares `launch`" and "which extensions take a `List`" without a package to start from.
+Kotlin's top-level functions, properties and typealiases are indexed by
+simple name, and its extensions by receiver class, in two kinds of table
+that are never merged. A lookup answers "which package declares
+`launch`" and "which extensions take a `List`" without a package to
+start from.
 
-- **Archive table (`LibraryCallables`)**: Part of each archive's `LibrarySymbolIndex`, so it is built, persisted and shared with it, and no workspace edit reaches it. Its entries are sorted by name, and each receiver key has the sorted run of its extensions, so a lookup by name, by receiver, or by both is a binary search that reads no other entry. A stored table is served only when its positions, its order and its extension runs are valid. Each entry has the Kotlin name, the Kotlin package, the facade class or the part of a multi-file facade that declares it, the kind, its index there (among the class's members, or among the metadata's typealiases), the receiver key of an extension, and whether it is `internal`. Private declarations are left out. The facades are the classes the archive's `.kotlin_module` files name and the synthetic facades of its metadata-only packages. An archive without a module file contributes every class whose `@kotlin.Metadata` marks it a facade.
-- **Archives that are read (`jar_callable_index`)**: Building a symbol index reads every class of the archive, so the query decides first whether the archive can hold a facade, and gives `None` where it can't. A JDK's runtime image and `ct.sym` never do. An archive with a module file does when the file names one, and an archive with a metadata-only package does. `@file:JvmName` can give a facade any name, so the names in an archive that has class files and no module file say nothing. `jar_may_hold_callables` searches the class files of such an archive for the descriptor of `kotlin.Metadata`, stops at the first, and parses none. The answer is stored per archive content (`SPC-0740`), so a Java archive is searched once. An archive with an unreadable class counts as one that can hold a facade, and that answer is not stored.
-- **Workspace tables (`unit_top_levels`, `unit_extensions`)**: Each module (`SymbolUnit`) has a table of its functions, properties and typealiases sorted by name, joined from what each file declares (`file_top_levels`), and a table of its extensions by receiver key. The second resolves each receiver's type reference, which can expand a typealias found through the first, so the two are separate queries. A body edit recomputes neither, and a declaration edit rebuilds the name table of its own module (`REQ-8357`, `REQ-8601`). An edit that changes what a receiver's type name resolves to recomputes the receiver tables that read it. `package_units` lists the modules that declare something in each package, so `source_package_members` and `package_type_alias` (`SPC-0600`) read the same tables and probe only the package's own modules. These tables are not persisted. `file_top_levels` reads a matching stored item tree in place (`SPC-0175`), so a warm workspace builds the name tables without loading a tree. The receiver tables load the trees of the files that declare extensions, when an extension lookup first asks.
-- **Receiver key (`vlie_stubs::receiver_key`)**: The receiver type's class as source spells it, dotted, without type arguments and nullability: `kotlin.String`, `kotlin.collections.Map.Entry`, `kotlin.Function1`, `kotlin.coroutines.SuspendFunction0`. A typealias counts as the class it expands to. One function gives the key in both kinds of table and in every lookup. A JVM class that Kotlin maps has the key of the Kotlin type, the read-only one for a collection: `java.lang.String` is `kotlin.String`, `java.lang.Integer` is `kotlin.Int`, `java.util.List` is `kotlin.collections.List` and `kotlin.jvm.functions.Function1` is `kotlin.Function1`. A receiver that is a type parameter has the key `kotlin.Any`, whatever its bound, so generic extensions such as `let` are in one bucket with those on `Any`. A workspace extension whose receiver names no class has no key and is found by name only.
-- **Service query (`kotlin_callables`)**: Reads both kinds of table for one asking file, by name (`Name`), by receiver type (`Receiver`), by both (`Extension`), or by package (`Packages`), which reads each module's and each archive's whole table for the functions and properties of the packages given. A lookup by name gives the workspace's declarations and then the classpath's, whose archives come in the order the file's class view searches them. A receiver lookup does the same for one receiver key after another. It gives only declarations the file can refer to, and opens only the archives the file's class view reads. A workspace declaration must be in a compilation the file's compilation sees (`compilation_sees`, `SPC-0720`). A private one is found only in its own file, an internal one only where `can_read_internal` allows. A library declaration must be in the copy of its facade that the file's class view reads, and an internal one in a friend archive. A Java file gets nothing, because it reads the facade classes. Name completion also needs every name a typed prefix matches, which `callables::kotlin_top_levels` reads under the same rules: it takes a predicate on the name and walks every entry that is no extension, in each workspace table (`source_callables_without_receiver`) and each archive's (`without_receiver`).
-- **Receiver lookup**: The query looks up the keys of the type's class, of each supertype, and of `kotlin.Any` last. A Java collection is looked up under its mutable Kotlin name and then its key, so an `ArrayList` finds the extensions on `MutableList` and `List`. The interfaces that only the JVM class of a builtin has come after its declared supertypes (`vlie_infer::undeclared_jvm_interfaces`, the rule subtyping uses, `SPC-0530`): `IntArray` finds the extensions on `java.io.Serializable` and `kotlin.Cloneable`. A type parameter has the keys of its bounds, and an erroneous type has none. The match is by class: the caller checks type arguments, the bounds of a type-parameter receiver, and nullability, as `vlie_infer::extension_overloads` does.
-- **Consumers**: Signature help (`SPC-0310`) finds the top-level functions and extensions in scope through it, completion (`SPC-0300`) the extensions on a receiver (an implicit lambda receiver's among them), the functions and properties a bare `::` can refer to, and the top-level declarations a plain name can mean, and go-to-definition on an import (`SPC-0280`) finds the functions, properties and typealias the import names.
+- **Archive table (`LibraryCallables`)**: Part of each archive's
+  `LibrarySymbolIndex`, so it is built, persisted and shared with it,
+  and no workspace edit reaches it. Its entries are sorted by name, and
+  each receiver key has the sorted run of its extensions, so a lookup by
+  name, by receiver, or by both is a binary search that reads no other
+  entry. A stored table is served only when its positions, its order and
+  its extension runs are valid. Each entry has the Kotlin name, the
+  Kotlin package, the facade class or the part of a multi-file facade
+  that declares it, the kind, its index there (among the class's
+  members, or among the metadata's typealiases), the receiver key of an
+  extension, and whether it is `internal`. Private declarations are left
+  out. The facades are the classes the archive's `.kotlin_module` files
+  name and the synthetic facades of its metadata-only packages. An
+  archive without a module file contributes every class whose
+  `@kotlin.Metadata` marks it a facade.
+- **Archives that are read (`jar_callable_index`)**: Building a symbol
+  index reads every class of the archive, so the query decides first
+  whether the archive can hold a facade, and gives `None` where it
+  can't. A JDK's runtime image and `ct.sym` never do. An archive with a
+  module file does when the file names one, and an archive with a
+  metadata-only package does. `@file:JvmName` can give a facade any
+  name, so the names in an archive that has class files and no module
+  file say nothing. `jar_may_hold_callables` searches the class files of
+  such an archive for the descriptor of `kotlin.Metadata`, stops at the
+  first, and parses none. The answer is stored per archive content
+  (`SPC-0740`), so a Java archive is searched once. An archive with an
+  unreadable class counts as one that can hold a facade, and that answer
+  is not stored.
+- **Workspace tables (`unit_top_levels`, `unit_extensions`)**: Each
+  module (`SymbolUnit`) has a table of its functions, properties and
+  typealiases sorted by name, joined from what each file declares
+  (`file_top_levels`), and a table of its extensions by receiver key.
+  The second resolves each receiver's type reference, which can expand a
+  typealias found through the first, so the two are separate queries. A
+  body edit recomputes neither, and a declaration edit rebuilds the name
+  table of its own module (`REQ-8357`, `REQ-8601`). An edit that changes
+  what a receiver's type name resolves to recomputes the receiver tables
+  that read it. `package_units` lists the modules that declare something
+  in each package, so `source_package_members` and `package_type_alias`
+  (`SPC-0600`) read the same tables and probe only the package's own
+  modules. These tables are not persisted. `file_top_levels` reads a
+  matching stored item tree in place (`SPC-0175`), so a warm workspace
+  builds the name tables without loading a tree. The receiver tables
+  load the trees of the files that declare extensions, when an extension
+  lookup first asks.
+- **Receiver key (`vlie_stubs::receiver_key`)**: The receiver type's
+  class as source spells it, dotted, without type arguments and
+  nullability: `kotlin.String`, `kotlin.collections.Map.Entry`,
+  `kotlin.Function1`, `kotlin.coroutines.SuspendFunction0`. A typealias
+  counts as the class it expands to. One function gives the key in both
+  kinds of table and in every lookup. A JVM class that Kotlin maps has
+  the key of the Kotlin type, the read-only one for a collection:
+  `java.lang.String` is `kotlin.String`, `java.lang.Integer` is
+  `kotlin.Int`, `java.util.List` is `kotlin.collections.List` and
+  `kotlin.jvm.functions.Function1` is `kotlin.Function1`. A receiver
+  that is a type parameter has the key `kotlin.Any`, whatever its bound,
+  so generic extensions such as `let` are in one bucket with those on
+  `Any`. A workspace extension whose receiver names no class has no key
+  and is found by name only.
+- **Service query (`kotlin_callables`)**: Reads both kinds of table for
+  one asking file, by name (`Name`), by receiver type (`Receiver`), by
+  both (`Extension`), or by package (`Packages`), which reads each
+  module's and each archive's whole table for the functions and
+  properties of the packages given. A lookup by name gives the
+  workspace's declarations and then the classpath's, whose archives come
+  in the order the file's class view searches them. A receiver lookup
+  does the same for one receiver key after another. It gives only
+  declarations the file can refer to, and opens only the archives the
+  file's class view reads. A workspace declaration must be in a
+  compilation the file's compilation sees (`compilation_sees`,
+  `SPC-0720`). A private one is found only in its own file, an internal
+  one only where `can_read_internal` allows. A library declaration must
+  be in the copy of its facade that the file's class view reads, and an
+  internal one in a friend archive. A Java file gets nothing, because it
+  reads the facade classes. Name completion also needs every name a
+  typed prefix matches, which `callables::kotlin_top_levels` reads under
+  the same rules: it takes a predicate on the name and walks every entry
+  that is no extension, in each workspace table
+  (`source_callables_without_receiver`) and each archive's
+  (`without_receiver`).
+- **Receiver lookup**: The query looks up the keys of the type's class,
+  of each supertype, and of `kotlin.Any` last. A Java collection is
+  looked up under its mutable Kotlin name and then its key, so an
+  `ArrayList` finds the extensions on `MutableList` and `List`. The
+  interfaces that only the JVM class of a builtin has come after its
+  declared supertypes (`vlie_infer::undeclared_jvm_interfaces`, the rule
+  subtyping uses, `SPC-0530`): `IntArray` finds the extensions on
+  `java.io.Serializable` and `kotlin.Cloneable`. A type parameter has
+  the keys of its bounds, and an erroneous type has none. The match is
+  by class: the caller checks type arguments, the bounds of a
+  type-parameter receiver, and nullability, as
+  `vlie_infer::extension_overloads` does.
+- **Consumers**: Signature help (`SPC-0310`) finds the top-level
+  functions and extensions in scope through it, completion (`SPC-0300`)
+  the extensions on a receiver (an implicit lambda receiver's among
+  them), the functions and properties a bare `::` can refer to, and the
+  top-level declarations a plain name can mean, and go-to-definition on
+  an import (`SPC-0280`) finds the functions, properties and typealias
+  the import names.
 
 ### Declaration fingerprints (`crates/vlie-service/src/declarations.rs`)
 
-- **`file_declaration_hash`**: Walks `diet_cst` for Java, Kotlin, and Kotlin scripts and hashes non-trivia tokens with xxHash3, replacing method, constructor, and initializer block bodies (`BLOCK` / `BLOCK_STUB` / `KT_BLOCK` under `METHOD_DECL`, `CONSTRUCTOR_DECL`, `INITIALIZER_BLOCK`, `KT_FUN_DECL`, `KT_INIT_BLOCK`, `KT_SECONDARY_CONSTRUCTOR`) with a fixed marker (`\0{}\0`). Kotlin expression bodies and property initializers remain hashed, including their significant tokens in lossless `EXPRESSION_BODY_STUB` nodes, because declaration types can be inferred from them. When an expression stub (including a delegate) or accessor `BLOCK_STUB` contains a Kotlin function, class, object, or interface keyword, `expand_kotlin_declaration_stub` parses just that fragment with the full expression or block grammar. The hash walks the fragment in place of its flat stub, replacing nested declaration body blocks with the same marker and skipping their doc comments. No file-wide full parse query is executed. A doc comment outside a skipped block contributes a marker when it contains `@deprecated`. Edits within replaced body blocks produce an equal hash and backdate in Salsa. `declaration_hash_of_text` uses the same diet parse mode for comparing saved and editor text.
-- **`unit_declaration_hash`**: Combines each file's path, `file_declaration_hash`, build module, compilation assignment, and resolved target language versions per `SymbolUnit`.
-- **`environment_fingerprint`**: Joins the compilation definitions and their archive releases, the build modules' dependency edges, declared names and generated roots, every classpath archive's content hash, and the extension set with its configuration files.
-- **`workspace_declaration_fingerprint`**: Joins every `SymbolUnit`'s declaration hash with `environment_fingerprint`.
+- **`file_declaration_hash`**: Walks `diet_cst` for Java, Kotlin, and
+  Kotlin scripts and hashes non-trivia tokens with xxHash3, replacing
+  method, constructor, and initializer block bodies (`BLOCK` /
+  `BLOCK_STUB` / `KT_BLOCK` under `METHOD_DECL`, `CONSTRUCTOR_DECL`,
+  `INITIALIZER_BLOCK`, `KT_FUN_DECL`, `KT_INIT_BLOCK`,
+  `KT_SECONDARY_CONSTRUCTOR`) with a fixed marker (`\0{}\0`). Kotlin
+  expression bodies and property initializers remain hashed, including
+  their significant tokens in lossless `EXPRESSION_BODY_STUB` nodes,
+  because declaration types can be inferred from them. When an
+  expression stub (including a delegate) or accessor `BLOCK_STUB`
+  contains a Kotlin function, class, object, or interface keyword,
+  `expand_kotlin_declaration_stub` parses just that fragment with the
+  full expression or block grammar. The hash walks the fragment in place
+  of its flat stub, replacing nested declaration body blocks with the
+  same marker and skipping their doc comments. No file-wide full parse
+  query is executed. A doc comment outside a skipped block contributes a
+  marker when it contains `@deprecated`. Edits within replaced body
+  blocks produce an equal hash and backdate in Salsa.
+  `declaration_hash_of_text` uses the same diet parse mode for comparing
+  saved and editor text.
+- **`unit_declaration_hash`**: Combines each file's path,
+  `file_declaration_hash`, build module, compilation assignment, and
+  resolved target language versions per `SymbolUnit`.
+- **`environment_fingerprint`**: Joins the compilation definitions and
+  their archive releases, the build modules' dependency edges, declared
+  names and generated roots, every classpath archive's content hash, and
+  the extension set with its configuration files.
+- **`workspace_declaration_fingerprint`**: Joins every `SymbolUnit`'s
+  declaration hash with `environment_fingerprint`.
 
 ### Subtype edges (`crates/vlie-service/src/subtype_edges.rs`)
 
-`SubtypeEdgesIndex` stores one `SubtypeEdges` value per file, computed from the file's content alone:
+`SubtypeEdgesIndex` stores one `SubtypeEdges` value per file, computed
+from the file's content alone:
 
-- **`types`** lists every named type and type alias the file declares, nested ones included, under its stable binary name (`p/Outer$Inner`), with the simple names of the direct supertypes it spells. The list is empty for a type whose only supertype is implicit. A Kotlin type alias has one edge, to the type it names. An anonymous class (a Java class body creation, a Kotlin object expression, or an enum constant with a body) has no edge, because finding one takes a full parse, which background indexing of a closed file does not run (`REQ-1007`). Its supertypes are among the `spelled` names, so the closure fingerprint covers them. A supertype spelled through a Kotlin import alias is listed by both names.
-- **`links`** (`DeclarationLinks`) holds sorted 32-bit name hashes: the simple names of the types and type aliases the file declares, nested ones included, its Kotlin facade, its Kotlin top-level functions and properties, and the names its declarations spell outside bodies. The names come from the tokens `file_declaration_hash` hashes, read by the same walk of `diet_cst` and its expanded stubs, without the name a declaration gives itself, and without an import that no declaration uses. A local of a Kotlin stub that needs no expansion keeps its name in the list. In Kotlin, an operator token adds the convention functions it can call.
-- **`spelled`** holds the hashes of every name the whole file spells, operator conventions included.
-- **`links.implicit`** marks a file that others resolve against without spelling a name: `package-info.java`, `module-info.java`, and a file of a `java` or `kotlin` package.
+- **`types`** lists every named type and type alias the file declares,
+  nested ones included, under its stable binary name (`p/Outer$Inner`),
+  with the simple names of the direct supertypes it spells. The list is
+  empty for a type whose only supertype is implicit. A Kotlin type alias
+  has one edge, to the type it names. An anonymous class (a Java class
+  body creation, a Kotlin object expression, or an enum constant with a
+  body) has no edge, because finding one takes a full parse, which
+  background indexing of a closed file does not run (`REQ-1007`). Its
+  supertypes are among the `spelled` names, so the closure fingerprint
+  covers them. A supertype spelled through a Kotlin import alias is
+  listed by both names.
+- **`links`** (`DeclarationLinks`) holds sorted 32-bit name hashes: the
+  simple names of the types and type aliases the file declares, nested
+  ones included, its Kotlin facade, its Kotlin top-level functions and
+  properties, and the names its declarations spell outside bodies. The
+  names come from the tokens `file_declaration_hash` hashes, read by the
+  same walk of `diet_cst` and its expanded stubs, without the name a
+  declaration gives itself, and without an import that no declaration
+  uses. A local of a Kotlin stub that needs no expansion keeps its name
+  in the list. In Kotlin, an operator token adds the convention
+  functions it can call.
+- **`spelled`** holds the hashes of every name the whole file spells,
+  operator conventions included.
+- **`links.implicit`** marks a file that others resolve against without
+  spelling a name: `package-info.java`, `module-info.java`, and a file
+  of a `java` or `kotlin` package.
 
-`file_type_edges` and `file_links` read the stored value in place, or compute it from the item tree and declaration tokens without reading a body. `SPC-0280` describes how subtype requests read the edges.
+`file_type_edges` and `file_links` read the stored value in place, or
+compute it from the item tree and declaration tokens without reading a
+body. `SPC-0280` describes how subtype requests read the edges.
 
 ### Closure fingerprint (`crates/vlie-service/src/dependencies.rs`)
 
-`declaration_graph` has a node for each file's declarations and one for each declared name, nested type names included. A file leads to each declared name its declarations spell, and a name leads to each file that declares it. A Java file leads to type names only. A supertype is a name the subtype's declaration spells, so the files that lead to a changed type contain its transitive subtype closure. Names are not resolved, so the graph can hold an edge resolution does not follow.
+`declaration_graph` has a node for each file's declarations and one for
+each declared name, nested type names included. A file leads to each
+declared name its declarations spell, and a name leads to each file that
+declares it. A Java file leads to type names only. A supertype is a name
+the subtype's declaration spells, so the files that lead to a changed
+type contain its transitive subtype closure. Names are not resolved, so
+the graph can hold an edge resolution does not follow.
 
-- **Implicit files.** Some declarations are reached with no name in a source file, so every file depends on them and on all they reach. They are the files `links.implicit` marks and each file that declares a type something outside the workspace's sources names:
-  - a class file of a classpath archive names it (`classpath_class_references`, `SPC-0740`), so the overload a library call selects can follow from its supertypes although the caller spells no parameter type
+- **Implicit files.** Some declarations are reached with no name in a
+  source file, so every file depends on them and on all they reach. They
+  are the files `links.implicit` marks and each file that declares a
+  type something outside the workspace's sources names:
+  - a class file of a classpath archive names it
+    (`classpath_class_references`, `SPC-0740`), so the overload a
+    library call selects can follow from its supertypes although the
+    caller spells no parameter type
   - the classpath declares a class of the same binary name
-  - an extension's manifest, script or configuration file names it by its qualified name
+  - an extension's manifest, script or configuration file names it by
+    its qualified name
 
-  A type becomes implicit when a file declares it, so a class a library names and nothing declares is covered too. A klib's declarations are not read for names, so a classpath that holds one outside the `kotlin` package makes every file implicit.
+  A type becomes implicit when a file declares it, so a class a library
+  names and nothing declares is covered too. A klib's declarations are
+  not read for names, so a classpath that holds one outside the `kotlin`
+  package makes every file implicit.
 
-- **Component fingerprints.** `Condensation::of` (`dependencies/graph.rs`) finds the strongly connected components in one iterative pass of Tarjan's algorithm, so a cyclic hierarchy ends the walk and shares one fingerprint. A component's fingerprint joins its nodes' hashes with the fingerprints of the components it leads to by an order-independent sum, so the pass visits each node and edge a fixed number of times and sorts nothing. A file's hash covers its path, declaration hash, build module, compilation and language versions. Reparenting or deleting a type therefore changes the fingerprint of every file that reached it before and of every file that reaches it after.
-- **`closure_fingerprint(file)`** joins the fingerprints of the names the file spells with the one fingerprint of all implicit files, the file's own hash and `environment_fingerprint`. It makes one lookup for each distinct name and walks no closure. A name that no file declares adds nothing, and declaring it changes the fingerprint.
-- **`Stamp`** says which fingerprint keeps a `FileUsages` list fresh. `Stamp::Closure` holds `closure_fingerprint`. `Stamp::Workspace` holds `workspace_declaration_fingerprint` and is used when `has_untracked_dependency` holds: a Java static import names a workspace type, or inference met a workspace type or supertype, type arguments included, that the graph does not lead to within `REACH_LIMIT` (16,384) edges.
+- **Component fingerprints.** `Condensation::of`
+  (`dependencies/graph.rs`) finds the strongly connected components in
+  one iterative pass of Tarjan's algorithm, so a cyclic hierarchy ends
+  the walk and shares one fingerprint. A component's fingerprint joins
+  its nodes' hashes with the fingerprints of the components it leads to
+  by an order-independent sum, so the pass visits each node and edge a
+  fixed number of times and sorts nothing. A file's hash covers its
+  path, declaration hash, build module, compilation and language
+  versions. Reparenting or deleting a type therefore changes the
+  fingerprint of every file that reached it before and of every file
+  that reaches it after.
+- **`closure_fingerprint(file)`** joins the fingerprints of the names
+  the file spells with the one fingerprint of all implicit files, the
+  file's own hash and `environment_fingerprint`. It makes one lookup for
+  each distinct name and walks no closure. A name that no file declares
+  adds nothing, and declaring it changes the fingerprint.
+- **`Stamp`** says which fingerprint keeps a `FileUsages` list fresh.
+  `Stamp::Closure` holds `closure_fingerprint`. `Stamp::Workspace` holds
+  `workspace_declaration_fingerprint` and is used when
+  `has_untracked_dependency` holds: a Java static import names a
+  workspace type, or inference met a workspace type or supertype, type
+  arguments included, that the graph does not lead to within
+  `REACH_LIMIT` (16,384) edges.
 
-A declaration change builds the graph again. It recomputes a `file_usages` list only when the fingerprint the list's stamp names changes.
+A declaration change builds the graph again. It recomputes a
+`file_usages` list only when the fingerprint the list's stamp names
+changes.
 
 ### Word filter (`crates/vlie-service/src/word_filter.rs`)
 
-- **`file_word_filter`**: Builds a per-file Bloom filter (`WordFilter`) from identifier-like tokens produced directly by the Java or Kotlin lexer on a cache miss (starting with an alphabetic character, `_`, or `$`, trimming backticks so Kotlin soft keywords and backticked identifiers are included). A short Kotlin string-template token contributes its identifier without the dollar prefix or backticks.
-- **Sizing and probing**: Minimum `2048` bits, scaled at `10` bits per distinct identifier rounded up to a power of two, probed with `4` double-hashed bit positions derived from one 64-bit `xxh3_64` hash (~1% false-positive rate).
-- **Rationale and trade-offs**: Word-level pre-filtering paired with semantic verification is chosen over lazy on-demand Salsa resolution (lower memory but slower for high-frequency Java and Kotlin reference searches on large files), lazy semantic scanning (correct by construction but slow on large workspaces), and full scans without a reference index (viable only at smaller scale). A Bloom filter is chosen over exact word postings because it is ~30x smaller (~256 bytes/file), tests derived JVM names in 4 bit reads with no inverted-table rebuild, and false positives are removed by semantic resolution (`REQ-7433`). Per-file identifier Bloom filters serve reference-search narrowing, whereas per-module trigram postings (`text_search.rs`) serve workspace regex search. Maintaining the word filter costs additional disk and memory and must stay synchronized with every file change.
-- **Contract**: The filter never omits an identifier spelled in the file (`REQ-1315`), and an index match is never itself a result (`REQ-7433`, `SPC-0290`). As a per-file tracked query, editing one file recomputes only that file's filter (`REQ-1319`).
+- **`file_word_filter`**: Builds a per-file Bloom filter (`WordFilter`)
+  from identifier-like tokens produced directly by the Java or Kotlin
+  lexer on a cache miss (starting with an alphabetic character, `_`, or
+  `$`, trimming backticks so Kotlin soft keywords and backticked
+  identifiers are included). A short Kotlin string-template token
+  contributes its identifier without the dollar prefix or backticks.
+- **Sizing and probing**: Minimum `2048` bits, scaled at `10` bits per
+  distinct identifier rounded up to a power of two, probed with `4`
+  double-hashed bit positions derived from one 64-bit `xxh3_64` hash
+  (~1% false-positive rate).
+- **Rationale and trade-offs**: Word-level pre-filtering paired with
+  semantic verification is chosen over lazy on-demand Salsa resolution
+  (lower memory but slower for high-frequency Java and Kotlin reference
+  searches on large files), lazy semantic scanning (correct by
+  construction but slow on large workspaces), and full scans without a
+  reference index (viable only at smaller scale). A Bloom filter is
+  chosen over exact word postings because it is ~30x smaller (~256
+  bytes/file), tests derived JVM names in 4 bit reads with no
+  inverted-table rebuild, and false positives are removed by semantic
+  resolution (`REQ-7433`). Per-file identifier Bloom filters serve
+  reference-search narrowing, whereas per-module trigram postings
+  (`text_search.rs`) serve workspace regex search. Maintaining the word
+  filter costs additional disk and memory and must stay synchronized
+  with every file change.
+- **Contract**: The filter never omits an identifier spelled in the file
+  (`REQ-1315`), and an index match is never itself a result (`REQ-7433`,
+  `SPC-0290`). As a per-file tracked query, editing one file recomputes
+  only that file's filter (`REQ-1319`).
 
 ### Trigram text search (`crates/vlie-service/src/text_search.rs`)
 
-- **`file_trigrams`**: Computes the sorted, deduplicated set of ASCII-lowercased byte trigrams (`TrigramSet(Box<[u32]>)`) over a file's text.
-- **`unit_trigrams`**: Per-module Salsa query mapping each trigram to a `RoaringBitmap` of file positions within `unit_files`, so an edit rebuilds only its own module's postings (`REQ-8357`). Postings are rebuilt in memory from persisted `file_trigrams` and are not persisted themselves. Per-module `RoaringBitmap` trigram postings are chosen over per-file trigram Bloom filters so text search avoids scanning every file while keeping trigram postings exact. Plain trigrams serve as the baseline over sparse n-grams because sparse n-grams require corpus gram-frequency weights.
-- **Query planner (`plan`)**: Parses the regex with `regex-syntax` and derives a necessary `Query` (`All`, `Trigram(u32)`, `And`, `Or`):
-- Literals and character classes up to `16` chars produce exact ASCII-folded string sets; larger classes, zero-minimum repetitions, and anchors yield `Query::All`.
-- Concatenation multiplies exact sets up to `64` strings, falling back to `Query::And`.
-- Alternation unions exact sets up to `64` strings, falling back to `Query::Or`.
-- Repetitions with `min >= 1` require their body's query; any exact string shorter than 3 bytes yields `Query::All`.
-- **Execution (`text_search`)**: The service validates the regex before reading any file. An invalid expression returns `TextSearchError::Pattern`. A zero limit returns an empty result without reading files. For a positive limit, the service intersects the trigram candidates with the scope, runs `regex::Regex::find_iter` in workspace order and deduplicates matches by `(path, range)` across compilation views. `WorkspaceAndDeps` then scans attached Java and Kotlin sources in classpath order, once per source archive. `TextSearch` reports `matches`, `library_matches` and `files_read`. Both match lists share one limit.
-- **LSP**: `vlie/textSearch` accepts a regex `pattern`, an optional `scope` (`"workspace"`, `"workspaceAndDeps"` or `{"sourceRoot": "file:///w/src"}`), and an optional `limit`. The defaults are the workspace and 1,000 matches. The server caps the limit at 10,000 and returns locations in search order. Invalid patterns and invalid source root URIs give `InvalidParams`.
+- **`file_trigrams`**: Computes the sorted, deduplicated set of
+  ASCII-lowercased byte trigrams (`TrigramSet(Box<[u32]>)`) over a
+  file's text.
+- **`unit_trigrams`**: Per-module Salsa query mapping each trigram to a
+  `RoaringBitmap` of file positions within `unit_files`, so an edit
+  rebuilds only its own module's postings (`REQ-8357`). Postings are
+  rebuilt in memory from persisted `file_trigrams` and are not persisted
+  themselves. Per-module `RoaringBitmap` trigram postings are chosen
+  over per-file trigram Bloom filters so text search avoids scanning
+  every file while keeping trigram postings exact. Plain trigrams serve
+  as the baseline over sparse n-grams because sparse n-grams require
+  corpus gram-frequency weights.
+- **Query planner (`plan`)**: Parses the regex with `regex-syntax` and
+  derives a necessary `Query` (`All`, `Trigram(u32)`, `And`, `Or`):
+- Literals and character classes up to `16` chars produce exact
+  ASCII-folded string sets; larger classes, zero-minimum repetitions,
+  and anchors yield `Query::All`.
+- Concatenation multiplies exact sets up to `64` strings, falling back
+  to `Query::And`.
+- Alternation unions exact sets up to `64` strings, falling back to
+  `Query::Or`.
+- Repetitions with `min >= 1` require their body's query; any exact
+  string shorter than 3 bytes yields `Query::All`.
+- **Execution (`text_search`)**: The service validates the regex before
+  reading any file. An invalid expression returns
+  `TextSearchError::Pattern`. A zero limit returns an empty result
+  without reading files. For a positive limit, the service intersects
+  the trigram candidates with the scope, runs `regex::Regex::find_iter`
+  in workspace order and deduplicates matches by `(path, range)` across
+  compilation views. `WorkspaceAndDeps` then scans attached Java and
+  Kotlin sources in classpath order, once per source archive.
+  `TextSearch` reports `matches`, `library_matches` and `files_read`.
+  Both match lists share one limit.
+- **LSP**: `vlie/textSearch` accepts a regex `pattern`, an optional
+  `scope` (`"workspace"`, `"workspaceAndDeps"` or
+  `{"sourceRoot": "file:///w/src"}`), and an optional `limit`. The
+  defaults are the workspace and 1,000 matches. The server caps the
+  limit at 10,000 and returns locations in search order. Invalid
+  patterns and invalid source root URIs give `InvalidParams`.
 
-A library text hit must have a valid document path and a matching binary name in the archive's class index before it counts toward the limit.
+A library text hit must have a valid document path and a matching binary
+name in the archive's class index before it counts toward the limit.
 
 ### Symbol identity (`crates/vlie-service/src/symbol.rs`)
 
-- **In-process identity (`REQ-1323`)**: Navigation, reference search, and semantic queries identify declarations by typed handles (`vlie_hir::DefKind<'db>`, wrapping `TypeId<'db>`, `MemberId<'db>`, or local IDs), normalized through `declared_symbol` from JVM projections back to Kotlin source declarations, never by bare names. Bare names cannot serve as identity keys because overloads, properties, imports, and inherited members collide by name; consequently, candidate files narrowed by `file_word_filter` must undergo semantic resolution to confirm hits, and unresolved references cannot be counted. Index-based in-process handles (`DefKind::Local`, `MemberId` indices) are valid only within a single Salsa revision because unrelated declaration or body edits can shift indices, so cross-request and persisted identity must project through `SymbolId`.
-- **Cross-request and persisted identity (`SymbolId`, `REQ-9920`)**: Identifies a type or member by `key` (moniker key: owner JVM binary name plus `#member` and erased descriptor, e.g., `p/Box#put(I)` or `p/FileKt#f(I)`) and optional `archive` (hex content hash of the owning classpath archive, `None` for workspace types). Moniker keys plus archive content hash are chosen over persistent numeric IDs (which require maintaining a side table across edits and are opaque to tools) and over source positions (which shift on edits above a declaration and do not exist stably for library classes). Locals intentionally have no `SymbolId` (`SymbolId::of` returns `None`) because only their declaring body can name them; they keep per-request `DefKind::Local`. Kotlin built-ins map to their underlying JVM class and archive. `SymbolId::index_key` formats `<key>` or `<key>@<archive>` for `Table::Usage`. `SymbolId::resolve` locates the declaration back in the current database (or returns `None` if removed); for workspace owners containing `$`, it checks both nested classes (`Outer$Inner`) and literal-`$` top-level class names (`Foo$Bar`), then confirms the target member by round-trip `SymbolId::of` equality.
+- **In-process identity (`REQ-1323`)**: Navigation, reference search,
+  and semantic queries identify declarations by typed handles
+  (`vlie_hir::DefKind<'db>`, wrapping `TypeId<'db>`, `MemberId<'db>`, or
+  local IDs), normalized through `declared_symbol` from JVM projections
+  back to Kotlin source declarations, never by bare names. Bare names
+  cannot serve as identity keys because overloads, properties, imports,
+  and inherited members collide by name; consequently, candidate files
+  narrowed by `file_word_filter` must undergo semantic resolution to
+  confirm hits, and unresolved references cannot be counted. Index-based
+  in-process handles (`DefKind::Local`, `MemberId` indices) are valid
+  only within a single Salsa revision because unrelated declaration or
+  body edits can shift indices, so cross-request and persisted identity
+  must project through `SymbolId`.
+- **Cross-request and persisted identity (`SymbolId`, `REQ-9920`)**:
+  Identifies a type or member by `key` (moniker key: owner JVM binary
+  name plus `#member` and erased descriptor, e.g., `p/Box#put(I)` or
+  `p/FileKt#f(I)`) and optional `archive` (hex content hash of the
+  owning classpath archive, `None` for workspace types). Moniker keys
+  plus archive content hash are chosen over persistent numeric IDs
+  (which require maintaining a side table across edits and are opaque to
+  tools) and over source positions (which shift on edits above a
+  declaration and do not exist stably for library classes). Locals
+  intentionally have no `SymbolId` (`SymbolId::of` returns `None`)
+  because only their declaring body can name them; they keep per-request
+  `DefKind::Local`. Kotlin built-ins map to their underlying JVM class
+  and archive. `SymbolId::index_key` formats `<key>` or
+  `<key>@<archive>` for `Table::Usage`. `SymbolId::resolve` locates the
+  declaration back in the current database (or returns `None` if
+  removed); for workspace owners containing `$`, it checks both nested
+  classes (`Outer$Inner`) and literal-`$` top-level class names
+  (`Foo$Bar`), then confirms the target member by round-trip
+  `SymbolId::of` equality.
 
 ### Persistence (`vlie-def::persist`, `vlie-store`)
 
-`vlie_service::content_indexes` and `workspace_indexes` register per-file indexes with the shared LMDB workspace store (`SPC-0175`), using build-scoped format versions and keys derived from file path and content hash. Usage keys also distinguish compilations of the same file.
+`vlie_service::content_indexes` and `workspace_indexes` register
+per-file indexes with the shared LMDB workspace store (`SPC-0175`),
+using build-scoped format versions and keys derived from file path and
+content hash. Usage keys also distinguish compilations of the same file.
 
 | Index type             | LMDB table               | Stored payload                              | Invalidation condition                                                     |
 | ---------------------- | ------------------------ | ------------------------------------------- | -------------------------------------------------------------------------- |
@@ -274,11 +687,27 @@ A library text hit must have a valid document path and a matching binary name in
 | `SubtypeEdgesIndex`    | `Table::SubtypeEdges`    | `SubtypeEdges` (edges + sorted name hashes) | File content hash or format version change                                 |
 | `UsageIndex`           | `Table::Usage`           | `FileUsages` (`stamp` + resolved uses)      | File content hash change, or a change to the fingerprint its `Stamp` names |
 
-The shared library store keeps each archive's `LibrarySymbolIndex` in `Table::DeclIndex` beside its `JarClassIndex` and its `ClassReferences`; archive content, release, source set, or any layout version change makes the stored entry unreachable.
+The shared library store keeps each archive's `LibrarySymbolIndex` in
+`Table::DeclIndex` beside its `JarClassIndex` and its `ClassReferences`;
+archive content, release, source set, or any layout version change makes
+the stored entry unreachable.
 
-In-memory per-module joins (`UnitIndex` FSTs and `UnitTrigrams` postings) are never persisted because persisting them would rewrite a whole module's stored value on any edit or checkout and create a second source of truth that could disagree with per-file values; warm start rebuilds them from memory-mapped per-file entries without parsing closed files. Borrowed `rkyv` views supply Bloom probes, trigram postings, FST names, declaration hashes, usage counts and matching references. The symbol search materializes matching outline entries with current file IDs.
+In-memory per-module joins (`UnitIndex` FSTs and `UnitTrigrams`
+postings) are never persisted because persisting them would rewrite a
+whole module's stored value on any edit or checkout and create a second
+source of truth that could disagree with per-file values; warm start
+rebuilds them from memory-mapped per-file entries without parsing closed
+files. Borrowed `rkyv` views supply Bloom probes, trigram postings, FST
+names, declaration hashes, usage counts and matching references. The
+symbol search materializes matching outline entries with current file
+IDs.
 
-The 16-byte content hash prefixes every `Table::Stubs` and `Table::DeclIndex` key. A class path selects the stub, an optional release selects the archive class index, and a symbol or reference marker with the release and source set selects the archive's symbol index or class references (`SPC-0740`). JDK module descriptors use a separate fingerprint key.
+The 16-byte content hash prefixes every `Table::Stubs` and
+`Table::DeclIndex` key. A class path selects the stub, an optional
+release selects the archive class index, and a symbol or reference
+marker with the release and source set selects the archive's symbol
+index or class references (`SPC-0740`). JDK module descriptors use a
+separate fingerprint key.
 
 ## Performance budgets
 
@@ -290,11 +719,39 @@ The 16-byte content hash prefixes every `Table::Stubs` and `Table::DeclIndex` ke
 | Word filter update, one file                 | Under 1 ms  | `REQ-1319`             | Timed after a declaration edit                                                                                                                                   |
 | Warm start reusing persisted library indexes | Under 2 s   | `REQ-1320`             | `vlie bench workspace` reports it over 50,000 files and 400 archives; two processes over one isolated library cache build no class or symbol index on the second |
 
-`cargo xtask bench lsp` (`crates/vlie-bench/src/bench/lsp.rs`) and `cargo xtask bench workspace` provide the measurement harness; `vlie bench workspace` searches the classpath's types and members and reports the cold first search, the hot first and later searches, the warm start (time to `FullyParsed` plus the first search) and the indexes built on a hot run (`SPC-0830`). `crates/vlie-service/tests/scale.rs` checks bounded results and edits across 50,000 files and reuse of persisted workspace indexes across 10,000 files. The scale test uses the same mimalloc allocator as the server and sweeps transient parse trees after indexing. Its debug timing bounds are separate from the release targets. Optimized tests time a repeated search, the edited module's `unit_index` rebuild, and the per-file word-filter update separately. The restart test starts two processes over one isolated library cache and a classpath of an archive and a 20,000-class directory: the first builds each class index and symbol index and finds a dependency type and member, and the second builds none of either, reads them from the store, finds the same symbols, and completes within the budget.
+`cargo xtask bench lsp` (`crates/vlie-bench/src/bench/lsp.rs`) and
+`cargo xtask bench workspace` provide the measurement harness;
+`vlie bench workspace` searches the classpath's types and members and
+reports the cold first search, the hot first and later searches, the
+warm start (time to `FullyParsed` plus the first search) and the indexes
+built on a hot run (`SPC-0830`). `crates/vlie-service/tests/scale.rs`
+checks bounded results and edits across 50,000 files and reuse of
+persisted workspace indexes across 10,000 files. The scale test uses the
+same mimalloc allocator as the server and sweeps transient parse trees
+after indexing. Its debug timing bounds are separate from the release
+targets. Optimized tests time a repeated search, the edited module's
+`unit_index` rebuild, and the per-file word-filter update separately.
+The restart test starts two processes over one isolated library cache
+and a classpath of an archive and a 20,000-class directory: the first
+builds each class index and symbol index and finds a dependency type and
+member, and the second builds none of either, reads them from the store,
+finds the same symbols, and completes within the budget.
 
 ## Failure paths
 
-- **Word-filter false positives**: Accepted candidate files are checked by semantic resolution in `find_references`, which rejects non-matching references (`REQ-7433`); false negatives are disallowed by construction (`REQ-1315`).
-- **Corrupt store entries**. `vlie-store` verifies the xxHash3 checksum and validates the `rkyv` archive before exposing its contents. The `bytecheck` verifier for `ArchivedRange` rejects `start > end` before conversion to `TextRange`. Either integrity failure causes a miss, disables further reads for the session, and marks the store for recovery on the next open (`SPC-0175`).
-- **Invalid regex in `text_search`**: Returns `TextSearchError::Pattern` without reading any workspace file.
-- **Changed JAR archive**. A new content digest invalidates the stubs, the class index and the symbol index, and changes `environment_fingerprint`, so every stored usage list is stale. Identical copies share the same index at a given release.
+- **Word-filter false positives**: Accepted candidate files are checked
+  by semantic resolution in `find_references`, which rejects
+  non-matching references (`REQ-7433`); false negatives are disallowed
+  by construction (`REQ-1315`).
+- **Corrupt store entries**. `vlie-store` verifies the xxHash3 checksum
+  and validates the `rkyv` archive before exposing its contents. The
+  `bytecheck` verifier for `ArchivedRange` rejects `start > end` before
+  conversion to `TextRange`. Either integrity failure causes a miss,
+  disables further reads for the session, and marks the store for
+  recovery on the next open (`SPC-0175`).
+- **Invalid regex in `text_search`**: Returns `TextSearchError::Pattern`
+  without reading any workspace file.
+- **Changed JAR archive**. A new content digest invalidates the stubs,
+  the class index and the symbol index, and changes
+  `environment_fingerprint`, so every stored usage list is stale.
+  Identical copies share the same index at a given release.

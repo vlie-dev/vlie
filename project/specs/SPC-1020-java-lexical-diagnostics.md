@@ -53,20 +53,74 @@ states:
 | Unassigned sequence holes     | `J00020` (the first unescaped `"""` closes a text block), `J00023`, `J00025`, `J00026` (inputs accepted by JLS §3.10)                                                                 |
 | Emitting crates               | `vlie-parser` (`lexer/java/mod.rs`, `lexer/java/number.rs`, `lexer/java/string.rs`, `lexer/java_cursor.rs`, `queries.rs`, `analysis/java/literals.rs`, `analysis/java/text_block.rs`) |
 
-All 29 emitted codes in theme `00` have active descriptors in `crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and gold fixtures under `tests/diagnostics/java/00-lexical/`.
+All 29 emitted codes in theme `00` have active descriptors in
+`crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and
+gold fixtures under `tests/diagnostics/java/00-lexical/`.
 
 ## Scope
 
-Theme `00` covers Java lexical and literal-token diagnostics: characters that cannot begin a token, malformed or out-of-range numeric literals, invalid escapes, unterminated literals or comments, text-block whitespace warnings, and undecodable input bytes. The theme defines 29 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J00001`–`J00033`, excluding the permanently unassigned `J00020`, `J00023`, `J00025`, and `J00026`). The whole-catalog contract lives in `SPC-1000`.
+Theme `00` covers Java lexical and literal-token diagnostics: characters
+that cannot begin a token, malformed or out-of-range numeric literals,
+invalid escapes, unterminated literals or comments, text-block
+whitespace warnings, and undecodable input bytes. The theme defines 29
+descriptors in `crates/vlie-common/src/diagnostics/kind.rs`
+(`J00001`–`J00033`, excluding the permanently unassigned `J00020`,
+`J00023`, `J00025`, and `J00026`). The whole-catalog contract lives in
+`SPC-1000`.
 
 ## Boundary
 
-- **Lexer model by-products**: While `token_stream` (`crates/vlie-parser/src/lexer/java/mod.rs`) tokenizes the source, per-token scanners in `lexer/java/mod.rs`, `lexer/java/number.rs`, and `lexer/java/string.rs` return an optional `DiagnosticKind` attached to the token's byte range, and `JavaCursor` (`lexer/java_cursor.rs`) collects malformed `\u` escapes across the entire file (comments included). `lexer_diagnostics` (`crates/vlie-parser/src/queries.rs`) surfaces these alongside `J00033` byte-decoding errors from `SourceFile::undecodable`.
-- **Total recovery**: The lexer advances on malformed source and returns a complete token stream to the parser (`REQ-4069`). If token dispatch stalls, the lexer driver asserts in debug builds. In release builds it consumes one decoded character as an `ERROR` token and uses `J00001` when dispatch supplies no diagnostic (`SPC-0410`).
-- **Splitting `javac` umbrella keys**: Vlie intentionally splits `javac`'s umbrella lexical keys into narrower codes—`illegal.esc.char` into `J00006`, `J00022`, and `J00024`; `illegal.unicode.esc` into `J00007` and `J00027`; and `malformed.fp.lit` into `J00013` and `J00021`—rather than mirroring `javac` 1:1, because finer-grained codes enable sharper, condition- and context-specific diagnostics and fixes. As a trade-off, multiple Vlie codes map many-to-one onto a single `javac` umbrella key in `Counterpart::Javac`, so oracle pairing relies on many-to-one key mapping rather than 1:1 code identity. Collapse a split if a downstream consumer requires strict 1:1 mapping from Vlie codes to `javac` keys, or if the lexer cannot reliably distinguish two split sibling conditions at the site, causing fixtures to fire the wrong sibling code. Codes `J00023`, `J00025`, and `J00026` are permanently unassigned because JLS §3.10 accepts those inputs.
-- **CST validator literal range checks**: `J00028`, `J00029`, and `J00030` are emitted after parsing by `crates/vlie-parser/src/analysis/java/literals.rs` (`stage = Parser` in `kind.rs`) and grouped in theme `00` because they concern numeric literal tokens.
-- **Severities**: Every code in theme `00` has default severity `Error` except `J00031` and `J00032`, which have default severity `Warning`.
-- **CST validator text-block whitespace warnings**: `J00031` and `J00032` are emitted by `crates/vlie-parser/src/analysis/java/text_block.rs` (`level = Warning`, `lint = "text-blocks"`, `stage = Parser`), off by default. Both read a text block's content as `javac`'s `TextBlockSupport.checkWhitespace` does before stripping (JLS §3.10.6): the content runs from after the opening delimiter's line terminator to the closing delimiter, split into lines as `String.split("\\R")` splits it (so vertical tab, form feed, `\u0085`, and Unicode line/paragraph separators end a line), trailing empty lines are dropped, and the stripped indentation is `0` when the content ends with a line terminator or else the minimum indentation across the last line and every non-blank line. Whitespace follows Java's `Character.isWhitespace`. Both translate `\uXXXX` escapes first (JLS §3.3), report at the opening delimiter, and cannot be silenced by `@SuppressWarnings("text-blocks")` (matching `javac`, `REQ-3434`).
+- **Lexer model by-products**: While `token_stream`
+  (`crates/vlie-parser/src/lexer/java/mod.rs`) tokenizes the source,
+  per-token scanners in `lexer/java/mod.rs`, `lexer/java/number.rs`, and
+  `lexer/java/string.rs` return an optional `DiagnosticKind` attached to
+  the token's byte range, and `JavaCursor` (`lexer/java_cursor.rs`)
+  collects malformed `\u` escapes across the entire file (comments
+  included). `lexer_diagnostics` (`crates/vlie-parser/src/queries.rs`)
+  surfaces these alongside `J00033` byte-decoding errors from
+  `SourceFile::undecodable`.
+- **Total recovery**: The lexer advances on malformed source and returns
+  a complete token stream to the parser (`REQ-4069`). If token dispatch
+  stalls, the lexer driver asserts in debug builds. In release builds it
+  consumes one decoded character as an `ERROR` token and uses `J00001`
+  when dispatch supplies no diagnostic (`SPC-0410`).
+- **Splitting `javac` umbrella keys**: Vlie intentionally splits
+  `javac`'s umbrella lexical keys into narrower codes—`illegal.esc.char`
+  into `J00006`, `J00022`, and `J00024`; `illegal.unicode.esc` into
+  `J00007` and `J00027`; and `malformed.fp.lit` into `J00013` and
+  `J00021`—rather than mirroring `javac` 1:1, because finer-grained
+  codes enable sharper, condition- and context-specific diagnostics and
+  fixes. As a trade-off, multiple Vlie codes map many-to-one onto a
+  single `javac` umbrella key in `Counterpart::Javac`, so oracle pairing
+  relies on many-to-one key mapping rather than 1:1 code identity.
+  Collapse a split if a downstream consumer requires strict 1:1 mapping
+  from Vlie codes to `javac` keys, or if the lexer cannot reliably
+  distinguish two split sibling conditions at the site, causing fixtures
+  to fire the wrong sibling code. Codes `J00023`, `J00025`, and `J00026`
+  are permanently unassigned because JLS §3.10 accepts those inputs.
+- **CST validator literal range checks**: `J00028`, `J00029`, and
+  `J00030` are emitted after parsing by
+  `crates/vlie-parser/src/analysis/java/literals.rs` (`stage = Parser`
+  in `kind.rs`) and grouped in theme `00` because they concern numeric
+  literal tokens.
+- **Severities**: Every code in theme `00` has default severity `Error`
+  except `J00031` and `J00032`, which have default severity `Warning`.
+- **CST validator text-block whitespace warnings**: `J00031` and
+  `J00032` are emitted by
+  `crates/vlie-parser/src/analysis/java/text_block.rs`
+  (`level = Warning`, `lint = "text-blocks"`, `stage = Parser`), off by
+  default. Both read a text block's content as `javac`'s
+  `TextBlockSupport.checkWhitespace` does before stripping (JLS
+  §3.10.6): the content runs from after the opening delimiter's line
+  terminator to the closing delimiter, split into lines as
+  `String.split("\\R")` splits it (so vertical tab, form feed, `\u0085`,
+  and Unicode line/paragraph separators end a line), trailing empty
+  lines are dropped, and the stripped indentation is `0` when the
+  content ends with a line terminator or else the minimum indentation
+  across the last line and every non-blank line. Whitespace follows
+  Java's `Character.isWhitespace`. Both translate `\uXXXX` escapes first
+  (JLS §3.3), report at the opening delimiter, and cannot be silenced by
+  `@SuppressWarnings("text-blocks")` (matching `javac`, `REQ-3434`).
 
 ## Behaviour
 
@@ -113,7 +167,11 @@ Theme `00` covers Java lexical and literal-token diagnostics: characters that ca
 | `J00024` | UnsupportedHexEscape  | the character after `\` is `x` or `X`                                                                                              | `lex_escape` (`string.rs`)                  | `compiler.err.illegal.esc.char`                                   | REQ-4058 |
 | `J00027` | LexerInvalidHexDigits | the single `\uXXXX` decoding pass finds an eligible `\u` followed by one to three hex digits, anywhere in the file                 | `decode_unicode_escapes` (`java_cursor.rs`) | `compiler.err.illegal.unicode.esc`, `compiler.err.empty.char.lit` | REQ-4061 |
 
-`J00006` and `J00024` come from `lex_escape` and attach to the enclosing literal's token range; `J00007` and `J00027` come from `JavaCursor`'s pre-tokenization Unicode-escape pass (`crates/vlie-parser/src/lexer/java_cursor.rs`) and attach to the malformed escape's byte range anywhere in the file.
+`J00006` and `J00024` come from `lex_escape` and attach to the enclosing
+literal's token range; `J00007` and `J00027` come from `JavaCursor`'s
+pre-tokenization Unicode-escape pass
+(`crates/vlie-parser/src/lexer/java_cursor.rs`) and attach to the
+malformed escape's byte range anywhere in the file.
 
 ### Numeric range, from the CST validator
 
@@ -136,47 +194,96 @@ Theme `00` covers Java lexical and literal-token diagnostics: characters that ca
 | -------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- | -------------------------------------- |
 | `J00033` | IllegalCharForEncoding | the file's `SourceFile::undecodable` record, populated by the VFS when decoding the file's bytes with its build module's encoding (`SPC-0140`), holds a byte sequence the encoding cannot map; `lexer_diagnostics` reports each at the U+FFFD that stands for it | `compiler.err.illegal.char.for.encoding` | REQ-4074, REQ-4075, REQ-4077, REQ-4078 |
 
-The message names the sequence's bytes as uppercase hexadecimal pairs and the encoding as the build module's `-encoding` writes it, or `UTF-8` when none is specified, matching javac's `BaseFileManager.decode`. The range covers the three UTF-8 bytes of the U+FFFD replacement character, whether in a string literal, a comment, or code. Because javac keeps one error per position and decodes before scanning, the lexer suppresses its own `J00001` error at a reported `J00033` position (`REQ-4076`).
+The message names the sequence's bytes as uppercase hexadecimal pairs
+and the encoding as the build module's `-encoding` writes it, or `UTF-8`
+when none is specified, matching javac's `BaseFileManager.decode`. The
+range covers the three UTF-8 bytes of the U+FFFD replacement character,
+whether in a string literal, a comment, or code. Because javac keeps one
+error per position and decodes before scanning, the lexer suppresses its
+own `J00001` error at a reported `J00033` position (`REQ-4076`).
 
-Under UTF-8, sequences group as the Java platform's decoder groups them: a lead byte and its valid continuation bytes before the breaking byte or EOF form one sequence, three bytes encoding a surrogate form one sequence, and any other invalid byte (including each byte of an overlong form or a code point above U+10FFFF) forms a single-byte sequence (`REQ-4075`). Under US-ASCII each byte above `0x7F` is one sequence (`REQ-4077`), under windows-1252 each of `0x81`, `0x8D`, `0x8F`, `0x90`, and `0x9D` is one sequence (`REQ-4078`), and under ISO-8859-1 every byte decodes (`REQ-4079`). Encodings handled only by `encoding_rs`, encodings without a Vlie decoder, and unknown encoding names (reported by `J33001`) emit no `J00033` sequence.
+Under UTF-8, sequences group as the Java platform's decoder groups them:
+a lead byte and its valid continuation bytes before the breaking byte or
+EOF form one sequence, three bytes encoding a surrogate form one
+sequence, and any other invalid byte (including each byte of an overlong
+form or a code point above U+10FFFF) forms a single-byte sequence
+(`REQ-4075`). Under US-ASCII each byte above `0x7F` is one sequence
+(`REQ-4077`), under windows-1252 each of `0x81`, `0x8D`, `0x8F`, `0x90`,
+and `0x9D` is one sequence (`REQ-4078`), and under ISO-8859-1 every byte
+decodes (`REQ-4079`). Encodings handled only by `encoding_rs`, encodings
+without a Vlie decoder, and unknown encoding names (reported by
+`J33001`) emit no `J00033` sequence.
 
-An editor's in-memory text buffer carries no raw bytes, so an open document's undecodable record is empty and `J00033` applies only to files read from disk.
+An editor's in-memory text buffer carries no raw bytes, so an open
+document's undecodable record is empty and `J00033` applies only to
+files read from disk.
 
 ### Messages
 
-- `J00001`: `"This character is not valid in Java source here. Remove it, or replace it with a valid identifier, operator, or whitespace."`
-- `J00002`: `"An illegal control character was found outside a string literal. Only space, tab, form feed, and line terminators are valid Java whitespace (JLS §3.6). Remove it."`
-- `J00003`: `"Java numeric literals must use ASCII digits 0–9. Replace the non-ASCII digit with its ASCII equivalent."`
-- `J00004`: `"This string literal is not closed before the end of the line or file. Add a closing double-quote."`
-- `J00005`: `"This block comment is not closed. Add */ to terminate it."`
-- `J00006`: `"Not a valid Java escape sequence. Use \\n, \\t, \\r, \\\\, \\\", \\', \\b, \\f, \\s, \\0, \\uXXXX, or an octal escape."`
-- `J00007`: `"A Unicode escape \\u needs exactly four hex digits (0–9, a–f). Provide four, e.g. \\u0041 for 'A'."`
-- `J00008`: `"A character literal cannot be empty. Put one character between the quotes, e.g. 'a'."`
-- `J00009`: `"A character literal cannot span lines. Use the escape \\n for a newline, or a string for multiple characters."`
-- `J00010`: `"A char literal holds a single UTF-16 code unit. Use a string for a supplementary character such as an emoji."`
-- `J00011`: `"This numeric literal has no digits after its prefix. Hex needs 0x followed by 0–9/a–f; binary needs 0b followed by 0–1."`
-- `J00012`: `"This hexadecimal literal contains an invalid digit. Use 0–9 or a–f (A–F)."`
-- `J00013`: `"This floating-point literal has no digit after its exponent marker. Add the exponent digits, e.g. 1.0e10."`
-- `J00014`: `"Underscores in a number cannot be leading, trailing, or consecutive. Group digits like 1_000_000."`
-- `J00015`: `"Binary literals contain only 0 and 1. Replace the invalid digit."`
-- `J00016`: `"Octal literals contain only 0–7. If you meant decimal 8, remove the leading 0."`
-- `J00017`: `"This floating-point literal is malformed. Use a single fractional part and at most one exponent."`
-- `J00018`: `"This text block is not closed. Add \"\"\" on its own line to terminate it."`
-- `J00019`: `"A text-block opener \"\"\" must be followed only by optional whitespace and then a line break (JLS §3.10.6). Move the content to the next line."`
-- `J00021`: `"A hexadecimal floating-point literal needs a binary exponent marked with p or P, e.g. 0x1.5p0."`
-- `J00022`: `"Line continuations (\\ at end of line) are allowed only in text blocks. Use \\n for a newline, or convert this to a text block."`
-- `J00024`: `"Java has no \\x escape. Use \\uXXXX for Unicode code points, e.g. \\u0041 for 'A'."`
-- `J00027`: `"A Unicode escape \\u needs exactly four hex digits, but fewer were found. Pad with leading zeros, e.g. \\u000A."`
-- `J00028`: `"This integer literal is out of range for its type. Use a long suffix (L) or a smaller value."`
-- `J00029`: `"This floating-point literal is too large for its type and would round to infinity. Use a smaller magnitude."`
-- `J00030`: `"This floating-point literal is too small for its type and would round to zero. Use a larger magnitude or accept zero."`
-- `J00031`: `"This text block has whitespace at the end of a line, which is removed. Remove it, or escape it with '\\s'."`
-- `J00032`: `"This text block's lines indent with different whitespace characters. Indent every line with the same mix."`
-- `J00033`: `"The bytes {0} don't encode a character in {1}, so the file reads U+FFFD here. Save the file as {1}, or compile it with the encoding it is written in."`
+- `J00001`:
+  `"This character is not valid in Java source here. Remove it, or replace it with a valid identifier, operator, or whitespace."`
+- `J00002`:
+  `"An illegal control character was found outside a string literal. Only space, tab, form feed, and line terminators are valid Java whitespace (JLS §3.6). Remove it."`
+- `J00003`:
+  `"Java numeric literals must use ASCII digits 0–9. Replace the non-ASCII digit with its ASCII equivalent."`
+- `J00004`:
+  `"This string literal is not closed before the end of the line or file. Add a closing double-quote."`
+- `J00005`:
+  `"This block comment is not closed. Add */ to terminate it."`
+- `J00006`:
+  `"Not a valid Java escape sequence. Use \\n, \\t, \\r, \\\\, \\\", \\', \\b, \\f, \\s, \\0, \\uXXXX, or an octal escape."`
+- `J00007`:
+  `"A Unicode escape \\u needs exactly four hex digits (0–9, a–f). Provide four, e.g. \\u0041 for 'A'."`
+- `J00008`:
+  `"A character literal cannot be empty. Put one character between the quotes, e.g. 'a'."`
+- `J00009`:
+  `"A character literal cannot span lines. Use the escape \\n for a newline, or a string for multiple characters."`
+- `J00010`:
+  `"A char literal holds a single UTF-16 code unit. Use a string for a supplementary character such as an emoji."`
+- `J00011`:
+  `"This numeric literal has no digits after its prefix. Hex needs 0x followed by 0–9/a–f; binary needs 0b followed by 0–1."`
+- `J00012`:
+  `"This hexadecimal literal contains an invalid digit. Use 0–9 or a–f (A–F)."`
+- `J00013`:
+  `"This floating-point literal has no digit after its exponent marker. Add the exponent digits, e.g. 1.0e10."`
+- `J00014`:
+  `"Underscores in a number cannot be leading, trailing, or consecutive. Group digits like 1_000_000."`
+- `J00015`:
+  `"Binary literals contain only 0 and 1. Replace the invalid digit."`
+- `J00016`:
+  `"Octal literals contain only 0–7. If you meant decimal 8, remove the leading 0."`
+- `J00017`:
+  `"This floating-point literal is malformed. Use a single fractional part and at most one exponent."`
+- `J00018`:
+  `"This text block is not closed. Add \"\"\" on its own line to terminate it."`
+- `J00019`:
+  `"A text-block opener \"\"\" must be followed only by optional whitespace and then a line break (JLS §3.10.6). Move the content to the next line."`
+- `J00021`:
+  `"A hexadecimal floating-point literal needs a binary exponent marked with p or P, e.g. 0x1.5p0."`
+- `J00022`:
+  `"Line continuations (\\ at end of line) are allowed only in text blocks. Use \\n for a newline, or convert this to a text block."`
+- `J00024`:
+  `"Java has no \\x escape. Use \\uXXXX for Unicode code points, e.g. \\u0041 for 'A'."`
+- `J00027`:
+  `"A Unicode escape \\u needs exactly four hex digits, but fewer were found. Pad with leading zeros, e.g. \\u000A."`
+- `J00028`:
+  `"This integer literal is out of range for its type. Use a long suffix (L) or a smaller value."`
+- `J00029`:
+  `"This floating-point literal is too large for its type and would round to infinity. Use a smaller magnitude."`
+- `J00030`:
+  `"This floating-point literal is too small for its type and would round to zero. Use a larger magnitude or accept zero."`
+- `J00031`:
+  `"This text block has whitespace at the end of a line, which is removed. Remove it, or escape it with '\\s'."`
+- `J00032`:
+  `"This text block's lines indent with different whitespace characters. Indent every line with the same mix."`
+- `J00033`:
+  `"The bytes {0} don't encode a character in {1}, so the file reads U+FFFD here. Save the file as {1}, or compile it with the encoding it is written in."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                    | What the fixture shows                                                                                                                                                                                      |
 | -------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -271,7 +378,8 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ## Failure paths
 
-Every lexical code recovers by emitting a token and continuing, so the stream stays gap-free (`REQ-4069`):
+Every lexical code recovers by emitting a token and continuing, so the
+stream stays gap-free (`REQ-4069`):
 
 | Code                                             | Recovery                                                                                                                                                              |
 | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -296,6 +404,18 @@ Every lexical code recovers by emitting a token and continuing, so the stream st
 | `J00030`                                         | the value is treated as zero downstream; reported once                                                                                                                |
 | `J00033`                                         | the text holds U+FFFD in the sequence's place, as javac's does, and the lexer reads it as it reads that character anywhere                                            |
 
-The parser reads each lexer fault through its error frontier (`SPC-1040`'s one error per fault): the fault counts as an error at its position once the parser reaches its token. A fault in a numeric literal or a Unicode escape (`J00003`, `J00007`, `J00011` to `J00017`, `J00021`, `J00027`) leaves the literal a usable operand, so a token missing after it is reported (matching javac reporting `expected ';'` after `0x`); any other fault loses the token, so the parser reports nothing missing right after it (matching javac reporting nothing more after an unclosed string).
+The parser reads each lexer fault through its error frontier
+(`SPC-1040`'s one error per fault): the fault counts as an error at its
+position once the parser reaches its token. A fault in a numeric literal
+or a Unicode escape (`J00003`, `J00007`, `J00011` to `J00017`, `J00021`,
+`J00027`) leaves the literal a usable operand, so a token missing after
+it is reported (matching javac reporting `expected ';'` after `0x`); any
+other fault loses the token, so the parser reports nothing missing right
+after it (matching javac reporting nothing more after an unclosed
+string).
 
-Under JLS §3.10.6, the first unescaped `"""` closes a text block, so `lex_text_block` surfaces a premature `"""` as a short `TEXT_BLOCK` followed by re-lexed trailing tokens. `J00020` is therefore unassigned; `illegal.text.block.open` and `unclosed.str.lit` are owned by `J00019` and `J00004`.
+Under JLS §3.10.6, the first unescaped `"""` closes a text block, so
+`lex_text_block` surfaces a premature `"""` as a short `TEXT_BLOCK`
+followed by re-lexed trailing tokens. `J00020` is therefore unassigned;
+`illegal.text.block.open` and `unclosed.str.lit` are owned by `J00019`
+and `J00004`.

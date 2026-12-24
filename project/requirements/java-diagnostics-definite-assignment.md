@@ -12,9 +12,14 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized.java, tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_read_in_unreachable_code.java, crates/vlie-cfg/tests/cfg.rs]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_read_in_unreachable_code.java,
+  crates/vlie-cfg/tests/cfg.rs]
 
-When a local variable in a file without syntax errors is read at a point where it is not definitely assigned on every path, the flow analysis MUST report J21001 VariableMightNotBeInitialized.
+When a local variable in a file without syntax errors is read at a point
+where it is not definitely assigned on every path, the flow analysis
+MUST report J21001 VariableMightNotBeInitialized.
 
 ## REQ-5001
 
@@ -22,9 +27,13 @@ When a local variable in a file without syntax errors is read at a point where i
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned.java, tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned_assigned_twice_in_unreachable_code.java]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableMightAlreadyBeAssigned_assigned_twice_in_unreachable_code.java]
 
-When a write outside any loop targets a `final` local that is possibly but not definitely assigned on the incoming paths, the flow analysis MUST report J21002 FinalVariableMightAlreadyBeAssigned.
+When a write outside any loop targets a `final` local that is possibly
+but not definitely assigned on the incoming paths, the flow analysis
+MUST report J21002 FinalVariableMightAlreadyBeAssigned.
 
 ## REQ-5002
 
@@ -32,9 +41,13 @@ When a write outside any loop targets a `final` local that is possibly but not d
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableAssignedInLoop.java, tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableAssignedInLoop_declarationResets_negative.java]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableAssignedInLoop.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/FinalVariableAssignedInLoop_declarationResets_negative.java]
 
-When an assignment or increment inside a loop targets a `final` local declared before that loop, the flow analysis MUST report J21003 FinalVariableAssignedInLoop.
+When an assignment or increment inside a loop targets a `final` local
+declared before that loop, the flow analysis MUST report J21003
+FinalVariableAssignedInLoop.
 
 ## REQ-5003
 
@@ -42,9 +55,15 @@ When an assignment or increment inside a loop targets a `final` local declared b
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor.java, tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor_002.java, tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor_003.java]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor_002.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/FinalFieldNotInitializedInDefaultConstructor_003.java]
 
-When a class declaring no constructor and no instance initializer has a blank `final` instance field with no initializer, the semantic analysis MUST report J21004 FinalFieldNotInitializedInDefaultConstructor at the field's declarator.
+When a class declaring no constructor and no instance initializer has a
+blank `final` instance field with no initializer, the semantic analysis
+MUST report J21004 FinalFieldNotInitializedInDefaultConstructor at the
+field's declarator.
 
 ## REQ-5004
 
@@ -52,9 +71,12 @@ When a class declaring no constructor and no instance initializer has a blank `f
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment.java, tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment_002.java]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/FinalParameterAssignment_002.java]
 
-When a method writes to a parameter declared `final`, the flow analysis MUST report J21005 FinalParameterAssignment.
+When a method writes to a parameter declared `final`, the flow analysis
+MUST report J21005 FinalParameterAssignment.
 
 ## REQ-5006
 
@@ -62,9 +84,13 @@ When a method writes to a parameter declared `final`, the flow analysis MUST rep
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/NonEffectivelyFinalCapture.java, tests/diagnostics/java/21-definite-assignment-and-finality/NonEffectivelyFinalCapture_negative.java]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/NonEffectivelyFinalCapture.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/NonEffectivelyFinalCapture_negative.java]
 
-When a lambda body reads an enclosing local that is written more than once, or an enclosing parameter that is reassigned, the flow analysis MUST report J21007 NonEffectivelyFinalCapture once per captured binding.
+When a lambda body reads an enclosing local that is written more than
+once, or an enclosing parameter that is reassigned, the flow analysis
+MUST report J21007 NonEffectivelyFinalCapture once per captured binding.
 
 ## REQ-5007
 
@@ -72,9 +98,13 @@ When a lambda body reads an enclosing local that is written more than once, or a
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_catch_parameter_negative.java, tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_pattern_variable_negative.java]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_catch_parameter_negative.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_pattern_variable_negative.java]
 
-The flow analysis MUST NOT report J21006 AssignmentToFinal for a write to a pattern variable without an explicit `final` or to a single-type catch parameter.
+The flow analysis MUST NOT report J21006 AssignmentToFinal for a write
+to a pattern variable without an explicit `final` or to a single-type
+catch parameter.
 
 ## REQ-5394
 
@@ -83,7 +113,12 @@ The flow analysis MUST NOT report J21006 AssignmentToFinal for a write to a patt
 - revised: 2026-11-16
 - verification: behavioural
 
-When a `case` guard assigns with `=` a local variable it does not declare, or a field, type inference MUST report J21008 GuardAssignsOuterVariable at the assignment's target, a flow-stage Error a body with an attribution Error drops, because javac 25 reports `compiler.err.cannot.assign.not.declared.guard` there (Java Language Specification 14.11.1).
+When a `case` guard assigns with `=` a local variable it does not
+declare, or a field, type inference MUST report J21008
+GuardAssignsOuterVariable at the assignment's target, a flow-stage Error
+a body with an attribution Error drops, because javac 25 reports
+`compiler.err.cannot.assign.not.declared.guard` there (Java Language
+Specification 14.11.1).
 
 ## REQ-5395
 
@@ -92,7 +127,12 @@ When a `case` guard assigns with `=` a local variable it does not declare, or a 
 - revised: 2026-11-16
 - verification: behavioural
 
-When an assignment, compound assignment, increment or decrement targets a resource variable a try-with-resources statement declares in its header, type inference MUST report J21009 TryResourceAssignment at the target in place of J21006, because javac 25 reports `compiler.err.try.resource.may.not.be.assigned` there (Java Language Specification 14.20.3).
+When an assignment, compound assignment, increment or decrement targets
+a resource variable a try-with-resources statement declares in its
+header, type inference MUST report J21009 TryResourceAssignment at the
+target in place of J21006, because javac 25 reports
+`compiler.err.try.resource.may.not.be.assigned` there (Java Language
+Specification 14.20.3).
 
 ## REQ-5396
 
@@ -101,7 +141,11 @@ When an assignment, compound assignment, increment or decrement targets a resour
 - revised: 2026-11-16
 - verification: behavioural
 
-When a try-with-resources resource names a local variable that is neither final nor effectively final, the flow analysis MUST report J21010 TryResourceNotEffectivelyFinal at the resource, because javac 25 reports `compiler.err.try.with.resources.expr.effectively.final.var` there (Java Language Specification 14.20.3).
+When a try-with-resources resource names a local variable that is
+neither final nor effectively final, the flow analysis MUST report
+J21010 TryResourceNotEffectivelyFinal at the resource, because javac 25
+reports `compiler.err.try.with.resources.expr.effectively.final.var`
+there (Java Language Specification 14.20.3).
 
 ## REQ-6027
 
@@ -109,9 +153,15 @@ When a try-with-resources resource names a local variable that is neither final 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal.java, tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_multicatch_parameter.java]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_multicatch_parameter.java]
 
-Flow analysis MUST report J21006 AssignmentToFinal when a write targets a `final` local variable or a multi-catch parameter that is already definitely assigned at the write, because javac 25 reports `compiler.err.cant.assign.val.to.var` there (Java Language Specification 4.12.4).
+Flow analysis MUST report J21006 AssignmentToFinal when a write targets
+a `final` local variable or a multi-catch parameter that is already
+definitely assigned at the write, because javac 25 reports
+`compiler.err.cant.assign.val.to.var` there (Java Language Specification
+4.12.4).
 
 ## REQ-6028
 
@@ -119,6 +169,13 @@ Flow analysis MUST report J21006 AssignmentToFinal when a write targets a `final
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_field_in_method.java, tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_field_negative.java]
+- tests:
+  [tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_field_in_method.java,
+  tests/diagnostics/java/21-definite-assignment-and-finality/AssignmentToFinal_field_negative.java]
 
-Type inference MUST report J21006 AssignmentToFinal at the target when a write targets a `final` field from code that may not initialize it (such as a method, another class, or a target other than the simple name or `this.name`), or targets a constant field anywhere, because javac 25 reports `compiler.err.cant.assign.val.to.var` there (Java Language Specification 4.12.4, 8.3.1.2).
+Type inference MUST report J21006 AssignmentToFinal at the target when a
+write targets a `final` field from code that may not initialize it (such
+as a method, another class, or a target other than the simple name or
+`this.name`), or targets a constant field anywhere, because javac 25
+reports `compiler.err.cant.assign.val.to.var` there (Java Language
+Specification 4.12.4, 8.3.1.2).

@@ -4,5 +4,6 @@
   // Ignored files, such as `target/` and the downloaded corpora under
   // `tests/.cache/`, aren't the repository's, so the hook, `mise run lint-md`
   // and CI all skip them from this one list.
-  "gitignore": true
+  "gitignore": true,
+  "customRules": ["./tools/markdownlint/prose-line-length.mjs"],
 }
