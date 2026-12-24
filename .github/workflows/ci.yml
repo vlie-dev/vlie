@@ -250,6 +250,9 @@ jobs:
         run: rustup toolchain install
       - name: Test repository scripts
         run: python3 tools/test-release-workflow.py
+      - name: Test installers
+        if: ${{ !cancelled() }}
+        run: python3 tools/test-installers.py
       - name: Check SPDX headers
         if: ${{ !cancelled() }}
         run: python3 tools/license-headers.py

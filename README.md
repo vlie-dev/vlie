@@ -69,7 +69,30 @@ behavior and coverage.
 
 ## Try it
 
-Download the archive for your platform from
+Install the release for your host on Linux or macOS with:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vlie-dev/vlie/main/install.sh | sh
+```
+
+On Windows, run this command in PowerShell 7 or later:
+
+```powershell
+Invoke-RestMethod https://raw.githubusercontent.com/vlie-dev/vlie/main/install.ps1 | Invoke-Expression
+```
+
+The installer scripts are also available as assets on each release page.
+Both scripts check the archive checksum and verify its build attestation
+when authenticated GitHub CLI 2.68 or later is available. If attestation
+verification is unavailable, they report that only the checksum was
+verified. A failed attestation rejects the installation. They install
+the pair to `~/.local/bin` or `%LOCALAPPDATA%\Programs\vlie` on Windows.
+Use `--dir` to choose another directory and `--version` to pin a
+release, including a deliberate downgrade. Both binaries are staged
+before replacing the installed pair, and a failed engine replacement
+restores the client. Add the installation directory to your PATH.
+
+Alternatively, download the archive for your platform from
 [GitHub Releases](https://github.com/vlie-dev/vlie/releases). Extract it
 and keep `vlie` and `vlied` together in the same directory. Both names
 end in `.exe` on Windows. Releases with attestations list the

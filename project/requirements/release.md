@@ -237,7 +237,7 @@ run an incompatible server without alerting the user.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: judgement
 - verifier: person
 
@@ -261,6 +261,15 @@ verification jobs MUST repeat the smoke test on the binaries extracted
 from the assembled archives. The probe and workflow wiring are covered
 by [the release workflow tests](../../tools/test-release-workflow.py).
 
+The release MUST include POSIX and PowerShell installers that select the
+host archive, verify its checksum, and install the paired binaries. Both
+MUST support an explicit version and destination, upgrade on repeated
+invocation, and require an explicit version to downgrade. A failed
+staging or engine replacement MUST preserve the installed pair. Native
+draft installer smoke tests MUST confirm the version and reject a
+corrupted archive. See [installer tests](../../tools/test-installers.py)
+and [draft smoke tests](../../tools/installer-smoke.py).
+
 The packaging workflow selects the official server archive for each VSIX
 target. Checksums bind the packaged binary to its release archive and
 let users verify the published files.
@@ -269,16 +278,24 @@ let users verify the published files.
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-24
 - verification: static
 - tests: [tools/test-release-workflow.py,
-  editors/vscode/test/release-workflow.test.ts]
+  editors/vscode/test/release-workflow.test.ts,
+  tools/installer-smoke.py, tools/test-installers.py]
 
 A published release MUST include a CycloneDX SBOM for each server
 archive and each VSIX package, and a signed attestation that binds each
 archive and VSIX digest to the release workflow run and each SBOM to its
-asset. The publish step MUST verify the downloaded draft assets with
-`tools/verify-release.sh` before it makes the release public.
+asset. The `draft` job MUST verify the downloaded draft assets with
+`tools/verify-release.sh` before the `release` job makes the release
+public.
+
+The installers MUST verify the archive against the published SHA-256
+checksum and verify its build attestation with authenticated GitHub CLI
+2.68 or later. If attestation verification is unavailable, they MUST
+report checksum-only verification. An attempted attestation verification
+that fails MUST reject the installation.
 
 A checksum alone shows that a download matches a published file, not
 what the file contains or which workflow produced it. A recipient can
