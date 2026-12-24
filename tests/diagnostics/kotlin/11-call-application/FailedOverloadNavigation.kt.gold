@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=cd47143a6fd562ba NONE_APPLICABLE@8:5 OVERLOAD_RESOLUTION_AMBIGUITY@9:5
+class X
+class Y
+class Z
+fun f(x: X?) {}
+fun f(y: Y?) {}
+fun g(z: Z, x: X) {
+    f(z) //~ K11003
+    f(null) //~ K06008
+    f(x)
+}
+
+## Diagnostics
+  (count: 2)
+K11003    KInapplicableCandidate               None of the candidates for 'f' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  8:5..8:9      "f(z)"
+K06008    KOverloadResolutionAmbiguity         Overload resolution ambiguity between candidates for 'f'. Add an explicit type or cast to select one overload.  9:5..9:12     "f(null)"

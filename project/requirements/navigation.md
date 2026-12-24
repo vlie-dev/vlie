@@ -522,9 +522,9 @@ Find-references on a method MUST include references to the methods it overrides 
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/navigation.rs]
+- tests: [crates/vlie-service/src/navigation.rs, crates/vlie-service/tests/overload_navigation.rs]
 
 Go-to-definition MUST navigate from local variables, parameters, fields, methods, types, packages, and imports, and return every candidate for an overloaded or ambiguous reference.
 

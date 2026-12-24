@@ -200,6 +200,27 @@ impl<'db> CallSelection<'db> {
         self.accessible.as_deref().unwrap_or(&self.lists)
     }
 
+    /// Retain the overload pool for navigation when selection has no winner.
+    pub(super) fn record_navigation_candidates(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        expr: ExprId<'db>,
+        names: impl Iterator<Item = ResolvedName<'db>>,
+        args: &[ExprId<'db>],
+    ) {
+        let (phase, applicable) = self.applicable();
+        if applicable.is_empty()
+            || (applicable.len() > 1 && !has_unique_most_specific(ctx, phase, &applicable, args))
+        {
+            let names: Vec<_> = names.collect();
+            if !names.is_empty() {
+                ctx.in_progress.call_candidates.insert(expr, names);
+            }
+        } else {
+            ctx.in_progress.call_candidates.remove(&expr);
+        }
+    }
+
     /// The selected candidate: `None` when no phase has an applicable one.
     pub(super) fn best(&self) -> Option<&Candidate<'db>> {
         self.best.map(|i| &self.pool()[i])

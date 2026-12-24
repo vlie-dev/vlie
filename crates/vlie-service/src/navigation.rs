@@ -58,9 +58,9 @@ pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destin
         return imported;
     }
     let from = Some(file.file_id(db));
-    symbol_at(db, file, offset)
-        .and_then(|symbol| destination(db, from, &symbol))
+    symbols_at(db, file, offset, true)
         .into_iter()
+        .filter_map(|symbol| destination(db, from, &symbol))
         .collect()
 }
 
@@ -86,32 +86,53 @@ pub(crate) fn destination(
 /// The symbol the name at `offset` declares or names, which go to
 /// definition, find references and rename all start from.
 pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<DefKind<'db>> {
+    symbols_at(db, file, offset, false).into_iter().next()
+}
+
+fn symbols_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+    overloads: bool,
+) -> Vec<DefKind<'db>> {
     let level = db.availability();
     if level < AvailabilityLevel::FullyParsed {
-        return None;
+        return Vec::new();
     }
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let token = identifier_at(&root, offset)?;
+    let Some(token) = identifier_at(&root, offset).or_else(|| {
+        if overloads {
+            delegation_at(&root, offset)
+        } else {
+            None
+        }
+    }) else {
+        return Vec::new();
+    };
     // A Kotlin `val` parameter is a constructor parameter too, and the
     // property it declares is the symbol a user means at its name. A local
     // is never a declaration node's name, so the declarations, found from
     // the file's spans, come before the locals, whose search walks every
     // body of the file (BUG-0906).
-    header_parameter_declared_here(db, file, &token)
+    if let Some(symbol) = header_parameter_declared_here(db, file, &token)
         .or_else(|| declared_here(db, file, &token))
         .or_else(|| local_declared_here(db, file, &token))
         .or_else(|| in_annotation(db, file, &token))
-        .or_else(|| {
-            if level == AvailabilityLevel::FullSemantic {
-                in_body(db, file, &token)
-            } else {
-                None
-            }
-        })
-        .or_else(|| class_type_parameter(db, file, &token))
+    {
+        return vec![symbol];
+    }
+    if level == AvailabilityLevel::FullSemantic {
+        let symbols = in_body(db, file, &token, overloads);
+        if !symbols.is_empty() {
+            return symbols;
+        }
+    }
+    class_type_parameter(db, file, &token)
         .or_else(|| in_header(db, file, &token))
         .or_else(|| imported_member(db, file, &token))
+        .into_iter()
+        .collect()
 }
 
 /// The declaration a name in a Java annotation names that isn't an
@@ -401,7 +422,9 @@ fn class_type_parameter<'db>(
 pub fn name_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<TextRange> {
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    identifier_at(&root, offset).map(|token| token.text_range())
+    identifier_at(&root, offset)
+        .or_else(|| delegation_at(&root, offset))
+        .map(|token| token.text_range())
 }
 
 /// The identifier at `offset`, the one after it when two touch.
@@ -411,6 +434,38 @@ pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<Synta
         .right_biased()
         .filter(|t| t.kind() == SyntaxKind::IDENT)
         .or_else(|| at.left_biased().filter(|t| t.kind() == SyntaxKind::IDENT))
+}
+
+/// A constructor delegation keyword in callee position.
+fn delegation_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
+    let at = vlie_parser::positioning::token_at_offset(root, offset);
+    let is_delegation = |token: &SyntaxToken| {
+        let Some(parent) = token.parent() else {
+            return false;
+        };
+        match token.kind() {
+            SyntaxKind::KT_THIS_KW | SyntaxKind::KT_SUPER_KW => {
+                parent.kind() == SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL
+            }
+            SyntaxKind::THIS_KW | SyntaxKind::SUPER_KW => {
+                matches!(
+                    parent.kind(),
+                    SyntaxKind::THIS_EXPR | SyntaxKind::SUPER_EXPR
+                ) && parent.parent().is_some_and(|call| {
+                    call.kind() == SyntaxKind::CALL_EXPR
+                        && call.first_child().as_ref() == Some(&parent)
+                        && !call
+                            .children_with_tokens()
+                            .any(|child| child.kind() == SyntaxKind::DOT)
+                })
+            }
+            _ => false,
+        }
+    };
+    at.clone()
+        .right_biased()
+        .filter(is_delegation)
+        .or_else(|| at.left_biased().filter(is_delegation))
 }
 
 /// Whether the identifier `token` spells `name`, in backticks or not.
@@ -783,7 +838,12 @@ pub(crate) fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
 
 /// The definition inference recorded for an expression around `token` in
 /// the body that holds it.
-fn in_body<'db>(db: &'db dyn Db, file: SourceFile, token: &SyntaxToken) -> Option<DefKind<'db>> {
+fn in_body<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+    overloads: bool,
+) -> Vec<DefKind<'db>> {
     let range = token.text_range();
     let mut best: Option<(TextRange, FunctionLoc<'_>, ExprId<'_>)> = None;
     for func in file_bodies(db, file) {
@@ -798,10 +858,14 @@ fn in_body<'db>(db: &'db dyn Db, file: SourceFile, token: &SyntaxToken) -> Optio
             }
         }
     }
-    let (_, func, _) = best?;
+    let Some((_, func, _)) = best else {
+        return Vec::new();
+    };
     let body = vlie_hir::function_body(db, func);
     let inference = vlie_infer::inference(db, func);
-    let root = token.parent_ancestors().last()?;
+    let Some(root) = token.parent_ancestors().last() else {
+        return Vec::new();
+    };
     let mut around: Vec<_> = body
         .source_map
         .expr_map
@@ -818,18 +882,47 @@ fn in_body<'db>(db: &'db dyn Db, file: SourceFile, token: &SyntaxToken) -> Optio
         // picks it (ADR-0463): a call's resolution is the callee's, a click
         // on an argument isn't the callee, and a `new` expression names its
         // constructor.
-        for symbol in crate::spelling::resolutions(db, view_of(db, file), &inference, expr) {
-            let names_it = crate::spelling::Spellings::of(db, &symbol)
+        let view = view_of(db, file);
+        let names_token = |symbol: &DefKind<'db>| {
+            if matches!(symbol, DefKind::Constructor(_))
+                && (matches!(token.kind(), SyntaxKind::THIS_KW | SyntaxKind::SUPER_KW)
+                    && node.kind() == SyntaxKind::CALL_EXPR
+                    && node
+                        .first_child()
+                        .is_some_and(|callee| callee.text_range().contains_range(range))
+                    || matches!(
+                        token.kind(),
+                        SyntaxKind::KT_THIS_KW | SyntaxKind::KT_SUPER_KW
+                    ) && node.kind() == SyntaxKind::KT_CONSTRUCTOR_DELEGATION_CALL)
+            {
+                return true;
+            }
+            crate::spelling::Spellings::of(db, symbol)
                 .and_then(|spellings| {
                     crate::spelling::name_token(&node, &spellings, crate::spelling::NameRole::Use)
                 })
-                .is_some_and(|named| named == *token);
-            if names_it {
-                return Some(symbol);
+                .is_some_and(|named| named == *token)
+        };
+        if overloads {
+            let mut candidates = Vec::new();
+            for def in inference.call_candidates(expr) {
+                let symbol = crate::symbol::declared_symbol(db, view, &def.kind);
+                if names_token(&symbol) && !candidates.contains(&symbol) {
+                    candidates.push(symbol);
+                }
+            }
+            if !candidates.is_empty() {
+                return candidates;
             }
         }
+        if let Some(symbol) = crate::spelling::resolutions(db, view, &inference, expr)
+            .into_iter()
+            .find(names_token)
+        {
+            return vec![symbol];
+        }
     }
-    None
+    Vec::new()
 }
 
 /// The name source code spells `kind` with: a constructor is spelled with
@@ -1145,7 +1238,14 @@ pub(crate) fn location_target(
         SyntaxKind::KT_PRIMARY_CONSTRUCTOR => node.parent().unwrap_or_else(|| node.clone()),
         _ => node.clone(),
     };
-    let focus_range = header_name(&named).map_or(node.text_range(), |t| t.text_range());
+    let focus = if node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR {
+        node.children_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .find(|token| token.text() == "constructor")
+    } else {
+        header_name(&named)
+    };
+    let focus_range = focus.map_or(node.text_range(), |t| t.text_range());
     Some(NavTarget {
         file,
         full_range: crate::structure::declaration_range(node),
