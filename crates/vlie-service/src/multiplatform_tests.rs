@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use rowan::{TextRange, TextSize};
-use vlie_common::Language;
+use vlie_common::{Language, TargetPlatform};
 use vlie_salsa::{Compilation, CompilationId, FileCompilations, FileId, SourceFile, TestDb};
 
 use crate::completion::{CompletionItem, completion};
@@ -18,7 +18,7 @@ use crate::hierarchy::declaration;
 use crate::implementation::implementation;
 use crate::lenses::{LensKind, code_lenses, lens_targets};
 use crate::moniker::{MonikerKind, moniker};
-use crate::navigation::{Destination, symbol_at};
+use crate::navigation::{Destination, definition, symbol_at};
 use crate::references::find_references;
 use crate::rename::rename;
 use crate::signature::signature_help;
@@ -28,6 +28,7 @@ const COMMON: &str = "common";
 const THREADED: &str = "threaded";
 const JVM: &str = "jvm";
 const JS: &str = "js";
+const UNRELATED: &str = "unrelated";
 
 fn id(name: &str) -> CompilationId {
     CompilationId {
@@ -81,7 +82,13 @@ impl Views {
         }
         fixture.seal_workspace();
         let compilations = sets.iter().map(|(set, refined)| {
+            let target_platform = match *set {
+                COMMON => TargetPlatform::Common,
+                JS => TargetPlatform::Js,
+                _ => TargetPlatform::Jvm,
+            };
             let compilation = Compilation {
+                target_platform,
                 kmp_depends_on: refined.iter().map(|set| id(set)).collect(),
                 ..Compilation::default()
             };
@@ -93,7 +100,9 @@ impl Views {
     }
 
     /// Where go to implementation leads from the first `marker` in `set`'s
-    /// view of `path`: each target's file and name, sorted.
+    /// view of `path`: each target's file, the source set whose view it is,
+    /// which for a declaration is the one that owns the file, and its name,
+    /// sorted.
     fn implementations(&self, path: &str, set: &'static str, marker: &str) -> Vec<String> {
         let db = self.fixture.db();
         let file = self.view(path, set).0;
@@ -104,7 +113,8 @@ impl Views {
                 let source = db.lookup_file(target.file).unwrap();
                 let name = &source.content(db)[target.focus_range];
                 let path = self.views.iter().find(|(_, view)| view.1 == target.file);
-                format!("{}:{name}", path.unwrap().0.0)
+                let (path, owner) = path.unwrap().0;
+                format!("{path}@{owner}:{name}")
             })
             .collect();
         found.sort();
@@ -382,11 +392,17 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
     }
 }
 
-/// `jvm` and `js` each refine `common`.
-const TARGETS: &SourceSets = &[(COMMON, &[]), (JVM, &[COMMON]), (JS, &[COMMON])];
+/// `jvm` and `js` each refine `common`, and `unrelated` refines nothing.
+const TARGETS: &SourceSets = &[
+    (COMMON, &[]),
+    (JVM, &[COMMON]),
+    (JS, &[COMMON]),
+    (UNRELATED, &[]),
+];
 
 /// A common `expect` function, class, property and members, with their
-/// `actual`s on two targets.
+/// `actual`s on two targets, and the JVM's `actual`s again in a source set
+/// that doesn't refine the common one.
 fn clock() -> Views {
     let common = "package p\n\nexpect fun now(): Long\n\n\
                   expect fun now(offset: Int): Long\n\n\
@@ -407,12 +423,14 @@ fn clock() -> Views {
             ("Clock.kt", common, COMMON),
             ("Clock.jvm.kt", jvm, JVM),
             ("Clock.js.kt", js, JS),
+            ("Clock.unrelated.kt", jvm, UNRELATED),
         ],
     )
 }
 
 /// Go to implementation on an `expect` function, class, property or member
-/// finds the `actual` of each target, from every view of the common file.
+/// finds the `actual` of each target, from every view of the common file,
+/// while go to definition stays on the `expect`.
 #[test]
 fn an_expect_leads_to_its_actual_on_every_target() {
     let views = clock();
@@ -427,11 +445,19 @@ fn an_expect_leads_to_its_actual_on_every_target() {
             assert_eq!(
                 views.implementations("Clock.kt", set, marker),
                 [
-                    format!("Clock.js.kt:{name}"),
-                    format!("Clock.jvm.kt:{name}")
+                    format!("Clock.js.kt@js:{name}"),
+                    format!("Clock.jvm.kt@jvm:{name}")
                 ],
                 "{set}: {marker}"
             );
+            let db = views.fixture.db();
+            let file = views.view("Clock.kt", set).0;
+            let at = TextSize::try_from(file.content(db).find(marker).unwrap()).unwrap();
+            let [Destination::Workspace(target)] = &definition(db, file, at)[..] else {
+                panic!("{set}: {marker} has one definition");
+            };
+            let common = views.view("Clock.kt", COMMON).1;
+            assert_eq!(target.file, common, "{set}: {marker}");
         }
     }
 }
@@ -451,8 +477,8 @@ fn only_a_matching_actual_implements_an_expect() {
         assert_eq!(
             views.implementations("Clock.kt", COMMON, marker),
             [
-                format!("Clock.js.kt:{name}"),
-                format!("Clock.jvm.kt:{name}")
+                format!("Clock.js.kt@js:{name}"),
+                format!("Clock.jvm.kt@jvm:{name}")
             ],
         );
     }
@@ -477,11 +503,11 @@ fn an_expect_type_leads_to_its_actuals_and_subtypes() {
     ]);
     assert_eq!(
         views.implementations("Shape.kt", COMMON, "Shape"),
-        ["Shape.kt:Square", "Shape.threaded.kt:Shape"],
+        ["Shape.kt@common:Square", "Shape.threaded.kt@threaded:Shape"],
     );
     assert_eq!(
         views.implementations("Shape.kt", COMMON, "Text"),
-        ["Shape.threaded.kt:Text"],
+        ["Shape.threaded.kt@threaded:Text"],
     );
 }
 

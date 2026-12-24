@@ -144,8 +144,9 @@ pub fn implementation(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Na
 }
 
 /// The workspace implementations of the type, function or Kotlin property
-/// `symbol`, the `actual`s of an `expect` first. `symbol` may be a library declaration whose member index counts
-/// the members of the copy `view` reads (ADR-0620).
+/// `symbol`, the `actual`s of an `expect` first. `symbol` may be a library
+/// declaration whose member index counts the members of the copy `view` reads
+/// (ADR-0620).
 pub fn implementations<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
