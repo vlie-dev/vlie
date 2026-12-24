@@ -262,19 +262,21 @@ impl ServerState {
             self.set_text(file, &content, Durability::LOW);
             changed
         };
-        self.open.insert(
-            path,
-            OpenDocument {
-                file,
-                version: document.version,
-            },
-        );
+        let newly_opened = self
+            .open
+            .insert(
+                path,
+                OpenDocument {
+                    file,
+                    version: document.version,
+                },
+            )
+            .is_none();
         self.open_files_parsed();
         // Opening a document computes its diagnostics immediately (REQ-8797).
         delivery::document_opened(self, file, mutated);
-        // A non-internal write cancels an in-flight usage collection; because
-        // `document_opened` bypasses the edit debounce, restart it directly.
-        if mutated && self.usages.is_running() {
+        // The newly opened file is eligible for semantic usage collection.
+        if newly_opened || mutated {
             crate::usages::collect(self);
         }
     }
@@ -441,6 +443,7 @@ impl ServerState {
             self.db.gc_sweep();
         }
         delivery::document_closed(self, document.file, params.text_document.uri);
+        crate::usages::collect(self);
     }
 }
 

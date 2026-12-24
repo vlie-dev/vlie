@@ -607,3 +607,73 @@ async fn a_classpath_installed_after_shutdown_is_not_warmed() {
     assert!(!installed(&state).is_empty());
     assert!(warming.finish(&mut state).is_empty());
 }
+
+/// REQ-1007: cold indexing and background usage collection leave unopened
+/// Java and Kotlin bodies unparsed, including when writing the cold store.
+#[tokio::test(flavor = "multi_thread")]
+async fn background_usage_collection_runs_no_full_parses() {
+    use tokio::sync::oneshot;
+    use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+    use vlie_salsa::Db;
+
+    use crate::idle::tests::{full_parses, log_queries};
+
+    struct Begin(PathBuf);
+    struct Check(oneshot::Sender<Option<usize>>);
+
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("A.java"),
+        "class A { int f() { return 1; } }",
+    )
+    .unwrap();
+    std::fs::write(root.path().join("K.kt"), "class K { fun f() = 1 }").unwrap();
+    let (client_io, server_io) = tokio::io::duplex(1 << 16);
+    let (server_read, server_write) = tokio::io::split(server_io);
+    let (main_loop, socket) = async_lsp::MainLoop::new_server(|socket| {
+        let filter = Arc::new(crate::capabilities::CapabilityFilter::new());
+        let mut state = ServerState::new(Client::new(socket, filter.clone()));
+        let logs = log_queries(&mut state);
+        let mut router = Router::new(state, filter);
+        register(&mut router);
+        router.event::<Begin>(|state, Begin(root)| {
+            state.roots = vec![root];
+            let progress = Progress::unreported(state.client.clone());
+            state.index(&progress);
+            ControlFlow::Continue(())
+        });
+        router.event::<Check>(move |state, Check(answer)| {
+            let result = state.db.completion_stats().map(|_| {
+                assert_eq!(state.db.workspace().unwrap().files(&state.db).len(), 2);
+                full_parses(&logs)
+            });
+            let _ = answer.send(result);
+            ControlFlow::Continue(())
+        });
+        router
+    });
+    let task = tokio::spawn(async move {
+        let _ = main_loop
+            .run(
+                futures::io::BufReader::new(server_read.compat()),
+                server_write.compat_write(),
+            )
+            .await;
+    });
+    socket.emit(Begin(root.path().to_path_buf())).unwrap();
+    let parsed = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let (answer, received) = oneshot::channel();
+            socket.emit(Check(answer)).unwrap();
+            if let Some(parsed) = received.await.unwrap() {
+                break parsed;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("background collection finished");
+    assert_eq!(parsed, 0, "background collection parsed unopened files");
+    drop(client_io);
+    task.abort();
+}
