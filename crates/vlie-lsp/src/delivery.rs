@@ -1132,8 +1132,8 @@ mod tests {
             );
             assert!(
                 file_diagnostics(&state.db, &views, state.delivery.rendering)
-                .items
-                .is_empty(),
+                    .items
+                    .is_empty(),
                 "{path}"
             );
         }
