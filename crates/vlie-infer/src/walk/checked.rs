@@ -23,8 +23,8 @@
 //!   known* (suppressing J23003). A classpath callee's thrown types come from
 //!   its class file (REQ-9772).
 //! - The analysis is skipped entirely when `java.lang.Throwable` is unresolvable
-//!   (no hierarchy ⇒ no classification) and inside lambda bodies (their checked
-//!   exceptions are checked against a functional interface we do not model here).
+//!   (no hierarchy ⇒ no classification). Lambda bodies use their own function
+//!   type's throws clause, independent of the enclosing body's handlers.
 //! - A `new T(..)` contributes its constructor's declared checked `throws` when
 //!   the constructor is unambiguous (a source class with no explicit constructor,
 //!   or exactly one declared constructor, a class file's included); an
@@ -36,7 +36,7 @@
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_def::{MemberItem, TypeRef};
-use vlie_hir::{Expr, ExprId, Stmt};
+use vlie_hir::{BindingId, CatchClause, Expr, ExprId, HirNode, Stmt, each_child};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
@@ -754,20 +754,15 @@ fn check_multicatch_disjoint<'db>(ctx: &mut InferenceContext<'db>, anchors: &mut
     ctx.in_progress.diagnostics.extend(found);
 }
 
-struct Walker<'a, 'db> {
-    ctx: &'a InferenceContext<'db>,
-    anchors: Anchors<'db>,
+/// Handlers, declared throws, and catch bindings belong to one method or lambda.
+#[derive(Default)]
+struct ExceptionScope<'db> {
     /// The checked exceptions the body may throw: the enclosing method's
     /// `throws`, or a lambda's function type's (JLS 11.2.3). `None` when a
     /// lambda's function type can't be read, which reports none.
     declared: Option<Vec<TypeId<'db>>>,
-    /// Collect what escapes the body into `escapes` instead of reporting it.
-    collect: bool,
-    /// The checked exceptions that escape the body, when collecting.
-    escapes: Vec<TypeId<'db>>,
     /// Stack of active `catch` handler type-sets, innermost last.
     handlers: Vec<Vec<TypeId<'db>>>,
-    diags: Vec<Diagnostic>,
     /// Stack of active precise-rethrow narrowings (JLS §11.2.3), innermost
     /// last: while walking a `catch` body, its parameter's raw declared type
     /// (`Throwable`, or a multi-catch's LUB) is replaced by the actual set of
@@ -784,7 +779,38 @@ struct Walker<'a, 'db> {
     /// code, and this analysis only ever needs to be sound against false
     /// *positives*, so an unusual reassignment merely risks a missed true
     /// positive, not a new false one.
-    precise_rethrow: Vec<(vlie_hir::BindingId<'db>, Vec<TypeId<'db>>)>,
+    precise_rethrow: Vec<(BindingId<'db>, Vec<TypeId<'db>>)>,
+}
+
+enum WalkTask<'a, 'db> {
+    Visit(HirNode<'db>),
+    CheckInvocation(ExprId<'db>),
+    CheckCreation(ExprId<'db>),
+    FinishTryBody {
+        catches: &'a [CatchClause<'db>],
+        finally: Option<ExprId<'db>>,
+        thrown: Vec<TypeId<'db>>,
+    },
+    EnterCatch {
+        body: ExprId<'db>,
+        binding: BindingId<'db>,
+        narrowed: Vec<TypeId<'db>>,
+    },
+    LeaveCatch,
+    LeaveLambda(Box<ExceptionScope<'db>>),
+}
+
+const _: () = assert!(size_of::<WalkTask<'_, '_>>() <= 64);
+
+struct Walker<'a, 'db> {
+    ctx: &'a InferenceContext<'db>,
+    anchors: Anchors<'db>,
+    scope: ExceptionScope<'db>,
+    /// Collect what escapes the body into `escapes` instead of reporting it.
+    collect: bool,
+    /// The checked exceptions that escape the body, when collecting.
+    escapes: Vec<TypeId<'db>>,
+    diags: Vec<Diagnostic>,
     /// What each anonymous class creation the walk reached may throw, by the
     /// class's index (see `InferenceResult::anonymous_creation_throws`).
     creations: Vec<(u32, Option<Box<[TypeId<'db>]>>)>,
@@ -800,12 +826,13 @@ impl<'a, 'db> Walker<'a, 'db> {
         Self {
             ctx,
             anchors,
-            declared: Some(declared),
+            scope: ExceptionScope {
+                declared: Some(declared),
+                ..ExceptionScope::default()
+            },
             collect,
             escapes: Vec::new(),
-            handlers: Vec::new(),
             diags: Vec::new(),
-            precise_rethrow: Vec::new(),
             creations: Vec::new(),
         }
     }
@@ -819,7 +846,7 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// it). A body whose declared set can't be read handles everything.
     fn handled(&mut self, tid: TypeId<'db>) -> bool {
         let db = self.db();
-        match &self.declared {
+        match &self.scope.declared {
             None => return true,
             Some(declared) => {
                 if declared.iter().any(|&c| self.anchors.subtype(db, tid, c)) {
@@ -828,8 +855,8 @@ impl<'a, 'db> Walker<'a, 'db> {
             }
         }
         // Clone-free scan of the handler stack.
-        for i in 0..self.handlers.len() {
-            let hit = self.handlers[i]
+        for i in 0..self.scope.handlers.len() {
+            let hit = self.scope.handlers[i]
                 .iter()
                 .any(|&c| self.anchors.subtype(db, tid, c));
             if hit {
@@ -954,204 +981,237 @@ impl<'a, 'db> Walker<'a, 'db> {
     /// binding (JLS §11.2.3), returns its narrowed checked-type set.
     fn precise_rethrow_types(&self, e: ExprId<'db>) -> Option<Vec<TypeId<'db>>> {
         let binding = crate::refinements::resolve_local(e, &self.ctx.bwsm.body, self.ctx.scopes())?;
-        self.precise_rethrow
+        self.scope
+            .precise_rethrow
             .iter()
             .rev()
             .find(|(b, _)| *b == binding)
             .map(|(_, types)| types.clone())
     }
 
-    fn walk(&mut self, expr: ExprId<'db>) {
-        match &self.ctx.bwsm.body.exprs[expr] {
-            Expr::Throw(e) => {
-                let e = *e;
-                if let Some(narrowed) = self.precise_rethrow_types(e) {
-                    for tid in narrowed {
-                        self.report_escape(tid, expr);
-                    }
-                } else if let Some(tid) = self.expr_tid(e) {
-                    self.report_escape(tid, expr);
+    fn walk(&mut self, root: ExprId<'db>) {
+        use WalkTask::*;
+
+        let mut tasks = vec![Visit(HirNode::Expr(root))];
+        while let Some(task) = tasks.pop() {
+            match task {
+                Visit(node) => self.visit(node, &mut tasks),
+                CheckInvocation(expr) => self.check_invocation(expr),
+                CheckCreation(expr) => self.check_creation(expr),
+                FinishTryBody {
+                    catches,
+                    finally,
+                    thrown,
+                } => {
+                    self.finish_try_body(catches, finally, &thrown, &mut tasks);
                 }
-                self.walk(e);
+                EnterCatch {
+                    body,
+                    binding,
+                    narrowed,
+                } => {
+                    self.scope.precise_rethrow.push((binding, narrowed));
+                    tasks.push(LeaveCatch);
+                    tasks.push(Visit(HirNode::Expr(body)));
+                }
+                LeaveCatch => {
+                    self.scope.precise_rethrow.pop();
+                }
+                LeaveLambda(scope) => self.scope = *scope,
             }
-            // A class instance creation throws what the constructor overload
-            // selection picked declares (JLS 11.2.1, 15.9.3).
-            Expr::New { args, .. } => {
-                let args = args.clone();
-                if let Some(&(owner, idx)) = self.ctx.in_progress.constructor_resolutions.get(&expr)
-                    && let Throws::Known(tids) = method_throws(self.ctx, owner, idx, Some(expr))
-                {
-                    for tid in tids {
-                        self.report_escape(tid, expr);
-                    }
-                }
-                for a in args.iter() {
-                    self.walk(*a);
-                }
-            }
-            Expr::Call {
-                receiver,
-                args,
-                outer,
-                ..
-            } => {
-                let (receiver, args) = (*receiver, args.clone());
-                if let Some(o) = *outer {
-                    self.walk(o);
-                }
-                // A declared resource's implicit close is J23005; an
-                // expression resource's is J23001 at the expression, as any
-                // call's (ADR-0534).
-                let resource = match self.ctx.bwsm.source_map.resource_closes.get(&expr) {
-                    Some(vlie_hir::ResourceClose::Declared(binding)) => Some(*binding),
-                    _ => None,
-                };
-                let declared_close = resource.is_some();
-                if let Some((owner, idx)) = self.invoked(expr)
-                    && let Throws::Known(tids) = method_throws(self.ctx, owner, idx, Some(expr))
-                {
-                    if let Some(binding) = resource
-                        && !self.collect
-                    {
-                        self.check_interruptible_resource(expr, binding, &tids);
-                    }
-                    for tid in tids {
-                        if declared_close {
-                            self.report_implicit_close(tid, expr);
-                        } else {
+        }
+    }
+
+    fn visit(&mut self, node: HirNode<'db>, tasks: &mut Vec<WalkTask<'a, 'db>>) {
+        use WalkTask::*;
+
+        let hir = &self.ctx.bwsm.body;
+        if let HirNode::Expr(expr) = node {
+            match &hir.exprs[expr] {
+                Expr::Throw(e) => {
+                    if let Some(narrowed) = self.precise_rethrow_types(*e) {
+                        for tid in narrowed {
                             self.report_escape(tid, expr);
                         }
-                    }
-                }
-                if let Some(r) = receiver {
-                    self.walk(r);
-                }
-                for a in args.iter() {
-                    self.walk(*a);
-                }
-            }
-            Expr::Try {
-                body,
-                catches,
-                finally,
-                ..
-            } => {
-                let body = *body;
-                let catches = catches.clone();
-                let finally = *finally;
-
-                // Handler set for THIS try (union of caught types), pushed while
-                // walking the body.
-                let caught: Vec<TypeId<'db>> = catches
-                    .iter()
-                    .flat_map(|c| c.exception_types.iter())
-                    .filter_map(|tr| typeref_to_tid(self.ctx, tr))
-                    .collect();
-
-                // J23003: never-thrown catch, computed against the body's
-                // thrown set. A try-with-resources' implicit `close()` calls
-                // are in its body, in the finally of the try the lowering
-                // nests there (ADR-0534).
-                self.check_never_thrown(body, &catches);
-
-                // JLS §11.2.3 precise rethrow: for each catch clause, narrow its
-                // parameter's effective thrown type to the checked types the try
-                // body can actually throw, intersected
-                // with the catch's own declared type(s). Unlike J23003's
-                // never-thrown check, this narrowing is used regardless of whether
-                // the try body's thrown set is *fully* known: an unresolved or
-                // bytecode call along the way just fails to contribute to
-                // `body_thrown`, so the narrowed set can only end up smaller —
-                // never falling back to the catch's raw (broad) declared type,
-                // which is what would over-report.
-                let mut body_thrown: Vec<TypeId<'db>> = Vec::new();
-                let mut body_fully_known = true;
-                self.collect_thrown(body, &mut body_thrown, &mut body_fully_known);
-
-                self.handlers.push(caught);
-                self.walk(body);
-                self.handlers.pop();
-
-                // Catch bodies run in the OUTER handler context. A rethrown
-                // parameter throws no exception a catch clause to the left of
-                // its own catches (JLS 11.2.2): `catch (IOException e) {...}
-                // catch (Throwable t) { throw t; }` throws no `IOException`.
-                let narrowed_clauses = self.narrowed_catch_types(&body_thrown, &catches);
-                for (c, narrowed) in catches.iter().zip(narrowed_clauses) {
-                    self.precise_rethrow.push((c.binding, narrowed));
-                    self.walk(c.body);
-                    self.precise_rethrow.pop();
-                }
-                // A `finally` runs outside its own statement's catches, as
-                // javac's `Flow` checks it against the handlers around the
-                // statement only.
-                if let Some(f) = finally {
-                    self.walk(f);
-                }
-            }
-            // A lambda body's checked exceptions are checked against its
-            // function type's `throws`, not this body's (JLS 11.2.3), and
-            // nothing it throws escapes into this body.
-            Expr::Lambda { body, .. } => {
-                let body = *body;
-                if !self.collect {
-                    self.check_lambda(expr, body);
-                }
-            }
-            // An anonymous class's constructor throws what the superclass
-            // constructor it invokes declares (JLS 15.9.5.1), so the creation
-            // does. What the anonymous class's initializers may throw is
-            // what may be thrown here, which their own bodies' checks read
-            // back (JLS 11.2.3).
-            Expr::NewAnonymous {
-                anonymous_type_id, ..
-            } => {
-                if let Some(&(owner, idx)) = self.ctx.in_progress.constructor_resolutions.get(&expr)
-                    && let Throws::Known(tids) = method_throws(self.ctx, owner, idx, Some(expr))
-                {
-                    for tid in tids {
+                    } else if let Some(tid) = self.expr_tid(*e) {
                         self.report_escape(tid, expr);
                     }
                 }
-                let mut children = smallvec::SmallVec::<[ExprId<'db>; 4]>::new();
-                push_children(
-                    &self.ctx.bwsm.body,
-                    self.ctx.bwsm.body.exprs[expr].clone(),
-                    &mut children,
-                );
-                if !self.collect
-                    && let vlie_salsa::DeclOrigin::Anonymous { anon_index, .. } =
-                        anonymous_type_id.origin(self.db())
-                {
-                    let allowed = self.declared.as_ref().map(|declared| {
-                        declared
-                            .iter()
-                            .chain(self.handlers.iter().flatten())
-                            .copied()
-                            .collect()
-                    });
-                    self.creations.push((anon_index, allowed));
+                Expr::New { args, .. } | Expr::NewAnonymous { args, .. } => {
+                    tasks.extend(args.iter().rev().map(|&arg| Visit(HirNode::Expr(arg))));
+                    tasks.push(CheckCreation(expr));
+                    return;
                 }
-                for c in children {
-                    self.walk(c);
+                Expr::Call {
+                    receiver,
+                    args,
+                    outer,
+                    ..
+                } => {
+                    // Check the invocation between its enclosing instance
+                    // expression and its receiver and arguments.
+                    tasks.extend(args.iter().rev().map(|&arg| Visit(HirNode::Expr(arg))));
+                    if let Some(receiver) = receiver {
+                        tasks.push(Visit(HirNode::Expr(*receiver)));
+                    }
+                    tasks.push(CheckInvocation(expr));
+                    if let Some(outer) = outer {
+                        tasks.push(Visit(HirNode::Expr(*outer)));
+                    }
+                    return;
                 }
+                Expr::Try {
+                    body,
+                    catches,
+                    finally,
+                    ..
+                } => {
+                    self.enter_try_body(*body, catches, *finally, tasks);
+                    return;
+                }
+                Expr::Lambda { body, .. } => {
+                    if !self.collect {
+                        self.check_lambda(expr, *body, tasks);
+                    }
+                    return;
+                }
+                Expr::MethodRef { .. } if !self.collect => self.check_method_ref(expr),
+                Expr::Match {
+                    scrutinee, arms, ..
+                } => {
+                    // Java case labels are constants or patterns. The checked
+                    // pass walks the selector, guards, and arm bodies.
+                    for arm in arms.iter().rev() {
+                        tasks.push(Visit(HirNode::Expr(arm.body)));
+                        if let Some(guard) = arm.guard {
+                            tasks.push(Visit(HirNode::Expr(guard)));
+                        }
+                    }
+                    tasks.push(Visit(HirNode::Expr(*scrutinee)));
+                    return;
+                }
+                // Only the evaluated operand participates in exception flow.
+                Expr::TypeCheck { expr, .. } | Expr::Annotated { expr, .. } => {
+                    tasks.push(Visit(HirNode::Expr(*expr)));
+                    return;
+                }
+                Expr::ClassRef(_) => return,
+                _ => {}
             }
-            Expr::MethodRef { receiver, .. } => {
-                let receiver = *receiver;
-                if !self.collect {
-                    self.check_method_ref(expr);
-                }
-                if let Some(r) = receiver {
-                    self.walk(r);
-                }
+        }
+
+        let first = tasks.len();
+        each_child(hir, node, |child| tasks.push(Visit(child)));
+        tasks[first..].reverse();
+    }
+
+    fn check_invocation(&mut self, expr: ExprId<'db>) {
+        let Some((owner, idx)) = self.invoked(expr) else {
+            return;
+        };
+        let Throws::Known(tids) = method_throws(self.ctx, owner, idx, Some(expr)) else {
+            return;
+        };
+
+        // A declared resource's implicit close is J23005. An expression
+        // resource's is J23001 at the expression, like any call.
+        if let Some(&vlie_hir::ResourceClose::Declared(binding)) =
+            self.ctx.bwsm.source_map.resource_closes.get(&expr)
+        {
+            if !self.collect {
+                self.check_interruptible_resource(expr, binding, &tids);
             }
-            other => {
-                let mut children = smallvec::SmallVec::<[ExprId<'db>; 4]>::new();
-                push_children(&self.ctx.bwsm.body, other.clone(), &mut children);
-                for c in children {
-                    self.walk(c);
-                }
+            for tid in tids {
+                self.report_implicit_close(tid, expr);
             }
+        } else {
+            for tid in tids {
+                self.report_escape(tid, expr);
+            }
+        }
+    }
+
+    fn check_creation(&mut self, expr: ExprId<'db>) {
+        // The selected constructor's throws are checked before its
+        // arguments (JLS 11.2.1, 15.9.3, 15.9.5.1).
+        if let Some(&(owner, idx)) = self.ctx.in_progress.constructor_resolutions.get(&expr)
+            && let Throws::Known(tids) = method_throws(self.ctx, owner, idx, Some(expr))
+        {
+            for tid in tids {
+                self.report_escape(tid, expr);
+            }
+        }
+        if !self.collect
+            && let Expr::NewAnonymous {
+                anonymous_type_id, ..
+            } = &self.ctx.bwsm.body.exprs[expr]
+            && let DeclOrigin::Anonymous { anon_index, .. } = anonymous_type_id.origin(self.db())
+        {
+            // Anonymous initializers read back what may escape at
+            // their creation site (JLS 11.2.3).
+            let allowed = self.scope.declared.as_ref().map(|declared| {
+                declared
+                    .iter()
+                    .chain(self.scope.handlers.iter().flatten())
+                    .copied()
+                    .collect()
+            });
+            self.creations.push((anon_index, allowed));
+        }
+    }
+
+    fn enter_try_body(
+        &mut self,
+        body: ExprId<'db>,
+        catches: &'a [CatchClause<'db>],
+        finally: Option<ExprId<'db>>,
+        tasks: &mut Vec<WalkTask<'a, 'db>>,
+    ) {
+        let caught = catches
+            .iter()
+            .flat_map(|c| c.exception_types.iter())
+            .filter_map(|tr| typeref_to_tid(self.ctx, tr))
+            .collect();
+
+        // J23003 includes implicit resource closes: they are invocations in
+        // the finally block of a synthesized try nested inside this body.
+        self.check_never_thrown(body, catches);
+
+        // Precise rethrow uses all the known thrown types even when some
+        // callees are unresolved. Using a catch's broad declared type when
+        // the thrown set is incomplete would over-report.
+        let mut thrown = Vec::new();
+        let mut fully_known = true;
+        self.collect_thrown(body, &mut thrown, &mut fully_known);
+
+        self.scope.handlers.push(caught);
+        tasks.push(WalkTask::FinishTryBody {
+            catches,
+            finally,
+            thrown,
+        });
+        tasks.push(WalkTask::Visit(HirNode::Expr(body)));
+    }
+
+    fn finish_try_body(
+        &mut self,
+        catches: &[CatchClause<'db>],
+        finally: Option<ExprId<'db>>,
+        thrown: &[TypeId<'db>],
+        tasks: &mut Vec<WalkTask<'a, 'db>>,
+    ) {
+        self.scope.handlers.pop();
+        // The catch bodies and finally all run under the outer handlers.
+        if let Some(finally) = finally {
+            tasks.push(WalkTask::Visit(HirNode::Expr(finally)));
+        }
+        let narrowed_clauses = self.narrowed_catch_types(thrown, catches);
+        for (c, narrowed) in catches.iter().zip(narrowed_clauses).rev() {
+            tasks.push(WalkTask::EnterCatch {
+                body: c.body,
+                binding: c.binding,
+                narrowed,
+            });
         }
     }
 
@@ -1215,22 +1275,21 @@ impl<'a, 'db> Walker<'a, 'db> {
         ));
     }
 
-    /// Checks the body of `lambda` against the `throws` of its function type,
-    /// in a walker of its own, since no handler around the lambda covers its
-    /// body. A lambda whose function type can't be read reports no escape.
-    fn check_lambda(&mut self, lambda: ExprId<'db>, body: ExprId<'db>) {
-        let Some(anchors) = Anchors::resolve(self.ctx) else {
-            return;
+    /// Checks a lambda against its function type's throws (JLS 11.2.3).
+    /// Enclosing handlers and precise-rethrow bindings apply again on exit.
+    fn check_lambda(
+        &mut self,
+        lambda: ExprId<'db>,
+        body: ExprId<'db>,
+        tasks: &mut Vec<WalkTask<'a, 'db>>,
+    ) {
+        let scope = ExceptionScope {
+            declared: self.function_throws(lambda),
+            ..ExceptionScope::default()
         };
-        // A lambda passed as an argument is recorded as the interface it
-        // meets; one in an assignment context as its own function type, with
-        // the interface it converts to as its assignment target.
-        let declared = self.function_throws(lambda);
-        let mut nested = Walker::new(self.ctx, anchors, Vec::new(), false);
-        nested.declared = declared;
-        nested.walk(body);
-        self.diags.extend(nested.diags);
-        self.creations.extend(nested.creations);
+        let enclosing_scope = std::mem::replace(&mut self.scope, scope);
+        tasks.push(WalkTask::LeaveLambda(Box::new(enclosing_scope)));
+        tasks.push(WalkTask::Visit(HirNode::Expr(body)));
     }
 
     /// The method or constructor the call `call` invokes: a method's
@@ -1547,9 +1606,9 @@ impl<'a, 'db> Walker<'a, 'db> {
                         .filter(|&t| !caught.iter().any(|&c| self.anchors.subtype(db, t, c))),
                 );
                 for (c, narrowed) in catches.iter().zip(narrowed_clauses) {
-                    self.precise_rethrow.push((c.binding, narrowed));
+                    self.scope.precise_rethrow.push((c.binding, narrowed));
                     self.collect_thrown(c.body, out, known);
-                    self.precise_rethrow.pop();
+                    self.scope.precise_rethrow.pop();
                 }
                 if let Some(f) = finally {
                     self.collect_thrown(f, out, known);
