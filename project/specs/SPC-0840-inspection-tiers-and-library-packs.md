@@ -2,7 +2,7 @@
 id: SPC-0840
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-24
 states:
   [
     REQ-1419,
@@ -33,10 +33,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                   |
-| Owning crates / modules | `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `api.rs`), `vlie-workspace::extensions`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                            |
+| Owning crates / modules | `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `api.rs`), `vlie-workspace::extensions`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlie::Session::enable_all_diagnostics`, `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
 
@@ -87,6 +87,28 @@ Each canonical check answers to the existing foreign suppression names and rule 
 - `crates/vlie-def/src/extensions.rs` activates plugins per Java compilation via `[enable].processor` (matching `META-INF/services/javax.annotation.processing.Processor`) or `[enable].always`. In the current crate graph, `vlie-def` links `vlie-starlark` directly.
 - `vlie-extension.toml` parses optional `[enable].library = "group:artifact"` and `library_versions` metadata (`crates/vlie-starlark/src/manifest.rs:200-220`) in addition to the active `[enable].processor` and `[enable].always` triggers.
 - **Failure isolation for processor plugins**: When a Starlark processor plugin raises an error, exceeds its statement or heap budget, or returns an invalid member, the class receives none of that plugin's members and reports `J33058 ExtensionFailed` while all other analysis continues (`REQ-1448`).
+
+### Edit latency evaluation (`REQ-7112`)
+
+`cargo xtask bench edit` evaluates the 50 ms budget for recomputing a changed file's diagnostics. It loads a corpus project in process, analyzes every file once, inserts a statement into the first method body of the median-size Java file, and times `Session::diagnostics` for that file alone; the minimum over `--runs` is the `body:file` figure. The report prints each project's figure with a `within` or `OVER` verdict against `EDIT_BUDGET` (50 ms) and the work each phase re-ran.
+
+- `--all-diagnostics` calls `Session::enable_all_diagnostics` before the initial analysis, which clears disabled rules and categories and the severity floor, turns linting of generated files on and gives every configurable code a level, so the measurement includes every off-by-default advisory that exists.
+- `--check` exits non-zero when any project's `body:file` minimum exceeds the budget, naming the project, the edited file and the figure.
+- The timing is a local evaluation and no CI job gates it, because absolute timings on shared runners are noisy. The verdict holds for the advisory catalog present when it is measured, so it is measured again as the catalog grows.
+
+#### Latest figures
+
+The budget does not hold on the probe set. Measured with `--all-diagnostics --runs 3` at revision `48d6fbd5` with this evaluation's changes applied, `dist` profile, auto worker count, warm stub cache, linux aarch64 with 6 available cores:
+
+| Project            | `body:file` minimum | Verdict      |
+| ------------------ | ------------------- | ------------ |
+| `disruptor`        | 11,114.3 ms         | over         |
+| `hikaricp`         | 47.5 ms             | within       |
+| `vavr`             | 115,682.2 ms        | over         |
+| `jackson-databind` | 141,422.4 ms        | over         |
+| `pmd`              | no figure           | not measured |
+
+The machine carried a load average of 100 to 165 from unrelated processes, so the times are inflated and are not a baseline for comparing changes. The `hikaricp` project model is partial because its build fails in one step. `pmd` has no figure: its run did not finish within one hour on that machine.
 
 ## Failure paths
 

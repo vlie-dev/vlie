@@ -222,6 +222,30 @@ pub struct DiagnosticsConfig {
 }
 
 impl DiagnosticsConfig {
+    /// Turn on every configurable diagnostic, as a configuration naming each
+    /// code would: nothing is disabled, no severity floor applies, generated
+    /// files are linted too, and each configurable code without a configured
+    /// level takes its default one.
+    /// Set it before the first query runs, so no memo is built with a check
+    /// off.
+    pub fn enable_all(self, db: &mut dyn salsa::Database) {
+        use salsa::Setter as _;
+        let mut overrides = self.severity_overrides(db).clone();
+        for kind in vlie_common::DiagnosticKind::ALL {
+            if kind.configurable() {
+                overrides
+                    .entry(kind.code().to_string())
+                    .or_insert_with(|| kind.default_severity());
+            }
+        }
+        self.set_severity_overrides(db).to(overrides);
+        self.set_disabled_rules(db).to(BTreeSet::new());
+        self.set_disabled_categories(db).to(BTreeSet::new());
+        self.set_lint_enabled(db).to(true);
+        self.set_min_severity(db).to(None);
+        self.set_lint_generated(db).to(true);
+    }
+
     /// Whether the check that reports `kind` runs under this config, in a
     /// file where `kind`'s level before any override is `base`: its severity
     /// resolves to a level, that level is at least `min_severity`, and either
@@ -1245,6 +1269,56 @@ mod tests {
             &db,
             "/x/build/generated/proj/build/generated/N.java"
         ));
+    }
+
+    #[test]
+    fn enable_all_turns_every_configurable_check_on_over_a_restrictive_config() {
+        use salsa::Setter as _;
+        let mut db = crate::VlieDatabase::new();
+        let id = FileId::new(0);
+        let generated = SourceFile::new(
+            &db,
+            id,
+            Arc::from("class A {}"),
+            ContentHash::of("class A {}"),
+            Language::Java,
+            "target/generated-sources/annotations/A.java".into(),
+        );
+        db.insert_file(id, generated);
+        let configurable = || {
+            vlie_common::DiagnosticKind::ALL
+                .iter()
+                .copied()
+                .filter(|kind| kind.configurable())
+        };
+        let first = configurable().next().map(|kind| kind.code().to_string());
+        let kept = configurable().nth(1).map(|kind| kind.code().to_string());
+        let (Some(first), Some(kept)) = (first, kept) else {
+            panic!("two configurable kinds");
+        };
+        let config = DiagnosticsConfig::new(
+            &db,
+            BTreeSet::from([first]),
+            configurable().map(|kind| kind.category()).collect(),
+            BTreeMap::from([(kept.clone(), Severity::Hint)]),
+            BTreeMap::new(),
+            false,
+            None,
+            Some(Severity::Error),
+        );
+        db.set_diagnostics_config(config);
+        config.set_lint_generated(&mut db).to(false);
+
+        config.enable_all(&mut db);
+
+        for kind in configurable() {
+            assert!(crate::check_enabled(&db, id, kind), "{}", kind.code());
+        }
+        assert!(configurable().any(|kind| kind.javac_lint().is_some()));
+        assert_eq!(
+            config.severity_overrides(&db).get(&kept),
+            Some(&Severity::Hint)
+        );
     }
 
     #[test]
