@@ -241,11 +241,11 @@ Results sort by score descending with alphabetical tie-breaking on `label`. A re
 Completion boosts symbols frequently used in the workspace without collecting external telemetry:
 
 - `UsageIndex` stores each file’s resolved non-local references in the `usage` table under its path, compilation identity if present, and content hash. The archived `FileUsages` carries the workspace declaration fingerprint (`SPC-0290`).
-- `vlie_service::usages::usage_counts` reads matching archives in place and calls `file_usages` for missing or stale lists. It counts each logical path once and builds three maps keyed by moniker identifier or binary name.
+- `vlie_service::usages::usage_counts_for` reads matching archives in place and calls `file_usages` for missing or stale lists only for files admitted by its caller. Background collection admits open document views; counts from unopened files with missing or stale archives are omitted. It counts each logical path once and builds three maps keyed by moniker identifier or binary name.
 - `by_receiver`: member uses grouped by receiver class (or enclosing class for unqualified calls)
 - `by_expected`: symbols used as arguments or local initializers grouped by declared expected class
 - `overall`: total uses across all contexts
-- The LSP `Collector` runs aggregation on a background snapshot after indexing and after saves. If a document edit cancels collection, it reschedules once edits pause. It writes missing entries for all six content indexes and missing or stale usage lists for saved files in batches (`SPC-0175`). The main loop refreshes the persisted handles and installs the `CompletionStats` Salsa input.
+- The LSP `Collector` runs aggregation on a background snapshot after indexing, document opens and closes, and saves. Document edits schedule collection once edits pause. It writes missing entries for all six content indexes and missing or stale usage lists for saved open files in batches (`SPC-0175`). The main loop refreshes changed persisted handles and installs the `CompletionStats` Salsa input when counts change. An unchanged collection completes without a database mutation or refresh. Resolving an open Kotlin body can read inferred types from closed declarations (`SPC-0470`).
 - During scoring, a candidate uses the first applicable count (`by_receiver` in member access, else `by_expected`, else `overall`) and receives `min(25, round(8 * ln(1 + count)))` points. Until the first collection completes, `CompletionStats` is empty and completion ranks without usage boosts.
 
 ### Import on accept, LSP encoding, and `completionItem/resolve`

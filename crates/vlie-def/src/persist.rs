@@ -376,6 +376,19 @@ type StoreEntryKey = (
 );
 
 impl Presence {
+    /// Whether the probe found a usable handle different from the file's current one.
+    pub fn needs_attach(&self, db: &dyn Db, file: SourceFile) -> bool {
+        let entry = StoreEntry::of(db, file);
+        let hash = entry.content_hash;
+        let mask = self.mask(entry);
+        mask != 0
+            && !file.persisted(db).is_some_and(|handle| {
+                handle.content_hash == hash
+                    && handle.tables_mask == mask
+                    && !handle.reader.is_corrupt()
+            })
+    }
+
     fn mask(&self, entry: StoreEntry) -> u16 {
         self.0
             .get(&(entry.path, entry.compilation, entry.content_hash))
@@ -625,7 +638,10 @@ mod tests {
         let mut warm = VlieDatabase::new();
         warm.set_availability(AvailabilityLevel::FullyParsed);
         let a = file(&warm, 7, "p/A.java", text);
+        let presence = probe(&warm, &store, &[a], &indexes);
+        assert!(presence.needs_attach(&warm, a));
         assert_eq!(load(&mut warm, &store, &[a], &indexes), 1);
+        assert!(!presence.needs_attach(&warm, a));
         let loaded = crate::queries::item_tree(&warm, a).clone();
         assert_eq!(loaded.file, FileId::new(7));
         assert_eq!(loaded.items, expected.items);
@@ -635,6 +651,7 @@ mod tests {
         let mut changed = VlieDatabase::new();
         changed.set_availability(AvailabilityLevel::FullyParsed);
         let b = file(&changed, 1, "p/A.java", "package p; class B {}");
+        assert!(!presence.needs_attach(&changed, b));
         assert_eq!(load(&mut changed, &store, &[b], &indexes), 0);
     }
 

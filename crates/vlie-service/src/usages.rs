@@ -8,8 +8,9 @@
 //!
 //! A fresh entry, one whose fingerprint matches the workspace's, answers
 //! find references and completion's usage counts with no inference. A stale
-//! one is resolved again, which is the confirmation REQ-7433 asks of every
-//! result, and the new list replaces it in the store.
+//! one is resolved again on semantic demand, which is the confirmation
+//! REQ-7433 asks of every reference result. Persistence can replace it with
+//! the new list.
 
 use std::sync::Arc;
 
@@ -130,9 +131,17 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
 /// completion ranks by once the language server sets them as the
 /// `CompletionStats` input (SPC-0300). Two views of one file count once.
 ///
-/// It resolves every file whose stored list is stale, so the server runs it
-/// in the background, never on a request.
+/// An explicit collection resolves missing or stale lists for every file.
 pub fn usage_counts(db: &dyn Db) -> vlie_salsa::UsageCounts {
+    usage_counts_for(db, |_| true)
+}
+
+/// Aggregate current archives and resolve missing or stale lists only for
+/// files admitted by `resolve`. Two views of one logical path count once.
+pub fn usage_counts_for(
+    db: &dyn Db,
+    resolve: impl Fn(SourceFile) -> bool,
+) -> vlie_salsa::UsageCounts {
     let mut counts = vlie_salsa::UsageCounts::default();
     let mut counted: rustc_hash::FxHashSet<SmolStr> = rustc_hash::FxHashSet::default();
     let files = db
@@ -171,6 +180,7 @@ pub fn usage_counts(db: &dyn Db) -> vlie_salsa::UsageCounts {
             }
         })
         .is_none()
+            && resolve(source)
         {
             for u in file_usages(db, source).usages.iter() {
                 add(&u.key, u.receiver.as_deref(), u.expected.as_deref());
@@ -407,6 +417,22 @@ mod tests {
             "a warm search ran inference: {ran:?}"
         );
 
+        // A closed file's current archive contributes counts without inference.
+        *logs.lock() = Some(Vec::new());
+        let key = SmolStr::new("p/Lib#twice(I)");
+        assert_eq!(
+            usage_counts_for(&warm, |_| false).overall.get(&key),
+            Some(&2)
+        );
+        assert!(
+            !logs
+                .lock()
+                .take()
+                .unwrap()
+                .iter()
+                .any(|event| event.contains("full_cst("))
+        );
+
         // A declaration change in another file makes the stored usages
         // stale, so they are resolved again.
         let changed =
@@ -415,6 +441,24 @@ mod tests {
         files[1]
             .set_content_hash(&mut warm)
             .to(ContentHash::of(changed));
+        // The stale archive is omitted for closed files, but resolves for an open one.
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(usage_counts_for(&warm, |_| false).overall.get(&key), None);
+        assert!(
+            !logs
+                .lock()
+                .take()
+                .unwrap()
+                .iter()
+                .any(|event| event.contains("full_cst("))
+        );
+        assert_eq!(
+            usage_counts_for(&warm, |file| file == files[1])
+                .overall
+                .get(&key),
+            Some(&1)
+        );
+
         let mut fresh = VlieDatabase::new();
         let fresh_files = open(&mut fresh, &[("p/Lib.java", LIB), ("q/User.java", changed)]);
         assert_eq!(

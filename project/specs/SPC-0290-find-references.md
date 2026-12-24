@@ -125,10 +125,10 @@ Maintaining the word index costs extra disk and memory and must stay synchronize
 - **Type and import references**: Walks non-nested type references and imports segment by segment with `resolve_segments`, emitting `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
 - **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects non-local references into `FileUsages { fingerprint, usages }` keyed by `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`, plus `@<archive-hex>` for library owners). `UsageIndex` stores the list in LMDB `Table::Usage` (format version 10), with separate keys for compilation views of a shared source.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind` because `DefKind` contains process-local Salsa interned IDs that do not survive restarts; locals are excluded from `Table::Usage` because only their declaring file can name them.
-- `for_key` and `usage_counts` read current `FileUsages` directly from the memory map. Callers that need an owned list use `file_usages`, which deserializes a matching archive without running inference.
+- `for_key` and `usage_counts_for` read current `FileUsages` directly from the memory map. Callers that need an owned list use `file_usages`, which deserializes a matching archive without running inference.
 - When absent or stale, `file_usages` recomputes through `references::file_references_with_contexts`, which also gives each use a `UsageContext { receiver, expected }` for completion ranking. Only this path computes contexts: `file_references` and its memo hold none.
-- Any declaration edit invalidates stored `FileUsages` across the workspace until background collection runs again.
-- The LSP collector (`REQ-3988`) runs after indexing, on save, and when edits pause after canceling a collection. It writes missing content indexes and missing or stale usage lists for saved files in batches, refreshes the persisted handles, updates `CompletionStats`, and calls `db.gc_sweep` (`SPC-0175`). `vlie check` does not compute or persist usage lists.
+- Any declaration edit invalidates stored `FileUsages` across the workspace. Background aggregation omits invalid archives for unopened files; explicit reference searches resolve and confirm those files on demand.
+- The LSP collector (`REQ-3988`) runs after indexing, on document open and close, on save, and when edits pause. It writes missing content indexes for saved files and missing or stale usage lists for saved open files in batches, refreshes changed persisted handles and updates `CompletionStats` only when counts change, and calls `db.gc_sweep` when either changes (`SPC-0175`). `vlie check` does not compute or persist usage lists.
 
 ### Cross-language spellings and declared-view identity
 

@@ -111,9 +111,8 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
 }
 
 /// The per-file indexes that depend on a file's content alone, which any
-/// front end that has parsed the workspace writes cheaply. The usage lists
-/// need inference over every file, so the language server's background
-/// collection writes them (ADR-0452).
+/// front end that has parsed the workspace writes cheaply. The language
+/// server collects semantic usage lists for open files separately.
 pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 6] {
     [
         vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),

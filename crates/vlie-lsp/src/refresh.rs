@@ -50,8 +50,8 @@ pub enum Cause {
     /// A panic left an open document's text unknown, so its pulled
     /// diagnostics are no longer answered (REQ-9942).
     DocumentPoisoned,
-    /// The background collection counted the workspace's uses again, after
-    /// indexing or a save, which changes the counts lenses show.
+    /// Collection installed changed usage counts or persisted handles after
+    /// indexing, opening, closing, saving, or the edit debounce.
     UsagesCollected,
 }
 
@@ -103,9 +103,8 @@ impl Cause {
                 Feature::CodeLenses,
             ],
             // A body edit adds or drops a use another file's count shows,
-            // which the collection after the save counts: lenses refresh
-            // then, not on each keystroke, which would rerun every visible
-            // lens's search for a client that counts them in the list.
+            // which collection counts after the debounce or save. Refreshing
+            // lenses then avoids rerunning every visible lens on each keystroke.
             Cause::DocumentEdited => &[Feature::InlineValues],
             Cause::DocumentPoisoned => &[Feature::Diagnostics],
             Cause::UsagesCollected => &[Feature::CodeLenses],
