@@ -1720,7 +1720,7 @@ fn function_class_id<'db>(
 
 /// The type `ty` stands for when it names a typealias in `header`'s file, the
 /// member types of the `enclosing` classes shadowing the file's aliases.
-fn expand_alias_in(
+pub(crate) fn expand_alias_in(
     db: &dyn Db,
     header: &FileHeader,
     ty: &TypeRef,

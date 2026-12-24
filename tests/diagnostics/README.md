@@ -95,7 +95,7 @@ The fixture can also open with `//!` header lines:
 - `//! enable:` turns on configurable codes that are off by default, such as
   `J50002`. Separate codes with commas or spaces. For a code with a javac
   lint category, use `//! xlint:` instead; for the Kotlin warnings kotlinc
-  reports only under `-Wextra` (`K29001` to `K29004`), use
+  reports only under `-Wextra` (`K29001` to `K29006`), use
   `//! options: -Wextra`, and `//! options: -Xuse-fir-experimental-checkers`
   for `K32002`.
 - In Kotlin fixtures, place `// MODULE: app -> lib` after the file marker

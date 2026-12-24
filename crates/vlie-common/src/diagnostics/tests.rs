@@ -68,6 +68,16 @@ fn liveness_warnings_preserve_the_compiler_keys_and_require_opt_in() {
             "K29004",
             Counterpart::Kotlinc(&["VARIABLE_INITIALIZER_IS_REDUNDANT"]),
         ),
+        (
+            KRedundantReturnUnitType,
+            "K29005",
+            Counterpart::Kotlinc(&["REDUNDANT_RETURN_UNIT_TYPE"]),
+        ),
+        (
+            KRedundantSetterParameterType,
+            "K29006",
+            Counterpart::Kotlinc(&["REDUNDANT_SETTER_PARAMETER_TYPE"]),
+        ),
     ] {
         assert_eq!(kind.code(), code);
         assert_eq!(kind.counterpart(), counterpart, "{code}");

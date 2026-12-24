@@ -43,6 +43,8 @@ impl DiagnosticKind {
                 | Self::KVariableNeverRead
                 | Self::KAssignedValueIsNeverRead
                 | Self::KVariableInitializerIsRedundant
+                | Self::KRedundantReturnUnitType
+                | Self::KRedundantSetterParameterType
         )
     }
 

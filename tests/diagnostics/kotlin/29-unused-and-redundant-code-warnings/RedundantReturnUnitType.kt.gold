@@ -1,0 +1,68 @@
+## Source
+//! options: -Wextra
+@Target(AnnotationTarget.TYPE)
+annotation class Tag
+
+typealias Done = Unit
+typealias AlsoDone = Done
+typealias Generic<T> = Unit
+typealias TaggedDone = @Tag Unit
+typealias Wrapped = (Unit)
+
+interface Service {
+    fun stop(): Unit //~ K29005 redundant-unit-return
+}
+
+class Worker {
+    fun block(): Unit { //~ K29005 redundant-unit-return
+    }
+
+    fun returnsUnit(): Unit { //~ K29005 redundant-unit-return
+        return Unit
+    }
+
+    fun aliased(): Done { //~ K29005 redundant-unit-return
+    }
+
+    fun chained(): AlsoDone { //~ K29005 redundant-unit-return
+    }
+
+    fun generic(): Generic<Int> { //~ K29005 redundant-unit-return
+    }
+
+    fun taggedTarget(): TaggedDone { //~ K29005 redundant-unit-return
+    }
+
+    fun parenthesized(): (Unit) { //~ K29005 redundant-unit-return
+    }
+
+    fun wrapped(): Wrapped { //~ K29005 redundant-unit-return
+    }
+
+    fun qualified(): kotlin.Unit { //~ K29005 redundant-unit-return
+    }
+}
+
+fun local() {
+    fun inner(): Unit { //~ K29005 redundant-unit-return
+    }
+    inner()
+}
+
+@Suppress("REDUNDANT_RETURN_UNIT_TYPE")
+fun suppressed(): Unit {
+}
+
+## Diagnostics
+  (count: 11)
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      12:17..12:21  "Unit"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      16:18..16:22  "Unit"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      19:24..19:28  "Unit"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      23:20..23:24  "Done"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      26:20..26:28  "AlsoDone"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      29:20..29:32  "Generic<Int>"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      32:25..32:35  "TaggedDone"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      35:26..35:32  "(Unit)"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      38:20..38:27  "Wrapped"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      41:22..41:33  "kotlin.Unit"
+K29005    KRedundantReturnUnitType             Redundant return 'Unit' type. Remove ': Unit'.      46:18..46:22  "Unit"

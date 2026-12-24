@@ -196,7 +196,7 @@ Before executing any configurable check, the owning stage calls `vlie_salsa::che
 
 - Fixed levels require no language feature lookup. A gated level reads the file’s language settings before deciding configurability. A compiler error in that file bypasses `DiagnosticsConfig`.
 - Configurable diagnostics read `DiagnosticsConfig` (stored on `VlieDatabase` before the first query runs, including `--min-severity` as `min_severity`) and, for javac lint/doclint/hidden-option warnings, the compilation's `JavacOptions` and `TargetVersions` (`-Xlint`, `-Xdoclint`, `-XD`, `-nowarn`).
-- Kotlin checks count executions only when enabled for `K01066`, `K03006`, `K09018`, `K11010`, `K12012`, `K19008`, `K20003`, `K29001`–`K29004`, `K32001`–`K32003` and `K46001`. The same rule applies to `UnusedImport`, `UnusedLocalVariable`, `DeadStore` and every configurable Java diagnostic.
+- Kotlin checks count executions only when enabled for `K01066`, `K03006`, `K09018`, `K11010`, `K12012`, `K19008`, `K20003`, `K29001`–`K29006`, `K32001`–`K32003` and `K46001`. The same rule applies to `UnusedImport`, `UnusedLocalVariable`, `DeadStore` and every configurable Java diagnostic.
 - For `K12012` (`KNullableTypeMultiple`), the parser still produces the same CST regardless of configuration; gating applies when `syntax_diagnostics` decides whether to report it.
 - `crates/vlie-testsuite/tests/disabled_checks.rs` runs in its own test binary and verifies every `DiagnosticKind` where `configurable` is true:
 

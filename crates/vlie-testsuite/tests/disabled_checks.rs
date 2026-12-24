@@ -177,6 +177,16 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             Language::Kotlin,
             "package test\n\nfun f(): Int {\n    var x = 1\n    x = 2\n    return x\n}\n",
         )],
+        DiagnosticKind::KRedundantReturnUnitType => &[(
+            "test/returnunit.kt",
+            Language::Kotlin,
+            "package test\n\nfun f(): Unit {\n}\n",
+        )],
+        DiagnosticKind::KRedundantSetterParameterType => &[(
+            "test/setter.kt",
+            Language::Kotlin,
+            "package test\n\nvar x: Int = 0\n    set(v: Int) {\n        field = v\n    }\n",
+        )],
         DiagnosticKind::KUnreachableCode => &[(
             "test/unreachable.kt",
             Language::Kotlin,
