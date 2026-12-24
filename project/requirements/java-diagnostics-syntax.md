@@ -512,7 +512,7 @@ When the body statement after a `for (...)` header cannot be parsed from the cur
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/UnterminatedTextBlock.java, tests/diagnostics/java/00-lexical/UnterminatedTextBlock_content.java, tests/diagnostics/java/00-lexical/UnterminatedTextBlock_empty.java]
+- tests: [tests/diagnostics/java/00-lexical/UnterminatedTextBlock.java, tests/diagnostics/java/00-lexical/UnterminatedTextBlock_content.java, tests/diagnostics/java/00-lexical/UnterminatedTextBlock_empty.java, tests/diagnostics/java/01-syntax/PrematureEOFAfterUnicode.java]
 
 When the token stream ends while a production still expects a token, the parser MUST report J01053 PrematureEOF exactly once per file.
 

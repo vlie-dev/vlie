@@ -3,11 +3,11 @@ class Tree<T>(T element, Tree<T> left, Tree<T> right) {}
 
 ## Diagnostics
   (count: 5)
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:17..1:24    "element"
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:30..1:31    "<"
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:32..1:33    ">"
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:44..1:45    "<"
-K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:46..1:47    ">"
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:16..1:16    ""
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:30..1:30    ""
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:32..1:32    ""
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:44..1:44    ""
+K01028    KUnexpectedInClassParameterList      This token is not valid in a primary constructor parameter list. Class parameters take the form '(val/var)? name: Type (= default)?'.  1:46..1:46    ""
 
 ## Lexer
 KT_CLASS_KW                  5  "class"

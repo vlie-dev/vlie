@@ -316,14 +316,14 @@ impl<'t> Parser<'t> {
         result
     }
 
-    /// Returns the diagnostic kind for the current context.
-    ///
-    /// Panics if no context error kind has been set — every `kt_expect` call must have
-    /// an explicit context to avoid emitting a catch-all diagnostic.
+    /// Returns the current Kotlin diagnostic kind, with a catch-all for release builds.
     #[inline]
     pub(crate) fn context_kind(&self) -> DiagnosticKind {
-        self.context_error_code
-            .expect("context_error_code not set before kt_expect call")
+        debug_assert!(
+            self.context_error_code.is_some(),
+            "context_error_code not set before kt_expect call"
+        );
+        self.context_kind_or(DiagnosticKind::KUnexpectedInDeclaration)
     }
 
     /// Returns the diagnostic kind for the current context, or the fallback if none is set.
@@ -820,8 +820,7 @@ impl<'t> Parser<'t> {
             .map_or_else(|| self.current_token_start(), |(_, end)| end)
     }
 
-    /// Emit a typed parse error for a token missing before the current one,
-    /// at the point javac finds it: the end of the token before.
+    /// Report a missing token at the end of the preceding token, before trivia.
     pub(crate) fn missing_token_diagnostic(&mut self, kind: DiagnosticKind) {
         let anchor = self.previous_token_end();
         self.push_error_event(kind, anchor, anchor, ErrorSpan::Point, Box::from([]));
@@ -944,15 +943,15 @@ impl<'t> Parser<'t> {
         }
     }
 
-    /// Kotlin expect: emits the current context diagnostic kind when token is missing.
+    /// Consume an expected Kotlin token or report its insertion point before trivia.
     ///
-    /// Panics if `context_error_code` is not set.
+    /// Debug builds assert that a diagnostic context is set when the token is missing.
     pub fn kt_expect(&mut self, kind: SyntaxKind) -> bool {
         if self.eat(kind) {
             true
         } else {
             let diag = self.context_kind();
-            self.error_diagnostic(diag);
+            self.missing_token_diagnostic(diag);
             false
         }
     }
@@ -966,10 +965,17 @@ impl<'t> Parser<'t> {
         found
     }
 
+    /// Report a missing token at the current token's start for productions with that anchor.
+    pub(crate) fn missing_token_at_current(&mut self, kind: DiagnosticKind) {
+        let point = self.current_token_start();
+        self.push_error_event(kind, point, point, ErrorSpan::Point, Box::from([]));
+    }
+
     /// Kotlin block-close expect.
     ///
     /// `had_content`: true if any statements/members were parsed inside the block.
-    /// Emits `KtPrematureEOF` at EOF when the block was empty, context kind otherwise.
+    /// At EOF, reports one insertion point using the context kind, with
+    /// `KExpectedRBrace` as a fallback for an empty block.
     pub fn kt_expect_block_close(&mut self, had_content: bool) -> bool {
         if self.eat(SyntaxKind::R_BRACE) {
             true
@@ -980,13 +986,13 @@ impl<'t> Parser<'t> {
                 } else {
                     self.context_kind_or(DiagnosticKind::KExpectedRBrace)
                 };
-                self.error_diagnostic(diag);
+                self.missing_token_diagnostic(diag);
                 self.premature_eof_emitted = true;
             }
             false
         } else {
             let diag = self.context_kind();
-            self.error_diagnostic(diag);
+            self.missing_token_diagnostic(diag);
             false
         }
     }

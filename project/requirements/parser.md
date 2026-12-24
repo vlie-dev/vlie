@@ -22,7 +22,7 @@ For every input and in both `Full` and `Diet` mode, the text of the parsed tree 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/vlie-parser/src/queries.rs, crates/vlie-parser/src/parser/mod.rs]
 
 For any valid UTF-8 source string, the parsing pipeline MUST produce tokens, a tree, and diagnostics without panicking.
 
@@ -72,7 +72,7 @@ The syntax layers MUST NOT call semantic queries or infer types.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs]
+- tests: [crates/vlie-parser/src/queries.rs, crates/vlie-parser/src/parser/mod.rs, tests/diagnostics/kotlin/01-syntax/DoWhileMissingRParen.kt, tests/diagnostics/kotlin/01-syntax/TypealiasMissingEquals.kt]
 
 When an expected token is missing, the parser MUST NOT insert a synthetic token into the CST; it reports a zero-width diagnostic at the expected position.
 
@@ -384,8 +384,9 @@ The Java and Kotlin parsing pipelines MUST wire the incremental token cache into
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/mod.rs]
 
-When a Kotlin grammar rule expects a token without having set a context error code, the parser MUST emit a catch-all diagnostic instead of panicking.
+When a Kotlin grammar rule fails a token expectation without setting a context error code, the parser MUST emit a catch-all diagnostic in release builds. Debug builds MUST assert that the context is set.
 
 ## REQ-7601
 

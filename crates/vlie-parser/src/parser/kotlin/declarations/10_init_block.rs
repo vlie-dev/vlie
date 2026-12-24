@@ -15,7 +15,7 @@ pub(crate) fn parse_init_block(p: &mut Parser, m: crate::parser::marker::Marker)
             crate::parser::kotlin::statements::parse_body_block(p);
         }
     } else {
-        p.error_diagnostic(DiagnosticKind::KExpectedLBrace);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLBrace);
     }
     m.complete(p, SyntaxKind::KT_INIT_BLOCK);
 }

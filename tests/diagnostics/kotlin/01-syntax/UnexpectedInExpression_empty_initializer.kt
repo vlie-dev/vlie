@@ -1,4 +1,4 @@
-//! at: K01022@26:10
+//! at: K01022@27:1
 val top =
 val ok = 1 //~ K01022 empty-initializer
 

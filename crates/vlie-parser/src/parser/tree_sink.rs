@@ -139,10 +139,8 @@ impl<'t> TreeSink<'t> {
                                 );
                                 Diagnostic::new(kind, rowan::TextRange::at(start, len))
                             } else {
-                                // At the end of the file no token follows, so
-                                // the range covers the last character before.
-                                let before = rowan::TextSize::from(err_offset.saturating_sub(1));
-                                Diagnostic::new(kind, rowan::TextRange::new(before, start))
+                                let eof = self.source.raw_offset(sig_pos);
+                                Diagnostic::at_point(kind, eof.into())
                             }
                         }
                     };

@@ -167,7 +167,7 @@ pub(crate) fn parse_primary_constructor(p: &mut Parser) {
         });
         list_m.complete(p, SyntaxKind::KT_CLASS_PARAM_LIST);
     } else if has_ctor {
-        p.error_diagnostic(DiagnosticKind::KExpectedLParen);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
     }
     m.complete(p, SyntaxKind::KT_PRIMARY_CONSTRUCTOR);
     p.context_error_code = saved_ctx;

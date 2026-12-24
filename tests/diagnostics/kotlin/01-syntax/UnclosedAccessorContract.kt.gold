@@ -9,4 +9,4 @@ val after: Int = 1
 
 ## Diagnostics
   (count: 1)
-K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  3:31..3:32    "?"
+K01002    KExpectedRBracket                    A closing bracket ']' is required to close the '[' opened here. Add ']'.  3:30..3:30    ""

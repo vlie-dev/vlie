@@ -1,0 +1,9 @@
+## Source
+//! tests: K01003 eof-after-unicode-identifier
+//! at: K01003@4:18
+//! verdict: kotlinc 2.4.20 reject h=d7f13dc4027cb803 SYNTAX@4:18
+fun f(é: Int) { é
+
+## Diagnostics
+  (count: 1)
+K01003    KExpectedRBrace                      A closing brace '}' is required to close the block opened here. Add '}'.  4:18..4:18    ""

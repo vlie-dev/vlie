@@ -3,7 +3,7 @@ fun
 
 ## Diagnostics
   (count: 1)
-K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  1:3..1:4      "n"
+K01007    KExpectedLParen                      'if', 'while', and 'for' must be followed by '(' enclosing the condition. Add '('.  1:4..1:4      ""
 
 ## Lexer
 KT_FUN_KW                    3  "fun"

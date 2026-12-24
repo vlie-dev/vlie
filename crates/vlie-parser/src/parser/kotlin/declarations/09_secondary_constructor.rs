@@ -12,7 +12,7 @@ pub(crate) fn parse_secondary_constructor(p: &mut Parser, m: crate::parser::mark
     if p.at(SyntaxKind::L_PAREN) {
         parse_fun_param_list(p);
     } else {
-        p.error_diagnostic(DiagnosticKind::KExpectedLParen);
+        p.missing_token_diagnostic(DiagnosticKind::KExpectedLParen);
     }
     // Delegation call: `: this(args)` or `: super(args)`
     if p.eat(SyntaxKind::COLON) {

@@ -45,16 +45,13 @@ pub(crate) fn parse_do_while_stmt(p: &mut Parser) -> CompletedMarker {
             p.bump();
         }
     }
-    if !p.eat(SyntaxKind::KT_WHILE_KW) {
-        p.error_diagnostic(DiagnosticKind::KExpectedWhileKeyword);
-    }
-    if !p.eat(SyntaxKind::L_PAREN) {
-        p.error_context_diagnostic(DiagnosticKind::KExpectedLParen);
-    }
+    p.kt_expect_in(
+        SyntaxKind::KT_WHILE_KW,
+        DiagnosticKind::KExpectedWhileKeyword,
+    );
+    p.kt_expect_in(SyntaxKind::L_PAREN, DiagnosticKind::KExpectedLParen);
     expressions::parse_expr(p);
-    if !p.eat(SyntaxKind::R_PAREN) {
-        p.error_context_diagnostic(DiagnosticKind::KExpectedRParen);
-    }
+    p.kt_expect_in(SyntaxKind::R_PAREN, DiagnosticKind::KExpectedRParen);
     let cm = m.complete(p, SyntaxKind::KT_DO_WHILE_STMT);
     p.context_error_code = saved_ctx;
     cm
