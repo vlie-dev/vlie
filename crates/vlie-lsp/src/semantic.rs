@@ -85,7 +85,8 @@ pub fn options() -> Value {
 /// The tokens of `document` in `within`, or all of them, as the protocol's
 /// relative groups. A token that crosses an edge of `within` is split into
 /// its lines and keeps those inside, so a block comment that starts above
-/// the visible range still colors its visible lines (REQ-8546).
+/// the visible range still colors its visible lines (REQ-8546). With
+/// `within`, only the tokens that share text with it are classified.
 fn encode(
     db: &vlie_salsa::VlieDatabase,
     document: &Document,

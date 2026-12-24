@@ -1,10 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::sync::Arc;
+
 use rowan::TextSize;
+use vlie_common::Language;
 use vlie_salsa::TestDb;
 
 use super::*;
+use crate::library::LibraryDocument;
 
 fn classes(text: &str, tokens: &[SemanticToken]) -> Vec<(String, TokenType, u32)> {
     tokens
@@ -287,6 +291,95 @@ fn kotlin_locals_are_variables_at_their_declaration() {
         (TokenType::Variable, val)
     );
     assert_eq!(class_at(text, &tokens, "item", 0).0, TokenType::Variable);
+}
+
+/// A library document over `text`.
+fn library(language: Language, text: &str) -> SyntaxDocument {
+    SyntaxDocument::Library(Arc::new(LibraryDocument {
+        language,
+        text: Arc::from(text),
+        from_source: true,
+        binary_name: "p/A".into(),
+        archive: "abc".into(),
+    }))
+}
+
+/// A range gets exactly the full tokens that share text with it, in a
+/// workspace file and a library document, at every availability level,
+/// wherever its edges fall: inside a block comment, a text block or a raw
+/// string too. An empty range gets none.
+#[test]
+fn a_range_holds_the_full_tokens_that_share_its_text() {
+    use AvailabilityLevel::*;
+    let java = "package p;\n/* one\n two */\nclass A<T> {\n  static int MAX = 1;\n  String s = \"\"\"\n    \
+                block\n    \"\"\";\n  @Deprecated void f(T t) { int n = MAX; n++; f(t); }\n}\n";
+    let kotlin = "package p\n/* one\n two */\nclass A<T> {\n  var count = 0\n  val s = \"\"\"\n    \
+                  raw $count\n    \"\"\"\n  fun f(t: T) { val n = count; count += n; f(t) }\n  \
+                  fun g(a: Any) { if (a is String) \"got $a and $count\" }\n}\n";
+    for level in [Lexical, OpenFilesParsed, FullyParsed, FullSemantic] {
+        for (language, text) in [(Language::Java, java), (Language::Kotlin, kotlin)] {
+            let mut db = TestDb::at_availability(level);
+            let file = if language == Language::Java {
+                db.add_java(text).0
+            } else {
+                db.add_kotlin(text).0
+            };
+            db.seal_workspace();
+            for document in [SyntaxDocument::File(file), library(language, text)] {
+                let full = semantic_tokens(db.db(), &document, None);
+                assert_eq!(full.is_empty(), level == Lexical);
+                let size = u32::from(TextSize::of(text));
+                for start in 0..=size {
+                    let empty = TextRange::empty(start.into());
+                    assert_eq!(
+                        semantic_tokens(db.db(), &document, Some(empty)),
+                        [],
+                        "{level:?} {empty:?} {text:?}"
+                    );
+                    for length in [1, 7, 40, size] {
+                        let range = TextRange::new(start.into(), size.min(start + length).into());
+                        let expected: Vec<SemanticToken> = full
+                            .iter()
+                            .filter(|t| {
+                                t.range
+                                    .intersect(range)
+                                    .is_some_and(|shared| !shared.is_empty())
+                            })
+                            .copied()
+                            .collect();
+                        assert_eq!(
+                            semantic_tokens(db.db(), &document, Some(range)),
+                            expected,
+                            "{level:?} {range:?} {text:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A library document's nested declaration is classified when the names of
+/// the declarations around it lie outside the range.
+#[test]
+fn a_range_reaches_a_nested_library_declaration() {
+    let java = "class Outer {\n  static class Inner {\n    void go() {}\n  }\n}\n";
+    let kotlin = "class Outer {\n  class Inner {\n    fun go() {}\n  }\n}\n";
+    let mut db = TestDb::new();
+    db.seal_workspace();
+    for (language, text) in [(Language::Java, java), (Language::Kotlin, kotlin)] {
+        let start = TextSize::from(u32::try_from(text.find("go").unwrap()).unwrap());
+        let name = TextRange::at(start, TextSize::of("go"));
+        assert_eq!(
+            semantic_tokens(db.db(), &library(language, text), Some(name)),
+            [SemanticToken {
+                range: name,
+                kind: TokenType::Method,
+                modifiers: modifier::DECLARATION,
+            }],
+            "{text:?}"
+        );
+    }
 }
 
 /// A destructured name is read-only unless its own declaration is a
