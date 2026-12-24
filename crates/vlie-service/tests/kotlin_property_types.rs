@@ -31,6 +31,7 @@ fn kotlin_properties_get_their_types() {
     let kinds = HintKinds {
         types: true,
         parameter_names: false,
+        ..Default::default()
     };
     let range = TextRange::up_to(TextSize::of(text));
     let hints: Vec<_> = inlay_hints(db.db(), file, range, kinds)
@@ -73,6 +74,7 @@ fn kotlin_properties_only_hint_a_type_that_can_be_inferred() {
     let kinds = HintKinds {
         types: true,
         parameter_names: false,
+        ..Default::default()
     };
     let hints = inlay_hints(db.db(), file, TextRange::up_to(TextSize::of(text)), kinds);
     let offset = |name: &str| {
@@ -105,6 +107,7 @@ fn property_hints_follow_initializer_edits() {
     let kinds = HintKinds {
         types: true,
         parameter_names: false,
+        ..Default::default()
     };
     let labels = |db: &TestDb, text: &str| {
         inlay_hints(db.db(), file, TextRange::up_to(TextSize::of(text)), kinds)

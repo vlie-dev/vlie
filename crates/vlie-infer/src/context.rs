@@ -572,6 +572,9 @@ pub(crate) struct InferenceContext<'db> {
     /// Kotlin `callsInPlace` invocation kinds used to invalidate writes
     /// before entering a lambda that can run more than once.
     pub(crate) in_place_lambdas: FxHashMap<ExprId<'db>, vlie_def::InvocationKind>,
+    /// The functional interface each Kotlin lambda implements as the argument
+    /// of a call that constructs it, as in `Runnable { }`.
+    pub(crate) constructed_interfaces: FxHashMap<ExprId<'db>, Type<'db>>,
     /// The lambda arguments the Kotlin callee runs in place, as
     /// kotlinc's capture analysis treats them: its parameter carries a
     /// `callsInPlace` contract of any kind, or is a function parameter of an
@@ -882,26 +885,11 @@ impl<'db> InferenceContext<'db> {
                     implicit_lambda_labels.insert(*function, name);
                 }
             }
-            for (_, e) in bwsm.body.exprs.iter() {
-                let vlie_hir::Expr::Call {
-                    method_name, args, ..
-                } = e
-                else {
-                    continue;
-                };
-                for &arg in args.iter() {
-                    let mut inner = arg;
-                    while let vlie_hir::Expr::Annotated { expr, .. } = &bwsm.body.exprs[inner] {
-                        inner = *expr;
-                    }
-                    if matches!(
-                        bwsm.body.exprs[inner],
-                        vlie_hir::Expr::Lambda { label: None, .. }
-                    ) {
-                        implicit_lambda_labels.insert(inner, method_name.clone());
-                    }
-                }
-            }
+            implicit_lambda_labels.extend(
+                bwsm.body
+                    .call_argument_labels()
+                    .map(|(lambda, name)| (lambda, name.clone())),
+            );
         }
         InferenceContext {
             db,
@@ -954,6 +942,7 @@ impl<'db> InferenceContext<'db> {
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_params: FxHashMap::default(),
             in_place_lambdas: FxHashMap::default(),
+            constructed_interfaces: FxHashMap::default(),
             in_place_closures: FxHashSet::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
@@ -1385,6 +1374,8 @@ impl<'db> InferenceContext<'db> {
             expr_types[slot] = Some(ty);
         }
 
+        let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
+
         // Convert resolution maps into compact sparse tables (ADR-0774).
         use vlie_hir::{
             DefId, DefKind, ExprTypeMap, InferenceExtras, SolvedTypeArgs, SparseMap, SparseSet,
@@ -1621,6 +1612,7 @@ impl<'db> InferenceContext<'db> {
                 self.compound_assign_operators.into_iter().collect(),
             ),
             lambda_receivers: SparseMap::from_entries(lambda_receivers),
+            discarded_lambda_values: SparseSet::from_keys(discarded_lambda_values),
             class_facts: ground_class_facts(db, self.class_facts),
         };
 

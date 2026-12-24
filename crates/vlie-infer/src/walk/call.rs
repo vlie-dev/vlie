@@ -3773,6 +3773,18 @@ fn infer_constructor_call<'db>(
         return ctx.error_ty();
     }
     record_constructor_call(ctx, expr_id, tid, call.args.len());
+    if matches!(
+        kind,
+        vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
+    ) {
+        super::lambda_values::record_interface_construction(
+            ctx,
+            expr_id,
+            tid,
+            call.args,
+            call.type_args,
+        );
+    }
     let Some(constructors) = constructors else {
         return class;
     };

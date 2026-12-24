@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Inlay hints (SPC-0860, ADR-0466): the inferred types the source doesn't
-//! write, and the parameter names before literal arguments, in Java and
-//! Kotlin.
+//! write and the parameter names before literal arguments, in Java and
+//! Kotlin, and the receivers and results of Kotlin lambdas.
 //!
 //! The hints read only what inference recorded for the bodies the requested
 //! range touches. A binding's type comes from `binding_types`, a property's
@@ -28,6 +28,8 @@ use vlie_types::{Type, TypeArg, TypeKind};
 
 use crate::symbol::SymbolId;
 
+mod lambda;
+
 /// What a hint shows.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum HintKind {
@@ -35,6 +37,10 @@ pub enum HintKind {
     Type,
     /// A parameter's name, before the argument it binds.
     Parameter,
+    /// The receiver `this` names, after the `{` of a lambda that has one.
+    Receiver,
+    /// The label of a lambda, before the expression that is its value.
+    Return,
 }
 
 /// One part of a hint's label.
@@ -72,6 +78,25 @@ pub struct HintKinds {
     pub types: bool,
     /// Parameter name hints, `vlie.inlayHints.parameterNames`.
     pub parameter_names: bool,
+    /// Lambda receiver hints, `vlie.inlayHints.lambdaReceivers`.
+    pub lambda_receivers: bool,
+    /// Lambda result hints, `vlie.inlayHints.lambdaReturns`.
+    pub lambda_returns: bool,
+}
+
+impl HintKinds {
+    fn shows(self, kind: HintKind) -> bool {
+        match kind {
+            HintKind::Type => self.types,
+            HintKind::Parameter => self.parameter_names,
+            HintKind::Receiver => self.lambda_receivers,
+            HintKind::Return => self.lambda_returns,
+        }
+    }
+
+    fn is_empty(self) -> bool {
+        !(self.types || self.parameter_names || self.lambda_receivers || self.lambda_returns)
+    }
 }
 
 impl Default for HintKinds {
@@ -79,6 +104,8 @@ impl Default for HintKinds {
         HintKinds {
             types: true,
             parameter_names: true,
+            lambda_receivers: true,
+            lambda_returns: true,
         }
     }
 }
@@ -129,7 +156,7 @@ pub fn inlay_hints(
     range: TextRange,
     kinds: HintKinds,
 ) -> Vec<InlayHint> {
-    if !crate::semantic(db) || (!kinds.types && !kinds.parameter_names) {
+    if !crate::semantic(db) || kinds.is_empty() {
         return Vec::new();
     }
     let mut hints = Vec::new();
@@ -141,10 +168,7 @@ pub fn inlay_hints(
         hints.extend(
             body_hints(db, func)
                 .iter()
-                .filter(|hint| match hint.kind {
-                    HintKind::Type => kinds.types,
-                    HintKind::Parameter => kinds.parameter_names,
-                })
+                .filter(|hint| kinds.shows(hint.kind))
                 .cloned(),
         );
     }
@@ -159,7 +183,7 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     body_hints::set_lru_capacity(db, cap);
 }
 
-/// Every hint of both kinds in the body `func`, computed once per
+/// Every hint of every kind in the body `func`, computed once per
 /// revision, so a request filters the hints by kind and range and a
 /// repeated request, as an editor sends on every scroll, costs no walk.
 #[salsa::tracked(lru = 128, returns(clone))]
@@ -180,6 +204,11 @@ fn body_hints<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[InlayHint]> 
             kotlin,
             root: &root,
         };
+        // Before the type hints, so a receiver precedes the `it` that
+        // shares its place.
+        if kotlin {
+            hinter.lambda_hints(&mut found);
+        }
         hinter.type_hints(&mut found);
         hinter.parameter_hints(&mut found);
         found
@@ -523,268 +552,4 @@ fn shown(db: &dyn Db, ty: Type<'_>) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
-    use vlie_salsa::TestDb;
-
-    use super::*;
-
-    /// Each hint as the five characters of the ASCII text before it and its
-    /// label.
-    fn hints(db: &TestDb, file: SourceFile, kinds: HintKinds) -> Vec<(String, String)> {
-        let text = file.content(db.db());
-        let all = TextRange::up_to(TextSize::of(&**text));
-        inlay_hints(db.db(), file, all, kinds)
-            .into_iter()
-            .map(|hint| {
-                let at = usize::from(hint.offset);
-                (text[at.saturating_sub(5)..at].to_owned(), hint.label())
-            })
-            .collect()
-    }
-
-    fn labels(db: &TestDb, file: SourceFile) -> Vec<String> {
-        let text = file.content(db.db());
-        let all = TextRange::up_to(TextSize::of(&**text));
-        inlay_hints(db.db(), file, all, HintKinds::default())
-            .into_iter()
-            .map(|hint| hint.label())
-            .collect()
-    }
-
-    /// REQ-8481, REQ-8482: a Java `var` local and a bare lambda parameter
-    /// get their types, and a typed local gets none.
-    #[test]
-    fn java_var_and_lambda_parameters_get_their_types() {
-        let text = "class Box {}\ninterface Sizer { int size(Box b); }\nclass A {\n  void f() {\n    var s = new Box();\n    Box t = new Box();\n    Sizer len = x -> 1;\n  }\n}\n";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        let found = hints(
-            &db,
-            file,
-            HintKinds {
-                types: true,
-                parameter_names: false,
-            },
-        );
-        assert_eq!(
-            found,
-            [
-                ("var s".to_owned(), ": Box".to_owned()),
-                ("n = x".to_owned(), ": Box".to_owned()),
-            ]
-        );
-    }
-
-    /// REQ-8481, REQ-8482: a Kotlin local, a destructuring entry and a
-    /// lambda parameter get their types. An implicit `it` gets none until
-    /// inference types it (BUG-0832), so its lambda shows no hint.
-    #[test]
-    fn kotlin_locals_and_lambdas_get_their_types() {
-        let text = "class Box\nclass Pair(val a: Box, val b: Box) {\n    operator fun component1() = a\n    operator fun component2() = b\n}\nfun f(p: Pair) {\n    val n = 1\n    val typed: Int = 2\n    val (x, y) = p\n    val g: (Box) -> Int = { s -> 1 }\n    val h: (Box) -> Int = { 2 }\n}\n";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(text).0;
-        db.seal_workspace();
-        let found = labels(&db, file);
-        assert_eq!(
-            found,
-            [": Int", ": Box", ": Box", ": Box", "it: Box"],
-            "{found:?}"
-        );
-    }
-
-    /// An `it` hint goes right after its lambda's `{`, past the trivia the
-    /// lambda node's range starts with.
-    #[test]
-    fn an_it_hint_goes_after_the_lambdas_brace() {
-        let text = "fun f() {\n    val h: (Int) -> Int = /* one */ { 2 }\n    listOf(1).map  {\n it }\n}\n";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(text).0;
-        db.seal_workspace();
-        let root = SyntaxNode::new_root(
-            vlie_parser::queries::full_cst(db.db(), file)
-                .green()
-                .clone(),
-        );
-        let braces: Vec<usize> = text
-            .match_indices('{')
-            .skip(1)
-            .map(|(at, _)| at + 1)
-            .collect();
-        let mut found = Vec::new();
-        for func in crate::navigation::file_bodies(db.db(), file) {
-            let body = vlie_hir::function_body(db.db(), func);
-            for (expr, data) in body.body.exprs.iter() {
-                if !matches!(data, Expr::Lambda { .. }) {
-                    continue;
-                }
-                let ptr = body
-                    .source_map
-                    .expr_map_back
-                    .get(expr)
-                    .unwrap()
-                    .as_ref()
-                    .unwrap();
-                found.push(lambda_brace_end(&root, ptr.range).map(usize::from));
-            }
-        }
-        found.sort();
-        assert_eq!(found, braces.iter().map(|&b| Some(b)).collect::<Vec<_>>());
-    }
-
-    #[test]
-    fn library_parameter_names_come_from_method_parameters() {
-        use std::io::Write;
-
-        let dir = tempfile::tempdir().unwrap();
-        let source = dir.path().join("Client.java");
-        std::fs::write(&source, "package lib; public class Client { public static void send(int timeout, boolean retry) {} }").unwrap();
-        let status = std::process::Command::new("javac")
-            .arg("-parameters")
-            .arg("-d")
-            .arg(dir.path())
-            .arg(source)
-            .status();
-        if status
-            .as_ref()
-            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound)
-        {
-            assert!(std::env::var_os("CI").is_none(), "javac is required in CI");
-            return;
-        }
-        assert!(status.unwrap().success());
-        let jar = dir.path().join("client.jar");
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
-        zip.start_file("lib/Client.class", zip::write::SimpleFileOptions::default())
-            .unwrap();
-        zip.write_all(&std::fs::read(dir.path().join("lib/Client.class")).unwrap())
-            .unwrap();
-        zip.finish().unwrap();
-        let mut db = TestDb::new();
-        let jars = vec![vlie_salsa::JarEntry::new(jar, [83; 16])].into();
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(classpath);
-        let file = db
-            .add_java("import lib.Client; class A { void f() { Client.send(10, true); } }")
-            .0;
-        db.seal_workspace();
-        assert_eq!(labels(&db, file), ["timeout:", "retry:"]);
-    }
-
-    #[test]
-    fn a_trailing_parameter_is_not_a_second_vararg_hint() {
-        let mut db = TestDb::new();
-        let file = db
-            .add_kotlin(
-                "fun join(vararg values: Int, end: String) {}\nfun f() { join(1, 2, end = \"\") }",
-            )
-            .0;
-        db.seal_workspace();
-        assert_eq!(labels(&db, file), ["values:"]);
-    }
-
-    #[test]
-    fn kotlin_library_constructors_use_metadata_names() {
-        let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
-            assert!(std::env::var_os("CI").is_none());
-            return;
-        };
-        let mut db = TestDb::new();
-        let jars = vec![vlie_salsa::JarEntry::new(stdlib, [84; 16])].into();
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(classpath);
-        let file = db
-            .add_kotlin("import kotlin.Pair\nfun f() { Pair(1, 2) }")
-            .0;
-        db.seal_workspace();
-        assert_eq!(labels(&db, file), ["first:", "second:"]);
-    }
-
-    /// REQ-9935: literals get hints while variable and named arguments do not.
-    #[test]
-    fn literal_arguments_get_parameter_names() {
-        let java = "class A {\n  void connect(String host, int timeout) {}\n  void f(String h) { connect(h, 30); }\n}\n";
-        let mut db = TestDb::new();
-        let file = db.add_java(java).0;
-        db.seal_workspace();
-        let found = hints(
-            &db,
-            file,
-            HintKinds {
-                types: false,
-                parameter_names: true,
-            },
-        );
-        assert_eq!(found, [("t(h, ".to_owned(), "timeout:".to_owned())]);
-        let kotlin = "fun connect(host: String, timeout: Int, retry: Boolean) {}\nfun f(h: String) { connect(h, 30, retry = true) }\n";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(kotlin).0;
-        db.seal_workspace();
-        assert_eq!(labels(&db, file), ["timeout:"]);
-    }
-
-    /// BUG-0927: a Kotlin string with no template is a literal argument
-    /// (REQ-9935).
-    #[test]
-    fn kotlin_string_arguments_get_parameter_names() {
-        let kotlin = "fun greet(name: String, times: Int) {}\nfun f() { greet(\"x\", 2) }\n";
-        let mut db = TestDb::new();
-        let file = db.add_kotlin(kotlin).0;
-        db.seal_workspace();
-        assert_eq!(labels(&db, file), ["name:", "times:"]);
-    }
-
-    /// REQ-9937: each kind turns off on its own.
-    #[test]
-    fn each_kind_turns_off_on_its_own() {
-        let text = "class A {\n  void take(int n) {}\n  void f() { var s = \"x\"; take(1); }\n}\n";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        let all = TextRange::up_to(TextSize::of(text));
-        let only = |types, parameter_names| {
-            inlay_hints(
-                db.db(),
-                file,
-                all,
-                HintKinds {
-                    types,
-                    parameter_names,
-                },
-            )
-            .into_iter()
-            .map(|h| h.kind)
-            .collect::<Vec<_>>()
-        };
-        assert_eq!(only(true, false), [HintKind::Type]);
-        assert_eq!(only(false, true), [HintKind::Parameter]);
-        assert!(only(false, false).is_empty());
-    }
-
-    /// ADR-0466: a type part names its class, so the editor can lead to it.
-    #[test]
-    fn a_type_part_names_its_class() {
-        let text = "class Helper {}\nclass Bag<T> { T first() { return null; } }\nclass A {\n  void f(Bag<Helper> given) { var h = given; }\n}\n";
-        let mut db = TestDb::new();
-        let file = db.add_java(text).0;
-        db.seal_workspace();
-        let all = TextRange::up_to(TextSize::of(text));
-        let found = inlay_hints(db.db(), file, all, HintKinds::default());
-        let hint = found.iter().find(|h| h.kind == HintKind::Type).unwrap();
-        let named: Vec<(&str, bool)> = hint
-            .parts
-            .iter()
-            .map(|p| (p.text.as_str(), p.names.is_some()))
-            .collect();
-        assert_eq!(
-            named,
-            [
-                (": ", false),
-                ("Bag", true),
-                ("<", false),
-                ("Helper", true),
-                (">", false)
-            ]
-        );
-    }
-}
+mod tests;

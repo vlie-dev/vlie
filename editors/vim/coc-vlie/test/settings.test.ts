@@ -34,7 +34,12 @@ describe("settings", () => {
     expect(serverSection(all(values))).toEqual({
       telemetry: false,
       sync: "ask",
-      inlayHints: { types: true, parameterNames: true },
+      inlayHints: {
+        types: true,
+        parameterNames: true,
+        lambdaReceivers: true,
+        lambdaReturns: true,
+      },
       formatOnSave: false,
       captureBuildDiagnostics: true,
     });
