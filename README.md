@@ -292,7 +292,7 @@ in a fenced `sh` or `console` block on one line. Run
 `mise run verify-fast` and `mise run verify` select the binary tests
 when skill files change. See the [Agent Skills contract][agent-skills].
 
-The full CI gate checks server RSS and batch peak RSS on a generated
+The nightly CI run checks server RSS and batch peak RSS on a generated
 50,000-file Java and Kotlin workspace. The check runs locally on Linux
 with the project JDK, Kotlin standard library, and GNU `time` available.
 

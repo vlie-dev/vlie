@@ -3,6 +3,11 @@ name: CI
 # Give PRs quick feedback. Reuse an exact merge group result on push to main.
 # Run the full gate for merge groups, unverified main pushes, manual runs, and
 # changes since the last successful nightly run.
+#
+# A merge group runs a job only when its paths can change that job's result.
+# The extension manifest fuzz run and the memory budgets always run at night and
+# in the manual run a release needs; a merge group runs them for the paths
+# listed in `changes`.
 on:
   pull_request:
     branches: [main]
@@ -46,7 +51,7 @@ env:
 # evict the shared `main` cache entries.
 #
 # `build` compiles the workspace test binaries, `vlie`, `layers`, `diagnostics`,
-# and `xtask` once and shares them via artifacts so `test-shard`, `gold`, and
+# and `xtask` once and shares them via artifacts so `test`, `gold`, and
 # `jobs-invariance` run with zero workspace compilation. A single `CI` gate job
 # aggregates every check.
 jobs:
@@ -57,6 +62,8 @@ jobs:
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
       quick: ${{ steps.filter.outputs.quick }}
+      fuzz: ${{ steps.filter.outputs.fuzz }}
+      memory: ${{ steps.filter.outputs.memory }}
       deny: ${{ steps.filter.outputs.deny }}
       grammars: ${{ steps.filter.outputs.grammars }}
       vscode: ${{ steps.filter.outputs.vscode }}
@@ -82,6 +89,8 @@ jobs:
         run: |
           quick=true
           rust=true
+          fuzz=true
+          memory=true
           deny=false
           grammars=false
           vscode=false
@@ -89,13 +98,19 @@ jobs:
           vim=false
           zed=false
           case "$EVENT" in
-            pull_request) rust=false ;;
+            pull_request)
+              rust=false
+              fuzz=false
+              memory=false
+              ;;
             schedule)
               previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=completed&per_page=10" \
                 --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion != \"cancelled\")][0] | select(.conclusion == \"success\") | .head_sha" 2>/dev/null || true)
               if [ "$previous" = "$CURRENT_SHA" ]; then
                 quick=false
                 rust=false
+                fuzz=false
+                memory=false
               fi
               ;;
             push | workflow_dispatch)
@@ -107,6 +122,8 @@ jobs:
               if [ -n "$queue_run" ]; then
                 quick=false
                 rust=false
+                fuzz=false
+                memory=false
                 printf 'Full CI for %s passed in the [merge queue run](%s).\n' \
                   "$CURRENT_SHA" "$queue_run" >> "$GITHUB_STEP_SUMMARY"
               else
@@ -119,12 +136,13 @@ jobs:
               fi
               ;;
           esac
-          # Every editor or LSP change exercises both real-client jobs on the
-          # PR merge commit, and the same paths are checked in the merge queue.
+          # A pull request that changes an editor package opens real projects in
+          # both clients. A change under `crates/vlie-lsp/` does so in the merge
+          # queue, on the commit that lands.
           if [ "$EVENT" = pull_request ]; then
             pr_base=$(git rev-parse --verify "$CURRENT_SHA^1")
-            if editor_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" --); then
-              if grep -Eq '^(editors/|crates/vlie-lsp/|\.github/workflows/(vscode|clients)\.yml$)' <<< "$editor_paths"; then
+            if editor_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" -- ':(exclude,glob)**/*.md'); then
+              if grep -Eq '^(editors/|\.github/workflows/(vscode|clients)\.yml$)' <<< "$editor_paths"; then
                 vscode=true
                 clients=true
               fi
@@ -141,6 +159,13 @@ jobs:
           fi
           if [ "$EVENT" = merge_group ] || { [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; }; then
             if paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE_SHA" "$CURRENT_SHA" --); then
+              if [ "$EVENT" = merge_group ]; then
+                # No Rust test reads these paths. The record under `project/`
+                # is not among them: the `meta` tests parse it.
+                if [ -n "$paths" ] && ! grep -Evq '^(editors/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(py|sh|ps1)$)' <<< "$paths" && ! grep -Fxq .github/workflows/ci.yml <<< "$paths"; then rust=false; fi
+                if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/ci\.yml$)' <<< "$paths"; then fuzz=false; fi
+                if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/ci\.yml$)' <<< "$paths"; then memory=false; fi
+              fi
               if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
               if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|deny)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
@@ -157,8 +182,9 @@ jobs:
               zed=true
             fi
           fi
-          printf 'quick=%s\nrust=%s\ndeny=%s\ngrammars=%s\nvscode=%s\nclients=%s\nvim=%s\nzed=%s\n' \
-            "$quick" "$rust" "$deny" "$grammars" "$vscode" "$clients" "$vim" "$zed" >> "$GITHUB_OUTPUT"
+          if [ "$rust" = false ]; then memory=false; fi
+          printf 'quick=%s\nrust=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\nvscode=%s\nclients=%s\nvim=%s\nzed=%s\n' \
+            "$quick" "$rust" "$fuzz" "$memory" "$deny" "$grammars" "$vscode" "$clients" "$vim" "$zed" >> "$GITHUB_OUTPUT"
 
   contribution:
     name: Contribution policy
@@ -171,21 +197,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - run: python3 tools/check-contribution.py
-
-  workflow-tools:
-    name: Workflow tools
-    needs: changes
-    if: needs.changes.outputs.quick == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Test repository scripts
-        run: python3 tools/test-release-workflow.py
-      - name: Check SPDX headers
-        run: python3 tools/license-headers.py
 
   dependency-policy:
     needs: changes
@@ -217,14 +228,19 @@ jobs:
     if: needs.changes.outputs.zed == 'true'
     uses: ./.github/workflows/zed.yml
 
-  # Clippy checks every target `cargo check` does, so this job checks only
-  # the `alloc-stats` feature, which every other job leaves off.
-  check:
-    name: Check
+  # The checks that need no build of an analysis crate, in one job because each
+  # takes seconds. A failed step doesn't hide the ones after it. The code
+  # generator builds in seconds, so the job keeps no cache.
+  static:
+    name: Static checks
     needs: [changes]
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.quick == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 15
+    # The job installs only the tools it runs; without this, `mise run` would
+    # first install every tool `mise.toml` lists.
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,16 +248,42 @@ jobs:
           persist-credentials: false
       - &toolchain
         run: rustup toolchain install
-      - &cache
-        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Test repository scripts
+        run: python3 tools/test-release-workflow.py
+      - name: Check SPDX headers
+        if: ${{ !cancelled() }}
+        run: python3 tools/license-headers.py
+      - name: Check Rust formatting
+        if: ${{ !cancelled() }}
+        run: cargo fmt --all -- --check
+      # Fails when a committed generated file differs from a fresh run, so a
+      # grammar edit can't land without its regeneration (REQ-9462).
+      - name: Check generated code
+        if: ${{ !cancelled() }}
+        run: cargo xtask codegen --check
+      # The same `mise` tasks a contributor runs, at the versions `mise.toml`
+      # pins, so the two can't disagree.
+      - name: Install mise
+        if: ${{ !cancelled() }}
+        uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo check -p vlied --all-targets --features alloc-stats
+          version: 2026.12.5
+          install: false
+      - name: Install the Markdown tools
+        if: ${{ !cancelled() }}
+        id: markdown-tools
+        run: mise install node npm:markdownlint-cli2 npm:prettier
+      - name: Lint Markdown
+        if: ${{ !cancelled() && steps.markdown-tools.outcome == 'success' }}
+        run: mise run lint-md
+      - name: Check Markdown formatting
+        if: ${{ !cancelled() && steps.markdown-tools.outcome == 'success' }}
+        run: mise run fmt-md-check
 
   fuzz-extension-manifest:
     name: Fuzz extension manifest
     needs: changes
-    if: needs.changes.outputs.quick == 'true'
+    if: needs.changes.outputs.fuzz == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -260,21 +302,6 @@ jobs:
             extension_manifest --no-default-features \
             fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30
 
-  # The code generator links no analysis crate and builds in seconds, so the
-  # job keeps no cache.
-  codegen:
-    name: Codegen
-    needs: [changes]
-    if: needs.changes.outputs.quick == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - *checkout
-      - *toolchain
-      # Fails when a committed generated file differs from a fresh run, so a
-      # grammar edit can't land without its regeneration (REQ-9462).
-      - run: cargo xtask codegen --check
-
   clippy:
     name: Clippy
     needs: [changes]
@@ -284,22 +311,18 @@ jobs:
     steps:
       - *checkout
       - *toolchain
-      - *cache
+      - &cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - run: cargo clippy --workspace --all-targets -- -D warnings
-
-  fmt:
-    name: Format
-    needs: [changes]
-    if: needs.changes.outputs.quick == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - *checkout
-      - *toolchain
-      - run: cargo fmt --all -- --check
+      # Every other job leaves the `alloc-stats` feature off.
+      - name: Check the alloc-stats feature
+        if: ${{ !cancelled() }}
+        run: cargo check -p vlied --all-targets --features alloc-stats
 
   # Compiles the workspace binary, every workspace test binary (archived for
-  # `test-shard`), the combined `layers` and `diagnostics` gold runners, and
+  # `test`), the combined `layers` and `diagnostics` gold runners, and
   # `xtask` once on one runner.
   build:
     name: Build
@@ -308,18 +331,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
-      # Removes the Android, .NET and Haskell toolchains on this single build
-      # runner, freeing ~15 GB in ~25 seconds without running the slower Docker
-      # image prune across four test shards.
-      - uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          android: true
-          dotnet: true
-          haskell: true
-          docker-images: false
-          large-packages: false
-          preinstalled-runtimes: false
-          swap-storage: false
       - *checkout
       - *toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -420,8 +431,8 @@ jobs:
           retention-days: 1
 
   # Runs the prebuilt nextest archive across 4 lightweight shards with zero
-  # Rust compilation, zero `free-disk-space`, and zero `rust-cache` overhead.
-  test-shard:
+  # Rust compilation and zero `rust-cache` overhead.
+  test:
     name: Test (${{ matrix.shard }}/4)
     needs: [changes, build]
     if: needs.changes.outputs.rust == 'true'
@@ -509,24 +520,11 @@ jobs:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
 
-  test:
-    name: Test
-    needs: [changes, test-shard]
-    if: always() && needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Verify all test shards passed
-        run: |
-          if [ "${{ needs.test-shard.result }}" != "success" ]; then
-            echo "One or more test shards failed (${{ needs.test-shard.result }})"
-            exit 1
-          fi
-
   # Runs the prebuilt `layers` and `diagnostics` gold binaries across 2
   # lightweight shards with zero Rust compilation, finishing alongside
-  # `test-shard` while halving gold runner usage and keeping the gold verdict
+  # `test` while halving gold runner usage and keeping the gold verdict
   # independent of nextest.
-  gold-shard:
+  gold:
     name: Gold (${{ matrix.shard }}/2)
     needs: [changes, build]
     if: needs.changes.outputs.rust == 'true'
@@ -548,7 +546,8 @@ jobs:
       - *download-kotlin-stdlib
       - *set-kotlin-stdlib
       - name: Run layer gold tree
-        if: matrix.shard == 1
+        # The second diagnostics shard is the shorter one.
+        if: matrix.shard == 2
         run: |
           chmod +x "$RUNNER_TEMP/ci-bins/layers"
           "$RUNNER_TEMP/ci-bins/layers"
@@ -558,19 +557,6 @@ jobs:
           "$RUNNER_TEMP/ci-bins/diagnostics"
         env:
           VLIE_GOLD_SHARD: ${{ matrix.shard }}/2
-
-  gold:
-    name: Gold
-    needs: [changes, gold-shard]
-    if: always() && needs.changes.outputs.rust == 'true'
-    runs-on: ubuntu-24.04
-    steps:
-      - name: Verify all gold shards passed
-        run: |
-          if [ "${{ needs.gold-shard.result }}" != "success" ]; then
-            echo "One or more gold shards failed (${{ needs.gold-shard.result }})"
-            exit 1
-          fi
 
   # REQ-7402: one real project, checked at one, two and every worker, must
   # give identical output. Reuses the prebuilt `vlie`, `vlie-corpus`, and
@@ -639,7 +625,7 @@ jobs:
   memory:
     name: Memory budgets
     needs: [changes, build]
-    if: needs.changes.outputs.rust == 'true'
+    if: needs.changes.outputs.memory == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -661,25 +647,6 @@ jobs:
           target/release/vlie-bench bench memory --binary target/release/vlie \
             | tee -a "$GITHUB_STEP_SUMMARY"
 
-  # Runs the same `mise` tasks a contributor runs, at the versions `mise.toml`
-  # pins, so the two can't disagree.
-  lint-md:
-    name: Markdown lint
-    needs: [changes]
-    if: needs.changes.outputs.quick == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    # The job installs only the three tools it runs; without this, `mise run`
-    # would first install every tool `mise.toml` lists.
-    env:
-      MISE_TASK_RUN_AUTO_INSTALL: "false"
-    steps:
-      - *checkout
-      - *mise
-      - run: mise install node npm:markdownlint-cli2 npm:prettier
-      - run: mise run lint-md
-      - run: mise run fmt-md-check
-
   # Single required check for branch protection and GitHub Merge Queue: passes
   # when every upstream job succeeded or was intentionally skipped on a
   # docs-only pull request, and fails if any check failed or was cancelled.
@@ -688,11 +655,8 @@ jobs:
     needs:
       - changes
       - contribution
-      - workflow-tools
+      - static
       - fuzz-extension-manifest
-      - fmt
-      - codegen
-      - check
       - clippy
       - build
       - test
@@ -700,7 +664,6 @@ jobs:
       - jobs-invariance
       - memory
       - docs
-      - lint-md
       - dependency-policy
       - grammars
       - vscode
@@ -718,6 +681,8 @@ jobs:
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           QUICK: ${{ needs.changes.outputs.quick }}
           RUST: ${{ needs.changes.outputs.rust }}
+          FUZZ: ${{ needs.changes.outputs.fuzz }}
+          MEMORY: ${{ needs.changes.outputs.memory }}
           DENY: ${{ needs.changes.outputs.deny }}
           GRAMMARS: ${{ needs.changes.outputs.grammars }}
           VSCODE: ${{ needs.changes.outputs.vscode }}
@@ -727,8 +692,10 @@ jobs:
         run: |
           expected=(changes)
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
-          if [ "$QUICK" = true ]; then expected+=(fmt codegen lint-md workflow-tools fuzz-extension-manifest); fi
-          if [ "$RUST" = true ]; then expected+=(check clippy build test gold jobs-invariance docs memory); fi
+          if [ "$QUICK" = true ]; then expected+=(static); fi
+          if [ "$RUST" = true ]; then expected+=(clippy build test gold jobs-invariance docs); fi
+          if [ "$FUZZ" = true ]; then expected+=(fuzz-extension-manifest); fi
+          if [ "$MEMORY" = true ]; then expected+=(memory); fi
           if [ "$DENY" = true ]; then expected+=(dependency-policy); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
           if [ "$VSCODE" = true ]; then expected+=(vscode); fi

@@ -146,10 +146,13 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Reference workspace memory gate
 
-The required CI check runs `vlie-bench bench memory` on Ubuntu 24.04
-with the `release` profile. The driver generates 500 packages of 50
-pairs of Java and Kotlin sources. Every file has a method body, and each
-Kotlin file calls the Java method in its pair. The server and batch
+The `memory` job of `.github/workflows/ci.yml` runs
+`vlie-bench bench memory` on Ubuntu 24.04 with the `release` profile. It
+runs each night, in the manual run before a release, and in the merge
+queue for changes to `crates/vlie-bench/`, `Cargo.toml`,
+`rust-toolchain.toml` and `ci.yml`. The driver generates 500 packages of
+50 pairs of Java and Kotlin sources. Every file has a method body, and
+each Kotlin file calls the Java method in its pair. The server and batch
 check each get a fresh directory, workspace store, and user cache. The
 server's background analysis is capped at two workers, and batch
 analysis uses two workers.
