@@ -29,6 +29,7 @@ type BoxResponse = Pin<Box<dyn Future<Output = Result<Value, ResponseError>> + S
 type RequestHandler<St> = Box<dyn Fn(&mut St, AnyRequest) -> BoxResponse + Send>;
 type NotificationHandler<St> =
     Box<dyn Fn(&mut St, AnyNotification) -> ControlFlow<async_lsp::Result<()>> + Send>;
+type Refusal<St> = fn(&mut St, &AnyRequest) -> Option<ResponseError>;
 type EventHandler<St> = Box<dyn Fn(&mut St, AnyEvent) -> ControlFlow<async_lsp::Result<()>> + Send>;
 
 /// Dispatches each message to the handler registered for its method.
@@ -42,6 +43,8 @@ pub struct Router<St> {
     /// client, never for a loopback event, so the state knows when the
     /// client last acted.
     activity: Option<fn(&mut St, &str)>,
+    /// Asked before each request whether the state refuses it.
+    refusal: Option<Refusal<St>>,
 }
 
 impl<St: Send + 'static> Router<St> {
@@ -55,6 +58,7 @@ impl<St: Send + 'static> Router<St> {
             notifications: FxHashMap::default(),
             events: FxHashMap::default(),
             activity: None,
+            refusal: None,
         }
     }
 
@@ -62,6 +66,13 @@ impl<St: Send + 'static> Router<St> {
     /// client sends.
     pub fn on_activity(&mut self, hook: fn(&mut St, &str)) -> &mut Self {
         self.activity = Some(hook);
+        self
+    }
+
+    /// Answer each request `refusal` returns an error for with that error,
+    /// without running its handler.
+    pub(crate) fn refuse_requests(&mut self, refusal: Refusal<St>) -> &mut Self {
+        self.refusal = Some(refusal);
         self
     }
 
@@ -174,6 +185,11 @@ impl<St> Service<AnyRequest> for Router<St> {
     fn call(&mut self, request: AnyRequest) -> Self::Future {
         if let Some(activity) = self.activity {
             activity(&mut self.state, &request.method);
+        }
+        if let Some(refusal) = self.refusal
+            && let Some(error) = refusal(&mut self.state, &request)
+        {
+            return Box::pin(ready(Err(error)));
         }
         match self.requests.get(request.method.as_str()) {
             Some(handler) => handler(&mut self.state, request),

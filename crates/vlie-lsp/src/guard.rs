@@ -468,6 +468,11 @@ pub(crate) mod tests {
             }
         }
 
+        /// Drop the messages passed over so far.
+        pub(crate) fn forget_seen(&mut self) {
+            self.seen.clear();
+        }
+
         /// The messages [`Wire::response`] passed over.
         pub(crate) fn seen(&self) -> &[Value] {
             &self.seen
