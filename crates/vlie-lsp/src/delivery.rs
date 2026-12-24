@@ -150,10 +150,9 @@ pub fn document_opened(state: &mut ServerState, file: FileId, mutated: bool) {
 }
 
 /// A document changed: the debounce starts again, for push to publish and
-/// for a usage collection the change cancelled to run again once edits
-/// pause (REQ-3988), and an edit that changes declarations, which can
-/// change other files, asks a pull client to pull again through the
-/// refresh dispatcher (REQ-9857).
+/// for fresh usage counts once edits pause (REQ-3988). An edit that changes
+/// declarations can change other files, so it asks a pull client to pull
+/// again through the refresh dispatcher (REQ-9857).
 pub fn document_changed(state: &mut ServerState, file: FileId) {
     state.delivery.last_active = Some(file);
     state.usages.edited();

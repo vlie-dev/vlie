@@ -391,7 +391,7 @@ pub fn register(router: &mut Router<ServerState>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
 
     use gen_lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
@@ -434,11 +434,11 @@ mod tests {
     }
 
     /// The query events a database with logs recorded.
-    type Logs = Arc<Mutex<Option<Vec<String>>>>;
+    pub(crate) type Logs = Arc<Mutex<Option<Vec<String>>>>;
 
     /// Give `state` a database that logs the queries it runs, with the
     /// same inputs, and return its log.
-    fn log_queries(state: &mut ServerState) -> Logs {
+    pub(crate) fn log_queries(state: &mut ServerState) -> Logs {
         let logs: Logs = Arc::new(Mutex::new(Some(Vec::new())));
         rebuild_into(state, VlieDatabase::with_logs(logs.clone()));
         logs
@@ -449,7 +449,7 @@ mod tests {
     /// drops the value and keeps the dependencies, so a recomputed parse is
     /// what shows the value went. The log is the test's own database's,
     /// so a test running beside it parses nothing into it.
-    fn full_parses(logs: &Logs) -> usize {
+    pub(crate) fn full_parses(logs: &Logs) -> usize {
         let mut guard = logs.lock();
         let ran = guard.replace(Vec::new()).unwrap();
         ran.iter()

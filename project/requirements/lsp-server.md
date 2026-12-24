@@ -719,7 +719,7 @@ A file can hold hundreds of declarations and the editor shows only the visible o
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-lsp/tests/it/session.rs]
 
 When an edit in one document changes a count shown in a code lens of another open document, the LSP server MUST send `workspace/codeLens/refresh`.
 

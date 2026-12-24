@@ -1213,7 +1213,12 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
                 &vlie_common::logical_path(&path.canonicalize().unwrap()),
                 vlie_common::ContentHash::of(text).as_bytes(),
             );
-            assert_eq!(store.present_masks(&[key], &tables), [mask], "{path:?}");
+            let expected = if path == &opened {
+                mask
+            } else {
+                mask & !vlie_store::Table::Usage.bit()
+            };
+            assert_eq!(store.present_masks(&[key], &tables), [expected], "{path:?}");
         }
     }
 }
@@ -1310,9 +1315,9 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
         // The indexing trace precedes background work. Wait for the usage
         // pass too, so a late reparse cannot escape the warm assertion.
         usages_collected(&mut client).await;
-        assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
         if warm {
             assert_eq!(parses(), before);
+            assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
             let overlay_document = json!({
                 "uri": vlie_lsp::uri::from_path(&b).0, "languageId": "java",
                 "version": 1, "text": overlay
@@ -1335,7 +1340,19 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
                 .notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}))
                 .await;
         } else {
-            assert!(parses() > before);
+            assert!(parses() > before, "cold indexing runs diet parses");
+            assert_eq!(
+                store.present_masks(&keys, &tables),
+                [mask & !vlie_store::Table::Usage.bit(); 2]
+            );
+            // Opening saved sources makes them eligible for usage persistence.
+            for (path, text) in [(&a, original), (&b, "class B {}")] {
+                client.notify("textDocument/didOpen", json!({"textDocument": {
+                    "uri": vlie_lsp::uri::from_path(path).0, "languageId": "java", "version": 1, "text": text
+                }})).await;
+                usages_collected(&mut client).await;
+            }
+            assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
         }
         let response = client.request(2, "shutdown", Value::Null).await;
         assert!(response.get("error").is_none(), "{response}");
@@ -1465,7 +1482,14 @@ async fn an_unsaved_declaration_edit_keeps_the_saved_usage_lists() {
     let callee = root.join("B.java");
     std::fs::write(root.join("A.java"), "class A { void f() { new B().g(); } }").unwrap();
     std::fs::write(&callee, "class B { void g() {} }").unwrap();
-    restart_session(&root, async |_| {}).await;
+    restart_session(&root, async |client| {
+        client.notify("textDocument/didOpen", json!({"textDocument": {
+            "uri": vlie_lsp::uri::from_path(&root.join("A.java")).0,
+            "languageId": "java", "version": 1, "text": "class A { void f() { new B().g(); } }"
+        }})).await;
+        usages_collected(client).await;
+    })
+    .await;
     restart_session(&root, async |client| {
         let document = json!({
             "uri": vlie_lsp::uri::from_path(&callee).0, "languageId": "java",
@@ -3095,6 +3119,7 @@ async fn kotlin_completion_ranks_by_usage_after_the_background_collection() {
         ),
     ];
     let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+    client.notify("textDocument/didOpen", json!({"textDocument": {"uri": uris[2], "languageId": "kotlin", "version": 1, "text": files[2].1}})).await;
     let mut ranked = Vec::new();
     for id in 2..60 {
         let found = client
@@ -5426,6 +5451,7 @@ async fn completion_ranks_by_usage_after_the_background_collection() {
             .filter(|l| l == "alpha" || l == "beta")
             .collect()
     };
+    client.notify("textDocument/didOpen", json!({"textDocument": {"uri": uris[2], "languageId": "java", "version": 1, "text": files[2].1}})).await;
     let mut ranked = Vec::new();
     for id in 2..60 {
         let found = client
@@ -5857,6 +5883,8 @@ async fn code_lenses_count_references_and_implementations() {
     });
     for files in cases {
         let (mut client, _workspace, uris) = session_on(&files, lazy.clone()).await;
+        usages_collected(&mut client).await;
+        client.server_request("workspace/codeLens/refresh").await;
         let lenses = lenses_of(&mut client, 2, &uris[0]).await;
         // `Shape` and `area`, each counted twice.
         assert_eq!(lenses.len(), 4, "{}: {lenses:?}", files[0].0);
@@ -5879,13 +5907,35 @@ async fn code_lenses_count_references_and_implementations() {
             "{}",
             files[0].0
         );
+        // Open the implementation and let its initial usage collection finish.
+        let kotlin = files[1].0.ends_with(".kt");
+        let language = if kotlin { "kotlin" } else { "java" };
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {
+                    "uri": uris[1], "languageId": language, "version": 1, "text": files[1].1
+                }}),
+            )
+            .await;
+        usages_collected(&mut client).await;
+        // Drain the refresh from the open before changing a usage in the body.
+        client.server_request("workspace/codeLens/refresh").await;
         client.skipped.clear();
+        let changed = if kotlin {
+            files[1].1.replace(
+                "fun self(): Shape = this",
+                "fun self(): Shape { area(); return this }",
+            )
+        } else {
+            files[1].1.replace("return this;", "area(); return this;")
+        };
         client
             .notify(
                 "textDocument/didChange",
                 json!({
-                    "textDocument": {"uri": uris[0], "version": 2},
-                    "contentChanges": [{"text": format!("{}\n", files[0].1)}]
+                    "textDocument": {"uri": uris[1], "version": 2},
+                    "contentChanges": [{"text": changed}]
                 }),
             )
             .await;
@@ -5893,7 +5943,7 @@ async fn code_lenses_count_references_and_implementations() {
         client
             .notify(
                 "textDocument/didSave",
-                json!({"textDocument": {"uri": uris[0]}}),
+                json!({"textDocument": {"uri": uris[1]}}),
             )
             .await;
         let refresh = tokio::time::timeout(
