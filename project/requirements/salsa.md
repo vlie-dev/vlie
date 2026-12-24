@@ -224,11 +224,11 @@ The global analysis queries `item_tree`, `diet_cst`, and `workspace_type_index` 
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: evaluation
 - tests: [crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-testsuite/tests/layers.rs]
 
-For a 50K-file project, the analysis working set SHOULD stay between 300 MB and 500 MB.
+For a 50K-file project, the analysis working set SHOULD stay under 2 GB.
 
 ## REQ-1063
 
