@@ -10,6 +10,10 @@ fn id(text: &str) -> Identifier {
     Identifier::new(text, JavaVersion::LATEST, NameContext::Type).expect("identifier")
 }
 
+fn class(text: &str) -> Type {
+    Type::ClassType(simple_type(&id(text)).expect("class type"))
+}
+
 fn round_trip(node: &impl AstNode, before: &str, after: &str) {
     let source = format!("{before}{}{after}", node.syntax().text());
     let parsed = parse_java(&source, ParseMode::Full);
@@ -67,21 +71,21 @@ fn names_and_types() {
     }
     assert!(Identifier::new("record", JavaVersion(8), NameContext::Type).is_ok());
     assert!(Identifier::new("record", JavaVersion::LATEST, NameContext::Ordinary).is_ok());
-    let text = Type::ClassType(simple_type(&id("String")));
+    let text = class("String");
     round_trip(&text, "class C{", " x;}");
     let bound = Type::WildcardType(wildcard(Wildcard::Extends(&text)));
     round_trip(&bound, "class C{List<", "> x;}");
     let generic = Type::ClassType(
-        class_type(&[
+        class_type(
             TypeSegment {
                 name: &id("java"),
                 arguments: &[],
             },
-            TypeSegment {
+            &[TypeSegment {
                 name: &id("List"),
                 arguments: &[bound],
-            },
-        ])
+            }],
+        )
         .expect("segments"),
     );
     round_trip(&generic, "class C{", " x;}");
@@ -93,7 +97,7 @@ fn names_and_types() {
 #[test]
 fn declarations_and_statements() {
     let value = expr("x");
-    let text = Type::ClassType(simple_type(&id("String")));
+    let text = class("String");
     let local = local_variable(&[Modifier::Final], &text, &id("y"), &value);
     round_trip(&local, "class C{void f(){", "}}");
     let statement = expression_statement(&expr("f()"));
@@ -120,44 +124,83 @@ fn declarations_and_statements() {
     round_trip(&method, "class C{", "}");
     let marker = annotation(&id("Override"), &[], None);
     round_trip(&marker, "", " class C{}");
-    let iface = interface(&[], &id("I"), &[InterfaceMember::Method(&method)]);
+    let iface = interface(&[], &id("I"), &[InterfaceMember::Method(&method)]).expect("interface");
     round_trip(&iface, "", "");
+}
+
+fn operand_round_trip(
+    source: &str,
+    context: ExpressionContext,
+    grouped: bool,
+    before: &str,
+    after: &str,
+) {
+    let operand = expr(source);
+    let result = parenthesize_if_needed(&operand, context);
+    assert_eq!(
+        matches!(result, Expr::ParenExpr(_)),
+        grouped,
+        "{source} in {context:?}"
+    );
+    let expected = if grouped {
+        Expr::ParenExpr(parenthesized(&operand))
+    } else {
+        operand
+    };
+    assert_eq!(result.syntax().green(), expected.syntax().green());
+    round_trip(
+        &result,
+        &format!("class C{{Object x={before}"),
+        &format!("{after};}}"),
+    );
 }
 
 #[test]
 fn precedence() {
-    for (text, op) in [
-        ("a=b", SyntaxKind::EQ),
-        ("a?b:c", SyntaxKind::QUESTION),
-        ("a||b", SyntaxKind::PIPE_PIPE),
-        ("a&&b", SyntaxKind::AMP_AMP),
-        ("a|b", SyntaxKind::PIPE),
-        ("a^b", SyntaxKind::CARET),
-        ("a&b", SyntaxKind::AMP),
-        ("a==b", SyntaxKind::EQ_EQ),
-        ("a<b", SyntaxKind::LT),
-        ("a<<b", SyntaxKind::LT_LT),
-        ("a+b", SyntaxKind::PLUS),
-        ("a*b", SyntaxKind::STAR),
+    use SyntaxKind::*;
+    for (source, op, spelling) in [
+        ("a=b", EQ, "="),
+        ("a?b:c", QUESTION, "?"),
+        ("a||b", PIPE_PIPE, "||"),
+        ("a&&b", AMP_AMP, "&&"),
+        ("a|b", PIPE, "|"),
+        ("a^b", CARET, "^"),
+        ("a&b", AMP, "&"),
+        ("a==b", EQ_EQ, "=="),
+        ("a<b", LT, "<"),
+        ("a<<b", LT_LT, "<<"),
+        ("a+b", PLUS, "+"),
+        ("a*b", STAR, "*"),
     ] {
-        let operand = expr(text);
-        let grouped = parenthesize_if_needed(&operand, ExpressionContext::InfixRight(op));
-        assert_eq!(
-            matches!(grouped, Expr::ParenExpr(_)),
-            op != SyntaxKind::EQ && op != SyntaxKind::QUESTION,
-            "{text}"
+        let right_associative = matches!(op, EQ | QUESTION);
+        let (before, after) = if op == QUESTION {
+            ("p?q:".to_owned(), "?d:e".to_owned())
+        } else {
+            (format!("p{spelling}"), format!("{spelling}d"))
+        };
+        operand_round_trip(
+            source,
+            ExpressionContext::InfixLeft(op),
+            right_associative,
+            "",
+            &after,
         );
-        round_trip(&parenthesized(&operand), "class C{Object x=", ";}");
-    }
-    for text in ["(T)x", "x->x", "a?b:c", "a=b", "-x"] {
-        assert!(
-            matches!(
-                parenthesize_if_needed(&expr(text), ExpressionContext::Postfix),
-                Expr::ParenExpr(_)
-            ),
-            "{text}"
+        operand_round_trip(
+            source,
+            ExpressionContext::InfixRight(op),
+            !right_associative,
+            &before,
+            "",
         );
+        round_trip(&parenthesized(&expr(source)), "class C{Object x=", ";}");
     }
+    operand_round_trip(
+        "a instanceof T",
+        ExpressionContext::InfixLeft(INSTANCEOF_KW),
+        false,
+        "",
+        " instanceof U",
+    );
 }
 
 #[test]
@@ -169,16 +212,11 @@ fn additional_constructor_shapes() {
         ";}",
     );
     round_trip(&primitive_type(Primitive::Int), "class C{", " x;}");
-    let text = Type::ClassType(simple_type(&id("String")));
+    let text = class("String");
     round_trip(&wildcard(Wildcard::Unbounded), "class C{List<", "> x;}");
     round_trip(&wildcard(Wildcard::Super(&text)), "class C{List<", "> x;}");
-    let parameter = type_parameter(
-        &id("T"),
-        &[
-            Type::ClassType(simple_type(&id("Comparable"))),
-            Type::ClassType(simple_type(&id("Serializable"))),
-        ],
-    );
+    let parameter = type_parameter(&id("T"), &[class("Comparable"), class("Serializable")])
+        .expect("type parameter");
     round_trip(&parameter, "class C<", ">{}");
     let element = annotation_element(Some(&id("value")), &expr("1"));
     round_trip(&element, "@A(", ") class C{}");
@@ -206,7 +244,7 @@ fn additional_constructor_shapes() {
     });
     round_trip(&signature, "interface I{", "}");
     round_trip(
-        &interface(&[], &id("I"), &[InterfaceMember::Method(&signature)]),
+        &interface(&[], &id("I"), &[InterfaceMember::Method(&signature)]).expect("interface"),
         "",
         "",
     );
@@ -215,33 +253,86 @@ fn additional_constructor_shapes() {
 #[test]
 fn operand_contexts() {
     use SyntaxKind::*;
-    for (source, context, grouped) in [
-        ("a+b", ExpressionContext::InfixLeft(PLUS), false),
-        ("a+b", ExpressionContext::InfixRight(STAR), true),
-        ("a*b", ExpressionContext::InfixRight(PLUS), false),
-        ("a=b", ExpressionContext::InfixLeft(EQ), true),
-        ("a?b:c", ExpressionContext::InfixLeft(QUESTION), true),
+    for (source, context, grouped, before, after) in [
+        ("a+b", ExpressionContext::InfixLeft(PLUS), false, "", "+c"),
+        ("a+b", ExpressionContext::InfixRight(STAR), true, "c*", ""),
+        ("a*b", ExpressionContext::InfixRight(PLUS), false, "c+", ""),
+        ("a=b", ExpressionContext::InfixLeft(EQ), true, "", "=c"),
+        (
+            "a?b:c",
+            ExpressionContext::InfixLeft(QUESTION),
+            true,
+            "",
+            "?d:e",
+        ),
         (
             "a instanceof T",
             ExpressionContext::InfixRight(EQ_EQ),
             false,
+            "c==",
+            "",
         ),
-        ("a+b", ExpressionContext::Prefix(MINUS), true),
-        ("-a", ExpressionContext::Prefix(MINUS), true),
-        ("-a", ExpressionContext::Cast, true),
-        ("(T)a", ExpressionContext::Prefix(BANG), false),
-        ("x->x", ExpressionContext::InfixRight(EQ), false),
-        ("x->x", ExpressionContext::InfixRight(QUESTION), false),
-        ("a=b", ExpressionContext::Delimited, false),
-        ("a.b", ExpressionContext::Postfix, false),
+        ("a+b", ExpressionContext::Prefix(MINUS), true, "-", ""),
+        ("-a", ExpressionContext::Prefix(MINUS), true, "-", ""),
+        ("(T)a", ExpressionContext::Prefix(BANG), false, "!", ""),
+        ("x->x", ExpressionContext::InfixRight(EQ), false, "y=", ""),
+        (
+            "x->x",
+            ExpressionContext::InfixRight(QUESTION),
+            false,
+            "a?b:",
+            "",
+        ),
+        ("a=b", ExpressionContext::Delimited, false, "f(", ")"),
+        ("a.b", ExpressionContext::Postfix, false, "", ".length()"),
+        ("(T)x", ExpressionContext::Postfix, true, "", ".length()"),
+        ("x->x", ExpressionContext::Postfix, true, "", ".length()"),
+        ("a?b:c", ExpressionContext::Postfix, true, "", ".length()"),
+        ("a=b", ExpressionContext::Postfix, true, "", ".length()"),
+        ("-x", ExpressionContext::Postfix, true, "", ".length()"),
+        ("new int[1]", ExpressionContext::Postfix, true, "", "[0]"),
+        (
+            "switch(i){default->\"b\";}",
+            ExpressionContext::Postfix,
+            true,
+            "",
+            ".length()",
+        ),
+        ("-a", ExpressionContext::Cast, true, "(Integer)", ""),
+        ("+a", ExpressionContext::Cast, true, "(Integer)", ""),
+        ("++a", ExpressionContext::Cast, true, "(Integer)", ""),
+        ("--a", ExpressionContext::Cast, true, "(Integer)", ""),
+        ("x->x", ExpressionContext::Cast, false, "(F)", ""),
+        (
+            "this::run",
+            ExpressionContext::Cast,
+            false,
+            "(Runnable)",
+            "",
+        ),
+        ("a+b", ExpressionContext::Cast, true, "(Integer)", ""),
     ] {
-        let result = parenthesize_if_needed(&expr(source), context);
-        assert_eq!(
-            matches!(result, Expr::ParenExpr(_)),
-            grouped,
-            "{source} in {context:?}"
+        operand_round_trip(source, context, grouped, before, after);
+    }
+}
+
+#[test]
+fn trailing_cast_lambda_operands() {
+    use SyntaxKind::*;
+    for (source, operator, after) in [
+        ("(F)x->x", PLUS, "+c"),
+        ("\"\"+(F)x->x", PLUS, "+c"),
+        ("!(F)x->x", PLUS, "+c"),
+        ("a==(F)()->x", AMP_AMP, "&&c"),
+        ("a?b:(F)x->x", EQ, "=c"),
+    ] {
+        operand_round_trip(
+            source,
+            ExpressionContext::InfixLeft(operator),
+            true,
+            "",
+            after,
         );
-        round_trip(&result, "class C{Object x=", ";}");
     }
 }
 
@@ -262,7 +353,6 @@ fn release_and_operand_boundaries() {
     assert!(Identifier::new("_", JavaVersion(9), NameContext::Ordinary).is_err());
     assert!(Identifier::new("yield", JavaVersion(13), NameContext::UnqualifiedMethod).is_ok());
     assert!(Identifier::new("yield", JavaVersion(14), NameContext::UnqualifiedMethod).is_err());
-    assert!(class_type(&[]).is_err());
     let operand = expr("a+b");
     round_trip(
         &parenthesize_if_needed(&operand, ExpressionContext::InfixLeft(SyntaxKind::STAR)),
@@ -303,5 +393,139 @@ fn release_and_operand_boundaries() {
         &parenthesize_if_needed(&lambda, ExpressionContext::InfixRight(SyntaxKind::QUESTION)),
         "class C{Object x=flag?left:",
         ";}",
+    );
+}
+
+#[test]
+fn type_slots_revalidate_ordinary_identifiers() {
+    for word in ["var", "yield", "record", "sealed", "permits"] {
+        let ordinary = Identifier::new(word, JavaVersion::LATEST, NameContext::Ordinary)
+            .expect("ordinary identifier");
+        assert!(simple_type(&ordinary).is_err(), "{word}");
+        assert!(
+            class_type(
+                TypeSegment {
+                    name: &id("p"),
+                    arguments: &[]
+                },
+                &[TypeSegment {
+                    name: &ordinary,
+                    arguments: &[]
+                }]
+            )
+            .is_err(),
+            "{word}"
+        );
+        assert!(type_parameter(&ordinary, &[]).is_err(), "{word}");
+        assert!(interface(&[], &ordinary, &[]).is_err(), "{word}");
+        round_trip(&name_ref(&ordinary), "class C{Object x=", ";}");
+    }
+    let old =
+        Identifier::new("record", JavaVersion(8), NameContext::Ordinary).expect("old identifier");
+    round_trip(
+        &simple_type(&old).expect("Java 8 type name"),
+        "class C{void f(",
+        " x){}}",
+    );
+    round_trip(
+        &type_parameter(&old, &[]).expect("Java 8 type parameter"),
+        "class C<",
+        ">{}",
+    );
+    round_trip(
+        &interface(&[], &old, &[]).expect("Java 8 interface"),
+        "",
+        "",
+    );
+    let package = Identifier::new("record", JavaVersion::LATEST, NameContext::Ordinary)
+        .expect("package name");
+    let qualified = class_type(
+        TypeSegment {
+            name: &package,
+            arguments: &[],
+        },
+        &[TypeSegment {
+            name: &id("C"),
+            arguments: &[],
+        }],
+    )
+    .expect("qualified type");
+    round_trip(&qualified, "class C{void f(", " x){}}");
+    let old_var =
+        Identifier::new("var", JavaVersion(8), NameContext::Type).expect("old var identifier");
+    assert!(simple_type(&old_var).is_err());
+    round_trip(
+        &type_parameter(&old_var, &[]).expect("old type parameter"),
+        "class C<",
+        ">{}",
+    );
+}
+
+#[test]
+fn constructor_lists_annotations_and_interface_members() {
+    let string = class("String");
+    let integer = class("Integer");
+    let arguments = [string, integer];
+    let generic = class_type(
+        TypeSegment {
+            name: &id("Map"),
+            arguments: &arguments,
+        },
+        &[],
+    )
+    .expect("generic type");
+    round_trip(&generic, "class C{", " x;}");
+    let array = array_type(
+        &Type::PrimitiveType(primitive_type(Primitive::Int)),
+        std::num::NonZeroUsize::new(2).expect("two dimensions"),
+    );
+    round_trip(&array, "class C{", " x;}");
+    let marker = annotation(&id("A"), &[], Some(&[]));
+    round_trip(&marker, "", " class C{}");
+    let mods = [Modifier::Annotation(&marker), Modifier::Final];
+    let text = class("String");
+    let parameter_a = parameter(&mods, &text, &id("a"));
+    round_trip(&parameter_a, "class C{void f(", "){}}");
+    let local = local_variable(&mods, &text, &id("y"), &expr("a"));
+    round_trip(&local, "class C{void f(){", "}}");
+    let params = [parameter_a, parameter(&[], &text, &id("b"))];
+    let types = [
+        type_parameter(&id("T"), &[]).expect("parameter"),
+        type_parameter(&id("U"), &[]).expect("parameter"),
+    ];
+    let throws = [class("IOException"), class("InterruptedException")];
+    let signature = method(&Method {
+        modifiers: &[Modifier::Annotation(&marker)],
+        type_parameters: &types,
+        result: MethodResult::Void,
+        name: &id("f"),
+        parameters: &params,
+        throws: &throws,
+        body: None,
+    });
+    round_trip(&signature, "interface I{", "}");
+    let parsed = parse_java("interface I{int VALUE=1;class Nested{}}", ParseMode::Full);
+    assert!(parsed.errors().is_empty());
+    let tree = parsed.tree();
+    let constant = tree
+        .syntax()
+        .descendants()
+        .find_map(FieldDecl::cast)
+        .expect("constant");
+    let nested = tree
+        .syntax()
+        .descendants()
+        .find_map(ClassDecl::cast)
+        .expect("nested type");
+    let nested = Item::ClassDecl(nested);
+    let members = [
+        InterfaceMember::Constant(&constant),
+        InterfaceMember::Type(&nested),
+        InterfaceMember::Method(&signature),
+    ];
+    round_trip(
+        &interface(&[], &id("I"), &members).expect("interface"),
+        "",
+        "",
     );
 }

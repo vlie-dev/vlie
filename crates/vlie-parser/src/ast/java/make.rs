@@ -29,7 +29,10 @@ pub enum NameContext {
 
 /// A checked source identifier.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Identifier(String);
+pub struct Identifier {
+    text: String,
+    release: JavaVersion,
+}
 
 /// The spelling is invalid or reserved in the requested grammar slot.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -72,7 +75,17 @@ impl Identifier {
         {
             return Err(InvalidIdentifier);
         }
-        Ok(Self(text.to_owned()))
+        Ok(Self {
+            text: text.to_owned(),
+            release,
+        })
+    }
+
+    fn check_type_name(&self) -> Result<(), InvalidIdentifier> {
+        if self.release.restricts_type_name(&self.text) {
+            return Err(InvalidIdentifier);
+        }
+        Ok(())
     }
 }
 
@@ -109,7 +122,7 @@ impl Builder {
     }
 
     fn name(&mut self, kind: SyntaxKind, name: &Identifier) {
-        self.node(kind, |out| out.token(IDENT, &name.0));
+        self.node(kind, |out| out.token(IDENT, &name.text));
     }
 
     fn child(&mut self, child: &impl AstNode) {
@@ -150,14 +163,14 @@ impl Builder {
 /// Builds a binding name.
 pub fn name(identifier: &Identifier) -> Name {
     Name {
-        syntax: build(NAME, |out| out.token(IDENT, &identifier.0)),
+        syntax: build(NAME, |out| out.token(IDENT, &identifier.text)),
     }
 }
 
 /// Builds an identifier reference.
 pub fn name_ref(identifier: &Identifier) -> NameRef {
     NameRef {
-        syntax: build(NAME_REF, |out| out.token(IDENT, &identifier.0)),
+        syntax: build(NAME_REF, |out| out.token(IDENT, &identifier.text)),
     }
 }
 
@@ -193,6 +206,7 @@ pub fn qualified_name(first: &Identifier, rest: &[Identifier]) -> Expr {
 }
 
 /// A segment of a class type, with its own generic arguments.
+#[derive(Copy, Clone, Debug)]
 pub struct TypeSegment<'a> {
     /// Segment name.
     pub name: &'a Identifier,
@@ -202,23 +216,43 @@ pub struct TypeSegment<'a> {
 
 /// Builds an unparameterized class type. Use [`var_type`] for `var`,
 /// which the parser represents with its own node kind.
-pub fn simple_type(identifier: &Identifier) -> ClassType {
-    ClassType {
-        syntax: build(CLASS_TYPE, |out| out.name(NAME_REF, identifier)),
-    }
-}
-
-/// Builds a qualified or parameterized class type from its segments.
 ///
 /// # Errors
-/// Returns an error for an empty path.
-pub fn class_type(segments: &[TypeSegment<'_>]) -> Result<ClassType, InvalidIdentifier> {
-    if segments.is_empty() {
+/// Returns an error if the spelling is reserved in the type slot or is `var`.
+pub fn simple_type(identifier: &Identifier) -> Result<ClassType, InvalidIdentifier> {
+    class_type(
+        TypeSegment {
+            name: identifier,
+            arguments: &[],
+        },
+        &[],
+    )
+}
+
+/// Builds a qualified or parameterized class type from one or more segments.
+/// Leading unparameterized qualifiers can be package names.
+///
+/// # Errors
+/// Returns an error if a type segment is reserved for its release or if the
+/// first segment is `var`, which the parser reads as a distinct type node.
+pub fn class_type(
+    first: TypeSegment<'_>,
+    rest: &[TypeSegment<'_>],
+) -> Result<ClassType, InvalidIdentifier> {
+    if first.name.text == "var" {
         return Err(InvalidIdentifier);
+    }
+    let segments = std::iter::once(first).chain(rest.iter().copied());
+    let mut in_type = false;
+    for (index, segment) in segments.clone().enumerate() {
+        in_type |= !segment.arguments.is_empty() || index == rest.len();
+        if in_type {
+            segment.name.check_type_name()?;
+        }
     }
     Ok(ClassType {
         syntax: build(CLASS_TYPE, |out| {
-            for (index, segment) in segments.iter().enumerate() {
+            for (index, segment) in segments.enumerate() {
                 if index != 0 {
                     out.token(DOT, ".");
                 }
@@ -346,7 +380,8 @@ pub enum ExpressionContext {
     InfixRight(SyntaxKind),
     /// Unary operand, with its operator for token-boundary checks.
     Prefix(SyntaxKind),
-    /// A cast operand (reference casts cannot directly precede unary plus/minus).
+    /// A cast operand, using the reference-cast grammar (JLS 15.16).
+    /// A leading unary sign or pre-increment/decrement needs grouping.
     Cast,
     /// Receiver of a postfix operation.
     Postfix,
@@ -355,13 +390,13 @@ pub enum ExpressionContext {
 }
 
 // An expression-bodied lambda at the right edge can absorb a following
-// operator, even if it is the operand of a cast or a conditional branch.
+// operator, including through an enclosing cast, conditional, binary or unary expression.
 fn ends_in_lambda_body(expr: &Expr) -> bool {
     let mut node = expr.syntax().clone();
     loop {
         match node.kind() {
             LAMBDA_EXPR => return node.children().any(|child| Expr::can_cast(child.kind())),
-            CAST_EXPR | TERNARY_EXPR => {
+            CAST_EXPR | TERNARY_EXPR | BINARY_EXPR | UNARY_EXPR => {
                 let Some(child) = node
                     .children()
                     .last()
@@ -417,8 +452,14 @@ pub fn parenthesize_if_needed(expr: &Expr, context: ExpressionContext) -> Expr {
                         | (MINUS | MINUS_MINUS, Some(MINUS | MINUS_MINUS))
                 )
         }
-        ExpressionContext::Cast => left < PREFIX_BP || matches!(first, Some(PLUS | MINUS)),
-        ExpressionContext::Postfix => left <= PREFIX_BP || matches!(expr, Expr::NewArrayExpr(_)),
+        ExpressionContext::Cast => {
+            // A reference cast takes UnaryExpressionNotPlusMinus or LambdaExpression.
+            (left < PREFIX_BP && !matches!(expr, Expr::LambdaExpr(_) | Expr::MethodRefExpr(_)))
+                || matches!(first, Some(PLUS | MINUS | PLUS_PLUS | MINUS_MINUS))
+        }
+        ExpressionContext::Postfix => {
+            left <= PREFIX_BP || matches!(expr, Expr::NewArrayExpr(_) | Expr::SwitchExpr(_))
+        }
         ExpressionContext::Delimited => false,
     };
     if needs {
@@ -564,8 +605,15 @@ pub fn parameter(mods: &[Modifier<'_>], ty: &Type, identifier: &Identifier) -> P
 }
 
 /// Builds a generic type parameter with optional intersection bounds.
-pub fn type_parameter(identifier: &Identifier, bounds: &[Type]) -> TypeParam {
-    TypeParam {
+///
+/// # Errors
+/// Returns an error if the name is reserved as a type identifier.
+pub fn type_parameter(
+    identifier: &Identifier,
+    bounds: &[Type],
+) -> Result<TypeParam, InvalidIdentifier> {
+    identifier.check_type_name()?;
+    Ok(TypeParam {
         syntax: build(TYPE_PARAM, |out| {
             out.name(NAME, identifier);
             if !bounds.is_empty() {
@@ -583,7 +631,7 @@ pub fn type_parameter(identifier: &Identifier, bounds: &[Type]) -> TypeParam {
                 });
             }
         }),
-    }
+    })
 }
 
 /// Builds an annotation element with an optional explicit key.
@@ -704,12 +752,16 @@ pub enum InterfaceMember<'a> {
 }
 
 /// Builds an interface with ordered members.
+///
+/// # Errors
+/// Returns an error if the interface name is reserved as a type identifier.
 pub fn interface(
     mods: &[Modifier<'_>],
     identifier: &Identifier,
     members: &[InterfaceMember<'_>],
-) -> InterfaceDecl {
-    InterfaceDecl {
+) -> Result<InterfaceDecl, InvalidIdentifier> {
+    identifier.check_type_name()?;
+    Ok(InterfaceDecl {
         syntax: build(INTERFACE_DECL, |out| {
             modifiers(out, mods, true);
             out.token(INTERFACE_KW, "interface");
@@ -732,5 +784,5 @@ pub fn interface(
                 out.token(R_BRACE, "}");
             });
         }),
-    }
+    })
 }

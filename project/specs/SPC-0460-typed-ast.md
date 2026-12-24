@@ -86,18 +86,28 @@ The formatter normalizes the enclosing edit after insertion.
 
 - `Identifier::new` validates a source identifier with Java's lexer and
   the target release. The name context distinguishes ordinary names,
-  restricted type identifiers, and unqualified method invocations.
+  restricted type identifiers, and unqualified method invocations. Checked
+  identifiers retain the target release. Class types, type parameters, and
+  interfaces revalidate names in their type slots, so an ordinary identifier
+  cannot bypass a release's type-name restrictions.
   `name`, `name_ref`, `name_expr`, and `qualified_name` build bindings
   and expression references, with dotted expressions represented as field
   accesses.
 - `simple_type`, `class_type`, `primitive_type`, `array_type`, `wildcard`,
-  and `var_type` construct types. Qualified class types contain flat name
+  and `var_type` construct types. Class type paths take a required first
+  segment and optional remaining segments. Leading unparameterized qualifiers
+  can name packages. The first segment cannot be `var`, whose distinct CST
+  shape is built by `var_type`. Qualified class types contain flat name
   segments with per-segment generic arguments. Arrays group bracket pairs
   into a dimensions node, and generic arguments have a type-argument wrapper.
 - `parenthesized` explicitly groups an expression. `parenthesize_if_needed`
   uses the Java parser's infix binding powers, operand position, and prefix
   and postfix rules to preserve the operand tree, including token boundaries
-  for unary signs and lambdas in assignment and conditional branches.
+  for unary signs and lambdas in assignment and conditional branches. Reference
+  casts group leading unary signs and pre-increment/decrement, and accept
+  lambdas and method references directly. Postfix receivers group switch
+  expressions. A following infix operator cannot enter an expression-bodied
+  lambda at the right edge of a cast, conditional, binary, or unary operand.
 - `local_variable`, `expression_statement`, `return_statement`, and `block`
   construct statements. `parameter`, `type_parameter`, `method`,
   `annotation_element`, `annotation`, and `interface` construct declarations
