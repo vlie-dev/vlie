@@ -443,3 +443,159 @@ async fn closing_an_unchanged_document_cancels_no_running_job() {
     );
     assert_eq!(state.internal_changes, before);
 }
+
+fn partial(start: u32, end: u32, text: &str) -> TextDocumentContentChangeEvent {
+    let at = |character| gen_lsp_types::Position { line: 0, character };
+    let range = gen_lsp_types::Range {
+        start: at(start),
+        end: at(end),
+    };
+    TextDocumentContentChangeEvent::TextDocumentContentChangePartial(
+        gen_lsp_types::TextDocumentContentChangePartial::new(range, None, text.to_owned()),
+    )
+}
+
+/// REQ-8019: every pair and triple of small changes, in any order and
+/// overlap, reduces to an edit that turns the original into the text the
+/// changes give one by one, with no unchanged character at either end.
+#[test]
+fn a_batch_of_changes_reduces_to_one_edit() {
+    const ORIGINAL: &str = "abcdef";
+    let mut choices = Vec::new();
+    for start in 0..=6 {
+        for end in start..=6 {
+            for text in ["", "x", "cd"] {
+                choices.push((start, end, text));
+            }
+        }
+    }
+    let check = |batch: &[(u32, u32, &str)]| {
+        let mut expected = ORIGINAL.to_owned();
+        for &(start, end, text) in batch {
+            let end = (end as usize).min(expected.len());
+            expected.replace_range((start as usize).min(end)..end, text);
+        }
+        let changes = batch.iter().map(|&(s, e, t)| partial(s, e, t)).collect();
+        match coalesce_changes(Encoding::Utf8, ORIGINAL, changes) {
+            ContentUpdate::Edit { range, inserted } => {
+                let range = range.start as usize..range.end as usize;
+                let replaced = &ORIGINAL[range.clone()];
+                let first = replaced.chars().next().zip(inserted.chars().next());
+                let last = replaced.chars().last().zip(inserted.chars().last());
+                assert!(first.is_none_or(|(a, b)| a != b), "{batch:?}");
+                assert!(last.is_none_or(|(a, b)| a != b), "{batch:?}");
+                let mut edited = ORIGINAL.to_owned();
+                edited.replace_range(range, &inserted);
+                assert_eq!(edited, expected, "{batch:?}");
+                assert_ne!(expected, ORIGINAL, "{batch:?}");
+            }
+            ContentUpdate::Replace(text) => {
+                assert_eq!(text, expected, "{batch:?}");
+                assert_eq!(expected, ORIGINAL, "{batch:?}");
+            }
+        }
+    };
+    for &first in &choices {
+        for &second in &choices {
+            check(&[first, second]);
+            for &third in choices.iter().step_by(7) {
+                check(&[first, second, third]);
+            }
+        }
+    }
+}
+
+/// REQ-8019: the edit runs from the first changed byte to the last, whatever
+/// order and overlap the changes come in.
+#[test]
+fn the_coalesced_edit_spans_only_changed_bytes() {
+    let edit = |range, inserted: &str| ContentUpdate::Edit {
+        range,
+        inserted: inserted.to_owned(),
+    };
+    let cases = [
+        // Overlapping.
+        (
+            vec![partial(1, 3, "XY"), partial(2, 4, "Z")],
+            edit(1..4, "XZ"),
+        ),
+        // The later change comes earlier in the text.
+        (
+            vec![partial(4, 5, "E"), partial(1, 2, "B")],
+            edit(1..5, "BcdE"),
+        ),
+        // An unchanged replacement far from the change.
+        (
+            vec![partial(0, 1, "a"), partial(4, 5, "E")],
+            edit(4..5, "E"),
+        ),
+        // A reverted change before the one that stays.
+        (
+            vec![partial(0, 1, "z"), partial(4, 5, "E"), partial(0, 1, "a")],
+            edit(4..5, "E"),
+        ),
+        // One change with unchanged ends.
+        (vec![partial(1, 4, "bXd")], edit(2..3, "X")),
+    ];
+    for (changes, expected) in cases {
+        let update = coalesce_changes(Encoding::Utf8, "abcdef", changes.clone());
+        assert_eq!(update, expected, "{changes:?}");
+    }
+}
+
+/// REQ-8796: a batch that leaves the text as it was, and an empty one, write
+/// no input and keep the reparse base, but take the notification's version.
+#[tokio::test]
+async fn an_unchanged_or_empty_batch_writes_nothing() {
+    let mut state = ServerState::for_test();
+    let path = Path::new("/w/A.java");
+    open(&mut state, "/w/A.java", "class A {}\n");
+    let change = |state: &mut ServerState, version, content_changes| {
+        state.did_change(DidChangeTextDocumentParams {
+            text_document: gen_lsp_types::VersionedTextDocumentIdentifier {
+                text_document_identifier: TextDocumentIdentifier {
+                    uri: uri::from_path(path),
+                },
+                version,
+            },
+            content_changes,
+        });
+    };
+    change(&mut state, 2, vec![partial(9, 9, " ")]);
+    let file = state.open[path].file;
+    let source = state.db.lookup_file(file).unwrap();
+    let base = source.reparse_base(&state.db);
+    assert!(base.is_some(), "the edit records a reparse base");
+    let revision = salsa::plumbing::current_revision(&state.db);
+    let writes = state.db_mutations;
+    let reverted = vec![partial(0, 1, "k"), partial(0, 1, "c")];
+    for (version, batch) in [(3, reverted), (4, Vec::new())] {
+        change(&mut state, version, batch);
+        assert_eq!(salsa::plumbing::current_revision(&state.db), revision);
+        assert_eq!(state.db_mutations, writes);
+        let kept = source.reparse_base(&state.db);
+        assert_eq!(
+            kept.as_ref().map(Arc::as_ptr),
+            base.as_ref().map(Arc::as_ptr)
+        );
+        assert_eq!(&**source.content(&state.db), "class A { }\n");
+        assert_eq!(state.open[path].version, version);
+    }
+}
+
+#[test]
+fn an_empty_batch_or_a_whole_document_change_has_no_single_edit() {
+    let empty = coalesce_changes(Encoding::Utf8, "ab", Vec::new());
+    assert_eq!(empty, ContentUpdate::Replace("ab".to_owned()));
+    let whole = TextDocumentContentChangeEvent::TextDocumentContentChangeWholeDocument(
+        gen_lsp_types::TextDocumentContentChangeWholeDocument {
+            text: "cd".to_owned(),
+        },
+    );
+    let applied = coalesce_changes(
+        Encoding::Utf8,
+        "ab",
+        vec![partial(0, 1, "x"), whole, partial(0, 0, "y")],
+    );
+    assert_eq!(applied, ContentUpdate::Replace("ycd".to_owned()));
+}
