@@ -39,6 +39,8 @@ pub(crate) struct Membership {
     /// workspace, and the members a discovery no longer selects that an
     /// editor holds.
     arrived: Vec<FileId>,
+    /// Whether the latest membership discovery has yet to deliver.
+    discovery_pending: bool,
     /// The directories a rescan reads off the main loop.
     rescans: rescan::Rescans,
 }
@@ -48,7 +50,13 @@ impl Membership {
     /// was of.
     pub(crate) fn forget(&mut self) {
         self.arrived.clear();
+        self.discovery_pending = false;
         self.rescans.forget();
+    }
+
+    /// Whether a discovery must settle before a shutdown flush takes its snapshot.
+    pub(crate) fn discovery_pending(&self) -> bool {
+        self.discovery_pending
     }
 
     /// Whether `file` waits for a discovery to place or reject it.
@@ -157,6 +165,7 @@ pub(crate) fn reconcile_later(state: &mut ServerState, arrived: Vec<FileId>) {
         return;
     }
     state.membership.arrived.extend(arrived);
+    state.membership.discovery_pending = true;
     let roots = state.roots.clone();
     let reader = state.vfs.disk_reader();
     let generation = state.watch.generation();
@@ -189,6 +198,7 @@ fn discovered(
     if generation != state.watch.generation() {
         return;
     }
+    state.membership.discovery_pending = false;
     let arrived = std::mem::take(&mut state.membership.arrived);
     state.internal_change();
     state.before_db_mutation(Update::Disk);
@@ -209,7 +219,10 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
     crate::executor::on_job::<Option<Discovered>>(router, |state, result| {
         if let Some(result) = result {
             discovered(state, result);
+        } else {
+            state.membership.discovery_pending = false;
         }
+        crate::executor::resume_waiting(state);
     });
     rescan::register(router);
 }
@@ -236,6 +249,21 @@ pub(crate) fn is_build_file(path: &Path) -> bool {
     )
 }
 
+/// Run the discovery on the test's thread and deliver its result.
+#[cfg(test)]
+pub(crate) fn reconcile_now(state: &mut ServerState) {
+    let discovery = Discovery::of(&state.roots, &state.vfs.disk_reader());
+    let generation = state.watch.generation();
+    discovered(
+        state,
+        Discovered {
+            generation,
+            discovery,
+        },
+    );
+    crate::executor::resume_waiting(state);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -258,20 +286,6 @@ mod tests {
 
     pub(super) fn sync(state: &mut ServerState, path: &Path, kind: ChangeKind) {
         sync_paths(state, [(path.to_path_buf(), kind)]);
-    }
-
-    /// Run the discovery [`reconcile_later`] starts on the test's own
-    /// thread and apply it, as the main loop does when the job ends.
-    fn reconcile_now(state: &mut ServerState) {
-        let discovery = Discovery::of(&state.roots, &state.vfs.disk_reader());
-        let generation = state.watch.generation();
-        discovered(
-            state,
-            Discovered {
-                generation,
-                discovery,
-            },
-        );
     }
 
     fn members(state: &ServerState) -> Vec<FileId> {

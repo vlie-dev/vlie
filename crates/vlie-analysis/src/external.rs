@@ -158,10 +158,12 @@ pub(crate) fn compilation_entries(db: &dyn Db) -> Vec<CompilationEntry> {
             let kind = captured_kind(&entry.key, entry.error)?;
             // The build's own javac reported it, so its options let the
             // diagnostic through; only the configuration can turn it off.
-            vlie_salsa::check_enabled_by(db, kind, || true).then(|| CompilationEntry {
-                module: entry.module.clone(),
-                processor: processor(entry),
-                diagnostic: Diagnostic::of_compilation(kind, args(kind, entry)),
+            vlie_salsa::check_enabled_by(db, entry.module.as_ref(), kind, || true).then(|| {
+                CompilationEntry {
+                    module: entry.module.clone(),
+                    processor: processor(entry),
+                    diagnostic: Diagnostic::of_compilation(kind, args(kind, entry)),
+                }
             })
         })
         .collect()

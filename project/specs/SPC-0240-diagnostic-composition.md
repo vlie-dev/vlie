@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-24
 states:
   [
     REQ-1228,
@@ -292,9 +292,11 @@ is a compiler error. Unmatched names have no effect (REQ-8765).
 - **Consumer severity resolution**: `vlie check` and `vlie lsp` apply
   `DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)` after
   `all_diagnostics` to compute display severity and drop disabled codes,
-  where `origin` is the file's `vlie_salsa::source_origin`. A diagnostic
-  of a whole compilation or of a class file has no file and resolves as
-  hand-written (`DiagnosticsConfig::resolve_severity`).
+  where `origin` is the file's `vlie_salsa::source_origin`. LSP selects
+  the diagnostic configuration from the file's containing workspace
+  folder (`SPC-0266`). A diagnostic of a whole compilation or of a class
+  file resolves as hand-written (`DiagnosticsConfig::resolve_severity`),
+  using the compilation's folder configuration.
 - **LSP availability gating (`SPC-0262`)**: For clients supporting
   dynamic capability registration, `vlie-lsp/src/registration.rs`
   registers `textDocument/diagnostic` once

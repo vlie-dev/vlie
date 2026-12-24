@@ -253,7 +253,9 @@ level from `LanguageVersions` (using the first file of the compilation,
 or the workspace level when `CompilerOptions` is absent). When no
 `-target` overrides it, the target level equals the source level. All
 five codes are `Warning` diagnostics in javac's `options` lint category
-(on by default).
+(on by default). The stage applies `check_enabled_in_compilation` using
+the compilation's workspace folder configuration (`SPC-0250`,
+`SPC-0266`).
 
 - **Level 8 (`Source.MIN` / `Target.MIN` in javac 25):** Reports
   `J33005 ObsoleteSourceLevel`, `J33006 ObsoleteTargetLevel`, and
@@ -792,10 +794,11 @@ Message: `"{1} (reported by the extension '{0}')"`
 ### J33061 IncompleteClasspath
 
 One warning per workspace root counts distinct source paths marked
-incomplete by `ClasspathCompleteness`. The message names the root and
-affected file count and asks the user to sync or use a supported source
-layout. Unresolved-symbol suppression remains active for these files
-(SPC-0150). Level: Warning. Counterpart: Vlie-only. Fixture:
+incomplete by `ClasspathCompleteness`, when that root's diagnostic
+configuration enables the check. The message names the root and affected
+file count and asks the user to sync or use a supported source layout.
+Unresolved-symbol suppression remains active for these files (SPC-0150).
+Level: Warning. Counterpart: Vlie-only. Fixture:
 `IncompleteClasspath.java` (`unknown-dependencies`).
 
 ### J33062 MissingPlatformLibrary
@@ -808,15 +811,16 @@ workspace advisory. When both libraries are absent, one warning names
 both. The check reads installed archives visible to the compilations and
 skips the check entirely when disabled. It uses the root build
 descriptor of a single-root workspace when available; a multi-root
-workspace receives one descriptorless advisory. Level: Warning.
-Counterpart: Vlie-only. Fixtures: `MissingPlatformLibrary.java`
-(`missing-jdk`) and `MissingKotlinStdlib.kt` (`missing-kotlin-stdlib`).
-In a compilation whose classpath is otherwise complete, a missing JDK
-also leaves `String` unresolved (`J06007`), as the missing-JDK fixture
-records. The configuration warning identifies the cause; the use-site
-finding follows the resolution rules (SPC-1140). Both advisories have no
-compiler counterpart and no source position. The CLI reports them with
-its compilation diagnostics and the LSP delivers them on the build
+workspace receives one descriptorless advisory governed by the first
+folder's configuration. Level: Warning. Counterpart: Vlie-only.
+Fixtures: `MissingPlatformLibrary.java` (`missing-jdk`) and
+`MissingKotlinStdlib.kt` (`missing-kotlin-stdlib`). In a compilation
+whose classpath is otherwise complete, a missing JDK also leaves
+`String` unresolved (`J06007`), as the missing-JDK fixture records. The
+configuration warning identifies the cause; the use-site finding follows
+the resolution rules (SPC-1140). Both advisories have no compiler
+counterpart and no source position. The CLI reports them with its
+compilation diagnostics and the LSP delivers them on the build
 descriptor or through a once-per-active-fault notification when no
 descriptor is available.
 

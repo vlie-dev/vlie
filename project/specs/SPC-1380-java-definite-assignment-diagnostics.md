@@ -111,17 +111,18 @@ checked for every class: top-level, member, local, and anonymous
 (REQ-9781), folding constant conditions with the constant evaluator just
 as method bodies do.
 
-Each initialization path is lowered as a flow body
-(`vlie_hir::java_field_init_body`): blank `final` fields are declared
-first without values, followed by the constructor's parameters in an
-inner scope so parameters shadow fields while `this.x` always names the
-field. Field initializers and initializer blocks execute in source order
-where the superclass constructor returns (JLS 12.5): at an explicit
-`super(...)` after any prologue statements, or before the body
-otherwise, lowered in the fields' scope so constructor parameters and
-locals do not shadow them. The same flow engine checks reads before
-assignment (`J21001`) and duplicate assignments (`J21002`, or `J21003`
-across a loop back edge):
+One `vlie_hir::JavaFieldInitLowering` context indexes the file's
+declarations for every initialization path in the field-initialization
+pass, including local and anonymous classes. Each path is lowered as a
+flow body: blank `final` fields are declared first without values,
+followed by the constructor's parameters in an inner scope so parameters
+shadow fields while `this.x` always names the field. Field initializers
+and initializer blocks execute in source order where the superclass
+constructor returns (JLS 12.5): at an explicit `super(...)` after any
+prologue statements, or before the body otherwise, lowered in the
+fields' scope so constructor parameters and locals do not shadow them.
+The same flow engine checks reads before assignment (`J21001`) and
+duplicate assignments (`J21002`, or `J21003` across a loop back edge):
 
 - A class with no declared constructor reports `J21004` at the field's
   declarator.
@@ -425,6 +426,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J21001` | `lombok-constructor-assigns-its-fields`                       | near miss: `@NoArgsConstructor(force = true)`, `@RequiredArgsConstructor`, `@AllArgsConstructor` and a no-argument constructor after an initializer block that assigns the field (REQ-1509)                               |
 | `J21002` | `lombok-constructor-assigns-a-field-an-initializer-assigned`  | an initializer block assigns a blank `final` field that `@AllArgsConstructor`'s constructor assigns again, reported at the annotation (REQ-1509)                                                                          |
 | `J21001` | `local-class-constructor-leaves-field`                        | a local class's constructor assigns its blank `final` field on one branch only, reported at the constructor's closing brace                                                                                               |
+| `J21001` | `constructor-leaves-second-field`                             | the second top-level class's constructor leaves one variable of a multi-name blank `final` field declaration unassigned (REQ-9754)                                                                                        |
 | `J21001` | `blank-field-in-class-with-attribution-error`                 | near miss for `J21001`: a never-assigned blank `static final` field in a class one of whose methods has a case label error                                                                                                |
 | `J21001` | `boolean-ternary-definite-assignment`                         | near miss: an `if` whose condition is a `boolean` conditional that assigns `ns` in both arms returns `ns`, because it is definitely assigned when the condition is true (JLS 16.1.5)                                      |
 | `J21005` | `assign-final-parameter`                                      | a `final` parameter is assigned                                                                                                                                                                                           |

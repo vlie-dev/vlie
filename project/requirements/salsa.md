@@ -389,10 +389,15 @@ persisted index.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-def/src/persist.rs,
-  crates/vlie-service/src/usages.rs, tests/it/smoke.rs]
+  crates/vlie-service/src/usages.rs,
+  crates/vlie-service/tests/usage_freshness.rs,
+  crates/vlie-service/tests/scale.rs,
+  crates/vlie-service/src/dependencies/graph.rs,
+  crates/vlie-stubs/src/class_references.rs,
+  crates/vlie-service/src/subtype_edges.rs, tests/it/smoke.rs]
 
 When a file changes, a persisted index MUST invalidate every entry that
 depends on it, including entries in other files, such as subtypes of a

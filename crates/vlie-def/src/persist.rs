@@ -68,15 +68,15 @@ pub trait PerFileIndex: 'static {
     const PER_COMPILATION: bool = false;
 
     /// Whether [`Self::is_current`] depends on workspace state beyond the
-    /// file's own content hash (such as a workspace declaration fingerprint)
-    /// and therefore must check the stored value before [`persist`] can skip
-    /// writing it.
+    /// file's own content hash (such as the fingerprint of the declarations
+    /// it reaches) and therefore must check the stored value before
+    /// [`persist`] can skip writing it.
     const NEEDS_CURRENT_CHECK: bool = false;
 
     /// Whether a stored value still answers for the database as it is, for a
     /// value that depends on more than its file's content, such as a usage
-    /// list resolved under one workspace declaration fingerprint. [`persist`]
-    /// writes the current value over a stored one that isn't.
+    /// list resolved under other files' declarations. [`persist`] writes the
+    /// current value over a stored one that isn't.
     fn is_current(_db: &dyn Db, _file: SourceFile) -> bool {
         true
     }

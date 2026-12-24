@@ -153,9 +153,10 @@ difference.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/disabled_checks.rs,
+  crates/vlie-testsuite/tests/folder_diagnostics.rs,
   crates/vlie-analysis/src/module_graph.rs,
   crates/vlie-common/src/counters.rs]
 

@@ -194,7 +194,10 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
   rewrites and `target/` size, keeping only `harness = false` runners
   (`diagnostics`, `layers`) and tests requiring process isolation for
-  global counters (`counts.rs`, `disabled_checks.rs`) separate.
+  global counters (`counts.rs`, `disabled_checks.rs`,
+  `folder_diagnostics.rs`) separate. The local verifier runs the `meta`,
+  `counts`, `disabled_checks`, and `folder_diagnostics` binaries
+  together in its applicable meta step.
 
 ### Applied quick fixes
 

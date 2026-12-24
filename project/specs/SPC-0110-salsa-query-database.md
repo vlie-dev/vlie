@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-0400,
@@ -131,12 +131,19 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   pipeline consults to decide when to rediscover membership; accessed
   via `Db::workspace` and `Db::set_workspace`), `ClasspathInput`,
   `LanguageVersions`, `ModuleAssignments`, `FileCompilations`,
-  `CompilerOptions`, `DiagnosticsConfig`, `ClasspathCompleteness`,
-  `DefaultBuild`, `ModulePlacements`, `SourcePaths`,
-  `ExternalDiagnostics`, `CompletionStats`, `ExtensionSet`,
-  `ExtensionConfigFiles`, and `ProjectConfig` (defined in `inputs.rs`
-  without a production populator). `SourceRoot` is also defined in
-  `inputs.rs` without a production populator.
+  `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
+  `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
+  `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,
+  `ExtensionSet`, `ExtensionConfigFiles`, and `ProjectConfig` (defined
+  in `inputs.rs` without a production populator). `SourceRoot` is also
+  defined in `inputs.rs` without a production populator.
+- **Folder diagnostic configuration**: `Handles` stores an ordered list
+  of canonical slash-separated workspace folder paths and
+  `DiagnosticsConfig` handles. `source_diagnostics_config` is a tracked
+  lookup from `SourceFile::path` that selects the deepest containing
+  folder, falling back to the first configuration for outside files. A
+  change to one folder backdates lookups whose selected handle stays
+  equal. Single-project callers install one fallback configuration.
 - **Generated-source provenance and
   `DiagnosticsConfig::lint_generated`**:
   `vlie_salsa::is_generated(db, source)` is a memoized query over
@@ -561,14 +568,14 @@ at a specified level for startup tests.
 database into a caller-constructed empty database: every `SourceFile`
 under its `FileId` (with caller-supplied per-file durability), every
 singleton input (copied in one exhaustive call so adding a handle
-without copying fails to compile), with every field of
-`DiagnosticsConfig` including `lint_generated`, and the availability
-level. Dropping the old database releases intern tables and fixpoint
-memos that LRU eviction never frees.
-`VlieDatabase::outstanding_snapshots` reports live database clones so
-the language server only runs idle reclamation when no request snapshot
-is active and guards main-loop mutations against runaway snapshot
-accumulation (`SPC-0260`).
+without copying fails to compile), with every folder configuration
+handle recreated in order and every field of each `DiagnosticsConfig`
+including `lint_generated`, and the availability level. Dropping the old
+database releases intern tables and fixpoint memos that LRU eviction
+never frees. `VlieDatabase::outstanding_snapshots` reports live database
+clones so the language server only runs idle reclamation when no request
+snapshot is active and guards main-loop mutations against runaway
+snapshot accumulation (`SPC-0260`).
 
 ## Failure paths
 

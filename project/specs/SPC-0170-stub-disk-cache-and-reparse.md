@@ -99,6 +99,11 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-1`
   `INDEX_SCHEMA_VERSION`, `CACHE_FORMAT_VERSION`, the release and the
   source set (`SPC-0270`). The cache writer queues it and commits every
   queued symbol index in one transaction, as it does the class indexes.
+- `Table::DeclIndex` also stores one rkyv-encoded `ClassReferences` per
+  archive, release and source set: the sorted hashes of the outside
+  classes its class files name (`SPC-0740`). Its key is the symbol
+  index's with a marker and a layout version of its own, and the cache
+  writer commits it in the same transactions.
 - **Lazy persistence and cross-process sharing**: `lookup_class_stub`
   checks `Table::Stubs` on miss of the per-database Salsa memo, parses
   raw `.class` bytes on cache miss, zeroes `read_notes.major`/`minor`

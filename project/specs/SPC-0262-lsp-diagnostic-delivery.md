@@ -15,6 +15,7 @@ states:
     REQ-9877,
     REQ-9887,
     REQ-9942,
+    REQ-9944,
     REQ-9997,
   ]
 ---
@@ -102,11 +103,13 @@ flowchart LR
   `Schedule::Given` and `Jobs::Serial` on the request's own snapshot.
 - **Rendering**. `file_diagnostics_from_reports` merges precomputed
   diagnostics, resolves each diagnostic's level before configuration per
-  view from `vlie_salsa::diagnostic_level` (`REQ-3418`), applies
-  configured severities through `DiagnosticsConfig::resolve_severity_in`
-  with each view's `vlie_salsa::source_origin`, drops disabled codes and
-  converts byte ranges with `PositionCodec`. Tags and related
-  information are absent.
+  view from `vlie_salsa::diagnostic_level` (`REQ-3418`), selects the
+  configuration from the view's workspace folder on the same snapshot
+  (`REQ-9944`), applies configured severities through
+  `DiagnosticsConfig::resolve_severity_in` with each view's
+  `vlie_salsa::source_origin`, drops disabled codes and converts byte
+  ranges with `PositionCodec`. Tags, code-description links and related
+  information pass through the client capability filter.
 - **Internal-error logging (`delivery.rs::log_internal_errors`,
   `REQ-9822`)** checks the outgoing codes against
   `DiagnosticKind::JInternalError.code()` (`J90001`) and
@@ -246,11 +249,12 @@ flowchart LR
   (`diagnostics.rs::compilation_reports`, `REQ-9997`)**: Position-less
   module diagnostics from `vlie_analysis::compilation_diagnostics` are
   delivered on each module's build descriptor (`pom.xml`, Gradle build
-  file, or `.vlie/project.json`) with an empty range at `0:0`. Push
-  publishes descriptors without a document version, emitting an empty
-  report only to clear a prior non-empty one. A pending descriptor
-  publication can arrive between source publications, including a close
-  and the ensuing closed-file recheck. `workspace/diagnostic` and
+  file, or `.vlie/project.json`) with an empty range at `0:0` and the
+  diagnostic configuration of that descriptor's folder. Push publishes
+  descriptors without a document version, emitting an empty report only
+  to clear a prior non-empty one. A pending descriptor publication can
+  arrive between source publications, including a close and the ensuing
+  closed-file recheck. `workspace/diagnostic` and
   `textDocument/diagnostic` include descriptor reports. Configuration
   advisories `J33061` and `J33062` with no build descriptor are shown
   through `window/showMessage` once per active fault in both delivery

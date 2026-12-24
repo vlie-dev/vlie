@@ -588,8 +588,8 @@ collecting external telemetry:
 
 - `UsageIndex` stores each file’s resolved non-local references in the
   `usage` table under its path, compilation identity if present, and
-  content hash. The archived `FileUsages` carries the workspace
-  declaration fingerprint (`SPC-0290`).
+  content hash. The archived `FileUsages` carries the stamp of the
+  declarations it was resolved under (`SPC-0270`).
 - `vlie_service::usages::usage_counts_for` reads matching archives in
   place and calls `file_usages` for missing or stale lists only for
   files admitted by its caller. Background collection admits open

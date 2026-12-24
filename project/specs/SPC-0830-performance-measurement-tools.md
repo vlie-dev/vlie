@@ -448,11 +448,11 @@ Before executing any configurable check, the owning stage calls
 - Fixed levels require no language feature lookup. A gated level reads
   the file’s language settings before deciding configurability. A
   compiler error in that file bypasses `DiagnosticsConfig`.
-- Configurable diagnostics read `DiagnosticsConfig` (stored on
-  `VlieDatabase` before the first query runs, including `--min-severity`
-  as `min_severity`) and, for javac lint/doclint/hidden-option warnings,
-  the compilation's `JavacOptions` and `TargetVersions` (`-Xlint`,
-  `-Xdoclint`, `-XD`, `-nowarn`).
+- Configurable diagnostics read the `DiagnosticsConfig` selected for the
+  file or compilation (including `--min-severity` as `min_severity`)
+  and, for javac lint/doclint/hidden-option warnings, the compilation's
+  `JavacOptions` and `TargetVersions` (`-Xlint`, `-Xdoclint`, `-XD`,
+  `-nowarn`).
 - Kotlin checks count executions only when enabled for `K01066`,
   `K03006`, `K09018`, `K11010`, `K12012`, `K19008`, `K20003`,
   `K29001`–`K29006`, `K32001`–`K32003` and `K46001`. The same rule
@@ -473,6 +473,10 @@ Before executing any configurable check, the owning stage calls
    executions and `0` reports.
 4. Any new configurable diagnostic without a fixture in
    `disabled_checks.rs` fails the test.
+
+`folder_diagnostics.rs` runs separately and checks that folder-specific
+disabled checks record zero executions, including after configuration
+updates and database rebuild.
 
 ### Phase spans, timing lines, and memory reporting
 

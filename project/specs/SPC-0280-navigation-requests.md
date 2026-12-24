@@ -224,17 +224,25 @@ candidates:
 - **`typeHierarchy/supertypes` (`REQ-9849`)**: Returns direct supertypes
   from `vlie_infer::direct_supertypes(db, ClassViewKey::POOL, tid)`,
   superclass first, including library and JDK types.
-- **`typeHierarchy/subtypes` (`REQ-9850`)**: Combines
-  `workspace_named_subtypes` (built from per-file `file_named_edges`
-  over `ItemTree` without lowering bodies, pre-warmed in the background
-  after indexing) with per-type tracked `anonymous_subtypes` (read from
-  every body `file_bodies` lists, which includes a Kotlin class's
-  property initializers and `init` blocks, a top-level property's
-  initializer, and the default values and property accessors of any
-  declaration) (lowering only files whose `WordFilter` matches the
-  type's name or workspace `typealias` spellings). An object expression
-  whose supertype is written through a Kotlin `typealias` is not listed,
-  because resolution does not expand a typealias.
+- **`typeHierarchy/subtypes` (`REQ-9850`)**: Combines named subtypes
+  with per-type tracked `anonymous_subtypes`. For a workspace type other
+  than an implicit root, `workspace_spelled_subtypes` joins the per-file
+  subtype edges (`SPC-0270`), which a warm start reads from the store,
+  and selects the files that spell the type's name or a workspace
+  `typealias` of it as a supertype. Only those files' `file_named_edges`
+  are resolved. A class can extend an implicit root without spelling it:
+  `java.lang.Object`, `Enum` and `Record`,
+  `java.lang.annotation.Annotation`, and `kotlin.Any`, `Enum` and
+  `Annotation`, which a workspace that holds a class library's sources
+  declares itself. The named subtypes of an implicit root and of a
+  library type come from `workspace_named_subtypes`, which resolves
+  every file's item tree. Both joins lower no body and are warmed in the
+  background after indexing. Anonymous subtypes come from every body
+  `file_bodies` lists, which includes a Kotlin class's property
+  initializers and `init` blocks, a top-level property's initializer,
+  and the default values and property accessors of any declaration. Only
+  the files whose `WordFilter` matches the type's name or a workspace
+  `typealias` of it are lowered.
 - **`textDocument/prepareCallHierarchy`**: Uses `callable_at` (filtering
   to `DefKind::Function | DefKind::Constructor | DefKind::Property`) on
   workspace files and `library_symbol_at` on library documents.

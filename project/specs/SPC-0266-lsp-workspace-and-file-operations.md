@@ -108,43 +108,55 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   section per folder via `workspace/configuration` (or reads
   `params.settings.vlie` directly for clients without
   `workspace/configuration`). The first folder setting a key wins;
-  unknown keys and wrong-typed values are ignored. Keys set in
-  `.vlie.toml` override editor settings so CI (`vlie check`) and every
-  editor agree on project configuration instead of diverging per user.
-- **Live `.vlie.toml` and extension-config reload (`REQ-9950`)**:
-  Changing `.vlie.toml` updates language versions, extensions, and
-  `DiagnosticsConfig` Salsa inputs in place from the first folder upward
-  (`ServerState::apply_project_config`) rather than calling
-  `ServerState::reload`, avoiding dropping the database and re-scanning
-  every file just to update configuration inputs. After applying the new
-  configuration, the server republishes open documents in push mode and
-  sends `Cause::ConfigurationChanged` refreshes across all five features
-  affected by language versions: diagnostics, semantic tokens, inlay
-  hints, inline values, and code lenses. Whenever `ServerState::reload`
-  does replace `VlieDatabase`, it clears `delivery.set_config(None)` and
-  `project_config = None` so no diagnostic pull reads a
-  `DiagnosticsConfig` handle from the dropped database. Format settings
-  are not part of this update: each formatting request reads the
-  `[format]` tables of the nearest `.vlie.toml` of its document
-  (`FormatConfigs`, `SPC-0770`), which re-reads a changed file on the
-  next request. A malformed `.vlie.toml` is shown once via
-  `window/showMessage` and defaults apply until fixed. Changing an
-  extension config file (such as `lombok.config` or its imported paths)
-  reloads `ExtensionConfigFiles`, updates watchers if imports changed,
-  and refreshes diagnostics.
+  unknown keys and wrong-typed values are ignored. Project settings in
+  `.vlie.toml` govern analysis. The server loads the nearest
+  `.vlie.toml` found upward from each workspace folder as named by the
+  client. Each file takes its diagnostic configuration from the deepest
+  workspace folder containing its canonical path, using workspace order
+  to break ties and falling back to the first folder for files outside
+  all folders (`REQ-9944`). Language versions, extensions and analysis
+  settings come from the first folder.
+- **Live `.vlie.toml` and extension-config reload (`REQ-9950`)**: A
+  watched `.vlie.toml` change reloads each workspace folder whose
+  ancestor chain reaches that file with no nearer configuration.
+  Creating, editing or deleting a configuration updates the affected
+  folder's settings in the existing database
+  (`ServerState::apply_project_config`); deleting it selects the next
+  applicable ancestor or defaults. When applicable settings change, the
+  server schedules push diagnostics (unchanged result IDs suppress
+  publications) and sends `Cause::ConfigurationChanged` refreshes for
+  diagnostics, semantic tokens, inlay hints, inline values and code
+  lenses. A workspace reload clears the cached folder configurations.
+  Indexing installs each workspace folder's configuration in client
+  folder order, including when a canceled source scan installs no
+  sources. A failed scan that leaves an unconfigured database installs
+  every folder's configuration before replaying watcher events. A
+  configuration event that reaches a folder before indexing installs
+  settings initializes every folder in the same order. Format requests
+  read the `[format]` tables of each document's nearest `.vlie.toml` on
+  demand (`FormatConfigs`, `SPC-0770`). A malformed `.vlie.toml` is
+  shown once per configuration file via `window/showMessage`, including
+  when several folders share it. Defaults apply to the affected folders
+  and a successful load clears the notice. Changing an extension config
+  file (such as `lombok.config` or its imported paths) reloads
+  `ExtensionConfigFiles`, updates watchers if imports changed, and
+  refreshes diagnostics.
 
 ### File watchers (`watch.rs::begin`, `watch_natively`, `spawn_background_scanner`)
 
-- **Extension configuration coverage (`REQ-1497`)**: The watchers start
-  before the extensions of the indexing are loaded, so they cover the
-  configuration names of the bundled extensions at first. When indexing
-  ends (`watch::indexed`), and when an extension configuration import
-  changes, `refresh_config_watch` compares the names and files the
-  loaded extensions read with those the watchers cover. The native
-  watcher reads the shared set for every event and so takes a new name
-  at once, and it watches each new imported file outside the folders; a
-  client registers its watchers again. Nothing restarts, so no change is
-  lost meanwhile.
+- **Configuration coverage (`REQ-1497`, `REQ-9950`)**: Watchers start
+  before indexing loads extensions, so they cover the bundled extension
+  configuration names at first. `refresh_config_watch` runs when
+  indexing ends, when an interrupted first scan installs settings, when
+  an extension configuration import changes, and on `.vlie.toml` events.
+  It compares the extension configuration names and files and the active
+  external project configuration files with the shared watch coverage.
+  Folder globs cover project configuration files inside workspace
+  folders. A newly active external project configuration gains explicit
+  coverage that persists for the watch generation, including when the
+  file is deleted or shadowed. Clients register again when the covered
+  set changes, and native watchers add newly covered external files in
+  place.
 - **Client dynamic watchers**: When the client declares
   `workspace.didChangeWatchedFiles.dynamicRegistration`, the server
   registers watchers (replacing any prior registration under
@@ -152,14 +164,17 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   (`build.gradle`, `build.gradle.kts`, `settings.gradle`,
   `settings.gradle.kts`, `pom.xml`), `**/.vlie.toml`, and extension
   config files. Clients supporting relative patterns receive
-  folder-relative globs plus an explicit watcher for an active
-  `.vlie.toml` or imported extension config located above the workspace
-  folders.
+  folder-relative globs and explicit relative watchers for covered
+  external configurations. Other clients receive glob patterns including
+  the paths of covered external configurations.
 - **Native fallback watcher**: When the client does not support dynamic
   watcher registration, `watch_natively` starts
   `vlie_vfs::NativeWatcher::forwarding` over all workspace roots and
   external imported extension config files, excluding `.git` and
-  `.vlie`.
+  `.vlie`. For an external project configuration it watches the parent
+  directory non-recursively, forwarding that file's events even when the
+  file is deleted and recreated. Sibling events outside the workspace
+  pass only if they name another covered configuration.
 - **Watch before the walk (`REQ-8633`)**: `ServerState::index` calls
   `watch::begin` before it starts the source scan, so the client's
   watchers are registered, or the native watcher runs, and the disk

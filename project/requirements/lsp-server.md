@@ -36,7 +36,7 @@ with `-32603 InternalError` and keep serving.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/concurrency.rs,
-  crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/priority.rs]
 
 When the client sends `$/cancelRequest` for an in-flight request, the
@@ -53,7 +53,7 @@ LSP server MUST drop the request future and answer
   crates/vlie-lsp/src/priority/budget.rs,
   crates/vlie-lsp/src/concurrency.rs,
   crates/vlie-lsp/src/delivery/batch.rs,
-  crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/tests/it/session/middleware.rs]
 
 Completion, hover, and go-to-definition requests MUST NOT wait behind
@@ -310,8 +310,9 @@ down gracefully.
   crates/vlie-lsp/src/delivery/batch.rs,
   crates/vlie-lsp/src/priority/budget.rs,
   crates/vlie-lsp/src/executor.rs,
-  crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs,
-  crates/vlie-lsp/src/workspace.rs, crates/vlie-salsa/src/vfs_bridge.rs]
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
+  crates/vlie-lsp/src/server.rs, crates/vlie-lsp/src/workspace.rs,
+  crates/vlie-salsa/src/vfs_bridge.rs]
 
 When more than 16 database snapshots are outstanding at a mutation, the
 server SHOULD force-abort them, and warn the user when that happens
@@ -590,7 +591,7 @@ it for any other request has no defined way to recover.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs,
-  crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/server/tests.rs]
 
 When an internal state change, such as a project model reload,
@@ -612,7 +613,8 @@ if rebuilding fails.
 - revised: 2026-11-14
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs,
-  crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/guard.rs]
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
+  crates/vlie-lsp/src/guard.rs]
 
 When a document change arrives while a request that the server may not
 cancel is running, the LSP server MUST answer that request with a result
@@ -863,7 +865,7 @@ can't know where the editor forwards the event.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs,
   crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-def/src/decl_queries.rs]
 
 When a document is saved, the LSP server MUST recompute the diagnostics
@@ -1351,7 +1353,8 @@ MUST apply the changed settings to every later result without a restart.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs]
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
+  crates/vlie-lsp/src/server.rs]
 
 When the client is about to rename a `.java` or `.kt` file whose
 top-level type has the file's old name, `workspace/willRenameFiles` MUST
@@ -1367,7 +1370,8 @@ renaming the file alone breaks the build.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs,
+  crates/vlie-lsp/src/executor/reruns/tests.rs,
+  crates/vlie-lsp/src/server.rs,
   crates/vlie-service/src/file_moves/tests.rs]
 
 When the client is about to rename or move a directory under a source
@@ -1943,7 +1947,7 @@ whatever text now occupies the recorded offsets.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/executor/reruns.rs,
+- tests: [crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/guard.rs]
 
 When a document edit arrives while a document request is in flight, the
@@ -2282,12 +2286,17 @@ knows which is which, so the editor shows what the compiler checks.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/delivery.rs,
+  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-testsuite/tests/folder_diagnostics.rs,
+  crates/vlie-analysis/src/configuration.rs]
 
 With several workspace folders open, the LSP server MUST report each
-file's diagnostics at the severities of the `.vlie.toml` of the folder
-that holds the file.
+file's diagnostics at the severities of the `.vlie.toml` of the deepest
+workspace folder that holds the file, with the first folder as the
+fallback for files outside the workspace.
 
 `vlie check` reads a file's severities from its own project, so a folder
 that silences a code there sees the code silenced in the editor too, and
@@ -2315,11 +2324,12 @@ needs to see.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/tests/it/delivery.rs]
+  crates/vlie-lsp/tests/it/delivery.rs,
+  crates/vlie-lsp/src/workspace.rs, crates/vlie-vfs/src/watcher.rs]
 
 When the `.vlie.toml` file that the LSP server reads changes on disk,
 the server MUST reload and apply the updated configuration to every
@@ -2489,7 +2499,8 @@ start of the line.
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
+  crates/vlie-lsp/tests/it/delivery.rs, crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/diagnostics.rs]
 
 The language server MUST deliver each compilation-level diagnostic of a
 build module on the module's build descriptor, its `pom.xml`, its Gradle

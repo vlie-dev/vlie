@@ -182,6 +182,13 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
 | `liveness.rs`, `dominators.rs`, `ssa.rs`, `dot.rs` | Backward liveness over a body and its lambdas (`liveness`), library-only Cooper-Harvey-Kennedy dominators and Cytron dominance frontiers (`Dominators`, `DominanceFrontiers`), iterative-stack SSA (`SsaForm`), and DOT graph rendering.                                                                                |
 | `counters.rs`                                      | Telemetry counters (`CFGS_BUILT`, `BASIC_BLOCKS`, `FLOW_BODIES`).                                                                                                                                                                                                                                                       |
 
+The Java field-initialization pass within `file_flow_diagnostics`
+creates one `vlie_hir::JavaFieldInitLowering` context per file
+(SPC-0610). Its declaration table serves every initialization kind of
+each top-level and member class, as well as the pass over local and
+anonymous classes. Each resulting body is checked by the shared flow
+engine.
+
 ### CFG representation
 
 Defined in `crates/vlie-cfg/src/cfg.rs`. Every Java or Kotlin body

@@ -591,7 +591,9 @@ Downstream stage integration:
 - **`vlie-analysis`**: `semantic/java/extensions.rs`
   (`ExtensionFailedCheck`) emits `J33058 ExtensionFailed`,
   `J33059 ExtensionError`, and `J33060 ExtensionWarning` (including
-  `ReportUses`).
+  `ReportUses`). It uses one local `DeclarationNodeTable` (SPC-0710) to
+  resolve declaration IDs for failure locations, direct reports, and the
+  class ranges that scope use-site reports.
 
 ### Extension configuration files and live LSP reload
 

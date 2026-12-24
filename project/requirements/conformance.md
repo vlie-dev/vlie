@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: conformance
-revised: 2026-12-20
+revised: 2026-12-24
 ---
 
 # Conformance requirements
@@ -957,7 +957,9 @@ the Java 25 preview of primitive types in patterns specifies.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/vlie-hir/src/lower/java_field_init.rs,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_second_top_level_class.java]
 
 When a Java blank final instance field isn't definitely assigned at the
 end of a constructor that doesn't invoke another constructor of its

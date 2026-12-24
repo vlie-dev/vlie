@@ -2,7 +2,7 @@
 id: SPC-0230
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1245,
@@ -262,7 +262,10 @@ file's level before reading the configuration), suppression filtering in
 exit status, and the language server's published severities.
 Compilation-level diagnostics (`check_enabled_in_compilation`,
 `check_enabled_by`) resolve from the compilation's versions or the
-descriptor's default level.
+descriptor's default level. In the language server, file stages and
+delivery share the file's workspace folder configuration, while
+compilation gates and build descriptor delivery use the compilation's
+folder (`SPC-0266`).
 
 `K01066` (`KWrappedLhsInAssignment`, kotlinc
 `WRAPPED_LHS_IN_ASSIGNMENT_WARNING` / `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`)

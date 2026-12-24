@@ -2,7 +2,7 @@
 id: SPC-0140
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1085,
@@ -283,9 +283,13 @@ flowchart LR
 - **Native watcher (`crates/vlie-vfs/src/watcher.rs`)**: Uses
   `notify::RecommendedWatcher` and switches to `PollWatcher` (2 s
   interval) if the platform watcher fails to initialize or exhausts OS
-  watches (`inotify` limit). On a notify error, it sends a `Created`
-  event for each watched root, which the pipeline expands as a directory
-  rescan.
+  watches (`inotify` limit). Directory watches are recursive.
+  `NativeWatcher::watch_file` watches a specific file's parent
+  non-recursively, so replacement or recreation stays observable; the
+  forwarding predicate selects the accepted events. The polling fallback
+  preserves registration modes. On a notify error, the watcher sends a
+  `Created` event for each watched root or explicitly watched file, so a
+  receiver rescans the root or rereads that file.
 - **Disk validation (`crates/vlie-vfs/src/validate.rs`)**: The pipeline
   and the language server validate disk events by one rule, in two
   steps. `DiskStage::read(reader, events)` does all of a batch's disk

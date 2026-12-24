@@ -210,12 +210,12 @@ and nullable-declaration fixes (REQ-7709).
   `suspend (...)` parenthesized type, and to an extension function or
   property receiver (`fun T??.f()`, `val T??.p`). A fused `?.` reports
   over its `?` alone. `vlie_parser::queries::syntax_diagnostics`
-  (`crates/vlie-parser/src/queries.rs`) applies diagnostic configuration
-  and suppression gating to `K12012`. Emitting a warning rather than a
-  parse error matches `kotlinc["REDUNDANT_NULLABLE"]` so valid or
-  generated Kotlin carrying `T??` is not rejected; promote `K12012` to
-  an error only if `kotlinc` turns `REDUNDANT_NULLABLE` into a hard
-  error. (REQ-6191)
+  (`crates/vlie-parser/src/queries.rs`) applies the file's diagnostic
+  configuration and suppression gating to `K12012` (`SPC-0250`,
+  `SPC-0266`). Emitting a warning rather than a parse error matches
+  `kotlinc["REDUNDANT_NULLABLE"]` so valid or generated Kotlin carrying
+  `T??` is not rejected; promote `K12012` to an error only if `kotlinc`
+  turns `REDUNDANT_NULLABLE` into a hard error. (REQ-6191)
 - **Message:** `"type cannot be nullable more than once"`
 - **Compiler reference:** `kotlinc["REDUNDANT_NULLABLE"]`.
 

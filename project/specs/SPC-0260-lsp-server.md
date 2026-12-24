@@ -321,9 +321,9 @@ workspace `roots` and `source_roots`, file-watcher handles
 kept for the server session and not cleared when a document closes; see
 `SPC-0300`), `client_trust: vlie_project::TrustPolicy`,
 `trust_config_dir: Option<PathBuf>`,
-`project_config: Option<vlie_project::Config>`, `encoding: Encoding`,
-`open: FxHashMap<PathBuf, OpenDocument>`, `delivery: Delivery`,
-`registrations: Registrations`, `window: Window`,
+`project_configs: Vec<(PathBuf, vlie_project::Config)>`,
+`encoding: Encoding`, `open: FxHashMap<PathBuf, OpenDocument>`,
+`delivery: Delivery`, `registrations: Registrations`, `window: Window`,
 `semantic: SemanticCache`, `completions: executor::Superseding`,
 `usages: usages::Collector`, `library: library::Served`,
 `library_root: PathBuf`, `internal_changes: u64`, `db_mutations: u64`,
@@ -401,14 +401,16 @@ progress token.
    The `shutdown` request cancels the warming without waiting on it, and
    a classpath installed after it is not warmed.
 
-A scan of no root installs no source and loads no `.vlie.toml`, so the
-defaults hold, and its classpath is the platform alone: the detected JDK
-and the Kotlin standard library. Two sessions get it:
+A scan of no root installs no source, and its classpath is the platform
+alone: the detected JDK and the Kotlin standard library. The server
+installs project configurations using the client's workspace folder
+list, independently of the roots that the scan installs (`SPC-0266`).
+Two sessions get the platform classpath alone:
 
 - **No workspace root**: a client that sends no `workspaceFolders` and
-  no `rootUri`, as an editor does for a single file, has nothing to
-  scan. The open documents reach `FullSemantic` against the platform
-  classpath.
+  no `rootUri`, as an editor does for a single file, has nothing to scan
+  and applies default project settings. The open documents reach
+  `FullSemantic` against the platform classpath.
 - **Canceled source scan (`REQ-9826`)**: once the client cancels
   `Indexing`, the scan job reads no further root. The main loop installs
   none of the roots, including one the job had already read, ends the
@@ -555,8 +557,8 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   resolves each view's level with that view's own
   `vlie_salsa::source_origin`, with no configuration installed as with
   the setting off, and a reload that changes `[lint].generated` installs
-  the new `DiagnosticsConfig` on the database and on delivery as it does
-  any other `[lint]` change.
+  the affected folder's new `DiagnosticsConfig` in the database, which
+  both stages and delivery read.
 - `willSave` triggers immediate publish (push mode) or memo warm-up
   (pull mode) for the saved file; `didSave` triggers immediate publish
   of other open files and restarts background usage collection
@@ -974,11 +976,14 @@ key. Client URIs retain the editor’s folder spelling.
 Background usage collection and `shutdown` both flush missing content
 indexes for saved files and missing or stale usage lists for saved open
 document views. Unopened files contribute usage counts only from current
-archives (`REQ-1007`). The worker excludes unsaved editor text and
-checks each batch’s path and content hash keys before writing. After
-collection the main loop refreshes the persisted handles (`SPC-0175`).
-An unsaved declaration change prevents the worker from replacing saved
-usage lists with resolutions from the editor overlay.
+archives (`REQ-1007`). The shutdown flush waits for the latest pending
+membership discovery to settle before taking its snapshot, including on
+a retry after cancellation, so it writes indexes for the reconciled
+workspace order. The worker excludes unsaved editor text and checks each
+batch’s path and content hash keys before writing. After collection the
+main loop refreshes the persisted handles (`SPC-0175`). An unsaved
+declaration change prevents the worker from replacing saved usage lists
+with resolutions from the editor overlay.
 
 The default `[analysis] memory_limit` is 1907 MiB, the largest whole MiB
 below the 2 GB target. With a document open, the main loop checks RSS

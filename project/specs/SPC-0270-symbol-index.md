@@ -28,10 +28,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                      |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,word_filter,text_search,symbol,usages}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                           |
+| Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,subtype_edges,dependencies,word_filter,text_search,symbol,usages}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
 `workspace/symbol`), per-file persistence in `vlie-store`, declaration
@@ -47,9 +47,9 @@ classpath archive for symbols and attached sources for text.
 This specification owns Vlie's in-memory and persisted workspace
 indexes: the FST declaration index behind `workspace/symbol`, the index
 of top-level Kotlin declarations by name and by extension receiver, the
-declaration fingerprint that validates persisted usage lists, the
-per-file Bloom word filter that narrows reference search, the trigram
-index behind workspace regex text search, and the cross-request
+subtype edges and declaration fingerprints that validate persisted usage
+lists, the per-file Bloom word filter that narrows reference search, the
+trigram index behind workspace regex text search, and the cross-request
 `SymbolId` identity. There is no separate `vlie-index` crate; the index
 queries live in `vlie-service`, except the module partition and the
 workspace's Kotlin tables, which name resolution reads in `vlie-def`,
@@ -435,7 +435,7 @@ start from.
   an import (`SPC-0280`) finds the functions, properties and typealias
   the import names.
 
-### Declaration fingerprint (`crates/vlie-service/src/declarations.rs`)
+### Declaration fingerprints (`crates/vlie-service/src/declarations.rs`)
 
 - **`file_declaration_hash`**: Walks `diet_cst` for Java, Kotlin, and
   Kotlin scripts and hashes non-trivia tokens with xxHash3, replacing
@@ -458,13 +458,105 @@ start from.
   `declaration_hash_of_text` uses the same diet parse mode for comparing
   saved and editor text.
 - **`unit_declaration_hash`**: Combines each file's path,
-  `file_declaration_hash`, compilation assignment, and resolved target
-  language versions per `SymbolUnit`.
+  `file_declaration_hash`, build module, compilation assignment, and
+  resolved target language versions per `SymbolUnit`.
+- **`environment_fingerprint`**: Joins the compilation definitions and
+  their archive releases, the build modules' dependency edges, declared
+  names and generated roots, every classpath archive's content hash, and
+  the extension set with its configuration files.
 - **`workspace_declaration_fingerprint`**: Joins every `SymbolUnit`'s
-  declaration hash with compilation definitions, module dependency
-  edges, and every classpath archive's content hash. Persisted
-  `FileUsages` entries (`Table::Usage`, `SPC-0290`) are reused without
-  re-running inference while their stored fingerprint matches.
+  declaration hash with `environment_fingerprint`.
+
+### Subtype edges (`crates/vlie-service/src/subtype_edges.rs`)
+
+`SubtypeEdgesIndex` stores one `SubtypeEdges` value per file, computed
+from the file's content alone:
+
+- **`types`** lists every named type and type alias the file declares,
+  nested ones included, under its stable binary name (`p/Outer$Inner`),
+  with the simple names of the direct supertypes it spells. The list is
+  empty for a type whose only supertype is implicit. A Kotlin type alias
+  has one edge, to the type it names. An anonymous class (a Java class
+  body creation, a Kotlin object expression, or an enum constant with a
+  body) has no edge, because finding one takes a full parse, which
+  background indexing of a closed file does not run (`REQ-1007`). Its
+  supertypes are among the `spelled` names, so the closure fingerprint
+  covers them. A supertype spelled through a Kotlin import alias is
+  listed by both names.
+- **`links`** (`DeclarationLinks`) holds sorted 32-bit name hashes: the
+  simple names of the types and type aliases the file declares, nested
+  ones included, its Kotlin facade, its Kotlin top-level functions and
+  properties, and the names its declarations spell outside bodies. The
+  names come from the tokens `file_declaration_hash` hashes, read by the
+  same walk of `diet_cst` and its expanded stubs, without the name a
+  declaration gives itself, and without an import that no declaration
+  uses. A local of a Kotlin stub that needs no expansion keeps its name
+  in the list. In Kotlin, an operator token adds the convention
+  functions it can call.
+- **`spelled`** holds the hashes of every name the whole file spells,
+  operator conventions included.
+- **`links.implicit`** marks a file that others resolve against without
+  spelling a name: `package-info.java`, `module-info.java`, and a file
+  of a `java` or `kotlin` package.
+
+`file_type_edges` and `file_links` read the stored value in place, or
+compute it from the item tree and declaration tokens without reading a
+body. `SPC-0280` describes how subtype requests read the edges.
+
+### Closure fingerprint (`crates/vlie-service/src/dependencies.rs`)
+
+`declaration_graph` has a node for each file's declarations and one for
+each declared name, nested type names included. A file leads to each
+declared name its declarations spell, and a name leads to each file that
+declares it. A Java file leads to type names only. A supertype is a name
+the subtype's declaration spells, so the files that lead to a changed
+type contain its transitive subtype closure. Names are not resolved, so
+the graph can hold an edge resolution does not follow.
+
+- **Implicit files.** Some declarations are reached with no name in a
+  source file, so every file depends on them and on all they reach. They
+  are the files `links.implicit` marks and each file that declares a
+  type something outside the workspace's sources names:
+  - a class file of a classpath archive names it
+    (`classpath_class_references`, `SPC-0740`), so the overload a
+    library call selects can follow from its supertypes although the
+    caller spells no parameter type
+  - the classpath declares a class of the same binary name
+  - an extension's manifest, script or configuration file names it by
+    its qualified name
+
+  A type becomes implicit when a file declares it, so a class a library
+  names and nothing declares is covered too. A klib's declarations are
+  not read for names, so a classpath that holds one outside the `kotlin`
+  package makes every file implicit.
+
+- **Component fingerprints.** `Condensation::of`
+  (`dependencies/graph.rs`) finds the strongly connected components in
+  one iterative pass of Tarjan's algorithm, so a cyclic hierarchy ends
+  the walk and shares one fingerprint. A component's fingerprint joins
+  its nodes' hashes with the fingerprints of the components it leads to
+  by an order-independent sum, so the pass visits each node and edge a
+  fixed number of times and sorts nothing. A file's hash covers its
+  path, declaration hash, build module, compilation and language
+  versions. Reparenting or deleting a type therefore changes the
+  fingerprint of every file that reached it before and of every file
+  that reaches it after.
+- **`closure_fingerprint(file)`** joins the fingerprints of the names
+  the file spells with the one fingerprint of all implicit files, the
+  file's own hash and `environment_fingerprint`. It makes one lookup for
+  each distinct name and walks no closure. A name that no file declares
+  adds nothing, and declaring it changes the fingerprint.
+- **`Stamp`** says which fingerprint keeps a `FileUsages` list fresh.
+  `Stamp::Closure` holds `closure_fingerprint`. `Stamp::Workspace` holds
+  `workspace_declaration_fingerprint` and is used when
+  `has_untracked_dependency` holds: a Java static import names a
+  workspace type, or inference met a workspace type or supertype, type
+  arguments included, that the graph does not lead to within
+  `REACH_LIMIT` (16,384) edges.
+
+A declaration change builds the graph again. It recomputes a
+`file_usages` list only when the fingerprint the list's stamp names
+changes.
 
 ### Word filter (`crates/vlie-service/src/word_filter.rs`)
 
@@ -584,37 +676,38 @@ per-file indexes with the shared LMDB workspace store (`SPC-0175`),
 using build-scoped format versions and keys derived from file path and
 content hash. Usage keys also distinguish compilations of the same file.
 
-| Index type             | LMDB table               | Stored payload                               | Invalidation condition                                          |
-| ---------------------- | ------------------------ | -------------------------------------------- | --------------------------------------------------------------- |
-| `ItemTreeIndex`        | `Table::ItemTree`        | Declaration tree                             | File content hash or format version change                      |
-| `TypeIndexPersist`     | `Table::TypeIndex`       | Package, classes and facade                  | File content hash or format version change                      |
-| `OutlineIndex`         | `Table::Symbols`         | `FileSymbols` (file IDs adopted on load)     | File content hash or format version change                      |
-| `DeclarationHashIndex` | `Table::DeclarationHash` | `DeclarationHash(u64)`                       | File content hash or format version change                      |
-| `WordFilterIndex`      | `Table::WordIndex`       | `WordFilter` (Bloom bitset)                  | File content hash or format version change                      |
-| `TrigramIndex`         | `Table::Trigrams`        | `TrigramSet` (sorted `u32`s)                 | File content hash or format version change                      |
-| `UsageIndex`           | `Table::Usage`           | `FileUsages` (`fingerprint` + resolved uses) | File content hash or `workspace_declaration_fingerprint` change |
+| Index type             | LMDB table               | Stored payload                              | Invalidation condition                                                     |
+| ---------------------- | ------------------------ | ------------------------------------------- | -------------------------------------------------------------------------- |
+| `ItemTreeIndex`        | `Table::ItemTree`        | Declaration tree                            | File content hash or format version change                                 |
+| `TypeIndexPersist`     | `Table::TypeIndex`       | Package, classes and facade                 | File content hash or format version change                                 |
+| `OutlineIndex`         | `Table::Symbols`         | `FileSymbols` (file IDs adopted on load)    | File content hash or format version change                                 |
+| `DeclarationHashIndex` | `Table::DeclarationHash` | `DeclarationHash(u64)`                      | File content hash or format version change                                 |
+| `WordFilterIndex`      | `Table::WordIndex`       | `WordFilter` (Bloom bitset)                 | File content hash or format version change                                 |
+| `TrigramIndex`         | `Table::Trigrams`        | `TrigramSet` (sorted `u32`s)                | File content hash or format version change                                 |
+| `SubtypeEdgesIndex`    | `Table::SubtypeEdges`    | `SubtypeEdges` (edges + sorted name hashes) | File content hash or format version change                                 |
+| `UsageIndex`           | `Table::Usage`           | `FileUsages` (`stamp` + resolved uses)      | File content hash change, or a change to the fingerprint its `Stamp` names |
 
 The shared library store keeps each archive's `LibrarySymbolIndex` in
-`Table::DeclIndex` beside its `JarClassIndex`; archive content, release,
-source set, or any layout version change makes the stored entry
-unreachable.
+`Table::DeclIndex` beside its `JarClassIndex` and its `ClassReferences`;
+archive content, release, source set, or any layout version change makes
+the stored entry unreachable.
 
 In-memory per-module joins (`UnitIndex` FSTs and `UnitTrigrams`
 postings) are never persisted because persisting them would rewrite a
 whole module's stored value on any edit or checkout and create a second
 source of truth that could disagree with per-file values; warm start
 rebuilds them from memory-mapped per-file entries without parsing closed
-files. Revisit only if rebuilding joins from memory-mapped per-file
-values exceeds `REQ-1320`'s warm-start budget on a 50K-file workspace.
-Borrowed `rkyv` views supply Bloom probes, trigram postings, FST names,
-declaration hashes, usage counts and matching references. The symbol
-search materializes matching outline entries with current file IDs.
+files. Borrowed `rkyv` views supply Bloom probes, trigram postings, FST
+names, declaration hashes, usage counts and matching references. The
+symbol search materializes matching outline entries with current file
+IDs.
 
 The 16-byte content hash prefixes every `Table::Stubs` and
 `Table::DeclIndex` key. A class path selects the stub, an optional
-release selects the archive class index, and a symbol marker with the
-release and source set selects the archive symbol index (`SPC-0740`).
-JDK module descriptors use a separate fingerprint key.
+release selects the archive class index, and a symbol or reference
+marker with the release and source set selects the archive's symbol
+index or class references (`SPC-0740`). JDK module descriptors use a
+separate fingerprint key.
 
 ## Performance budgets
 
@@ -659,5 +752,6 @@ finds the same symbols, and completes within the budget.
 - **Invalid regex in `text_search`**: Returns `TextSearchError::Pattern`
   without reading any workspace file.
 - **Changed JAR archive**. A new content digest invalidates the stubs,
-  the class index and the symbol index, and changes the workspace
-  fingerprint. Identical copies share the same index at a given release.
+  the class index and the symbol index, and changes
+  `environment_fingerprint`, so every stored usage list is stale.
+  Identical copies share the same index at a given release.

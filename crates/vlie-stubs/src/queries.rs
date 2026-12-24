@@ -20,12 +20,14 @@ use smol_str::SmolStr;
 use vlie_salsa::{ClasspathInput, Db, InternedPath, JarId};
 
 use crate::automatic_module::JarModule;
+use crate::class_references::ClassReferences;
 use crate::class_stub::ClassStub;
 use crate::disk_cache::{self, default_cache_dir};
 use crate::jar::{JarClassIndex, JarReadError, JarReader, KotlinFacades};
 use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
 use crate::library_callables::CallablesBuilder;
 use crate::library_symbols::{LibrarySymbolIndex, library_class_name};
+use crate::symbol_cache::ArchiveValue;
 
 /// Salsa tracked query that returns a `ClassStub` for a given class in a JAR or JDK source.
 ///
@@ -950,9 +952,83 @@ fn build_archive_symbols(
             || vlie_common::ContentHash::of_classpath_entry(archive)
                 .is_ok_and(|now| *now.as_bytes() == hash));
     if current && hash != [0; 16] {
-        crate::cache_writer::queue_symbols(hash, release, source_set.cloned(), index.clone());
+        crate::cache_writer::queue_archive_value(
+            hash,
+            release,
+            source_set.cloned(),
+            ArchiveValue::Symbols(index.clone()),
+        );
     }
     BuiltSymbols { index, current }
+}
+
+/// Salsa tracked query that returns the outside classes an archive's class
+/// files name, read from the shared library cache or from every class file
+/// of the archive once.
+#[salsa::tracked(returns(clone))]
+pub fn jar_class_references<'db>(db: &'db dyn Db, jar: JarId<'db>) -> Arc<ClassReferences> {
+    let classes = jar_class_index(db, jar);
+    let archive = Path::new(jar.path(db).as_str());
+    let (hash, release) = (jar.hash(db), jar.release(db));
+    let source_set = jar.source_set(db);
+    if hash != [0; 16]
+        && let Some(references) =
+            crate::symbol_cache::read_archive_references(&hash, release, source_set.as_deref())
+    {
+        return Arc::new(references);
+    }
+    let mut reader = ClassReader::new(archive);
+    let mut collector = crate::class_references::Collector::default();
+    let mut complete = true;
+    for (binary, entry) in classes.iter() {
+        // The build reads every class of the archive, so it gives way to a
+        // newer revision between classes.
+        db.unwind_if_revision_cancelled();
+        collector.declare(binary);
+        if entry
+            .path()
+            .starts_with(crate::jar::BUILTINS_SENTINEL_PREFIX)
+        {
+            // Kotlin's own built-ins name one another alone.
+            if !binary.starts_with("kotlin.") {
+                collector.open();
+            }
+            continue;
+        }
+        match reader.read(entry.path()) {
+            Ok(bytes) => collector.class_file(&bytes),
+            Err(_) => complete = false,
+        }
+    }
+    let references = Arc::new(collector.finish());
+    // Bytes replaced after the scan hashed them must not be filed under the
+    // earlier digest (REQ-3108).
+    if complete
+        && hash != [0; 16]
+        && vlie_common::ContentHash::of_classpath_entry(archive)
+            .is_ok_and(|now| *now.as_bytes() == hash)
+    {
+        crate::cache_writer::queue_archive_value(
+            hash,
+            release,
+            source_set.clone(),
+            ArchiveValue::References(references.clone()),
+        );
+    }
+    references
+}
+
+/// The outside classes the classpath's archives name. A JDK's platform
+/// classes name one another alone, so they are left out.
+#[salsa::tracked(returns(clone))]
+pub fn classpath_class_references(db: &dyn Db, classpath: ClasspathInput) -> Arc<ClassReferences> {
+    let archives: Vec<Arc<ClassReferences>> = classpath
+        .jars(db)
+        .iter()
+        .filter(|entry| !entry.jdk_platform)
+        .map(|entry| jar_class_references(db, entry.jar_id(db)))
+        .collect();
+    Arc::new(ClassReferences::joined(archives.iter().map(|a| &**a)))
 }
 
 /// The archive index's schema, hashed into its key: bump it when the index

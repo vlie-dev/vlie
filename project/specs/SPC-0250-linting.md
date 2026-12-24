@@ -2,7 +2,7 @@
 id: SPC-0250
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1280,
@@ -233,15 +233,19 @@ Disabled checks are skipped structurally before running (`REQ-7420`,
 `REQ-3915`):
 
 - `vlie_salsa::check_enabled(db, file_id, kind)` and
-  `check_enabled_in_compilation(db, kind, javac, versions)` (which has
-  no source file, so it applies no generated-source rule; the class-file
-  checks use it, `vlie-analysis/src/class_files.rs`) combine
-  `DiagnosticsConfig` (including CLI `--min-severity`) with the
-  compilation's `JavacOptions`, its `KotlincOptions` (`-Wextra`,
+  `check_enabled_in_compilation(db, module, file, kind, javac, versions)`
+  (which uses the module descriptor to locate its folder, falling back
+  to a source file of the compilation when available, and applies no
+  generated-source rule; the class-file checks use it,
+  `vlie-analysis/src/class_files.rs`) combine `DiagnosticsConfig`
+  (including CLI `--min-severity`) with the compilation's
+  `JavacOptions`, its `KotlincOptions` (`-Wextra`,
   `-Xuse-fir-experimental-checkers`) and `TargetVersions` inside each
-  stage query. Built-in configurable checks—including generated-source
-  gating—share this single gate rather than adding separate
-  post-filters. `check_enabled` decides configurability from
+  stage query. Both file-stage gates and diagnostic delivery select the
+  configuration of the deepest workspace folder containing the file
+  (REQ-9944, SPC-0266). Built-in configurable checks—including
+  generated-source gating—share this single gate rather than adding
+  separate post-filters. `check_enabled` decides configurability from
   `vlie_salsa::diagnostic_level(db, file_id, kind)`, which reads the
   file's `LanguageVersions` only for a `LevelRule::Gated` descriptor, so
   the fixed-level descriptors record no extra dependency.
@@ -276,7 +280,9 @@ Disabled checks are skipped structurally before running (`REQ-7420`,
   configurable `DiagnosticKind` in `DiagnosticKind::ALL` and verifies
   that off-by-default codes, `[lint.rules] "<code>" = "off"`, and
   `--min-severity error` record `0` check executions and `0` reported
-  diagnostics.
+  diagnostics. The isolated `folder_diagnostics.rs` binary also verifies
+  folder-specific execution gates, compilation fallback selection, and
+  warm-database updates.
 - **Revisit conditions**: Reverse structural stage gating only if
   profiling shows disabled-diagnostic construction and cloning overhead
   is negligible and shared intermediates prevent skipping meaningful

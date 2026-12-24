@@ -24,10 +24,10 @@ states:
 
 ## Status
 
-| Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates         | `crates/vlie-service/src/{references,word_filter,usages,spelling,symbol}.rs`, `crates/vlie-service/src/references/`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                                                                                                                                                                     |
-| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), fingerprint-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
+| Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates         | `crates/vlie-service/src/{references,word_filter,usages,spelling,symbol}.rs`, `crates/vlie-service/src/references/`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                                                                                                                                                               |
+| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
 
 ## Scope
 
@@ -97,7 +97,7 @@ flowchart TD
  Cand --> Bloom["may_spell (archived WordIndex or file_word_filter)"]
  Names --> Bloom
  Bloom -->|"may_contain = true"| Kind{"Has SymbolId key?"}
- Kind -->|"Type / Member"| Usages["usages::for_key (archived Usage with current fingerprint)"]
+ Kind -->|"Type / Member"| Usages["usages::for_key (archived Usage with a current stamp)"]
  Usages -->|"Stale / missing"| Fresh["file_usages"]
  Fresh -->|"No current archive"| Contexts["file_references_with_contexts (index + usage contexts)"]
  Kind -->|"DefKind::Local"| FileRefs["file_references (inference + type/import resolution)"]
@@ -147,9 +147,9 @@ flowchart TD
 2. **Semantic confirmation (`REQ-7433`)**:
 
 - For types and members, `usages::for_key` scans the validated archive
-  for the target `SymbolId::index_key` when the declaration fingerprint
-  matches. It emits only matching ranges and reference kinds. A stale or
-  missing archive falls back to `file_usages`.
+  for the target `SymbolId::index_key` while the list's stamp holds
+  (`SPC-0270`). It emits only matching ranges and reference kinds. A
+  stale or missing archive falls back to `file_usages`.
 - For `DefKind::Local` (which has no `SymbolId`), it reads
   `file_references(db, source)` directly.
 
@@ -211,11 +211,11 @@ current archive or a fresh semantic query.
   imports segment by segment with `resolve_segments`, emitting
   `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
 - **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects
-  non-local references into `FileUsages { fingerprint, usages }` keyed
-  by `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`,
-  `p/Box#put(I)`, plus `@<archive-hex>` for library owners).
-  `UsageIndex` stores the list in LMDB `Table::Usage` (format version
-  10), with separate keys for compilation views of a shared source.
+  non-local references into `FileUsages { stamp, usages }` keyed by
+  `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`,
+  plus `@<archive-hex>` for library owners). `UsageIndex` stores the
+  list in LMDB `Table::Usage` (format version 11), with separate keys
+  for compilation views of a shared source.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
   not survive restarts; locals are excluded from `Table::Usage` because
@@ -228,10 +228,16 @@ current archive or a fresh semantic query.
   `references::file_references_with_contexts`, which also gives each use
   a `UsageContext { receiver, expected }` for completion ranking. Only
   this path computes contexts: `file_references` and its memo hold none.
-- Any declaration edit invalidates stored `FileUsages` across the
-  workspace. Background aggregation omits invalid archives for unopened
-  files; explicit reference searches resolve and confirm those files on
-  demand.
+- A declaration edit makes stale the stored lists of the edited file and
+  of the files that reach its declarations through the names they spell,
+  which include every transitive subtype, before or after the edit. An
+  edit that reaches a type a classpath archive or an extension names
+  makes every list stale. A list with a dependency those names are not
+  known to lead to, such as a static import of a workspace type's
+  member, is stale after any declaration edit. `SPC-0270` defines the
+  closure and the `Stamp`. Background aggregation omits invalid archives
+  for unopened files; explicit reference searches resolve and confirm
+  those files on demand.
 - The LSP collector (`REQ-3988`) runs after indexing, on document open
   and close, on save, and when edits pause. It writes missing content
   indexes for saved files and missing or stale usage lists for saved
@@ -309,6 +315,6 @@ p95 using the facts-derived positions and answer validation in SPC-0830.
 | Condition                                                          | Result                                                                                                                                                                                                          |
 | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Cursor on no symbol, or unnamed symbol (`Spellings::of` is `None`) | `null` (LSP) / `[]` (service)                                                                                                                                                                                   |
-| Single-file body edit                                              | Invalidates only the edited file's `file_word_filter` and `file_references`; other files reuse stored `FileUsages` while `workspace_declaration_fingerprint` is unchanged                                       |
-| Declaration edit                                                   | Changes `workspace_declaration_fingerprint`, forcing semantic recomputation of candidate files' `file_usages` on demand                                                                                         |
+| Single-file body edit                                              | Invalidates only the edited file's `file_word_filter` and `file_references`; other files reuse stored `FileUsages`, whose stamps a body edit leaves unchanged                                                   |
+| Declaration edit                                                   | Makes stale the `file_usages` of the files whose closure holds the declaration, and of the files stamped with `workspace_declaration_fingerprint`, which are recomputed on demand                               |
 | Salsa cancellation mid-request                                     | Unwinds `salsa::Cancelled`; `vlie_lsp::executor` reruns after document edits, including a write the snapshot mutation guard sheds snapshots for, and returns `ContentModified` on internal changes (`SPC-0260`) |

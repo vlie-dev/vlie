@@ -225,9 +225,9 @@ Key structural properties of the workspace graph:
 - `vlie-formatter` depends only on `vlie-parser` and `vlie-common`
   (never `vlie-salsa`) and runs per-file formatting outside Salsa
   (`SPC-0110`, `SPC-0340`).
-- Per-file symbol, word-filter, trigram, declaration-hash, and usage
-  indexes live in `vlie-service` as Salsa queries backed by `vlie-store`
-  (`SPC-0270`).
+- Per-file symbol, word-filter, trigram, declaration-hash, subtype-edge,
+  and usage indexes live in `vlie-service` as Salsa queries backed by
+  `vlie-store` (`SPC-0270`).
 - `vlie-def` depends directly on `vlie-starlark` to run Java processor
   plugins, and reads the extension data model from `vlie-ext-abi`.
 
@@ -397,9 +397,9 @@ reads `DiagnosticsConfig` inside configurable check queries
 5. **Service and protocol layers (`vlie-service`, `vlie-lsp`, `vlie`)**:
    `vlie-service` answers IDE queries and maintains persisted per-file
    indexes (`word_filter`, `text_search`, `workspace_symbols`,
-   `declarations`, `usages`). `vlie-lsp` and the `vlie` CLI translate
-   service and driver outputs without holding external locks across
-   Salsa calls (`REQ-1013`).
+   `declarations`, `subtype_edges`, `usages`). `vlie-lsp` and the `vlie`
+   CLI translate service and driver outputs without holding external
+   locks across Salsa calls (`REQ-1013`).
 
 ### Availability levels
 

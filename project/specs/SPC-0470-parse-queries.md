@@ -110,9 +110,10 @@ indexing mitigate the memory footprint of Vlie's lossless CST
   reparse for avoiding downstream recomputation.
 - **Diet vs. full consumers (`REQ-1831`, `REQ-1832`)**: `ItemTree`
   (`vlie_def::queries::item_tree`) reads only `diet_cst` (via
-  `expanded_cst`, `REQ-1832`). The declaration hash in `vlie-service`
-  and `module_graph` pass 1 in `vlie-analysis` for `module-info.java`
-  read `diet_cst`. The word filter lexes source text directly. These
+  `expanded_cst`, `REQ-1832`). The declaration hash and the subtype
+  edges, declaration links included (`SPC-0270`), in `vlie-service` and
+  `module_graph` pass 1 in `vlie-analysis` for `module-info.java` read
+  `diet_cst`. The word filter lexes source text directly. These
   background index builders execute no `full_cst` queries. Post-index
   `usages::collect` in `vlie-lsp` reads current archived usages and
   resolves missing or stale usage lists only for open document views

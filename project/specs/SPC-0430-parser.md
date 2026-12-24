@@ -148,11 +148,11 @@ ordinary compilation unit.
 | `Diet`      | Method and function bodies become `BLOCK_STUB` or `EXPRESSION_BODY_STUB`; structural declarations stay full (`REQ-1681`) |
 
 `expand_kotlin_declaration_stub` provides a transient fragment parse for
-declaration hashing (`SPC-0270`). It accepts a lossless Kotlin
-`EXPRESSION_BODY_STUB` or accessor `BLOCK_STUB` containing a function,
-class, object, or interface keyword, and parses the fragment using the
-full expression or block grammar. The original diet tree and its
-diagnostics stay intact.
+the declaration hash and the declaration links (`SPC-0270`). It accepts
+a lossless Kotlin `EXPRESSION_BODY_STUB` or accessor `BLOCK_STUB`
+containing a function, class, object, or interface keyword, and parses
+the fragment using the full expression or block grammar. The original
+diet tree and its diagnostics stay intact.
 
 `Parse<T: AstNode>` holds a `rowan::GreenNode` and `Arc<[Diagnostic]>`
 and exposes `tree -> T`, `green -> &GreenNode`,
