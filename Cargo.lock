@@ -4205,6 +4205,7 @@ dependencies = [
 name = "vlie-workspace"
 version = "0.0.1"
 dependencies = [
+ "blake3",
  "rustc-hash 2.1.4",
  "salsa",
  "serde_json",

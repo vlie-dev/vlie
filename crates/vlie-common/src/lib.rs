@@ -71,7 +71,7 @@ pub use kotlin_testdata::{
     strip_kotlin_diagnostic_markers,
 };
 pub use language::Language;
-pub use path::{logical_path, user_cache_dir, user_config_dir};
+pub use path::{logical_path, repo_group_cache_dir, user_cache_dir, user_config_dir};
 pub use syntax_kind::SyntaxKind;
 pub use undecodable::{Undecodable, UndecodableSequence};
 pub use verdict::{Verdict, VerdictDiagnostic, fixture_header_line, fixture_source_hash};

@@ -23,6 +23,13 @@ pub fn user_cache_dir() -> PathBuf {
         .unwrap_or_else(|| std::env::temp_dir().join("vlie"))
 }
 
+/// The directory under `cache_root` where the worktrees of one repository
+/// share what they cache: `<cache_root>/repos/<group_hex>`. `group_hex` is the
+/// hexadecimal repository group id (`vlie_workspace::RepoGroupId`).
+pub fn repo_group_cache_dir(cache_root: &Path, group_hex: &str) -> PathBuf {
+    cache_root.join("repos").join(group_hex)
+}
+
 /// The conventions [`user_cache_dir`] follows for the operating system.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 enum Platform {
@@ -209,6 +216,14 @@ mod tests {
         let vars = [("XDG_CACHE_HOME", ""), ("HOME", "")];
         assert_eq!(cache_dir(Platform::Unix, env(&vars)), None);
         assert_eq!(cache_dir(Platform::Windows, env(&vars)), None);
+    }
+
+    #[test]
+    fn repo_group_cache_dir_is_under_repos() {
+        assert_eq!(
+            repo_group_cache_dir(Path::new("/c/vlie"), "ab12"),
+            Path::new("/c/vlie/repos/ab12")
+        );
     }
 
     #[test]
