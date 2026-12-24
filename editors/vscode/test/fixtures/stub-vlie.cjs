@@ -33,6 +33,7 @@ connection.onInitialize((params) => {
         moreTriggerCharacter: ["}"],
       },
       workspace: { textDocumentContent: { schemes: ["vlie-lib"] } },
+      experimental: { vlie: { notifications: ["vlie/syncStatus"] } },
       executeCommandProvider: {
         commands: [
           "vlie.sync",
@@ -65,6 +66,15 @@ connection.onInitialized(async () => {
 });
 connection.onDidOpenTextDocument(async ({ textDocument }) => {
   log({ event: "open", uri: textDocument.uri });
+  if (
+    textDocument.uri.endsWith("SyncFailed.java") ||
+    textDocument.uri.endsWith("SyncRecovered.java")
+  ) {
+    await connection.sendNotification("vlie/syncStatus", {
+      folderUri: textDocument.uri.slice(0, textDocument.uri.lastIndexOf("/")),
+      status: textDocument.uri.endsWith("SyncFailed.java") ? "failed" : "succeeded",
+    });
+  }
   if (textDocument.uri.endsWith("build.gradle.kts")) {
     const answer = await connection.window.showInformationMessage(
       "build.gradle.kts changed. Sync the project model?",

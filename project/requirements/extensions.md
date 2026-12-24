@@ -259,11 +259,13 @@ Hosting all four kinds on one engine and manifest avoids duplicating sandbox, ve
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/status.test.ts]
+- tests: [editors/vscode/test/manifest.test.ts, editors/vscode/test/status.test.ts, editors/vscode/test/integration/lifecycle.test.ts]
 
 The VS Code editor extension SHOULD activate on `.java` and `.kt` files, provide syntax highlighting before the language server finishes initializing, display server state in the status bar, expose restart, sync, output, and settings commands, and format on save only when `editor.formatOnSave` is enabled.
+
+For a project sync failure, the VS Code language status item SHOULD show **Vlie: Sync failed** and identify the affected workspace folder.
 
 A user opening a Java or Kotlin file expects immediate syntax coloring, clear feedback on server readiness, direct access to server lifecycle controls, and formatting behavior that respects editor settings.
 

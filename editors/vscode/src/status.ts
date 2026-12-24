@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 /** The server states the language status item shows. */
-export type ServerState = "starting" | "indexing" | "ready" | "stopped" | "failed";
+export type ServerState = "starting" | "indexing" | "ready" | "stopped" | "failed" | "syncFailed";
 
 /** What the language status item shows for one state. */
 export interface Status {
@@ -38,7 +38,45 @@ const STATUSES: Record<ServerState, Status> = {
     severity: "information",
   },
   failed: { text: "Vlie: Error", detail: "The server failed", busy: false, severity: "error" },
+  syncFailed: {
+    text: "Vlie: Sync failed",
+    detail: "Project sync failed",
+    busy: false,
+    severity: "error",
+  },
 };
+
+/** The server's notification of a workspace folder's latest sync outcome. */
+export const SYNC_STATUS = "vlie/syncStatus";
+
+/** Read the folder URI and outcome from a sync status notification. */
+function syncStatus(value: unknown) {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    !("folderUri" in value) ||
+    !("status" in value)
+  ) {
+    return undefined;
+  }
+  const { folderUri, status } = value;
+  if (
+    typeof folderUri === "string" &&
+    /^file:\/\/\/[^?#\s]*$/.test(folderUri) &&
+    (status === "failed" ||
+      status === "succeeded" ||
+      status === "incomplete" ||
+      status === "cancelled")
+  ) {
+    try {
+      decodeURI(folderUri);
+      return { folderUri, status };
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
 
 /** The language status item's content for a server state, with the server's own message (REQ-0901). */
 export function statusFor(state: ServerState, message?: string): Status {
@@ -79,5 +117,55 @@ export class IndexingTracker {
     }
     this.tokens.delete(token);
     return { state: this.tokens.size > 0 ? "indexing" : "ready" };
+  }
+}
+
+/** Tracks a client's running status and the sync failures of its open folders. */
+export class WorkspaceStatusTracker {
+  private readonly indexing = new IndexingTracker();
+  private progress: { state: ServerState; message?: string } = { state: "ready" };
+  private readonly failedFolders = new Set<string>();
+  private folders = new Set<string>();
+
+  constructor(private readonly folderPath: (uri: string) => string) {}
+
+  setFolders(paths: readonly string[]): void {
+    this.folders = new Set(paths);
+    for (const folder of this.failedFolders) {
+      if (!this.folders.has(folder)) {
+        this.failedFolders.delete(folder);
+      }
+    }
+  }
+
+  updateProgress(token: string | number, event: Progress): boolean {
+    const change = this.indexing.update(token, event);
+    if (!change) {
+      return false;
+    }
+    this.progress = change;
+    return true;
+  }
+
+  updateSync(params: unknown): boolean {
+    const update = syncStatus(params);
+    if (!update || update.status === "cancelled") {
+      return false;
+    }
+    const folder = this.folderPath(update.folderUri);
+    if (!this.folders.has(folder)) {
+      return false;
+    }
+    if (update.status === "failed") {
+      this.failedFolders.add(folder);
+      return true;
+    }
+    return this.failedFolders.delete(folder);
+  }
+
+  current(): Status {
+    return this.failedFolders.size > 0
+      ? statusFor("syncFailed", [...this.failedFolders].join(", "))
+      : statusFor(this.progress.state, this.progress.message);
   }
 }

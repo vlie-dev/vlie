@@ -46,7 +46,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 ### Workspace folders (`REQ-9862`)
 
 - Initial workspace folders come from `initialize` (`workspaceFolders`, falling back to `rootUri`).
-- `workspace/didChangeWorkspaceFolders` updates `ServerState::roots` and triggers `state.reload`. Reload cancels outstanding analysis on the old database before it reassigns file IDs (`SPC-0260`). The server reindexes all active folders into a fresh `VlieDatabase`, preserves open-document overlays, loads each folder's persisted LMDB store, re-requests editor configuration, and re-registers file watchers without restarting.
+- `workspace/didChangeWorkspaceFolders` updates `ServerState::roots`, clears sync notices and pending outcomes for removed folders (SPC-0264), and triggers `state.reload`. Reload cancels outstanding analysis on the old database before it reassigns file IDs (`SPC-0260`). The server reindexes all active folders into a fresh `VlieDatabase`, preserves open-document overlays, loads each folder's persisted LMDB store, re-requests editor configuration, and re-registers file watchers without restarting.
 - Outgoing URIs are mapped back under the client's workspace folder paths via `UriMapper` (`server.rs`), while VFS comparisons canonicalize the longest existing ancestor (`Vfs::canonical_path`) so symlinks (such as `/var` vs. `/private/var`) match cleanly.
 
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)

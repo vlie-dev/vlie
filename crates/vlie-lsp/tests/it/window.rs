@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
-use crate::session::{TestClient, deadline, start};
+use crate::session::{TestClient, deadline, start, start_with_trust_dir};
 
 /// A session on a workspace holding `files`, initialized with
 /// `capabilities` and indexed.
@@ -24,14 +24,25 @@ async fn session(
     trusted: bool,
 ) -> (TestClient, tempfile::TempDir) {
     let workspace = tempfile::tempdir().unwrap();
+    let client = session_in(&workspace, files, capabilities, json!(trusted), None).await;
+    (client, workspace)
+}
+
+async fn session_in(
+    workspace: &tempfile::TempDir,
+    files: &[(&str, &str)],
+    capabilities: Value,
+    trusted: Value,
+    trust_dir: Option<std::path::PathBuf>,
+) -> TestClient {
     for (path, text) in files {
         let path = workspace.path().join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, text).unwrap();
     }
     let root = vlie_lsp::uri::from_path(workspace.path());
-    let (mut client, _server) = start();
-    client
+    let (mut client, _server) = start_with_trust_dir(trust_dir);
+    let initialized = client
         .request(
             1,
             "initialize",
@@ -43,11 +54,367 @@ async fn session(
             }),
         )
         .await;
+    assert_eq!(
+        initialized["result"]["capabilities"]["experimental"]["vlie"]["notifications"],
+        json!(["vlie/syncStatus"])
+    );
     client.notify("initialized", json!({})).await;
-    (client, workspace)
+    if vlie_project::needs_first_sync(workspace.path()) {
+        // These sessions exercise explicit sync commands. Dismiss the initial
+        // offer before withholding or inspecting a failure prompt.
+        let offer = client.server_request(PROMPT).await;
+        assert!(asks_about(&offer, workspace.path()), "{offer}");
+    }
+    client
 }
 
 const POM: (&str, &str) = ("pom.xml", "<project/>\n");
+
+async fn sync_workspace(client: &mut TestClient, id: i64) {
+    let answer = client
+        .request(
+            id,
+            "workspace/executeCommand",
+            json!({"command": "vlie.sync"}),
+        )
+        .await;
+    assert_eq!(answer.get("result"), Some(&Value::Null), "{answer}");
+}
+
+async fn assert_sync_status(client: &mut TestClient, folder: &str, status: &str) {
+    let notice = client.notification("vlie/syncStatus").await;
+    assert_eq!(
+        notice["params"],
+        json!({"folderUri": folder, "status": status}),
+        "{:?}",
+        client.skipped
+    );
+}
+
+const FAILURE_PROMPT: &str = "window/showMessageRequest";
+const CREATE_PROGRESS: &str = "window/workDoneProgress/create";
+
+/// Fail a sync and collect its first notice and outcome.
+async fn fail_sync(client: &mut TestClient, id: i64, folder: &str) -> Value {
+    sync_workspace(client, id).await;
+    let notice = client.server_request(FAILURE_PROMPT).await;
+    assert_eq!(notice["params"]["type"], 1, "{notice}");
+    assert_sync_status(client, folder, "failed").await;
+    notice
+}
+
+/// Observe subsequent messages as well as messages already received.
+async fn assert_no_message(client: &mut TestClient, predicate: impl Fn(&Value) -> bool) {
+    assert!(client.skipped.iter().all(|message| !predicate(message)));
+    let unexpected = tokio::time::timeout(std::time::Duration::from_millis(300), async {
+        loop {
+            let message = client.receive().await;
+            if predicate(&message) {
+                break message;
+            }
+        }
+    })
+    .await;
+    assert!(unexpected.is_err(), "{unexpected:?}");
+}
+
+/// A guarded retry must never reach the sync-start trace.
+async fn assert_no_retry_started(client: &mut TestClient) {
+    assert_no_message(client, |message| {
+        message["method"] == "$/logTrace"
+            && message["params"]["message"].as_str().is_some_and(|text| {
+                text.starts_with("project sync of ") && text.ends_with(" started")
+            })
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn retry_ignores_a_removed_folder_and_a_new_failure_after_reopening_is_shown() {
+    let (mut client, workspace) = session(&[], json!({}), true).await;
+    let folder = vlie_lsp::uri::from_path(workspace.path());
+    let entry = json!({"uri": folder.0, "name": "project"});
+    client.withheld.push(FAILURE_PROMPT.to_owned());
+    let notice = fail_sync(&mut client, 2, &folder.0).await;
+    client
+        .notify(
+            "workspace/didChangeWorkspaceFolders",
+            json!({"event": {"added": [], "removed": [entry]}}),
+        )
+        .await;
+    client.indexed().await;
+    client.skipped.clear();
+    client.answer(&notice, &json!({"title": "Retry"}));
+    assert_no_retry_started(&mut client).await;
+
+    client
+        .notify(
+            "workspace/didChangeWorkspaceFolders",
+            json!({"event": {"added": [entry], "removed": []}}),
+        )
+        .await;
+    client.indexed().await;
+    assert_ne!(
+        fail_sync(&mut client, 3, &folder.0).await["id"],
+        notice["id"]
+    );
+}
+
+#[tokio::test]
+async fn a_sync_finishing_after_folder_removal_ends_progress_without_a_notice() {
+    let (mut client, workspace) =
+        session(&[], json!({"window": {"workDoneProgress": true}}), true).await;
+    let folder = vlie_lsp::uri::from_path(workspace.path());
+    client.skipped.clear();
+    client.withheld.push(CREATE_PROGRESS.to_owned());
+    sync_workspace(&mut client, 2).await;
+    let create = client.server_request(CREATE_PROGRESS).await;
+    client.withheld.clear();
+
+    client
+        .notify(
+            "workspace/didChangeWorkspaceFolders",
+            json!({"event": {"added": [], "removed": [{"uri": folder.0, "name": "project"}]}}),
+        )
+        .await;
+    client.indexed().await;
+    client.answer(&create, &Value::Null);
+
+    let deadline = deadline();
+    loop {
+        let progress = client.notification_by("$/progress", deadline).await;
+        if progress["params"]["token"] == create["params"]["token"]
+            && progress["params"]["value"]["kind"] == "end"
+        {
+            assert_eq!(progress["params"]["value"]["message"], "Failed");
+            break;
+        }
+    }
+    // Both notices would follow the end of progress if the folder were open.
+    assert_no_message(&mut client, |message| {
+        matches!(
+            message["method"].as_str(),
+            Some(FAILURE_PROMPT | "vlie/syncStatus")
+        )
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn retry_refuses_a_folder_whose_trust_was_revoked() {
+    let workspace = tempfile::tempdir().unwrap();
+    let trust = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let folder = vlie_lsp::uri::from_path(root);
+    vlie_project::trust_workspace_in(root, Some(trust.path())).unwrap();
+    let mut client = session_in(
+        &workspace,
+        &[],
+        json!({}),
+        Value::Null,
+        Some(trust.path().to_path_buf()),
+    )
+    .await;
+    client.withheld.push(FAILURE_PROMPT.to_owned());
+    let notice = fail_sync(&mut client, 2, &folder.0).await;
+    assert!(vlie_project::revoke_workspace_in(root, Some(trust.path())).unwrap());
+    client.skipped.clear();
+    client.answer(&notice, &json!({"title": "Retry"}));
+    let log = client.notification("window/logMessage").await;
+    assert_eq!(log["params"]["type"], 1, "{log}");
+    assert!(
+        log["params"]["message"]
+            .as_str()
+            .unwrap()
+            .starts_with(&format!("project sync of {} refused:", root.display())),
+        "{log}"
+    );
+    assert_no_retry_started(&mut client).await;
+}
+
+#[tokio::test]
+async fn a_rejected_sync_prompt_falls_back_to_an_error_notice() {
+    let (mut client, workspace) = session(&[], json!({}), true).await;
+    let folder = vlie_lsp::uri::from_path(workspace.path());
+    client.withheld.push(FAILURE_PROMPT.to_owned());
+    let notice = fail_sync(&mut client, 2, &folder.0).await;
+    client.send(&json!({
+        "jsonrpc": "2.0", "id": notice["id"],
+        "error": {"code": -32601, "message": "Method not found"},
+    }));
+    let fallback = client.notification("window/showMessage").await;
+    assert_eq!(
+        fallback["params"],
+        json!({ "type": 1, "message": notice["params"]["message"] })
+    );
+}
+
+/// REQ-9822 and REQ-9823: a missing Maven is logged, shown with actions, and
+/// retried on request. The same failure is shown once.
+#[tokio::test]
+async fn a_missing_maven_is_shown_once_and_can_be_retried() {
+    const CHILD: &str = "VLIE_TEST_MISSING_MAVEN";
+    if std::env::var_os(CHILD).is_none() {
+        // Make Maven unavailable without changing PATH for the other tests.
+        let empty = tempfile::tempdir().unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "window::a_missing_maven_is_shown_once_and_can_be_retried",
+            ])
+            .current_dir(empty.path())
+            .env("PATH", empty.path())
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let output = String::from_utf8_lossy(&result.stdout);
+        assert!(
+            result.status.success() && output.contains("1 passed"),
+            "{output}\n{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return;
+    }
+
+    let (mut client, workspace) = session(&[POM], json!({}), true).await;
+    let folder = vlie_lsp::uri::from_path(workspace.path());
+    let error = vlie_project::SyncError::NoMaven.to_string();
+    let request = "window/showMessageRequest";
+    client.withheld.push(request.to_owned());
+    sync_workspace(&mut client, 2).await;
+    let shown = client.server_request(request).await;
+    assert_eq!(
+        shown["params"],
+        json!({
+            "type": 1, "message": error, "actions": [{"title": "Show Log"}, {"title": "Retry"}]
+        })
+    );
+    assert_sync_status(&mut client, &folder.0, "failed").await;
+
+    client.answer(&shown, &json!({"title": "Retry"}));
+    assert_sync_status(&mut client, &folder.0, "failed").await;
+    // Drain through an answer after the retry has completed.
+    client
+        .request(3, "workspace/symbol", json!({"query": ""}))
+        .await;
+    let errors = client.skipped.iter().filter(|message| {
+        message["method"] == "window/logMessage"
+            && message["params"]["type"] == 1
+            && message["params"]["message"]
+                .as_str()
+                .is_some_and(|text| text.ends_with(&error))
+    });
+    assert_eq!(errors.count(), 2);
+    assert!(
+        client
+            .skipped
+            .iter()
+            .all(|message| message["method"] != request)
+    );
+}
+
+/// REQ-9823: an incomplete model names the failed builds in a warning and
+/// still reports a published model. A subsequent complete sync clears it.
+#[cfg(unix)]
+#[tokio::test]
+async fn an_incomplete_sync_warns_once_about_the_failed_builds() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let model = concat!(
+        r#"{"version":2,"build_system":"gradle","modules":[{"id":":app","path":".","#,
+        r#""source_roots":[{"path":"src/main/java","kind":"source","#,
+        r#""language":"java","generated":false}]}]}"#,
+    );
+    let incomplete = model.replace(
+        "\"modules\"",
+        r#""failed_builds":[{"path":"tools","error":"generation failed"}],"modules""#,
+    );
+    let script = format!(
+        "#!/bin/sh\n\
+         case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+         mkdir -p .vlie\n\
+         printf '%s' '{incomplete}' > .vlie/sync-output.json\n"
+    );
+    let files = [
+        ("build.gradle.kts", "plugins { java }\n"),
+        ("gradlew", script.as_str()),
+        ("src/main/java/A.java", "class A {}\n"),
+    ];
+    let (mut client, workspace) =
+        session(&files, json!({"window": {"showMessage": {}}}), true).await;
+    let wrapper = workspace.path().join("gradlew");
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let folder = vlie_lsp::uri::from_path(workspace.path());
+    client
+        .notify(
+            "workspace/didChangeConfiguration",
+            json!({"settings":{"vlie":{"captureBuildDiagnostics": false}}}),
+        )
+        .await;
+    let broken = "#!/bin/sh\nexit 1\n";
+    std::fs::write(&wrapper, broken).unwrap();
+    client.withheld.push(FAILURE_PROMPT.to_owned());
+    let first_failure = fail_sync(&mut client, 2, &folder.0).await;
+
+    std::fs::write(&wrapper, &script).unwrap();
+    sync_workspace(&mut client, 3).await;
+    assert_sync_status(&mut client, &folder.0, "incomplete").await;
+    let warning = client.notification("window/showMessage").await;
+    assert_eq!(warning["params"]["type"], 2);
+    assert!(
+        warning["params"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("tools: generation failed"),
+        "{warning}"
+    );
+
+    sync_workspace(&mut client, 4).await;
+    assert_sync_status(&mut client, &folder.0, "incomplete").await;
+    assert!(
+        client
+            .skipped
+            .iter()
+            .all(|message| message["method"] != "window/showMessage")
+    );
+
+    std::fs::write(&wrapper, broken).unwrap();
+    let second_failure = fail_sync(&mut client, 5, &folder.0).await;
+    assert_ne!(first_failure["id"], second_failure["id"]);
+    client.skipped.clear();
+    client.answer(&first_failure, &json!({"title": "Retry"}));
+    assert_no_retry_started(&mut client).await;
+
+    std::fs::write(&wrapper, script.replace(&incomplete, model)).unwrap();
+    sync_workspace(&mut client, 6).await;
+    assert_sync_status(&mut client, &folder.0, "succeeded").await;
+    std::fs::write(&wrapper, &script).unwrap();
+    sync_workspace(&mut client, 7).await;
+    assert_sync_status(&mut client, &folder.0, "incomplete").await;
+    assert_eq!(
+        client.notification("window/showMessage").await["params"],
+        warning["params"]
+    );
+
+    let mut minimal = session_in(&workspace, &[], json!({}), json!(true), None).await;
+    minimal
+        .notify(
+            "workspace/didChangeConfiguration",
+            json!({"settings":{"vlie":{"captureBuildDiagnostics": false}}}),
+        )
+        .await;
+    sync_workspace(&mut minimal, 2).await;
+    assert_sync_status(&mut minimal, &folder.0, "incomplete").await;
+    assert!(minimal.skipped.iter().any(|message| {
+        message["method"] == "window/logMessage" && message["params"] == warning["params"]
+    }));
+    assert!(
+        minimal
+            .skipped
+            .iter()
+            .all(|message| message["method"] != "window/showMessage")
+    );
+}
 
 /// REQ-9825: a client that declares `window.showDocument` is asked to open
 /// the build file, and the command answers `null`.
@@ -135,24 +502,22 @@ async fn a_condition_is_shown_or_logged_as_the_client_declares() {
 /// REQ-9826: a sync reports cancellable progress, and a sync the client
 /// cancels ends as cancelled, changing nothing and logging no failure.
 #[tokio::test]
-async fn a_cancelled_sync_ends_its_progress_as_cancelled() {
+async fn cancelling_a_sync_preserves_an_existing_failure_notice() {
     let capabilities = json!({"window": {"workDoneProgress": true}});
-    let (mut client, _workspace) = session(&[], capabilities, true).await;
-    // Indexing's progress, created and ended already, is no sync's.
+    let (mut client, workspace) = session(&[], capabilities, true).await;
+    let folder = vlie_lsp::uri::from_path(workspace.path());
+    fail_sync(&mut client, 2, &folder.0).await;
+    // The initial failure has arrived. Cancel the next sync before work begins.
     client.skipped.clear();
-    client
-        .withheld
-        .push("window/workDoneProgress/create".to_owned());
+    client.withheld.push(CREATE_PROGRESS.to_owned());
     client
         .request(
-            2,
+            3,
             "workspace/executeCommand",
             json!({"command": "vlie.sync", "arguments": []}),
         )
         .await;
-    let create = client
-        .server_request("window/workDoneProgress/create")
-        .await;
+    let create = client.server_request(CREATE_PROGRESS).await;
     let token = create["params"]["token"].clone();
     client
         .notify("window/workDoneProgress/cancel", json!({"token": token}))
@@ -172,6 +537,7 @@ async fn a_cancelled_sync_ends_its_progress_as_cancelled() {
     assert_eq!(values[0]["kind"], "begin", "{values:?}");
     assert_eq!(values[0]["cancellable"], true, "{values:?}");
     assert_eq!(values.last().unwrap()["message"], "Cancelled", "{values:?}");
+    assert_sync_status(&mut client, &folder.0, "cancelled").await;
     assert!(
         client.skipped.iter().all(|m| !m["params"]["message"]
             .as_str()
@@ -179,6 +545,10 @@ async fn a_cancelled_sync_ends_its_progress_as_cancelled() {
         "{:?}",
         client.skipped
     );
+    client.withheld.retain(|method| method != CREATE_PROGRESS);
+    sync_workspace(&mut client, 4).await;
+    assert_sync_status(&mut client, &folder.0, "failed").await;
+    assert_no_message(&mut client, |message| message["method"] == FAILURE_PROMPT).await;
 }
 
 const PROMPT: &str = "window/showMessageRequest";
@@ -299,10 +669,21 @@ async fn a_trusted_automatic_folder_syncs_without_asking() {
     assert_eq!(end, "Failed");
     assert!(marker.is_file());
     assert!(
-        client.skipped.iter().all(|m| m["method"] != PROMPT),
+        client
+            .skipped
+            .iter()
+            .all(|m| !asks_about(m, workspace.path())),
         "{:?}",
         client.skipped
     );
+    let failure = client.server_request(PROMPT).await;
+    assert_eq!(failure["params"]["type"], 1, "{failure}");
+    assert_sync_status(
+        &mut client,
+        &vlie_lsp::uri::from_path(workspace.path()).0,
+        "failed",
+    )
+    .await;
 }
 
 /// REQ-9953, REQ-0756: an untrusted folder is asked about even under
@@ -464,7 +845,7 @@ async fn only_the_current_answer_can_ask_about_a_folder() {
 #[tokio::test]
 async fn only_the_current_answer_can_sync_a_folder() {
     for stale_first in [true, false] {
-        let (mut client, [_old, _new], earlier, current) = replaced_folder().await;
+        let (mut client, [_old, new], earlier, current) = replaced_folder().await;
         if stale_first {
             configure(&client, &earlier, "ask");
             settled(&mut client).await;
@@ -475,7 +856,13 @@ async fn only_the_current_answer_can_sync_a_folder() {
             configure(&client, &earlier, "ask");
         }
         sync_progress(&mut client).await;
-        assert!(!saw(&client, PROMPT), "{:?}", client.skipped);
+        assert!(
+            client.skipped.iter().all(|m| !asks_about(m, new.path())),
+            "{:?}",
+            client.skipped
+        );
+        let failure = client.server_request(PROMPT).await;
+        assert_eq!(failure["params"]["type"], 1, "{failure}");
     }
 }
 

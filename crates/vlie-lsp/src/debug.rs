@@ -9,7 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, TextDocumentIdentifier};
+use gen_lsp_types::{
+    LspRequestMethod, MessageDirection, Notification, Request, TextDocumentIdentifier,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -124,9 +126,12 @@ pub const CUSTOM_REQUESTS: [&str; 4] = [
     crate::text_search::TextSearchRequest::METHOD.as_str(),
 ];
 
-/// The `experimental` server capability that lists [`CUSTOM_REQUESTS`].
+/// The `experimental` server capability that lists Vlie's protocol extensions.
 pub fn experimental() -> Value {
-    json!({"vlie": {"requests": CUSTOM_REQUESTS}})
+    json!({"vlie": {
+        "requests": CUSTOM_REQUESTS,
+        "notifications": [crate::sync::SyncStatusNotification::METHOD.as_str()],
+    }})
 }
 
 fn memory(state: &mut ServerState) -> Option<Memory> {

@@ -53,10 +53,10 @@ Project sync invokes repository-controlled build executables such as `gradlew` o
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, tests/it/trust_cli.rs]
+- tests: [crates/vlie-project/tests/it/trust_gate.rs, crates/vlie-project/tests/it/freshness.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/window.rs, tests/it/trust_cli.rs]
 
 When a call needs a sync in a workspace the user has not trusted, Vlie MUST refuse it immediately with a message that names both the command granting trust and the option that proceeds without a sync.
 

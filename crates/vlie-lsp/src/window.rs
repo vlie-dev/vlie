@@ -27,7 +27,7 @@ use gen_lsp_types::{
     WorkDoneProgressCreateParams, WorkDoneProgressCreateRequest, WorkDoneProgressEnd,
     WorkDoneProgressReport,
 };
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashMap;
 use serde::Serialize;
 
 use crate::bridge::Client;
@@ -47,8 +47,9 @@ pub struct Window {
     trace: SharedTrace,
     telemetry: bool,
     progress_support: bool,
-    /// Conditions shown through `window/showMessage` and not cleared since.
-    shown: FxHashSet<String>,
+    /// Conditions shown to the user and not cleared since.
+    shown: FxHashMap<String, u64>,
+    next_notice: u64,
     /// Build files the user was asked about, with the content hash asked
     /// for, so a file is asked about once per change (REQ-9824).
     asked: FxHashMap<PathBuf, vlie_common::ContentHash>,
@@ -152,6 +153,21 @@ impl Window {
     pub(crate) fn shared_trace(&self) -> SharedTrace {
         self.trace.clone()
     }
+
+    /// Record a new notice and return its identity for matching late answers.
+    pub(crate) fn show_once(&mut self, key: &str) -> Option<u64> {
+        if self.shown.contains_key(key) {
+            return None;
+        }
+        self.next_notice += 1;
+        self.shown.insert(key.to_owned(), self.next_notice);
+        Some(self.next_notice)
+    }
+
+    /// The identity of the notice currently active for a condition.
+    pub(crate) fn shown(&self, key: &str) -> Option<u64> {
+        self.shown.get(key).copied()
+    }
 }
 
 /// Send `message` to the client's log through `window/logMessage`, and to
@@ -205,7 +221,7 @@ pub fn log_debug(state: &ServerState, message: impl Into<String>) {
 /// declares it, and as a warning in the client's log through
 /// `window/logMessage` for one that doesn't.
 pub fn show_once(state: &mut ServerState, key: &str, message: impl Into<String>) {
-    if !state.window.shown.insert(key.to_owned()) {
+    if state.window.show_once(key).is_none() {
         return;
     }
     if state.client.filter().negotiated().show_message {

@@ -3,9 +3,11 @@
 
 import {
   commands,
+  type Disposable,
   type ExtensionContext,
   LanguageClient,
   type LanguageClientOptions,
+  type MessageItem,
   services,
   type ServerOptions,
   window,
@@ -106,6 +108,43 @@ export async function activate(context: ExtensionContext): Promise<void> {
     },
   };
   const client = new LanguageClient("vlie", "Vlie", serverOptions, clientOptions);
+
+  let messageRequest: Disposable | undefined;
+  client.registerFeature({
+    fillClientCapabilities() {
+      // coc.nvim already declares its window capabilities.
+    },
+    initialize() {
+      // coc.nvim only accepts request handlers once the connection is running.
+      messageRequest = client.onRequest(
+        "window/showMessageRequest",
+        async (params: { type: number; message: string; actions?: MessageItem[] }) => {
+          const actions = params.actions ?? [];
+          const show =
+            params.type === 1
+              ? window.showErrorMessage
+              : params.type === 2
+                ? window.showWarningMessage
+                : window.showInformationMessage;
+          const answer = await show(params.message, ...actions);
+          if (
+            params.type === 1 &&
+            actions.length === 2 &&
+            actions[0]?.title === "Show Log" &&
+            actions[1]?.title === "Retry" &&
+            answer?.title === "Show Log"
+          ) {
+            output.show();
+          }
+          return answer ?? null;
+        },
+      );
+    },
+    dispose() {
+      messageRequest?.dispose();
+      messageRequest = undefined;
+    },
+  });
 
   // coc.nvim's `restart` starts again without stopping the old connection.
   const restart = async (): Promise<void> => {
