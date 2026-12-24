@@ -135,16 +135,21 @@ pub(super) fn type_receiver_call<'db>(
     if members.is_empty() {
         return None;
     }
-    let arg_types: Vec<Type<'db>> = call
-        .arg_tys
-        .iter()
-        .map(|t| super::overload::arg_type(ctx, t))
-        .collect();
-    let selection = super::overload::CallSelection::among(
+    let mut candidates: Vec<_> = members.iter().map(|m| m.candidate.clone()).collect();
+    for candidate in &mut candidates {
+        apply_argument_mapping(ctx, candidate, call.expr_id, call.args);
+    }
+    let witnesses = super::overload::explicit_type_arg_types(
         ctx,
-        members.iter().map(|m| m.candidate.clone()).collect(),
-        &arg_types,
+        call.type_args,
+        ctx.expr_position(call.expr_id),
+    );
+    let selection = super::overload::CallSelection::of_candidates(
+        ctx,
+        candidates,
+        call.arg_tys,
         call.args,
+        &witnesses,
     );
     let chosen = match fallback {
         ArityFallback::Refused => selection.applicable_candidate(),
@@ -152,8 +157,21 @@ pub(super) fn type_receiver_call<'db>(
     };
     let Some(candidate) = chosen.cloned() else {
         return match fallback {
-            ArityFallback::Refused => None,
+            ArityFallback::Refused => {
+                ctx.in_progress
+                    .refused_call_candidates
+                    .entry(call.expr_id)
+                    .or_default()
+                    .extend(members.iter().map(|member| member.candidate.name.clone()));
+                None
+            }
             ArityFallback::Allowed => {
+                selection.record_navigation_candidates(
+                    ctx,
+                    call.expr_id,
+                    members.iter().map(|member| member.candidate.name.clone()),
+                    call.args,
+                );
                 Some(InferTy::Resolved(members[0].candidate.result.read(ctx)))
             }
         };
@@ -184,6 +202,12 @@ pub(super) fn type_receiver_call<'db>(
         call.type_args,
         lookup.written,
     )?;
+    selection.record_navigation_candidates(
+        ctx,
+        call.expr_id,
+        members.iter().map(|member| member.candidate.name.clone()),
+        call.args,
+    );
     Some(match result {
         InferTy::Resolved(t) => {
             InferTy::Resolved(crate::context::substitute_enclosing(ctx.db, outer, t))

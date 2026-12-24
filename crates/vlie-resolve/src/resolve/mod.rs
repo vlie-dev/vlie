@@ -566,17 +566,17 @@ fn walk_scope_tower_locals<'db>(
 /// (hidden). It remains accessible only via explicit `this@label`.
 fn walk_implicit_receivers<'db>(
     db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
-    func: FunctionLoc<'db>,
-    bws: &BodyWithSourceMap<'db>,
-    scope: ScopeIdx<'db>,
+    site: &UseSite<'_, 'db>,
     name: &str,
     enforce_visibility: bool,
+    select: &dyn Fn(SmallVec<[ResolvedName<'db>; 1]>) -> SmallVec<[ResolvedName<'db>; 1]>,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
-    let from_file = func.file(db);
-    let from_package = shared::package_to_string(&file_import_map.package);
-    let static_receivers = receivers::compute_static_receivers(db, file_import_map, func);
-    for receiver in receivers::receivers_in_force(db, from_file, bws, scope, &static_receivers) {
+    let from_file = site.func.file(db);
+    let from_package = shared::package_to_string(&site.imports.package);
+    let static_receivers = receivers::compute_static_receivers(db, site.imports, site.func);
+    for receiver in
+        receivers::receivers_in_force(db, from_file, site.body, site.scope, &static_receivers)
+    {
         let owner = receiver.type_id;
         // A dispatch receiver's inherited members are the enclosing class's,
         // the next step's.
@@ -595,6 +595,7 @@ fn walk_implicit_receivers<'db>(
                         _ => None,
                     })
                     .collect();
+            let found = select(found);
             if !found.is_empty() {
                 return found;
             }
@@ -602,7 +603,7 @@ fn walk_implicit_receivers<'db>(
         }
         let decl = vlie_def::type_decl_from(db, from_file, owner);
         let found: SmallVec<[ResolvedName<'db>; 1]> = decl
-            .members_named_in(db, file_import_map.language, &Name::new(name))
+            .members_named_in(db, site.imports.language, &Name::new(name))
             .iter()
             .filter(|m| {
                 !enforce_visibility
@@ -613,6 +614,7 @@ fn walk_implicit_receivers<'db>(
                 member_index: m.member_index,
             })
             .collect();
+        let found = select(found);
         if !found.is_empty() {
             return found;
         }

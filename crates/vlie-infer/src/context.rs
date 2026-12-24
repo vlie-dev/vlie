@@ -287,6 +287,10 @@ pub(crate) struct InProgressResult<'db> {
     pub expr_tys: ArenaMap<ExprId<'db>, InferTy<'db>>,
     /// Call expression → resolved definition.
     pub call_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
+    /// Calls without a uniquely selected overload, for navigation.
+    pub call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_resolve::ResolvedName<'db>>>,
+    /// Receiver candidates rejected before a later Kotlin scope is considered.
+    pub refused_call_candidates: FxHashMap<ExprId<'db>, Vec<vlie_resolve::ResolvedName<'db>>>,
     /// Path expression → resolved definition.
     pub path_resolutions: ArenaMap<ExprId<'db>, vlie_resolve::ResolvedName<'db>>,
     /// Field access expression → (owner TypeId, member_index).
@@ -344,6 +348,8 @@ impl<'db> InProgressResult<'db> {
         InProgressResult {
             expr_tys: ArenaMap::default(),
             call_resolutions: ArenaMap::default(),
+            call_candidates: FxHashMap::default(),
+            refused_call_candidates: FxHashMap::default(),
             path_resolutions: ArenaMap::default(),
             field_resolutions: ArenaMap::default(),
             method_ref_resolutions: ArenaMap::default(),
@@ -1559,8 +1565,51 @@ impl<'db> InferenceContext<'db> {
                 })
                 .collect(),
         );
+        let call_candidates = SparseMap::from_entries(
+            self.in_progress
+                .call_candidates
+                .into_iter()
+                .filter_map(|(expr, names)| {
+                    let mut definitions = Vec::new();
+                    for name in names {
+                        let member = match name {
+                            vlie_resolve::ResolvedName::Member {
+                                owner,
+                                member_index,
+                            }
+                            | vlie_resolve::ResolvedName::Extension {
+                                receiver: owner,
+                                member_index,
+                            } => Some((owner, member_index)),
+                            vlie_resolve::ResolvedName::TopLevelFn { file, item_index } => db
+                                .lookup_file(file)
+                                .and_then(|sf| vlie_def::source_facade(db, sf))
+                                .map(|facade| (facade, item_index)),
+                            _ => None,
+                        };
+                        if let Some((owner, index)) = member {
+                            let def = member_def_id(
+                                db,
+                                self.file,
+                                &mut members,
+                                owner,
+                                index,
+                                DefKind::Function,
+                            );
+                            if matches!(def.kind, DefKind::Function(_) | DefKind::Constructor(_))
+                                && !definitions.contains(&def)
+                            {
+                                definitions.push(def);
+                            }
+                        }
+                    }
+                    (!definitions.is_empty()).then(|| (expr, definitions.into_boxed_slice()))
+                })
+                .collect(),
+        );
         let extras = InferenceExtras {
             method_type_args,
+            call_candidates,
             method_ref_resolutions,
             constructor_resolutions,
             type_ref_resolutions: type_ref_resolutions.into_boxed_slice(),

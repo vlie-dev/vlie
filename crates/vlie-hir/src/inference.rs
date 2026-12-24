@@ -302,6 +302,8 @@ pub struct InferenceExtras<'db> {
     /// The type arguments inferred for each generic call, with the owner of
     /// the type parameters they instantiate.
     pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
+    /// Overload candidates of calls without a uniquely selected overload.
+    pub call_candidates: SparseMap<ExprId<'db>, Box<[DefId<'db>]>>,
     /// Method reference expression resolutions.
     pub method_ref_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
     /// The constructor a Java class instance creation, `this(...)`, or
@@ -421,6 +423,7 @@ impl<'db> InferenceExtras<'db> {
     /// Returns `true` when every rare table is empty.
     pub fn is_empty(&self) -> bool {
         self.method_type_args.is_empty()
+            && self.call_candidates.is_empty()
             && self.method_ref_resolutions.is_empty()
             && self.constructor_resolutions.is_empty()
             && self.type_ref_resolutions.is_empty()
@@ -507,6 +510,14 @@ impl<'db> InferenceResult<'db> {
     #[inline]
     pub fn method_type_args(&self, expr: ExprId<'db>) -> Option<&SolvedTypeArgs<'db>> {
         self.extras.as_deref()?.method_type_args.get(expr)
+    }
+
+    /// Returns overload candidates when selection could not choose one.
+    pub fn call_candidates(&self, expr: ExprId<'db>) -> &[DefId<'db>] {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.call_candidates.get(expr))
+            .map_or(&[], Box::as_ref)
     }
 
     /// Returns the resolved target of method reference `expr`, if any.
