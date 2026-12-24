@@ -209,7 +209,7 @@ pub(super) fn operator_call<'db>(
             return Some(result);
         }
     }
-    let (function, result) = super::extension::type_extension_call(ctx, call, receiver)?;
+    let (function, result) = super::extension::type_extension_call(ctx, call, receiver, false)?;
     super::call::record_call_resolution(ctx, call.expr_id, &function);
     Some(result)
 }

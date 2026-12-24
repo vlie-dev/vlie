@@ -288,8 +288,9 @@ An error key is in scope when its condition can be decided from the source files
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt, tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that kotlinc compiles without an error at the project's language version and features.
 
@@ -297,8 +298,9 @@ Vlie MUST report no error-level diagnostic on a Kotlin source file that kotlinc 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt, tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt, tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file at the project's language version and enabled features, Vlie MUST report an error-level diagnostic on that line.
 

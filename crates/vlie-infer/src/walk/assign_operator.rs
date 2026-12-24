@@ -19,7 +19,7 @@ use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
 
 use super::candidate::Candidate;
-use super::overload::CallSelection;
+use super::kotlin_call::KotlinSelection;
 
 /// Record the operator the Kotlin compound assignment `expr_id`, `target op=
 /// value`, selects. Nothing is recorded when neither operator applies, or
@@ -98,7 +98,7 @@ fn operator_result<'db>(
     let args = [value];
     let arg_types = [super::overload::arg_type(ctx, value_ty)];
     let select = |candidates: Vec<Candidate<'db>>| {
-        CallSelection::among(ctx, candidates, &arg_types, &args)
+        KotlinSelection::among(ctx, candidates, &arg_types, &args)
             .applicable_candidate()
             .map(|candidate| candidate.result.probe())
     };
@@ -152,7 +152,7 @@ fn extension_candidates<'db>(
 ) -> Vec<Candidate<'db>> {
     super::call::extensions_in_scope(ctx, expr_id, name, target_ty)
         .iter()
-        .filter_map(|resolved| super::extension::candidate(ctx, resolved))
+        .filter_map(|resolved| super::extension::candidate(ctx, expr_id, resolved))
         .collect()
 }
 

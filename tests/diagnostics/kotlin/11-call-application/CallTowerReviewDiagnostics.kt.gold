@@ -1,0 +1,17 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=23f571ac833feae7 RECURSION_IN_INLINE@6:13 NON_VARARG_SPREAD@10:27 ARGUMENT_TYPE_MISMATCH@10:28
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+class Host
+inline fun Host.loop() {
+    apply { loop() } //~ K11001
+}
+fun nonTrailing(vararg values: Int, tail: Int) {}
+fun spread(xs: IntArray) {
+    nonTrailing(1, tail = *xs) //~ K11008
+}
+
+## Diagnostics
+  (count: 2)
+K11001    KRecursionInInline                   An 'inline' function cannot call itself recursively. Remove 'inline', or restructure the recursion.  6:13..6:19    "loop()"
+K11008    KNonVarargSpread                     The spread operator '*' can only be applied in a vararg position. Remove '*', or call a vararg function.  10:27..10:30  "*xs"

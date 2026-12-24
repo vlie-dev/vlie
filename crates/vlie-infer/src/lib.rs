@@ -6989,6 +6989,56 @@ class A {
     }
 
     #[test]
+    fn comparable_extrema_choose_fixed_library_overloads() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        for (ty, callee, arguments, arity) in [
+            ("String", "maxOf", "a, b", 2),
+            ("String", "minOf", "a, b, \"x\"", 3),
+            ("Choice", "maxOf", "a, b, Choice.C", 3),
+            ("Choice", "minOf", "a, b", 2),
+        ] {
+            let source = format!(
+                "fun check(a: {ty}, b: {ty}) = {callee}({arguments})\nenum class Choice {{ A, B, C }}"
+            );
+            let (mut test_db, file) = TestDb::single_kotlin(&source);
+            if over_stdlib(&mut test_db, stdlib.clone()).is_none() {
+                return;
+            }
+            let db = test_db.db();
+            let result = inference(db, func_loc(db, file));
+            assert!(
+                result.diagnostics.is_empty(),
+                "{source}: {:?}",
+                result.diagnostics
+            );
+            let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+            let selected = result.call_resolutions.iter().find_map(|(_, def)| {
+                let DefKind::Function(member) = def.kind else {
+                    return None;
+                };
+                let declaration = vlie_def::type_decl_in(db, view, member.owner);
+                let function = declaration.kotlin_member(member.index)?.function()?;
+                (function.name == callee).then(|| {
+                    (
+                        function.value_parameters.len(),
+                        function
+                            .value_parameters
+                            .iter()
+                            .any(|p| p.vararg_element_type.is_some()),
+                    )
+                })
+            });
+            assert_eq!(
+                selected,
+                Some((arity, false)),
+                "wrong overload for {source}"
+            );
+        }
+    }
+
+    #[test]
     fn string_contains_resolves_to_the_matching_library_extension() {
         let Some(stdlib) = stdlib_jar() else {
             return;

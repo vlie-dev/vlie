@@ -79,7 +79,7 @@ impl<'db> BodyScopes<'db> {
 
     /// The nearest scope that is `scope` or encloses it and opens a block of
     /// its own, any kind but [`ScopeKind::Pattern`] and
-    /// [`ScopeKind::Declaration`], read from the index.
+    /// [`ScopeKind::Declaration`] and Kotlin declaration continuations, read from the index.
     pub fn block_scope(&self, scope: ScopeIdx<'db>) -> Option<ScopeIdx<'db>> {
         self.index.block_scope(scope)
     }
@@ -194,6 +194,7 @@ impl<'db> BodyScopes<'db> {
             kind: ScopeKind::Function,
             bindings: SmallVec::new(),
             introduced_by: None,
+            declaration_continuation: false,
         });
         Self::new(
             scopes,
@@ -216,6 +217,9 @@ pub struct ScopeData<'db> {
     pub kind: ScopeKind,
     /// Bindings introduced directly in this scope.
     pub bindings: SmallVec<[BindingId<'db>; 4]>,
+    /// The scope introduces declarations in the current lexical block.
+    /// Kotlin's statement scopes retain `Block` as their scope kind.
+    pub(crate) declaration_continuation: bool,
     /// For a Java `Pattern` scope opened after a statement, the JLS 6.3.2
     /// rule that decides whether the statement introduces the scope's
     /// bindings into the rest of its block. `None` for a scope that is

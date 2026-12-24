@@ -937,15 +937,20 @@ impl<'db> ReferenceSite<'db> {
                 return None;
             }
             let arg_tys: Vec<InferTy<'db>> = args.iter().map(|t| InferTy::Resolved(*t)).collect();
-            match super::overload::select_best_candidate(
-                ctx,
-                &candidates,
-                &arg_tys,
-                &[],
-                false,
-                receiver,
-                &[],
-            )? {
+            let selected = if java {
+                super::overload::select_best_candidate(
+                    ctx,
+                    &candidates,
+                    &arg_tys,
+                    &[],
+                    false,
+                    receiver,
+                    &[],
+                )
+            } else {
+                super::kotlin_call::select_reference(ctx, &candidates, args, receiver)
+            };
+            match selected? {
                 vlie_resolve::ResolvedName::Member {
                     owner,
                     member_index,
@@ -4627,7 +4632,7 @@ fn bare_param_refs<'db>(
     super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args)
         .into_iter()
         .filter_map(|candidate| {
-            let params = super::overload::declared_param_refs(ctx, &candidate.name)?;
+            let params = super::kotlin_call::declared_param_refs(ctx, &candidate.name)?;
             Some((candidate.name, params))
         })
         .collect()

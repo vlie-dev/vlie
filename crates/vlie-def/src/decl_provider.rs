@@ -3871,15 +3871,23 @@ impl DeclProvider for BytecodeTypeDecl {
         _db: &dyn Db,
         member_index: u32,
     ) -> Option<Vec<vlie_stubs::KotlinValueParam>> {
-        let func = self
+        let info = self
             .stub
             .members
             .get(member_index as usize)?
             .kotlin_info
-            .as_ref()?
-            .function()?;
+            .as_ref()?;
+        let parameters = match info {
+            vlie_stubs::kotlin_model::KotlinMemberInfo::Function(function) => {
+                &function.value_parameters
+            }
+            vlie_stubs::kotlin_model::KotlinMemberInfo::Constructor(constructor) => {
+                &constructor.value_parameters
+            }
+            _ => return None,
+        };
         Some(
-            func.value_parameters
+            parameters
                 .iter()
                 .map(|param| vlie_stubs::KotlinValueParam {
                     name: param.name.clone(),
