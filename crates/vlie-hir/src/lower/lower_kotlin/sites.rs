@@ -49,6 +49,18 @@ pub(crate) fn record<'db>(
     }
     // Inference classifies only a simple name from the syntax.
     for (id, expr) in body.exprs.iter() {
+        // `it()` has no expression for its callee, so the call stands for it.
+        if let Expr::Call {
+            receiver: None,
+            method_name,
+            ..
+        } = expr
+            && method_name.as_str() == "it"
+            && let Some(node) = node_of(id)
+            && let Some(first) = implicit_lambdas.first_use(&node, id)
+        {
+            sites.implicit_it.insert(id, first);
+        }
         let Expr::Path(path) = expr else {
             continue;
         };

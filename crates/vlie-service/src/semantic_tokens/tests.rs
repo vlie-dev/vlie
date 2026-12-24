@@ -1,0 +1,457 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use rowan::TextSize;
+use vlie_salsa::TestDb;
+
+use super::*;
+
+fn classes(text: &str, tokens: &[SemanticToken]) -> Vec<(String, TokenType, u32)> {
+    tokens
+        .iter()
+        .map(|t| (text[t.range].to_owned(), t.kind, t.modifiers))
+        .collect()
+}
+
+fn class_at(text: &str, tokens: &[SemanticToken], needle: &str, nth: usize) -> (TokenType, u32) {
+    let start = TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32);
+    let token = tokens
+        .iter()
+        .find(|t| t.range.start() == start)
+        .unwrap_or_else(|| panic!("no token at {needle:?}: {:?}", classes(text, tokens)));
+    (token.kind, token.modifiers)
+}
+
+#[test]
+fn lexical_tokens_gain_outline_then_references() {
+    use AvailabilityLevel::*;
+    let text = "class Box { int value; int f() { return value; } }";
+    let mut db = TestDb::at_availability(Lexical);
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    let tokens = |db: &TestDb| semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    assert!(tokens(&db).is_empty());
+    db.set_availability(OpenFilesParsed);
+    let lexical = tokens(&db);
+    assert_eq!(class_at(text, &lexical, "class", 0).0, TokenType::Keyword);
+    assert!(
+        classes(text, &lexical)
+            .iter()
+            .all(|(name, _, _)| name != "Box")
+    );
+    db.set_availability(FullyParsed);
+    let outline = tokens(&db);
+    assert_eq!(class_at(text, &outline, "Box", 0).0, TokenType::Class);
+    assert_eq!(
+        classes(text, &outline)
+            .iter()
+            .filter(|(name, _, _)| name == "value")
+            .count(),
+        1
+    );
+    db.set_availability(FullSemantic);
+    assert_eq!(
+        class_at(text, &tokens(&db), "value", 1).0,
+        TokenType::Property
+    );
+}
+
+#[test]
+fn the_legend_appends_the_custom_modifiers() {
+    assert_eq!(
+        TOKEN_MODIFIERS[9..],
+        ["defaultLibrary", "smartCast", "mutable"]
+    );
+    assert_eq!(TOKEN_MODIFIERS[0], "declaration");
+    for (bit, name) in [
+        (modifier::DECLARATION, "declaration"),
+        (modifier::DEFAULT_LIBRARY, "defaultLibrary"),
+        (modifier::SMART_CAST, "smartCast"),
+        (modifier::MUTABLE, "mutable"),
+    ] {
+        assert_eq!(TOKEN_MODIFIERS[bit.trailing_zeros() as usize], name);
+    }
+}
+
+fn kotlin_tokens(text: &str) -> Vec<SemanticToken> {
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    semantic_tokens(db.db(), &SyntaxDocument::File(file), None)
+}
+
+/// Whether the `nth` `needle` of `text` carries `bit`.
+#[track_caller]
+fn has(text: &str, tokens: &[SemanticToken], needle: &str, nth: usize, bit: u32) -> bool {
+    class_at(text, tokens, needle, nth).1 & bit != 0
+}
+
+/// REQ-9946.
+#[test]
+fn a_smart_cast_marks_only_the_narrowed_use() {
+    let text = "fun f(x: Any, s: String?) {\n  if (x is String) x.length\n  x.hashCode()\n  \
+                if (s != null) s.length\n  s?.length\n}";
+    let tokens = kotlin_tokens(text);
+    let cast = modifier::SMART_CAST;
+    assert!(!has(text, &tokens, "x is", 0, cast));
+    assert!(has(text, &tokens, "x.length", 0, cast));
+    assert!(!has(text, &tokens, "x.hashCode", 0, cast));
+    assert!(!has(text, &tokens, "s != null", 0, cast));
+    assert!(has(text, &tokens, "s.length", 0, cast));
+    assert!(!has(text, &tokens, "s?.length", 0, cast));
+}
+
+/// A test the declared type already passes narrows nothing, and neither
+/// does one that is impossible.
+#[test]
+fn a_cast_that_narrows_nothing_is_not_marked() {
+    let text = "class C { var p: String? = null\n  fun f(s: String) { if (s is Any) s.length\n    \
+                if (p != null) p.length }\n}\n\
+                fun g() { var v: Any = 1\n  val run = { v = 2 }\n  if (v is String) v.length\n}";
+    let tokens = kotlin_tokens(text);
+    let cast = modifier::SMART_CAST;
+    assert!(!has(text, &tokens, "s.length", 0, cast));
+    assert!(!has(text, &tokens, "p.length", 0, cast));
+    assert!(!has(text, &tokens, "v.length", 0, cast));
+}
+
+#[test]
+fn smart_casts_mark_every_kind_of_name() {
+    let text = "open class B\nclass S : B()\nclass C(val p: String?, val q: B) {\n  \
+                fun f() { if (p != null) p.length\n    if (this.p != null) this.p.length\n    \
+                if (q is S) q.hashCode() }\n}\n\
+                fun run(x: (B) -> Unit) {}\n\
+                fun g(h: (() -> Unit)?, a: Any) {\n  \
+                run { if (it is S) it.hashCode() }\n  if (h != null) h()\n  \
+                if (a !is String) return\n  a.length\n  \
+                val o = object { fun k() = a.length }\n}";
+    let tokens = kotlin_tokens(text);
+    let cast = modifier::SMART_CAST;
+    assert!(has(text, &tokens, "p.length", 0, cast));
+    assert!(has(text, &tokens, "p.length", 1, cast));
+    assert!(has(text, &tokens, "q.hashCode", 0, cast));
+    assert!(has(text, &tokens, "it.hashCode", 0, cast));
+    // The guard's `it` names no symbol, so it has no token at all.
+    let guard = TextSize::from(text.find("it is").unwrap() as u32);
+    assert!(tokens.iter().all(|t| t.range.start() != guard));
+    assert!(has(text, &tokens, "h()", 0, cast));
+    assert!(has(text, &tokens, "a.length", 0, cast));
+    assert!(has(text, &tokens, "a.length", 1, cast));
+}
+
+/// REQ-9946.
+#[test]
+fn each_use_of_a_var_local_is_mutable() {
+    let text = "class C(var p: Int) { fun f(a: Int) {\n  var count = a\n  val total = a\n  \
+                var (x, y) = Pair(1, 2)\n  count = count + total + x + y + p\n  count++\n}\n}";
+    let tokens = kotlin_tokens(text);
+    let mutable = modifier::MUTABLE;
+    assert!(!has(text, &tokens, "count =", 0, mutable));
+    assert!(has(text, &tokens, "count =", 1, mutable));
+    assert!(has(text, &tokens, "count + total", 0, mutable));
+    assert!(has(text, &tokens, "count++", 0, mutable));
+    assert!(has(text, &tokens, "x + y", 0, mutable));
+    assert!(has(text, &tokens, "y + p", 0, mutable));
+    assert!(!has(text, &tokens, "a\n  val", 0, mutable));
+    assert!(!has(text, &tokens, "total + x", 0, mutable));
+    assert!(!has(text, &tokens, "p\n  count++", 0, mutable));
+}
+
+#[test]
+fn java_tokens_take_no_kotlin_modifier() {
+    let text = "class A { void f(Object o) { int n = 0; n++; \
+                if (o instanceof String) { o.hashCode(); } if (o != null) o.hashCode(); } }";
+    let mut db = TestDb::new();
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    let custom = modifier::SMART_CAST | modifier::MUTABLE;
+    assert!(
+        tokens.iter().all(|t| t.modifiers & custom == 0),
+        "{:?}",
+        classes(text, &tokens)
+    );
+}
+
+/// BUG-0920: an enum's implied `values` and `valueOf` leave its body's
+/// tokens alone, where one token over the whole enum hid them all.
+#[test]
+fn an_enum_keeps_the_tokens_of_its_body() {
+    let text = "enum E { ONE; int size() { return 1; } }";
+    let mut db = TestDb::new();
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    assert!(
+        tokens.iter().all(|t| !t
+            .range
+            .contains_range(TextRange::new(0.into(), TextSize::of(text)))),
+        "{:?}",
+        classes(text, &tokens)
+    );
+    assert_eq!(
+        class_at(text, &tokens, "size", 0),
+        (TokenType::Method, modifier::DECLARATION)
+    );
+}
+
+#[test]
+fn names_get_the_class_their_declaration_gives() {
+    let text = "package p;\n/** Doc. */\nclass A<T> {\n  static final int MAX = 1;\n  int count;\n  \
+                void run(T item) { int local = MAX; count = local; outer: for (;;) { break outer; } }\n}";
+    let mut db = TestDb::new();
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    assert_eq!(class_at(text, &tokens, "p;", 0), (TokenType::Namespace, 0));
+    assert_eq!(
+        class_at(text, &tokens, "/**", 0),
+        (TokenType::Comment, modifier::DOCUMENTATION)
+    );
+    assert_eq!(
+        class_at(text, &tokens, "A<", 0),
+        (TokenType::Class, modifier::DECLARATION)
+    );
+    assert_eq!(
+        class_at(text, &tokens, "T>", 0),
+        (TokenType::TypeParameter, modifier::DECLARATION)
+    );
+    assert_eq!(
+        class_at(text, &tokens, "T item", 0),
+        (TokenType::TypeParameter, 0)
+    );
+    assert_eq!(
+        class_at(text, &tokens, "MAX;", 0),
+        (TokenType::Property, modifier::READONLY | modifier::STATIC)
+    );
+    assert_eq!(
+        class_at(text, &tokens, "count =", 0),
+        (TokenType::Property, modifier::MODIFICATION)
+    );
+    assert_eq!(class_at(text, &tokens, "item", 0).0, TokenType::Parameter);
+    assert_eq!(
+        class_at(text, &tokens, "local;", 0),
+        (TokenType::Variable, modifier::READONLY)
+    );
+    assert_eq!(class_at(text, &tokens, "outer:", 0), (TokenType::Label, 0));
+    assert_eq!(class_at(text, &tokens, "outer;", 0), (TokenType::Label, 0));
+    assert_eq!(class_at(text, &tokens, "1;", 0), (TokenType::Number, 0));
+    assert_eq!(
+        class_at(text, &tokens, "static", 0),
+        (TokenType::Keyword, 0)
+    );
+    // Ranges never overlap.
+    let all = classes(text, &tokens);
+    for pair in tokens.windows(2) {
+        assert!(pair[0].range.end() <= pair[1].range.start(), "{all:?}");
+    }
+}
+
+#[test]
+fn kotlin_modifiers_and_labels_are_classified() {
+    let text = "class K { suspend fun go() { loop@ for (i in 0..1) { break@loop } } }";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    assert_eq!(class_at(text, &tokens, "suspend", 0).0, TokenType::Keyword);
+    assert_eq!(
+        class_at(text, &tokens, "go", 0),
+        (TokenType::Method, modifier::DECLARATION)
+    );
+    assert_eq!(class_at(text, &tokens, "loop@", 0).0, TokenType::Label);
+}
+
+/// BUG-0925: a Kotlin local is a `variable` at its declaration, a `val`
+/// one `readonly`, whether declared alone, destructured or as a loop
+/// variable (SPC-0320).
+#[test]
+fn kotlin_locals_are_variables_at_their_declaration() {
+    let text = "fun go(xs: List<Int>) {\n  val total = 1\n  var count = 0\n  \
+                val (first, second) = Pair(1, 2)\n  for (item in xs) { count += item }\n}";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    let val = modifier::DECLARATION | modifier::READONLY;
+    assert_eq!(
+        class_at(text, &tokens, "total", 0),
+        (TokenType::Variable, val)
+    );
+    assert_eq!(
+        class_at(text, &tokens, "count", 0),
+        (TokenType::Variable, modifier::DECLARATION)
+    );
+    assert_eq!(
+        class_at(text, &tokens, "first", 0),
+        (TokenType::Variable, val)
+    );
+    assert_eq!(class_at(text, &tokens, "item", 0).0, TokenType::Variable);
+}
+
+/// A destructured name is read-only unless its own declaration is a
+/// `var`; a `for` loop's never takes the keyword of an unrelated
+/// declaration before it.
+#[test]
+fn destructured_names_take_their_own_declarations_keyword() {
+    let text = "fun go(m: Map<Int, Int>) {\n  var n = 0\n  for ((k, v) in m) { n += k }\n  \
+                var (a, b) = Pair(1, 2)\n}";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
+    let val = modifier::DECLARATION | modifier::READONLY;
+    assert_eq!(class_at(text, &tokens, "k,", 0), (TokenType::Variable, val));
+    assert_eq!(
+        class_at(text, &tokens, "a,", 0),
+        (TokenType::Variable, modifier::DECLARATION)
+    );
+}
+
+/// A call of a local value names the local: bare, captured, on a receiver
+/// and through `invoke`.
+#[test]
+fn a_call_of_a_local_value_names_the_local() {
+    let text = "class S { operator fun invoke() {} }\n\
+                fun f(x: String) {\n  var g = {}\n  val h = {}\n  g()\n  h()\n  \
+                var block: String.() -> Unit = {}\n  x.block()\n  var s = S()\n  s()\n  \
+                val o = object { fun run() = g() }\n}";
+    let tokens = kotlin_tokens(text);
+    let variable = TokenType::Variable;
+    let mutable = modifier::MUTABLE;
+    assert_eq!(class_at(text, &tokens, "g()", 0), (variable, mutable));
+    assert_eq!(
+        class_at(text, &tokens, "h()", 0),
+        (variable, modifier::READONLY)
+    );
+    assert_eq!(class_at(text, &tokens, "block()", 0), (variable, mutable));
+    assert_eq!(class_at(text, &tokens, "s()", 0), (variable, mutable));
+    assert_eq!(class_at(text, &tokens, "g()", 1), (variable, mutable));
+}
+
+#[test]
+fn a_call_of_a_local_function_is_a_function() {
+    let text = "fun f() { fun go() {}\n  go() }";
+    let tokens = kotlin_tokens(text);
+    assert_eq!(class_at(text, &tokens, "go()", 1), (TokenType::Function, 0));
+}
+
+#[test]
+fn a_smart_cast_marks_a_called_name() {
+    let text = "class S { operator fun invoke() {} }\n\
+                class C(val p: (() -> Unit)?, val q: Any) {\n  \
+                fun f() { if (p != null) p()\n    if (this.p != null) this.p()\n    \
+                if (q is () -> Unit) { q(); this.q() } }\n}\n\
+                fun run(x: ((() -> Unit)?) -> Unit) {}\n\
+                fun g(h: (() -> Unit)?, a: Any, t: Any) {\n  \
+                run { if (it != null) it() }\n  if (h == null) return\n  \
+                val o = object { fun r() = h() }\n  \
+                if (a is () -> Unit) a()\n  if (t is S) t()\n}";
+    let tokens = kotlin_tokens(text);
+    let cast = modifier::SMART_CAST;
+    for (needle, nth) in [
+        ("p()", 0),
+        ("p()", 1),
+        ("q()", 0),
+        ("q()", 1),
+        ("it()", 0),
+        ("h()", 0),
+        ("a()", 0),
+        // The first `t()` is the end of `it()`.
+        ("t()", 1),
+    ] {
+        assert!(has(text, &tokens, needle, nth, cast), "{needle} {nth}");
+    }
+}
+
+/// A captured `var` is unstable only from the closure that reassigns it, so
+/// a read or a call before that closure keeps its smart cast.
+#[test]
+fn a_captured_var_is_marked_until_a_closure_reassigns_it() {
+    let text = "fun f() {\n  var v: Any = 1\n  var g: (() -> Unit)? = {}\n  \
+                if (v is String) v.length\n  if (g != null) g()\n  \
+                val run = { v = 2; g = null }\n  \
+                if (v is String) v.hashCode()\n  if (g != null) g.invoke()\n}";
+    let tokens = kotlin_tokens(text);
+    let cast = modifier::SMART_CAST;
+    assert!(has(text, &tokens, "v.length", 0, cast));
+    assert!(has(text, &tokens, "g()", 0, cast));
+    assert!(!has(text, &tokens, "v.hashCode", 0, cast));
+    assert!(!has(text, &tokens, "g.invoke", 0, cast));
+}
+
+/// A short template entry is a use of its name like any other.
+#[test]
+fn a_template_entry_takes_the_modifiers_of_its_use() {
+    let text = "fun f(a: Any) {\n  var n = 1\n  if (a is String) \"got $a and $n\"\n}";
+    let tokens = kotlin_tokens(text);
+    assert_eq!(
+        class_at(text, &tokens, "a and", 0),
+        (
+            TokenType::Parameter,
+            modifier::READONLY | modifier::SMART_CAST
+        )
+    );
+    assert_eq!(
+        class_at(text, &tokens, "n\"", 0),
+        (TokenType::Variable, modifier::MUTABLE)
+    );
+}
+
+fn java_tokens(text: &str) -> Vec<SemanticToken> {
+    let mut db = TestDb::new();
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    semantic_tokens(db.db(), &SyntaxDocument::File(file), None)
+}
+
+/// The `(type, modifiers)` of every token whose text is `name`.
+fn every(text: &str, tokens: &[SemanticToken], name: &str) -> Vec<(TokenType, u32)> {
+    tokens
+        .iter()
+        .filter(|t| &text[t.range] == name)
+        .map(|t| (t.kind, t.modifiers))
+        .collect()
+}
+
+#[test]
+fn an_effectively_final_java_local_is_readonly() {
+    use TokenType::{Parameter, Variable};
+    use modifier::{DECLARATION, MODIFICATION, READONLY};
+    let text = "class A {\n  void use(int v) {}\n  void run(int kept, int moved) {\n    \
+                int n = 1; use(n);\n    for (int i = 0; i < 3; i++) use(i);\n    \
+                final int f = 2; use(f);\n    int late; late = 3; use(late);\n    \
+                int a = 1, b = 2; b = a;\n    moved = kept;\n  }\n}";
+    let tokens = java_tokens(text);
+    let readonly = |kind| vec![(kind, DECLARATION | READONLY), (kind, READONLY)];
+    assert_eq!(every(text, &tokens, "n"), readonly(Variable));
+    assert_eq!(every(text, &tokens, "f"), readonly(Variable));
+    assert_eq!(every(text, &tokens, "a"), readonly(Variable));
+    assert_eq!(every(text, &tokens, "kept"), readonly(Parameter));
+    assert_eq!(
+        every(text, &tokens, "i"),
+        [
+            (Variable, DECLARATION),
+            (Variable, 0),
+            (Variable, MODIFICATION),
+            (Variable, 0)
+        ]
+    );
+    assert_eq!(
+        every(text, &tokens, "b"),
+        [(Variable, DECLARATION), (Variable, MODIFICATION)]
+    );
+    assert_eq!(
+        every(text, &tokens, "moved"),
+        [(Parameter, DECLARATION), (Parameter, MODIFICATION)]
+    );
+    // Assigned once after a declaration with no value.
+    assert_eq!(
+        every(text, &tokens, "late"),
+        [
+            (Variable, DECLARATION | READONLY),
+            (Variable, MODIFICATION | READONLY),
+            (Variable, READONLY)
+        ]
+    );
+}

@@ -444,7 +444,7 @@ When availability advances, the server MUST send `workspace/semanticTokens/refre
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/semantic_tokens.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/semantic_tokens/tests.rs, crates/vlie-lsp/tests/it/session.rs]
 
 The server MUST serve lexical semantic tokens for an open file before name resolution for the open file is available.
 

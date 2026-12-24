@@ -479,6 +479,46 @@ pub(crate) fn resolve_narrow_target<'db>(
     })
 }
 
+/// The place the property a call names holds, for `f()` on an implicit
+/// dispatch receiver of `owner` and for `this.f()`, as
+/// [`resolve_narrow_target`] keys a read of it.
+pub(super) fn callee_narrow_target<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    owner: TypeId<'db>,
+) -> Option<NarrowTarget<'db>> {
+    let body = &ctx.bwsm.body;
+    let Expr::Call {
+        receiver,
+        method_name,
+        ..
+    } = &body.exprs[call]
+    else {
+        return None;
+    };
+    let (kind, receiver) = match *receiver {
+        None => (
+            ImplicitReceiverKind::Dispatch,
+            dispatch_receiver_id(ctx, owner),
+        ),
+        Some(this) => {
+            let Expr::This { qualifier } = &body.exprs[this] else {
+                return None;
+            };
+            let (kind, ty) = kotlin_this(ctx, this, qualifier.as_deref())?;
+            let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+                return None;
+            };
+            (kind, *base)
+        }
+    };
+    Some(NarrowTarget::Property {
+        receiver,
+        kind,
+        name: method_name.clone(),
+    })
+}
+
 /// The enclosing dispatch receiver that owns or inherits `owner`, falling back
 /// to `owner` itself for non-instance owners such as top-level file facades.
 fn dispatch_receiver_id<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> TypeId<'db> {

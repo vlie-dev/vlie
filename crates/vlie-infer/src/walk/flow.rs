@@ -2353,7 +2353,8 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
     else {
         return;
     };
-    let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
+    let target = crate::refinements::NarrowTarget::Local(binding);
+    let narrowed = ctx.callee_type(call_expr, &target, base);
     if !matches!(narrowed.kind(ctx.db), TypeKind::Function { .. }) {
         return;
     }
@@ -2369,19 +2370,10 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
             ));
         return;
     }
-    let range = ctx.expr_diagnostic_range(call_expr);
-    let read = crate::refinements::LocalRead {
-        scope: ctx.bwsm.scopes.scope_of(call_expr),
-        at: range.start(),
-        narrowed_to_non_null: true,
-    };
     if base.nullability(ctx.db) == Nullability::Nullable
-        && ctx
-            .captured_mutable_locals
-            .is_unstable(binding, &ctx.bwsm.scopes, &read, |lambda| {
-                ctx.in_place_closures.contains(&lambda)
-            })
+        && super::resolve::is_unstable_local_read(ctx, binding, call_expr, narrowed)
     {
+        let range = ctx.expr_diagnostic_range(call_expr);
         let display = ctx.type_printer().display_type(narrowed);
         let name = ctx.bwsm.body.bindings[binding].name.clone();
         ctx.in_progress

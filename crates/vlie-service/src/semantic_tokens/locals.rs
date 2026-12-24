@@ -70,6 +70,9 @@ pub(super) fn class<'db>(
     if node.is_none() && !java {
         return None;
     }
+    if body.source_map.is_kotlin_local_function(binding) {
+        return Some((TokenType::Function, 0));
+    }
     let parameter = node.is_some_and(|node| {
         matches!(
             node.kind(),
@@ -85,5 +88,12 @@ pub(super) fn class<'db>(
     // (JLS 4.12.4). In Kotlin only the declaration says.
     let readonly = !body.body.bindings[binding].is_mutable
         || java && !vlie_cfg::not_effectively_final_locals(db, body_owner).contains(&binding);
-    Some((kind, if readonly { modifier::READONLY } else { 0 }))
+    let bits = if readonly {
+        modifier::READONLY
+    } else if !java && !parameter {
+        modifier::MUTABLE
+    } else {
+        0
+    };
+    Some((kind, bits))
 }

@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-6151,
@@ -90,7 +90,7 @@ A Kotlin type mismatch caused solely by nullability reports `K12001` rather than
 
 ### K12006 UnsafeImplicitInvokeCall
 
-- **Trigger:** A receiverless `Call` whose callee resolves to `ResolvedName::Local` with a flow-narrowed `Nullable` function type. (REQ-6156)
+- **Trigger:** A receiverless `Call` whose callee resolves to `ResolvedName::Local`, or is the implicit `it` of a lambda, with a flow-narrowed `Nullable` function type. (REQ-6156)
 - **Message:** `"Implicit 'invoke' on a value of nullable function type '{0}'. Use '?.invoke', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`.
 

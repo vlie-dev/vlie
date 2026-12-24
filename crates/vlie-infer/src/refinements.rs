@@ -119,6 +119,11 @@ impl<'db> TypeRefinementMap<'db> {
             .is_some_and(|l| l.narrowings.contains_key(target))
     }
 
+    /// The facts of the current layer.
+    pub(crate) fn top(&self) -> Option<&RefinementLayer<'db>> {
+        self.layers.last()
+    }
+
     /// Compute the effective type of `binding` given its declared `base_type`.
     ///
     /// Applies all active narrowings as intersections. `NotNull` strips the
@@ -154,12 +159,20 @@ impl<'db> TypeRefinementMap<'db> {
         base_type: Type<'db>,
         db: &'db dyn Db,
     ) -> Type<'db> {
-        let narrowings = match self.layers.last() {
-            Some(layer) => match layer.narrowings.get(target) {
-                Some(n) => n,
-                None => return base_type,
-            },
-            None => return base_type,
+        self.narrowed_type_in(self.layers.last(), target, base_type, db)
+    }
+
+    /// [`narrowed_type_target`](Self::narrowed_type_target) under the facts of
+    /// `layer`, a snapshot of an earlier point.
+    pub(crate) fn narrowed_type_in(
+        &self,
+        layer: Option<&RefinementLayer<'db>>,
+        target: &NarrowTarget<'db>,
+        base_type: Type<'db>,
+        db: &'db dyn Db,
+    ) -> Type<'db> {
+        let Some(narrowings) = layer.and_then(|layer| layer.narrowings.get(target)) else {
+            return base_type;
         };
 
         let mut result = base_type;
