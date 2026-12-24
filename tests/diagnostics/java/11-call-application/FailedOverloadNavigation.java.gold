@@ -1,0 +1,19 @@
+## Source
+//! verdict: javac 25.0.5 reject h=041303ae35ea743b compiler.err.cant.apply.symbols(-,kindname.method)@9:9 compiler.err.ref.ambiguous@10:9
+class X {}
+class Y {}
+class Z {}
+class A {
+    void f(X x) {}
+    void f(Y y) {}
+    void g(Z z, X x) {
+        f(z); //~ J11002
+        f(null); //~ J11006
+        f(x);
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J11002    NoApplicableOverload                 No suitable method 'f' found for 'f(Z)'. Adjust the argument types, or add a matching overload.  9:9..9:13     "f(z)"
+J11006    AmbiguousMethodInvocation            Reference to 'f' is ambiguous: two overloads match. Add a cast to select one.  10:9..10:16   "f(null)"

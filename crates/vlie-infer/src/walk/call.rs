@@ -1111,10 +1111,31 @@ pub(super) fn infer_call_combine<'db>(
     type_args: &[vlie_def::TypeRef],
 ) -> InferTy<'db> {
     ctx.inferred_invocations.remove(&expr_id);
+    ctx.in_progress.call_candidates.remove(&expr_id);
+    ctx.in_progress.refused_call_candidates.remove(&expr_id);
     if !super::flow::is_java(ctx) && matches!(ctx.current_expected(), Some(InferTy::Resolved(_))) {
         ctx.targeted_calls.insert(expr_id);
     }
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
+    let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
+    if !super::flow::is_java(ctx)
+        && let Some(mut candidates) = ctx.in_progress.call_candidates.remove(&expr_id)
+    {
+        if let Some(refused) = refused {
+            candidates.extend(refused);
+        }
+        // Constructors have a class's own overload pool, independent of the
+        // functions that happen to share the class's name.
+        if !candidates.iter().any(|name| matches!(name, ResolvedName::Member { owner, member_index }
+            if ctx.type_decl(*owner).member(ctx.db, *member_index)
+                .is_some_and(|member| matches!(member.kind, vlie_def::MemberDeclKind::Constructor { .. }))))
+        {
+            super::bare_call::extend_navigation_candidates(
+                ctx, expr_id, receiver, method_name, &mut candidates,
+            );
+        }
+        ctx.in_progress.call_candidates.insert(expr_id, candidates);
+    }
     settle_unstable_smartcast_arguments(ctx, expr_id, method_name, args, &ty);
     if super::integer_literal::is_constant_call(ctx, receiver, method_name, args) {
         return InferTy::IntLiteral;
@@ -3107,6 +3128,11 @@ fn infer_call<'db>(
             super::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id));
         super::overload::CallSelection::of_candidates(ctx, lists, &arg_tys, args, &witnesses)
     });
+    if let Some(selection) = &selection {
+        selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
+    } else {
+        ctx.in_progress.call_candidates.remove(&expr_id);
+    }
     let best = sole
         .or_else(|| {
             selection
@@ -3772,6 +3798,7 @@ fn infer_constructor_call<'db>(
             ));
         return ctx.error_ty();
     }
+    record_kotlin_constructor_candidates(ctx, call, accessible, candidates.clone());
     record_constructor_call(ctx, expr_id, tid, call.args.len());
     if matches!(
         kind,
@@ -3793,6 +3820,29 @@ fn infer_constructor_call<'db>(
     }
     report_hidden_constructors(ctx, call, tid, &constructors);
     class
+}
+
+/// Retain failed Kotlin constructor selection for definition navigation.
+fn record_kotlin_constructor_candidates<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    names: &[ResolvedName<'db>],
+    mut candidates: Vec<super::candidate::Candidate<'db>>,
+) {
+    if candidates.is_empty() {
+        return;
+    }
+    for candidate in &mut candidates {
+        super::kotlin_call::apply_argument_mapping(ctx, candidate, call.expr_id, call.args);
+    }
+    let selection = super::overload::CallSelection::of_candidates(
+        ctx,
+        candidates,
+        call.arg_tys,
+        call.args,
+        &[],
+    );
+    selection.record_navigation_candidates(ctx, call.expr_id, names.iter().cloned(), call.args);
 }
 
 /// Records the constructor of the Kotlin library class `tid` that the
@@ -5396,6 +5446,8 @@ pub(super) fn diagnose_constructor_call<'db>(
         let Some(made) = made_diamond_selection(ctx, expr_id, base, args) else {
             return;
         };
+        made.selection
+            .record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
         let diagnosis = super::overload::diagnose_call_application(
             ctx,
             expr_id,
@@ -5422,6 +5474,7 @@ pub(super) fn diagnose_constructor_call<'db>(
             Some(class_type),
             &type_args,
         );
+        selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
         super::overload::diagnose_call_application(
             ctx,
             expr_id,
@@ -5610,6 +5663,14 @@ pub(super) fn check_supertype_constructor<'db>(
         arg_tys: &arg_tys,
         type_args: &[],
     };
+    let candidates: Vec<_> = constructors
+        .candidates
+        .iter()
+        .filter_map(|name| {
+            super::candidate::Candidate::of(ctx, name, super::candidate::Site::ImplicitSelf)
+        })
+        .collect();
+    record_kotlin_constructor_candidates(ctx, &call, &constructors.candidates, candidates);
     let accessible = constructors.candidates.iter().any(|name| {
         super::candidate::Candidate::of(ctx, name, super::candidate::Site::ImplicitSelf)
             .is_some_and(|candidate| super::bare_call::takes_arguments(ctx, &call, candidate))
@@ -5867,6 +5928,7 @@ fn diagnose_receiver_call<'db>(
             select_through_receiver(ctx, expr_id, receiver_type, candidates, arg_tys, args)
         }
     };
+    selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
     super::overload::diagnose_call_application(
         ctx,
         expr_id,

@@ -301,14 +301,16 @@ impl<'db> Lookup<'_, 'db> {
         if self.imports.language != Language::Java && ns != Namespace::Type {
             let found = walk_implicit_receivers(
                 db,
-                self.imports,
-                self.func,
-                self.body,
-                self.scope,
+                &super::UseSite {
+                    imports: self.imports,
+                    func: self.func,
+                    body: self.body,
+                    scope: self.scope,
+                },
                 name,
                 access,
+                &|found| self.keep(shared::filter_ns(found, ns)),
             );
-            let found = self.keep(shared::filter_ns(found, ns));
             if !found.is_empty() {
                 return found;
             }

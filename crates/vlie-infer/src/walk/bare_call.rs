@@ -334,6 +334,35 @@ fn in_scope<'db>(
     )
 }
 
+/// Collect the remaining visible overloads after Kotlin call selection fails.
+pub(super) fn extend_navigation_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    receiver: Option<ExprId<'db>>,
+    name: &str,
+    candidates: &mut Vec<ResolvedName<'db>>,
+) {
+    let receiver_type = receiver.map(|r| super::overload::arg_type(ctx, &ctx.expr_ty(r)));
+    loop {
+        ctx.db.unwind_if_revision_cancelled();
+        let layer = in_scope(ctx, expr, name, &|candidate| {
+            !candidates.contains(candidate)
+                && Candidate::of(ctx, candidate, Site::ImplicitSelf).is_some()
+                && match receiver_type {
+                    Some(receiver) => {
+                        super::call::is_extension_function(ctx, candidate)
+                            && fits_receiver(ctx, candidate, receiver)
+                    }
+                    None => is_receiver_supplied(ctx, expr, candidate),
+                }
+        });
+        if layer.is_empty() {
+            break;
+        }
+        candidates.extend(layer);
+    }
+}
+
 /// The function or function value `name` as a candidate of the bare call.
 fn candidate<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Candidate<'db>> {
     if let Some(function) = Candidate::of(ctx, name, Site::ImplicitSelf) {
