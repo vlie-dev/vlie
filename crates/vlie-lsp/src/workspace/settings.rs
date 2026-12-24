@@ -26,8 +26,8 @@ pub struct EditorSettings {
     pub telemetry: bool,
     /// `vlie.sync`: `"ask"` or `"automatic"`.
     pub sync: SyncMode,
-    /// `vlie.inlayHints.types` and `vlie.inlayHints.parameterNames`: the
-    /// kinds of inlay hint shown, each on unless set to `false` (REQ-9937).
+    /// The `vlie.inlayHints.*` kinds of inlay hint shown, each on unless set
+    /// to `false` (REQ-9937).
     pub inlay_hints: vlie_service::inlay_hints::HintKinds,
     /// `vlie.formatOnSave` enables whole-document edits before a save (REQ-9831).
     pub format_on_save: bool,
@@ -57,6 +57,8 @@ impl EditorSettings {
             inlay_hints: vlie_service::inlay_hints::HintKinds {
                 types: INLAY_HINT_TYPES.flag(sections),
                 parameter_names: INLAY_HINT_PARAMETER_NAMES.flag(sections),
+                lambda_receivers: INLAY_HINT_LAMBDA_RECEIVERS.flag(sections),
+                lambda_returns: INLAY_HINT_LAMBDA_RETURNS.flag(sections),
             },
             format_on_save: FORMAT_ON_SAVE.flag(sections),
             capture_build_diagnostics: CAPTURE_BUILD_DIAGNOSTICS.flag(sections),
@@ -164,6 +166,21 @@ const INLAY_HINT_PARAMETER_NAMES: Setting = Setting {
     description: "Show the parameter name before a literal or null argument, as an inlay hint.",
 };
 
+const INLAY_HINT_LAMBDA_RECEIVERS: Setting = Setting {
+    key: "inlayHints.lambdaReceivers",
+    kind: SettingKind::Flag(true),
+    description: "Show what `this` is in a Kotlin lambda with a receiver, as an inlay hint.",
+};
+
+const INLAY_HINT_LAMBDA_RETURNS: Setting = Setting {
+    key: "inlayHints.lambdaReturns",
+    kind: SettingKind::Flag(true),
+    description: concat!(
+        "Show the label of a Kotlin lambda before the last expression, its value, ",
+        "as an inlay hint.",
+    ),
+};
+
 const FORMAT_ON_SAVE: Setting = Setting {
     key: "formatOnSave",
     kind: SettingKind::Flag(false),
@@ -182,11 +199,13 @@ const CAPTURE_BUILD_DIAGNOSTICS: Setting = Setting {
 };
 
 /// Every editor setting the server reads (REQ-9951).
-pub const SETTINGS: [Setting; 6] = [
+pub const SETTINGS: [Setting; 8] = [
     TELEMETRY,
     SYNC,
     INLAY_HINT_TYPES,
     INLAY_HINT_PARAMETER_NAMES,
+    INLAY_HINT_LAMBDA_RECEIVERS,
+    INLAY_HINT_LAMBDA_RETURNS,
     FORMAT_ON_SAVE,
     CAPTURE_BUILD_DIAGNOSTICS,
 ];
@@ -299,6 +318,8 @@ mod tests {
                 inlay_hints: vlie_service::inlay_hints::HintKinds {
                     types: false,
                     parameter_names: false,
+                    lambda_receivers: true,
+                    lambda_returns: true,
                 },
                 format_on_save: false,
                 capture_build_diagnostics: true,
@@ -326,6 +347,8 @@ mod tests {
                 }),
                 json!(s.inlay_hints.types),
                 json!(s.inlay_hints.parameter_names),
+                json!(s.inlay_hints.lambda_receivers),
+                json!(s.inlay_hints.lambda_returns),
                 json!(s.format_on_save),
                 json!(s.capture_build_diagnostics),
             ]

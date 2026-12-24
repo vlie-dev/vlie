@@ -33,6 +33,7 @@ mod invoke;
 mod java_call;
 mod kind_check;
 mod kotlin_call;
+mod lambda_values;
 mod lint;
 mod loops;
 mod mapped_members;

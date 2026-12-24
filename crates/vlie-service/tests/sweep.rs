@@ -281,6 +281,7 @@ fn every_request_answers_soundly_at_every_token() {
                             vlie_service::inlay_hints::HintKinds {
                                 types: true,
                                 parameter_names: true,
+                                ..Default::default()
                             },
                         )
                         .into_iter()

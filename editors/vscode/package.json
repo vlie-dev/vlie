@@ -144,6 +144,18 @@
             "description": "Format the document automatically before saving via textDocument/willSaveWaitUntil.",
             "scope": "resource"
           },
+          "vlie.inlayHints.lambdaReceivers": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show what `this` is in a Kotlin lambda with a receiver, as an inlay hint.",
+            "scope": "resource"
+          },
+          "vlie.inlayHints.lambdaReturns": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show the label of a Kotlin lambda before the last expression, its value, as an inlay hint.",
+            "scope": "resource"
+          },
           "vlie.inlayHints.parameterNames": {
             "type": "boolean",
             "default": true,

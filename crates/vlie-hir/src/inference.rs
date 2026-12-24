@@ -354,6 +354,9 @@ pub struct InferenceExtras<'db> {
     /// scope of the literal's body, in a body that declares classes: a
     /// member of such a class inside the literal has it for a receiver too.
     pub lambda_receivers: SparseMap<ScopeIdx<'db>, Type<'db>>,
+    /// The Kotlin lambdas that give no value: their function type, or the
+    /// method of the interface they convert to, returns `Unit` or `void`.
+    pub discarded_lambda_values: SparseSet<ExprId<'db>>,
     /// The smart casts in force where a Kotlin body declares each of its
     /// classes that has any, which its members' bodies start from.
     pub class_facts: Box<[(InnerClass, Facts<'db>)]>,
@@ -433,6 +436,7 @@ impl<'db> InferenceExtras<'db> {
             && self.compound_assign_operators.is_empty()
             && self.lambdas_called_in_place.is_empty()
             && self.lambda_receivers.is_empty()
+            && self.discarded_lambda_values.is_empty()
             && self.class_facts.is_empty()
     }
 }
@@ -673,6 +677,15 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .and_then(|extras| extras.compound_assign_operators.get(expr).copied())
+    }
+
+    /// Whether the Kotlin lambda `lambda` gives no value (see
+    /// [`InferenceExtras::discarded_lambda_values`]).
+    #[inline]
+    pub fn discards_lambda_value(&self, lambda: ExprId<'db>) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|extras| extras.discarded_lambda_values.contains(lambda))
     }
 
     /// The receiver of the function literal whose body's scope is `scope`

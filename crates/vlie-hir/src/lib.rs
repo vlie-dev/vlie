@@ -24,6 +24,7 @@
 
 mod binding;
 mod bodies;
+mod call_labels;
 pub mod counters;
 mod def_id;
 mod expr;
