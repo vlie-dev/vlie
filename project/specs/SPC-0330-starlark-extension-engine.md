@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-5869,
@@ -90,10 +90,10 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crates        | `crates/vlie-starlark` (runtime, manifest, plugin data model), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-salsa/src/inputs.rs` (`ExtensionSet`, `ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning crates        | `crates/vlie-ext-abi` (versioned data model), `crates/vlie-starlark` (runtime, manifest, Starlark conversion), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-salsa/src/inputs.rs` (`ExtensionSet`, `ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `1.5.0`), the bundled Lombok extension, manifest validation, and live configuration watching operate across `vlie check` and `vlie lsp`.
 
@@ -103,7 +103,7 @@ This specification defines Vlie's Starlark extension engine for Java processor p
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -117,6 +117,8 @@ flowchart LR
  Ws --> Inputs["Salsa inputs: ExtensionSet, ExtensionConfigFiles"]
  Inputs --> Def["vlie-def::extensions (java_declarations, extension_config)"]
  Def <--> Star["vlie-starlark (Manifest, Extension, prelude.star)"]
+ Abi["vlie-ext-abi (ClassDecl, PluginOutput, API_VERSION)"] -.->|"data model"| Def
+ Abi -.->|"data model"| Star
  Def --> HirCfg["vlie-hir / vlie-cfg (field_init, default ctor)"]
  Def --> Res["vlie-resolve (field constants, WrittenNames)"]
  Def --> Inf["vlie-infer (processor_facts, delegates)"]
@@ -124,7 +126,9 @@ flowchart LR
  Lsp["vlie-lsp::workspace (file watchers)"] --> Inputs
 ```
 
-`vlie-starlark` depends on no other Vlie crate; it owns the manifest parser (`manifest.rs`), the stable Rust data model (`api.rs`), the Starlark prelude (`prelude.star`), value conversion (`convert.rs`), and the metered evaluator (`engine.rs`). `vlie-def/src/extensions.rs` adapts `ItemTree` declarations to and from `vlie_starlark::api` inside tracked Salsa queries, and `vlie-workspace/src/extensions.rs` loads extension sources and configuration files identically for `vlie check` and `vlie lsp` (`REQ-1457`).
+`vlie-ext-abi` owns the data model every extension runtime shares: the declaration view a plugin reads (`ClassDecl` and its member declarations), the member outputs (`Member` and the `*Out` types), the facts (`Fact`), the plugin output (`PluginOutput`), and the interface version (`API_VERSION`). It depends on no Vlie crate and on no runtime, Salsa, or `rowan`, so code that reads a plugin's output needs no Starlark.
+
+`vlie-starlark` depends on `vlie-ext-abi` and no other Vlie crate; it owns the manifest parser (`manifest.rs`), the Starlark prelude (`prelude.star`), conversion between Starlark values and the data model (`convert.rs`), and the metered evaluator (`engine.rs`). `vlie-def/src/extensions.rs` adapts `ItemTree` declarations to and from the `vlie_ext_abi` types inside tracked Salsa queries, and `vlie-workspace/src/extensions.rs` loads extension sources and configuration files identically for `vlie check` and `vlie lsp` (`REQ-1457`).
 
 ### Packaging, manifest, and API versioning
 
@@ -133,8 +137,8 @@ An extension is a directory containing a `vlie-extension.toml` manifest and the 
 ```toml
 [extension]
 id = "lombok"
-version = "1.4.0"
-api = ">=1.4, <2.0"
+version = "1.5.0"
+api = ">=1.5, <2.0"
 kinds = ["plugin"]
 description = "What Lombok 1.18 gives a Java class"
 
@@ -153,7 +157,7 @@ library_versions = ">=1.18.0, <1.19.0"
 
 - `extension.id`: 1–64 ASCII characters drawn from lowercase letters, digits, `-`, and `_`.
 - `extension.version`: valid SemVer.
-- `extension.api`: valid SemVer range that must match `vlie_starlark::API_VERSION` (`1.5.0`), or the extension is refused. Minor API versions add `cls` fields or constructors; major versions remove or rename them.
+- `extension.api`: valid SemVer range that must match `vlie_ext_abi::API_VERSION` (`1.5.0`), or the extension is refused. Minor API versions add `cls` fields, kinds, or constructors; major versions remove or rename them. The version check reads this range alone. `vlie_ext_abi::ApiVersion::supports` is a separate predicate that compares two interface versions: they are compatible when their major versions are equal, whatever their minor versions (`REQ-1432`). It decides nothing about which extensions or major versions a release loads, and `Manifest::parse` doesn't call it.
 - `extension.kinds`: non-empty list accepting `"plugin"`.
 - `plugin.entry`: relative `.star` path inside the extension directory with no `..`, `.`, `\`, `:`, or leading `/`, reached through no symbolic link, and at most `MAX_SOURCE_BYTES` (1 MiB).
 - `plugin.config`: optional list of bare file names (1–64 chars, no separators, `:`, or `\0`), such as `["lombok.config"]`.

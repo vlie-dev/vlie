@@ -10,10 +10,10 @@
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use smol_str::SmolStr;
+use vlie_ext_abi::API_VERSION;
 
-/// The extension API version this Vlie declares. A minor version adds a
-/// `cls` field or a constructor; a major one removes or renames one.
-pub const API_VERSION: Version = Version::new(1, 5, 0);
+/// [`API_VERSION`] in the form a manifest's `api` range is matched against.
+const HOST_API: Version = Version::new(API_VERSION.major, API_VERSION.minor, API_VERSION.patch);
 
 /// The manifest's file name in an extension's directory.
 pub const MANIFEST_FILE: &str = "vlie-extension.toml";
@@ -184,7 +184,7 @@ impl Manifest {
             value: ext.api.clone(),
             reason: e.to_string(),
         })?;
-        if !api.matches(&API_VERSION) {
+        if !api.matches(&HOST_API) {
             return Err(ManifestError::Api { needs: ext.api });
         }
         if ext.kinds.iter().any(|k| k != "plugin") || ext.kinds.is_empty() {

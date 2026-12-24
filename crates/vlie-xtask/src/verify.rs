@@ -395,7 +395,7 @@ impl ChangeScope {
             match krate.as_str() {
                 "vlie-common" | "vlie-salsa" | "vlie-def" | "vlie-types" | "vlie-stubs"
                 | "vlie-hir" | "vlie-infer" | "vlie-analysis" | "vlie-gold" | "vlie-testsuite"
-                | "vlie-starlark" => {
+                | "vlie-starlark" | "vlie-ext-abi" => {
                     run_all_diagnostics = true;
                     run_meta_testsuite = true;
                     run_layers = true;
