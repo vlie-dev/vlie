@@ -14,7 +14,9 @@ workspace = true
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 smol_str = { workspace = true }
-starlark = "0.14.3"
+# Pinned: which calls the bytecode compiler inlines decides which calls tick,
+# so an upgrade can move every budget's failure point.
+starlark = "=0.14.3"
 thiserror = "2"
 toml = "1"
 tracing = { workspace = true }

@@ -322,4 +322,41 @@ mod tests {
         assert!(of(second, DiagnosticKind::ExtensionFailed).is_empty());
         assert_eq!(of(second, DiagnosticKind::ExtensionWarning).len(), 1);
     }
+
+    /// REQ-1398, REQ-1448: a plugin that passes a budget reports J33058 with
+    /// the limit it passed.
+    #[test]
+    fn a_budget_overrun_reports_the_limit_it_passed() {
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java("@q.Loops class C {}\n@q.Grows class D {}\n");
+        let sources: Arc<[ExtensionSource]> = Arc::from(vec![
+            source(
+                "loops",
+                "q.Loops",
+                "    return [0 for i in range(2147483647) if False]",
+            ),
+            source("grows", "q.Grows", "    return [0] * 4000000"),
+        ]);
+        let set = ExtensionSet::new(db.db(), sources, BTreeSet::new(), BTreeSet::new());
+        db.db_mut().set_extension_set(set);
+        db.seal_workspace();
+
+        let messages: Vec<String> = semantic_diagnostics(db.db(), file)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::ExtensionFailed)
+            .map(|d| d.message().to_string())
+            .collect();
+        let expected = |id: &str, class: &str, why: &str| {
+            format!(
+                "The extension '{id}' failed on class '{class}', so Vlie shows none of the members it adds there: {why}"
+            )
+        };
+        assert_eq!(
+            messages,
+            [
+                expected("loops", "C", "it ran more than 82430 ticks"),
+                expected("grows", "D", "its heap grew past 10485760 bytes"),
+            ]
+        );
+    }
 }

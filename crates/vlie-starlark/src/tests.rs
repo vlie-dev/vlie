@@ -5,7 +5,8 @@ use smol_str::SmolStr;
 
 use crate::api::*;
 use crate::{
-    Budget, Extension, LoadError, Manifest, ManifestError, PluginFailure, bundled, bundled_named,
+    Budget, CallError, Extension, LoadError, Manifest, ManifestError, PluginFailure, bundled,
+    bundled_named,
 };
 
 const MANIFEST: &str = r#"
@@ -251,16 +252,16 @@ fn an_error_fails_the_plugin() {
 }
 
 #[test]
-fn a_plugin_stops_at_its_statement_budget_the_same_way_each_run() {
+fn a_plugin_stops_at_its_tick_budget_the_same_way_each_run() {
     let ext = plugin("    n = 0\n    for i in range(1000000):\n        n += i\n    return []");
     let cls = class("C", vec![annotation("p.Gen")], Vec::new());
     let budget = Budget {
-        statements: 1_000,
+        ticks: 1_000,
         heap_bytes: usize::MAX,
     };
-    let first = ext.members_within(&cls, budget);
-    assert_eq!(first, Err(PluginFailure::StepBudget(1_000)));
-    assert_eq!(ext.members_within(&cls, budget), first);
+    let first = ext.members_within(&cls, budget, || false);
+    assert_eq!(first, Err(PluginFailure::StepBudget(1_000).into()));
+    assert_eq!(ext.members_within(&cls, budget, || false), first);
 }
 
 #[test]
@@ -270,12 +271,12 @@ fn a_plugin_stops_at_its_heap_budget() {
     );
     let cls = class("C", vec![annotation("p.Gen")], Vec::new());
     let budget = Budget {
-        statements: u64::MAX,
+        ticks: u64::MAX,
         heap_bytes: 64 * 1024,
     };
     assert_eq!(
-        ext.members_within(&cls, budget),
-        Err(PluginFailure::HeapBudget(64 * 1024))
+        ext.members_within(&cls, budget, || false),
+        Err(PluginFailure::HeapBudget(64 * 1024).into())
     );
 }
 
@@ -857,14 +858,15 @@ fn a_plugin_cannot_keep_state_between_calls() {
     }
 }
 
-fn within(ext: &Extension, steps: u64, heap: usize) -> Result<PluginOutput, PluginFailure> {
+fn within(ext: &Extension, steps: u64, heap: usize) -> Result<PluginOutput, CallError> {
     let cls = class("C", vec![annotation("p.Gen")], Vec::new());
     ext.members_within(
         &cls,
         Budget {
-            statements: steps,
+            ticks: steps,
             heap_bytes: heap,
         },
+        || false,
     )
 }
 
@@ -874,7 +876,7 @@ fn a_comprehension_stops_at_the_heap_budget() {
     let ext = plugin("    x = [i for i in range(20000000)]\n    return []");
     assert_eq!(
         within(&ext, u64::MAX, 1024 * 1024),
-        Err(PluginFailure::HeapBudget(1024 * 1024))
+        Err(PluginFailure::HeapBudget(1024 * 1024).into())
     );
 }
 
@@ -886,8 +888,127 @@ fn a_comprehension_that_allocates_nothing_stops_at_the_step_budget() {
     );
     assert_eq!(
         within(&ext, 100_000, usize::MAX),
-        Err(PluginFailure::StepBudget(100_000))
+        Err(PluginFailure::StepBudget(100_000).into())
     );
+}
+
+/// REQ-1402: a comprehension that allocates nothing stops at the tick budget,
+/// at the same point on every run. The evaluator asks the cancellation probe
+/// at each of its checks, so the count of asks is where it stopped: the check
+/// at 51,000 ticks and the one as the call ends, out of the 101 a run of the
+/// whole loop makes.
+#[test]
+fn a_comprehension_loop_stops_identically_on_repeated_runs() {
+    let ext = plugin("    x = [0 for i in range(100000) if False]\n    return []");
+    let cls = class("C", vec![annotation("p.Gen")], Vec::new());
+    let run = |ticks| {
+        let checks = std::cell::Cell::new(0);
+        let budget = Budget {
+            ticks,
+            heap_bytes: usize::MAX,
+        };
+        let result = ext.members_within(&cls, budget, || {
+            checks.set(checks.get() + 1);
+            false
+        });
+        (result, checks.get())
+    };
+    for _ in 0..3 {
+        assert_eq!(
+            run(50_000),
+            (Err(PluginFailure::StepBudget(50_000).into()), 52)
+        );
+    }
+    let (result, checks) = run(200_000);
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(checks, 101);
+}
+
+/// A budget of nothing fails the call before the plugin runs, and names the
+/// amount that was asked for.
+#[test]
+fn a_zero_budget_runs_nothing() {
+    let ext = plugin("    fail(\"ran\")");
+    assert_eq!(
+        within(&ext, 0, usize::MAX),
+        Err(PluginFailure::StepBudget(0).into())
+    );
+    assert_eq!(
+        within(&ext, u64::MAX, 0),
+        Err(PluginFailure::HeapBudget(0).into())
+    );
+}
+
+/// The texts a failed call shows the user.
+#[test]
+fn a_budget_failure_names_its_limit() {
+    assert_eq!(
+        PluginFailure::StepBudget(82_430).to_string(),
+        "it ran more than 82430 ticks"
+    );
+    assert_eq!(
+        PluginFailure::HeapBudget(1024).to_string(),
+        "its heap grew past 1024 bytes"
+    );
+}
+
+/// REQ-1398, REQ-8813: loading an entry file runs under the tick and heap
+/// limits, and an error of its own is told apart from a passed budget.
+#[test]
+fn an_entry_file_past_a_budget_does_not_load() {
+    let load = |top: &str| {
+        let source = format!(
+            "def _again(n):\n    return _again(n + 1)\n\n{top}\n\ndef _members(cls):\n    return []\n\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = _members)\n"
+        );
+        Extension::from_files(MANIFEST, &source)
+    };
+    for top in [
+        "X = [0 for i in range(2147483647) if False]",
+        "X = [0] * 4000000",
+    ] {
+        let result = load(top);
+        assert!(
+            matches!(result, Err(LoadError::Budget)),
+            "{top}: {result:?}"
+        );
+    }
+    for (top, text) in [("X = _again(0)", "stack"), ("X = fail(\"boom\")", "boom")] {
+        let result = load(top);
+        assert!(
+            matches!(&result, Err(LoadError::Starlark(m)) if m.contains(text)),
+            "{top}: {result:?}"
+        );
+    }
+}
+
+/// REQ-1398: one statement that allocates past the heap budget, with no tick
+/// inside it, fails the call.
+#[test]
+fn a_single_statement_past_the_heap_budget_fails() {
+    let ext = plugin("    x = [0] * 4000000\n    return []");
+    let cls = class("C", vec![annotation("p.Gen")], Vec::new());
+    assert_eq!(
+        ext.members(&cls),
+        Err(PluginFailure::HeapBudget(Budget::default().heap_bytes))
+    );
+}
+
+/// A cancelled call is not a failure of the plugin, whether the evaluator
+/// sees the cancellation inside a loop or as the call ends.
+#[test]
+fn a_cancelled_call_is_not_a_plugin_failure() {
+    let cls = class("C", vec![annotation("p.Gen")], Vec::new());
+    for body in [
+        "    x = [0 for i in range(2147483647) if False]\n    return []",
+        "    return []",
+    ] {
+        let ext = plugin(body);
+        assert_eq!(
+            ext.members_within(&cls, Budget::default(), || true),
+            Err(CallError::Cancelled),
+            "{body}"
+        );
+    }
 }
 
 /// REQ-8813: a plugin that returns more than the output cap is refused.
@@ -895,7 +1016,7 @@ fn a_comprehension_that_allocates_nothing_stops_at_the_step_budget() {
 fn a_result_past_the_output_cap_fails_the_plugin() {
     let ext = plugin("    m = field(\"f\", type = \"int\")\n    return [m for i in range(10001)]");
     assert!(
-        matches!(within(&ext, u64::MAX, usize::MAX), Err(PluginFailure::Invalid(m)) if m.contains("more than"))
+        matches!(within(&ext, u64::MAX, usize::MAX), Err(CallError::Failed(PluginFailure::Invalid(m))) if m.contains("more than"))
     );
 }
 
@@ -906,7 +1027,7 @@ fn a_large_return_value_is_measured_when_the_call_ends() {
     let ext = plugin("    return [report(\"x\" * 100000) for i in range(100)]");
     assert!(matches!(
         within(&ext, u64::MAX, 1024 * 1024),
-        Err(PluginFailure::HeapBudget(_))
+        Err(CallError::Failed(PluginFailure::HeapBudget(_)))
     ));
 }
 
