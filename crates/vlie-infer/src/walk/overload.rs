@@ -3,7 +3,7 @@
 
 use smol_str::SmolStr;
 use vlie_def::KotlinValueParam;
-use vlie_hir::ExprId;
+use vlie_hir::{ExprId, HirNode, each_child};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
@@ -3038,21 +3038,31 @@ fn mentions_function_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bo
     }
 }
 
-/// Whether `arg`'s type depends on an expression containing `Error`. Check
-/// the expressions typed in its range and follow inferred immutable locals
-/// to their initializers, whose recovery types can reach the argument.
+/// Whether `arg`'s type depends on an expression containing `Error`: one
+/// typed in the subtree and the source range of `arg`, or in those of the
+/// initializer of an inferred immutable local read there, whose recovery type
+/// can reach the argument. It visits the argument and each such initializer
+/// once, never the body around them.
 fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
     let body = &ctx.bwsm.body;
-    let mut pending = vec![arg];
+    let mut roots = vec![arg];
     let mut visited = rustc_hash::FxHashSet::default();
-    while let Some(expr) = pending.pop() {
+    while let Some(root) = roots.pop() {
         ctx.db.unwind_if_revision_cancelled();
-        if !visited.insert(expr) {
+        if !visited.insert(root) {
             continue;
         }
-        let range = ctx.expr_diagnostic_range(expr);
-        for (id, ty) in ctx.in_progress.expr_tys.iter() {
+        let range = ctx.expr_diagnostic_range(root);
+        let mut pending = vec![HirNode::Expr(root)];
+        while let Some(node) = pending.pop() {
+            each_child(body, node, |child| pending.push(child));
+            let HirNode::Expr(id) = node else {
+                continue;
+            };
             let Some(Some(ptr)) = ctx.bwsm.source_map.expr_map_back.get(id) else {
+                continue;
+            };
+            let Some(ty) = ctx.in_progress.expr_tys.get(id) else {
                 continue;
             };
             if !range.contains_range(ptr.range) {
@@ -3064,7 +3074,7 @@ fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>
             if let Some(binding) = crate::refinements::resolve_local(id, body, ctx.scopes())
                 && let Some(initializer) = inferred_val_initializer(body, binding)
             {
-                pending.push(initializer);
+                roots.push(initializer);
             }
         }
     }
@@ -3076,21 +3086,16 @@ fn inferred_val_initializer<'db>(
     body: &vlie_hir::Body<'db>,
     binding: vlie_hir::BindingId<'db>,
 ) -> Option<ExprId<'db>> {
-    body.stmts.iter().find_map(|(_, stmt)| {
-        let vlie_hir::Stmt::Let {
-            pat,
+    let &stmt = body.local_declarations.get(binding)?;
+    match body.stmts[stmt] {
+        vlie_hir::Stmt::Let {
             type_ref: None,
-            initializer: Some(init),
+            initializer,
             is_mutable: false,
             ..
-        } = stmt
-        else {
-            return None;
-        };
-        matches!(&body.pats[*pat], vlie_hir::Pat::Bind { binding: declared, .. }
-            if *declared == binding)
-        .then_some(*init)
-    })
+        } => initializer,
+        _ => None,
+    }
 }
 
 // ── Applicability and specificity (JLS §15.12.2, §18.5.1, §18.5.4) ──────

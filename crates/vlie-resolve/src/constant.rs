@@ -546,7 +546,7 @@ class C {
                     initializer: Some(init),
                     ..
                 } => match &bwsm.body.pats[*pat] {
-                    Pat::Bind { binding, .. }
+                    vlie_hir::Pat::Bind { binding, .. }
                         if bwsm.body.bindings[*binding].name.as_str() == name =>
                     {
                         Some(consts.get(*init).cloned())
@@ -607,13 +607,14 @@ class C {
             binding,
             subpat: None,
         });
-        body.stmts.alloc(Stmt::Let {
+        let declaration = body.stmts.alloc(Stmt::Let {
             pat,
             type_ref: Some(TypeRef::Primitive(vlie_def::PrimitiveType::Int)),
             initializer: Some(initializer),
             delegate: None,
             is_mutable: false,
         });
+        body.local_declarations.insert(binding, declaration);
         body.exprs.alloc(Expr::LocalRef(binding))
     }
 

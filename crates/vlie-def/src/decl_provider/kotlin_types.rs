@@ -174,6 +174,16 @@ impl TypeDecl {
         decl.is_companion_of(db, companion, self).then_some(decl)
     }
 
+    /// The names of the parameters [`Self::kotlin_value_parameters`] types.
+    pub fn kotlin_value_parameter_names(&self, index: u32) -> Option<Vec<String>> {
+        let parameters = match self.kotlin_member(index)? {
+            KotlinMemberInfo::Function(f) => &f.value_parameters,
+            KotlinMemberInfo::Constructor(c) => &c.value_parameters,
+            _ => return None,
+        };
+        Some(parameters.iter().map(|p| p.name.to_string()).collect())
+    }
+
     /// The value parameters visible to Kotlin argument matching. The receiver
     /// and context parameters are supplied separately by the calling scope.
     pub fn kotlin_value_parameters(&self, index: u32) -> Option<Vec<TypeRef>> {

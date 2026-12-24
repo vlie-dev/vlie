@@ -277,7 +277,7 @@ pub fn name_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<TextRa
 
 /// The identifier at `offset`, the one after it when two touch.
 pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
-    let at = root.token_at_offset(offset);
+    let at = vlie_parser::positioning::token_at_offset(root, offset);
     at.clone()
         .right_biased()
         .filter(|t| t.kind() == SyntaxKind::IDENT)

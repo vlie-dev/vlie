@@ -50,9 +50,9 @@ The analysis driver MUST return unit reports in the caller's order under every `
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-lsp/tests/it/session/diagnostics.rs, crates/vlie-lsp/src/delivery/push.rs]
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-lsp/tests/it/session/diagnostics.rs, crates/vlie-lsp/src/delivery/push.rs, crates/vlie-lsp/src/delivery/batch.rs]
 
 `vlie check`, the LSP server, the MCP server and the workspace daemon MUST share the multi-file diagnostic driver in `vlie-analysis`. MCP and daemon checks MUST use the shared check or session path for scheduling and cancellation.
 
@@ -341,8 +341,9 @@ A syntax analysis check MUST read only the CST.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-lsp/src/executor/resuming.rs]
 
 The analysis driver MUST support cancellation of an in-flight batch from its first version.
 
@@ -1243,8 +1244,9 @@ Every name bound by a Kotlin `[x, y] ->` bracket destructuring lambda MUST resol
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: evaluation
+- tests: [crates/vlie-testsuite/tests/body_scaling.rs, crates/vlie-parser/tests/it/type_param_owners.rs, crates/vlie-cfg/src/bitset.rs, crates/vlie-hir/src/scope_index.rs]
 
 Analysis cost SHOULD NOT grow super-linearly in method-body size, so a large generated parser file does not dominate a project's analysis time.
 
@@ -1252,9 +1254,9 @@ Analysis cost SHOULD NOT grow super-linearly in method-body size, so a large gen
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-analysis/src/incremental_property/single_file.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a Salsa input, re-queries, and compares the result with a fresh database.
 
@@ -1262,8 +1264,9 @@ A change that adds or widens a memo MUST come with a test that mutates a Salsa i
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: evaluation
+- tests: [crates/vlie-salsa/src/declaring.rs, crates/vlie-stubs/src/queries.rs]
 
 The analysis pool SHOULD NOT make any benchmark project slower than a serial run.
 
@@ -1344,7 +1347,7 @@ A stack overflow kills the process, so no error handler can contain it, and toda
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-workspace/src/changes.rs, crates/vlie-lsp/tests/it/lifecycle/watched_files.rs, crates/vlie-workspace/tests/kotlin_compilations.rs, tests/it/multiplatform.rs, crates/vlie-workspace/src/kmp_metadata.rs, crates/vlie-stubs/src/kotlin_project_structure.rs, crates/vlie-stubs/tests/it/jar_integration.rs, tests/it/kmp_metadata.rs]
+- tests: [crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-workspace/src/changes.rs, crates/vlie-lsp/src/disk_sync.rs, crates/vlie-lsp/tests/it/lifecycle/watched_files.rs, crates/vlie-workspace/tests/kotlin_compilations.rs, tests/it/multiplatform.rs, crates/vlie-workspace/src/kmp_metadata.rs, crates/vlie-stubs/src/kotlin_project_structure.rs, crates/vlie-stubs/tests/it/jar_integration.rs, tests/it/kmp_metadata.rs]
 
 A source file that belongs to more than one compilation, such as a Kotlin multiplatform common source set compiled for several targets, MUST be analyzed against the dependencies of each compilation it belongs to.
 

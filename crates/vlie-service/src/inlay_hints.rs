@@ -454,9 +454,7 @@ impl<'db> Hinter<'_, 'db> {
         }
         let ptr = self.body.source_map.expr_map_back.get(arg)?.as_ref()?;
         // A node's range starts at the trivia before it.
-        let mut first = self
-            .root
-            .token_at_offset(ptr.range.start())
+        let mut first = vlie_parser::positioning::token_at_offset(self.root, ptr.range.start())
             .right_biased()?;
         while first.kind().is_trivia() {
             first = first.next_token()?;
@@ -475,7 +473,7 @@ impl<'db> Hinter<'_, 'db> {
 /// after that trivia.
 fn lambda_brace_end(root: &SyntaxNode, range: TextRange) -> Option<TextSize> {
     let start = crate::inline_values::identifier_start(root, range)?;
-    let brace = root.token_at_offset(start).right_biased()?;
+    let brace = vlie_parser::positioning::token_at_offset(root, start).right_biased()?;
     (brace.kind() == SyntaxKind::L_BRACE).then(|| brace.text_range().end())
 }
 

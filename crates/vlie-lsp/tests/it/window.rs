@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! The window features a client may or may not declare, through a whole
-//! session: showing a document, showing a message and cancelling a sync's
-//! progress (SPC-0264).
+//! session: showing a document, showing a message, cancelling a sync's
+//! progress and offering a folder its first sync (SPC-0264).
 
 #![expect(
     clippy::unwrap_used,
     reason = "test code: a failed unwrap fails the test"
 )]
+
+use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 
@@ -174,6 +176,392 @@ async fn a_cancelled_sync_ends_its_progress_as_cancelled() {
         client.skipped.iter().all(|m| !m["params"]["message"]
             .as_str()
             .is_some_and(|text| text.contains("sync") && text.contains("failed"))),
+        "{:?}",
+        client.skipped
+    );
+}
+
+const PROMPT: &str = "window/showMessageRequest";
+
+/// Lay a Maven project that was never synced under `root`, whose wrapper
+/// leaves the returned marker and fails.
+fn never_synced_maven(root: &Path) -> PathBuf {
+    std::fs::write(root.join("pom.xml"), "<project/>\n").unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+
+        let wrapper = root.join("mvnw");
+        std::fs::write(&wrapper, "#!/bin/sh\necho ran > ran.marker\nexit 1\n").unwrap();
+        std::fs::set_permissions(wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    #[cfg(windows)]
+    std::fs::write(
+        root.join("mvnw.cmd"),
+        "@echo ran > ran.marker\r\nexit /b 1\r\n",
+    )
+    .unwrap();
+    root.join("ran.marker")
+}
+
+/// A session on `root` that leaves the server's questions unanswered and
+/// answers `workspace/configuration` with `sync`, when it names a value.
+async fn first_open(root: &Path, trusted: bool, sync: Option<&str>) -> TestClient {
+    let (mut client, _server) = start();
+    client.withheld.push(PROMPT.to_owned());
+    let mut capabilities = json!({"window": {"workDoneProgress": true}});
+    if let Some(sync) = sync {
+        capabilities["workspace"] = json!({"configuration": true});
+        client.answers.push((
+            "workspace/configuration".to_owned(),
+            json!([{"sync": sync}]),
+        ));
+    }
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(root).0,
+                "capabilities": capabilities,
+                "initializationOptions": {"trusted": trusted},
+                "trace": "messages",
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client
+}
+
+/// The title the sync's progress begins with and the message it ends with.
+async fn sync_progress(client: &mut TestClient) -> (String, String) {
+    let deadline = deadline();
+    let (token, title) = loop {
+        let progress = client.notification_by("$/progress", deadline).await;
+        let value = &progress["params"]["value"];
+        if let Some(title) = value["title"].as_str()
+            && title.starts_with("Syncing")
+        {
+            break (progress["params"]["token"].clone(), title.to_owned());
+        }
+    };
+    loop {
+        let progress = client.notification_by("$/progress", deadline).await;
+        let value = &progress["params"]["value"];
+        if progress["params"]["token"] == token && value["kind"] == "end" {
+            return (title, value["message"].as_str().unwrap().to_owned());
+        }
+    }
+}
+
+fn asks_about(request: &Value, root: &Path) -> bool {
+    request["params"]["message"]
+        == format!(
+            "{} has not been synced; its dependencies are unknown.",
+            root.display()
+        )
+}
+
+/// REQ-9953: opening a never-synced Maven folder asks whether to sync it,
+/// and accepting starts the sync job with its progress.
+#[tokio::test]
+async fn a_never_synced_folder_is_offered_a_sync() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let marker = never_synced_maven(root);
+    let mut client = first_open(root, true, None).await;
+
+    let asked = client.server_request(PROMPT).await;
+    assert!(asks_about(&asked, root), "{asked}");
+    assert_eq!(
+        asked["params"]["actions"],
+        json!([{"title": "Sync"}, {"title": "Not now"}]),
+    );
+    assert!(!marker.exists(), "the server must wait for the answer");
+
+    client.answer(&asked, &json!({"title": "Sync"}));
+    let (title, end) = sync_progress(&mut client).await;
+    assert_eq!(title, format!("Syncing {}", root.display()));
+    assert_eq!(end, "Failed");
+    assert!(marker.is_file(), "accepting runs the build tool");
+}
+
+/// REQ-9953: with `vlie.sync` set to `"automatic"`, a trusted never-synced
+/// folder syncs with no question.
+#[tokio::test]
+async fn a_trusted_automatic_folder_syncs_without_asking() {
+    let workspace = tempfile::tempdir().unwrap();
+    let marker = never_synced_maven(workspace.path());
+    let mut client = first_open(workspace.path(), true, Some("automatic")).await;
+
+    let (_, end) = sync_progress(&mut client).await;
+    assert_eq!(end, "Failed");
+    assert!(marker.is_file());
+    assert!(
+        client.skipped.iter().all(|m| m["method"] != PROMPT),
+        "{:?}",
+        client.skipped
+    );
+}
+
+/// REQ-9953, REQ-0756: an untrusted folder is asked about even under
+/// `"automatic"`, and accepting is refused as `vlie.sync` refuses it.
+#[tokio::test]
+async fn an_untrusted_folder_is_asked_and_its_sync_refused() {
+    let workspace = tempfile::tempdir().unwrap();
+    let marker = never_synced_maven(workspace.path());
+    let mut client = first_open(workspace.path(), false, Some("automatic")).await;
+
+    let asked = client.server_request(PROMPT).await;
+    client.answer(&asked, &json!({"title": "Sync"}));
+    let deadline = deadline();
+    loop {
+        let logged = client.notification_by("window/logMessage", deadline).await;
+        if logged["params"]["message"]
+            .as_str()
+            .is_some_and(|m| m.contains("this workspace isn't trusted"))
+        {
+            break;
+        }
+    }
+    assert!(!marker.exists());
+}
+
+/// REQ-9953: a synced folder is not asked about, a folder added later is,
+/// and "Not now" holds for the session when a folder is added again.
+#[tokio::test]
+async fn an_added_folder_is_offered_once_a_session() {
+    let synced = tempfile::tempdir().unwrap();
+    never_synced_maven(synced.path());
+    std::fs::create_dir(synced.path().join(".vlie")).unwrap();
+    std::fs::write(
+        synced.path().join(".vlie/project.json"),
+        r#"{"version": 2, "modules": []}"#,
+    )
+    .unwrap();
+    let first = tempfile::tempdir().unwrap();
+    let marker = never_synced_maven(first.path());
+    let second = tempfile::tempdir().unwrap();
+    never_synced_maven(second.path());
+    let folder = |root: &Path| json!({"uri": vlie_lsp::uri::from_path(root).0, "name": "w"});
+    let changed = |added: &[&Path], removed: &[&Path]| {
+        json!({"event": {
+            "added": added.iter().map(|root| folder(root)).collect::<Vec<_>>(),
+            "removed": removed.iter().map(|root| folder(root)).collect::<Vec<_>>(),
+        }})
+    };
+
+    let mut client = first_open(synced.path(), true, None).await;
+    let notify = "workspace/didChangeWorkspaceFolders";
+    client.notify(notify, changed(&[first.path()], &[])).await;
+    let asked = client.server_request(PROMPT).await;
+    assert!(asks_about(&asked, first.path()), "{asked}");
+    client.answer(&asked, &json!({"title": "Not now"}));
+
+    client.notify(notify, changed(&[], &[first.path()])).await;
+    client
+        .notify(notify, changed(&[first.path(), second.path()], &[]))
+        .await;
+    let asked = client.server_request(PROMPT).await;
+    assert!(asks_about(&asked, second.path()), "{asked}");
+    assert!(
+        client.skipped.iter().all(|m| m["method"] != PROMPT),
+        "{:?}",
+        client.skipped
+    );
+    assert!(!marker.exists());
+}
+
+const CONFIGURATION: &str = "workspace/configuration";
+
+/// A session on a folder with nothing to sync, then that folder replaced by
+/// a never-synced Maven one while both configuration requests are open.
+/// Returns the client, the folders, and the earlier and the current request.
+async fn replaced_folder() -> (TestClient, [tempfile::TempDir; 2], Value, Value) {
+    let old = tempfile::tempdir().unwrap();
+    let new = tempfile::tempdir().unwrap();
+    never_synced_maven(new.path());
+    let (mut client, _server) = start();
+    client.withheld.push(PROMPT.to_owned());
+    client.withheld.push(CONFIGURATION.to_owned());
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(old.path()).0,
+                "capabilities": {
+                    "window": {"workDoneProgress": true},
+                    "workspace": {"configuration": true},
+                },
+                "initializationOptions": {"trusted": true},
+                "trace": "messages",
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    let earlier = client.server_request(CONFIGURATION).await;
+    let folder = |root: &Path| json!({"uri": vlie_lsp::uri::from_path(root).0, "name": "w"});
+    client
+        .notify(
+            "workspace/didChangeWorkspaceFolders",
+            json!({"event": {"added": [folder(new.path())], "removed": [folder(old.path())]}}),
+        )
+        .await;
+    let current = client.server_request(CONFIGURATION).await;
+    (client, [old, new], earlier, current)
+}
+
+/// Answer a configuration request so both folders' sections say `sync`.
+fn configure(client: &TestClient, request: &Value, sync: &str) {
+    client.answer(request, &json!([{"sync": sync}]));
+}
+
+/// Wait for the server to have taken every message sent before this.
+async fn settled(client: &mut TestClient) {
+    client
+        .request(90, "workspace/symbol", json!({"query": ""}))
+        .await;
+}
+
+fn saw(client: &TestClient, method: &str) -> bool {
+    client.skipped.iter().any(|m| m["method"] == method)
+}
+
+fn began_sync(message: &Value) -> bool {
+    message["params"]["value"]["title"]
+        .as_str()
+        .is_some_and(|title| title.starts_with("Syncing"))
+}
+
+/// REQ-9953: an earlier request's `"automatic"` starts no build for a folder
+/// whose own settings say `"ask"`, whichever answer arrives first.
+#[tokio::test]
+async fn only_the_current_answer_can_ask_about_a_folder() {
+    for stale_first in [true, false] {
+        let (mut client, [_old, new], earlier, current) = replaced_folder().await;
+        if stale_first {
+            configure(&client, &earlier, "automatic");
+            settled(&mut client).await;
+            configure(&client, &current, "ask");
+        } else {
+            configure(&client, &current, "ask");
+            settled(&mut client).await;
+            configure(&client, &earlier, "automatic");
+        }
+        let asked = client.server_request(PROMPT).await;
+        assert!(asks_about(&asked, new.path()), "{asked}");
+        settled(&mut client).await;
+        assert!(!client.skipped.iter().any(began_sync), "{stale_first}");
+        assert!(!new.path().join("ran.marker").exists(), "{stale_first}");
+    }
+}
+
+/// REQ-9953: an earlier request's `"ask"` neither asks about a folder whose
+/// own settings say `"automatic"` nor uses up its offer.
+#[tokio::test]
+async fn only_the_current_answer_can_sync_a_folder() {
+    for stale_first in [true, false] {
+        let (mut client, [_old, _new], earlier, current) = replaced_folder().await;
+        if stale_first {
+            configure(&client, &earlier, "ask");
+            settled(&mut client).await;
+            configure(&client, &current, "automatic");
+        } else {
+            configure(&client, &current, "automatic");
+            settled(&mut client).await;
+            configure(&client, &earlier, "ask");
+        }
+        sync_progress(&mut client).await;
+        assert!(!saw(&client, PROMPT), "{:?}", client.skipped);
+    }
+}
+
+/// REQ-9953: when the current request fails, the settings in force decide,
+/// which a late earlier answer never changed.
+#[tokio::test]
+async fn a_failed_current_request_offers_with_the_settings_in_force() {
+    let (mut client, [_old, new], earlier, current) = replaced_folder().await;
+    configure(&client, &earlier, "automatic");
+    settled(&mut client).await;
+    assert!(!saw(&client, PROMPT), "{:?}", client.skipped);
+    client.fail(&current);
+    let asked = client.server_request(PROMPT).await;
+    assert!(asks_about(&asked, new.path()), "{asked}");
+}
+
+/// The trace that an accepted first sync was dropped.
+async fn first_sync_dropped(client: &mut TestClient) {
+    let deadline = deadline();
+    loop {
+        let traced = client.notification_by("$/logTrace", deadline).await;
+        if traced["params"]["message"]
+            .as_str()
+            .is_some_and(|m| m.ends_with("is no longer needed"))
+        {
+            return;
+        }
+    }
+}
+
+/// REQ-9953: accepting the offer after another sync published the model
+/// starts no second build.
+#[tokio::test]
+async fn an_accepted_offer_is_dropped_once_the_folder_is_synced() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let marker = never_synced_maven(root);
+    let mut client = first_open(root, true, None).await;
+    let asked = client.server_request(PROMPT).await;
+    std::fs::create_dir(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{"version": 2, "modules": []}"#,
+    )
+    .unwrap();
+
+    client.answer(&asked, &json!({"title": "Sync"}));
+    first_sync_dropped(&mut client).await;
+    assert!(!marker.exists());
+}
+
+/// REQ-9953: accepting the offer while `vlie.sync` runs on the folder starts
+/// no second build.
+#[tokio::test]
+async fn an_accepted_offer_is_dropped_while_the_folder_syncs() {
+    let workspace = tempfile::tempdir().unwrap();
+    never_synced_maven(workspace.path());
+    let mut client = first_open(workspace.path(), true, None).await;
+    let asked = client.server_request(PROMPT).await;
+    client.indexed().await;
+    // Indexing's progress is no sync's.
+    client.skipped.clear();
+    // The sync waits for its progress token, so it stays in flight.
+    client
+        .withheld
+        .push("window/workDoneProgress/create".to_owned());
+    client
+        .request(
+            2,
+            "workspace/executeCommand",
+            json!({"command": "vlie.sync", "arguments": []}),
+        )
+        .await;
+    let syncing = client
+        .server_request("window/workDoneProgress/create")
+        .await;
+
+    client.answer(&asked, &json!({"title": "Sync"}));
+    first_sync_dropped(&mut client).await;
+    settled(&mut client).await;
+    assert!(
+        client
+            .skipped
+            .iter()
+            .filter(|m| m["method"] == "window/workDoneProgress/create")
+            .all(|m| m["params"]["token"] == syncing["params"]["token"]),
         "{:?}",
         client.skipped
     );

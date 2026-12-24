@@ -63,8 +63,7 @@ fn at_header(db: &dyn Db, file: SourceFile, range: TextRange) -> Option<SymbolId
     if !root.text_range().contains_range(range) {
         return None;
     }
-    let method = root
-        .token_at_offset(range.start())
+    let method = vlie_parser::positioning::token_at_offset(&root, range.start())
         .right_biased()?
         .parent_ancestors()
         .find(|node| node.kind() == SyntaxKind::METHOD_DECL)?;

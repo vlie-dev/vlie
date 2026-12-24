@@ -16,5 +16,5 @@ pub const MEMO_SCALE: usize = 1;
 /// `[analysis].diet_trees`: the diet tree memo's capacity.
 pub const DIET_TREES: usize = 1024;
 /// `[analysis].memory_limit`, in MiB of resident memory. The largest whole
-/// MiB below the 500 MB server target (REQ-1476).
-pub const MEMORY_LIMIT_MIB: usize = 476;
+/// MiB below the 2 GB server target (REQ-1476).
+pub const MEMORY_LIMIT_MIB: usize = 1907;

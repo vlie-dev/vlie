@@ -17,9 +17,9 @@ use std::sync::Arc;
 
 use async_lsp::{ErrorCode, ResponseError};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
-use vlie_salsa::VlieDatabase;
 
-use super::{CancelHandle, Lease, Run, Started, start_prepared};
+use super::resuming::Resume;
+use super::{CancelHandle, Lease, Run, Started, Work, start_prepared};
 use crate::bridge::Client;
 use crate::router::Router;
 use crate::server::ServerState;
@@ -29,11 +29,11 @@ type Hand = Box<dyn FnOnce(&mut ServerState) + Send>;
 
 /// A deferred start or retry sent to the main loop. Only an admitted run
 /// clones a snapshot and hands it straight to the analysis thread.
-struct SnapshotWanted {
+pub(super) struct SnapshotWanted {
     /// Whether the run prepares its work from the file table, and so waits
     /// while the workspace index is built.
-    waits_for_index: bool,
-    hand: Hand,
+    pub(super) waits_for_index: bool,
+    pub(super) hand: Hand,
 }
 
 /// Where the workspace index stands for runs that wait for it (`REQ-9865`).
@@ -107,21 +107,21 @@ pub(crate) fn indexing_failed(state: &mut ServerState, code: ErrorCode, message:
 /// (e.g. after waiting for a `PriorityLayer` permit or workspace indexing) or
 /// to rerun after an earlier run ended in `Run::Cancelled`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum StartKind {
+pub(super) enum StartKind {
     Initial,
     Rerun,
 }
 
 /// The changes a run's revision had taken, which say what cancelled it.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-struct SnapshotVersion {
+pub(super) struct SnapshotVersion {
     internal_changes: u64,
-    reloads: u64,
+    pub(super) reloads: u64,
     db_mutations: u64,
 }
 
 impl SnapshotVersion {
-    fn current(state: &ServerState) -> Self {
+    pub(super) fn current(state: &ServerState) -> Self {
         Self {
             internal_changes: state.internal_changes,
             reloads: state.rebuilds.reloads,
@@ -130,7 +130,7 @@ impl SnapshotVersion {
     }
 
     /// Whether `reruns` lets a run of revision `started` go on at this one.
-    fn permits(self, started: Self, reruns: Reruns, kind: StartKind) -> bool {
+    pub(super) fn permits(self, started: Self, reruns: Reruns, kind: StartKind) -> bool {
         if self.reloads != started.reloads {
             reruns.reload
         } else if self.internal_changes != started.internal_changes {
@@ -228,7 +228,7 @@ impl Snapshots {
     where
         T: Send + 'static,
         P: Fn(&ServerState) -> W + Send + Sync + 'static,
-        W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+        W: Work<Output = T>,
     {
         if lease.is_cancelled() {
             return Some(Rerun::Refused);
@@ -269,7 +269,7 @@ fn wanted_run<T, P, W>(
 where
     T: Send + 'static,
     P: Fn(&ServerState) -> W + Send + Sync + 'static,
-    W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+    W: Work<Output = T>,
 {
     SnapshotWanted {
         waits_for_index: reruns.reload && !lease.holds_permit(),
@@ -315,7 +315,7 @@ fn rerun_on_state<T, P, W>(
 where
     T: Send + 'static,
     P: Fn(&ServerState) -> W,
-    W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+    W: Work<Output = T>,
 {
     if lease.is_cancelled() {
         return Rerun::Refused;
@@ -359,7 +359,7 @@ pub(super) fn runs<T, P, W>(
 where
     T: Send + 'static,
     P: Fn(&ServerState) -> W + Send + Sync + 'static,
-    W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+    W: Work<Output = T>,
 {
     let prepare = Arc::new(prepare);
     let version = SnapshotVersion::current(state);
@@ -371,6 +371,7 @@ where
             pool.clone().try_acquire_owned().ok().map(Arc::new)
         }
     });
+    let resume = Resume::new(state.client.clone(), reruns, version);
     let first = if reruns.reload
         && let IndexState::Failed { code, message } = &state.rebuilds.index
     {
@@ -379,7 +380,7 @@ where
     } else if waits || (background.is_some() && permit.is_none()) {
         None
     } else {
-        let lease = Lease::new(cancel.clone(), permit.clone());
+        let lease = Lease::new(cancel.clone(), permit.clone()).resuming(resume.clone());
         Some(start_prepared(state, &*prepare, lease))
     };
     let snapshots = Snapshots {
@@ -387,6 +388,7 @@ where
     };
     async move {
         let (snapshots, prepare, cancel, background) = (&snapshots, &prepare, &cancel, &background);
+        let resume = &resume;
         let fresh = |version, kind, mut permit: Option<Arc<OwnedSemaphorePermit>>| async move {
             loop {
                 if permit.is_none()
@@ -394,7 +396,7 @@ where
                 {
                     permit = Some(Arc::new(pool.clone().acquire_owned().await.ok()?));
                 }
-                let lease = Lease::new(cancel.clone(), permit.clone());
+                let lease = Lease::new(cancel.clone(), permit.clone()).resuming(resume.clone());
                 match snapshots
                     .request_run(version, reruns, kind, prepare.clone(), lease)
                     .await?
@@ -407,18 +409,21 @@ where
                 }
             }
         };
-        with_reruns(first, version, reruns, permit, fresh).await
+        with_reruns(first, version, reruns, permit, Some(resume), fresh).await
     }
 }
 
 /// Await the first run and each allowed retry. Pass the permit back to
 /// `fresh` so it can release it if the workspace index needs rebuilding.
 /// A panic ends the request because the same revision would fail again.
+/// A cancelled run of resuming work asks from the revision of the last
+/// snapshot `resume` handed it.
 async fn with_reruns<T, Fresh, Wait>(
     first: Option<Started<T>>,
     mut version: SnapshotVersion,
     reruns: Reruns,
     mut permit: Option<Arc<OwnedSemaphorePermit>>,
+    resume: Option<&Resume>,
     fresh: Fresh,
 ) -> Result<T, Run<T>>
 where
@@ -450,7 +455,12 @@ where
         };
         match run.await {
             Run::Done(value) => return Ok(value),
-            Run::Cancelled if reruns != Reruns::NEVER => kind = StartKind::Rerun,
+            Run::Cancelled if reruns != Reruns::NEVER => {
+                kind = StartKind::Rerun;
+                if let Some(resume) = resume {
+                    version = resume.latest();
+                }
+            }
             ended => return Err(ended),
         }
     }
@@ -483,6 +493,7 @@ mod tests {
     use parking_lot::Mutex;
     use salsa::Database;
     use vlie_common::FileId;
+    use vlie_salsa::VlieDatabase;
 
     use super::super::tests::{holding, occupied, write_within};
     use super::super::{Lease, reused, start, start_on};
@@ -556,6 +567,7 @@ mod tests {
             Some(propagated),
             SnapshotVersion::default(),
             Reruns::AFTER_EDITS,
+            None,
             None,
             |_, _, _| {
                 reruns.fetch_add(1, Ordering::SeqCst);
@@ -780,6 +792,7 @@ mod tests {
             Some(first),
             SnapshotVersion::default(),
             reruns,
+            None,
             None,
             fresh,
         ));

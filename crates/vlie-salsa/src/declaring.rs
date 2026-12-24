@@ -16,7 +16,7 @@
 use rustc_hash::FxHashMap;
 use vlie_common::FileId;
 
-use crate::{CompilationId, Db, DeclOrigin};
+use crate::{CompilationId, Db, DeclOrigin, FileCompilations};
 
 /// The declaring file of each refining view of a shared source file, keyed
 /// by the view. A file that declares its own contents has no entry.
@@ -32,10 +32,15 @@ struct DeclaringFiles {
 /// such as a multi-release variant, keeps its own declarations, because
 /// each compilation builds its own classes from it.
 pub fn declaring_file(db: &dyn Db, file: FileId) -> FileId {
-    if db.file_compilations().is_none() {
+    let Some(table) = db.file_compilations() else {
+        return file;
+    };
+    // Independent compilations declare their own files. Skip the shared
+    // map on this hot path through source declaration interning.
+    if table.refinement(db).is_empty() {
         return file;
     }
-    declaring_files(db)
+    declaring_files(db, table)
         .by_view
         .get(&file)
         .copied()
@@ -52,14 +57,11 @@ pub fn same_declaring_file(db: &dyn Db, a: FileId, b: FileId) -> bool {
 /// paths and the compilation table's refinement edges. Reads no file text,
 /// so an edit leaves it valid.
 #[salsa::tracked(returns(ref))]
-fn declaring_files(db: &dyn Db) -> DeclaringFiles {
-    let (Some(workspace), Some(table)) = (db.workspace(), db.file_compilations()) else {
+fn declaring_files(db: &dyn Db, table: FileCompilations) -> DeclaringFiles {
+    let Some(workspace) = db.workspace() else {
         return DeclaringFiles::default();
     };
     let refinement = table.refinement(db);
-    if refinement.is_empty() {
-        return DeclaringFiles::default();
-    }
     let by_file = table.by_file(db);
     // The views of each path, in workspace order, with their compilations.
     let mut by_path: FxHashMap<&str, Vec<(FileId, &CompilationId)>> = FxHashMap::default();
@@ -154,12 +156,14 @@ impl DeclOrigin {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
+    use std::sync::Arc;
 
+    use parking_lot::Mutex;
     use salsa::Setter;
     use vlie_common::Language;
 
     use super::*;
-    use crate::{Compilation, FileCompilations, FqName, TestDb, TypeId};
+    use crate::{Compilation, FqName, TestDb, TypeId};
 
     fn id(name: &str) -> CompilationId {
         CompilationId {
@@ -201,6 +205,45 @@ mod tests {
         ("jvm", &["common"]),
         ("apple", &["native", "common"]),
     ];
+
+    #[test]
+    fn skips_declaring_files_until_a_compilation_refines_another() {
+        let logs = Arc::new(Mutex::new(Some(Vec::new())));
+        let mut fixture = TestDb::with_logs(Arc::clone(&logs));
+        let (_, java) = fixture.add_java("class J {}");
+        let (_, common) = fixture.add_file_at("A.kt", "class A", Language::Kotlin);
+        let (_, platform) = fixture.add_file_at("A.kt", "class A", Language::Kotlin);
+        fixture.seal_workspace();
+        let table = FileCompilations::new(
+            fixture.db(),
+            BTreeMap::from([
+                (java, id("java")),
+                (common, id("common")),
+                (platform, id("jvm")),
+            ]),
+            sets(&[("java", &[]), ("common", &[]), ("jvm", &[])]),
+        );
+        fixture.db_mut().set_file_compilations(table);
+
+        assert_eq!(declaring_file(fixture.db(), java), java);
+        assert_eq!(declaring_file(fixture.db(), platform), platform);
+        assert!(
+            logs.lock()
+                .as_ref()
+                .unwrap()
+                .iter()
+                .all(|event| !event.contains("declaring_files")),
+            "independent compilations must bypass the shared declaring-file query"
+        );
+
+        table.set_compilations(fixture.db_mut()).to(sets(&[
+            ("java", &[]),
+            ("common", &[]),
+            ("jvm", &["common"]),
+        ]));
+        assert_eq!(declaring_file(fixture.db(), java), java);
+        assert_eq!(declaring_file(fixture.db(), platform), common);
+    }
 
     #[test]
     fn every_view_is_declared_in_the_least_refined_source_set() {

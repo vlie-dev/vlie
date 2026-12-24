@@ -28,7 +28,7 @@ impl<'db> Access<'db> {
         root: &SyntaxNode,
         offset: TextSize,
     ) -> Self {
-        let token = root.token_at_offset(offset).left_biased();
+        let token = vlie_parser::positioning::token_at_offset(root, offset).left_biased();
         let classes = token
             .iter()
             .flat_map(|t| t.parent_ancestors())

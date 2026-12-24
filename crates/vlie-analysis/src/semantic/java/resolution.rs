@@ -88,7 +88,7 @@ impl SemanticVisitor for JavaUnresolvedDeclarationTypeVisitor {
         }
         if qualifier.is_empty()
             && (type_parameter_in_scope(node, name.as_str())
-                || local_type_in_scope(node, name.as_str()))
+                || cx.local_type_in_scope(node, name.as_str()))
         {
             return;
         }
@@ -130,7 +130,7 @@ fn report_qualified(
     out: &mut Vec<Diagnostic>,
 ) {
     let first = qualifier[0].as_str();
-    if local_type_in_scope(node, first) {
+    if cx.local_type_in_scope(node, first) {
         return;
     }
     if type_parameter_in_scope(node, first) {
@@ -275,7 +275,7 @@ fn report_var_below_10(node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Ve
         return;
     }
     let as_type = TypeRef::named([], vlie_def::Name::new("var"));
-    if local_type_in_scope(node, "var") || cx.resolve_type_ref_at(node, &as_type).is_some() {
+    if cx.local_type_in_scope(node, "var") || cx.resolve_type_ref_at(node, &as_type).is_some() {
         return;
     }
     out.push(Diagnostic::with_args(
@@ -402,41 +402,10 @@ fn type_reference_owner(node: &SyntaxNode) -> Option<SyntaxNode> {
     })
 }
 
-/// Whether a local class, record, enum or interface named `name` is declared
-/// before `node` in a block enclosing it (JLS 6.3: its scope runs from its
-/// declaration to the end of the block).
-fn local_type_in_scope(node: &SyntaxNode, name: &str) -> bool {
-    let mut child = node.clone();
-    for block in node.ancestors().skip(1) {
-        if block.kind() == SyntaxKind::BLOCK {
-            for s in block.children() {
-                if matches!(
-                    s.kind(),
-                    SyntaxKind::CLASS_DECL
-                        | SyntaxKind::INTERFACE_DECL
-                        | SyntaxKind::ENUM_DECL
-                        | SyntaxKind::RECORD_DECL
-                ) && s
-                    .children()
-                    .find(|c| c.kind() == SyntaxKind::NAME)
-                    .is_some_and(|n| source_text(&n) == name)
-                {
-                    return true;
-                }
-                if s == child {
-                    break;
-                }
-            }
-        }
-        child = block;
-    }
-    false
-}
-
 /// Whether `name` is a type parameter of a method, constructor or class
 /// enclosing `node`, the declaration it sits in included.
 fn type_parameter_in_scope(node: &SyntaxNode, name: &str) -> bool {
-    node.ancestors().any(|a| {
+    crate::semantic::type_param_owners(node).any(|(a, _)| {
         a.children()
             .filter(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
             .flat_map(|list| {

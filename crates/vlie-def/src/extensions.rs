@@ -12,13 +12,14 @@
 //! made here from the file's own tree, and returns members this module
 //! checks and converts back. A Kotlin file is never extended.
 
+use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_salsa::{Db, ExtensionSource, SourceFile};
-use vlie_starlark::Extension;
 pub use vlie_starlark::api::LocalKind;
 use vlie_starlark::api::{self, Member};
+use vlie_starlark::{Budget, CallError, Extension};
 use vlie_types::constant::Constant;
 
 use crate::decl_provider::ItemLoc;
@@ -1364,10 +1365,18 @@ fn extend_class(
         if !extension.applies_to(&decl) {
             continue;
         }
-        let checked = extension
-            .members(&decl)
-            .map_err(|failure| failure.to_string())
-            .and_then(|output| Checked::of(class, output, file));
+        let called =
+            extension.members_within(&decl, Budget::default(), || revision_cancelled(file.db));
+        let checked = match called {
+            Ok(output) => Checked::of(class, output, file),
+            Err(CallError::Failed(failure)) => Err(failure.to_string()),
+            Err(CallError::Cancelled) => {
+                // The evaluator is gone, so the query can unwind now, and
+                // nothing of this run is memoized.
+                file.db.unwind_if_revision_cancelled();
+                return;
+            }
+        };
         match checked {
             Ok(checked) if checked.changes_class() => {
                 checked.apply(Arc::make_mut(class), loc, extension.name(), out);
@@ -1381,6 +1390,13 @@ fn extend_class(
             }),
         }
     }
+}
+
+/// Whether Salsa has cancelled `db`'s revision. It catches the unwind that
+/// says so, so none crosses a plugin's frames. A cancellation stays set while
+/// `db` is in the query, so a later `unwind_if_revision_cancelled` unwinds.
+fn revision_cancelled(db: &dyn Db) -> bool {
+    salsa::Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())).is_err()
 }
 
 /// A change a plugin asked for to a source declaration, checked against the

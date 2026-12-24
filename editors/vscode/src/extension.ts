@@ -23,11 +23,11 @@ import { executeCommandMiddleware } from "./references.ts";
 import { locateServer, serverEnv } from "./server.ts";
 import { IndexingTracker, statusFor, type ServerState } from "./status.ts";
 import {
-  SYNC_EXPLANATION,
   SYNC_REFUSED,
   adjustSettings,
+  answerSyncPrompt,
   isSyncPrompt,
-  syncPromptAnswer,
+  syncConfirmation,
 } from "./trust.ts";
 import { versionWarning } from "./version.ts";
 
@@ -84,10 +84,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     telemetry: vscode.env.isTelemetryEnabled,
   });
   // Shows the first-sync explanation as a modal and records an acceptance (REQ-0921).
-  const explainSync = async (): Promise<boolean> => {
+  const explainSync = async ({ message, detail } = syncConfirmation()): Promise<boolean> => {
     const choice = await vscode.window.showInformationMessage(
-      SYNC_EXPLANATION,
-      { modal: true },
+      message,
+      { modal: true, ...(detail === undefined ? {} : { detail }) },
       "Sync",
     );
     if (choice !== "Sync") {
@@ -120,16 +120,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     if (!isSyncPrompt(params)) {
       return askUser(params);
     }
-    const [sync, notNow] = params.actions!;
-    switch (syncPromptAnswer(gate())) {
-      case "refuse":
-        syncOffNotice();
-        return null;
-      case "explain":
-        return (await explainSync()) ? sync! : notNow!;
-      case "ask":
-        return askUser(params);
-    }
+    return answerSyncPrompt({ message: params.message, actions: params.actions! }, gate(), {
+      refuse: syncOffNotice,
+      confirm: explainSync,
+      ask: () => askUser(params),
+    });
   };
   let started: { path: string; env: string; trusted: boolean } | undefined;
   // The vlie-debug documents: each holds the server's last answer, read-only (REQ-0925).

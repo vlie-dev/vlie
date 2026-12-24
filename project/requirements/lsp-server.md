@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: lsp-server
-revised: 2026-12-20
+revised: 2026-12-23
 ---
 
 # LSP Server requirements
@@ -430,7 +430,7 @@ An earlier lexer requirement names UTF-16 as the only boundary encoding, which c
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor.rs]
 
@@ -543,6 +543,18 @@ A user who sees only empty results can't tell a disabled feature from a symbol w
 When a build file of a trusted workspace folder changes on disk and configuration doesn't set project sync to automatic, the LSP server MUST ask the user through `window/showMessageRequest` whether to sync the project. When the folder isn't trusted, the server MUST NOT ask and MUST NOT sync under either setting: it refuses at once, as REQ-0757 states, and reports the refusal through `window/logMessage`.
 
 A sync runs the build tool, which can take minutes and download dependencies, so the user decides when it runs. Asking is the default I chose; automatic sync is the configured alternative. A prompt in an untrusted folder would offer a sync the server then has to refuse, so the question is asked only where the answer can be acted on.
+
+## REQ-9953
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/window.rs, crates/vlie-project/src/sync/first.rs]
+
+When a session starts with, or is given, a workspace folder that holds a Maven or Gradle descriptor and no synced project model, the LSP server MUST offer to sync it. A trusted folder with project sync set to automatic MUST start the sync without asking. For every other such folder the server MUST ask through `window/showMessageRequest`, once per folder and session, and an accepted sync MUST pass the same trust check as `vlie.sync`.
+
+Without a model the server analyzes the folder with no dependencies, and a user who opens a project for the first time otherwise sees them missing with no explanation. The question comes from the server so that every editor gets it. An untrusted folder is asked about too: accepting reports the refusal and the command that grants trust, which tells the user why the dependencies stay unknown.
 
 ## REQ-9825
 
@@ -1179,13 +1191,13 @@ Today parser diagnostics come from the diet parse, which skips bodies, so a user
 
 - class: non-functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/check.rs]
 
 `vlie bench` MUST report the memory that each never-evicted query retains per workspace file, `diet_cst` and `item_tree` included.
 
-No figure for these queries exists, and one of them alone can exceed the 500 MB goal on a large workspace.
+No figure for these queries exists, and one of them alone can exceed the 2 GB goal on a large workspace.
 
 ## REQ-9886
 
@@ -1203,9 +1215,9 @@ The record's speed and memory goals are claims about large workspaces, and today
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs]
+- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/executor/resuming.rs]
 
 When an edit cancels work in progress in the server, the results already computed for files the edit didn't affect MUST be kept and reused.
 

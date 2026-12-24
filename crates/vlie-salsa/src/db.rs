@@ -113,6 +113,12 @@ impl VlieDatabase {
         }))))
     }
 
+    /// A database that calls `hook` with each Salsa event, which lets a test
+    /// act, such as by cancelling, at a point inside a query.
+    pub fn with_event_hook(hook: impl Fn(salsa::Event) + Send + Sync + 'static) -> Self {
+        Self::from_storage(salsa::Storage::new(Some(Box::new(hook))))
+    }
+
     /// A database over `storage`, with every singleton handle unset.
     fn from_storage(storage: salsa::Storage<Self>) -> Self {
         let mut db = Self {

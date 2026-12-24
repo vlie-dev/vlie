@@ -175,7 +175,7 @@ The workspace comprises the root `vlie` crate plus 27 member crates declared in 
 | `vlie-ipc`       | Per-user local endpoints, peer verification, and the daemon wire protocol ([SPC-0755](SPC-0755-daemon.md))                                                                                                       |
 | `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                                                     |
 | `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`) |
-| `vlie-starlark`  | Sandboxed Starlark runtime, deterministic step/heap budget (`SPC-0330`), and processor plugin data model; depends on neither Salsa nor `vlie-def`                                                                |
+| `vlie-starlark`  | Sandboxed Starlark runtime, deterministic tick/heap budget (`SPC-0330`), and processor plugin data model; depends on neither Salsa nor `vlie-def`                                                                |
 | `vlie-salsa`     | `VlieDatabase`, `Db` trait, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `AvailabilityLevel`, `TestDb`                                       |
 | `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                                                                |
 | `vlie-project`   | Convention detection, Gradle and Maven `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness.                                      |
@@ -263,11 +263,12 @@ Normal analysis never starts a JVM; only build synchronization (`vlie sync`, tru
 
 ### Product targets
 
-CI enforces the server RSS target on a reference workspace. The local benchmarks measure latency targets and performance on other workspaces (`SPC-0830`).
+CI enforces both RAM targets on a reference workspace. The local benchmarks measure latency targets and performance on other workspaces (`SPC-0830`).
 
 | Target                    | Value                                       |
 | ------------------------- | ------------------------------------------- |
-| Server RAM                | Under 500 MB (`REQ-1476`)                   |
+| Server RAM                | Under 2 GB (`REQ-1476`)                     |
+| Batch check peak RAM      | Under 4 GB (`REQ-1476`)                     |
 | Cold startup              | Under one second (`REQ-1477`)               |
 | Warm interactive response | Under 50 ms (`REQ-1478`)                    |
 | CLI output                | Deterministic (`REQ-1479`)                  |
@@ -307,4 +308,4 @@ Root `Cargo.toml` bounds disk usage during development builds: `[profile.dev]` s
 - **Layer violations**: A dependency added in the wrong direction violates `REQ-1000` and `REQ-0305`.
 - **Parser and semantic resilience**: The parser never panics and returns a lossless CST with `ERROR` nodes (`SPC-0190`). Semantic passes bound recursion depth (`vlie_common::depth`) and return poisoned partial results (`SPC-0200`); `vlie-analysis::driver` isolates unexpected stage panics, retains findings from the stages that complete, and marks recovered reports partial with `J90001` or `K90001` (`SPC-0130`).
 - **Salsa cancellation**: Salsa signals cancellation by unwinding with `salsa::Cancelled`; `Cargo.toml` keeps `panic = "unwind"` across all profiles (`REQ-1045`, `SPC-0110`).
-- **Starlark sandboxing**: Processor plugins in `vlie-starlark` execute without filesystem access, network access, `load` (`enable_load = false`), or any host function that grants or revokes workspace trust, bounded deterministically by `Budget::default` (`1,000,000` statements, `10 MiB` heap, `MAX_CALL_STACK = 200`, `SPC-0330`); the threat model is `SPC-0332`.
+- **Starlark sandboxing**: Processor plugins in `vlie-starlark` execute without filesystem access, network access, `load` (`enable_load = false`), or any host function that grants or revokes workspace trust, bounded deterministically by `Budget::default` (`82,430` ticks, `10 MiB` heap, `MAX_CALL_STACK = 200`, `SPC-0330`); the threat model is `SPC-0332`.

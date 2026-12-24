@@ -2,7 +2,14 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { adjustSettings, isSyncPrompt, syncPromptAnswer } from "../src/trust.ts";
+import {
+  SYNC_EXPLANATION,
+  adjustSettings,
+  answerSyncPrompt,
+  isSyncPrompt,
+  syncConfirmation,
+  syncPromptAnswer,
+} from "../src/trust.ts";
 
 const section = { telemetry: true, sync: "automatic", inlayHints: { types: true } };
 const open = { trusted: true, syncExplained: true, telemetry: true };
@@ -60,5 +67,39 @@ describe("the server's sync prompt (REQ-0913)", () => {
 
   it("goes to the user in a trusted workspace that has seen the explanation", () => {
     expect(syncPromptAnswer({ trusted: true, syncExplained: true })).toBe("ask");
+  });
+});
+
+describe("the first-sync confirmation (REQ-0921)", () => {
+  const unexplained = { trusted: true, syncExplained: false };
+  const offer = (folder: string) => ({
+    message: `${folder} has not been synced; its dependencies are unknown.`,
+    actions: [{ title: "Sync" }, { title: "Not now" }],
+  });
+
+  it("is the explanation alone for a sync command", () => {
+    expect(syncConfirmation()).toEqual({ message: SYNC_EXPLANATION });
+  });
+
+  it("names each offered folder and applies the choice to that folder", async () => {
+    const shown: unknown[] = [];
+    const ui = {
+      refuse: () => {},
+      confirm: (confirmation: { message: string; detail?: string }) => {
+        shown.push(confirmation);
+        return Promise.resolve(confirmation.message.startsWith("/w/b "));
+      },
+      ask: () => Promise.resolve(null),
+    };
+    const answers = await Promise.all(
+      ["/w/a", "/w/b"].map((folder) => answerSyncPrompt(offer(folder), unexplained, ui)),
+    );
+    expect(answers).toEqual([{ title: "Not now" }, { title: "Sync" }]);
+    expect(shown).toEqual(
+      ["/w/a", "/w/b"].map((folder) => ({
+        message: offer(folder).message,
+        detail: SYNC_EXPLANATION,
+      })),
+    );
   });
 });

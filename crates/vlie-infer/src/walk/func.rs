@@ -3317,21 +3317,29 @@ pub(super) fn schedule_lambda<'db>(
         [only] if literal && params.is_empty() => Some(only),
         _ => None,
     });
+    // What the lambda gives its body is keyed by its own scope, which the
+    // scope index finds from anywhere in the body.
+    let lambda_scope = ctx
+        .bwsm
+        .scopes
+        .expr_scopes
+        .get(&body)
+        .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next());
     if literal
         && params.is_empty()
         && (implicit_param.is_some() || !known)
-        && let Some(scope) = ctx.bwsm.scopes.expr_scopes.get(&body).copied()
+        && let Some(scope) = lambda_scope
     {
         ctx.implicit_params.insert(scope, implicit_param);
     }
     if let Some(recv) = expected_recv
-        && let Some(scope_idx) = ctx.bwsm.scopes.expr_scopes.get(&body).copied()
+        && let Some(scope) = lambda_scope
     {
         let receiver = crate::context::LambdaReceiver {
             lambda: expr_id,
             ty: recv,
         };
-        ctx.lambda_receiver_scopes.insert(scope_idx, receiver);
+        ctx.lambda_receiver_scopes.insert(scope, receiver);
     }
 
     // The expected return type this lambda argument was pushed with, if any

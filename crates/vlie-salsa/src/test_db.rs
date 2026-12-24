@@ -54,6 +54,15 @@ impl TestDb {
         Self::from_database(VlieDatabase::with_logs(logs), level)
     }
 
+    /// Create an empty `TestDb`, as [`TestDb::new`] does, whose database
+    /// calls `hook` with each Salsa event.
+    pub fn with_event_hook(hook: impl Fn(salsa::Event) + Send + Sync + 'static) -> Self {
+        Self::from_database(
+            VlieDatabase::with_event_hook(hook),
+            AvailabilityLevel::FullSemantic,
+        )
+    }
+
     /// Add a single Java source file and return its `(SourceFile, FileId)`.
     pub fn add_java(&mut self, content: &str) -> (SourceFile, FileId) {
         self.add_file(content, Language::Java)

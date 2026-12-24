@@ -131,7 +131,7 @@ fn colors(db: &dyn Db, file: SourceFile, focus: Option<TextRange>) -> Vec<Docume
             // label in the edit so it cannot bind a new channel by mistake.
             if arg_names.first().is_some_and(Option::is_some) {
                 let Some(argument) =
-                    root.token_at_offset(first.start())
+                    vlie_parser::positioning::token_at_offset(&root, first.start())
                         .right_biased()
                         .and_then(|t| {
                             t.parent_ancestors()

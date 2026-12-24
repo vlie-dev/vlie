@@ -1486,7 +1486,7 @@ pub(super) fn post_let<'db>(
         // A `by`-delegated property has its written type, or else the one
         // `getValue` returns, not the delegate expression's own.
         let member = matches!(&hir.body.pats[pat],
-            vlie_hir::Pat::Bind { binding, .. } if hir.body.properties.contains(binding));
+            vlie_hir::Pat::Bind { binding, .. } if hir.body.is_property(*binding));
         let kinds = if member && is_member_body(ctx) {
             super::delegate::DelegateContractKinds::MEMBER
         } else {

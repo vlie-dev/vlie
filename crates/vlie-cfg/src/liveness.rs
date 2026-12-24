@@ -155,6 +155,10 @@ impl<'db> Analysis<'db> for Liveness {
         out
     }
 
+    fn shares(&self, a: &BitSet, b: &BitSet) -> bool {
+        a.shares(b)
+    }
+
     fn transfer(
         &self,
         block: &BasicBlock<'db>,

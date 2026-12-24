@@ -28,6 +28,8 @@ use self::branch::{MatchState, WhenTest};
 use self::exception::{FinallyRoute, TryState};
 use self::tasks::{ConditionTargets, Jump, Task};
 
+use std::sync::Arc;
+
 use la_arena::Arena;
 use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
@@ -62,6 +64,7 @@ pub fn cfg<'db>(
         scopes,
         constants,
         expected_exhaustive,
+        tracked_locals(body),
     ))
 }
 
@@ -80,7 +83,7 @@ pub(crate) fn kotlin_cfg<'db>(
 ) -> Cfg<'db> {
     let constants = Default::default();
     let exhaustive = Default::default();
-    let mut builder = CfgBuilder::new(body, scopes, &constants, &exhaustive);
+    let mut builder = CfgBuilder::new(body, scopes, &constants, &exhaustive, tracked_locals(body));
     builder.kotlin = Some(KotlinFlow {
         compound_assign_rebinds,
         called_in_place,
@@ -90,10 +93,28 @@ pub(crate) fn kotlin_cfg<'db>(
 }
 
 fn build_body<'db>(builder: CfgBuilder<'_, 'db>) -> Cfg<'db> {
-    let cfg = builder.build();
+    let (mut cfg, declared) = builder.build();
+    share_declared_with_value(&mut cfg, &Arc::new(declared));
     crate::counters::CFGS_BUILT.incr();
     crate::counters::BASIC_BLOCKS.add(cfg.blocks.len() as u64);
     cfg
+}
+
+/// Every binding of `body`, in arena order: the locals dataflow tracks
+/// (parameters, `let`/`var`, pattern, and catch bindings), each at its
+/// arena index.
+fn tracked_locals<'db>(body: &Body<'db>) -> Arc<[BindingId<'db>]> {
+    body.bindings.iter().map(|(id, _)| id).collect()
+}
+
+/// Give `cfg` and the graph of every lambda it holds, at any depth, the
+/// body's one set of locals their declaration assigns.
+fn share_declared_with_value<'db>(cfg: &mut Cfg<'db>, declared: &Arc<FxHashSet<BindingId<'db>>>) {
+    let mut pending = vec![cfg];
+    while let Some(graph) = pending.pop() {
+        graph.declared_with_value = declared.clone();
+        pending.extend(graph.nested.iter_mut().map(|nested| &mut nested.graph));
+    }
 }
 
 struct LoopFrame<'db> {
@@ -186,7 +207,11 @@ struct CfgBuilder<'a, 'db> {
     /// value (every arm throws/returns): a `SwitchExpressionNoResultExpressions`
     /// error.
     switch_no_result: Vec<ExprId<'db>>,
-    /// See [`Cfg::declared_with_value`].
+    /// See [`Cfg::locals`].
+    locals: Arc<[BindingId<'db>]>,
+    /// See [`Cfg::declared_with_value`]. A lambda's builder takes the set
+    /// over while it lowers the lambda and hands it back, so the set grows
+    /// once over the whole body and is never copied.
     declared_with_value: FxHashSet<BindingId<'db>>,
     /// The expression the graph lowers: the body's, or a lambda's body.
     root: Option<ExprId<'db>>,
@@ -232,6 +257,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         scopes: &'a BodyScopes<'db>,
         constants: &'a vlie_resolve::constant::BodyConstants<'db>,
         expected_exhaustive: &'a FxHashSet<ExprId<'db>>,
+        locals: Arc<[BindingId<'db>]>,
     ) -> Self {
         let mut blocks = Arena::new();
         let entry = blocks.alloc(empty_block(None));
@@ -257,6 +283,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             switch_join_stack: Vec::new(),
             switch_arm_blocks: Vec::new(),
             switch_no_result: Vec::new(),
+            locals,
             declared_with_value: FxHashSet::default(),
             root: body.body_expr,
             params: &body.params,
@@ -295,35 +322,34 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         }
     }
 
-    fn finish(mut self) -> Cfg<'db> {
+    /// The graph, with `declared_with_value` the set given, which a body's
+    /// graph shares with its lambdas' graphs once every one is built.
+    fn finish(
+        mut self,
+        declared_with_value: Arc<FxHashSet<BindingId<'db>>>,
+    ) -> (Cfg<'db>, FxHashSet<BindingId<'db>>) {
         self.cut_uncompleted_finallys();
         let predecessors = compute_predecessors(&self.blocks);
         let dead_predecessors = compute_dead_predecessors(&self.blocks);
 
-        // All arena bindings are tracked locals (parameters, `let`/`var`,
-        // pattern, and catch bindings). The dense index is arena order.
-        let locals: Vec<BindingId<'db>> = self.body.bindings.iter().map(|(id, _)| id).collect();
-        let mut local_index = FxHashMap::default();
-        for (i, b) in locals.iter().enumerate() {
-            local_index.insert(*b, i);
-        }
-
         // Parameter bindings are definitely assigned on entry.
         let mut params = Vec::new();
         for &pat in self.params.iter() {
-            collect_pat_bindings(self.body, pat, &mut |b| {
-                if let Some(&idx) = local_index.get(&b) {
-                    params.push(idx);
-                }
-            });
+            collect_pat_bindings(self.body, pat, &mut |b| params.push(b));
         }
         // An accessor's `field` holds a value whenever the accessor runs.
-        let field = self.body.backing_field.filter(|_| !self.lambda_body);
-        params.extend(field.and_then(|b| local_index.get(&b).copied()));
+        params.extend(self.body.backing_field.filter(|_| !self.lambda_body));
+        let mut params: Vec<usize> = params
+            .into_iter()
+            .filter_map(|b| {
+                let index = u32::from(b.into_raw()) as usize;
+                (self.locals.get(index) == Some(&b)).then_some(index)
+            })
+            .collect();
         params.sort_unstable();
         params.dedup();
 
-        Cfg {
+        let cfg = Cfg {
             blocks: self.blocks,
             entry: self.entry,
             exit: self.exit,
@@ -331,16 +357,16 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             dead_predecessors,
             expr_block_map: self.expr_block_map,
             expr_copy_blocks: self.expr_copy_blocks,
-            locals: locals.into_boxed_slice(),
-            local_index,
+            locals: self.locals,
             params: params.into_boxed_slice(),
-            declared_with_value: self.declared_with_value,
+            declared_with_value,
             switch_arm_blocks: self.switch_arm_blocks.into_boxed_slice(),
             switch_no_result: self.switch_no_result.into_boxed_slice(),
             nested: self.nested.into_boxed_slice(),
             lambda_body: self.lambda_body,
             nonlocal_returns: self.nonlocal_returns.into_boxed_slice(),
-        }
+        };
+        (cfg, self.declared_with_value)
     }
 
     // ---- block helpers -------------------------------------------------

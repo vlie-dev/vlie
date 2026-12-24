@@ -58,3 +58,41 @@ export const SYNC_EXPLANATION =
 /** Why Vlie: Sync is refused in Restricted Mode (REQ-0913). */
 export const SYNC_REFUSED =
   "Sync runs this folder's build scripts, so it runs only in a trusted workspace.";
+
+/**
+ * The first-sync confirmation (REQ-0921). The server's question, when one led
+ * here, heads it, because it names what would be synced and why.
+ */
+export function syncConfirmation(question?: string): { message: string; detail?: string } {
+  return question === undefined
+    ? { message: SYNC_EXPLANATION }
+    : { message: question, detail: SYNC_EXPLANATION };
+}
+
+/** How the extension reaches the user about one sync prompt. */
+export interface SyncPromptUi<A> {
+  /** Say that sync is off in Restricted Mode. */
+  refuse(): void;
+  /** Show the confirmation and say whether the user chose Sync. */
+  confirm(confirmation: { message: string; detail?: string }): Promise<boolean>;
+  /** Show the server's prompt as it is. */
+  ask(): Promise<A | null>;
+}
+
+/** The answer to the server's sync prompt `params`, whose actions are Sync and Not now. */
+export async function answerSyncPrompt<A>(
+  params: { message: string; actions: readonly A[] },
+  gate: Omit<Gate, "telemetry">,
+  ui: SyncPromptUi<A>,
+): Promise<A | null> {
+  const [sync, notNow] = params.actions;
+  switch (syncPromptAnswer(gate)) {
+    case "refuse":
+      ui.refuse();
+      return null;
+    case "explain":
+      return (await ui.confirm(syncConfirmation(params.message))) ? sync! : notNow!;
+    case "ask":
+      return ui.ask();
+  }
+}

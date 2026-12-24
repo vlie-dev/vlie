@@ -11,6 +11,12 @@
 //! The [`detect_project`] function is the main entry point for convention detection.
 //!
 //! Tier 2 (`vlie sync`) invokes Gradle/Maven to extract the full resolved project model.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | A folder needs a first sync exactly while it holds a Maven or Gradle descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
 
 pub mod config;
 pub mod convention;
@@ -40,8 +46,8 @@ pub use sync::{
     BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig, CompilerOutput,
     FailedBuild, JavaModulePlacement, ModelSyncOutcome, ModelViolation, ModuleConfig,
     ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError, SyncOptions,
-    collect_build_file_hashes, ensure_model_current, load_project_config, selected_jdk_in, sync,
-    sync_gradle, sync_maven, untrusted_refusal, write_project_config,
+    collect_build_file_hashes, ensure_model_current, load_project_config, needs_first_sync,
+    selected_jdk_in, sync, sync_gradle, sync_maven, untrusted_refusal, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

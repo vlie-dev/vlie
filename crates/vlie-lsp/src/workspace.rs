@@ -365,6 +365,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 if let Some(path) = path_of(&folder.uri)
                     && !state.roots.contains(&path)
                 {
+                    state.syncs.queue_first_syncs([path.clone()]);
                     state.roots.push(path);
                 }
             }
@@ -383,8 +384,17 @@ pub fn register(router: &mut Router<ServerState>) {
             }
             ControlFlow::Continue(())
         })
-        .event::<SettingsArrived>(|state, SettingsArrived(sections)| {
-            apply_settings(state, EditorSettings::from_sections(&sections));
+        .event::<SettingsArrived>(|state, SettingsArrived { request, sections }| {
+            // An answer to an earlier request may describe other folders,
+            // and the latest one is still to come.
+            if request != state.configuration_requests {
+                return ControlFlow::Continue(());
+            }
+            if let Some(sections) = sections {
+                apply_settings(state, EditorSettings::from_sections(&sections));
+            }
+            // Whether a first sync starts at once depends on `vlie.sync`.
+            crate::sync::offer_first_syncs(state);
             ControlFlow::Continue(())
         })
         .notification::<DidCreateFilesNotification>(|state, params| {

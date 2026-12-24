@@ -2,7 +2,7 @@
 id: vision
 artifact: vision
 status: live
-revised: 2026-12-19
+revised: 2026-12-24
 ---
 
 # Vlie
@@ -18,13 +18,13 @@ editors, CI, and coding agents.
 
 ## Who it is for
 
-| Audience                       | Wants                                                                                                   | What they do today instead                               |
-| ------------------------------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
-| Kotlin and Android developers  | Full code intelligence in any editor, low memory, instant multi-worktree attach, modern Kotlin and KMP. | Run a full JVM IDE or a heavy JVM language server.       |
-| Java backend developers        | Compiler-accurate Java diagnostics, navigation, and refactoring independent of editor choice.           | Run a JVM language server or a full IDE.                 |
-| Teams running CI               | One native tool replacing fragmented linters and formatters, with SARIF, GitHub, and GitLab output.     | Chain multiple JVM linters and static analyzers.         |
-| AI coding agents and platforms | Single-round-trip Starlark MCP queries, verified atomic edits, auto-configured skills, fast worktrees.  | Grep raw text and apply brittle unverified file edits.   |
-| Platform and framework teams   | Sandboxed Rust WASI compiler plugins (Lombok, MapStruct, Kotlin plugins) and repo-local Starlark rules. | Build JVM IDE plugins or heavy bytecode rewrite tooling. |
+| Audience                       | Wants                                                                                                       | What they do today instead                               |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- |
+| Kotlin and Android developers  | Full code intelligence in any editor, bounded memory, instant multi-worktree attach, modern Kotlin and KMP. | Run a full JVM IDE or a heavy JVM language server.       |
+| Java backend developers        | Compiler-accurate Java diagnostics, navigation, and refactoring independent of editor choice.               | Run a JVM language server or a full IDE.                 |
+| Teams running CI               | One native tool replacing fragmented linters and formatters, with SARIF, GitHub, and GitLab output.         | Chain multiple JVM linters and static analyzers.         |
+| AI coding agents and platforms | Single-round-trip Starlark MCP queries, verified atomic edits, auto-configured skills, fast worktrees.      | Grep raw text and apply brittle unverified file edits.   |
+| Platform and framework teams   | Sandboxed Rust WASI compiler plugins (Lombok, MapStruct, Kotlin plugins) and repo-local Starlark rules.     | Build JVM IDE plugins or heavy bytecode rewrite tooling. |
 
 Scala, Groovy, and Clojure are outside the primary core; companion JVM files
 such as Gradle Kotlin scripts and Maven XML integrate through the extension
@@ -42,7 +42,9 @@ host and cross-language bindings.
 3. **Incremental speed and multi-worktree efficiency**: Salsa incremental
    queries, content-addressed LMDB stores, build-fingerprint reuse, and
    in-daemon `Arc` sharing keep warm interactive latency under 50 ms and sibling
-   worktree warm-attach under 200 ms.
+   worktree warm-attach under 200 ms. On a 50,000-file workspace the server stays
+   under 2 GB of resident memory and a batch check under 4 GB; these budgets
+   leave room for features to land first and get tighter with later optimization.
 4. **Full capability parity for extensions and scripts**: WASI Rust compiler
    plugins, repository-local Starlark rules, and `vlie_eval` agent scripts reach
    the same analysis, search, navigation, quick-fix, refactoring, and

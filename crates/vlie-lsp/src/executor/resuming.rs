@@ -1,0 +1,320 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Work that goes on inside its run across the changes that cancel it
+//! (SPC-0260).
+//!
+//! A resuming run starts on a snapshot as any run does. When a change
+//! cancels what it did there, it asks the main loop for a newer snapshot
+//! through the loopback, holding none. The main loop answers after the write
+//! that cancelled the run, so the ask never adds to the snapshots that write
+//! waited on. It hands over a snapshot of its current revision only when the
+//! run's [`Reruns`] let it go on after the changes since the last one, and
+//! it hands it over through the snapshot guard's claim (REQ-8796). The run
+//! keeps its background permit across the snapshots it takes (REQ-1300). A
+//! reload refuses every ask, because the work names files by the ids the
+//! reload replaced.
+
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use tokio::sync::oneshot;
+use vlie_salsa::VlieDatabase;
+
+use super::reruns::{Reruns, SnapshotVersion, SnapshotWanted, StartKind};
+use super::{CancelHandle, Lease, Run, Work, unwound};
+use crate::bridge::Client;
+use crate::cancellation::revision_cancelled;
+use crate::guard::Claim;
+use crate::server::ServerState;
+
+/// How a run's resuming work asks for newer snapshots: the loopback to the
+/// main loop, the run's rerun rules, and the revision of the last snapshot
+/// the run took, which a rerun of the run asks from as well.
+#[derive(Clone)]
+pub(crate) struct Resume {
+    client: Client,
+    reruns: Reruns,
+    latest: Arc<Mutex<SnapshotVersion>>,
+}
+
+impl Resume {
+    /// Asks through `client` for a run of revision `started` that goes on
+    /// as `reruns` allow.
+    pub(super) fn new(client: Client, reruns: Reruns, started: SnapshotVersion) -> Self {
+        Self {
+            client,
+            reruns,
+            latest: Arc::new(Mutex::new(started)),
+        }
+    }
+
+    /// The revision of the last snapshot the run took.
+    pub(super) fn latest(&self) -> SnapshotVersion {
+        *self.latest.lock()
+    }
+
+    /// The run starts on a snapshot of `state`'s revision.
+    pub(super) fn started_at(&self, state: &ServerState) {
+        *self.latest.lock() = SnapshotVersion::current(state);
+    }
+
+    /// What `answer` gives on the main loop at the ask's turn, blocking this
+    /// analysis thread until then, or `None` once the server is shutting
+    /// down.
+    fn ask<A: Send + 'static>(
+        &self,
+        answer: impl FnOnce(&mut ServerState) -> A + Send + 'static,
+    ) -> Option<A> {
+        let (sender, receiver) = oneshot::channel();
+        let wanted = SnapshotWanted {
+            waits_for_index: false,
+            hand: Box::new(move |state: &mut ServerState| {
+                // A run that stopped waiting takes no snapshot.
+                if !sender.is_closed() {
+                    let _ = sender.send(answer(state));
+                }
+            }),
+        };
+        self.client.emit(wanted).ok()?;
+        receiver.blocking_recv().ok()
+    }
+}
+
+/// The snapshots a resuming run works on: the one the run started on, then
+/// one of a newer revision each time the work asks, while the run's rerun
+/// rules let it go on.
+pub(crate) struct Snapshots {
+    first: Option<VlieDatabase>,
+    resume: Option<Resume>,
+    cancel: Option<CancelHandle>,
+}
+
+impl Snapshots {
+    /// The source of a run that started on `first` under `lease`.
+    fn new(first: VlieDatabase, lease: &Lease) -> Self {
+        Self {
+            first: Some(first),
+            resume: lease.resume.clone(),
+            cancel: lease.cancel.clone(),
+        }
+    }
+
+    /// The run's next snapshot: the one it started on, and after that one
+    /// of the revision the main loop holds when it answers, or `None` when
+    /// the changes since the last snapshot are ones the run doesn't go on
+    /// after, the guard dropped the snapshot before this thread took it, a
+    /// newer request superseded the run, or the server is shutting down.
+    ///
+    /// Call it holding no other snapshot of the run's: the write that
+    /// cancelled the last one waits until every snapshot drops, and the main
+    /// loop answers only after it.
+    pub(crate) fn next(&mut self) -> Option<VlieDatabase> {
+        if let Some(first) = self.first.take() {
+            return Some(first);
+        }
+        let resume = self.resume.as_ref()?;
+        if self.cancel.as_ref().is_some_and(CancelHandle::is_cancelled) {
+            return None;
+        }
+        let started = resume.latest();
+        let reruns = resume.reruns;
+        let latest = resume.latest.clone();
+        let cancel = self.cancel.clone();
+        let claim = resume.ask(move |state| {
+            let (claim, version) = grant(state, started, reruns, cancel.as_ref())?;
+            *latest.lock() = version;
+            Some(claim)
+        })??;
+        claim.take()
+    }
+
+    /// Whether a write cancelled the revision of the last snapshot the run
+    /// took, which tells a propagated panic the write caused from one a
+    /// panicking query caused.
+    fn revision_moved(&self) -> bool {
+        if let Some(first) = &self.first {
+            return revision_cancelled(first);
+        }
+        let Some(resume) = &self.resume else {
+            return false;
+        };
+        // Every write counts itself before it cancels the revision, and the
+        // main loop answers after the write.
+        let since = resume.latest();
+        resume
+            .ask(move |state| SnapshotVersion::current(state) != since)
+            .unwrap_or(true)
+    }
+}
+
+/// A snapshot of `state`'s current revision, claimed through the guard,
+/// with that revision's version, when `reruns` let a run whose last
+/// snapshot was of revision `started` go on at it; `None` after a reload or
+/// once a newer request superseded the run.
+fn grant(
+    state: &mut ServerState,
+    started: SnapshotVersion,
+    reruns: Reruns,
+    cancel: Option<&CancelHandle>,
+) -> Option<(Claim, SnapshotVersion)> {
+    if cancel.is_some_and(CancelHandle::is_cancelled) {
+        return None;
+    }
+    let current = SnapshotVersion::current(state);
+    if current.reloads != started.reloads || !current.permits(started, reruns, StartKind::Rerun) {
+        return None;
+    }
+    let snapshot = state.snapshot();
+    let claim = state.snapshots.hand_off(snapshot);
+    if let Some(cancel) = cancel {
+        cancel.track_claim(claim.slot());
+    }
+    Some((claim, current))
+}
+
+/// Work that takes the snapshots it needs from [`Snapshots`], answering
+/// `None` when they gave out, which ends its run as cancelled.
+pub(crate) struct Resuming<F>(pub(crate) F);
+
+impl<T, F> Work for Resuming<F>
+where
+    T: Send + 'static,
+    F: FnOnce(&mut Snapshots) -> Option<T> + Send + 'static,
+{
+    type Output = T;
+
+    fn run(self, snapshot: VlieDatabase, lease: &Lease) -> Run<T> {
+        let mut snapshots = Snapshots::new(snapshot, lease);
+        // AssertUnwindSafe: the work is consumed by this call, and an unwind
+        // drops every snapshot it took before the source is read again.
+        let ran = catch_unwind(AssertUnwindSafe(|| (self.0)(&mut snapshots)));
+        match ran {
+            Ok(Some(value)) => Run::Done(value),
+            Ok(None) => Run::Cancelled,
+            Err(payload) => unwound(&*payload, || snapshots.revision_moved()),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::FileId;
+
+    use super::super::tests::{holding, write_within};
+    use super::*;
+    use crate::guard::{MAX_OUTSTANDING_SNAPSHOTS, Update};
+
+    /// The text of `file` on `db`.
+    fn text(db: &VlieDatabase, file: FileId) -> String {
+        db.lookup_file(file)
+            .map(|source| source.content(db).to_string())
+            .unwrap_or_default()
+    }
+
+    /// `state` with `file` holding `class A {}`, then `class B {}` after an
+    /// edit, an internal change first when `internal`, and the version
+    /// before the edit.
+    fn edited(internal: bool) -> (ServerState, FileId, SnapshotVersion) {
+        let file = FileId::new(0);
+        let mut state = ServerState::for_test();
+        state.db = holding(VlieDatabase::new(), file, "class A {}");
+        let started = SnapshotVersion::current(&state);
+        if internal {
+            state.internal_change();
+        }
+        state.before_db_mutation(Update::Document);
+        let db = std::mem::replace(&mut state.db, VlieDatabase::new());
+        state.db = write_within(db, file, "class B {}");
+        (state, file, started)
+    }
+
+    /// REQ-9887: a run an edit cancelled, which goes on after edits, gets a
+    /// snapshot of the edited text through the guard, and its latest
+    /// revision moves to the one it got.
+    #[test]
+    fn a_granted_round_takes_the_edited_revision_through_the_guard() {
+        let (mut state, file, started) = edited(false);
+        let (claim, version) =
+            grant(&mut state, started, Reruns::ALWAYS, None).expect("the round was refused");
+        assert_eq!(version, SnapshotVersion::current(&state));
+        assert_ne!(version, started);
+        assert_eq!(state.db.outstanding_snapshots(), 1);
+        let snapshot = claim.take().expect("nothing shed the snapshot");
+        assert_eq!(text(&snapshot, file), "class B {}");
+    }
+
+    /// A run whose rules don't go on after the change that cancelled it
+    /// takes no snapshot: a publish after an edit, which publishes again
+    /// itself, and any run after a reload, which renumbered its files.
+    #[test]
+    fn a_refused_round_takes_no_snapshot() {
+        let (mut state, _, started) = edited(false);
+        assert!(grant(&mut state, started, Reruns::AFTER_INTERNAL, None).is_none());
+        assert!(grant(&mut state, started, Reruns::NEVER, None).is_none());
+        assert_eq!(state.db.outstanding_snapshots(), 0);
+
+        let (mut state, _, started) = edited(true);
+        assert!(grant(&mut state, started, Reruns::AFTER_INTERNAL, None).is_some());
+        let (mut state, _, started) = edited(true);
+        assert!(grant(&mut state, started, Reruns::AFTER_EDITS, None).is_none());
+
+        let (mut state, _, started) = edited(false);
+        state.rebuilds.reloaded();
+        assert!(grant(&mut state, started, Reruns::TO_COMPLETION, None).is_none());
+        assert_eq!(state.db.outstanding_snapshots(), 0);
+    }
+
+    /// REQ-1355: a round a newer request superseded takes no snapshot, and
+    /// superseding the run drops a snapshot handed to it but not yet taken.
+    #[test]
+    fn a_superseded_round_takes_no_snapshot() {
+        let tracker = crate::executor::Superseding::default();
+        let uri = gen_lsp_types::Uri::from("file:///w/A.java");
+        let first = tracker.begin(&uri);
+        let (mut state, _, started) = edited(false);
+        let (claim, _) = grant(&mut state, started, Reruns::ALWAYS, Some(&first.cancel))
+            .expect("the round was refused");
+        let _newer = tracker.begin(&uri);
+        assert_eq!(state.db.outstanding_snapshots(), 0);
+        assert!(claim.take().is_none());
+        assert!(grant(&mut state, started, Reruns::ALWAYS, Some(&first.cancel)).is_none());
+    }
+
+    /// REQ-8796: a round's snapshot waits in a claim the guard sheds when a
+    /// write finds more than 16 live snapshots, so the write never waits on
+    /// a run that hasn't taken it yet.
+    #[test]
+    fn the_guard_sheds_a_round_no_thread_took() {
+        let (mut state, file, started) = edited(false);
+        let held: Vec<_> = (0..MAX_OUTSTANDING_SNAPSHOTS)
+            .map(|_| state.snapshot())
+            .collect();
+        let (claim, _) =
+            grant(&mut state, started, Reruns::ALWAYS, None).expect("the round was refused");
+        assert_eq!(state.db.outstanding_snapshots(), 17);
+        state.before_db_mutation(Update::Document);
+        drop(held);
+        let db = std::mem::replace(&mut state.db, VlieDatabase::new());
+        state.db = write_within(db, file, "class C {}");
+        assert!(claim.take().is_none());
+    }
+
+    /// A run that never asked for another snapshot tells a write's
+    /// cancellation from a panic on the snapshot it started on, and a run
+    /// with no way to ask ends its snapshots after the first.
+    #[test]
+    fn the_first_snapshot_answers_for_the_run_until_it_is_taken() {
+        let file = FileId::new(0);
+        let db = holding(VlieDatabase::new(), file, "class A {}");
+        let lease = Lease::default();
+        let mut snapshots = Snapshots::new(db, &lease);
+        assert!(!snapshots.revision_moved());
+        let first = snapshots.next().expect("the first snapshot");
+        assert_eq!(text(&first, file), "class A {}");
+        drop(first);
+        assert!(snapshots.next().is_none());
+        assert!(!snapshots.revision_moved());
+    }
+}

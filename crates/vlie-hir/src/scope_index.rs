@@ -18,7 +18,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 
-use crate::scopes::{ScopeData, ScopeIdx};
+use crate::scopes::{ScopeData, ScopeIdx, ScopeKind};
 use crate::{Binding, BindingId};
 
 /// A scope's place in the depth-first walk: its own position and the
@@ -104,6 +104,7 @@ impl<T: Copy> Nested<T> {
 
     /// The last change at or before the use already excludes every closed
     /// sibling, including an entire chain that ended at the same position.
+    /// Each step outward is counted with the positions the search inspects.
     fn enclosing(&self, at: Span) -> impl Iterator<Item = T> + '_ {
         let mut probes = 0;
         let mut current = match self.entries.as_ref() {
@@ -123,6 +124,7 @@ impl<T: Copy> Nested<T> {
         crate::counters::SCOPE_PROBES.add(probes);
         std::iter::from_fn(move || {
             let entry = &self.entries[current? as usize];
+            crate::counters::SCOPE_PROBES.incr();
             current = entry.outer;
             Some(entry.item)
         })
@@ -141,6 +143,11 @@ pub(crate) struct ScopeIndex<'db> {
     /// For each binding name, the scopes that declare it, each with the one
     /// of its bindings of the name it declares last.
     names: FxHashMap<SmolStr, Nested<Declaration<'db>>>,
+    /// The scopes of lambda bodies.
+    lambdas: Nested<ScopeIdx<'db>>,
+    /// The scopes that open a block of their own: all but the pattern
+    /// scopes and the rest of a block after a declaration.
+    blocks: Nested<ScopeIdx<'db>>,
 }
 
 impl<'db> ScopeIndex<'db> {
@@ -148,6 +155,8 @@ impl<'db> ScopeIndex<'db> {
     pub(crate) fn new(scopes: &Arena<ScopeData<'db>>, bindings: &Arena<Binding<'db>>) -> Self {
         let walk = walk_order(scopes);
         let mut names: FxHashMap<SmolStr, Vec<(Span, Declaration<'db>)>> = FxHashMap::default();
+        let mut lambdas = Vec::new();
+        let mut blocks = Vec::new();
         for &scope in &walk.order {
             let data = &scopes[scope];
             let span = walk.spans[index_of(scope)];
@@ -165,6 +174,12 @@ impl<'db> ScopeIndex<'db> {
                     .or_default()
                     .push((span, (scope, binding)));
             }
+            if data.kind == ScopeKind::Lambda {
+                lambdas.push((span, scope));
+            }
+            if !matches!(data.kind, ScopeKind::Pattern | ScopeKind::Declaration) {
+                blocks.push((span, scope));
+            }
         }
         Self {
             spans: walk.spans.into_boxed_slice(),
@@ -172,6 +187,8 @@ impl<'db> ScopeIndex<'db> {
                 .into_iter()
                 .map(|(name, declarations)| (name, Nested::from_sorted(declarations)))
                 .collect(),
+            lambdas: Nested::from_sorted(lambdas),
+            blocks: Nested::from_sorted(blocks),
         }
     }
 
@@ -187,6 +204,34 @@ impl<'db> ScopeIndex<'db> {
         span.zip(self.names.get(name))
             .into_iter()
             .flat_map(|(span, declarations)| declarations.enclosing(span))
+    }
+
+    /// The lambda scopes that are `scope` or enclose it, nearest first. The
+    /// index must come from this body.
+    pub(crate) fn lambda_scopes(
+        &self,
+        scope: ScopeIdx<'db>,
+    ) -> impl Iterator<Item = ScopeIdx<'db>> + '_ {
+        self.enclosing_in(&self.lambdas, scope)
+    }
+
+    /// The nearest scope that is `scope` or encloses it and opens a block of
+    /// its own. The index must come from this body.
+    pub(crate) fn block_scope(&self, scope: ScopeIdx<'db>) -> Option<ScopeIdx<'db>> {
+        self.enclosing_in(&self.blocks, scope).next()
+    }
+
+    /// The scopes of `list` that are `scope` or enclose it, nearest first.
+    fn enclosing_in<'a>(
+        &'a self,
+        list: &'a Nested<ScopeIdx<'db>>,
+        scope: ScopeIdx<'db>,
+    ) -> impl Iterator<Item = ScopeIdx<'db>> + 'a {
+        self.spans
+            .get(index_of(scope))
+            .copied()
+            .into_iter()
+            .flat_map(|span| list.enclosing(span))
     }
 
     /// Whether `outer` is `scope` or encloses it.
@@ -408,5 +453,42 @@ mod tests {
         let index = ScopeIndex::new(&scopes, &bindings);
         let foreign = scope_at(7);
         assert_eq!(index.bindings_named(foreign, "a").count(), 0);
+        assert_eq!(index.lambda_scopes(foreign).count(), 0);
+        assert_eq!(index.block_scope(foreign), None);
+    }
+
+    /// The lambdas around a scope are found past any chain of declarations
+    /// between them, nearest first, and the nearest block past the pattern
+    /// and declaration scopes inside it.
+    #[test]
+    fn lambdas_and_blocks_are_found_past_the_scopes_between() {
+        const DEPTH: usize = 1_000;
+        let bindings = Arena::new();
+        let mut scopes = Arena::new();
+        let kinded = |parent, kind| ScopeData {
+            kind,
+            ..scope(Some(parent), &[])
+        };
+        let root = scopes.alloc(scope(None, &[]));
+        let outer = scopes.alloc(kinded(root, ScopeKind::Lambda));
+        let mut parent = outer;
+        for _ in 0..DEPTH {
+            parent = scopes.alloc(kinded(parent, ScopeKind::Declaration));
+        }
+        let inner = scopes.alloc(kinded(parent, ScopeKind::Lambda));
+        let block = scopes.alloc(kinded(inner, ScopeKind::Block));
+        let mut deepest = block;
+        for _ in 0..DEPTH {
+            deepest = scopes.alloc(kinded(deepest, ScopeKind::Pattern));
+        }
+        let index = ScopeIndex::new(&scopes, &bindings);
+        assert_eq!(
+            index.lambda_scopes(deepest).collect::<Vec<_>>(),
+            [inner, outer]
+        );
+        assert_eq!(index.lambda_scopes(parent).collect::<Vec<_>>(), [outer]);
+        assert_eq!(index.lambda_scopes(root).count(), 0);
+        assert_eq!(index.block_scope(deepest), Some(block));
+        assert_eq!(index.block_scope(parent), Some(outer));
     }
 }

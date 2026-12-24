@@ -88,6 +88,9 @@ vlie sync --trust --project-dir /path/to/project
 vlie check --no-sync /path/to/project
 ```
 
+When the language server opens a Maven or Gradle folder that was never synced, it
+asks to sync it. With `vlie.sync` set to `"automatic"`, a trusted folder syncs at once.
+
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as JSON
 (node kinds and byte ranges) without running analysis.
 
@@ -222,7 +225,7 @@ target/release/vlie-bench bench memory --binary target/release/vlie
 
 Each checkpoint reports the largest Salsa memo families, Salsa's lower-bound
 attributed bytes, and the remaining RSS.
-The server's default memory limit is 476 MiB. With documents open, it starts
+The server's default memory limit is 1907 MiB. With documents open, it starts
 releasing idle index pages at three quarters of that limit. Set the limit
 with `[analysis].memory_limit` in `.vlie.toml`.
 

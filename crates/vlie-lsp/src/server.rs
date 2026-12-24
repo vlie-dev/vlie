@@ -274,6 +274,9 @@ pub struct ServerState {
     /// installing them would undo those changes, and each path is read
     /// again once the scan lands (REQ-8799, REQ-8800).
     pub(crate) synced_while_indexing: FxHashSet<PathBuf>,
+    /// How many times the editor settings were requested; only the answer to
+    /// the latest request applies.
+    pub(crate) configuration_requests: u64,
     /// The build syncs in flight, one per folder.
     pub(crate) syncs: crate::sync::Syncs,
     /// The documents whose text an unfinished change left unknown.
@@ -347,6 +350,7 @@ impl ServerState {
             scanning_sources: false,
             scan_hold: None,
             synced_while_indexing: FxHashSet::default(),
+            configuration_requests: 0,
             syncs: crate::sync::Syncs::default(),
             poisoned: crate::poison::Poisoned::default(),
             #[cfg(test)]
@@ -595,6 +599,7 @@ impl ServerState {
     /// the availability level and loads the platform its documents compile
     /// against.
     fn initialized(&mut self) {
+        self.syncs.queue_first_syncs(self.roots.clone());
         crate::workspace::request_configuration(self);
         crate::idle::start(self);
         self.rebuilds.indexing();

@@ -9,6 +9,20 @@ fn new_db() -> vlie_salsa::VlieDatabase {
 }
 
 #[test]
+fn expr_set_finds_members_lowered_in_any_order() {
+    let id =
+        |raw: u32| -> ExprId<'static> { la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(raw)) };
+    let set = ExprSet::from(vec![id(40), id(3), id(17), id(3), id(9000)]);
+    for member in [3, 17, 40, 9000] {
+        assert!(set.contains(&id(member)), "{member} is a member");
+    }
+    for other in [0, 4, 18, 41, 8999, 9001] {
+        assert!(!set.contains(&id(other)), "{other} is not a member");
+    }
+    assert!(!ExprSet::default().contains(&id(0)));
+}
+
+#[test]
 fn body_empty() {
     let body: Body<'static> = Body::default();
     assert!(body.exprs.is_empty());
@@ -788,6 +802,35 @@ fn class_init_body_lowers_properties_and_init_blocks() {
 
 /// An `init` block is a block of its own in the class's initialization body
 /// and records its `{`, which a report on the block's value names.
+/// The properties a class initializes are found by name and by binding
+/// whatever order they are declared in, and a local isn't one of them.
+#[test]
+fn class_init_properties_are_found_by_name() {
+    let (mut db, sf) = vlie_salsa::TestDb::single_kotlin(
+        "class C {\n    val m = 1\n    val z = 2\n    val a = 3\n    \
+         init { val local = m }\n}\n",
+    );
+    db.seal_workspace();
+    let func = FunctionLoc::class_init(db.db(), sf.file_id(db.db()), ItemLoc::top_level(0));
+    let lowered = function_body(db.db(), func);
+    let body = &lowered.body;
+    assert_eq!(body.properties.len(), 3);
+    for name in ["a", "m", "z"] {
+        let binding = body.property_named(name).expect(name);
+        assert_eq!(body.bindings[binding].name, name);
+        assert!(body.is_property(binding), "{name}");
+    }
+    for name in ["", "b", "local", "zz"] {
+        assert_eq!(body.property_named(name), None, "{name}");
+    }
+    let (local, _) = body
+        .bindings
+        .iter()
+        .find(|(_, binding)| binding.name == "local")
+        .unwrap();
+    assert!(!body.is_property(local));
+}
+
 #[test]
 fn class_init_body_keeps_each_init_block_a_block() {
     let text = "class C {\n  init { 1 }\n  init { 2 }\n}";

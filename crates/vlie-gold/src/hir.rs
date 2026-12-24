@@ -256,7 +256,7 @@ pub fn format_scopes<'db>(scopes: &BodyScopes<'db>) -> String {
     writeln!(s, "  root: {:?}", scopes.root).unwrap();
     for (id, data) in scopes.iter() {
         let parent_str = data
-            .parent
+            .parent()
             .map(|p| format!("{:?}", p))
             .unwrap_or_else(|| "none".to_string());
         let bindings_str = data

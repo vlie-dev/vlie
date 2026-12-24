@@ -8,12 +8,8 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language, TextReplacement, TypeName};
-use vlie_salsa::{Db, SourceFile};
 
-use crate::fixes::{FixData, FixProvider};
-use crate::formatting::FormatOptions;
-use crate::imports::{ImportBlock, declares_type};
-use crate::transaction::{RefactoringTransaction, TransactionError};
+use crate::fixes::{FixData, FixProvider, QuickFixContext};
 
 /// Rewrite the theme 54 library calls the analysis reports.
 pub(crate) struct ReplaceText;
@@ -36,14 +32,14 @@ impl FixProvider for ReplaceText {
 
     fn offer(
         &self,
-        db: &dyn Db,
-        file: SourceFile,
+        context: &mut QuickFixContext<'_>,
         diagnostic: &Diagnostic,
     ) -> Vec<(String, FixData)> {
         let Some(replacement) = diagnostic.replacement() else {
             return Vec::new();
         };
-        let (text, import) = spell(db, file, replacement);
+        let (db, file) = context.file();
+        let (text, import) = spell(context, replacement);
         let content = file.content(db);
         let text = separated(content, replacement.range, text);
         vec![(
@@ -56,32 +52,6 @@ impl FixProvider for ReplaceText {
             },
         )]
     }
-
-    fn compute(
-        &self,
-        db: &dyn Db,
-        file: SourceFile,
-        data: &FixData,
-        options: &FormatOptions,
-    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::ReplaceText {
-            start,
-            end,
-            text,
-            import,
-        } = data
-        else {
-            return None;
-        };
-        Some(replace(
-            db,
-            file,
-            (*start, *end),
-            text,
-            import.as_deref(),
-            options,
-        ))
-    }
 }
 
 /// The text of `replacement` with each type it names spelled as the file can
@@ -89,25 +59,23 @@ impl FixProvider for ReplaceText {
 /// import of the file binds to its simple name is written in full, any other
 /// is written by its simple name and imported when it needs an import.
 fn spell(
-    db: &dyn Db,
-    file: SourceFile,
+    context: &mut QuickFixContext<'_>,
     replacement: &TextReplacement,
 ) -> (String, Option<SmolStr>) {
-    let block = ImportBlock::of(db, file);
     let mut text = replacement.text.to_string();
     let mut import = None;
     let mut names: Vec<&TypeName> = replacement.names.iter().collect();
     names.sort_by_key(|name| std::cmp::Reverse(name.at));
     for name in names {
         let simple = name.fqn.rsplit('.').next().unwrap_or(&name.fqn);
-        let bound_elsewhere =
-            declares_type(db, file, simple) || block.conflicting(simple, &name.fqn).is_some();
+        let bound_elsewhere = context.declares_type(simple)
+            || context.imports().conflicting(simple, &name.fqn).is_some();
         if bound_elsewhere {
             let at = name.at as usize;
             if text.get(at..at + simple.len()) == Some(simple) {
                 text.replace_range(at..at + simple.len(), &name.fqn);
             }
-        } else if name.import && !block.imports_type(&name.fqn) {
+        } else if name.import && !context.imports().imports_type(&name.fqn) {
             import = Some(name.fqn.clone());
         }
     }
@@ -154,40 +122,4 @@ pub(crate) fn take_import(fix: &FixData, imports: &mut Vec<SmolStr>) -> FixData 
         }
         other => other.clone(),
     }
-}
-
-fn replace(
-    db: &dyn Db,
-    file: SourceFile,
-    (start, end): (u32, u32),
-    text: &str,
-    import: Option<&str>,
-    options: &FormatOptions,
-) -> Result<RefactoringTransaction, TransactionError> {
-    let id = file.file_id(db);
-    let content = file.content(db);
-    // The range must still hold text, on character boundaries.
-    if start >= end || content.get(start as usize..end as usize).is_none() {
-        return Err(TransactionError::StaleContent(id));
-    }
-    // The analysis wrote the text as the source spells it, so it is applied
-    // as it is and the formatter leaves the surrounding lines alone.
-    let range = TextRange::new(start.into(), end.into());
-    let mut transaction = RefactoringTransaction::new("Simplify library call");
-    transaction.edit(db, id, range, text)?;
-    let block = ImportBlock::of(db, file);
-    let import_edit = import
-        .filter(|fqn| !block.imports_type(fqn))
-        .and_then(|fqn| block.edit(content, &[], &[fqn.into()], options.imports));
-    if let Some((range, text)) = import_edit {
-        let (range, text) = crate::formatting::normalize_generated_edit(
-            content,
-            range,
-            text,
-            file.language(db),
-            options,
-        );
-        transaction.edit(db, id, range, text)?;
-    }
-    transaction.validate(db)
 }

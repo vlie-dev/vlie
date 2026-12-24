@@ -411,10 +411,7 @@ impl SemanticVisitor for StaticContextTypeVisitor {
                     crossed_static = true;
                 }
             } else if scope.kind() == SyntaxKind::BLOCK
-                && scope.children().take_while(|s| *s != child).any(|s| {
-                    TYPE_DECL_KINDS.contains(&s.kind())
-                        && decl_name(&s).as_deref() == Some(name.as_str())
-                })
+                && cx.block_declares_type_before(&scope, &name, &child)
             {
                 // A local class declared before the reference shadows it.
                 return;
@@ -807,7 +804,7 @@ impl SemanticVisitor for LocalClassStaticInstantiationVisitor {
         &[SyntaxKind::NEW_EXPR]
     }
 
-    fn visit(&mut self, node: &SyntaxNode, _cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+    fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         let Some(type_node) = node.children().next() else {
             return;
         };
@@ -848,28 +845,21 @@ impl SemanticVisitor for LocalClassStaticInstantiationVisitor {
                 if has_static_modifier(&scope) {
                     crossed_static = true;
                 }
-            } else if scope.kind() == SyntaxKind::BLOCK {
-                let declared = scope
-                    .children()
-                    .take_while(|s| s.text_range().start() <= child.text_range().start())
-                    .find(|s| {
-                        TYPE_DECL_KINDS.contains(&s.kind())
-                            && decl_name(s).as_deref() == Some(name.as_str())
-                    });
-                if let Some(local) = declared {
-                    if local.kind() == SyntaxKind::CLASS_DECL && crossed_static {
-                        let at = node
-                            .children_with_tokens()
-                            .find(|t| t.kind() == SyntaxKind::NEW_KW)
-                            .map_or_else(|| node.text_range(), |t| t.text_range());
-                        out.push(Diagnostic::with_args(
-                            DiagnosticKind::LocalClassFromStaticContext,
-                            at,
-                            [SmolStr::new(&name)],
-                        ));
-                    }
-                    return;
+            } else if scope.kind() == SyntaxKind::BLOCK
+                && let Some(local) = cx.block_type_through(&scope, &name, &child)
+            {
+                if local == SyntaxKind::CLASS_DECL && crossed_static {
+                    let at = node
+                        .children_with_tokens()
+                        .find(|t| t.kind() == SyntaxKind::NEW_KW)
+                        .map_or_else(|| node.text_range(), |t| t.text_range());
+                    out.push(Diagnostic::with_args(
+                        DiagnosticKind::LocalClassFromStaticContext,
+                        at,
+                        [SmolStr::new(&name)],
+                    ));
                 }
+                return;
             }
             child = scope;
         }

@@ -33,6 +33,7 @@ use serde::Serialize;
 use crate::bridge::Client;
 use crate::router::Router;
 use crate::server::ServerState;
+use crate::sync::FirstSyncAccepted;
 
 /// The target of an event the server sends the client itself, typed with
 /// its severity, through `window/logMessage` (and `window/showMessage`).
@@ -307,12 +308,28 @@ pub fn ask_to_sync(state: &mut ServerState, path: PathBuf, hash: vlie_common::Co
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     state.window.asked.insert(path, hash);
+    let message = format!("{name} changed. Sync the project model?");
+    prompt_sync(state, message, SyncAccepted(root));
+}
+
+/// Ask whether to sync the never-synced folder `root` (REQ-9953).
+pub(crate) fn ask_to_first_sync(state: &ServerState, root: PathBuf) {
+    let message = format!(
+        "{} has not been synced; its dependencies are unknown.",
+        root.display()
+    );
+    prompt_sync(state, message, FirstSyncAccepted(root));
+}
+
+/// Ask `message` with the actions `Sync` and `Not now`, and emit `accepted`
+/// when the user picks `Sync`.
+fn prompt_sync<E: Send + 'static>(state: &ServerState, message: String, accepted: E) {
     let client = state.client.clone();
     tokio::spawn(async move {
         let answer = client
             .request::<ShowMessageRequest>(ShowMessageRequestParams {
                 kind: MessageType::Info,
-                message: format!("{name} changed. Sync the project model?"),
+                message,
                 actions: Some(vec![
                     MessageActionItem {
                         title: "Sync".to_owned(),
@@ -328,7 +345,7 @@ pub fn ask_to_sync(state: &mut ServerState, path: PathBuf, hash: vlie_common::Co
         if let Ok(Some(action)) = answer
             && action.title == "Sync"
         {
-            let _ = client.emit(SyncAccepted(root));
+            let _ = client.emit(accepted);
         }
     });
 }

@@ -5,16 +5,19 @@
 //! for one workspace folder off the main loop, because it takes seconds to
 //! minutes, and once every folder's latest sync has ended the server
 //! indexes the workspace again, once. Each sync reports cancellable
-//! work-done progress, and a cancel stops its build tool (REQ-9826).
+//! work-done progress, and a cancel stops its build tool (REQ-9826). A
+//! folder that was never synced is offered its first sync when the session
+//! starts or the folder is added (REQ-9953).
 
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::window::{self, Progress, ProgressReady, SyncAccepted};
+use crate::workspace::SyncMode;
 
 /// The syncs in flight, one per folder.
 #[derive(Debug, Default)]
@@ -24,6 +27,11 @@ pub(crate) struct Syncs {
     next: u64,
     /// Whether a sync that ended since the last reload succeeded.
     succeeded: bool,
+    /// Folders that joined the session never synced, waiting for the
+    /// editor's settings.
+    unsynced: Vec<PathBuf>,
+    /// Folders offered their first sync, each once a session.
+    offered: FxHashSet<PathBuf>,
 }
 
 /// What a sync's end asks of the server.
@@ -53,6 +61,15 @@ impl Syncs {
         self.next
     }
 
+    /// Hold the folders among `roots`, which just joined the session, that
+    /// were never synced, until [`offer_first_syncs`] offers each its sync.
+    pub(crate) fn queue_first_syncs(&mut self, roots: impl IntoIterator<Item = PathBuf>) {
+        let unsynced = roots
+            .into_iter()
+            .filter(|root| vlie_project::needs_first_sync(root));
+        self.unsynced.extend(unsynced);
+    }
+
     /// The sync `generation` of `root` ended, successfully when `ok`.
     fn end(&mut self, root: &Path, generation: u64, ok: bool) -> Ended {
         if self.running.get(root) != Some(&generation) {
@@ -67,6 +84,44 @@ impl Syncs {
             Ended::Reload
         } else {
             Ended::Unchanged
+        }
+    }
+}
+
+/// The user accepted the first sync offered for the folder at this root.
+pub(crate) struct FirstSyncAccepted(pub(crate) PathBuf);
+
+/// Sync the build at `root`, as the `vlie.sync` command does. An untrusted
+/// folder is refused without starting a build process (REQ-0756).
+pub(crate) fn request(state: &ServerState, root: PathBuf) {
+    if !state.is_folder_trusted(&root) {
+        let refusal = vlie_project::untrusted_refusal(&root);
+        window::log_error(
+            &state.client,
+            format!("project sync of {} refused: {refusal}", root.display()),
+        );
+        return;
+    }
+    let _ = state.client.emit(SyncAccepted(root));
+}
+
+/// Offer each newly joined folder that was never synced its first sync
+/// (REQ-9953): a trusted folder set to sync automatically starts at once, and
+/// any other asks the user. Each folder is offered once a session, so "Not
+/// now" holds when the folder is removed and added again.
+pub(crate) fn offer_first_syncs(state: &mut ServerState) {
+    for root in std::mem::take(&mut state.syncs.unsynced) {
+        if !state.roots.contains(&root)
+            || state.syncs.running.contains_key(&root)
+            || !vlie_project::needs_first_sync(&root)
+            || !state.syncs.offered.insert(root.clone())
+        {
+            continue;
+        }
+        if state.settings.sync == SyncMode::Automatic && state.is_folder_trusted(&root) {
+            let _ = state.client.emit(SyncAccepted(root));
+        } else {
+            window::ask_to_first_sync(state, root);
         }
     }
 }
@@ -116,6 +171,23 @@ fn failed_builds(config: &vlie_project::ProjectConfig) -> Option<String> {
 
 /// Register the sync handlers.
 pub(crate) fn register(router: &mut Router<ServerState>) {
+    router.event::<FirstSyncAccepted>(|state, FirstSyncAccepted(root)| {
+        // While the user decided, the folder may have left the workspace, or
+        // another sync of it may have started or published its model.
+        if !state.roots.contains(&root)
+            || state.syncs.running.contains_key(&root)
+            || !vlie_project::needs_first_sync(&root)
+        {
+            window::trace(
+                state,
+                format!("first sync of {} is no longer needed", root.display()),
+                String::new,
+            );
+        } else {
+            request(state, root);
+        }
+        ControlFlow::Continue(())
+    });
     router.event::<SyncAccepted>(|state, SyncAccepted(root)| {
         let title = format!("Syncing {}", root.display());
         let generation = state.syncs.start(root.clone());

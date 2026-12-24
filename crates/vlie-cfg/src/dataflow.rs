@@ -47,8 +47,16 @@ pub trait Analysis<'db> {
     /// the state a block the entry doesn't reach starts from.
     fn bottom(&self, cfg: &Cfg<'db>) -> Self::State;
 
-    /// Combine two incoming states.
+    /// Combine two incoming states. Merging a state a second time changes
+    /// nothing.
     fn merge(&self, a: &Self::State, b: &Self::State) -> Self::State;
+
+    /// Whether two states are known to be equal without comparing them, so
+    /// that [`solve`] merges a run of predecessors that leave one state
+    /// once: every statement a handler or the exit covers reaches it.
+    fn shares(&self, _a: &Self::State, _b: &Self::State) -> bool {
+        false
+    }
 
     /// Whether a forward analysis meets, at a block a
     /// [dead edge](crate::BasicBlock::dead_successor) ends at, the end
@@ -96,10 +104,43 @@ pub struct AnalysisResults<'db, S> {
 /// snapshot rather than continuing.
 const MAX_ITERATIONS: usize = 10_000;
 
+/// The merge of `states`, or `None` when there are none. A state that shares
+/// the one before it is merged once.
+fn merge_all<'a, 'db, A: Analysis<'db>>(
+    analysis: &A,
+    mut states: impl Iterator<Item = &'a A::State>,
+) -> Option<A::State>
+where
+    A::State: 'a,
+{
+    let mut last = states.next()?;
+    let mut merged = last.clone();
+    for state in states {
+        if !analysis.shares(last, state) {
+            merged = analysis.merge(&merged, state);
+        }
+        last = state;
+    }
+    Some(merged)
+}
+
+/// When [`solve`] last visited a block and when that last changed the state
+/// it leaves, as counts of the visits made so far.
+#[derive(Clone, Copy, Default)]
+struct Stamps {
+    visited: u64,
+    changed: u64,
+}
+
 /// Run `analysis` over every block of `cfg` to a fixed point.
 ///
-/// For a lattice of height `h` and `b` blocks the worklist performs at most
-/// `O(h · b)` block visits.
+/// Each round goes through the blocks in order and visits those with an input
+/// that changed since their last visit, so a graph without a loop is visited
+/// once. For a lattice of height `h` and `b` blocks that is at most
+/// `O(h · b)` block visits, counted as `flow_block_visits`. A visit costs what
+/// its merge, transfer and comparison do to the states: over a
+/// [`BitSet`](crate::BitSet), which shares what neighboring states hold
+/// alike, that is the locals where they differ, never the width of the set.
 pub fn solve<'db, A: Analysis<'db>>(
     analysis: &A,
     cfg: &Cfg<'db>,
@@ -123,12 +164,24 @@ pub fn solve<'db, A: Analysis<'db>>(
         Direction::Backward => traversal.postorder.clone(),
     };
 
+    // The visit that last computed each block's state, and the visit that
+    // last changed it. No block has been visited at 0.
+    let mut stamps: ArenaMap<BasicBlockId<'db>, Stamps> = ArenaMap::default();
+    for (id, _) in cfg.blocks.iter() {
+        stamps.insert(id, Stamps::default());
+    }
+
     let mut changed = true;
     let mut round = 0;
+    let mut visits = 0u64;
     while changed && round < MAX_ITERATIONS {
         round += 1;
         changed = false;
         for &block in &order {
+            // A block's own state is an input of it in a loop of one block,
+            // so a change made by its last visit counts.
+            let visited = stamps[block].visited;
+            let is_stale = |input: BasicBlockId<'db>| stamps[input].changed >= visited;
             match A::DIRECTION {
                 Direction::Forward => {
                     let live = traversal.is_reachable(block);
@@ -138,31 +191,32 @@ pub fn solve<'db, A: Analysis<'db>>(
                     // the analysis follows them, its dead predecessors, the
                     // blocks whose jump it follows; with neither, it starts
                     // a dead region from the vacuous bottom.
+                    let preds = cfg
+                        .predecessors(block)
+                        .iter()
+                        .filter(|&&p| !live || traversal.is_reachable(p));
+                    let dead_preds = if follow_dead && !live {
+                        cfg.dead_predecessors(block)
+                    } else {
+                        &[]
+                    };
+                    let inputs = preds.chain(dead_preds).copied();
+                    if visited > 0 && !inputs.clone().any(is_stale) {
+                        continue;
+                    }
+                    visits += 1;
+                    stamps[block].visited = visits;
                     let mut in_state = if block == cfg.entry {
                         boundary.clone()
                     } else {
-                        let preds = cfg
-                            .predecessors(block)
-                            .iter()
-                            .filter(|&&p| !live || traversal.is_reachable(p));
-                        let dead_preds = if follow_dead && !live {
-                            cfg.dead_predecessors(block)
-                        } else {
-                            &[]
-                        };
-                        let mut acc: Option<A::State> = None;
-                        for &p in preds.chain(dead_preds) {
-                            acc = Some(match acc {
-                                None => exit[p].clone(),
-                                Some(a) => analysis.merge(&a, &exit[p]),
-                            });
-                        }
-                        acc.unwrap_or_else(|| bottom.clone())
+                        merge_all(analysis, inputs.map(|p| &exit[p]))
+                            .unwrap_or_else(|| bottom.clone())
                     };
                     entry.insert(block, in_state.clone());
                     analysis.transfer(&cfg.blocks[block], &mut in_state, None, cfg);
                     if exit[block] != in_state {
                         exit.insert(block, in_state);
+                        stamps[block].changed = visits;
                         changed = true;
                     }
                 }
@@ -171,23 +225,24 @@ pub fn solve<'db, A: Analysis<'db>>(
                     // Every successor of a live block is live, so dead code
                     // never reaches a live block's state this way either.
                     let succs = cfg.successors(block);
+                    let handler = cfg.blocks[block].exception;
+                    if visited > 0 && !succs.iter().copied().chain(handler).any(is_stale) {
+                        continue;
+                    }
+                    visits += 1;
+                    stamps[block].visited = visits;
                     let mut out_state = if block == cfg.exit || succs.is_empty() {
                         boundary.clone()
                     } else {
-                        let mut acc: Option<A::State> = None;
-                        for s in succs.iter() {
-                            acc = Some(match acc {
-                                None => entry[*s].clone(),
-                                Some(a) => analysis.merge(&a, &entry[*s]),
-                            });
-                        }
-                        acc.unwrap_or_else(|| bottom.clone())
+                        merge_all(analysis, succs.iter().map(|&s| &entry[s]))
+                            .unwrap_or_else(|| bottom.clone())
                     };
                     exit.insert(block, out_state.clone());
-                    let handler = cfg.blocks[block].exception.map(|h| &entry[h]);
+                    let handler = handler.map(|h| &entry[h]);
                     analysis.transfer(&cfg.blocks[block], &mut out_state, handler, cfg);
                     if entry[block] != out_state {
                         entry.insert(block, out_state);
+                        stamps[block].changed = visits;
                         changed = true;
                     }
                 }
@@ -195,6 +250,8 @@ pub fn solve<'db, A: Analysis<'db>>(
         }
     }
 
+    crate::counters::FLOW_BLOCK_VISITS.add(visits);
+    crate::counters::flush_state_work();
     AnalysisResults {
         block_entry: entry,
         block_exit: exit,
@@ -205,8 +262,9 @@ pub fn solve<'db, A: Analysis<'db>>(
 #[cfg(test)]
 mod tests {
     use la_arena::Arena;
-    use rustc_hash::{FxHashMap, FxHashSet};
+    use rustc_hash::FxHashMap;
     use smallvec::SmallVec;
+    use std::sync::Arc;
 
     use super::*;
     use crate::cfg::Terminator;
@@ -269,16 +327,56 @@ mod tests {
             dead_predecessors: FxHashMap::default(),
             expr_block_map: FxHashMap::default(),
             expr_copy_blocks: FxHashMap::default(),
-            locals: Box::new([]),
-            local_index: FxHashMap::default(),
+            locals: Arc::from([]),
             params: Box::new([]),
-            declared_with_value: FxHashSet::default(),
+            declared_with_value: Arc::default(),
             switch_arm_blocks: Box::new([]),
             switch_no_result: Box::new([]),
             nested: Box::new([]),
             lambda_body: false,
             nonlocal_returns: Box::new([]),
         }
+    }
+
+    /// Counts the visits a solve makes, leaving every state as it is.
+    struct Visits(std::cell::Cell<usize>);
+
+    impl<'db> Analysis<'db> for Visits {
+        type State = usize;
+        const DIRECTION: Direction = Direction::Forward;
+
+        fn initial_state(&self, _cfg: &Cfg<'db>) -> usize {
+            1
+        }
+
+        fn bottom(&self, _cfg: &Cfg<'db>) -> usize {
+            0
+        }
+
+        fn merge(&self, a: &usize, b: &usize) -> usize {
+            *a.max(b)
+        }
+
+        fn transfer(
+            &self,
+            _block: &BasicBlock<'db>,
+            _state: &mut usize,
+            _handler: Option<&usize>,
+            _cfg: &Cfg<'db>,
+        ) {
+            self.0.set(self.0.get() + 1);
+        }
+    }
+
+    #[test]
+    fn a_block_is_visited_again_only_when_an_input_changed() {
+        let cfg = self_loop_cfg();
+        let analysis = Visits(std::cell::Cell::new(0));
+        let results = solve(&analysis, &cfg);
+        assert_eq!(results.block_exit[cfg.exit], 1);
+        // The entry block once, and the loop block again for the state its
+        // own first visit changed.
+        assert_eq!(analysis.0.get(), 3);
     }
 
     #[test]

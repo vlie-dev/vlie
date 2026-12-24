@@ -119,7 +119,7 @@ Builder and utility methods:
 
 ### Validation contract (`RefactoringTransaction::validate`)
 
-Every producer validates its transaction before returning it, guaranteeing all-or-nothing delivery with no partial edits (`REQ-1435`, `REQ-6047, REQ-6048`), deterministic output (`REQ-1441`), and preservation of comments and formatting outside edited ranges (`REQ-1442`).
+Every producer validates its transaction before returning it, guaranteeing all-or-nothing delivery with no partial edits (`REQ-1435`, `REQ-6047`, `REQ-6048`), deterministic output (`REQ-1441`), and preservation of comments and formatting outside edited ranges (`REQ-1442`).
 
 `validate(self, db)` checks syntax only (`REQ-1438`) and performs these checks in order:
 
@@ -131,7 +131,7 @@ Every producer validates its transaction before returning it, guaranteeing all-o
 
 Keeping transaction validation syntax-only keeps `vlie_service::transaction` simple and decoupled from semantic queries while guaranteeing edits never regress syntax. The trade-off is that a validated transaction can still introduce semantic errors unless prevented by the refactoring producer, so semantic conflict detection (shadowing, name collisions, invalid identifiers) stays in each refactoring producer before edit computation (`REQ-1440`, for example rename conflict and shadowing checks in `SPC-0360`).
 
-Each proposed transaction re-parses every edited file.
+Standalone validation re-parses every edited file. For a syntax-clean file, the eager quick-fix service also validates groups of independent edits with one patched parse per successful group (`SPC-0370`). Every action retains its own edits and the original file hash.
 
 ### Admission contract (`admit`)
 
@@ -150,7 +150,7 @@ An LSP code action returns its edit to the client for the client to apply, so it
 
 LSP-triggered refactorings return a `WorkspaceEdit` and never mutate the server's VFS directly (`REQ-1439`). Because the LSP client applies every returned `WorkspaceEdit` and handles undo natively, undo management is out of scope for `RefactoringTransaction`. The server never assumes a returned edit was applied; it learns the outcome from subsequent `textDocument/didChange` notifications, the client's or its own watcher's file events, or the background scanner's next pass over the disk (`SPC-0140`), and remains consistent if a client rejects or partially applies an edit.
 
-`vlie_lsp::edits::to_workspace_edit(db, transaction, cx)` is the single conversion path:
+`vlie_lsp::edits::to_workspace_edit(db, transaction, cx)` and `WorkspaceEditConverter` use the same conversion. The converter shares each file's URI and line index across a batch.
 
 - **Capability negotiation**: checks `EditContext` (captured on the main loop with negotiated capabilities, open document versions, `UriMapper`, and position encoding). Refuses the transaction with `REQUEST_FAILED` if `creates` is non-empty and the client does not support `"create"`, or if `deletes` is non-empty and the client does not support `"delete"`. This asymmetry with `moves` is intentional: omitting an unsupported file move degrades gracefully by leaving the renamed class in place while text edits still apply, whereas omitting an unsupported `create` or `delete` would leave the workspace inconsistent, so those must refuse the whole transaction.
 - **Versioned `documentChanges` vs. `changes`**: emits `documentChanges` with each open document's version (`OptionalVersionedTextDocumentIdentifier`, `REQ-8761`) when the client declares `documentChanges`, and falls back to `changes: HashMap<Uri, Vec<TextEdit>>` otherwise.
@@ -158,11 +158,11 @@ LSP-triggered refactorings return a `WorkspaceEdit` and never mutate the server'
 
 ## Failure paths
 
-| Condition                                                             | Returned error / behavior                                                                     |
-| --------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Target file absent from database                                      | `TransactionError::MissingFile(file)`                                                         |
-| Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                              |
-| File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`)         |
-| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                           |
-| Transaction touches a generated, library or decompiled file           | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                        |
-| Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047, REQ-6048`) |
+| Condition                                                             | Returned error / behavior                                                                       |
+| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| Target file absent from database                                      | `TransactionError::MissingFile(file)`                                                           |
+| Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                                |
+| File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`)           |
+| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                             |
+| Transaction touches a generated, library or decompiled file           | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                          |
+| Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047`, `REQ-6048`) |

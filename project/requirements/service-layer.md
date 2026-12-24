@@ -296,9 +296,9 @@ Inside a Java or Kotlin call, signature help MUST show every overload, mark the 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/signature_help.rs]
 
 When a generic method's type arguments can be inferred, signature help SHOULD show the instantiated signature.
 

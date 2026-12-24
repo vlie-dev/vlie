@@ -25,6 +25,12 @@
 //! it is indexed (REQ-9865). `reruns` holds these rules, and `jobs`
 //! runs background work by them.
 //!
+//! Resuming work goes on inside its run instead: it takes the newer
+//! snapshots a change makes it need from `resuming::Snapshots`, which the
+//! main loop grants under the same rules, so a diagnostics batch keeps the
+//! units an edit left alone as memo hits rather than starting again
+//! (REQ-9887).
+//!
 //! A run that meets a panic Salsa propagated while no write waits on its
 //! revision answers `InternalError` naming the propagation, whatever the
 //! method: a cycle head that panicked earlier in the revision fails every
@@ -37,6 +43,7 @@
 
 mod jobs;
 mod reruns;
+mod resuming;
 mod superseding;
 
 use std::any::Any;
@@ -51,9 +58,11 @@ use tokio::sync::OwnedSemaphorePermit;
 use vlie_salsa::VlieDatabase;
 
 pub use self::jobs::Jobs;
-pub(crate) use self::jobs::{on_each_job, on_job, spawn_disk_job, spawn_job};
+pub(crate) use self::jobs::{on_each_job, on_job, spawn_disk_job, spawn_job, spawn_resuming_job};
 pub use self::reruns::register;
 pub(crate) use self::reruns::{Rebuilds, Reruns, indexed, indexing_failed};
+pub(crate) use self::resuming::Snapshots;
+use self::resuming::{Resume, Resuming};
 pub(crate) use self::superseding::{CancelHandle, Superseding, Ticket};
 use crate::cancellation::{
     SERVER_CANCELLED, cancellation_error, is_cancellation, is_propagated, revision_cancelled,
@@ -66,19 +75,34 @@ use crate::structure::Text;
 
 /// What a run hands its analysis thread with its work and snapshot: the
 /// cancellation a newer request for the same document trips (REQ-1355),
-/// and the background permit the thread holds until its work exits, even
-/// when the request's future dropped first (REQ-1300).
+/// the background permit the thread holds until its work exits, even when
+/// the request's future dropped first (REQ-1300), and how resuming work
+/// asks for a newer snapshot.
 #[derive(Default)]
 pub(crate) struct Lease {
     cancel: Option<CancelHandle>,
     permit: Option<Arc<OwnedSemaphorePermit>>,
+    resume: Option<Resume>,
 }
 
 impl Lease {
     /// A lease for a run cancelled through `cancel`, if any, that holds
     /// `permit`, if any.
     fn new(cancel: Option<CancelHandle>, permit: Option<Arc<OwnedSemaphorePermit>>) -> Self {
-        Self { cancel, permit }
+        Self {
+            cancel,
+            permit,
+            resume: None,
+        }
+    }
+
+    /// This lease, for a run whose resuming work asks for newer snapshots
+    /// through `resume`.
+    fn resuming(self, resume: Resume) -> Self {
+        Self {
+            resume: Some(resume),
+            ..self
+        }
     }
 
     /// Whether a newer request superseded the run.
@@ -95,6 +119,38 @@ impl Lease {
 /// A run of some work already handed to an analysis thread with its
 /// snapshot, to await.
 type Started<T> = Pin<Box<dyn Future<Output = Run<T>> + Send>>;
+
+/// Work an analysis thread runs once it has taken the snapshot its run
+/// started on.
+pub(crate) trait Work: Send + 'static {
+    /// What the work answers.
+    type Output: Send + 'static;
+
+    /// Run on `snapshot` under `lease`, and say how the run ended. Every
+    /// snapshot the work held has dropped, on this thread, when it returns,
+    /// so an edit waiting for one isn't held up by the reply.
+    fn run(self, snapshot: VlieDatabase, lease: &Lease) -> Run<Self::Output>;
+}
+
+/// Work that reads the one snapshot its run started on.
+impl<T, F> Work for F
+where
+    T: Send + 'static,
+    F: FnOnce(&VlieDatabase) -> T + Send + 'static,
+{
+    type Output = T;
+
+    fn run(self, snapshot: VlieDatabase, _: &Lease) -> Run<T> {
+        // AssertUnwindSafe: the work is consumed by this call (or dropped on
+        // unwind), so no partially updated closure state is observed afterwards.
+        let run = match catch_unwind(AssertUnwindSafe(|| self(&snapshot))) {
+            Ok(value) => Run::Done(value),
+            Err(payload) => unwound(&*payload, || revision_cancelled(&snapshot)),
+        };
+        drop(snapshot);
+        run
+    }
+}
 
 /// How one run of a request's work ended.
 pub(crate) enum Run<T> {
@@ -201,12 +257,15 @@ fn start_prepared<T, P, W>(state: &mut ServerState, prepare: &P, lease: Lease) -
 where
     T: Send + 'static,
     P: Fn(&ServerState) -> W,
-    W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+    W: Work<Output = T>,
 {
     if lease.is_cancelled() {
         return Box::pin(std::future::ready(Run::Cancelled));
     }
     let work = prepare(state);
+    if let Some(resume) = &lease.resume {
+        resume.started_at(state);
+    }
     let snapshot = state.snapshot();
     start(snapshot, work, &mut state.snapshots, lease)
 }
@@ -227,6 +286,24 @@ where
     }
 }
 
+/// Resuming work an analysis thread runs once: it answers `None` when its
+/// snapshots gave out, which ends the run as cancelled.
+type ResumingOnce<T> = Resuming<Box<dyn FnOnce(&mut Snapshots) -> Option<T> + Send>>;
+
+/// The preparation of resuming work that reads nothing but its snapshots,
+/// which hands every run `work` itself.
+fn resumed<T, F>(work: F) -> impl Fn(&ServerState) -> ResumingOnce<T> + Send + Sync + 'static
+where
+    T: 'static,
+    F: Fn(&mut Snapshots) -> Option<T> + Send + Sync + 'static,
+{
+    let work = Arc::new(work);
+    move |_: &ServerState| {
+        let work = work.clone();
+        Resuming(Box::new(move |snapshots: &mut Snapshots| work(snapshots)))
+    }
+}
+
 /// Hand `work` and `snapshot` to an analysis thread now, and return the run
 /// to await.
 ///
@@ -242,7 +319,7 @@ fn start<T, W>(
 ) -> Started<T>
 where
     T: Send + 'static,
-    W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+    W: Work<Output = T>,
 {
     match analysis_runtime() {
         Ok(runtime) => start_on(runtime, snapshot, work, guard, lease),
@@ -263,7 +340,7 @@ pub(crate) fn start_on<T, W>(
 ) -> Started<T>
 where
     T: Send + 'static,
-    W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+    W: Work<Output = T>,
 {
     if lease.is_cancelled() {
         drop(snapshot);
@@ -287,27 +364,18 @@ where
             drop(snapshot);
             return Run::Cancelled;
         }
-        // AssertUnwindSafe: `work` is consumed by this call (or dropped on
-        // unwind), so no partially updated closure state is observed afterwards.
-        let run = match catch_unwind(AssertUnwindSafe(|| work(&snapshot))) {
-            Ok(value) => Run::Done(value),
-            Err(payload) => unwound(&*payload, &snapshot),
-        };
-        // The snapshot drops here, on the worker, so an edit waiting for
-        // it isn't held up by the reply.
-        drop(snapshot);
-        run
+        work.run(snapshot, &lease)
     });
     Box::pin(async move { task.await.unwrap_or_else(|e| Run::Panicked(e.to_string())) })
 }
 
-/// What a run on `snapshot` that unwound with `payload` ended as. Salsa's
-/// `PropagatedPanic` is a cancellation while a write waits on the
-/// revision, because the query the run waited on unwound for that write,
-/// and the panic it names otherwise.
-fn unwound<T>(payload: &(dyn Any + Send), snapshot: &VlieDatabase) -> Run<T> {
+/// What a run that unwound with `payload` ended as. Salsa's
+/// `PropagatedPanic` is a cancellation when a write cancelled the revision
+/// the run was on, which `revision_cancelled` tells, because the query the
+/// run waited on unwound for that write, and the panic it names otherwise.
+fn unwound<T>(payload: &(dyn Any + Send), revision_cancelled: impl FnOnce() -> bool) -> Run<T> {
     if is_propagated(payload) {
-        if revision_cancelled(snapshot) {
+        if revision_cancelled() {
             Run::Cancelled
         } else {
             Run::Propagated
@@ -390,6 +458,31 @@ where
     run_on_snapshot::<R, T, P, W>(state, prepare, Reruns::TO_COMPLETION, None)
 }
 
+/// [`on_snapshot`] for resuming work: request `R`'s `work` takes newer
+/// snapshots from its [`Snapshots`] while the change that cancelled it is
+/// one the request reruns after, and answers `None` once they give out.
+pub(crate) fn on_snapshot_resuming<R, T, F>(
+    state: &mut ServerState,
+    empty: T,
+    work: F,
+) -> impl Future<Output = Result<T, ResponseError>> + Send + 'static + use<R, T, F>
+where
+    R: Request,
+    T: Send + 'static,
+    F: Fn(&mut Snapshots) -> Option<T> + Send + Sync + 'static,
+{
+    if !available::<R>(state) {
+        return futures::future::Either::Left(std::future::ready(Ok(empty)));
+    }
+    let reruns = reruns_of::<R>(state);
+    futures::future::Either::Right(run_on_snapshot::<R, T, _, _>(
+        state,
+        resumed(work),
+        reruns,
+        None,
+    ))
+}
+
 /// Run request `R`'s work on a snapshot, again on a newer one while a
 /// change cancels it and `reruns` allows it.
 fn run_on_snapshot<R, T, P, W>(
@@ -402,7 +495,7 @@ where
     R: Request,
     T: Send + 'static,
     P: Fn(&ServerState) -> W + Send + Sync + 'static,
-    W: FnOnce(&VlieDatabase) -> T + Send + 'static,
+    W: Work<Output = T>,
 {
     let method = R::METHOD.as_str();
     let cancelled = cancellation_error(method, state.client.filter());
@@ -549,6 +642,24 @@ pub(crate) mod tests {
         let symbols =
             on_snapshot::<WorkspaceSymbolRequest, _, _>(&mut state, Vec::new(), |_| vec![1]);
         assert!(matches!(symbols.now_or_never(), Some(Ok(found)) if found.is_empty()));
+    }
+
+    /// REQ-9816: a diagnostic pull is server-cancellable, so it takes no
+    /// second round: a change ends it with `-32802` and the client pulls
+    /// again. A request the client can't cancel goes on across edits.
+    #[test]
+    fn a_diagnostic_pull_never_reruns() {
+        use gen_lsp_types::{DocumentDiagnosticRequest, HoverRequest, WorkspaceDiagnosticRequest};
+        let state = ServerState::for_test();
+        assert_eq!(
+            reruns_of::<WorkspaceDiagnosticRequest>(&state),
+            Reruns::NEVER
+        );
+        assert_eq!(
+            reruns_of::<DocumentDiagnosticRequest>(&state),
+            Reruns::NEVER
+        );
+        assert_eq!(reruns_of::<HoverRequest>(&state), Reruns::AFTER_EDITS);
     }
 
     use crate::guard::{MAX_OUTSTANDING_SNAPSHOTS, Update};

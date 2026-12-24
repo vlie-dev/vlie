@@ -219,7 +219,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // `finally` completes normally. javac reports them past a syntax
             // error too, and an erroneous expression statement completes
             // normally in both judgements, so no parse gate holds them back.
-            collect_completion_diagnostics(db, fim, func, &bwsm, expected_exhaustive, &mut out);
+            // One 14.22 walk of the block and of each lambda body and switch
+            // expression arm serves every judgement below.
+            let walks =
+                vlie_resolve::completion::body_walks(db, fim, func, &bwsm, expected_exhaustive);
+            collect_completion_diagnostics(db, func, &bwsm, &walks, &mut out);
 
             // J50002 / J50003: error recovery around a `Missing` node can
             // drop a read, which would leave a used local looking unused, so
@@ -239,18 +243,9 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 // of their own (REQ-9781), and javac stops at the first
                 // unreachable statement of each, so each reports its earliest
                 // by source position.
-                let reach = vlie_resolve::completion::body_reachability(
-                    db,
-                    fim,
-                    func,
-                    &bwsm,
-                    expected_exhaustive,
-                );
                 let mut earliest: FxHashMap<Option<ExprId<'db>>, rowan::TextRange> =
                     FxHashMap::default();
-                for (owner, range) in
-                    unreachable_statements(db, fim, func, &bwsm, &reach, expected_exhaustive)
-                {
+                for (owner, range) in unreachable_statements(&bwsm, &walks) {
                     let slot = earliest.entry(owner).or_insert(range);
                     if range.start() < slot.start() {
                         *slot = range;
@@ -264,7 +259,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
 
                 // J20003: a value-returning method whose body can complete
                 // normally (JLS 8.4.7, 14.22) is missing a return on some path.
-                if function_returns_value(db, func) && reach.can_complete_normally {
+                if function_returns_value(db, func) && walks.body.can_complete_normally {
                     // Mark the body's closing brace, where control falls off
                     // the end, as javac does (ADR-0384).
                     let range = bwsm
@@ -287,15 +282,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 // switch's closing brace, as javac does.
                 let mut closing_braces = Vec::new();
                 for &(switch, arm) in cfg.switch_arm_blocks.iter() {
-                    let walk = vlie_resolve::completion::reachability_from(
-                        db,
-                        fim,
-                        func,
-                        &bwsm,
-                        arm,
-                        expected_exhaustive,
-                    );
-                    if !walk.can_complete_normally {
+                    // Every switch expression arm is a root of its own.
+                    if !walks
+                        .of_root(arm)
+                        .is_some_and(|walk| walk.can_complete_normally)
+                    {
                         continue;
                     }
                     let range = match expr_range(&bwsm.source_map, arm) {
@@ -368,13 +359,12 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 .iter()
                 .filter_map(|(call, _)| expr_range(&bwsm.source_map, *call))
                 .collect();
-            let is_property = |binding| bwsm.body.properties.contains(&binding);
             for err in crate::definite_assignment(&cfg).errors {
                 if let Some(range) = expr_range(&bwsm.source_map, err.use_expr) {
                     let name = bwsm.body.bindings[err.binding].name.clone();
                     // A local around the class hides its property. A read
                     // involved in recursive property typing reports K10001.
-                    if is_property(err.binding)
+                    if bwsm.body.is_property(err.binding)
                         && (before_instance
                             .iter()
                             .any(|call| call.contains_range(range))
@@ -490,6 +480,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             }
         }
     }
+    crate::counters::flush_state_work();
     Arc::from(out)
 }
 
@@ -1278,7 +1269,8 @@ fn collect_unreferenced_resources<'db>(
     // A simple name resolves against the body's scopes whatever inference
     // made of the expression around it: a lambda passed to a generic call
     // that overload selection typed only speculatively keeps no resolution
-    // of the names in its body.
+    // of the names in its body. The scope index answers each name from its
+    // own declarations, whatever the depth of the scope tree.
     let plain_targets: FxHashSet<ExprId<'db>> = bwsm
         .body
         .exprs
@@ -1380,21 +1372,16 @@ fn collect_resource_variables<'db>(
 }
 
 /// Each statement JLS 14.22 makes unreachable in the Java body `bwsm`,
-/// whose own reachability is `reach`, with its source range and the lambda
-/// whose body holds it, `None` for the body's own block. The walk over
-/// statements doesn't enter expressions, so each lambda body and switch
-/// expression arm is walked from a root of its own. A basic `for` loop's
-/// update is a statement expression list, not a statement, so 14.22 never
-/// makes it unreachable.
+/// whose walks are `walks`, with its source range and the lambda whose body
+/// holds it, `None` for the body's own block. The walk over statements
+/// doesn't enter expressions, so each lambda body and switch expression arm
+/// is walked from a root of its own. A basic `for` loop's update is a
+/// statement expression list, not a statement, so 14.22 never makes it
+/// unreachable.
 pub(crate) fn unreachable_statements<'db>(
-    db: &'db dyn Db,
-    fim: &vlie_resolve::FileImportMap<'db>,
-    func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
-    reach: &vlie_resolve::completion::BodyReachability<'db>,
-    exhaustive: &rustc_hash::FxHashSet<ExprId<'db>>,
+    walks: &vlie_resolve::completion::BodyWalks<'db>,
 ) -> Vec<(Option<ExprId<'db>>, rowan::TextRange)> {
-    use vlie_resolve::completion::{reachability_from, statement_roots};
     let body = &bwsm.body;
     let lambdas: Vec<(ExprId<'db>, rowan::TextRange)> = body
         .exprs
@@ -1402,12 +1389,9 @@ pub(crate) fn unreachable_statements<'db>(
         .filter(|(_, e)| matches!(e, Expr::Lambda { .. }))
         .filter_map(|(id, _)| expr_range(&bwsm.source_map, id).map(|r| (id, r)))
         .collect();
-    let mut stmts = reach.unreachable.clone();
-    for root in statement_roots(bwsm) {
-        stmts.extend(reachability_from(db, fim, func, bwsm, root, exhaustive).unreachable);
-    }
-    stmts
-        .into_iter()
+    walks
+        .all()
+        .flat_map(|walk| walk.unreachable.iter().copied())
         .filter_map(|stmt| {
             let expr = match &body.stmts[stmt] {
                 vlie_hir::Stmt::Expr(e) => Some(*e),
@@ -1449,25 +1433,20 @@ pub(crate) fn unreachable_statements<'db>(
 ///   closing brace (JLS 14.20.2), when the `finally` lint is on.
 fn collect_completion_diagnostics<'db>(
     db: &'db dyn Db,
-    fim: &vlie_resolve::FileImportMap<'db>,
     func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
-    exhaustive: &rustc_hash::FxHashSet<ExprId<'db>>,
+    walks: &vlie_resolve::completion::BodyWalks<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
-    use vlie_resolve::completion::{body_reachability, reachability_from, statement_roots};
-    let mut walks = vec![body_reachability(db, fim, func, bwsm, exhaustive)];
     // A switch expression arm is a root of its own, so its completion is its
     // walk's.
-    let mut completing: rustc_hash::FxHashSet<ExprId<'db>> = Default::default();
-    for root in statement_roots(bwsm) {
-        let walk = reachability_from(db, fim, func, bwsm, root, exhaustive);
-        if walk.can_complete_normally {
-            completing.insert(root);
-        }
-        walks.push(walk);
-    }
-    for walk in &walks {
+    let mut completing: rustc_hash::FxHashSet<ExprId<'db>> = walks
+        .roots
+        .iter()
+        .filter(|(_, walk)| walk.can_complete_normally)
+        .map(|(root, _)| root.body())
+        .collect();
+    for walk in walks.all() {
         completing.extend(walk.completing_groups.iter().copied());
     }
     let ordered = |ranges: Vec<rowan::TextRange>| {
@@ -1480,7 +1459,7 @@ fn collect_completion_diagnostics<'db>(
     if vlie_salsa::check_enabled(db, func.file(db), DiagnosticKind::CaseFallThrough) {
         vlie_common::counters::record_check(DiagnosticKind::CaseFallThrough);
         let ranges = walks
-            .iter()
+            .all()
             .flat_map(|w| w.fall_throughs.iter())
             .filter_map(|group| bwsm.source_map.statement_keywords.get(group).copied())
             .collect();
@@ -1520,7 +1499,7 @@ fn collect_completion_diagnostics<'db>(
     if vlie_salsa::check_enabled(db, func.file(db), DiagnosticKind::FinallyCannotComplete) {
         vlie_common::counters::record_check(DiagnosticKind::FinallyCannotComplete);
         let braces = walks
-            .iter()
+            .all()
             .flat_map(|w| w.abrupt_finallies.iter())
             .filter_map(|&block| expr_range(&bwsm.source_map, block))
             .map(|r| rowan::TextRange::new(r.end() - rowan::TextSize::from(1), r.end()))

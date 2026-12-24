@@ -20,6 +20,7 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 use super::{Arguments, Signature, SignatureHelp, argument_name, best_fit, render_signature};
+use crate::hover::TypeArguments;
 
 /// Whom a call names, as far as its syntax tells.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -86,7 +87,10 @@ pub(super) fn source_help(
                 .iter()
                 .map(|p| (Some(p.name.to_string()), p.type_ref.clone()))
                 .collect();
-            (render_signature(&name, &params, kotlin), position)
+            (
+                render_signature(&name, &params, kotlin, &TypeArguments::default()),
+                position,
+            )
         })
         .collect();
     let fits = |i: usize| named.is_none() || candidates[i].1.is_some();

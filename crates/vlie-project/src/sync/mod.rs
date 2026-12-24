@@ -7,6 +7,7 @@
 pub mod capture;
 mod capture_policy;
 mod config;
+mod first;
 mod gradle;
 mod hashes;
 mod inputs;
@@ -36,6 +37,7 @@ pub use config::{
     ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, SourceFilter, SourceRootConfig,
     excluded_by,
 };
+pub use first::needs_first_sync;
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;
 pub use inspection::{

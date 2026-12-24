@@ -145,9 +145,10 @@ const SYNC: Setting = Setting {
     key: "sync",
     kind: SettingKind::Choice(&["ask", "automatic"]),
     description: concat!(
-        "What a changed build file does: \"ask\" asks before running the build tool ",
-        "to sync the project model, and \"automatic\" syncs at once. Set \"automatic\" ",
-        "only for a workspace you trust, because a sync runs its build.",
+        "When a build file changes, or a Maven or Gradle folder that was never synced ",
+        "opens or is added: \"ask\" asks before running the build tool to sync the ",
+        "project model, and \"automatic\" syncs at once. Set \"automatic\" only for a ",
+        "workspace you trust, because a sync runs its build.",
     ),
 };
 
@@ -214,12 +215,25 @@ pub fn settings_schema() -> Value {
     })
 }
 
-/// Editor settings arrived from `workspace/configuration`.
-pub(super) struct SettingsArrived(pub(super) Vec<Value>);
+/// The answer to [`request_configuration`].
+pub(super) struct SettingsArrived {
+    /// Which request this answers. A folder or settings change makes a new
+    /// request, and only the answer to the latest one counts.
+    pub(super) request: u64,
+    /// Each folder's `vlie` section from `workspace/configuration`, or
+    /// `None` when the client gives none.
+    pub(super) sections: Option<Vec<Value>>,
+}
 
 /// Ask the client for the `vlie` settings of each folder (REQ-9863).
 pub fn request_configuration(state: &mut ServerState) {
+    state.configuration_requests += 1;
+    let request = state.configuration_requests;
     if !state.client.filter().negotiated().configuration {
+        let _ = state.client.emit(SettingsArrived {
+            request,
+            sections: None,
+        });
         return;
     }
     let items: Vec<ConfigurationItem> = if state.roots.is_empty() {
@@ -239,15 +253,12 @@ pub fn request_configuration(state: &mut ServerState) {
     };
     let client = state.client.clone();
     tokio::spawn(async move {
-        match client
+        let sections = client
             .request::<ConfigurationRequest>(ConfigurationParams { items })
             .await
-        {
-            Ok(sections) => {
-                let _ = client.emit(SettingsArrived(sections));
-            }
-            Err(e) => tracing::warn!("the client sent no configuration: {e}"),
-        }
+            .inspect_err(|e| tracing::warn!("the client sent no configuration: {e}"))
+            .ok();
+        let _ = client.emit(SettingsArrived { request, sections });
     });
 }
 

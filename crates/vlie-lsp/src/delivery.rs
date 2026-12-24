@@ -29,13 +29,14 @@ use gen_lsp_types::{
     WorkspaceFullDocumentDiagnosticReport, WorkspaceUnchangedDocumentDiagnosticReport,
 };
 use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_analysis::DriverEvent;
 use vlie_common::FileId;
 use vlie_salsa::{Db, DiagnosticsConfig};
 
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
 use crate::diagnostics::{FileReport, Rendering, compilation_reports, file_diagnostics};
-use crate::executor::on_snapshot;
+use crate::executor::{on_snapshot, on_snapshot_resuming};
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::uri;
@@ -43,7 +44,7 @@ use crate::uri;
 use vlie_service::diagnostics::DiagnosticScope;
 
 pub(crate) use self::batch::analysis_jobs;
-use self::batch::{Batch, Target};
+use self::batch::{Analyzed, Batch, Target};
 use self::push::{Publish, publish};
 
 /// How long the server waits after the last edit before it pushes.
@@ -551,49 +552,106 @@ fn workspace_pull(
     let batch = Batch::new(state, targets);
     let token = params.partial_result_params.partial_result_token;
     let client = state.client.clone();
-    on_snapshot::<WorkspaceDiagnosticRequest, _, _>(
+    on_snapshot_resuming::<WorkspaceDiagnosticRequest, _, _>(
         state,
         WorkspaceDiagnosticReport { items: Vec::new() },
-        move |db| {
-            let mut items = Vec::new();
-            let mut emit = |uri: Uri, version, report: FileReport| {
-                let held = previous.get(&uri.0);
-                if held != Some(&report.result_id) {
-                    log_internal_errors(&client, &uri, &report);
-                }
-                if let Some(item) = workspace_item(uri, version, report, held) {
-                    items.push(item);
-                    if let Some(token) = &token
-                        && items.len() == PARTIAL_CHUNK
-                    {
-                        stream(&client, token, std::mem::take(&mut items));
-                    }
-                }
-            };
-            let plan = batch.plan(db);
+        move |snapshots| {
+            let mut pulled = Pulled::new(&client, token.as_ref(), &previous);
             // Priority lists whole files. The driver delivers in schedule order,
             // so only one physical file's views need buffering at a time.
             let mut views = Vec::new();
-            batch.diagnostics(db, &plan, |index, report| {
-                views.push(report.clone());
-                let owner = plan.ranges.partition_point(|range| range.end <= index);
+            let mut complete = true;
+            let Analyzed { db, .. } = batch.diagnostics(snapshots, |db, plan, event| {
+                let index = match event {
+                    DriverEvent::Finished(index, report) => {
+                        views.push(report.clone());
+                        index
+                    }
+                    // A file one of whose views the change cancelled gets
+                    // no report: the pull ends with `-32802`.
+                    DriverEvent::Cancelled(index) => {
+                        complete = false;
+                        index
+                    }
+                    // The pull is server-cancellable, so the executor
+                    // grants it no second round (`Reruns::NEVER`) and the
+                    // batch never requeues.
+                    DriverEvent::Requeued { .. } => return,
+                };
+                let owner = plan.owner(index);
                 if index + 1 == plan.ranges[owner].end {
-                    let target = &batch.targets[owner];
-                    emit(target.uri.clone(), target.version, batch.render(db, &views));
+                    if complete {
+                        let target = &batch.targets[owner];
+                        pulled.emit(target.uri.clone(), target.version, batch.render(db, &views));
+                    }
                     views.clear();
+                    complete = true;
                 }
-            });
-            for (path, report) in compilation_reports(db, batch.config, batch.rendering) {
-                emit(uri::from_path(&path), None, report);
+            })?;
+            for (path, report) in compilation_reports(&db, batch.config, batch.rendering) {
+                pulled.emit(uri::from_path(&path), None, report);
             }
-            if let Some(token) = &token
-                && !items.is_empty()
-            {
-                stream(&client, token, std::mem::take(&mut items));
-            }
-            WorkspaceDiagnosticReport { items }
+            Some(WorkspaceDiagnosticReport {
+                items: pulled.finish(),
+            })
         },
     )
+}
+
+/// The items of a workspace pull as its batch delivers them: streamed in
+/// chunks of [`PARTIAL_CHUNK`] when the request carries a partial result
+/// token, and answered at the end otherwise (REQ-9827).
+struct Pulled<'a> {
+    client: &'a Client,
+    token: Option<&'a gen_lsp_types::ProgressToken>,
+    /// The result each file had when the client sent the pull.
+    previous: &'a FxHashMap<String, String>,
+    items: Vec<WorkspaceDocumentDiagnosticReport>,
+}
+
+impl<'a> Pulled<'a> {
+    fn new(
+        client: &'a Client,
+        token: Option<&'a gen_lsp_types::ProgressToken>,
+        previous: &'a FxHashMap<String, String>,
+    ) -> Self {
+        Self {
+            client,
+            token,
+            previous,
+            items: Vec::new(),
+        }
+    }
+
+    /// Take `uri`'s `report`, at `version` when the client has it open.
+    fn emit(&mut self, uri: Uri, version: Option<i32>, report: FileReport) {
+        let held = self.previous.get(&uri.0);
+        if held != Some(&report.result_id) {
+            log_internal_errors(self.client, &uri, &report);
+        }
+        if let Some(item) = workspace_item(uri, version, report, held) {
+            self.items.push(item);
+            if self.items.len() == PARTIAL_CHUNK {
+                self.flush();
+            }
+        }
+    }
+
+    /// Stream the items held, when the request carries a token.
+    fn flush(&mut self) {
+        if let Some(token) = self.token
+            && !self.items.is_empty()
+        {
+            stream(self.client, token, std::mem::take(&mut self.items));
+        }
+    }
+
+    /// The items the pull answers with: none past the last chunk when it
+    /// streams, and every item otherwise.
+    fn finish(mut self) -> Vec<WorkspaceDocumentDiagnosticReport> {
+        self.flush();
+        self.items
+    }
 }
 
 /// Report `items` through `$/progress` under `token`, in chunks, as a
@@ -1008,5 +1066,35 @@ mod tests {
                 "didChange must arm the edit debounce ({mode:?})"
             );
         }
+    }
+
+    /// REQ-9827: a pull with a partial result token streams its reports in
+    /// full chunks and the remainder at the end, and answers with none; one
+    /// without a token answers with every report.
+    #[test]
+    fn a_pull_streams_full_chunks_and_answers_the_rest() {
+        use std::sync::Arc;
+
+        let filter = Arc::new(CapabilityFilter::new());
+        let (_server, socket) =
+            async_lsp::MainLoop::new_server(|_| Router::new((), filter.clone()));
+        let client = Client::new(socket, filter);
+        let previous = FxHashMap::default();
+        let uri = |i: usize| Uri(format!("file:///F{i}.java"));
+
+        let mut pulled = Pulled::new(&client, None, &previous);
+        for i in 0..=PARTIAL_CHUNK {
+            pulled.emit(uri(i), None, report(1));
+        }
+        assert_eq!(pulled.finish().len(), PARTIAL_CHUNK + 1);
+
+        let token = gen_lsp_types::ProgressToken::Int(1);
+        let mut pulled = Pulled::new(&client, Some(&token), &previous);
+        for i in 0..=PARTIAL_CHUNK {
+            pulled.emit(uri(i), None, report(1));
+        }
+        // The first chunk went out, and the last file waits for the next.
+        assert_eq!(pulled.items.len(), 1);
+        assert!(pulled.finish().is_empty(), "the last chunk streamed");
     }
 }
