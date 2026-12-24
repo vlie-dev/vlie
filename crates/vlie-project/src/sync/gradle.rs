@@ -13,7 +13,8 @@ use vlie_common::jdk_feature_version;
 mod retry;
 
 use super::Extracted;
-use super::config::{FailedBuild, ModelError, ProjectConfig};
+use super::config::{FailedBuild, ProjectConfig};
+use super::model_file::ModelError;
 use super::options::{BuildTool, SyncError, SyncOptions};
 use super::tool;
 
@@ -456,7 +457,7 @@ fn run_model(
     // whatever the exit code, so the sync names the rule and module (REQ-1127).
     let parsed = std::fs::File::open(output_path)
         .ok()
-        .map(|file| super::config::read_model(std::io::BufReader::new(file)));
+        .map(|file| super::model_file::read_model(std::io::BufReader::new(file)));
     let raw = match parsed {
         Some(Ok(raw)) => raw,
         Some(Err(ModelError::Invalid(violation))) => {
@@ -908,7 +909,7 @@ fn sync_and_merge_buildsrc(
         }
         return Ok(());
     };
-    let parsed = super::config::read_model(std::io::BufReader::new(file));
+    let parsed = super::model_file::read_model(std::io::BufReader::new(file));
     std::fs::remove_file(&output_path).ok();
     if let Ok(buildsrc_raw) = parsed {
         merge_buildsrc_model(root, raw, buildsrc_raw);
@@ -1313,25 +1314,15 @@ fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError>
             }
         }
     }
-    which::which("gradle").map_err(|_| SyncError::NoGradle)
+    tool::find_system_tool(crate::BuildSystem::Gradle).ok_or(SyncError::NoGradle)
 }
 
 /// The Gradle wrapper in `dir`, if it has one, made executable where it
 /// isn't (REQ-1139).
 fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
-    for filename in tool::wrapper_names(cfg!(windows), "gradlew", "gradlew.bat") {
-        let wrapper = dir.join(filename);
-        if wrapper.exists() {
-            // `cmd.current_dir(root)` below would otherwise resolve this
-            // relative wrapper path against the child's new cwd instead of
-            // the process's original one.
-            let wrapper = wrapper.canonicalize()?;
-            if crate::trust::has_nested_vcs_root(wrapper.parent().unwrap_or(dir), dir) {
-                continue;
-            }
-            tool::ensure_executable(&wrapper)?;
-            return Ok(Some(wrapper));
-        }
+    if let Some(wrapper) = tool::find_wrapper(dir, crate::BuildSystem::Gradle)? {
+        tool::ensure_executable(&wrapper)?;
+        return Ok(Some(wrapper));
     }
     Ok(None)
 }

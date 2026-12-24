@@ -7,7 +7,8 @@
 use std::path::Path;
 use std::time::Duration;
 
-use super::super::config::{ProjectConfig, SourceRootConfig, load_project_config};
+use super::super::config::{ProjectConfig, SourceRootConfig};
+use super::super::model_file::load_project_config;
 use super::*;
 
 /// The JVMs of a host with nothing installed beyond the environment's own.

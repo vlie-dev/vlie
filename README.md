@@ -70,6 +70,11 @@ vlie check --no-sync /path/to/project
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as JSON
 (node kinds and byte ranges) without running analysis.
 
+Use `vlie doctor --project /path/to/project` to investigate workspace setup.
+It reports the JDKs, Kotlin standard library, build launcher, workspace trust,
+model freshness, stores, and configuration without running a build or writing
+to disk. Add `--format json` for a report to attach to a bug.
+
 Maven and Gradle still perform the build and code generation. `vlie sync` runs the
 trusted build tool to capture modules, compiler options, classpaths, and source
 roots, including generated sources exposed by the build. Gradle sync uses the

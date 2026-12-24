@@ -48,6 +48,9 @@ states:
 
 This specification defines the diagnostic output formats emitted by `vlie check --format <FORMAT>` (`-f`), including their schemas, sorting, severity vocabulary, compilation labels, and stdout/stderr separation. Subcommands, flags, and exit codes live in `SPC-0750`; severity configuration rules live in `SPC-0230` and `SPC-0770`. Which output fields may change between releases is set by `SPC-0785`.
 
+The workspace report emitted by `vlie doctor --format json` is defined in
+`SPC-0750`.
+
 ## Boundary
 
 This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.

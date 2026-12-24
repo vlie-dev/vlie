@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-23
 states:
   [
+    REQ-1985,
     REQ-3200,
     REQ-6951,
     REQ-3201,
@@ -73,7 +74,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `lsp`, `version`, hidden `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                             |
+| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                   |
 | Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/usage.rs`, `src/terminal.rs`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`), `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
@@ -101,6 +102,7 @@ The binary installs `mimalloc` wrapped in a lightweight atomic allocation counte
 | `vlie sync`        | Extract Gradle or Maven project model into `.vlie/project.json`                                                                                                               |
 | `vlie init`        | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`)                                                                                                  |
 | `vlie trust`       | List or revoke trusted workspaces in the per-user trust list                                                                                                                  |
+| `vlie doctor`      | Report workspace setup and model health                                                                                                                                       |
 | `vlie lsp`         | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
 | `vlie version`     | Print `vlie <version>` (or JSON with `--json` / `--format json`)                                                                                                              |
 | `vlie bench`       | Hidden in-process workspace memory and latency benchmark                                                                                                                      |
@@ -125,20 +127,20 @@ ANSI color in `vlie check` and `vlie check --watch` follows `--color`: under `au
 
 No command prompts. A question a command could ask, trusting a build, is a refusal with exit `2` that names the option that answers it (`vlie sync --trust`), so no command waits on stdin. `vlie fmt --stdin` and `vlie lsp` read stdin by request, as their input and protocol channel (`REQ-0735`).
 
-The top-level help is 1,119 characters. A model tokenizer (the vendor's npm tokenizer package, version 0.0.4) counts 271 tokens in it, inside the 300-token budget, so the 1,200-character bound stands (`REQ-0721`). Each verb's own `--help` carries the full description of every option it accepts, global ones included.
+The top-level help fits the 1,200-character bound (`REQ-0721`). Each verb's own `--help` carries the full description of every option it accepts, global ones included.
 
-| Environment variable    | Scope                           | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ----------------------- | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NO_COLOR`              | all                             | A non-empty value turns `--color auto` off; `--color always` still forces color. Help follows it too.                                                                                                                                                                                                                                                                                                                     |
-| `XDG_CONFIG_HOME`       | `check`, `sync`, `trust`, `lsp` | Base directory for Vlie's per-user trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`; defaults to `$HOME/.config/vlie/trust.toml`, or `%USERPROFILE%\.config\vlie\trust.toml` on Windows; ignored if it resolves inside the workspace; no workspace is trusted when unset and no home directory is known).                                                                                                                   |
-| `VLIE_JOBS`             | `check`, `lsp`                  | Sets the worker count for multi-file diagnostics: `check` uses the count as given, and `lsp` treats it as a maximum under its background budget, which it also sizes from this value (`SPC-0260`). `0` selects automatic detection. Non-numeric values are ignored. The environment value overrides `[analysis].jobs`, and `vlie check --jobs` takes precedence over both.                                                |
-| `VLIE_STACK_SIZE`       | `check`, `lsp`, `sync`, all     | Analysis thread stack size in MiB, read once at startup: default `256`, valid range `64`–`4096`. Out-of-range or non-integer values warn on stderr and fall back to `256` (`REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. |
-| `VLIE_LOG` / `RUST_LOG` | `lsp` only                      | `tracing` filter directive for stderr and client trace (`VLIE_LOG` takes precedence; defaults to `warn` if unset or unparseable). Not read by `check` or `sync`; `sync` logs at `warn`, or `info` under `--verbose`.                                                                                                                                                                                                      |
-| `VLIE_STORE`            | `check`, `bench`                | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`.vlie/cache/index`).                                                                                                                                                                                                                                                                                                                            |
-| `VLIE_PHASES`           | `check`, `lsp`                  | When set, enables phase-span timing (`vlie_common::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                              |
-| `VLIE_TIMINGS`          | `check`                         | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there.                                                                                                                                                                                                                                                                         |
-| `VLIE_MEMORY`           | `check`                         | `VLIE_MEMORY=1` walks Salsa memo tables after analysis and reports inline memo counts and bytes on stderr.                                                                                                                                                                                                                                                                                                                |
-| `VLIE_ALLOC_STATS`      | `check`                         | `VLIE_ALLOC_STATS=1` prints global allocation totals on stderr when compiled with `--features alloc-stats`.                                                                                                                                                                                                                                                                                                               |
+| Environment variable    | Scope                                     | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NO_COLOR`              | all                                       | A non-empty value turns `--color auto` off; `--color always` still forces color. Help follows it too.                                                                                                                                                                                                                                                                                                                     |
+| `XDG_CONFIG_HOME`       | `check`, `sync`, `trust`, `doctor`, `lsp` | Base directory for Vlie's per-user trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`; defaults to `$HOME/.config/vlie/trust.toml`, or `%USERPROFILE%\.config\vlie\trust.toml` on Windows; ignored if it resolves inside the workspace; no workspace is trusted when unset and no home directory is known).                                                                                                                   |
+| `VLIE_JOBS`             | `check`, `lsp`                            | Sets the worker count for multi-file diagnostics: `check` uses the count as given, and `lsp` treats it as a maximum under its background budget, which it also sizes from this value (`SPC-0260`). `0` selects automatic detection. Non-numeric values are ignored. The environment value overrides `[analysis].jobs`, and `vlie check --jobs` takes precedence over both.                                                |
+| `VLIE_STACK_SIZE`       | `check`, `lsp`, `sync`, all               | Analysis thread stack size in MiB, read once at startup: default `256`, valid range `64`–`4096`. Out-of-range or non-integer values warn on stderr and fall back to `256` (`REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. |
+| `VLIE_LOG` / `RUST_LOG` | `lsp` only                                | `tracing` filter directive for stderr and client trace (`VLIE_LOG` takes precedence; defaults to `warn` if unset or unparseable). Not read by `check` or `sync`; `sync` logs at `warn`, or `info` under `--verbose`.                                                                                                                                                                                                      |
+| `VLIE_STORE`            | `check`, `bench`                          | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`.vlie/cache/index`).                                                                                                                                                                                                                                                                                                                            |
+| `VLIE_PHASES`           | `check`, `lsp`                            | When set, enables phase-span timing (`vlie_common::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                              |
+| `VLIE_TIMINGS`          | `check`                                   | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there.                                                                                                                                                                                                                                                                         |
+| `VLIE_MEMORY`           | `check`                                   | `VLIE_MEMORY=1` walks Salsa memo tables after analysis and reports inline memo counts and bytes on stderr.                                                                                                                                                                                                                                                                                                                |
+| `VLIE_ALLOC_STATS`      | `check`                                   | `VLIE_ALLOC_STATS=1` prints global allocation totals on stderr when compiled with `--features alloc-stats`.                                                                                                                                                                                                                                                                                                               |
 
 ### `vlie check [OPTIONS] [PROJECT_DIR]`
 
@@ -249,6 +251,52 @@ Listing and revoking differ in what they need. Listing names no workspace and de
 - **`vlie lsp`** (no options): Initializes plain-text stderr logging (`VLIE_LOG`, else `RUST_LOG`, else `warn`), enables phase spans if `VLIE_PHASES` is set, and calls `vlie_lsp::serve_stdio` to speak JSON-RPC LSP on stdin/stdout while keeping stdout to protocol messages and writing the log to stderr, except events the server sends the client typed through `window/logMessage` while it is attached (`REQ-8863`, `REQ-9955`). `vlie lsp` takes no transport or client-name options because every in-scope editor client launches stdio child processes and identifies itself via `initialize.clientInfo`. `initialize` returns `serverInfo: {"name": "vlie", "version": "<version>"}` matching `[workspace.package].version` (`REQ-9963`).
 - **`vlie lsp --settings-schema`**: Prints `vlie_lsp::workspace::settings_schema` as pretty JSON Schema on stdout and exits `0` without starting the protocol loop (`REQ-9952`, `SPC-0266`).
 
+### `vlie doctor [--project <DIR>]`
+
+Doctor inspects the named workspace directory, defaulting to the current
+directory. It prints a complete report to stdout and exits `0` even when
+individual checks have warnings or errors. Invalid arguments, an invalid
+workspace directory, and output errors exit `2` (`REQ-1985`).
+
+The text report includes the following sections. Each has an `ok`, `warning`,
+or `error` status and findings with a fix hint when action is needed.
+
+- **Analysis JDK** gives the runtime image found on disk, its discovery source,
+  and whether Vlie can read it. On macOS, discovery outside `JAVA_HOME` leaves
+  the system-selected default unconfirmed because doctor does not invoke
+  `java_home`.
+- **Sync JDK** describes the initial Maven or Gradle launcher JVM. A configured
+  `JAVA_HOME` must provide a launchable Java executable. Without it, doctor
+  looks for `java` on `PATH` and reports a shim when its JVM home cannot be
+  resolved on disk. A successful check establishes filesystem readiness.
+  Launcher scripts, Gradle JVM retries, and build toolchains can affect the
+  JVM that runs the build.
+- **Kotlin stdlib** gives the discovered fallback JAR and paths of Kotlin
+  stdlib dependencies recorded in the model. It distinguishes missing files
+  from unusable archives by checking for a readable `kotlin.Unit` class.
+- **Build tool** gives the selected root build system and wrapper or system
+  launcher. On Unix, wrapper readiness checks the invoking process's
+  effective execute access. Execution is unverified.
+- **Workspace trust** reports whether the workspace is trusted and the user
+  trust list consulted. An invalid or disallowed trust list is an error.
+- **Model** reports the published model's path, writer version when recorded,
+  freshness, failed builds, and any failure from the last sync run record.
+  A model without writer metadata shows `unknown` in text and `null` in JSON.
+  It distinguishes current, stale, unrecorded hashes, missing, and invalid.
+- **Workspace store** and **Shared library store** give the store directories
+  and byte counts summed over regular files. An absent store has size zero.
+- **Configuration** gives the `.vlie.toml` path and validation result. It
+  honors `--config`; otherwise the nearest file above the workspace is used,
+  or defaults apply.
+
+`--format json` prints one JSON object with `workspace` and the section
+objects `analysis_jdk`, `sync_jdk`, `kotlin_stdlib`, `build_tool`, `trust`,
+`model`, `workspace_store`, `library_store`, and `configuration`. Each
+section contains `status`, `summary`, a nullable `hint`, and structured
+findings. `--format text` selects plain text. Doctor performs no builds or
+filesystem writes. It reads store metadata without opening the stores, and
+inspects model hashes without taking the sync lock.
+
 ### `vlie version [OPTIONS]`
 
 `vlie version`, `vlie --version`, `vlie -V`, and bare `vlie` each print one line to stdout — `vlie <version>` (for example `vlie 0.0.1`, read from `CARGO_PKG_VERSION` with no `v` prefix) — and exit `0` (`REQ-9962`). Passing `--json` (`vlie version --json`) or the global `--format json` (`vlie --format json version` / `vlie version --format json`) prints `{"name":"vlie","version":"<version>"}` on stdout and exits `0`.
@@ -269,12 +317,11 @@ Workspace file discovery is implemented in `vlie-workspace/src/bootstrap.rs` (`d
 
 Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 
-| Code | Meaning                                                                                                                          |
-| ---- | -------------------------------------------------------------------------------------------------------------------------------- |
-| `0`  | The command did what it was asked, and no diagnostic reached the `--fail-on` threshold.                                          |
-| `1`  | A diagnostic at or above `--fail-on` was found (`REQ-3224`).                                                                     |
-| `2`  | The run failed: a usage error, a configuration error, an untrusted workspace or an internal failure.                             |
-| `3`  | Reserved for a target that matched no declaration, or matched several and the candidates were listed; no command returns it yet. |
+| Code | Meaning                                                                                                   |
+| ---- | --------------------------------------------------------------------------------------------------------- |
+| `0`  | The command did what it was asked, and no diagnostic reached the `--fail-on` threshold.                   |
+| `1`  | A check found diagnostics at or above `--fail-on` (`REQ-3224`), or `fmt --check` found unformatted files. |
+| `2`  | The run failed: a usage error, a configuration error, an untrusted workspace or an internal failure.      |
 
 `vlie lsp` keeps the protocol's codes in the table below.
 
@@ -289,6 +336,7 @@ Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 | `vlie sync`    | `.vlie/project.json` written                                                                                                                        | —                                                                                            | Sync failure that leaves no model (`REQ-0729`, `REQ-3204`), untrusted workspace refusal (`REQ-0669`), trust-list error, invalid `clap` arguments, or worker panic                                                                                                                                                             |
 | `vlie init`    | `.vlie.toml` written                                                                                                                                | —                                                                                            | `.vlie.toml` already exists, the file or current directory is not writable, invalid `clap` arguments (including a `--build-system` other than `gradle` or `maven`), or worker panic                                                                                                                                           |
 | `vlie trust`   | Trust list printed, including an empty one when no config dir or `trust.toml` exists; root revoked or already absent                                | —                                                                                            | Listing: unreadable or malformed `trust.toml`. Revoking: missing config dir, in-workspace trust path, unresolvable `DIR`, unreadable or malformed `trust.toml`. Either: invalid `clap` arguments or worker panic                                                                                                              |
+| `vlie doctor`  | Workspace report written, regardless of section statuses                                                                                            | —                                                                                            | Invalid arguments or workspace directory, output failure, or worker panic                                                                                                                                                                                                                                                     |
 | `vlie lsp`     | Clean `shutdown` followed by `exit`, or `--settings-schema`                                                                                         | `exit` without `shutdown`, stdin EOF, client process death, or transport failure             | Invalid `clap` arguments or worker panic                                                                                                                                                                                                                                                                                      |
 | `vlie version` | Always                                                                                                                                              | —                                                                                            | Invalid `clap` arguments                                                                                                                                                                                                                                                                                                      |
 | `vlie bench`   | Benchmark completed                                                                                                                                 | —                                                                                            | Benchmark/child error or invalid arguments                                                                                                                                                                                                                                                                                    |

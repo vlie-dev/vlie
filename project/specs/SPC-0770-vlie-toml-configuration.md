@@ -71,6 +71,10 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
 
 `vlie fmt` (`src/fmt.rs`) is a third consumer of the `[format]` tables only. It reads no `--config` and no `PROJECT_DIR`: each source file takes the nearest `.vlie.toml` found upward from the file's own directory, so files of different projects in one run, and files of a nested project, get their own settings. A malformed `.vlie.toml` ends the run with exit `2` (`REQ-3314`). `vlie lsp` resolves the `[format]` tables of each document the same way, independent of the first-folder configuration above and of whether indexing has finished (`FormatConfigs`).
 
+`vlie doctor` uses the CLI lookup order and validates the selected
+configuration. It reports the path, defaults, or load error inside its
+workspace report without applying analysis settings.
+
 ### Tables and keys
 
 All keys use snake\_case (`serde` field names). The deserialization structs in `crates/vlie-project/src/config.rs` (`RawConfig`, `RawProjectSection`, `RawLintSection`, `RawAnalysisSection`, `RawExtensionsSection`, `RawFormatTable`) intentionally omit `#[serde(deny_unknown_fields)]`, relying on serde's default ignore behavior so unrecognized tables and keys (including hyphenated spellings such as `memo-scale`) load without error (`REQ-3303`).

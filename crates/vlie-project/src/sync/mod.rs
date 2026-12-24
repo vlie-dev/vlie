@@ -10,12 +10,14 @@ mod config;
 mod gradle;
 mod hashes;
 mod inputs;
+mod inspection;
 mod jdk;
 #[cfg(all(test, unix))]
 mod jdk_sync_tests;
 #[cfg(all(test, unix))]
 mod jdk_tests;
 mod maven;
+mod model_file;
 mod nested;
 mod options;
 mod process;
@@ -31,12 +33,16 @@ pub use capture_policy::last_capture_mode;
 pub use config::{
     ClasspathItem, CompilationConfig, CompilerConfig, CompilerOutput, DependencyConfig,
     DependencyRef, FailedBuild, JavaModulePlacement, ModuleConfig, ModuleCoordinates,
-    ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, ProjectConfigError, SourceFilter,
-    SourceRootConfig, excluded_by, load_project_config, write_project_config,
+    ModuleDepConfig, PROJECT_CONFIG_VERSION, ProjectConfig, SourceFilter, SourceRootConfig,
+    excluded_by,
 };
 pub use gradle::{InitScript, bundled_gradle_init_script};
 pub use hashes::collect_build_file_hashes;
-pub use jdk::selected_jdk_in;
+pub use inspection::{
+    Launcher, LauncherInspection, ModelFreshness, ModelInspection, inspect_launcher, inspect_model,
+};
+pub use jdk::{LauncherJvm, inspect_launcher_jvm, inspect_launcher_jvm_in, selected_jdk_in};
+pub use model_file::{ProjectConfigError, load_project_config, write_project_config};
 pub use options::BuildTool as BuildSystemOverride;
 pub use options::{BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
 pub use refinement::ModelViolation;
@@ -71,7 +77,7 @@ fn sync_alone(
     )?;
     let _lock = acquire_sync_lock(root)?;
     let kept = if options.resync {
-        config::discard_project_config(root)?
+        model_file::discard_project_config(root)?
     } else {
         Vec::new()
     };
@@ -80,7 +86,7 @@ fn sync_alone(
     if !kept.is_empty() {
         model.working_set = kept;
     }
-    let model = config::write_synced(root, model)?;
+    let model = model_file::write_synced(root, model)?;
     if let Some(raw) = extracted.raw_output {
         let _ = fs::remove_file(raw);
     }
@@ -214,11 +220,7 @@ pub fn ensure_model_current(
     let Ok(Some(config)) = load_project_config(root) else {
         return Ok(ModelSyncOutcome::NotSynced);
     };
-    let Some(recorded) = config.build_files.as_ref() else {
-        return Ok(ModelSyncOutcome::Current);
-    };
-    let current = hashes::collect_build_file_hashes(root, Some(&config));
-    if current == *recorded {
+    if !inspection::model_freshness(root, &config).is_stale() {
         return Ok(ModelSyncOutcome::Current);
     }
 
@@ -392,7 +394,7 @@ fn run_sync(
     let mut names_inputs = published;
     ensure_workspace_trusted(root, options, build_tool_display(build_system, None))?;
     let kept_working_set = if options.resync {
-        config::discard_project_config(root)?
+        model_file::discard_project_config(root)?
     } else {
         Vec::new()
     };
@@ -619,7 +621,7 @@ fn publish(
         return Ok(Built::Stale(config));
     }
     config.build_files = Some(after.hashes);
-    Ok(Built::Published(config::write_synced(root, config)?))
+    Ok(Built::Published(model_file::write_synced(root, config)?))
 }
 
 /// Extract the model of the build at `root` with `build_system`'s tool and

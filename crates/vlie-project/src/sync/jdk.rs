@@ -153,6 +153,70 @@ pub(super) fn find_in(
     }))
 }
 
+/// The JVM available to the build tool's initial launcher.
+pub enum LauncherJvm {
+    /// The Java executable and its JVM home were found on disk.
+    Found {
+        /// JVM installation directory.
+        home: PathBuf,
+        /// Launcher executable.
+        java: PathBuf,
+    },
+    /// A configured home has no usable Java executable.
+    InvalidHome(PathBuf),
+    /// The PATH launcher needs execution to identify its JVM.
+    Unresolved(PathBuf),
+    /// No Java executable was found on PATH.
+    Missing,
+}
+
+/// Inspect the initial JVM for the selected build tool without starting Java.
+pub fn inspect_launcher_jvm(root: &Path, system: crate::BuildSystem) -> LauncherJvm {
+    let home = match system {
+        // Gradle constructs its initial Java home from a UTF-8 environment value.
+        crate::BuildSystem::Gradle => std::env::var("JAVA_HOME").ok().map(Into::into),
+        _ => std::env::var_os("JAVA_HOME"),
+    };
+    inspect_launcher_jvm_in(root, home.as_deref(), std::env::var_os("PATH").as_deref())
+}
+
+/// Inspect the launcher's JVM with explicit JAVA_HOME and PATH inputs.
+pub fn inspect_launcher_jvm_in(
+    root: &Path,
+    java_home: Option<&OsStr>,
+    path: Option<&OsStr>,
+) -> LauncherJvm {
+    if let Some(home) = java_home.filter(|home| !home.is_empty()) {
+        let home = root.join(home);
+        let executable = if cfg!(windows) { "java.exe" } else { "java" };
+        let java = home.join("bin").join(executable);
+        return if tool::launcher_ready(&java) {
+            LauncherJvm::Found { home, java }
+        } else {
+            LauncherJvm::InvalidHome(home)
+        };
+    }
+    let Some(java) = which::which_in("java", path, root).ok() else {
+        return LauncherJvm::Missing;
+    };
+    let resolved = java.canonicalize().unwrap_or_else(|_| java.clone());
+    if let Some(bin) = resolved.parent().filter(|dir| dir.ends_with("bin"))
+        && let Some(home) = bin.parent()
+        && (vlie_common::jdk_feature_version(home).is_some()
+            || home.ends_with("jre")
+                && home
+                    .parent()
+                    .and_then(vlie_common::jdk_feature_version)
+                    .is_some())
+    {
+        return LauncherJvm::Found {
+            home: home.to_path_buf(),
+            java,
+        };
+    }
+    LauncherJvm::Unresolved(java)
+}
+
 fn has_javac(home: &Path) -> bool {
     let bin = home.join("bin");
     bin.join("javac").exists() || bin.join("javac.exe").exists()

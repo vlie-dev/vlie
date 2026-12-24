@@ -46,6 +46,10 @@ Vlie opens two LMDB environments through `vlie_store::Store::shared` (`heed` 0.2
 | Workspace store      | `<project_root>/.vlie/cache/index/format-1` (`vlie_def::persist::workspace_store_dir`)    | Per-file workspace indexes shared by `vlie check` and `vlie lsp`.                                                                                |
 | Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-1` (`vlie_stubs::disk_cache::default_cache_dir(None)`) | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
 
+`vlie doctor` reports both environment directories and the sum of regular-file
+sizes without opening LMDB. It skips nested symbolic links and reports zero
+bytes for an environment directory that does not exist.
+
 ### Tables (`vlie_store::Table`)
 
 Every environment opens `meta` plus ten named LMDB databases (`Table::ALL`). Values are prefixed with an 8-byte `xxHash3-64` checksum and, except the `body_cost` table's raw integers, serialized with `rkyv`:

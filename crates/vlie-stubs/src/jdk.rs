@@ -51,61 +51,77 @@ impl JdkSource {
 /// `Program Files\Java` and one directory per vendor beside it. No step
 /// starts a JVM.
 pub fn detect_jdk() -> JdkSource {
+    with_host_search(|search| search.detect(macos_java_home).0)
+}
+
+/// Inspect the default analysis platform using filesystem discovery only.
+pub fn inspect_jdk() -> (JdkSource, Option<&'static str>) {
+    with_host_search(|search| search.inspect())
+}
+
+fn with_host_search<T>(inspect: impl FnOnce(JdkSearch<'_>) -> T) -> T {
     let program_files: Vec<PathBuf> = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
         .into_iter()
         .filter_map(std::env::var_os)
         .map(PathBuf::from)
         .collect();
     let unix_roots: Vec<PathBuf> = UNIX_INSTALL_ROOTS.iter().map(PathBuf::from).collect();
-    detect_with(&Environment {
+    inspect(JdkSearch {
         java_home: std::env::var_os("JAVA_HOME").map(PathBuf::from),
-        macos_java_home: None,
         unix_roots: &unix_roots,
         program_files: &program_files,
         path: std::env::var_os("PATH"),
     })
 }
 
-/// What [`detect_jdk`] searches, in the order it searches it.
-struct Environment<'a> {
-    /// `$JAVA_HOME`.
-    java_home: Option<PathBuf>,
-    /// The home macOS's `java_home` tool names; the tool is run when `None`.
-    macos_java_home: Option<PathBuf>,
-    /// The directories Unix installers fill with JDKs.
-    unix_roots: &'a [PathBuf],
-    /// The values of the Windows `Program Files` variables.
-    program_files: &'a [PathBuf],
-    /// `$PATH`.
-    path: Option<std::ffi::OsString>,
+/// Filesystem inputs to analysis JDK discovery.
+#[derive(Default)]
+pub struct JdkSearch<'a> {
+    /// Explicit JDK home.
+    pub java_home: Option<PathBuf>,
+    /// Unix installation directories.
+    pub unix_roots: &'a [PathBuf],
+    /// Windows Program Files directories.
+    pub program_files: &'a [PathBuf],
+    /// The launcher search path.
+    pub path: Option<std::ffi::OsString>,
 }
 
-fn detect_with(env: &Environment<'_>) -> JdkSource {
-    if let Some(source) = env.java_home.as_deref().and_then(detect_from_home) {
-        return source;
+impl JdkSearch<'_> {
+    /// Find a runtime image and identify the discovery step that selected it.
+    pub fn inspect(&self) -> (JdkSource, Option<&'static str>) {
+        self.detect(|| None)
     }
 
-    let macos_home = env.macos_java_home.clone().or_else(macos_java_home);
-    if let Some(source) = macos_home.as_deref().and_then(detect_from_home) {
-        return source;
-    }
-
-    let vendor_roots = env.program_files.iter().flat_map(|dir| {
-        WINDOWS_VENDOR_DIRS
-            .iter()
-            .map(move |vendor| dir.join(vendor))
-    });
-    for root in env.unix_roots.iter().cloned().chain(vendor_roots) {
-        if let Some(source) = detect_in(&root) {
-            return source;
+    fn detect(
+        &self,
+        platform_home: impl FnOnce() -> Option<PathBuf>,
+    ) -> (JdkSource, Option<&'static str>) {
+        if let Some(source) = self.java_home.as_deref().and_then(detect_from_home) {
+            return (source, Some("JAVA_HOME"));
         }
-    }
 
-    env.path
-        .as_deref()
-        .and_then(java_home_on_path)
-        .and_then(|home| detect_from_home(&home))
-        .unwrap_or(JdkSource::Unknown)
+        if let Some(source) = platform_home().as_deref().and_then(detect_from_home) {
+            return (source, Some("macOS java_home"));
+        }
+
+        let vendor_roots = self.program_files.iter().flat_map(|dir| {
+            WINDOWS_VENDOR_DIRS
+                .iter()
+                .map(move |vendor| dir.join(vendor))
+        });
+        for root in self.unix_roots.iter().cloned().chain(vendor_roots) {
+            if let Some(source) = detect_in(&root) {
+                return (source, Some("system installation"));
+            }
+        }
+
+        self.path
+            .as_deref()
+            .and_then(java_home_on_path)
+            .and_then(|home| detect_from_home(&home))
+            .map_or((JdkSource::Unknown, None), |source| (source, Some("PATH")))
+    }
 }
 
 /// The directories common Unix installers fill with JDKs, or hold one.
@@ -478,11 +494,14 @@ mod tests {
         assert_eq!(java_home_on_path(dir.path().as_os_str()), None);
     }
 
-    /// An environment with nothing set, whose macOS tool is never run.
-    fn bare<'a>() -> Environment<'a> {
-        Environment {
+    fn detect_with(search: &JdkSearch<'_>) -> JdkSource {
+        search.inspect().0
+    }
+
+    /// An environment with no JDK candidates.
+    fn bare<'a>() -> JdkSearch<'a> {
+        JdkSearch {
             java_home: None,
-            macos_java_home: Some(PathBuf::from("/nonexistent/java_home")),
             unix_roots: &[],
             program_files: &[],
             path: None,
@@ -511,7 +530,7 @@ mod tests {
                 PathBuf::from("/nonexistent"),
                 program_files.path().to_owned(),
             ];
-            let found = detect_with(&Environment {
+            let found = detect_with(&JdkSearch {
                 program_files: &roots,
                 ..bare()
             });
@@ -540,7 +559,7 @@ mod tests {
             path: on_path.canonicalize().unwrap().join("lib/modules"),
         };
         assert_eq!(
-            detect_with(&Environment {
+            detect_with(&JdkSearch {
                 path: Some(path.clone()),
                 ..bare()
             }),
@@ -554,7 +573,7 @@ mod tests {
             path: installed.join("jdk-21/lib/modules"),
         };
         assert_eq!(
-            detect_with(&Environment {
+            detect_with(&JdkSearch {
                 unix_roots: &roots,
                 path: Some(path.clone()),
                 ..bare()
@@ -565,7 +584,7 @@ mod tests {
         let home = dir.path().join("home");
         jdk_home(&home);
         assert_eq!(
-            detect_with(&Environment {
+            detect_with(&JdkSearch {
                 java_home: Some(home.clone()),
                 unix_roots: &roots,
                 path: Some(path),

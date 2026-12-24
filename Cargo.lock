@@ -3982,6 +3982,7 @@ dependencies = [
  "regex-lite",
  "roxmltree",
  "rustc-hash 2.1.4",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",

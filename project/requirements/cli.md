@@ -1037,3 +1037,17 @@ A plugin decides whether the server it found is one it supports by parsing this 
 When a build module's compilation has a diagnostic javac reports with no source position, `vlie check` MUST print it once for the module, with the module's build descriptor as its file and no line number, naming the module.
 
 javac's `unsupported.encoding`, `warnings.and.werror` and `no.java.lang` concern a whole compilation, whose options the build descriptor states, so the descriptor is the file the user edits to fix them.
+
+## REQ-1985
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/it/doctor_cli.rs, src/doctor.rs, crates/vlie-project/src/sync/inspection.rs]
+
+The CLI MUST provide a read-only workspace report covering the analysis and
+sync JDKs, Kotlin standard library, build launcher readiness, trust, model
+freshness and failures, store locations and sizes, and configuration. It MUST
+provide the same findings, statuses, and applicable fix hints in text and JSON.
+The command MUST perform no builds or filesystem writes.

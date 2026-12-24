@@ -6,10 +6,12 @@
 //! run reported.
 
 use std::io::Read;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+
+use crate::wrapper::BuildSystem;
 
 use super::options::{BuildTool, SyncError};
 
@@ -142,6 +144,59 @@ pub(super) const fn wrapper_names(
     } else {
         [unix, windows]
     }
+}
+
+/// Locate the selected tool's wrapper, without changing its permissions.
+pub(super) fn find_wrapper(root: &Path, system: BuildSystem) -> std::io::Result<Option<PathBuf>> {
+    let (unix, windows) = match system {
+        BuildSystem::Gradle => ("gradlew", "gradlew.bat"),
+        BuildSystem::Maven => ("mvnw", "mvnw.cmd"),
+        BuildSystem::Unknown => return Ok(None),
+    };
+    for filename in wrapper_names(cfg!(windows), unix, windows) {
+        let path = root.join(filename);
+        if path.exists() {
+            let path = path.canonicalize()?;
+            if !crate::trust::has_nested_vcs_root(path.parent().unwrap_or(root), root) {
+                return Ok(Some(path));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// Locate the selected tool's system launcher.
+pub(super) fn find_system_tool(system: BuildSystem) -> Option<PathBuf> {
+    let command = match system {
+        BuildSystem::Gradle => "gradle",
+        BuildSystem::Maven => "mvn",
+        BuildSystem::Unknown => return None,
+    };
+    which::which(command).ok()
+}
+
+/// Check the file type, platform suffix and the process's effective access.
+pub(super) fn launcher_ready(path: &Path) -> bool {
+    if !path.is_file() {
+        return false;
+    }
+    let batch = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat"));
+    #[cfg(unix)]
+    {
+        use rustix::fs::{Access, AtFlags, CWD, accessat};
+        !batch && accessat(CWD, path, Access::EXEC_OK, AtFlags::EACCESS).is_ok()
+    }
+    #[cfg(windows)]
+    {
+        batch
+            || path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    }
+    #[cfg(not(any(unix, windows)))]
+    !batch
 }
 
 /// Make the wrapper at `path` executable when it isn't, as a checkout that
