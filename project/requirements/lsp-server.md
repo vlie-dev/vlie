@@ -1191,13 +1191,13 @@ Today parser diagnostics come from the diet parse, which skips bodies, so a user
 
 - class: non-functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/check.rs]
 
 `vlie bench` MUST report the memory that each never-evicted query retains per workspace file, `diet_cst` and `item_tree` included.
 
-No figure for these queries exists, and one of them alone can exceed the 500 MB goal on a large workspace.
+No figure for these queries exists, and one of them alone can exceed the 2 GB goal on a large workspace.
 
 ## REQ-9886
 

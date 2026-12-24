@@ -225,7 +225,7 @@ target/release/vlie-bench bench memory --binary target/release/vlie
 
 Each checkpoint reports the largest Salsa memo families, Salsa's lower-bound
 attributed bytes, and the remaining RSS.
-The server's default memory limit is 476 MiB. With documents open, it starts
+The server's default memory limit is 1907 MiB. With documents open, it starts
 releasing idle index pages at three quarters of that limit. Set the limit
 with `[analysis].memory_limit` in `.vlie.toml`.
 
