@@ -87,7 +87,14 @@ pub(crate) fn nameable_parameters<'db>(
                     return Vec::new();
                 };
                 open_parameters(
-                    &ctx, &name, &params, &written, &names, &arg_tys, position, last_argument,
+                    &ctx,
+                    &name,
+                    &params,
+                    &written,
+                    &names,
+                    &arg_tys,
+                    position,
+                    last_argument,
                 )
             })
             .collect(),
