@@ -28,81 +28,184 @@ states:
 
 ## Scope
 
-Theme `29` holds the Kotlin compiler-parity warnings about locals whose values nothing reads and about declarations that write a type the language already gives them, numbered `K29NNN`, each mirroring a kotlinc warning that kotlinc reports only under `-Wextra`. The Java codes of the same theme are in `SPC-1829`, and Java's unread-local and dead-store advice is in theme `50` (`SPC-1850`). The whole-catalog contract is `SPC-1500`.
+Theme `29` holds the Kotlin compiler-parity warnings about locals whose
+values nothing reads and about declarations that write a type the
+language already gives them, numbered `K29NNN`, each mirroring a kotlinc
+warning that kotlinc reports only under `-Wextra`. The Java codes of the
+same theme are in `SPC-1829`, and Java's unread-local and dead-store
+advice is in theme `50` (`SPC-1850`). The whole-catalog contract is
+`SPC-1500`.
 
 ## Boundary
 
-- A user turns each code on, off or to another level under `[lint.rules]` in `.vlie.toml` (`SPC-0770`); naming a default-off code there with a level turns it on (`SPC-0250`). Setting `unused-and-redundant-code-warnings` to `"off"` under `[lint.categories]` turns off every code of the theme that `[lint.rules]` gives no level, while a category level alone turns no code on, and a code turned on keeps its own level.
-- Every code in the theme is off by default, because kotlinc reports none of them without `-Wextra` (`REQ-9721`). A file whose module's synced kotlinc arguments (`kotlin_compiler_args`, from Gradle's `freeCompilerArgs` and Maven's Kotlin plugin configuration) carry `-Wextra` runs all six codes at their default `Warning` level with no `.vlie.toml` entry, as javac's `-Xlint:<category>` turns on a default-off javac warning; a module without `-Wextra`, or one whose arguments also carry `-nowarn`, which silences every kotlinc warning, leaves them off. A `[lint.rules]` entry still decides a code's level, and `"off"` turns it off, whatever the build passes.
-- A gold fixture turns the codes on with `//! options: -Wextra`, as a module's build does (`SPC-0790`).
-- `@Suppress("REDUNDANT_RETURN_UNIT_TYPE")` and `@Suppress("REDUNDANT_SETTER_PARAMETER_TYPE")` suppress `K29005` and `K29006` the same way.
-- `@Suppress("UNUSED_VARIABLE")` suppresses `K29001` within the annotated declaration. Sibling declarations remain eligible. `@file:Suppress("UNUSED_VARIABLE")` covers every declaration in the file (`REQ-3427`, `SPC-0240`).
+- A user turns each code on, off or to another level under
+  `[lint.rules]` in `.vlie.toml` (`SPC-0770`); naming a default-off code
+  there with a level turns it on (`SPC-0250`). Setting
+  `unused-and-redundant-code-warnings` to `"off"` under
+  `[lint.categories]` turns off every code of the theme that
+  `[lint.rules]` gives no level, while a category level alone turns no
+  code on, and a code turned on keeps its own level.
+- Every code in the theme is off by default, because kotlinc reports
+  none of them without `-Wextra` (`REQ-9721`). A file whose module's
+  synced kotlinc arguments (`kotlin_compiler_args`, from Gradle's
+  `freeCompilerArgs` and Maven's Kotlin plugin configuration) carry
+  `-Wextra` runs all six codes at their default `Warning` level with no
+  `.vlie.toml` entry, as javac's `-Xlint:<category>` turns on a
+  default-off javac warning; a module without `-Wextra`, or one whose
+  arguments also carry `-nowarn`, which silences every kotlinc warning,
+  leaves them off. A `[lint.rules]` entry still decides a code's level,
+  and `"off"` turns it off, whatever the build passes.
+- A gold fixture turns the codes on with `//! options: -Wextra`, as a
+  module's build does (`SPC-0790`).
+- `@Suppress("REDUNDANT_RETURN_UNIT_TYPE")` and
+  `@Suppress("REDUNDANT_SETTER_PARAMETER_TYPE")` suppress `K29005` and
+  `K29006` the same way.
+- `@Suppress("UNUSED_VARIABLE")` suppresses `K29001` within the
+  annotated declaration. Sibling declarations remain eligible.
+  `@file:Suppress("UNUSED_VARIABLE")` covers every declaration in the
+  file (`REQ-3427`, `SPC-0240`).
 
 ## Behaviour
 
 ### Kind
 
-Compiler rule (`ThemeKind::CompilerRule`). Each code names its kotlinc counterpart (`Counterpart::Kotlinc`), is a configurable `Warning` (`LevelRule::Fixed(Severity::Warning)`) off by default (`default = off`), and is tagged `DiagnosticTag::Unnecessary` so editors fade the marked code.
+Compiler rule (`ThemeKind::CompilerRule`). Each code names its kotlinc
+counterpart (`Counterpart::Kotlinc`), is a configurable `Warning`
+(`LevelRule::Fixed(Severity::Warning)`) off by default
+(`default = off`), and is tagged `DiagnosticTag::Unnecessary` so editors
+fade the marked code.
 
 ### Liveness and candidates
 
-`flow_diagnostics` runs the backward liveness analysis over a body's CFG (`vlie_cfg::liveness`, `SPC-0620`) only when at least one theme-29 code is enabled for the file and the body parses cleanly, and records one check execution per enabled code (`REQ-3915`). A local is a candidate when all of these hold:
+`flow_diagnostics` runs the backward liveness analysis over a body's CFG
+(`vlie_cfg::liveness`, `SPC-0620`) only when at least one theme-29 code
+is enabled for the file and the body parses cleanly, and records one
+check execution per enabled code (`REQ-3915`). A local is a candidate
+when all of these hold:
 
-- A `Stmt::Let` binding a plain name, from a `KT_PROPERTY_DECL` or a `KT_DESTRUCTURING_COMPONENT`, without a property delegate, declares it in a block reachable from the body's entry or the entry of a lambda reachable from it. A destructuring component is a candidate in a `for` loop's header as in a declaration. A `for` loop's single variable, a catch parameter, a parameter and a local function are never candidates.
+- A `Stmt::Let` binding a plain name, from a `KT_PROPERTY_DECL` or a
+  `KT_DESTRUCTURING_COMPONENT`, without a property delegate, declares it
+  in a block reachable from the body's entry or the entry of a lambda
+  reachable from it. A destructuring component is a candidate in a `for`
+  loop's header as in a declaration. A `for` loop's single variable, a
+  catch parameter, a parameter and a local function are never
+  candidates.
 - Its name isn't `_`.
-- A name in an object literal, a local class body or a local function parameter default, as an identifier or a string template reference, can refer to a captured local. Flow excludes those names using `BodySourceMap::unlowered_capture_names` because the graph omits those expressions.
+- A name in an object literal, a local class body or a local function
+  parameter default, as an identifier or a string template reference,
+  can refer to a captured local. Flow excludes those names using
+  `BodySourceMap::unlowered_capture_names` because the graph omits those
+  expressions.
 
-A call without a receiver whose name resolves to a local in scope, `f()` for a local `f`, reads that local, because it calls the local's `invoke`. A call before the local's declaration, or one no local of its name is in scope for, calls a function and reads nothing. A `for` loop's iterator is a synthetic binding no name resolves to, so a source local named `` `$iter` `` is a local like any other.
+A call without a receiver whose name resolves to a local in scope, `f()`
+for a local `f`, reads that local, because it calls the local's
+`invoke`. A call before the local's declaration, or one no local of its
+name is in scope for, calls a function and reads nothing. A `for` loop's
+iterator is a synthetic binding no name resolves to, so a source local
+named `` `$iter` `` is a local like any other.
 
-A read anywhere counts, in unreachable code and in lambdas too. A local that a read in unreachable code, or a read or write in a lambda, touches is never reported by `K29003` or `K29004` as read, because such an access may see any of its values; a local no expression reads reports each reachable assignment, a lambda's included, with `K29003`, as kotlinc does.
+A read anywhere counts, in unreachable code and in lambdas too. A local
+that a read in unreachable code, or a read or write in a lambda, touches
+is never reported by `K29003` or `K29004` as read, because such an
+access may see any of its values; a local no expression reads reports
+each reachable assignment, a lambda's included, with `K29003`, as
+kotlinc does.
 
-A compound assignment `x op= e` writes `x` when inference selects the value operator (`plus` for `+=`, and so on) for it, and only reads `x` when it selects the assignment operator (`plusAssign`), which mutates the receiver. Inference selects the assignment operator when it alone applies to the operand, or when both apply and the value operator's result isn't assignable to `x`; the value operator when it alone applies and its result is assignable. Members and extension functions both count. When inference records no selection, a `var` is written and a `val` isn't.
+A compound assignment `x op= e` writes `x` when inference selects the
+value operator (`plus` for `+=`, and so on) for it, and only reads `x`
+when it selects the assignment operator (`plusAssign`), which mutates
+the receiver. Inference selects the assignment operator when it alone
+applies to the operand, or when both apply and the value operator's
+result isn't assignable to `x`; the value operator when it alone applies
+and its result is assignable. Members and extension functions both
+count. When inference records no selection, a `var` is written and a
+`val` isn't.
 
 ### K29001 UnusedVariable
 
-- **Rule** (`REQ-6596`): A candidate that is neither read nor assigned after its declaration fires on its name.
+- **Rule** (`REQ-6596`): A candidate that is neither read nor assigned
+  after its declaration fires on its name.
 - **Counterpart**: kotlinc `UNUSED_VARIABLE`.
 - **Message**: `"Variable '{0}' is never used. Remove it."`
 
 ### K29002 VariableNeverRead
 
-- **Rule** (`REQ-6597`): A candidate that is never read but assigned after its declaration fires on its name, and each reachable assignment of it reports `K29003` when that code is enabled. Its initializer reports nothing.
+- **Rule** (`REQ-6597`): A candidate that is never read but assigned
+  after its declaration fires on its name, and each reachable assignment
+  of it reports `K29003` when that code is enabled. Its initializer
+  reports nothing.
 - **Counterpart**: kotlinc `VARIABLE_NEVER_READ`.
-- **Message**: `"Variable '{0}' is assigned but never read. Remove it and its assignments."`
+- **Message**:
+  `"Variable '{0}' is assigned but never read. Remove it and its assignments."`
 
 ### K29003 AssignedValueIsNeverRead
 
-- **Rule** (`REQ-6598`): A reachable assignment, compound assignment or increment of a candidate some expression reads fires when the local is dead right after it in every reachable copy of its block, so every path overwrites the value or leaves the local's scope before reading it. A write in a block with an exception handler kills only the values that handler doesn't read, so a value a `catch` or `finally` may read after a later operation throws stays live, while one only the normal path could read is overwritten as anywhere else.
+- **Rule** (`REQ-6598`): A reachable assignment, compound assignment or
+  increment of a candidate some expression reads fires when the local is
+  dead right after it in every reachable copy of its block, so every
+  path overwrites the value or leaves the local's scope before reading
+  it. A write in a block with an exception handler kills only the values
+  that handler doesn't read, so a value a `catch` or `finally` may read
+  after a later operation throws stays live, while one only the normal
+  path could read is overwritten as anywhere else.
 - **Counterpart**: kotlinc `ASSIGNED_VALUE_IS_NEVER_READ`.
 - **Range**: The assigned local.
-- **Message**: `"The value assigned to '{0}' here is never read. Remove the assignment."`
+- **Message**:
+  `"The value assigned to '{0}' here is never read. Remove the assignment."`
 
 ### K29004 VariableInitializerIsRedundant
 
-- **Rule** (`REQ-6599`): The initializer of a candidate some expression reads fires under the same rule as `K29003`.
+- **Rule** (`REQ-6599`): The initializer of a candidate some expression
+  reads fires under the same rule as `K29003`.
 - **Counterpart**: kotlinc `VARIABLE_INITIALIZER_IS_REDUNDANT`.
 - **Range**: The initializer expression.
-- **Message**: `"The initializer of '{0}' is never read: '{0}' is assigned again before any read. Remove the initializer."`
+- **Message**:
+  `"The initializer of '{0}' is never read: '{0}' is assigned again before any read. Remove the initializer."`
 
 ### K29005 RedundantReturnUnitType
 
-- **Rule** (`REQ-7100`): A named `KT_FUN_DECL` whose written return type expands to `kotlin.Unit` fires on that type unless the function has an expression body (`= expr`), the written type carries an annotation, or the function declares a type parameter of that name. A bodiless member (an interface or abstract function) fires too, as kotlinc reports it, and so do a parenthesized type and a package-qualified `kotlin.Unit`. The expansion (`vlie_def::expand_kotlin_type`) resolves the name in its scope: the enclosing classes outward (a nested class or alias of that name wins over an outer one), the file's declarations, explicit imports (renamed ones included), the package's other files, star imports, and last the default imports. It follows typealiases of source and classpath, with or without type parameters (whose arguments are substituted), through other aliases and through an annotated or parenthesized target. A nullable type or alias target, and a name that resolves to no declaration, are not `Unit`. The semantic analysis runs the check only when the code is enabled for the file.
+- **Rule** (`REQ-7100`): A named `KT_FUN_DECL` whose written return type
+  expands to `kotlin.Unit` fires on that type unless the function has an
+  expression body (`= expr`), the written type carries an annotation, or
+  the function declares a type parameter of that name. A bodiless member
+  (an interface or abstract function) fires too, as kotlinc reports it,
+  and so do a parenthesized type and a package-qualified `kotlin.Unit`.
+  The expansion (`vlie_def::expand_kotlin_type`) resolves the name in
+  its scope: the enclosing classes outward (a nested class or alias of
+  that name wins over an outer one), the file's declarations, explicit
+  imports (renamed ones included), the package's other files, star
+  imports, and last the default imports. It follows typealiases of
+  source and classpath, with or without type parameters (whose arguments
+  are substituted), through other aliases and through an annotated or
+  parenthesized target. A nullable type or alias target, and a name that
+  resolves to no declaration, are not `Unit`. The semantic analysis runs
+  the check only when the code is enabled for the file.
 - **Counterpart**: kotlinc `REDUNDANT_RETURN_UNIT_TYPE`.
 - **Range**: The written return type.
 - **Message**: `"Redundant return 'Unit' type. Remove ': Unit'."`
 
-A block-body function whose return type expands to `Unit` or `Nothing` through the same expansion reports no `K20001`, because falling off its end is no missing `return`; a nullable alias target or a nested class that shadows the alias keeps the `K20001` report (`SPC-1710`).
+A block-body function whose return type expands to `Unit` or `Nothing`
+through the same expansion reports no `K20001`, because falling off its
+end is no missing `return`; a nullable alias target or a nested class
+that shadows the alias keeps the `K20001` report (`SPC-1710`).
 
 ### K29006 RedundantSetterParameterType
 
-- **Rule** (`REQ-7101`): A `KT_SETTER` whose parameter writes a type fires on that type, whether the property writes its own type or infers it, because the setter parameter's type is the property's. A parameter with no type and an accessor with no parameter list report nothing.
+- **Rule** (`REQ-7101`): A `KT_SETTER` whose parameter writes a type
+  fires on that type, whether the property writes its own type or infers
+  it, because the setter parameter's type is the property's. A parameter
+  with no type and an accessor with no parameter list report nothing.
 - **Counterpart**: kotlinc `REDUNDANT_SETTER_PARAMETER_TYPE`.
 - **Range**: The written parameter type.
-- **Message**: `"Redundant setter parameter type. Remove the type of '{0}'."`
+- **Message**:
+  `"Redundant setter parameter type. Remove the type of '{0}'."`
 
 ### Conditions
 
-Each condition the codes' rules have, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the rule accepts, tested by a fixture that names it with `//! tests:` and expects nothing. Every fixture's warnings match those kotlinc `-Wextra` reports on it.
+Each condition the codes' rules have, and so each fixture the theme
+needs (`REQ-9433`). A near miss is a condition the rule accepts, tested
+by a fixture that names it with `//! tests:` and expects nothing. Every
+fixture's warnings match those kotlinc `-Wextra` reports on it.
 
 | Code     | Condition                        | What the fixture shows                                                                                                                                                                                                                                                                 |
 | -------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -134,6 +237,13 @@ Each condition the codes' rules have, and so each fixture the theme needs (`REQ-
 
 ## Failure paths
 
-- A body holding an `Expr::Missing` reports no theme-29 code, because recovery can drop the read that keeps a value live (`REQ-2723`). Kotlin also drops these findings throughout a file with any error-severity syntax diagnostic, since recovery can lose references across bodies (`SPC-0200`). Java keeps findings from other bodies under its independent reporting policy (`SPC-1850`).
-- A declaration in a dead block is never a candidate, including locals in dead `when` arms. Kotlinc can report `UNUSED_VARIABLE` there.
-- Captured values are kept live for dead-store analysis. A captured local with writes and no reads can still report `K29002` and `K29003`.
+- A body holding an `Expr::Missing` reports no theme-29 code, because
+  recovery can drop the read that keeps a value live (`REQ-2723`).
+  Kotlin also drops these findings throughout a file with any
+  error-severity syntax diagnostic, since recovery can lose references
+  across bodies (`SPC-0200`). Java keeps findings from other bodies
+  under its independent reporting policy (`SPC-1850`).
+- A declaration in a dead block is never a candidate, including locals
+  in dead `when` arms. Kotlinc can report `UNUSED_VARIABLE` there.
+- Captured values are kept live for dead-store analysis. A captured
+  local with writes and no reads can still report `K29002` and `K29003`.

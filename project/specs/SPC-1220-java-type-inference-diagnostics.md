@@ -41,7 +41,9 @@ states:
 
 ## Status
 
-Theme `10` defines **8 implemented codes** (`J10001`–`J10008`) and **0 reserved codes**. Every code has `Error` severity and no lint category, matching `crates/vlie-common/src/diagnostics/kind.rs`.
+Theme `10` defines **8 implemented codes** (`J10001`–`J10008`) and **0
+reserved codes**. Every code has `Error` severity and no lint category,
+matching `crates/vlie-common/src/diagnostics/kind.rs`.
 
 | Code     | Variant                                   | Level | Emitting crates               |
 | -------- | ----------------------------------------- | ----- | ----------------------------- |
@@ -54,21 +56,43 @@ Theme `10` defines **8 implemented codes** (`J10001`–`J10008`) and **0 reserve
 | `J10007` | `LambdaBodyNeitherValueNorVoidCompatible` | Error | `vlie-infer`                  |
 | `J10008` | `PatternTypeCannotInfer`                  | Error | `vlie-infer`                  |
 
-- **Emitting stages**: `vlie-parser` (`analysis/java/poly_context.rs`), `vlie-analysis` (`semantic/java/generics.rs`), and `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/func.rs`, `walk/overload.rs`, and the constraint inference engine).
+- **Emitting stages**: `vlie-parser` (`analysis/java/poly_context.rs`),
+  `vlie-analysis` (`semantic/java/generics.rs`), and `vlie-infer`
+  (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/func.rs`,
+  `walk/overload.rs`, and the constraint inference engine).
 
 ## Scope
 
-Theme `10` covers Java type-inference failures across 8 codes (`J10001`–`J10008`): diamond (`<>`) inference failures, conflicting or unsatisfiable inference-variable bounds, inferred types that violate declared bounds, non-inferable `var` local-variable initializers, lambdas and method references written where no target type reaches them, lambda bodies that are neither value- nor void-compatible, and raw generic record patterns whose type arguments cannot be inferred.
+Theme `10` covers Java type-inference failures across 8 codes
+(`J10001`–`J10008`): diamond (`<>`) inference failures, conflicting or
+unsatisfiable inference-variable bounds, inferred types that violate
+declared bounds, non-inferable `var` local-variable initializers,
+lambdas and method references written where no target type reaches them,
+lambda bodies that are neither value- nor void-compatible, and raw
+generic record patterns whose type arguments cannot be inferred.
 
-Theme `10` intentionally omits javac's pre-JLS-8 `compiler.err.type.var.more.than.once` diagnostic: JLS 18 inference (Java 8+) defaults unconstrained type variables to their declared bound or `Object`, while inference bound conflicts are covered by `J10002 IncompatibleInferenceBounds` and `J10003 InferredTypeViolatesBounds` (`REQ-2304`, `REQ-7909`).
+Theme `10` intentionally omits javac's pre-JLS-8
+`compiler.err.type.var.more.than.once` diagnostic: JLS 18 inference
+(Java 8+) defaults unconstrained type variables to their declared bound
+or `Object`, while inference bound conflicts are covered by
+`J10002 IncompatibleInferenceBounds` and
+`J10003 InferredTypeViolatesBounds` (`REQ-2304`, `REQ-7909`).
 
 ## Boundary
 
 - Emission spans three stages:
-- `vlie-parser` (`analysis/java/poly_context.rs`) emits `J10005` and `J10006`.
-- `vlie-analysis` (`semantic/java/generics.rs`, `CreationFormCheck`) emits `J10001` for diamond creations that also write explicit constructor type arguments (`new <A> Box<>`).
-- `vlie-infer` emits `J10001` (`walk/call.rs`, `walk/expr.rs`), `J10002` and `J10003` (constraint solving and bound checking), `J10004` (`walk/flow.rs`), `J10007` (`walk/func.rs`, `walk/overload.rs`), and `J10008` (`walk/flow.rs`).
-- Each inference failure pins the unsolved variable or expression to `TypeKind::Error` (or falls back to bounds) so sibling solving and body typing continue.
+- `vlie-parser` (`analysis/java/poly_context.rs`) emits `J10005` and
+  `J10006`.
+- `vlie-analysis` (`semantic/java/generics.rs`, `CreationFormCheck`)
+  emits `J10001` for diamond creations that also write explicit
+  constructor type arguments (`new <A> Box<>`).
+- `vlie-infer` emits `J10001` (`walk/call.rs`, `walk/expr.rs`), `J10002`
+  and `J10003` (constraint solving and bound checking), `J10004`
+  (`walk/flow.rs`), `J10007` (`walk/func.rs`, `walk/overload.rs`), and
+  `J10008` (`walk/flow.rs`).
+- Each inference failure pins the unsolved variable or expression to
+  `TypeKind::Error` (or falls back to bounds) so sibling solving and
+  body typing continue.
 - All theme `10` codes have `Error` severity and no lint category.
 
 ## Behaviour
@@ -76,28 +100,71 @@ Theme `10` intentionally omits javac's pre-JLS-8 `compiler.err.type.var.more.tha
 ### J10001 DiamondInferenceFailure
 
 - **Severity**: Error
-- **javac ref:** `compiler.err.cant.apply.diamond.1`, `compiler.err.cant.apply.diamond`
-- **Message**: `"Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments."`
+- **javac ref:** `compiler.err.cant.apply.diamond.1`,
+  `compiler.err.cant.apply.diamond`
+- **Message**:
+  `"Cannot infer type arguments for the diamond '<>'. Supply explicit type arguments."`
 
-Emitted by `vlie-infer` (`walk/call.rs`, `walk/expr.rs`) and `vlie-analysis` (`semantic/java/generics.rs`):
+Emitted by `vlie-infer` (`walk/call.rs`, `walk/expr.rs`) and
+`vlie-analysis` (`semantic/java/generics.rs`):
 
-- **Non-generic class**: fires on `new Foo<>` when the resolved class declares no type parameters (REQ-6019, REQ-6020).
-- **Explicit constructor type arguments with diamond**: `CreationFormCheck` (`generics.rs`) reports `new <A> Box<>` (JLS 15.9, javac's `cant.apply.diamond.1` with `diamond.and.explicit.params`, REQ-6019, REQ-6020).
-- **Generic constructor selection and applicability (JLS 15.9.3)**: across multiple constructors, diamond selection applies no arity pre-filter before reporting `J10001` (`Resolve.resolveDiamond` wraps `WRONG_MTHS` as `cant.apply.diamond`, whereas plain calls isolate a lone arity-matching overload to `J11003`). It fires when no constructor applies across multiple constructors (`cant.apply.diamond`) or when the sole constructor rejects the argument count or an argument whose parameter mentions a class type parameter (`cant.apply.diamond.1`, REQ-5498; a single constructor rejecting an argument whose parameter mentions no type parameter reports `J11003` or `J11004` instead). When a constructor matches, applicability inference solves the class's type parameters from arguments alone (JLS 18.5.1), constraining constructor parameters by each result of reference conditional and `switch` arguments (REQ-5642, REQ-5872), and fires when every arity-matching constructor yields a contradictory bound set (REQ-5500); a contradiction arising only against the target type reports `J08001`.
-- **Anonymous class diamond (JLS 15.9.5)**: runs the same constructor selection and applicability inference (REQ-5545) and fires when an inferred class type argument is non-denotable (a capture or an intersection, such as `new Box<>(flag ? 1 : "s") {}`, REQ-5633, REQ-5642), matching javac's `Check.checkDiamondDenotable`.
+- **Non-generic class**: fires on `new Foo<>` when the resolved class
+  declares no type parameters (REQ-6019, REQ-6020).
+- **Explicit constructor type arguments with diamond**:
+  `CreationFormCheck` (`generics.rs`) reports `new <A> Box<>` (JLS 15.9,
+  javac's `cant.apply.diamond.1` with `diamond.and.explicit.params`,
+  REQ-6019, REQ-6020).
+- **Generic constructor selection and applicability (JLS 15.9.3)**:
+  across multiple constructors, diamond selection applies no arity
+  pre-filter before reporting `J10001` (`Resolve.resolveDiamond` wraps
+  `WRONG_MTHS` as `cant.apply.diamond`, whereas plain calls isolate a
+  lone arity-matching overload to `J11003`). It fires when no
+  constructor applies across multiple constructors
+  (`cant.apply.diamond`) or when the sole constructor rejects the
+  argument count or an argument whose parameter mentions a class type
+  parameter (`cant.apply.diamond.1`, REQ-5498; a single constructor
+  rejecting an argument whose parameter mentions no type parameter
+  reports `J11003` or `J11004` instead). When a constructor matches,
+  applicability inference solves the class's type parameters from
+  arguments alone (JLS 18.5.1), constraining constructor parameters by
+  each result of reference conditional and `switch` arguments (REQ-5642,
+  REQ-5872), and fires when every arity-matching constructor yields a
+  contradictory bound set (REQ-5500); a contradiction arising only
+  against the target type reports `J08001`.
+- **Anonymous class diamond (JLS 15.9.5)**: runs the same constructor
+  selection and applicability inference (REQ-5545) and fires when an
+  inferred class type argument is non-denotable (a capture or an
+  intersection, such as `new Box<>(flag ? 1 : "s") {}`, REQ-5633,
+  REQ-5642), matching javac's `Check.checkDiamondDenotable`.
 
 ### J10002 IncompatibleInferenceBounds
 
 - **Severity**: Error
-- **javac ref:** `compiler.err.cant.apply.symbol`, `compiler.err.prob.found.req` (fragment `compiler.misc.incompatible.bounds`)
-- **Message**: `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
+- **javac ref:** `compiler.err.cant.apply.symbol`,
+  `compiler.err.prob.found.req` (fragment
+  `compiler.misc.incompatible.bounds`)
+- **Message**:
+  `"Cannot infer a consistent type: the inference variable has incompatible bounds. Provide explicit type arguments to resolve the constraints."`
 
-Emitted by `vlie-infer`. The constraint solver collects per-variable equality, upper, and lower bounds from argument-to-parameter and return-to-target constraints, incorporates them (crossing bounds and occurs checks), and reports inconsistent bound sets (REQ-4601):
+Emitted by `vlie-infer`. The constraint solver collects per-variable
+equality, upper, and lower bounds from argument-to-parameter and
+return-to-target constraints, incorporates them (crossing bounds and
+occurs checks), and reports inconsistent bound sets (REQ-4601):
 
-- Proper upper bounds containing two unrelated class types with no greatest lower bound (JLS 5.1.10, REQ-5522, `CheckUpperBounds`).
-- Conflicting equality bounds, including two fresh captures of one wildcard argument meeting an invariant type variable (`m(list, list)` for `<T> void m(List<T>, List<T>)`, REQ-5632).
-- Target-type constraints in an assignment or return context whose reduced bounds contradict consistent argument bounds (`List<Integer> l = one("x")`, javac's `prob.found.req` with `incompatible.bounds`), whereas a return type that cannot fit the target for any instantiation reports `J08001` (REQ-2464).
-- A contradiction derived through a variable-to-variable declared bound (such as `<T, U extends T> m(U, List<T>)` called with `("s", List.of(1))`, REQ-5849), attributed as an incorporated bound conflict (`incompatible.bounds`) rather than `J10003`.
+- Proper upper bounds containing two unrelated class types with no
+  greatest lower bound (JLS 5.1.10, REQ-5522, `CheckUpperBounds`).
+- Conflicting equality bounds, including two fresh captures of one
+  wildcard argument meeting an invariant type variable (`m(list, list)`
+  for `<T> void m(List<T>, List<T>)`, REQ-5632).
+- Target-type constraints in an assignment or return context whose
+  reduced bounds contradict consistent argument bounds
+  (`List<Integer> l = one("x")`, javac's `prob.found.req` with
+  `incompatible.bounds`), whereas a return type that cannot fit the
+  target for any instantiation reports `J08001` (REQ-2464).
+- A contradiction derived through a variable-to-variable declared bound
+  (such as `<T, U extends T> m(U, List<T>)` called with
+  `("s", List.of(1))`, REQ-5849), attributed as an incorporated bound
+  conflict (`incompatible.bounds`) rather than `J10003`.
 
 Calls with unknown or `Error` argument types are skipped.
 
@@ -105,53 +172,112 @@ Calls with unknown or `Error` argument types are skipped.
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.cant.apply.symbol`
-- **Message**: `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
+- **Message**:
+  `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
 
-Emitted by `vlie-infer`. Each inferred type argument of a solved generic invocation is checked against its type parameter's declared upper bounds; a solution that is not a subtype of a concrete resolved bound fires at most once per type parameter (REQ-4602). Unresolved bounds, `Error` solutions, and generic instance methods reached through raw types (which erase per JLS 4.8, REQ-2347, leaving argument mismatches to `J11003`) are skipped. For a generic constructor (including in anonymous creations and enum constants), an argument for a parameter typed by the constructor's own type parameter that falls outside a concrete declared bound also fires `J10003` (REQ-5685, JLS 18.3.1). A nested generic invocation whose declared bound contradicts the enclosing call's bounds also reports `J10003` at the enclosing invocation (REQ-5731).
+Emitted by `vlie-infer`. Each inferred type argument of a solved generic
+invocation is checked against its type parameter's declared upper
+bounds; a solution that is not a subtype of a concrete resolved bound
+fires at most once per type parameter (REQ-4602). Unresolved bounds,
+`Error` solutions, and generic instance methods reached through raw
+types (which erase per JLS 4.8, REQ-2347, leaving argument mismatches to
+`J11003`) are skipped. For a generic constructor (including in anonymous
+creations and enum constants), an argument for a parameter typed by the
+constructor's own type parameter that falls outside a concrete declared
+bound also fires `J10003` (REQ-5685, JLS 18.3.1). A nested generic
+invocation whose declared bound contradicts the enclosing call's bounds
+also reports `J10003` at the enclosing invocation (REQ-5731).
 
 ### J10004 CannotInferLocalVariableType
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.cant.infer.local.var.type`
-- **Message**: `"Cannot infer the type of this local variable from its initializer. Give it an explicit type."`
+- **Message**:
+  `"Cannot infer the type of this local variable from its initializer. Give it an explicit type."`
 
-Emitted by `vlie-infer` (`walk/flow.rs`). Fires on a Java `var` declaration whose initializer has no denotable standalone type — `null`, a lambda, a method reference, a bare array initializer `{}`, or a `void` invocation — or whose initializer references the declared variable itself outside a lambda or class body (`var x = m(x);`, javac's `compiler.misc.local.self.ref`) (REQ-4603).
+Emitted by `vlie-infer` (`walk/flow.rs`). Fires on a Java `var`
+declaration whose initializer has no denotable standalone type — `null`,
+a lambda, a method reference, a bare array initializer `{}`, or a `void`
+invocation — or whose initializer references the declared variable
+itself outside a lambda or class body (`var x = m(x);`, javac's
+`compiler.misc.local.self.ref`) (REQ-4603).
 
 ### J10005 UnexpectedLambda
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.unexpected.lambda`
-- **Message**: `"A lambda can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first."`
+- **Message**:
+  `"A lambda can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first."`
 
-Emitted by syntax analysis (`UnexpectedFunctionalExpression` in `vlie-parser/src/analysis/java/poly_context.rs`). Fires when a lambda expression (through any surrounding parentheses) stands as an operand of a unary, postfix, binary, or `instanceof` operator, or as the qualifier of a field access, method call, or array access, where no assignment, invocation, or cast provides a target functional interface (REQ-5412, JLS 15.27).
+Emitted by syntax analysis (`UnexpectedFunctionalExpression` in
+`vlie-parser/src/analysis/java/poly_context.rs`). Fires when a lambda
+expression (through any surrounding parentheses) stands as an operand of
+a unary, postfix, binary, or `instanceof` operator, or as the qualifier
+of a field access, method call, or array access, where no assignment,
+invocation, or cast provides a target functional interface (REQ-5412,
+JLS 15.27).
 
 ### J10006 UnexpectedMethodReference
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.unexpected.mref`
-- **Message**: `"A method reference can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first."`
+- **Message**:
+  `"A method reference can't appear here, where no target type gives it a functional interface. Assign it, pass it, or cast it first."`
 
-Emitted by syntax analysis (`UnexpectedFunctionalExpression` in `vlie-parser/src/analysis/java/poly_context.rs`). Fires when a method reference (through any surrounding parentheses) stands as an operator operand or member/array-access qualifier where no target functional interface reaches it (REQ-5413, JLS 15.13).
+Emitted by syntax analysis (`UnexpectedFunctionalExpression` in
+`vlie-parser/src/analysis/java/poly_context.rs`). Fires when a method
+reference (through any surrounding parentheses) stands as an operator
+operand or member/array-access qualifier where no target functional
+interface reaches it (REQ-5413, JLS 15.13).
 
 ### J10007 LambdaBodyNeitherValueNorVoidCompatible
 
 - **Severity**: Error
-- **javac ref:** `compiler.err.lambda.body.neither.value.nor.void.compatible`
-- **Message**: `"This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none."`
+- **javac ref:**
+  `compiler.err.lambda.body.neither.value.nor.void.compatible`
+- **Message**:
+  `"This lambda body returns a value on one path and nothing on another, so it fits no function type. Return a value on every path, or on none."`
 
-Emitted by `vlie-infer` (`walk/func.rs`, `walk/overload.rs`). Fires on the block body of an implicitly typed lambda argument (parameters omitted or declared `var`) that directly contains both a bare `return;` and a value `return expr;` (excluding returns inside nested lambdas or class bodies) when a candidate function type returns a value or an uninferred type (REQ-5520, JLS 15.27.2). Explicitly typed lambdas, `void`-returning targets, and lambdas outside invocations are checked by the lambda-return codes `J08009` and `J08042`–`J08044`, `J08048`. With a single candidate, one of them (REQ-6768) or `J11003` for a generic candidate (REQ-5638) also fires; with multiple candidates of the argument count, `J10007` fires once when at least one expects a value return, alongside `J11002` when no candidate remains applicable (REQ-5520). `J10007` lives exclusively in `vlie-infer` (never in syntax analysis) because javac logs `lambda.body.neither.value.nor.void.compatible` only inside `DeferredAttr`'s structural check against a non-`void` descriptor; consequently, a lambda argument whose enclosing call cannot be typed emits no `J10007`.
+Emitted by `vlie-infer` (`walk/func.rs`, `walk/overload.rs`). Fires on
+the block body of an implicitly typed lambda argument (parameters
+omitted or declared `var`) that directly contains both a bare `return;`
+and a value `return expr;` (excluding returns inside nested lambdas or
+class bodies) when a candidate function type returns a value or an
+uninferred type (REQ-5520, JLS 15.27.2). Explicitly typed lambdas,
+`void`-returning targets, and lambdas outside invocations are checked by
+the lambda-return codes `J08009` and `J08042`–`J08044`, `J08048`. With a
+single candidate, one of them (REQ-6768) or `J11003` for a generic
+candidate (REQ-5638) also fires; with multiple candidates of the
+argument count, `J10007` fires once when at least one expects a value
+return, alongside `J11002` when no candidate remains applicable
+(REQ-5520). `J10007` lives exclusively in `vlie-infer` (never in syntax
+analysis) because javac logs
+`lambda.body.neither.value.nor.void.compatible` only inside
+`DeferredAttr`'s structural check against a non-`void` descriptor;
+consequently, a lambda argument whose enclosing call cannot be typed
+emits no `J10007`.
 
 ### J10008 PatternTypeCannotInfer
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.pattern.type.cannot.infer`
-- **Message**: `"The type arguments of record pattern '{0}' can't be inferred from the type it matches. Write them out, or match a type they fit."`, where `{0}` is the record pattern's type name.
+- **Message**:
+  `"The type arguments of record pattern '{0}' can't be inferred from the type it matches. Write them out, or match a type they fit."`,
+  where `{0}` is the record pattern's type name.
 
-Emitted by `vlie-infer` (`walk/flow.rs`). When a raw generic record pattern matches a parameterized supertype, JLS 18.5.5 equates each bare type parameter in the record's supertype clause with the matched type's corresponding argument (REQ-5482). Fires at the pattern when a type parameter is equated to two different arguments or to an argument outside a concrete declared bound; wildcard arguments, unrelated matched types, and unreadable bounds are left unchecked.
+Emitted by `vlie-infer` (`walk/flow.rs`). When a raw generic record
+pattern matches a parameterized supertype, JLS 18.5.5 equates each bare
+type parameter in the record's supertype clause with the matched type's
+corresponding argument (REQ-5482). Fires at the pattern when a type
+parameter is equated to two different arguments or to an argument
+outside a concrete declared bound; wildcard arguments, unrelated matched
+types, and unreadable bounds are left unchecked.
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                      | What the fixture shows                                                                                                                                                                                                                                                                     |
 | -------- | -------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -275,7 +401,12 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ### Target-type contradiction positioning (`J10002`)
 
-Target-context `J10002` fires at the invocation's `(`, so it stands beside a `J11006` reported at the call start when an ambiguous call still infers its first applicable candidate against the target. It fires whenever call diagnosis selected an applicable candidate (including variable-arity applied by fixed arity) and never when the call was typed only through recovery.
+Target-context `J10002` fires at the invocation's `(`, so it stands
+beside a `J11006` reported at the call start when an ambiguous call
+still infers its first applicable candidate against the target. It fires
+whenever call diagnosis selected an applicable candidate (including
+variable-arity applied by fixed arity) and never when the call was typed
+only through recovery.
 
 ## Failure paths
 

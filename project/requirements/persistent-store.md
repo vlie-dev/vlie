@@ -12,9 +12,12 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/disk_cache.rs, crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-stubs/src/disk_cache.rs,
+  crates/vlie-workspace/src/bootstrap.rs]
 
-When a JAR's content hash changes, the cache MUST remove the old hash's class stubs and archive indexes unless another registered path still uses that content.
+When a JAR's content hash changes, the cache MUST remove the old hash's
+class stubs and archive indexes unless another registered path still
+uses that content.
 
 ## REQ-1156
 
@@ -23,7 +26,8 @@ When a JAR's content hash changes, the cache MUST remove the old hash's class st
 - revised: 2026-12-19
 - verification: behavioural
 
-When the stub cache format version changes, the stub cache MUST treat every entry written under an older version as invalid.
+When the stub cache format version changes, the stub cache MUST treat
+every entry written under an older version as invalid.
 
 ## REQ-1157
 
@@ -32,7 +36,10 @@ When the stub cache format version changes, the stub cache MUST treat every entr
 - revised: 2026-12-19
 - verification: behavioural
 
-When an edit crosses a declaration or block boundary, changes delimiter balance outside the candidate node, yields different boundary tokens, or changes the error count around the splice boundary, incremental reparse MUST fall back to a full reparse.
+When an edit crosses a declaration or block boundary, changes delimiter
+balance outside the candidate node, yields different boundary tokens, or
+changes the error count around the splice boundary, incremental reparse
+MUST fall back to a full reparse.
 
 ## REQ-1158
 
@@ -41,7 +48,8 @@ When an edit crosses a declaration or block boundary, changes delimiter balance 
 - revised: 2026-12-19
 - verification: behavioural
 
-An edit that changes only trivia, whitespace or comments, MUST NOT invalidate the reparsed tree's downstream queries.
+An edit that changes only trivia, whitespace or comments, MUST NOT
+invalidate the reparsed tree's downstream queries.
 
 ## REQ-1160
 
@@ -51,7 +59,9 @@ An edit that changes only trivia, whitespace or comments, MUST NOT invalidate th
 - verification: static
 - tests: [crates/vlie-def/src/persist.rs]
 
-The warm-start VFS snapshot MUST NOT store Salsa query results; it stores file identity and content hashes, and source text is re-read and verified by hash.
+The warm-start VFS snapshot MUST NOT store Salsa query results; it
+stores file identity and content hashes, and source text is re-read and
+verified by hash.
 
 ## REQ-1162
 
@@ -60,9 +70,12 @@ The warm-start VFS snapshot MUST NOT store Salsa query results; it stores file i
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/vlie-store/src/lib.rs, crates/vlie-stubs/src/queries.rs]
+- tests: [crates/vlie-store/src/lib.rs,
+  crates/vlie-stubs/src/queries.rs]
 
-When two Vlie builds whose value formats differ open the same store, such as the shared stub cache or a project's index store, neither build MUST clear, overwrite or read the other's entries.
+When two Vlie builds whose value formats differ open the same store,
+such as the shared stub cache or a project's index store, neither build
+MUST clear, overwrite or read the other's entries.
 
 ## REQ-8620
 
@@ -71,7 +84,9 @@ When two Vlie builds whose value formats differ open the same store, such as the
 - revised: 2026-12-19
 - verification: behavioural
 
-The CLI SHOULD offer `cache status` (location, size, file count, last compaction, staleness), `cache clear`, `cache rebuild`, and `cache compact` subcommands, each with parseable `--json` output.
+The CLI SHOULD offer `cache status` (location, size, file count, last
+compaction, staleness), `cache clear`, `cache rebuild`, and
+`cache compact` subcommands, each with parseable `--json` output.
 
 ## REQ-8621
 
@@ -80,7 +95,8 @@ The CLI SHOULD offer `cache status` (location, size, file count, last compaction
 - revised: 2026-12-19
 - verification: behavioural
 
-`cache clear` MUST ask the user to confirm before deleting cache files unless `--force` is given.
+`cache clear` MUST ask the user to confirm before deleting cache files
+unless `--force` is given.
 
 ## REQ-8622
 
@@ -89,7 +105,8 @@ The CLI SHOULD offer `cache status` (location, size, file count, last compaction
 - revised: 2026-12-19
 - verification: behavioural
 
-When the cache directory does not exist or is locked, a cache subcommand MUST print a clear message rather than fail with an internal error.
+When the cache directory does not exist or is locked, a cache subcommand
+MUST print a clear message rather than fail with an internal error.
 
 ## REQ-8623
 
@@ -99,7 +116,9 @@ When the cache directory does not exist or is locked, a cache subcommand MUST pr
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/jdk.rs]
 
-The stub layer MUST find the active JDK without manual configuration, from `JAVA_HOME`, common install paths, or the `java` launcher on `PATH`, without starting a JVM.
+The stub layer MUST find the active JDK without manual configuration,
+from `JAVA_HOME`, common install paths, or the `java` launcher on
+`PATH`, without starting a JVM.
 
 ## REQ-8624
 
@@ -107,9 +126,11 @@ The stub layer MUST find the active JDK without manual configuration, from `JAVA
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/disk_cache.rs, crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [crates/vlie-stubs/src/disk_cache.rs,
+  crates/vlie-stubs/tests/it/jar_integration.rs]
 
-Parsed class stubs MUST persist in a disk cache keyed by content hash that survives process restarts.
+Parsed class stubs MUST persist in a disk cache keyed by content hash
+that survives process restarts.
 
 ## REQ-8627
 
@@ -118,7 +139,9 @@ Parsed class stubs MUST persist in a disk cache keyed by content hash that survi
 - revised: 2026-12-19
 - verification: behavioural
 
-Cache files MUST be written atomically on every platform, through write-to-temp, fsync, and rename, with a parent-directory fsync on Linux.
+Cache files MUST be written atomically on every platform, through
+write-to-temp, fsync, and rename, with a parent-directory fsync on
+Linux.
 
 ## REQ-8628
 
@@ -126,9 +149,12 @@ Cache files MUST be written atomically on every platform, through write-to-temp,
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/src/lib.rs, crates/vlie-store/src/rkyv_with.rs, crates/vlie-store/tests/processes.rs]
+- tests: [crates/vlie-store/src/lib.rs,
+  crates/vlie-store/src/rkyv_with.rs,
+  crates/vlie-store/tests/processes.rs]
 
-A cache file with a bad checksum or truncated content MUST be detected and not used.
+A cache file with a bad checksum or truncated content MUST be detected
+and not used.
 
 ## REQ-8629
 
@@ -137,7 +163,9 @@ A cache file with a bad checksum or truncated content MUST be detected and not u
 - revised: 2026-12-19
 - verification: behavioural
 
-On warm start, a file whose modification time and size match the VFS snapshot SHOULD be treated as unchanged, with its content hash verified only on a mismatch.
+On warm start, a file whose modification time and size match the VFS
+snapshot SHOULD be treated as unchanged, with its content hash verified
+only on a mismatch.
 
 ## REQ-8632
 
@@ -147,7 +175,8 @@ On warm start, a file whose modification time and size match the VFS snapshot SH
 - verification: behavioural
 - tests: [crates/vlie-store/tests/processes.rs]
 
-When reading the memory-mapped cache faults, the server MUST mark the cache corrupt rather than crash.
+When reading the memory-mapped cache faults, the server MUST mark the
+cache corrupt rather than crash.
 
 ## REQ-8633
 
@@ -155,9 +184,11 @@ When reading the memory-mapped cache faults, the server MUST mark the cache corr
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/watch.rs]
+- tests: [crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/watch.rs]
 
-Warm start MUST start the file system watcher before walking for new files, and process the events accumulated during the walk.
+Warm start MUST start the file system watcher before walking for new
+files, and process the events accumulated during the walk.
 
 ## REQ-8634
 
@@ -167,7 +198,8 @@ Warm start MUST start the file system watcher before walking for new files, and 
 - verification: behavioural
 - tests: [crates/vlie-store/tests/processes.rs]
 
-When an instance cannot acquire the cache lock within 2 seconds, it MUST run in cache-read-only mode.
+When an instance cannot acquire the cache lock within 2 seconds, it MUST
+run in cache-read-only mode.
 
 ## REQ-8635
 
@@ -177,7 +209,8 @@ When an instance cannot acquire the cache lock within 2 seconds, it MUST run in 
 - verification: behavioural
 - tests: [crates/vlie-store/tests/processes.rs]
 
-When the process recorded in the cache lock file is no longer alive, the lock MUST be treated as stale.
+When the process recorded in the cache lock file is no longer alive, the
+lock MUST be treated as stale.
 
 ## REQ-9895
 
@@ -185,11 +218,16 @@ When the process recorded in the cache lock file is no longer alive, the lock MU
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/persist.rs, crates/vlie-resolve/src/import_map.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-def/src/persist.rs,
+  crates/vlie-resolve/src/import_map.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-When the server or `vlie check` starts on a workspace it has indexed before, it MUST NOT parse or lower again any source file whose content hash matches the persisted state.
+When the server or `vlie check` starts on a workspace it has indexed
+before, it MUST NOT parse or lower again any source file whose content
+hash matches the persisted state.
 
-Parsing and lowering every file again is the whole of the index cost, so a hot start has to pay it only for the files that changed.
+Parsing and lowering every file again is the whole of the index cost, so
+a hot start has to pay it only for the files that changed.
 
 ## REQ-9896
 
@@ -197,11 +235,15 @@ Parsing and lowering every file again is the whole of the index cost, so a hot s
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-def/src/persist.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-def/src/persist.rs]
 
-The item tree, the declaration index, the word index and the workspace type index of every workspace file MUST persist across restarts.
+The item tree, the declaration index, the word index and the workspace
+type index of every workspace file MUST persist across restarts.
 
-This includes sources created or renamed during the session. Opening a workspace through a symbolic link and reopening it through its canonical path identify the same files.
+This includes sources created or renamed during the session. Opening a
+workspace through a symbolic link and reopening it through its canonical
+path identify the same files.
 
 ## REQ-9897
 
@@ -209,13 +251,24 @@ This includes sources created or renamed during the session. Opening a workspace
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-lsp/src/idle.rs, crates/vlied/src/lib.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-def/src/persist.rs, crates/vlie-infer/src/supertypes.rs]
+- tests: [crates/vlie-lsp/src/idle.rs, crates/vlied/src/lib.rs,
+  crates/vlie-def/src/decl_queries.rs, crates/vlie-def/src/persist.rs,
+  crates/vlie-infer/src/supertypes.rs]
 
-The memory the server holds for files that aren't open MUST stay within a configured limit whatever the workspace size, with persisted data read from disk when needed.
+The memory the server holds for files that aren't open MUST stay within
+a configured limit whatever the workspace size, with persisted data read
+from disk when needed.
 
-Batch checks MUST release transient syntax trees between waves during both initial declaration indexing and file analysis. They MUST bound retained analysis state without re-extracting declarations or changing diagnostics. Compilations with equivalent library hierarchies MUST share supertype walks while preserving release-specific and workspace-dependent results.
+Batch checks MUST release transient syntax trees between waves during
+both initial declaration indexing and file analysis. They MUST bound
+retained analysis state without re-extracting declarations or changing
+diagnostics. Compilations with equivalent library hierarchies MUST share
+supertype walks while preserving release-specific and
+workspace-dependent results.
 
-A shared supertype walk MUST preserve nested class-file references when compilations select the same hierarchy copies but differ in their other dependencies.
+A shared supertype walk MUST preserve nested class-file references when
+compilations select the same hierarchy copies but differ in their other
+dependencies.
 
 ## REQ-9898
 
@@ -225,9 +278,12 @@ A shared supertype walk MUST preserve nested class-file references when compilat
 - verification: behavioural
 - tests: [crates/vlie-store/tests/processes.rs]
 
-When the process is killed at any point while it writes persisted state, the next start MUST read the state as it stood after the last completed write.
+When the process is killed at any point while it writes persisted state,
+the next start MUST read the state as it stood after the last completed
+write.
 
-A half-written index read as valid gives wrong answers for the rest of the session, and the user can't see the cause.
+A half-written index read as valid gives wrong answers for the rest of
+the session, and the user can't see the cause.
 
 ## REQ-9899
 
@@ -237,7 +293,9 @@ A half-written index read as valid gives wrong answers for the rest of the sessi
 - verification: behavioural
 - tests: [crates/vlie-store/tests/processes.rs, tests/it/lsp_process.rs]
 
-Two processes that use the persisted state of one workspace at the same time, such as an editor's server and a `vlie check` run, MUST both get correct results and leave the state readable.
+Two processes that use the persisted state of one workspace at the same
+time, such as an editor's server and a `vlie check` run, MUST both get
+correct results and leave the state readable.
 
 ## REQ-9909
 
@@ -245,8 +303,11 @@ Two processes that use the persisted state of one workspace at the same time, su
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-def/src/persist.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-def/src/persist.rs]
 
-When a workspace file changes, the process MUST rewrite only the persisted entries derived from the changed file, before it exits.
+When a workspace file changes, the process MUST rewrite only the
+persisted entries derived from the changed file, before it exits.
 
-Rewriting the whole store on each change would make a save cost in proportion to the workspace size.
+Rewriting the whole store on each change would make a save cost in
+proportion to the workspace size.

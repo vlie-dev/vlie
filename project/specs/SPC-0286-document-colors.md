@@ -17,13 +17,17 @@ states: [REQ-9844, REQ-9845]
 
 ## Scope
 
-This specification owns `textDocument/documentColor` and `textDocument/colorPresentation` for Java and Kotlin source files.
+This specification owns `textDocument/documentColor` and
+`textDocument/colorPresentation` for Java and Kotlin source files.
 
-Colors in XML resources are out of scope. Request execution, snapshot cancellation, position encoding, and latency budgets are specified by `SPC-0260`.
+Colors in XML resources are out of scope. Request execution, snapshot
+cancellation, position encoding, and latency budgets are specified by
+`SPC-0260`.
 
 ## Boundary
 
-`vlie_service::colors` exposes the protocol-agnostic color detection and presentation API:
+`vlie_service::colors` exposes the protocol-agnostic color detection and
+presentation API:
 
 ```rust
 pub enum ColorForm {
@@ -53,36 +57,86 @@ pub fn color_presentation(
 
 In `crates/vlie-lsp`:
 
-- `registration.rs` registers `textDocument/documentColor` (`colorProvider: true`, gated on client capability `textDocument.colorProvider`) at `AvailabilityLevel::FullSemantic`, because recognizing color calls requires call resolution from type inference.
-- `colors.rs` handles `textDocument/documentColor` and `textDocument/colorPresentation` through `executor::on_document` on a Salsa snapshot:
+- `registration.rs` registers `textDocument/documentColor`
+  (`colorProvider: true`, gated on client capability
+  `textDocument.colorProvider`) at `AvailabilityLevel::FullSemantic`,
+  because recognizing color calls requires call resolution from type
+  inference.
+- `colors.rs` handles `textDocument/documentColor` and
+  `textDocument/colorPresentation` through `executor::on_document` on a
+  Salsa snapshot:
 - Unknown document URIs and read-only `LibraryDocument`s return `[]`.
-- `textDocument/documentColor` returns one `ColorInformation` per `DocumentColor` covering `color.call`.
-- `textDocument/colorPresentation` normalizes inverted ranges, converts LSP `Color` channels (`f32` to `f64`), and returns a single-element list containing the `ColorPresentation` (or `[]` if no matching call exists at that range).
+- `textDocument/documentColor` returns one `ColorInformation` per
+  `DocumentColor` covering `color.call`.
+- `textDocument/colorPresentation` normalizes inverted ranges, converts
+  LSP `Color` channels (`f32` to `f64`), and returns a single-element
+  list containing the `ColorPresentation` (or `[]` if no matching call
+  exists at that range).
 
 ## Behaviour
 
 ### Color detection (`textDocument/documentColor`)
 
-`vlie_service::colors::document_colors` matches only resolved Compose and Android color calls and never bare hexadecimal literals, because most hex literals in JVM code are not colors, so matching raw literals would produce false swatches. It scans executable declarations, including Java field initializers, Kotlin top-level and member property initializers, and local and anonymous class bodies, and emits colors sorted by `call.start` (`REQ-9844`):
+`vlie_service::colors::document_colors` matches only resolved Compose
+and Android color calls and never bare hexadecimal literals, because
+most hex literals in JVM code are not colors, so matching raw literals
+would produce false swatches. It scans executable declarations,
+including Java field initializers, Kotlin top-level and member property
+initializers, and local and anonymous class bodies, and emits colors
+sorted by `call.start` (`REQ-9844`):
 
-- **Call matching**: Inspects `Expr::Call` expressions with positional or named arguments whose `inference.call_resolutions` resolves to `DefKind::Function(member)` matching either:
-- Package `androidx.compose.ui.graphics` with `method_name == "Color"`, or
-- Package `android.graphics`, class path `["Color"]`, with `method_name` equal to `"rgb"` or `"argb"`.
+- **Call matching**: Inspects `Expr::Call` expressions with positional
+  or named arguments whose `inference.call_resolutions` resolves to
+  `DefKind::Function(member)` matching either:
+- Package `androidx.compose.ui.graphics` with `method_name == "Color"`,
+  or
+- Package `android.graphics`, class path `["Color"]`, with `method_name`
+  equal to `"rgb"` or `"argb"`.
 - **Constant evaluation**:
-- **Java**: Evaluates each argument through `vlie_resolve::constant::constant_value(db, func, arg)`, accepting `Byte`, `Short`, `Char`, `Int`, `Long`, `Float`, and `Double` constants (including `static final` constant variables and constant expressions). Integer channels widen to float when the resolved Android overload takes float channels.
-- **Kotlin / KotlinScript**: Evaluates arguments through `vlie_resolve::constant::kotlin_constant_value`. It reads `const val` references from source and classpath libraries and folds signed and unsigned numeric expressions, including unsigned literals, companion limits, arithmetic, bitwise functions, and explicit conversions. All four unsigned widths contribute integer values. Cyclic constant references produce no value.
+- **Java**: Evaluates each argument through
+  `vlie_resolve::constant::constant_value(db, func, arg)`, accepting
+  `Byte`, `Short`, `Char`, `Int`, `Long`, `Float`, and `Double`
+  constants (including `static final` constant variables and constant
+  expressions). Integer channels widen to float when the resolved
+  Android overload takes float channels.
+- **Kotlin / KotlinScript**: Evaluates arguments through
+  `vlie_resolve::constant::kotlin_constant_value`. It reads `const val`
+  references from source and classpath libraries and folds signed and
+  unsigned numeric expressions, including unsigned literals, companion
+  limits, arithmetic, bitwise functions, and explicit conversions. All
+  four unsigned widths contribute integer values. Cyclic constant
+  references produce no value.
 - **Accepted argument forms (`color_of`)**:
-- **Packed (`ColorForm::Packed`)**: A single integer value unpacked as `0xAARRGGBB` into `[r, g, b, a]` channels divided by `255.0`.
-- **Channels (`ColorForm::Channels`)**: Three or four channels that are either all integers in `0..=255` or all floats in `0.0..=1.0`. Order is `[r, g, b]` or `[r, g, b, a]` unless `method_name == "argb"` (`alpha_first = true`), which expects `[a, r, g, b]`. Omitted alpha defaults to `1.0`. Named arguments are placed in channel order before evaluation.
-- **Ranges**: Both `call` and `arguments` (`first_arg.cover(last_arg)`) strip leading trivia via `inline_values::identifier_start`. The argument range includes the first label in a named call.
+- **Packed (`ColorForm::Packed`)**: A single integer value unpacked as
+  `0xAARRGGBB` into `[r, g, b, a]` channels divided by `255.0`.
+- **Channels (`ColorForm::Channels`)**: Three or four channels that are
+  either all integers in `0..=255` or all floats in `0.0..=1.0`. Order
+  is `[r, g, b]` or `[r, g, b, a]` unless `method_name == "argb"`
+  (`alpha_first = true`), which expects `[a, r, g, b]`. Omitted alpha
+  defaults to `1.0`. Named arguments are placed in channel order before
+  evaluation.
+- **Ranges**: Both `call` and `arguments` (`first_arg.cover(last_arg)`)
+  strip leading trivia via `inline_values::identifier_start`. The
+  argument range includes the first label in a named call.
 
 ### Color presentation (`textDocument/colorPresentation`)
 
-`vlie_service::colors::color_presentation` narrows declarations by the requested range, evaluates only the call with that exact span, and formats replacement arguments in the call's original `ColorForm` (`REQ-9845`):
+`vlie_service::colors::color_presentation` narrows declarations by the
+requested range, evaluates only the call with that exact span, and
+formats replacement arguments in the call's original `ColorForm`
+(`REQ-9845`):
 
-- **`ColorForm::Packed`**: Formats `0xAARRGGBB` as uppercase 8-digit hexadecimal, appending an `L` suffix for Java (`0xFFFF0000L`) and no suffix for Kotlin (`0xFFFF0000`).
-- **`ColorForm::Channels`**: Formats integer channels as clamped `0..=255` decimals and float channels as clamped `0.0..=1.0` values rounded to three decimal places with a trailing `f` suffix, preserving the call's alpha presence and `alpha_first` order.
-- **Edit and label**: The returned `textEdit` replaces `color.arguments` with positional arguments in parameter order, and `label` is the full call text with the new arguments spliced between the original prefix and suffix.
+- **`ColorForm::Packed`**: Formats `0xAARRGGBB` as uppercase 8-digit
+  hexadecimal, appending an `L` suffix for Java (`0xFFFF0000L`) and no
+  suffix for Kotlin (`0xFFFF0000`).
+- **`ColorForm::Channels`**: Formats integer channels as clamped
+  `0..=255` decimals and float channels as clamped `0.0..=1.0` values
+  rounded to three decimal places with a trailing `f` suffix, preserving
+  the call's alpha presence and `alpha_first` order.
+- **Edit and label**: The returned `textEdit` replaces `color.arguments`
+  with positional arguments in parameter order, and `label` is the full
+  call text with the new arguments spliced between the original prefix
+  and suffix.
 
 ## Failure paths
 

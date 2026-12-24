@@ -33,7 +33,12 @@ states:
 
 ## Scope
 
-`crates/vlie-parser/src/queries.rs` owns the Salsa-tracked parse queries, the `ParseResult` value type, the open-document incremental edit bridge, memo-capacity tuning, and the five Phase 0 syntax-diagnostic queries. Tree structure belongs to `SPC-0450`, CST validation rules belong to `SPC-0480`, and body-level reparse mechanics belong to `SPC-0430` and `SPC-0170`.
+`crates/vlie-parser/src/queries.rs` owns the Salsa-tracked parse
+queries, the `ParseResult` value type, the open-document incremental
+edit bridge, memo-capacity tuning, and the five Phase 0
+syntax-diagnostic queries. Tree structure belongs to `SPC-0450`, CST
+validation rules belong to `SPC-0480`, and body-level reparse mechanics
+belong to `SPC-0430` and `SPC-0170`.
 
 ## Boundary
 
@@ -55,15 +60,39 @@ pub trait ParseDb: Db {
 }
 ```
 
-- **Crate ownership (`REQ-9101`)**: All tracked parse and Phase 0 diagnostic queries live in `vlie-parser` rather than `vlie-salsa` so `vlie-salsa` has no upward dependency on parser, HIR, or semantic crates (`SPC-0110`). `ParseDb` has a blanket implementation for every `T: vlie_salsa::Db`. This means `vlie-parser` depends directly on `vlie-salsa` and `salsa` (so `vlie-parser` cannot be built independently of Salsa) and callers needing database-backed parses depend on `vlie-parser` rather than `vlie-salsa` alone.
-- **Rowan and Salsa query boundary (`REQ-1801`)**: `ParseResult` stores a `Send + Sync` `Arc<rowan::GreenNode>` rather than a `!Send + !Sync` `Rc`-backed `SyntaxNode`; Salsa enforces this boundary at compile time for tracked queries and inputs. Callers transiently re-root the tree via `.cst`, cast typed AST wrappers inside the consuming query, and pass only stable owned data (`FileAstId`, `CstPtr`, text, ranges, `ItemTree`) across query boundaries, accepting the cost of re-rooting and re-resolving pointers on each consuming query.
-- **Additional entry points in `queries.rs`**: `edit_open_document(db, file, edit)` for single open-document edits, `set_diet_capacity(db, trees)` for `[analysis] diet_trees` overrides, and `set_memo_capacity(db, threads, scale)` for worker-pool LRU scaling.
+- **Crate ownership (`REQ-9101`)**: All tracked parse and Phase 0
+  diagnostic queries live in `vlie-parser` rather than `vlie-salsa` so
+  `vlie-salsa` has no upward dependency on parser, HIR, or semantic
+  crates (`SPC-0110`). `ParseDb` has a blanket implementation for every
+  `T: vlie_salsa::Db`. This means `vlie-parser` depends directly on
+  `vlie-salsa` and `salsa` (so `vlie-parser` cannot be built
+  independently of Salsa) and callers needing database-backed parses
+  depend on `vlie-parser` rather than `vlie-salsa` alone.
+- **Rowan and Salsa query boundary (`REQ-1801`)**: `ParseResult` stores
+  a `Send + Sync` `Arc<rowan::GreenNode>` rather than a `!Send + !Sync`
+  `Rc`-backed `SyntaxNode`; Salsa enforces this boundary at compile time
+  for tracked queries and inputs. Callers transiently re-root the tree
+  via `.cst`, cast typed AST wrappers inside the consuming query, and
+  pass only stable owned data (`FileAstId`, `CstPtr`, text, ranges,
+  `ItemTree`) across query boundaries, accepting the cost of re-rooting
+  and re-resolving pointers on each consuming query.
+- **Additional entry points in `queries.rs`**:
+  `edit_open_document(db, file, edit)` for single open-document edits,
+  `set_diet_capacity(db, trees)` for `[analysis] diet_trees` overrides,
+  and `set_memo_capacity(db, threads, scale)` for worker-pool LRU
+  scaling.
 
 ## Behaviour
 
 ### Parse queries
 
-Diet and full parsing run on the same Java and Kotlin parser implementations, distinguished by a `ParseMode` flag (`ParseMode::Diet` vs. `ParseMode::Full`) rather than separate parsers. Storing position-free `GreenNode` values in Salsa, LRU-evicting `full_cst` for closed files, and stubbing bodies in `ParseMode::Diet` for cross-file indexing mitigate the memory footprint of Vlie's lossless CST (`SPC-0450`).
+Diet and full parsing run on the same Java and Kotlin parser
+implementations, distinguished by a `ParseMode` flag (`ParseMode::Diet`
+vs. `ParseMode::Full`) rather than separate parsers. Storing
+position-free `GreenNode` values in Salsa, LRU-evicting `full_cst` for
+closed files, and stubbing bodies in `ParseMode::Diet` for cross-file
+indexing mitigate the memory footprint of Vlie's lossless CST
+(`SPC-0450`).
 
 | Query          | Mode | Default LRU | Scaled capacity (`set_memo_capacity`)     | Purpose                                                                                                   |
 | -------------- | ---- | ----------- | ----------------------------------------- | --------------------------------------------------------------------------------------------------------- |
@@ -71,30 +100,93 @@ Diet and full parsing run on the same Java and Kotlin parser implementations, di
 | `full_cst`     | Full | `64`        | `max(64, 4 * threads) * max(scale, 1)`    | Complete CST with all bodies for open or requested files and semantic dependencies (`REQ-1833`)           |
 | `expanded_cst` | Diet | `1024`      | Same bound and overrides as `diet_cst`    | Passthrough to `diet_cst`, returning the diet parse result unchanged                                      |
 
-- **Structural equality and backdating (`REQ-1830`)**: `ParseResult` derives structural `PartialEq`/`Eq` over `Arc<rowan::GreenNode>` and `Arc<[Diagnostic]>` rather than pointer equality. Because `TreeSink` constructs green nodes directly without a shared `NodeCache` (`SPC-0450`), independent parses of identical text allocate distinct `Arc` instances; structural equality lets them compare equal so Salsa backdates downstream queries, trading O(file size) tree comparison on reparse for avoiding downstream recomputation.
-- **Diet vs. full consumers (`REQ-1831`, `REQ-1832`)**: `ItemTree` (`vlie_def::queries::item_tree`) reads only `diet_cst` (via `expanded_cst`, `REQ-1832`). The declaration hash in `vlie-service` and `module_graph` pass 1 in `vlie-analysis` for `module-info.java` read `diet_cst`. The word filter lexes source text directly. These background index builders execute no `full_cst` queries. Post-index `usages::collect` in `vlie-lsp` reads current archived usages and resolves missing or stale usage lists only for open document views (`REQ-1007`). No closed file is selected as a usage collection target. When resolving an open Kotlin body, `implicit_return` can demand `function_body` and `full_cst` of a closed file that supplies an inferred return or property type. With no open files, collection executes no `full_cst` queries.
-- **Language dispatch**: `diet_cst` and `full_cst` read `file.path(db)` beside the content and language, so a rename re-runs them. `parse_text` dispatches `Language::Java` to `parse_java_at` with that path: a file whose last `/`-separated segment is exactly `module-info.java` takes `parse_java_module` in `ParseMode::Full` in both queries (`REQ-9002`, `REQ-1778`), so its `diet_cst` and `full_cst` hold the same module tree; the same text under any other name, an empty path included, is an ordinary compilation unit whose module declaration is a misplaced one. A Kotlin file named `module-info.java` is still Kotlin. Both entry points record their parser counters alike. `parse_text` dispatches `Language::Kotlin` to `parse_kotlin`, `Language::KotlinScript` to `parse_kotlin_script`, and `Language::Unknown`, `Scala`, `Groovy`, and `Clojure` to `ParseResult::empty`.
-- **LRU tuning (`vlie_common::memo_capacity`)**: `set_memo_capacity` skips calling Salsa's `set_lru_capacity` whenever the computed value equals the declared default attribute, avoiding allocation overhead on default runs. `set_diet_capacity(db, trees)` updates both `diet_cst` and `expanded_cst` (`0` = unbounded). Evicted memos are rebuilt on demand (`REQ-1833`).
+- **Structural equality and backdating (`REQ-1830`)**: `ParseResult`
+  derives structural `PartialEq`/`Eq` over `Arc<rowan::GreenNode>` and
+  `Arc<[Diagnostic]>` rather than pointer equality. Because `TreeSink`
+  constructs green nodes directly without a shared `NodeCache`
+  (`SPC-0450`), independent parses of identical text allocate distinct
+  `Arc` instances; structural equality lets them compare equal so Salsa
+  backdates downstream queries, trading O(file size) tree comparison on
+  reparse for avoiding downstream recomputation.
+- **Diet vs. full consumers (`REQ-1831`, `REQ-1832`)**: `ItemTree`
+  (`vlie_def::queries::item_tree`) reads only `diet_cst` (via
+  `expanded_cst`, `REQ-1832`). The declaration hash in `vlie-service`
+  and `module_graph` pass 1 in `vlie-analysis` for `module-info.java`
+  read `diet_cst`. The word filter lexes source text directly. These
+  background index builders execute no `full_cst` queries. Post-index
+  `usages::collect` in `vlie-lsp` reads current archived usages and
+  resolves missing or stale usage lists only for open document views
+  (`REQ-1007`). No closed file is selected as a usage collection target.
+  When resolving an open Kotlin body, `implicit_return` can demand
+  `function_body` and `full_cst` of a closed file that supplies an
+  inferred return or property type. With no open files, collection
+  executes no `full_cst` queries.
+- **Language dispatch**: `diet_cst` and `full_cst` read `file.path(db)`
+  beside the content and language, so a rename re-runs them.
+  `parse_text` dispatches `Language::Java` to `parse_java_at` with that
+  path: a file whose last `/`-separated segment is exactly
+  `module-info.java` takes `parse_java_module` in `ParseMode::Full` in
+  both queries (`REQ-9002`, `REQ-1778`), so its `diet_cst` and
+  `full_cst` hold the same module tree; the same text under any other
+  name, an empty path included, is an ordinary compilation unit whose
+  module declaration is a misplaced one. A Kotlin file named
+  `module-info.java` is still Kotlin. Both entry points record their
+  parser counters alike. `parse_text` dispatches `Language::Kotlin` to
+  `parse_kotlin`, `Language::KotlinScript` to `parse_kotlin_script`, and
+  `Language::Unknown`, `Scala`, `Groovy`, and `Clojure` to
+  `ParseResult::empty`.
+- **LRU tuning (`vlie_common::memo_capacity`)**: `set_memo_capacity`
+  skips calling Salsa's `set_lru_capacity` whenever the computed value
+  equals the declared default attribute, avoiding allocation overhead on
+  default runs. `set_diet_capacity(db, trees)` updates both `diet_cst`
+  and `expanded_cst` (`0` = unbounded). Evicted memos are rebuilt on
+  demand (`REQ-1833`).
 
 ### Incremental open-document reparse
 
-`edit_open_document(db, file, edit)` snapshots the open document's current `full_cst` and `diet_cst` results into `vlie_salsa::ReparseBase` and applies the single `TextEdit`. It writes `reparse_base`, `content_hash`, and `content` at `Durability::LOW`, clears an existing `undecodable` record at the same durability, and records the text as `LOW` (`REQ-1033`, `REQ-8271`).
+`edit_open_document(db, file, edit)` snapshots the open document's
+current `full_cst` and `diet_cst` results into `vlie_salsa::ReparseBase`
+and applies the single `TextEdit`. It writes `reparse_base`,
+`content_hash`, and `content` at `Durability::LOW`, clears an existing
+`undecodable` record at the same durability, and records the text as
+`LOW` (`REQ-1033`, `REQ-8271`).
 
-In `vlie-lsp`, `crates/vlie-lsp/src/document.rs::did_change` coalesces the ranged changes of one notification into one edit and calls `edit_open_document` with it on the primary `FileId` (`SPC-0260`). A batch with a whole-document change, one that leaves the text unchanged and an empty one replace the text through `VfsChange::modify` instead. Secondary compilation views always take `VfsChange::modify`. A replacement that changes a view's text clears its `reparse_base`, so its next parse is a full one.
+In `vlie-lsp`, `crates/vlie-lsp/src/document.rs::did_change` coalesces
+the ranged changes of one notification into one edit and calls
+`edit_open_document` with it on the primary `FileId` (`SPC-0260`). A
+batch with a whole-document change, one that leaves the text unchanged
+and an empty one replace the text through `VfsChange::modify` instead.
+Secondary compilation views always take `VfsChange::modify`. A
+replacement that changes a view's text clears its `reparse_base`, so its
+next parse is a full one.
 
 On the next query evaluation:
 
-1. Both `full_cst` and `diet_cst` check `file.reparse_base(db)` via `reparse_from`, verifying that applying `base.edit_range` and `base.inserted` to `base.old_text` matches the current `content`.
-2. `reparse_from` declines for a Java file named `module-info.java`, whose tree is the module entry point's and has no bodies to splice, and otherwise delegates to `incremental_reparse` (`SPC-0430`, `SPC-0170`):
+1. Both `full_cst` and `diet_cst` check `file.reparse_base(db)` via
+   `reparse_from`, verifying that applying `base.edit_range` and
+   `base.inserted` to `base.old_text` matches the current `content`.
+2. `reparse_from` declines for a Java file named `module-info.java`,
+   whose tree is the module entry point's and has no bodies to splice,
+   and otherwise delegates to `incremental_reparse` (`SPC-0430`,
+   `SPC-0170`):
 
-- In `full_cst`, an edit strictly inside a method, constructor, or function body reparses only that body (`REQ-9883`, target under 5 ms on a 5,000-line file, measured locally by `cargo xtask bench keystroke`).
-- In `diet_cst`, an edit strictly inside a `BLOCK_STUB` (or an `inline` Kotlin `KT_BLOCK`) re-lexes and reparses only that body (`REQ-9912`, target under 5 ms), leaving the extracted `ItemTree` unchanged.
+- In `full_cst`, an edit strictly inside a method, constructor, or
+  function body reparses only that body (`REQ-9883`, target under 5 ms
+  on a 5,000-line file, measured locally by
+  `cargo xtask bench keystroke`).
+- In `diet_cst`, an edit strictly inside a `BLOCK_STUB` (or an `inline`
+  Kotlin `KT_BLOCK`) re-lexes and reparses only that body (`REQ-9912`,
+  target under 5 ms), leaving the extracted `ItemTree` unchanged.
 
-1. Any edit outside a reparse boundary, any failed delimiter or splice guard, or any reload or batch edit without a matching `ReparseBase` falls back to a full `run_parser` invocation. Every incremental parse matches a fresh parse of the edited text (`REQ-1039`).
+1. Any edit outside a reparse boundary, any failed delimiter or splice
+   guard, or any reload or batch edit without a matching `ReparseBase`
+   falls back to a full `run_parser` invocation. Every incremental parse
+   matches a fresh parse of the edited text (`REQ-1039`).
 
 ### Diagnostic queries
 
-All five diagnostic queries are Salsa-tracked with default `lru = 128`, scaled by `max(128, 8 * threads) * max(scale, 1)`:
+All five diagnostic queries are Salsa-tracked with default `lru = 128`,
+scaled by `max(128, 8 * threads) * max(scale, 1)`:
 
 | Query                      | Phase      | Inputs                                                                     | Notes                                              |
 | -------------------------- | ---------- | -------------------------------------------------------------------------- | -------------------------------------------------- |
@@ -104,20 +196,82 @@ All five diagnostic queries are Salsa-tracked with default `lru = 128`, scaled b
 | `syntax_check_diagnostics` | Validation | `full_cst`, `TargetVersions`, `check_enabled`                              | Theme-scoped structural rules (`SPC-0480`)         |
 | `syntax_diagnostics`       | Aggregate  | `lexer_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics` | All Phase 0 diagnostics, sorted, never truncated   |
 
-- **`lexer_diagnostics`**: re-lexes source text independently of `diet_cst` and `full_cst` (`counters.rs:3-4`). For Java files with undecodable byte sequences (`file.undecodable`), it prepends `J00033` (`IllegalCharForEncoding`) at each `U+FFFD` offset (`REQ-4074`) and suppresses `Error`-severity lexer findings at those same offsets (`REQ-4076`).
-- **`parser_diagnostics`** returns `diet_cst(db, file).errors` and is safe for background indexing. It includes declaration errors such as a named Kotlin function missing its required body (`K02024`, `REQ-5674`) and a Java member body missing its closing brace before an access modifier (`J01004`, `SPC-0440`). Syntax errors inside skipped bodies require `syntax_diagnostics`, which reads the full parse for open and explicitly requested files.
-- **`full_parser_diagnostics`** returns `full_cst(db, file).errors`, including body-level parser errors (`REQ-1839`, `REQ-9884`). It exists so the aggregate depends on the errors alone: an edit that changes the tree but yields equal errors backdates this query's value. It is for open and explicitly requested files only.
-- **`syntax_check_diagnostics`**: runs `builtin_syntax_checks(language)` over `full_cst` with `ParentMap`, resolved `TargetVersions`, and `vlie_salsa::check_enabled` gating (`REQ-3915`).
-- **`syntax_diagnostics`**: combines `lexer_diagnostics`, `full_parser_diagnostics` (ensuring body-level syntax errors surface for open files — `REQ-1839`, `REQ-9884`), and `syntax_check_diagnostics`. During aggregation it:
-- Rewrites `JExtraneousSemicolon` to `JExtraneousSemicolonBeforeImport` when target Java `< JavaVersion::V21` (if enabled in config).
-- Filters `KNullableTypeMultiple` (`K12012`) against `vlie_salsa::check_enabled` (`REQ-3915`) so `full_cst` stays configuration-independent.
-- Stamps any Java diagnostic without an explicit stage with `JavacStage::{Lexer, Syntax, Attribution}`.
-- Sorts by `(range.start, code)` (`REQ-1835`) and retains every diagnostic without truncation (`REQ-1273`).
-- Reads the parse only through `full_parser_diagnostics`, never `full_cst` itself, so it depends on three values: the lexer findings, the parser errors, and the validator findings. An edit that leaves all three equal leaves the memoized result reused without re-execution (`REQ-8153`, `REQ-1830`). The configuration and target-version inputs it reads when rewriting `JExtraneousSemicolon` or gating `KNullableTypeMultiple` still re-run it when they change.
-- **Caller-side open-file gating and consumer contract (`REQ-1837`, `REQ-1838`)**: Diagnostics live outside `vlie-service` (`SPC-0220`), and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks an open-file set inside Salsa. Instead, callers enforce open-file and explicit-request gating outside the parse queries: `vlie-lsp` tracks open documents in `ServerState.open` (`crates/vlie-lsp/src/server.rs`) and publishes push diagnostics (`crates/vlie-lsp/src/delivery.rs`) for open files, plus the closed files that still hold a nonempty report an edit elsewhere can change (`REQ-8804`, `SPC-0262`), whose recheck runs the validator on them, while pull requests (`textDocument/diagnostic`, `workspace/diagnostic`), code actions, and CLI commands (`vlie check`) evaluate only explicitly requested files. Consumers wanting only Phase 0 syntax feedback call `syntax_diagnostics` directly, whereas `vlie check` and `vlie-lsp` consume `all_diagnostics` (`SPC-0200`) for unified cross-stage aggregation and suppression. Every `vlie-lsp` diagnostic target carries a `vlie_service::diagnostics::Demand` (`Open`, `Requested`, or `PriorReport`) from a `DiagnosticScope`, and `vlie_service::diagnostics::compute_file_diagnostics` answers only the lexer and diet-parse findings, never calling the full-CST queries, for a file the scope does not admit (`SPC-0220`). Unopened files receive no full-CST structural diagnostics unless explicitly requested. Background indexing, including workspace scans, persisted-index loads, and usage collection, never runs either query, so `vlie_parser::counters::SYNTAX_CHECK_FILES` stays zero until a file is opened or requested.
+- **`lexer_diagnostics`**: re-lexes source text independently of
+  `diet_cst` and `full_cst` (`counters.rs:3-4`). For Java files with
+  undecodable byte sequences (`file.undecodable`), it prepends `J00033`
+  (`IllegalCharForEncoding`) at each `U+FFFD` offset (`REQ-4074`) and
+  suppresses `Error`-severity lexer findings at those same offsets
+  (`REQ-4076`).
+- **`parser_diagnostics`** returns `diet_cst(db, file).errors` and is
+  safe for background indexing. It includes declaration errors such as a
+  named Kotlin function missing its required body (`K02024`, `REQ-5674`)
+  and a Java member body missing its closing brace before an access
+  modifier (`J01004`, `SPC-0440`). Syntax errors inside skipped bodies
+  require `syntax_diagnostics`, which reads the full parse for open and
+  explicitly requested files.
+- **`full_parser_diagnostics`** returns `full_cst(db, file).errors`,
+  including body-level parser errors (`REQ-1839`, `REQ-9884`). It exists
+  so the aggregate depends on the errors alone: an edit that changes the
+  tree but yields equal errors backdates this query's value. It is for
+  open and explicitly requested files only.
+- **`syntax_check_diagnostics`**: runs `builtin_syntax_checks(language)`
+  over `full_cst` with `ParentMap`, resolved `TargetVersions`, and
+  `vlie_salsa::check_enabled` gating (`REQ-3915`).
+- **`syntax_diagnostics`**: combines `lexer_diagnostics`,
+  `full_parser_diagnostics` (ensuring body-level syntax errors surface
+  for open files — `REQ-1839`, `REQ-9884`), and
+  `syntax_check_diagnostics`. During aggregation it:
+- Rewrites `JExtraneousSemicolon` to `JExtraneousSemicolonBeforeImport`
+  when target Java `< JavaVersion::V21` (if enabled in config).
+- Filters `KNullableTypeMultiple` (`K12012`) against
+  `vlie_salsa::check_enabled` (`REQ-3915`) so `full_cst` stays
+  configuration-independent.
+- Stamps any Java diagnostic without an explicit stage with
+  `JavacStage::{Lexer, Syntax, Attribution}`.
+- Sorts by `(range.start, code)` (`REQ-1835`) and retains every
+  diagnostic without truncation (`REQ-1273`).
+- Reads the parse only through `full_parser_diagnostics`, never
+  `full_cst` itself, so it depends on three values: the lexer findings,
+  the parser errors, and the validator findings. An edit that leaves all
+  three equal leaves the memoized result reused without re-execution
+  (`REQ-8153`, `REQ-1830`). The configuration and target-version inputs
+  it reads when rewriting `JExtraneousSemicolon` or gating
+  `KNullableTypeMultiple` still re-run it when they change.
+- **Caller-side open-file gating and consumer contract (`REQ-1837`,
+  `REQ-1838`)**: Diagnostics live outside `vlie-service` (`SPC-0220`),
+  and neither `syntax_check_diagnostics` nor `syntax_diagnostics` checks
+  an open-file set inside Salsa. Instead, callers enforce open-file and
+  explicit-request gating outside the parse queries: `vlie-lsp` tracks
+  open documents in `ServerState.open` (`crates/vlie-lsp/src/server.rs`)
+  and publishes push diagnostics (`crates/vlie-lsp/src/delivery.rs`) for
+  open files, plus the closed files that still hold a nonempty report an
+  edit elsewhere can change (`REQ-8804`, `SPC-0262`), whose recheck runs
+  the validator on them, while pull requests (`textDocument/diagnostic`,
+  `workspace/diagnostic`), code actions, and CLI commands (`vlie check`)
+  evaluate only explicitly requested files. Consumers wanting only Phase
+  0 syntax feedback call `syntax_diagnostics` directly, whereas
+  `vlie check` and `vlie-lsp` consume `all_diagnostics` (`SPC-0200`) for
+  unified cross-stage aggregation and suppression. Every `vlie-lsp`
+  diagnostic target carries a `vlie_service::diagnostics::Demand`
+  (`Open`, `Requested`, or `PriorReport`) from a `DiagnosticScope`, and
+  `vlie_service::diagnostics::compute_file_diagnostics` answers only the
+  lexer and diet-parse findings, never calling the full-CST queries, for
+  a file the scope does not admit (`SPC-0220`). Unopened files receive
+  no full-CST structural diagnostics unless explicitly requested.
+  Background indexing, including workspace scans, persisted-index loads,
+  and usage collection, never runs either query, so
+  `vlie_parser::counters::SYNTAX_CHECK_FILES` stays zero until a file is
+  opened or requested.
 
 ## Failure paths
 
-Malformed or incomplete source tokens produce error nodes and recovery diagnostics without panicking; deeply nested syntax respects parser recursion limits and emits structured diagnostics rather than exhausting the stack. Salsa cancellation unwinds cleanly out of parse queries without corrupting cached syntax trees.
+Malformed or incomplete source tokens produce error nodes and recovery
+diagnostics without panicking; deeply nested syntax respects parser
+recursion limits and emits structured diagnostics rather than exhausting
+the stack. Salsa cancellation unwinds cleanly out of parse queries
+without corrupting cached syntax trees.
 
-Full CST execution records elapsed time as a database-owned observation outside Salsa state (`SPC-0240`). Tracked parse results depend only on source inputs; a memo hit keeps the existing observation and no tracked query consults it.
+Full CST execution records elapsed time as a database-owned observation
+outside Salsa state (`SPC-0240`). Tracked parse results depend only on
+source inputs; a memo hit keeps the existing observation and no tracked
+query consults it.

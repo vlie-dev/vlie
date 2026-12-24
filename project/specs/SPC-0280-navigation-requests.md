@@ -35,15 +35,28 @@ states:
 | Implementation | Partially implemented                                                                                                                                                  |
 | Owning modules | `crates/vlie-service/src/{navigation,implementation,hierarchy,moniker,library,structure}.rs`, `crates/vlie-lsp/src/{navigation,hierarchy,library,document,convert}.rs` |
 
-All ten navigation feature families — go to definition, declaration, type definition, and implementation, document and workspace symbols, call and type hierarchy, monikers, and read-only library content (`vlie-lib:` and cache-extracted fallback) — are implemented across `vlie-service` and `vlie-lsp`.
+All ten navigation feature families — go to definition, declaration,
+type definition, and implementation, document and workspace symbols,
+call and type hierarchy, monikers, and read-only library content
+(`vlie-lib:` and cache-extracted fallback) — are implemented across
+`vlie-service` and `vlie-lsp`.
 
 ## Scope
 
-This specification owns Vlie's navigation requests: go to definition, declaration, type definition, and implementation; call and type hierarchy; monikers; read-only library content delivery; and the unified document resolver and location converter shared by `vlie-lsp` handlers. Workspace symbol indexing lives in `SPC-0270`, document structure requests in `SPC-0282`, and find references in `SPC-0290`.
+This specification owns Vlie's navigation requests: go to definition,
+declaration, type definition, and implementation; call and type
+hierarchy; monikers; read-only library content delivery; and the unified
+document resolver and location converter shared by `vlie-lsp` handlers.
+Workspace symbol indexing lives in `SPC-0270`, document structure
+requests in `SPC-0282`, and find references in `SPC-0290`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
@@ -64,62 +77,330 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Shared resolution (`vlie_service::navigation::symbol_at`)
 
-`symbol_at` returns `None` below `FullyParsed`. At `FullyParsed` it handles declarations, imports and headers. Body expression lookup through inference requires `FullSemantic`.
+`symbol_at` returns `None` below `FullyParsed`. At `FullyParsed` it
+handles declarations, imports and headers. Body expression lookup
+through inference requires `FullSemantic`.
 
-Go to definition, declaration, type definition, implementation, hierarchies, monikers, and find references share symbol lookup through `symbols_at`. The `symbol_at(db, file, offset) -> Option<DefKind<'db>>` entry point returns a single symbol, and definition can request overload candidates:
+Go to definition, declaration, type definition, implementation,
+hierarchies, monikers, and find references share symbol lookup through
+`symbols_at`. The `symbol_at(db, file, offset) -> Option<DefKind<'db>>`
+entry point returns a single symbol, and definition can request overload
+candidates:
 
-- **Resolution order**: Header parameters (record components and Kotlin primary-constructor `val`/`var` properties), declarations (`declared_here`, mapping Kotlin top-level functions and properties to their file's facade class), local variables and parameters, Java annotation names and `key = value` element keys (`in_annotation`), expressions inside `file_bodies` (methods, constructors, Java initializer blocks, Java field and enum-constant initializers, annotation element values, Kotlin property initializers, `init` blocks, default values and property accessors, and anonymous/local class bodies — `REQ-1332`, `REQ-1334`), class-level type parameters, header/import type references (`in_header`), and imported members (`imported_member`): the member a Java static import or a Kotlin import names in a class, or else the top-level function or property a Kotlin import names in a package, in the workspace or a library (`kotlin_callables`, `SPC-0270`). The first overload stands for all of them there. Go to definition on an import's last name returns every declaration the import brings in (`imported_declarations`, `REQ-8606`): the class, each overload of a class's member, and in Kotlin the typealias and each visible top-level function and property. A typealias import goes to the alias, not to the class it names. A Kotlin `init` block has no body of its own: the `ClassInit` body lowers it with the primary constructor's parameters, typed, and the class's properties in scope.
-- **Annotation and expression-level type-name invariants**: `in_annotation` handles Java annotations only:
-- `ANNOTATION` is intentionally omitted from `is_name_reference` so `name_segments` does not sweep identifiers from annotation arguments; `in_annotation` reads only direct `NAME_REF` children (`annotation_name`) up to the cursor token and resolves them via `resolve_segments` in the enclosing class scope.
-- `ANNOTATION_ELEM` resolves its leading `NAME_REF` only when `=` is present, matching the annotation type's `Method` member (`DefKind::Function`).
-- Expression-level type names (qualified nested or package-qualified type segments and class literals, including those inside annotation arguments via `file_annotation_bodies`) resolve through `InferenceResult::type_names` -> `vlie_service::spelling::resolutions` as `DefKind::Type`, sharing one path across definition, references, and rename.
-- Package declarations and package prefixes of imports and type references produce `DefKind::Package`. A package has no single declaration target.
-- **Symbol identity (`REQ-1330`)**: In-process navigation targets resolve to typed `vlie_hir::DefKind<'db>` handles (normalized through `symbol::declared_symbol` from JVM projections back to Kotlin source declarations), never bare names. Across requests and edits, hierarchy and follow-up payloads carry `vlie_service::symbol::SymbolId` (`SPC-0270`), which stays valid while the declaration exists.
-- **Destinations (`Destination`)**: `destination(db, from, &symbol)` returns either `Destination::Workspace(NavTarget)` or `Destination::Library(LibraryLocation)` for the classpath copy seen by `from`'s compilation. An implicit constructor without a source node falls back to its enclosing class.
+- **Resolution order**: Header parameters (record components and Kotlin
+  primary-constructor `val`/`var` properties), declarations
+  (`declared_here`, mapping Kotlin top-level functions and properties to
+  their file's facade class), local variables and parameters, Java
+  annotation names and `key = value` element keys (`in_annotation`),
+  expressions inside `file_bodies` (methods, constructors, Java
+  initializer blocks, Java field and enum-constant initializers,
+  annotation element values, Kotlin property initializers, `init`
+  blocks, default values and property accessors, and anonymous/local
+  class bodies — `REQ-1332`, `REQ-1334`), class-level type parameters,
+  header/import type references (`in_header`), and imported members
+  (`imported_member`): the member a Java static import or a Kotlin
+  import names in a class, or else the top-level function or property a
+  Kotlin import names in a package, in the workspace or a library
+  (`kotlin_callables`, `SPC-0270`). The first overload stands for all of
+  them there. Go to definition on an import's last name returns every
+  declaration the import brings in (`imported_declarations`,
+  `REQ-8606`): the class, each overload of a class's member, and in
+  Kotlin the typealias and each visible top-level function and property.
+  A typealias import goes to the alias, not to the class it names. A
+  Kotlin `init` block has no body of its own: the `ClassInit` body
+  lowers it with the primary constructor's parameters, typed, and the
+  class's properties in scope.
+- **Annotation and expression-level type-name invariants**:
+  `in_annotation` handles Java annotations only:
+- `ANNOTATION` is intentionally omitted from `is_name_reference` so
+  `name_segments` does not sweep identifiers from annotation arguments;
+  `in_annotation` reads only direct `NAME_REF` children
+  (`annotation_name`) up to the cursor token and resolves them via
+  `resolve_segments` in the enclosing class scope.
+- `ANNOTATION_ELEM` resolves its leading `NAME_REF` only when `=` is
+  present, matching the annotation type's `Method` member
+  (`DefKind::Function`).
+- Expression-level type names (qualified nested or package-qualified
+  type segments and class literals, including those inside annotation
+  arguments via `file_annotation_bodies`) resolve through
+  `InferenceResult::type_names` -> `vlie_service::spelling::resolutions`
+  as `DefKind::Type`, sharing one path across definition, references,
+  and rename.
+- Package declarations and package prefixes of imports and type
+  references produce `DefKind::Package`. A package has no single
+  declaration target.
+- **Symbol identity (`REQ-1330`)**: In-process navigation targets
+  resolve to typed `vlie_hir::DefKind<'db>` handles (normalized through
+  `symbol::declared_symbol` from JVM projections back to Kotlin source
+  declarations), never bare names. Across requests and edits, hierarchy
+  and follow-up payloads carry `vlie_service::symbol::SymbolId`
+  (`SPC-0270`), which stays valid while the declaration exists.
+- **Destinations (`Destination`)**: `destination(db, from, &symbol)`
+  returns either `Destination::Workspace(NavTarget)` or
+  `Destination::Library(LibraryLocation)` for the classpath copy seen by
+  `from`'s compilation. An implicit constructor without a source node
+  falls back to its enclosing class.
 
 ### Go to definition, declaration, type definition, and implementation
 
-- **Go to definition (`REQ-1332`, `REQ-1334`, `REQ-8606`, `REQ-8609`)**: Resolves symbols to `Destination::Workspace` or `Destination::Library`. For a Java or Kotlin method or constructor call with no applicable or uniquely most specific overload, inference supplies the same-name overload candidates in scope, including rejected Kotlin receiver members and further visible callable layers. Definition returns their distinct destinations at the callee name, including the class name of a creation and the constructor-delegation keywords `this` and `super`. A uniquely selected method or Java constructor returns its own destination. Kotlin source constructions with a selected constructor navigate to the class. Other symbol consumers use the single resolution. Returns `LocationLink` (with `originSelectionRange` from `name_at`) when the client declares `linkSupport`, and plain `Location` at `focus_range` otherwise.
-- **Go to declaration (`REQ-9834`)**: Checks `vlie_def::expect_actual::workspace_expect_actual_index(db)` by the declaration's `SourceLocation`; for a Kotlin `actual`, returns matching `expect` declaration locations. For all other symbols, returns the definition location.
-- **Go to type definition (`REQ-8607`)**: Resolves the smallest enclosing expression in `file_bodies` via `vlie_infer::inference` (unwrapping capture upper bounds and arrays via `class_of`), falling back on declarations to the type itself (`DefKind::Type`), the source member's declared field/property/return type, or the local binding's inferred type. Returns the target type's workspace or library destination. `declared_type` reads a bytecode member's signature from the requesting file's class view or the open library document's archive. The member index belongs to that copy (`REQ-6217`).
+- **Go to definition (`REQ-1332`, `REQ-1334`, `REQ-8606`, `REQ-8609`)**:
+  Resolves symbols to `Destination::Workspace` or
+  `Destination::Library`. For a Java or Kotlin method or constructor
+  call with no applicable or uniquely most specific overload, inference
+  supplies the same-name overload candidates in scope, including
+  rejected Kotlin receiver members and further visible callable layers.
+  Definition returns their distinct destinations at the callee name,
+  including the class name of a creation and the constructor-delegation
+  keywords `this` and `super`. A uniquely selected method or Java
+  constructor returns its own destination. Kotlin source constructions
+  with a selected constructor navigate to the class. Other symbol
+  consumers use the single resolution. Returns `LocationLink` (with
+  `originSelectionRange` from `name_at`) when the client declares
+  `linkSupport`, and plain `Location` at `focus_range` otherwise.
+- **Go to declaration (`REQ-9834`)**: Checks
+  `vlie_def::expect_actual::workspace_expect_actual_index(db)` by the
+  declaration's `SourceLocation`; for a Kotlin `actual`, returns
+  matching `expect` declaration locations. For all other symbols,
+  returns the definition location.
+- **Go to type definition (`REQ-8607`)**: Resolves the smallest
+  enclosing expression in `file_bodies` via `vlie_infer::inference`
+  (unwrapping capture upper bounds and arrays via `class_of`), falling
+  back on declarations to the type itself (`DefKind::Type`), the source
+  member's declared field/property/return type, or the local binding's
+  inferred type. Returns the target type's workspace or library
+  destination. `declared_type` reads a bytecode member's signature from
+  the requesting file's class view or the open library document's
+  archive. The member index belongs to that copy (`REQ-6217`).
 - **Go to implementation (`REQ-8608`)**:
-- For types: returns all workspace subtypes at any depth (BFS over `subtypes`), including anonymous classes and Kotlin object expressions.
-- For methods: returns all overriding members in workspace subtypes (`overriders`), including Kotlin properties overriding Java getters or setters. A non-static, non-private subtype method overrides a non-static, non-private supertype method of the same name when parameter counts and erasures match; for a supertype class type variable, `substituted_erasure` substitutes the subtype's `parameterized_supertypes` argument, matching any type when left open. Anonymous methods resolve parameter erasures through imports and the enclosing class path and substitute supertype arguments.
-- For Kotlin properties: returns overriding properties with the same name and extension receiver type, if any, including properties of Kotlin object expressions. Non-extension properties share an override relation with non-private, non-static Java accessors whose names equal the projected getter or setter name; a setter takes the property type by JVM erasure and requires a mutable property with a visible setter. Named Kotlin source setter types use the JVM projection, body-local property signatures use the written type, and omitted property types come from the value or getter’s inferred type. Java anonymous declarations participate using the member indexes from the body collector.
-- For a Kotlin `expect` class, function or property, a member of an `expect` class included: returns every `actual` declaration that fulfills it in `workspace_expect_actual_index`, before any subtype or override. The pairing is the one go to declaration reads: package, name, kind, enclosing classes and signature agree, and, when the build supplies source sets, the `actual`'s set refines the `expect`'s. Each `actual` declaration is listed once, whichever source set's view the request names, so a platform source set, or an intermediate one that declares the `actual` for several targets, contributes one location. An `actual typealias` implements an `expect class`, and an `actual val` or `var` of a primary constructor implements an `expect` property. Definition on an `expect` stays on the `expect`.
+- For types: returns all workspace subtypes at any depth (BFS over
+  `subtypes`), including anonymous classes and Kotlin object
+  expressions.
+- For methods: returns all overriding members in workspace subtypes
+  (`overriders`), including Kotlin properties overriding Java getters or
+  setters. A non-static, non-private subtype method overrides a
+  non-static, non-private supertype method of the same name when
+  parameter counts and erasures match; for a supertype class type
+  variable, `substituted_erasure` substitutes the subtype's
+  `parameterized_supertypes` argument, matching any type when left open.
+  Anonymous methods resolve parameter erasures through imports and the
+  enclosing class path and substitute supertype arguments.
+- For Kotlin properties: returns overriding properties with the same
+  name and extension receiver type, if any, including properties of
+  Kotlin object expressions. Non-extension properties share an override
+  relation with non-private, non-static Java accessors whose names equal
+  the projected getter or setter name; a setter takes the property type
+  by JVM erasure and requires a mutable property with a visible setter.
+  Named Kotlin source setter types use the JVM projection, body-local
+  property signatures use the written type, and omitted property types
+  come from the value or getter’s inferred type. Java anonymous
+  declarations participate using the member indexes from the body
+  collector.
+- For a Kotlin `expect` class, function or property, a member of an
+  `expect` class included: returns every `actual` declaration that
+  fulfills it in `workspace_expect_actual_index`, before any subtype or
+  override. The pairing is the one go to declaration reads: package,
+  name, kind, enclosing classes and signature agree, and, when the build
+  supplies source sets, the `actual`'s set refines the `expect`'s. Each
+  `actual` declaration is listed once, whichever source set's view the
+  request names, so a platform source set, or an intermediate one that
+  declares the `actual` for several targets, contributes one location.
+  An `actual typealias` implements an `expect class`, and an
+  `actual val` or `var` of a primary constructor implements an `expect`
+  property. Definition on an `expect` stays on the `expect`.
 - Find references shares the same override relation (`SPC-0290`).
 
 ### Call and type hierarchy (`vlie_service::hierarchy`, `vlie_lsp::hierarchy`)
 
-- **Payload handling**: `TypeHierarchyItem.data` and `CallHierarchyItem.data` carry `ResolveData` containing `ResolveItem::Symbol { symbol: SymbolId }` for named workspace and library declarations, allowing follow-up requests to resolve the symbol on any snapshot. Anonymous classes carry `ResolveItem::Anonymous { offset }`, valid only while `ResolveData::is_current` matches the file's content hash.
-- **`textDocument/prepareTypeHierarchy`**: Uses `type_at` (named type or enclosing `Expr::NewAnonymous`) on workspace files and `library_symbol_at` on library documents.
-- **`typeHierarchy/supertypes` (`REQ-9849`)**: Returns direct supertypes from `vlie_infer::direct_supertypes(db, ClassViewKey::POOL, tid)`, superclass first, including library and JDK types.
-- **`typeHierarchy/subtypes` (`REQ-9850`)**: Combines `workspace_named_subtypes` (built from per-file `file_named_edges` over `ItemTree` without lowering bodies, pre-warmed in the background after indexing) with per-type tracked `anonymous_subtypes` (read from every body `file_bodies` lists, which includes a Kotlin class's property initializers and `init` blocks, a top-level property's initializer, and the default values and property accessors of any declaration) (lowering only files whose `WordFilter` matches the type's name or workspace `typealias` spellings). An object expression whose supertype is written through a Kotlin `typealias` is not listed, because resolution does not expand a typealias.
-- **`textDocument/prepareCallHierarchy`**: Uses `callable_at` (filtering to `DefKind::Function | DefKind::Constructor | DefKind::Property`) on workspace files and `library_symbol_at` on library documents.
-- **`callHierarchy/incomingCalls` (`REQ-9847`)**: Runs `find_references(db, symbol, false)`, keeps `ReferenceKind::Read` hits (including method and callable references), groups them by closest `enclosing_declaration` (methods, constructors, fields, properties, or classes with initializers), and streams via `partialResultToken` when provided. Backing `incomingCalls` with `find_references` rather than a dedicated reverse call-graph index avoids duplicating the word index plus confirmation pass and prevents a second index from drifting. A call inside a Kotlin property accessor body is not found, because accessor bodies are not lowered as bodies.
-- **`callHierarchy/outgoingCalls` (`REQ-9848`)**: The service reads `file_references(db, source)` within the callable's `full_range`. It includes reads of functions, constructors, and properties, plus `ReferenceKind::Write` for `DefKind::Property`. It groups ranges by callee in source order, including library callees. A library caller has no analyzed body and returns an empty list.
+- **Payload handling**: `TypeHierarchyItem.data` and
+  `CallHierarchyItem.data` carry `ResolveData` containing
+  `ResolveItem::Symbol { symbol: SymbolId }` for named workspace and
+  library declarations, allowing follow-up requests to resolve the
+  symbol on any snapshot. Anonymous classes carry
+  `ResolveItem::Anonymous { offset }`, valid only while
+  `ResolveData::is_current` matches the file's content hash.
+- **`textDocument/prepareTypeHierarchy`**: Uses `type_at` (named type or
+  enclosing `Expr::NewAnonymous`) on workspace files and
+  `library_symbol_at` on library documents.
+- **`typeHierarchy/supertypes` (`REQ-9849`)**: Returns direct supertypes
+  from `vlie_infer::direct_supertypes(db, ClassViewKey::POOL, tid)`,
+  superclass first, including library and JDK types.
+- **`typeHierarchy/subtypes` (`REQ-9850`)**: Combines
+  `workspace_named_subtypes` (built from per-file `file_named_edges`
+  over `ItemTree` without lowering bodies, pre-warmed in the background
+  after indexing) with per-type tracked `anonymous_subtypes` (read from
+  every body `file_bodies` lists, which includes a Kotlin class's
+  property initializers and `init` blocks, a top-level property's
+  initializer, and the default values and property accessors of any
+  declaration) (lowering only files whose `WordFilter` matches the
+  type's name or workspace `typealias` spellings). An object expression
+  whose supertype is written through a Kotlin `typealias` is not listed,
+  because resolution does not expand a typealias.
+- **`textDocument/prepareCallHierarchy`**: Uses `callable_at` (filtering
+  to `DefKind::Function | DefKind::Constructor | DefKind::Property`) on
+  workspace files and `library_symbol_at` on library documents.
+- **`callHierarchy/incomingCalls` (`REQ-9847`)**: Runs
+  `find_references(db, symbol, false)`, keeps `ReferenceKind::Read` hits
+  (including method and callable references), groups them by closest
+  `enclosing_declaration` (methods, constructors, fields, properties, or
+  classes with initializers), and streams via `partialResultToken` when
+  provided. Backing `incomingCalls` with `find_references` rather than a
+  dedicated reverse call-graph index avoids duplicating the word index
+  plus confirmation pass and prevents a second index from drifting. A
+  call inside a Kotlin property accessor body is not found, because
+  accessor bodies are not lowered as bodies.
+- **`callHierarchy/outgoingCalls` (`REQ-9848`)**: The service reads
+  `file_references(db, source)` within the callable's `full_range`. It
+  includes reads of functions, constructors, and properties, plus
+  `ReferenceKind::Write` for `DefKind::Property`. It groups ranges by
+  callee in source order, including library callees. A library caller
+  has no analyzed body and returns an empty list.
 
 ### Monikers (`vlie_service::moniker`, `REQ-9852`)
 
-- Emits monikers under scheme `jvm` with identifier `<internal-binary-name>` for types or `<internal-binary-name>#<member-name>` (with `<init>` for constructors and erased parameter descriptor `(...)` for methods/constructors, omitting return types; Kotlin extensions include their receiver as the first parameter). JVM binary names and erased descriptors are used rather than Kotlin source names because Java consumers see JVM names, so source-name monikers would fail to match across the Java/Kotlin boundary.
-- Type variables erase to `Ljava/lang/Object;` on both source and bytecode sides so producer and consumer identifiers match; Kotlin built-ins map to their JVM binary names and Kotlin primitives to JVM primitives (or boxed classes when nullable).
-- Uniqueness is `MonikerUnique::Global` (sent as LSP `UniquenessLevel::Scheme`) for `Public` and `Protected` declarations, and `MonikerUnique::Document` otherwise. Kind is `Export` at a workspace declaration's own name and `Import` at workspace references and inside library documents (`library_moniker`).
+- Emits monikers under scheme `jvm` with identifier
+  `<internal-binary-name>` for types or
+  `<internal-binary-name>#<member-name>` (with `<init>` for constructors
+  and erased parameter descriptor `(...)` for methods/constructors,
+  omitting return types; Kotlin extensions include their receiver as the
+  first parameter). JVM binary names and erased descriptors are used
+  rather than Kotlin source names because Java consumers see JVM names,
+  so source-name monikers would fail to match across the Java/Kotlin
+  boundary.
+- Type variables erase to `Ljava/lang/Object;` on both source and
+  bytecode sides so producer and consumer identifiers match; Kotlin
+  built-ins map to their JVM binary names and Kotlin primitives to JVM
+  primitives (or boxed classes when nullable).
+- Uniqueness is `MonikerUnique::Global` (sent as LSP
+  `UniquenessLevel::Scheme`) for `Public` and `Protected` declarations,
+  and `MonikerUnique::Document` otherwise. Kind is `Export` at a
+  workspace declaration's own name and `Import` at workspace references
+  and inside library documents (`library_moniker`).
 
 ### Library content (`vlie_service::library`, `vlie_lsp::library`, `REQ-8609`, `REQ-9874`, `REQ-9875`)
 
-- **URI scheme and fallback**: The server emits library locations as `vlie-lib:///<archive-hash>[-<release>][.<source-set>]/<binary-name>.<java|kt>`. The archive segment names the classpath entry the requesting compilation reads: its content hash, then `-<release>` for an entry read at a release, such as a `ct.sym` view or one release of a multi-release archive, and `.<source-set>` for one source set of a Kotlin Multiplatform composite metadata archive, so each view's document opens again by its path. It accepts the empty authority written or omitted (`vlie-lib:/<archive-hash>/...`) as the same document and refuses a nonempty authority, a relative path, another scheme, or a malformed escape. A `SymbolId` names the archive by its content hash, as the pool's first copy holds the class, with `.<source-set>` for a source set of a composite metadata archive, whose entries share the archive's hash but not its classes. When the client declares `workspace.textDocumentContent`, `vlie-lsp` advertises the `vlie-lib` scheme and serves read-only text from `workspace/textDocumentContent`. Serving `vlie-lib:` rather than always-extracted `file:` copies ensures editors treat library views as read-only instead of letting users make ineffective edits to cached files; clients without `workspace.textDocumentContent` receive a fallback `file:` URI pointing to a read-only copy extracted atomically via temporary file + rename under `$XDG_CACHE_HOME/vlie/library` (or `~/.cache/vlie/library`). `parse_document_path` rejects non-hex archive hashes, a release suffix that isn't a number, a source set suffix that is empty or holds characters other than ASCII letters, digits and `_`, and unsafe path segments (empty segments, `.`, `..`, or any segment containing `.`, `\`, or `\0`). Debugger source mapping is out of scope and owned by the debugger adapter.
-- **Source vs. rendered stub**: Prefers source from the build model's `JarEntry.sources`, `<name>-sources.jar` beside the binary JAR, or the JDK's `lib/src.zip` (module-prefixed for runtime image / `ct.sym` classes). The source file named after the class is taken first. A Kotlin file facade, a part of a multi-file facade and a second class of a file have another file name, so the file the class's `SourceFile` attribute names comes next, in the class's package directory and then anywhere in the archive, provided it declares the class's package and the class or one of the facade's declarations. When no source is found, Vlie renders bodyless signature stubs from `ClassStub`s (top-level class plus direct non-anonymous nested classes) rather than decompiling bytecode, because decompiled bodies can mislead when wrong. Stubs render in Java or Kotlin (when `kotlin_info` is present, rendering Kotlin properties without JVM accessors and file facades as top-level declarations, typealiases among them), omit private and synthetic members, use the shared renderer (`SPC-0310`) with Kotlin metadata when available, name each JVM parameter as its class file does (`MethodParameters` or debug information) and otherwise `arg0`, `arg1`, ... so the declaration parses, omit bodies, and emit `@Deprecated` only (other annotations and Javadoc/KDoc are not carried in `ClassStub`).
-- **Locating inside library documents**: Both source and rendered stubs are parsed to extract their `ItemTree` and locate declarations by name and parameter count, disambiguating class member overloads by parameter types with the documentation matcher (SPC-0310), ensuring every returned range matches the served text. The members of a Kotlin file facade are the document's top-level declarations (`library/facade.rs`). The two sides are paired one to one, so the declaration found for a member always leads back to that member. In source they are paired by kind, Kotlin name and the counts of context parameters, receivers and value parameters. Of several such declarations, those whose receiver, parameter types with their arguments and nullability, result type and type-parameter bounds agree in most places are paired first. In a rendered stub they are paired by rendered name and parameter count, in the order the stub lists them. Inside a `vlie-lib` document, declarations' own names, headers, and imports resolve; library bodies are not analyzed.
-- **Refresh (`REQ-9875`)**: `vlie_lsp::library::Served` records the xxHash3 text hash of each open served `vlie-lib` document, and `didClose` removes closed `vlie-lib:` paths so refreshes target only open served documents. After re-indexing, a background job recomputes open served documents and sends `workspace/textDocumentContent/refresh` for any whose text changed (for example, when a newly synced source archive replaces a rendered stub); documents whose class is absent from the classpath are omitted from refresh because refreshing them would only fetch an error.
+- **URI scheme and fallback**: The server emits library locations as
+  `vlie-lib:///<archive-hash>[-<release>][.<source-set>]/<binary-name>.<java|kt>`.
+  The archive segment names the classpath entry the requesting
+  compilation reads: its content hash, then `-<release>` for an entry
+  read at a release, such as a `ct.sym` view or one release of a
+  multi-release archive, and `.<source-set>` for one source set of a
+  Kotlin Multiplatform composite metadata archive, so each view's
+  document opens again by its path. It accepts the empty authority
+  written or omitted (`vlie-lib:/<archive-hash>/...`) as the same
+  document and refuses a nonempty authority, a relative path, another
+  scheme, or a malformed escape. A `SymbolId` names the archive by its
+  content hash, as the pool's first copy holds the class, with
+  `.<source-set>` for a source set of a composite metadata archive,
+  whose entries share the archive's hash but not its classes. When the
+  client declares `workspace.textDocumentContent`, `vlie-lsp` advertises
+  the `vlie-lib` scheme and serves read-only text from
+  `workspace/textDocumentContent`. Serving `vlie-lib:` rather than
+  always-extracted `file:` copies ensures editors treat library views as
+  read-only instead of letting users make ineffective edits to cached
+  files; clients without `workspace.textDocumentContent` receive a
+  fallback `file:` URI pointing to a read-only copy extracted atomically
+  via temporary file + rename under `$XDG_CACHE_HOME/vlie/library` (or
+  `~/.cache/vlie/library`). `parse_document_path` rejects non-hex
+  archive hashes, a release suffix that isn't a number, a source set
+  suffix that is empty or holds characters other than ASCII letters,
+  digits and `_`, and unsafe path segments (empty segments, `.`, `..`,
+  or any segment containing `.`, `\`, or `\0`). Debugger source mapping
+  is out of scope and owned by the debugger adapter.
+- **Source vs. rendered stub**: Prefers source from the build model's
+  `JarEntry.sources`, `<name>-sources.jar` beside the binary JAR, or the
+  JDK's `lib/src.zip` (module-prefixed for runtime image / `ct.sym`
+  classes). The source file named after the class is taken first. A
+  Kotlin file facade, a part of a multi-file facade and a second class
+  of a file have another file name, so the file the class's `SourceFile`
+  attribute names comes next, in the class's package directory and then
+  anywhere in the archive, provided it declares the class's package and
+  the class or one of the facade's declarations. When no source is
+  found, Vlie renders bodyless signature stubs from `ClassStub`s
+  (top-level class plus direct non-anonymous nested classes) rather than
+  decompiling bytecode, because decompiled bodies can mislead when
+  wrong. Stubs render in Java or Kotlin (when `kotlin_info` is present,
+  rendering Kotlin properties without JVM accessors and file facades as
+  top-level declarations, typealiases among them), omit private and
+  synthetic members, use the shared renderer (`SPC-0310`) with Kotlin
+  metadata when available, name each JVM parameter as its class file
+  does (`MethodParameters` or debug information) and otherwise `arg0`,
+  `arg1`, ... so the declaration parses, omit bodies, and emit
+  `@Deprecated` only (other annotations and Javadoc/KDoc are not carried
+  in `ClassStub`).
+- **Locating inside library documents**: Both source and rendered stubs
+  are parsed to extract their `ItemTree` and locate declarations by name
+  and parameter count, disambiguating class member overloads by
+  parameter types with the documentation matcher (SPC-0310), ensuring
+  every returned range matches the served text. The members of a Kotlin
+  file facade are the document's top-level declarations
+  (`library/facade.rs`). The two sides are paired one to one, so the
+  declaration found for a member always leads back to that member. In
+  source they are paired by kind, Kotlin name and the counts of context
+  parameters, receivers and value parameters. Of several such
+  declarations, those whose receiver, parameter types with their
+  arguments and nullability, result type and type-parameter bounds agree
+  in most places are paired first. In a rendered stub they are paired by
+  rendered name and parameter count, in the order the stub lists them.
+  Inside a `vlie-lib` document, declarations' own names, headers, and
+  imports resolve; library bodies are not analyzed.
+- **Refresh (`REQ-9875`)**: `vlie_lsp::library::Served` records the
+  xxHash3 text hash of each open served `vlie-lib` document, and
+  `didClose` removes closed `vlie-lib:` paths so refreshes target only
+  open served documents. After re-indexing, a background job recomputes
+  open served documents and sends
+  `workspace/textDocumentContent/refresh` for any whose text changed
+  (for example, when a newly synced source archive replaces a rendered
+  stub); documents whose class is absent from the classpath are omitted
+  from refresh because refreshing them would only fetch an error.
 
 ### Unified document resolution and location conversion
 
-- **`vlie_lsp::document` (`REQ-9924`)**: No LSP document handler branches on URI scheme; every document request runs through `vlie_lsp::executor::on_document`, which resolves its URI once via `locate` (main loop) and `Document::resolve` (snapshot) into `Document::Workspace(SourceFile)` or `Document::Library(Arc<LibraryDocument>)` (handling `vlie-lib:` URIs and extracted cache copies identically). Extracted library copies under `library_root` are never opened as workspace `SourceFile`s because their classes would collide with classpath declarations and produce false diagnostics; `didOpen` ignores them and `document::locate` maps them to `Located::Library`. Library documents produce no diagnostics, and handlers that edit or require body analysis return empty or refuse on library documents. `SyntaxDocument::Library` parses library text on demand per request rather than caching parses in Salsa.
-- **`vlie_lsp::convert::Converter` (`REQ-6061, REQ-6062`)**: Each request constructs one `Converter`, caching each workspace file's and library document's URI and `LineIndex` for the lifetime of that request, and is shared across all place-returning features (definition, declaration, type definition, implementation, references, workspace symbols, type and call hierarchies, workspace edits, rename, completion imports, code lenses, and inlay hints). Every `NavTarget` and `LibraryLocation` converts with `full_range` as declaration range and `focus_range` (its name) as selection range — so definition, workspace symbols, and document symbols agree on the same selection — and `LocationLink.originSelectionRange` is the range of the name the request was made on (`name_at` or `library_symbol_at`). Every `file:` and `vlie-lib:` URI is constructed through `vlie_lsp::uri` alone (never by string concatenation in handlers), and location conversion lives in `vlie-lsp` rather than `vlie-service` because `vlie-service` is unaware of URIs and the negotiated position encoding. Unconvertible targets return an LSP error rather than being silently dropped. Semantic token positions encode relative deltas and do not go through `Converter`.
+- **`vlie_lsp::document` (`REQ-9924`)**: No LSP document handler
+  branches on URI scheme; every document request runs through
+  `vlie_lsp::executor::on_document`, which resolves its URI once via
+  `locate` (main loop) and `Document::resolve` (snapshot) into
+  `Document::Workspace(SourceFile)` or
+  `Document::Library(Arc<LibraryDocument>)` (handling `vlie-lib:` URIs
+  and extracted cache copies identically). Extracted library copies
+  under `library_root` are never opened as workspace `SourceFile`s
+  because their classes would collide with classpath declarations and
+  produce false diagnostics; `didOpen` ignores them and
+  `document::locate` maps them to `Located::Library`. Library documents
+  produce no diagnostics, and handlers that edit or require body
+  analysis return empty or refuse on library documents.
+  `SyntaxDocument::Library` parses library text on demand per request
+  rather than caching parses in Salsa.
+- **`vlie_lsp::convert::Converter` (`REQ-6061, REQ-6062`)**: Each
+  request constructs one `Converter`, caching each workspace file's and
+  library document's URI and `LineIndex` for the lifetime of that
+  request, and is shared across all place-returning features
+  (definition, declaration, type definition, implementation, references,
+  workspace symbols, type and call hierarchies, workspace edits, rename,
+  completion imports, code lenses, and inlay hints). Every `NavTarget`
+  and `LibraryLocation` converts with `full_range` as declaration range
+  and `focus_range` (its name) as selection range — so definition,
+  workspace symbols, and document symbols agree on the same selection —
+  and `LocationLink.originSelectionRange` is the range of the name the
+  request was made on (`name_at` or `library_symbol_at`). Every `file:`
+  and `vlie-lib:` URI is constructed through `vlie_lsp::uri` alone
+  (never by string concatenation in handlers), and location conversion
+  lives in `vlie-lsp` rather than `vlie-service` because `vlie-service`
+  is unaware of URIs and the negotiated position encoding. Unconvertible
+  targets return an LSP error rather than being silently dropped.
+  Semantic token positions encode relative deltas and do not go through
+  `Converter`.
 
 ## Failure paths
 
-- Below a request's registration level (for example, `textDocument/definition` below `FullyParsed`), dynamic clients do not register the request and static clients receive `null` or empty when the underlying data is unavailable.
-- Unresolved names, missing declarations, or stale `ResolveItem::Anonymous` payloads after edits yield `null` or empty results.
-- `workspace/textDocumentContent` returns `-32602 InvalidParams` when given a non-`vlie-lib:` URI, an invalid or traversal document path, or a class absent from the current classpath.
-- Unconvertible files or unwritable cache-extracted library copies return `ResponseError` (`InternalError`) via `Converter`.
+- Below a request's registration level (for example,
+  `textDocument/definition` below `FullyParsed`), dynamic clients do not
+  register the request and static clients receive `null` or empty when
+  the underlying data is unavailable.
+- Unresolved names, missing declarations, or stale
+  `ResolveItem::Anonymous` payloads after edits yield `null` or empty
+  results.
+- `workspace/textDocumentContent` returns `-32602 InvalidParams` when
+  given a non-`vlie-lib:` URI, an invalid or traversal document path, or
+  a class absent from the current classpath.
+- Unconvertible files or unwritable cache-extracted library copies
+  return `ResponseError` (`InternalError`) via `Converter`.

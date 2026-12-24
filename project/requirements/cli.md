@@ -14,9 +14,12 @@ revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-The MCP server MUST NOT send a log message notification for a request that carries no log level.
+The MCP server MUST NOT send a log message notification for a request
+that carries no log level.
 
-Under MCP protocol revision 2026-07-28, unsolicited log notifications are forbidden because a client that requested no logs has no destination for them.
+Under MCP protocol revision 2026-07-28, unsolicited log notifications
+are forbidden because a client that requested no logs has no destination
+for them.
 
 ## REQ-0659
 
@@ -26,9 +29,12 @@ Under MCP protocol revision 2026-07-28, unsolicited log notifications are forbid
 - verification: static
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-Every custom JSON-RPC error code defined by the MCP server MUST lie in the inclusive range `-32000` to `-32019`.
+Every custom JSON-RPC error code defined by the MCP server MUST lie in
+the inclusive range `-32000` to `-32019`.
 
-MCP protocol revision 2026-07-28 reserves `-32020` through `-32099` for protocol-defined errors, so using codes in that range risks colliding with future protocol meanings.
+MCP protocol revision 2026-07-28 reserves `-32020` through `-32099` for
+protocol-defined errors, so using codes in that range risks colliding
+with future protocol meanings.
 
 ## REQ-0660
 
@@ -38,9 +44,13 @@ MCP protocol revision 2026-07-28 reserves `-32020` through `-32099` for protocol
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-When a tool call fails for a reason the model can correct, such as a target that matches no declaration or an invalid script argument, the MCP server MUST return a tool result marked as an error (`isError: true`) rather than a JSON-RPC protocol error.
+When a tool call fails for a reason the model can correct, such as a
+target that matches no declaration or an invalid script argument, the
+MCP server MUST return a tool result marked as an error
+(`isError: true`) rather than a JSON-RPC protocol error.
 
-A model sees tool results and can retry with corrected input, whereas a JSON-RPC protocol error reaches only the client host.
+A model sees tool results and can retry with corrected input, whereas a
+JSON-RPC protocol error reaches only the client host.
 
 ## REQ-0661
 
@@ -50,9 +60,12 @@ A model sees tool results and can retry with corrected input, whereas a JSON-RPC
 - verification: behavioural
 - tests: [tests/it/mcp_process.rs]
 
-`vlie mcp` MUST serve the Model Context Protocol over standard input and standard output (`stdio`).
+`vlie mcp` MUST serve the Model Context Protocol over standard input and
+standard output (`stdio`).
 
-Local agent hosts launch MCP servers as child processes communicating over stdio, while the `vlied` daemon IPC channel remains a private transport solely between Vlie processes.
+Local agent hosts launch MCP servers as child processes communicating
+over stdio, while the `vlied` daemon IPC channel remains a private
+transport solely between Vlie processes.
 
 ## REQ-0662
 
@@ -62,9 +75,13 @@ Local agent hosts launch MCP servers as child processes communicating over stdio
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-Every discovery, listing, and resource-read result returned by the MCP server MUST state its cache lifetime and scope (`ttlMs` and `cacheScope`).
+Every discovery, listing, and resource-read result returned by the MCP
+server MUST state its cache lifetime and scope (`ttlMs` and
+`cacheScope`).
 
-MCP protocol revision 2026-07-28 requires `ttlMs` and `cacheScope` on `server/discover`, list responses, and `resources/read` so clients know how long and for whom each result may be cached.
+MCP protocol revision 2026-07-28 requires `ttlMs` and `cacheScope` on
+`server/discover`, list responses, and `resources/read` so clients know
+how long and for whom each result may be cached.
 
 ## REQ-0668
 
@@ -73,9 +90,12 @@ MCP protocol revision 2026-07-28 requires `ttlMs` and `cacheScope` on `server/di
 - revised: 2026-12-19
 - verification: behavioural
 
-An agent MUST be able to obtain, through both the CLI and MCP, the diagnostics a source file would produce for caller-supplied text without writing that text to disk.
+An agent MUST be able to obtain, through both the CLI and MCP, the
+diagnostics a source file would produce for caller-supplied text without
+writing that text to disk.
 
-Evaluating proposed edits in memory avoids leaving broken or partially edited files on disk when a candidate change introduces errors.
+Evaluating proposed edits in memory avoids leaving broken or partially
+edited files on disk when a candidate change introduces errors.
 
 ## REQ-0670
 
@@ -84,9 +104,12 @@ Evaluating proposed edits in memory avoids leaving broken or partially edited fi
 - revised: 2026-12-19
 - verification: behavioural
 
-A command's exit code MUST reflect every diagnostic found at or above the configured failure threshold, including diagnostics omitted from printed output by a result limit.
+A command's exit code MUST reflect every diagnostic found at or above
+the configured failure threshold, including diagnostics omitted from
+printed output by a result limit.
 
-Omitting diagnostics to keep output bounded must never mask errors or turn a failing run into a passing exit code.
+Omitting diagnostics to keep output bounded must never mask errors or
+turn a failing run into a passing exit code.
 
 ## REQ-0671
 
@@ -96,9 +119,13 @@ Omitting diagnostics to keep output bounded must never mask errors or turn a fai
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-When an MCP request is invalid, the MCP server MUST answer it with a JSON-RPC error response.
+When an MCP request is invalid, the MCP server MUST answer it with a
+JSON-RPC error response.
 
-Invalid requests—such as malformed payloads, unknown methods, or invalid parameters—must be rejected as protocol-level JSON-RPC errors rather than tool success responses, keeping invalid-request failure semantics consistent with CLI usage errors (exit code 2).
+Invalid requests—such as malformed payloads, unknown methods, or invalid
+parameters—must be rejected as protocol-level JSON-RPC errors rather
+than tool success responses, keeping invalid-request failure semantics
+consistent with CLI usage errors (exit code 2).
 
 ## REQ-0675
 
@@ -108,9 +135,12 @@ Invalid requests—such as malformed payloads, unknown methods, or invalid param
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-`vlie check` MUST check the entire workspace when the caller passes `--all`.
+`vlie check` MUST check the entire workspace when the caller passes
+`--all`.
 
-Providing an explicit whole-workspace flag guarantees that CI jobs and full-project audits analyze every source file in the workspace regardless of the default check scope.
+Providing an explicit whole-workspace flag guarantees that CI jobs and
+full-project audits analyze every source file in the workspace
+regardless of the default check scope.
 
 ## REQ-0720
 
@@ -120,9 +150,14 @@ Providing an explicit whole-workspace flag guarantees that CI jobs and full-proj
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-Every service-layer query for definitions, references, implementations, symbols, hover text and inferred types, call and type hierarchies, and rename previews MUST be reachable from the CLI.
+Every service-layer query for definitions, references, implementations,
+symbols, hover text and inferred types, call and type hierarchies, and
+rename previews MUST be reachable from the CLI.
 
-Exposing the full navigation, inspection, and refactoring-preview capabilities on the command line enables headless workflows and agents without an active editor session to use the same semantic engine as the language server.
+Exposing the full navigation, inspection, and refactoring-preview
+capabilities on the command line enables headless workflows and agents
+without an active editor session to use the same semantic engine as the
+language server.
 
 ## REQ-0721
 
@@ -134,7 +169,10 @@ Exposing the full navigation, inspection, and refactoring-preview capabilities o
 
 `vlie --help` MUST print at most 1,200 characters.
 
-Keeping top-level help output concise (targeting roughly 300 tokens at approximately four characters per token) lets automated callers inspect the full CLI overview with minimal context overhead while delegating detailed flag documentation to each subcommand's `--help` output.
+Keeping top-level help output concise (targeting roughly 300 tokens at
+approximately four characters per token) lets automated callers inspect
+the full CLI overview with minimal context overhead while delegating
+detailed flag documentation to each subcommand's `--help` output.
 
 ## REQ-0722
 
@@ -143,9 +181,15 @@ Keeping top-level help output concise (targeting roughly 300 tokens at approxima
 - revised: 2026-12-19
 - verification: behavioural
 
-For identical input file texts, a command MUST produce the same output and exit code whether answered by the `vlied` daemon or executed standalone in process.
+For identical input file texts, a command MUST produce the same output
+and exit code whether answered by the `vlied` daemon or executed
+standalone in process.
 
-Because callers cannot observe which process served a request, daemon-backed and in-process executions must be observationally equivalent on identical file state; when disk-backed queries touch files with unsaved editor buffers, the response must clearly state that it reflects disk text rather than silently diverging.
+Because callers cannot observe which process served a request,
+daemon-backed and in-process executions must be observationally
+equivalent on identical file state; when disk-backed queries touch files
+with unsaved editor buffers, the response must clearly state that it
+reflects disk text rather than silently diverging.
 
 ## REQ-0723
 
@@ -155,9 +199,14 @@ Because callers cannot observe which process served a request, daemon-backed and
 - verification: behavioural
 - tests: [crates/vlie-service/src/target/tests.rs]
 
-When a caller-supplied target matches more than one declaration, the command MUST NOT answer for any single match and MUST instead list every matching candidate, each paired with an unambiguous target that uniquely identifies it.
+When a caller-supplied target matches more than one declaration, the
+command MUST NOT answer for any single match and MUST instead list every
+matching candidate, each paired with an unambiguous target that uniquely
+identifies it.
 
-Returning disambiguated candidates instead of guessing among overloads or duplicate names prevents callers from inspecting or editing the wrong declaration.
+Returning disambiguated candidates instead of guessing among overloads
+or duplicate names prevents callers from inspecting or editing the wrong
+declaration.
 
 ## REQ-0724
 
@@ -167,9 +216,14 @@ Returning disambiguated candidates instead of guessing among overloads or duplic
 - verification: behavioural
 - tests: [crates/vlie-service/src/target/tests.rs]
 
-Every declaration target printed by the CLI or MCP MUST resolve back to the exact same declaration when passed unchanged against the same file text.
+Every declaration target printed by the CLI or MCP MUST resolve back to
+the exact same declaration when passed unchanged against the same file
+text.
 
-Because callers chain operations by copying printed targets from one response into the next request, every emitted target form must be accepted by the target parser and resolve unambiguously to the declaration it was printed for.
+Because callers chain operations by copying printed targets from one
+response into the next request, every emitted target form must be
+accepted by the target parser and resolve unambiguously to the
+declaration it was printed for.
 
 ## REQ-0725
 
@@ -180,9 +234,13 @@ Because callers chain operations by copying printed targets from one response in
 - imposed: the owner's instruction of 2026-12-06
 - tests: [crates/vlie-service/src/target/tests.rs]
 
-Callers MUST be able to address a declaration without a line number using its qualified name, its simple name where unique, or its file path together with its simple name.
+Callers MUST be able to address a declaration without a line number
+using its qualified name, its simple name where unique, or its file path
+together with its simple name.
 
-Supporting line-independent target forms ensures that references to a declaration stay valid across edits that shift line numbers elsewhere in the file.
+Supporting line-independent target forms ensures that references to a
+declaration stay valid across edits that shift line numbers elsewhere in
+the file.
 
 ## REQ-0726
 
@@ -192,9 +250,14 @@ Supporting line-independent target forms ensures that references to a declaratio
 - verification: behavioural
 - tests: [crates/vlie-service/src/target/tests.rs]
 
-A Kotlin top-level function or property MUST be addressable both through its Kotlin package path and through the JVM file facade class visible to Java callers (including custom names declared with `@file:JvmName`).
+A Kotlin top-level function or property MUST be addressable both through
+its Kotlin package path and through the JVM file facade class visible to
+Java callers (including custom names declared with `@file:JvmName`).
 
-For example, a top-level declaration in `Users.kt` must resolve to the same symbol whether addressed as `com.acme.findUser` or through its JVM facade `com.acme.UsersKt#findUser`, so callers working from either Java or Kotlin reach the same declaration.
+For example, a top-level declaration in `Users.kt` must resolve to the
+same symbol whether addressed as `com.acme.findUser` or through its JVM
+facade `com.acme.UsersKt#findUser`, so callers working from either Java
+or Kotlin reach the same declaration.
 
 ## REQ-0727
 
@@ -204,9 +267,18 @@ For example, a top-level declaration in `Users.kt` must resolve to the same symb
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-Every command that lists results MUST cap its output at 50 results by default (including in `text`, `compact`, `json`, and `agent` formats) unless the caller sets another limit or explicitly lifts it, except in the code-scanning formats `sarif`, `github`, and `gitlab`, which MUST include every result unless the caller explicitly sets a limit.
+Every command that lists results MUST cap its output at 50 results by
+default (including in `text`, `compact`, `json`, and `agent` formats)
+unless the caller sets another limit or explicitly lifts it, except in
+the code-scanning formats `sarif`, `github`, and `gitlab`, which MUST
+include every result unless the caller explicitly sets a limit.
 
-Bounding default output prevents cascading diagnostics from a single root cause from flooding terminal or agent context, while keeping code-scanning uploads complete so scanning platforms do not auto-close omitted alerts. Applying a result limit must not omit available quick fixes from any diagnostic included in JSON output and must not alter the command's exit code.
+Bounding default output prevents cascading diagnostics from a single
+root cause from flooding terminal or agent context, while keeping
+code-scanning uploads complete so scanning platforms do not auto-close
+omitted alerts. Applying a result limit must not omit available quick
+fixes from any diagnostic included in JSON output and must not alter the
+command's exit code.
 
 ## REQ-0728
 
@@ -216,9 +288,15 @@ Bounding default output prevents cascading diagnostics from a single root cause 
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-When a result limit truncates a list of diagnostics, the retained diagnostics MUST be selected by highest severity first (error before warning before information before hint), with ties broken by the deterministic output order of file path, line, column, and diagnostic code, and MUST be emitted in that deterministic order.
+When a result limit truncates a list of diagnostics, the retained
+diagnostics MUST be selected by highest severity first (error before
+warning before information before hint), with ties broken by the
+deterministic output order of file path, line, column, and diagnostic
+code, and MUST be emitted in that deterministic order.
 
-Selecting by severity ensures critical errors are never displaced by lower-severity findings, while emitting the retained set in deterministic file-position order preserves reproducible output.
+Selecting by severity ensures critical errors are never displaced by
+lower-severity findings, while emitting the retained set in
+deterministic file-position order preserves reproducible output.
 
 ## REQ-0729
 
@@ -227,11 +305,19 @@ Selecting by severity ensures critical errors are never displaced by lower-sever
 - revised: 2026-12-20
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/trust_cli.rs, tests/it/sync_cli.rs, tests/it/exit_codes.rs, src/usage.rs, crates/vlied/src/main.rs, src/cli.rs]
+- tests: [tests/it/trust_cli.rs, tests/it/sync_cli.rs,
+  tests/it/exit_codes.rs, src/usage.rs, crates/vlied/src/main.rs,
+  src/cli.rs]
 
-For every CLI command other than the LSP server, the process exit code alone MUST distinguish a clean run (`0`), a run that found diagnostics at or above the failure threshold (`1`), a failed run such as a usage, configuration, trust, or internal error (`2`), and a target that matches no declaration or more than one declaration (`3`).
+For every CLI command other than the LSP server, the process exit code
+alone MUST distinguish a clean run (`0`), a run that found diagnostics
+at or above the failure threshold (`1`), a failed run such as a usage,
+configuration, trust, or internal error (`2`), and a target that matches
+no declaration or more than one declaration (`3`).
 
-Callers and automated agents retry after a failed run, fix source code after diagnostics, and refine the target after a miss or ambiguity, so they MUST NOT have to parse text output to distinguish these outcomes.
+Callers and automated agents retry after a failed run, fix source code
+after diagnostics, and refine the target after a miss or ambiguity, so
+they MUST NOT have to parse text output to distinguish these outcomes.
 
 ## REQ-0730
 
@@ -242,9 +328,15 @@ Callers and automated agents retry after a failed run, fix source code after dia
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 - imposed: the owner's instruction of 2026-12-06
 
-When a result limit or size bound omits results, the CLI command or MCP tool MUST report how many results were omitted and across how many files on a channel separate from the results themselves (such as standard error for CLI commands or a dedicated summary field or block for MCP).
+When a result limit or size bound omits results, the CLI command or MCP
+tool MUST report how many results were omitted and across how many files
+on a channel separate from the results themselves (such as standard
+error for CLI commands or a dedicated summary field or block for MCP).
 
-Without an omission count, a caller or automated agent cannot distinguish a truncated list from a complete one, and mixing truncation notices into the primary result payload breaks machine-readable output formats.
+Without an omission count, a caller or automated agent cannot
+distinguish a truncated list from a complete one, and mixing truncation
+notices into the primary result payload breaks machine-readable output
+formats.
 
 ## REQ-0731
 
@@ -254,9 +346,15 @@ Without an omission count, a caller or automated agent cannot distinguish a trun
 - verification: behavioural
 - tests: [tests/it/exit_codes.rs, src/usage.rs, src/cli.rs]
 
-Every CLI command MUST report a usage error by printing `vlie: <what was wrong>` and the command's one-line usage to standard error with no diagnostic code and exiting with code `2`.
+Every CLI command MUST report a usage error by printing
+`vlie: <what was wrong>` and the command's one-line usage to standard
+error with no diagnostic code and exiting with code `2`.
 
-Reporting usage errors uniformly across all commands (including `vlie check`, `vlie sync`, and all other subcommands) lets callers distinguish invalid invocations from diagnostic findings without parsing command-specific text, and omitting a diagnostic code keeps the `J`/`K` diagnostic code space reserved for source diagnostics.
+Reporting usage errors uniformly across all commands (including
+`vlie check`, `vlie sync`, and all other subcommands) lets callers
+distinguish invalid invocations from diagnostic findings without parsing
+command-specific text, and omitting a diagnostic code keeps the `J`/`K`
+diagnostic code space reserved for source diagnostics.
 
 ## REQ-0732
 
@@ -265,9 +363,14 @@ Reporting usage errors uniformly across all commands (including `vlie check`, `v
 - revised: 2026-12-19
 - verification: behavioural
 
-Every offered diagnostic fix MUST carry a stable identifier that remains identical across runs and releases for the same kind of fix on the same diagnostic.
+Every offered diagnostic fix MUST carry a stable identifier that remains
+identical across runs and releases for the same kind of fix on the same
+diagnostic.
 
-Callers and automated agents apply a fix in a subsequent invocation after inspecting diagnostics, so identifying fixes by a stable machine-readable key rather than a human-readable title prevents wording changes from breaking fix application.
+Callers and automated agents apply a fix in a subsequent invocation
+after inspecting diagnostics, so identifying fixes by a stable
+machine-readable key rather than a human-readable title prevents wording
+changes from breaking fix application.
 
 ## REQ-0733
 
@@ -277,9 +380,15 @@ Callers and automated agents apply a fix in a subsequent invocation after inspec
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-The CLI's default `text` output format MUST display, underneath each diagnostic, the complete shell-safe command to apply each offered fix (showing up to three fix lines per diagnostic and summarizing any overflow), while the `compact` format MUST remain one line per diagnostic with no fix lines.
+The CLI's default `text` output format MUST display, underneath each
+diagnostic, the complete shell-safe command to apply each offered fix
+(showing up to three fix lines per diagnostic and summarizing any
+overflow), while the `compact` format MUST remain one line per
+diagnostic with no fix lines.
 
-Showing ready-to-run fix commands directly beneath each diagnostic lets a caller or automated agent resolve the diagnostic in its next call without an extra round trip to discover available fixes.
+Showing ready-to-run fix commands directly beneath each diagnostic lets
+a caller or automated agent resolve the diagnostic in its next call
+without an extra round trip to discover available fixes.
 
 ## REQ-0734
 
@@ -289,9 +398,17 @@ Showing ready-to-run fix commands directly beneath each diagnostic lets a caller
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-When `vlie check` is invoked with no path arguments and no scope option, it MUST report diagnostics for every source file changed in the working tree relative to `HEAD` together with every dependent workspace file whose diagnostics those changes can alter.
+When `vlie check` is invoked with no path arguments and no scope option,
+it MUST report diagnostics for every source file changed in the working
+tree relative to `HEAD` together with every dependent workspace file
+whose diagnostics those changes can alter.
 
-Editing a declaration signature can break untouched callers, subtypes, or inferred types elsewhere in the workspace, so checking only edited files misses errors introduced by the edit. Explicit whole-workspace analysis remains available via `--all` or path arguments, whereas `--changed-since` continues to scope analysis strictly to the changed files without dependent expansion.
+Editing a declaration signature can break untouched callers, subtypes,
+or inferred types elsewhere in the workspace, so checking only edited
+files misses errors introduced by the edit. Explicit whole-workspace
+analysis remains available via `--all` or path arguments, whereas
+`--changed-since` continues to scope analysis strictly to the changed
+files without dependent expansion.
 
 ## REQ-0735
 
@@ -302,9 +419,12 @@ Editing a declaration signature can break untouched callers, subtypes, or inferr
 - tests: [tests/it/smoke.rs, tests/it/trust_cli.rs, src/terminal.rs]
 - imposed: the owner's instruction of 2026-12-06
 
-When its standard input or output is not a terminal, a command MUST NOT wait for an answer from the user.
+When its standard input or output is not a terminal, a command MUST NOT
+wait for an answer from the user.
 
-An agent runs commands through a shell with no one to answer, so a prompt hangs its session until a timeout (the owner's instruction of 2026-12-06).
+An agent runs commands through a shell with no one to answer, so a
+prompt hangs its session until a timeout (the owner's instruction of
+2026-12-06).
 
 ## REQ-0736
 
@@ -315,9 +435,13 @@ An agent runs commands through a shell with no one to answer, so a prompt hangs 
 - tests: [tests/it/smoke.rs, tests/it/trust_cli.rs, src/terminal.rs]
 - imposed: the owner's instruction of 2026-12-06
 
-When standard output is not a terminal and the caller has not explicitly requested color (such as via `--color always`), a CLI command MUST NOT emit ANSI color codes, progress bars, or box-drawing characters.
+When standard output is not a terminal and the caller has not explicitly
+requested color (such as via `--color always`), a CLI command MUST NOT
+emit ANSI color codes, progress bars, or box-drawing characters.
 
-Decorative terminal sequences add noise and consume tokens when output is piped to scripts, logs, or automated agents without conveying semantic information.
+Decorative terminal sequences add noise and consume tokens when output
+is piped to scripts, logs, or automated agents without conveying
+semantic information.
 
 ## REQ-0742
 
@@ -327,9 +451,13 @@ Decorative terminal sequences add noise and consume tokens when output is piped 
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-The MCP server MUST serve clients speaking MCP protocol revision `2026-07-28` and clients speaking revision `2025-11-25`.
+The MCP server MUST serve clients speaking MCP protocol revision
+`2026-07-28` and clients speaking revision `2025-11-25`.
 
-Protocol revision `2026-07-28` removes the mandatory `initialize` handshake required by `2025-11-25`, so the server MUST accept handshake-free `2026-07-28` requests while still answering `initialize` from `2025-11-25` clients.
+Protocol revision `2026-07-28` removes the mandatory `initialize`
+handshake required by `2025-11-25`, so the server MUST accept
+handshake-free `2026-07-28` requests while still answering `initialize`
+from `2025-11-25` clients.
 
 ## REQ-0743
 
@@ -339,9 +467,13 @@ Protocol revision `2026-07-28` removes the mandatory `initialize` handshake requ
 - verification: behavioural
 - tests: [tests/it/mcp_process.rs]
 
-When running over the stdio transport, the MCP server MUST write nothing to standard output other than valid MCP protocol messages, directing all logs and diagnostics to standard error.
+When running over the stdio transport, the MCP server MUST write nothing
+to standard output other than valid MCP protocol messages, directing all
+logs and diagnostics to standard error.
 
-The MCP stdio transport uses standard output exclusively for framed protocol messages, so even a single stray log line corrupts client framing.
+The MCP stdio transport uses standard output exclusively for framed
+protocol messages, so even a single stray log line corrupts client
+framing.
 
 ## REQ-0744
 
@@ -351,9 +483,13 @@ The MCP stdio transport uses standard output exclusively for framed protocol mes
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-The result of an MCP tool call MUST NOT depend on implicit per-connection state; it MUST depend solely on the target workspace state and the call's own arguments.
+The result of an MCP tool call MUST NOT depend on implicit
+per-connection state; it MUST depend solely on the target workspace
+state and the call's own arguments.
 
-MCP protocol revision `2026-07-28` has no protocol-level session, so any state that spans calls must be passed as an explicit handle, while sharing warm analysis caches across calls and clients remains permitted.
+MCP protocol revision `2026-07-28` has no protocol-level session, so any
+state that spans calls must be passed as an explicit handle, while
+sharing warm analysis caches across calls and clients remains permitted.
 
 ## REQ-0745
 
@@ -361,11 +497,15 @@ MCP protocol revision `2026-07-28` has no protocol-level session, so any state t
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs, tests/it/mcp_process.rs]
+- tests: [crates/vlie-mcp/tests/it/conformance.rs,
+  tests/it/mcp_process.rs]
 
-The MCP server MUST determine its target workspace from its launch configuration or from an explicit tool argument, and MUST NOT derive its workspace from MCP client roots.
+The MCP server MUST determine its target workspace from its launch
+configuration or from an explicit tool argument, and MUST NOT derive its
+workspace from MCP client roots.
 
-MCP protocol revision `2026-07-28` deprecates client roots in favor of explicit server configuration or per-call directory arguments.
+MCP protocol revision `2026-07-28` deprecates client roots in favor of
+explicit server configuration or per-call directory arguments.
 
 ## REQ-0746
 
@@ -375,9 +515,13 @@ MCP protocol revision `2026-07-28` deprecates client roots in favor of explicit 
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-An MCP tool that returns diagnostics MUST include in its structured content the same diagnostic objects produced by the CLI's JSON output format, accompanied by a text rendering of the same results.
+An MCP tool that returns diagnostics MUST include in its structured
+content the same diagnostic objects produced by the CLI's JSON output
+format, accompanied by a text rendering of the same results.
 
-Returning both structured content and a corresponding text block ensures schema-validating MCP clients and text-displaying model clients receive identical diagnostic information.
+Returning both structured content and a corresponding text block ensures
+schema-validating MCP clients and text-displaying model clients receive
+identical diagnostic information.
 
 ## REQ-0747
 
@@ -386,9 +530,14 @@ Returning both structured content and a corresponding text block ensures schema-
 - revised: 2026-12-19
 - verification: behavioural
 
-An MCP tool capable of modifying workspace files MUST NOT write or mutate any file on disk unless the tool call explicitly requests applying changes (for example via an explicit `apply` argument set to `true`), defaulting to a read-only preview.
+An MCP tool capable of modifying workspace files MUST NOT write or
+mutate any file on disk unless the tool call explicitly requests
+applying changes (for example via an explicit `apply` argument set to
+`true`), defaulting to a read-only preview.
 
-Because MCP clients treat tool annotations as untrusted hints rather than enforced access controls, server-side refusal is the only reliable safeguard against unintended file modifications.
+Because MCP clients treat tool annotations as untrusted hints rather
+than enforced access controls, server-side refusal is the only reliable
+safeguard against unintended file modifications.
 
 ## REQ-0748
 
@@ -398,9 +547,14 @@ Because MCP clients treat tool annotations as untrusted hints rather than enforc
 - verification: static
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-An MCP tool that can change files MUST declare itself destructive (`destructiveHint: true`) and not read-only (`readOnlyHint: false`).
+An MCP tool that can change files MUST declare itself destructive
+(`destructiveHint: true`) and not read-only (`readOnlyHint: false`).
 
-MCP tool annotations are client-facing hints rather than an enforcement boundary, so marking a writing tool as read-only misleads clients and users about its side effects; actual write protection is enforced server-side by refusing writes unless the caller explicitly requests them.
+MCP tool annotations are client-facing hints rather than an enforcement
+boundary, so marking a writing tool as read-only misleads clients and
+users about its side effects; actual write protection is enforced
+server-side by refusing writes unless the caller explicitly requests
+them.
 
 ## REQ-0749
 
@@ -410,9 +564,12 @@ MCP tool annotations are client-facing hints rather than an enforcement boundary
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-When a client cancels an MCP request, the server MUST stop that request's work and send no response to it.
+When a client cancels an MCP request, the server MUST stop that
+request's work and send no response to it.
 
-Stopping the in-flight work promptly releases workspace analysis resources that subsequent requests wait on, and suppressing the response conforms to MCP cancellation semantics.
+Stopping the in-flight work promptly releases workspace analysis
+resources that subsequent requests wait on, and suppressing the response
+conforms to MCP cancellation semantics.
 
 ## REQ-0750
 
@@ -422,9 +579,13 @@ Stopping the in-flight work promptly releases workspace analysis resources that 
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-A long-running MCP tool MUST send progress notifications only for a request that carries a progress token, and MUST NOT send progress notifications after delivering the request's result.
+A long-running MCP tool MUST send progress notifications only for a
+request that carries a progress token, and MUST NOT send progress
+notifications after delivering the request's result.
 
-Clients that do not provide a progress token have no channel to associate or display unsolicited progress updates, and notifications sent after the final result violate MCP progress ordering.
+Clients that do not provide a progress token have no channel to
+associate or display unsolicited progress updates, and notifications
+sent after the final result violate MCP progress ordering.
 
 ## REQ-0751
 
@@ -434,9 +595,13 @@ Clients that do not provide a progress token have no channel to associate or dis
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-Every MCP tool result MUST fit within a server-enforced output size bound.
+Every MCP tool result MUST fit within a server-enforced output size
+bound.
 
-MCP pagination does not cover tool-call responses and clients impose their own hard output caps, so bounding responses on the server keeps results usable while allowing the server to report how many omitted items were excluded.
+MCP pagination does not cover tool-call responses and clients impose
+their own hard output caps, so bounding responses on the server keeps
+results usable while allowing the server to report how many omitted
+items were excluded.
 
 ## REQ-0752
 
@@ -446,9 +611,12 @@ MCP pagination does not cover tool-call responses and clients impose their own h
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-The MCP server MUST list its tools in the same deterministic order on every `tools/list` call for the same set of tools.
+The MCP server MUST list its tools in the same deterministic order on
+every `tools/list` call for the same set of tools.
 
-Deterministic tool ordering satisfies the MCP protocol specification and avoids spurious client diffing or prompt-cache invalidation across repeated listings.
+Deterministic tool ordering satisfies the MCP protocol specification and
+avoids spurious client diffing or prompt-cache invalidation across
+repeated listings.
 
 ## REQ-0753
 
@@ -458,9 +626,12 @@ Deterministic tool ordering satisfies the MCP protocol specification and avoids 
 - verification: static
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-Every MCP tool name MUST be 1 to 128 characters drawn exclusively from `A-Z`, `a-z`, `0-9`, `_`, `-`, and `.`, and MUST be unique within the server.
+Every MCP tool name MUST be 1 to 128 characters drawn exclusively from
+`A-Z`, `a-z`, `0-9`, `_`, `-`, and `.`, and MUST be unique within the
+server.
 
-Tool names outside the MCP specification's allowed length or character set risk being rejected or renamed unpredictably by MCP clients.
+Tool names outside the MCP specification's allowed length or character
+set risk being rejected or renamed unpredictably by MCP clients.
 
 ## REQ-0754
 
@@ -469,9 +640,12 @@ Tool names outside the MCP specification's allowed length or character set risk 
 - revised: 2026-12-19
 - verification: behavioural
 
-When an MCP tool that can change files is called without an explicit request to write, it MUST return the edits it would make as a diff without modifying files on disk.
+When an MCP tool that can change files is called without an explicit
+request to write, it MUST return the edits it would make as a diff
+without modifying files on disk.
 
-Returning a diff lets the caller review the exact proposed edits and decide whether to apply them without re-reading the target source files.
+Returning a diff lets the caller review the exact proposed edits and
+decide whether to apply them without re-reading the target source files.
 
 ## REQ-3200
 
@@ -481,9 +655,15 @@ Returning a diff lets the caller review the exact proposed edits and decide whet
 - verification: judgement
 - verifier: person
 
-Every `vlie` CLI subcommand MUST delegate analysis to the same shared analysis and service-layer entry points—hosted by `vlied` or invoked directly through `vlie-analysis` and `vlie-service`—that the LSP server uses, with no separate CLI-only analysis implementation.
+Every `vlie` CLI subcommand MUST delegate analysis to the same shared
+analysis and service-layer entry points—hosted by `vlied` or invoked
+directly through `vlie-analysis` and `vlie-service`—that the LSP server
+uses, with no separate CLI-only analysis implementation.
 
-Sharing one analysis pipeline between CLI subcommands, the LSP server, and the `vlied` daemon guarantees that diagnostics, navigation, and refactorings produce identical results across editors, CI, and scripts without behavioral drift.
+Sharing one analysis pipeline between CLI subcommands, the LSP server,
+and the `vlied` daemon guarantees that diagnostics, navigation, and
+refactorings produce identical results across editors, CI, and scripts
+without behavioral drift.
 
 ## REQ-3201
 
@@ -493,7 +673,8 @@ Sharing one analysis pipeline between CLI subcommands, the LSP server, and the `
 - verification: static
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-Configuration loading, file discovery, and output formatting MUST run without a JVM.
+Configuration loading, file discovery, and output formatting MUST run
+without a JVM.
 
 ## REQ-3203
 
@@ -503,7 +684,9 @@ Configuration loading, file discovery, and output formatting MUST run without a 
 - verification: behavioural
 - tests: [crates/vlied/src/fmt.rs, tests/it/smoke.rs]
 
-`vlie fmt` MUST exit with `0` on success or when check mode finds nothing to change, `1` when `--check` finds unformatted files, and `2` on an error.
+`vlie fmt` MUST exit with `0` on success or when check mode finds
+nothing to change, `1` when `--check` finds unformatted files, and `2`
+on an error.
 
 ## REQ-3204
 
@@ -513,7 +696,8 @@ Configuration loading, file discovery, and output formatting MUST run without a 
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-When `vlie sync` fails to extract the project model, it MUST exit with a non-zero code; on success it writes `.vlie/project.json`.
+When `vlie sync` fails to extract the project model, it MUST exit with a
+non-zero code; on success it writes `.vlie/project.json`.
 
 ## REQ-3205
 
@@ -523,7 +707,9 @@ When `vlie sync` fails to extract the project model, it MUST exit with a non-zer
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-`vlie check` MUST take its analysis worker count from the first of `--jobs`, `VLIE_JOBS`, `[analysis] jobs`, and auto-detection that is set.
+`vlie check` MUST take its analysis worker count from the first of
+`--jobs`, `VLIE_JOBS`, `[analysis] jobs`, and auto-detection that is
+set.
 
 ## REQ-3206
 
@@ -533,7 +719,9 @@ When `vlie sync` fails to extract the project model, it MUST exit with a non-zer
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-A job count of `0` on any surface MUST mean auto-detect, so a higher-precedence surface can override a fixed lower-precedence value with "detect it".
+A job count of `0` on any surface MUST mean auto-detect, so a
+higher-precedence surface can override a fixed lower-precedence value
+with "detect it".
 
 ## REQ-3207
 
@@ -543,7 +731,8 @@ A job count of `0` on any surface MUST mean auto-detect, so a higher-precedence 
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-A job count of `1` MUST run analysis on a serial path, not on a pool of one worker.
+A job count of `1` MUST run analysis on a serial path, not on a pool of
+one worker.
 
 ## REQ-3208
 
@@ -553,7 +742,9 @@ A job count of `1` MUST run analysis on a serial path, not on a pool of one work
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-Job-count auto-detection MUST honor cgroup CPU quotas and thread affinity, so a 2-CPU container on a 64-core host does not start 64 workers.
+Job-count auto-detection MUST honor cgroup CPU quotas and thread
+affinity, so a 2-CPU container on a 64-core host does not start 64
+workers.
 
 ## REQ-3209
 
@@ -563,7 +754,8 @@ Job-count auto-detection MUST honor cgroup CPU quotas and thread affinity, so a 
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-`vlie check` MUST report the job count it chose and the surface that set it, for example `analysis: 8 jobs (--jobs)`.
+`vlie check` MUST report the job count it chose and the surface that set
+it, for example `analysis: 8 jobs (--jobs)`.
 
 ## REQ-3210
 
@@ -573,7 +765,8 @@ Job-count auto-detection MUST honor cgroup CPU quotas and thread affinity, so a 
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-When `vlie check` receives `--file <PATH>`, it MUST index the whole workspace and run analysis only for the file `<PATH>` names.
+When `vlie check` receives `--file <PATH>`, it MUST index the whole
+workspace and run analysis only for the file `<PATH>` names.
 
 ## REQ-3211
 
@@ -583,7 +776,9 @@ When `vlie check` receives `--file <PATH>`, it MUST index the whole workspace an
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-When `vlie check` receives `--min-severity <SEVERITY>`, it MUST drop every diagnostic below that severity before formatting, so nothing below the floor is serialized or written.
+When `vlie check` receives `--min-severity <SEVERITY>`, it MUST drop
+every diagnostic below that severity before formatting, so nothing below
+the floor is serialized or written.
 
 ## REQ-3212
 
@@ -593,7 +788,8 @@ When `vlie check` receives `--min-severity <SEVERITY>`, it MUST drop every diagn
 - verification: behavioural
 - tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
-The `json` output format MUST keep its schema, one diagnostic object per line, unchanged across minor versions.
+The `json` output format MUST keep its schema, one diagnostic object per
+line, unchanged across minor versions.
 
 ## REQ-3213
 
@@ -601,9 +797,11 @@ The `json` output format MUST keep its schema, one diagnostic object per line, u
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs,
+  tests/it/smoke.rs]
 
-The `json` output format MUST express `range` as 0-indexed line and character offsets, following the LSP convention.
+The `json` output format MUST express `range` as 0-indexed line and
+character offsets, following the LSP convention.
 
 ## REQ-3214
 
@@ -613,7 +811,9 @@ The `json` output format MUST express `range` as 0-indexed line and character of
 - verification: behavioural
 - tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
-The `compact` output format MUST print one diagnostic per line as `file:startLine:startCol:endLine:endCol: severity: code: message`, with 1-indexed values and no ANSI sequences.
+The `compact` output format MUST print one diagnostic per line as
+`file:startLine:startCol:endLine:endCol: severity: code: message`, with
+1-indexed values and no ANSI sequences.
 
 ## REQ-3216
 
@@ -623,7 +823,9 @@ The `compact` output format MUST print one diagnostic per line as `file:startLin
 - verification: behavioural
 - tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
-Every output format MUST be deterministic: no timestamps, diagnostics sorted by `(file, line, col, code)`, and SARIF `resultId` derived from a hash of file, range, and code instead of a random identifier.
+Every output format MUST be deterministic: no timestamps, diagnostics
+sorted by `(file, line, col, code)`, and SARIF `resultId` derived from a
+hash of file, range, and code instead of a random identifier.
 
 ## REQ-3217
 
@@ -633,7 +835,8 @@ Every output format MUST be deterministic: no timestamps, diagnostics sorted by 
 - verification: behavioural
 - tests: [crates/vlied/src/lib.rs, crates/vlied/src/output/tests.rs]
 
-Every output format MUST print file paths relative to the project root, or as `<stdin>` in stdin mode.
+Every output format MUST print file paths relative to the project root,
+or as `<stdin>` in stdin mode.
 
 ## REQ-3218
 
@@ -643,7 +846,9 @@ Every output format MUST print file paths relative to the project root, or as `<
 - verification: behavioural
 - tests: [crates/vlied/src/agent.rs, tests/it/smoke.rs]
 
-Every line of the `agent` output format MUST carry `"schema_version": 1`, so a consumer can detect a breaking change without an out-of-band contract.
+Every line of the `agent` output format MUST carry
+`"schema_version": 1`, so a consumer can detect a breaking change
+without an out-of-band contract.
 
 ## REQ-3219
 
@@ -653,7 +858,8 @@ Every line of the `agent` output format MUST carry `"schema_version": 1`, so a c
 - verification: behavioural
 - tests: [crates/vlied/src/agent.rs]
 
-The `agent` format's `partial_ast` MUST stop recursing at 8 levels and mark a node at the cap with `"truncated": true` and no children.
+The `agent` format's `partial_ast` MUST stop recursing at 8 levels and
+mark a node at the cap with `"truncated": true` and no children.
 
 ## REQ-3220
 
@@ -663,7 +869,8 @@ The `agent` format's `partial_ast` MUST stop recursing at 8 levels and mark a no
 - verification: behavioural
 - tests: [crates/vlied/src/cst_dump.rs, tests/it/check_cli.rs]
 
-When `vlie check` receives `--dump-cst`, it MUST emit the CST as a JSON tree of node kinds and byte ranges, run no analysis, and exit with `0`.
+When `vlie check` receives `--dump-cst`, it MUST emit the CST as a JSON
+tree of node kinds and byte ranges, run no analysis, and exit with `0`.
 
 ## REQ-3221
 
@@ -672,7 +879,9 @@ When `vlie check` receives `--dump-cst`, it MUST emit the CST as a JSON tree of 
 - revised: 2026-12-19
 - verification: behavioural
 
-Baseline suppression MUST match a diagnostic to a baseline entry by `(file, code, message)`, not by line number, so an unrelated refactor does not invalidate the baseline.
+Baseline suppression MUST match a diagnostic to a baseline entry by
+`(file, code, message)`, not by line number, so an unrelated refactor
+does not invalidate the baseline.
 
 ## REQ-3222
 
@@ -682,7 +891,9 @@ Baseline suppression MUST match a diagnostic to a baseline entry by `(file, code
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-When `vlie check` receives `--changed-since <REF>`, it MUST analyze only the `.java` and `.kt` files changed between `git merge-base HEAD <REF>` and `HEAD`.
+When `vlie check` receives `--changed-since <REF>`, it MUST analyze only
+the `.java` and `.kt` files changed between `git merge-base HEAD <REF>`
+and `HEAD`.
 
 ## REQ-3223
 
@@ -692,7 +903,8 @@ When `vlie check` receives `--changed-since <REF>`, it MUST analyze only the `.j
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-When no paths are given, file discovery MUST skip files that a `.gitignore` excludes.
+When no paths are given, file discovery MUST skip files that a
+`.gitignore` excludes.
 
 ## REQ-3224
 
@@ -702,7 +914,9 @@ When no paths are given, file discovery MUST skip files that a `.gitignore` excl
 - verification: behavioural
 - tests: [tests/it/smoke.rs]
 
-`vlie check --fail-on <SEVERITY>` MUST exit non-zero exactly when a diagnostic at or above that severity is reported, with `error` as the default threshold.
+`vlie check --fail-on <SEVERITY>` MUST exit non-zero exactly when a
+diagnostic at or above that severity is reported, with `error` as the
+default threshold.
 
 ## REQ-3225
 
@@ -712,7 +926,8 @@ When no paths are given, file discovery MUST skip files that a `.gitignore` excl
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report `"<stdin>"` as the `file` field of every diagnostic.
+In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report
+`"<stdin>"` as the `file` field of every diagnostic.
 
 ## REQ-3226
 
@@ -722,7 +937,8 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report `"<stdin>"
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the exit codes of file-based mode.
+In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the
+exit codes of file-based mode.
 
 ## REQ-3227
 
@@ -730,9 +946,13 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the exit code
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs, tests/it/exit_codes.rs, crates/vlied/src/lib.rs]
+- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs,
+  tests/it/exit_codes.rs, crates/vlied/src/lib.rs]
 
-`vlie check` MUST exit with `2` on a configuration error, invalid arguments, a missing file, or an internal failure (including analysis canceled before every file was checked), so a caller can tell a run that failed from a run that found diagnostics.
+`vlie check` MUST exit with `2` on a configuration error, invalid
+arguments, a missing file, or an internal failure (including analysis
+canceled before every file was checked), so a caller can tell a run that
+failed from a run that found diagnostics.
 
 ## REQ-3228
 
@@ -742,7 +962,10 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the exit code
 - verification: behavioural
 - tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
-The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule per distinct diagnostic code and one result per diagnostic, mapping severity `error` to level `error`, `warning` to `warning`, and both `suggestion` and `hint` to `note`.
+The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule
+per distinct diagnostic code and one result per diagnostic, mapping
+severity `error` to level `error`, `warning` to `warning`, and both
+`suggestion` and `hint` to `note`.
 
 ## REQ-3230
 
@@ -750,9 +973,12 @@ The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule per dis
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs,
+  tests/it/smoke.rs]
 
-`vlie check --format agent` MUST write the `agent` output format, one JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`, `expected_tokens`, and `recovery`.
+`vlie check --format agent` MUST write the `agent` output format, one
+JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
+`expected_tokens`, and `recovery`.
 
 ## REQ-6221
 
@@ -762,7 +988,15 @@ The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule per dis
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
-Vlie MUST provide both direct fast CLI subcommands (including atomic batch fix, refactor, and rename) and a single-tool Starlark MCP server (`vlie_eval` paired with an API reference resource) backed by an atomic transactional edit engine supporting `read_only`, `dry_run`, and `commit` modes with in-memory Salsa overlay verification and compare-and-swap rollback. The direct subcommands MUST include `vlie fmt --organize-imports`, which organizes the imports of each selected Java and Kotlin file before formatting it and reports both changes under `--check` and `--diff`.
+Vlie MUST provide both direct fast CLI subcommands (including atomic
+batch fix, refactor, and rename) and a single-tool Starlark MCP server
+(`vlie_eval` paired with an API reference resource) backed by an atomic
+transactional edit engine supporting `read_only`, `dry_run`, and
+`commit` modes with in-memory Salsa overlay verification and
+compare-and-swap rollback. The direct subcommands MUST include
+`vlie fmt --organize-imports`, which organizes the imports of each
+selected Java and Kotlin file before formatting it and reports both
+changes under `--check` and `--diff`.
 
 ## REQ-6225
 
@@ -771,7 +1005,10 @@ Vlie MUST provide both direct fast CLI subcommands (including atomic batch fix, 
 - revised: 2026-12-19
 - verification: behavioural
 
-Vlie MUST provide `vlie agent setup`, `update`, `status`, and `uninstall` commands that detect, configure, and update Vlie MCP wiring and installed Agent Skills idempotently across supported AI coding agents.
+Vlie MUST provide `vlie agent setup`, `update`, `status`, and
+`uninstall` commands that detect, configure, and update Vlie MCP wiring
+and installed Agent Skills idempotently across supported AI coding
+agents.
 
 ## REQ-6226
 
@@ -781,7 +1018,9 @@ Vlie MUST provide `vlie agent setup`, `update`, `status`, and `uninstall` comman
 - verification: static
 - tests: [src/skills_check.rs, crates/vlie-xtask/src/verify.rs]
 
-Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`, `vlie-mcp`, and `vlie-starlark`) teaching agents exact CLI flags, single-tool Starlark MCP idioms, and transactional editing workflows.
+Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
+`vlie-mcp`, and `vlie-starlark`) teaching agents exact CLI flags,
+single-tool Starlark MCP idioms, and transactional editing workflows.
 
 ## REQ-8851
 
@@ -789,9 +1028,15 @@ Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`, `vlie-mcp`,
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, crates/vlied/src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, crates/vlied/src/fmt.rs,
+  tests/it/smoke.rs]
 
-Every CLI command SHOULD accept source on stdin with `--stdin --language <lang>` and write results to stdout, so agents need no temporary files. `vlie fmt --stdin` MUST also accept `--stdin-filepath <PATH>`, resolving its settings against that path as for a file on disk and taking the language from its extension unless `--language` is given.
+Every CLI command SHOULD accept source on stdin with
+`--stdin --language <lang>` and write results to stdout, so agents need
+no temporary files. `vlie fmt --stdin` MUST also accept
+`--stdin-filepath <PATH>`, resolving its settings against that path as
+for a file on disk and taking the language from its extension unless
+`--language` is given.
 
 ## REQ-8852
 
@@ -799,7 +1044,8 @@ Every CLI command SHOULD accept source on stdin with `--stdin --language <lang>`
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, crates/vlied/src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/main.rs, crates/vlied/src/fmt.rs,
+  tests/it/smoke.rs]
 
 CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 
@@ -810,7 +1056,9 @@ CLI file discovery MUST respect `.gitignore` and accept glob patterns.
 - revised: 2026-12-19
 - verification: behavioural
 
-The CLI MUST find its configuration by searching the workspace root, then parent directories, then the home directory, unless `--config <PATH>` names a file.
+The CLI MUST find its configuration by searching the workspace root,
+then parent directories, then the home directory, unless
+`--config <PATH>` names a file.
 
 ## REQ-8854
 
@@ -820,7 +1068,8 @@ The CLI MUST find its configuration by searching the workspace root, then parent
 - verification: behavioural
 - tests: [tests/it/smoke.rs]
 
-`vlie check --changed-since <ref>` and `vlie fmt --changed-since <ref>` SHOULD process only the files changed since the git ref.
+`vlie check --changed-since <ref>` and `vlie fmt --changed-since <ref>`
+SHOULD process only the files changed since the git ref.
 
 ## REQ-8857
 
@@ -829,7 +1078,9 @@ The CLI MUST find its configuration by searching the workspace root, then parent
 - revised: 2026-12-19
 - verification: behavioural
 
-`vlie check` SHOULD offer the GitHub Actions annotation format (`::error file=...,line=...,col=...,endLine=...,endColumn=...::message`) and the GitLab Code Quality report format.
+`vlie check` SHOULD offer the GitHub Actions annotation format
+(`::error file=...,line=...,col=...,endLine=...,endColumn=...::message`)
+and the GitLab Code Quality report format.
 
 ## REQ-8860
 
@@ -839,7 +1090,8 @@ The CLI MUST find its configuration by searching the workspace root, then parent
 - verification: judgement
 - verifier: person
 
-The machine-readable output formats MUST keep a stable schema so downstream consumers do not break.
+The machine-readable output formats MUST keep a stable schema so
+downstream consumers do not break.
 
 ## REQ-8861
 
@@ -849,7 +1101,8 @@ The machine-readable output formats MUST keep a stable schema so downstream cons
 - verification: behavioural
 - tests: [tests/it/smoke.rs]
 
-`vlie fmt <path>` MUST recursively discover and format every `.java` and `.kt` file under `<path>`.
+`vlie fmt <path>` MUST recursively discover and format every `.java` and
+`.kt` file under `<path>`.
 
 ## REQ-8862
 
@@ -859,7 +1112,8 @@ The machine-readable output formats MUST keep a stable schema so downstream cons
 - verification: behavioural
 - tests: [crates/vlied/src/init.rs, tests/it/init_cli.rs]
 
-`vlie init` MUST write a commented default `.vlie.toml` in the current directory.
+`vlie init` MUST write a commented default `.vlie.toml` in the current
+directory.
 
 ## REQ-8863
 
@@ -879,7 +1133,8 @@ The machine-readable output formats MUST keep a stable schema so downstream cons
 - verification: behavioural
 - tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
-The default text output MUST use colors on a terminal and plain text when piped, with 1-indexed positions.
+The default text output MUST use colors on a terminal and plain text
+when piped, with 1-indexed positions.
 
 ## REQ-8869
 
@@ -889,7 +1144,8 @@ The default text output MUST use colors on a terminal and plain text when piped,
 - verification: behavioural
 - tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
-`vlie check --format text|json|sarif` MUST select the output format, text by default, including in `--watch` mode.
+`vlie check --format text|json|sarif` MUST select the output format,
+text by default, including in `--watch` mode.
 
 ## REQ-8870
 
@@ -898,7 +1154,9 @@ The default text output MUST use colors on a terminal and plain text when piped,
 - revised: 2026-12-19
 - verification: behavioural
 
-`cargo xtask check-corpus` MUST compare `vlie check` output on real projects against a committed baseline, fail on a crash or a new unknown diagnostic, and rewrite the baseline under `--update-baseline`.
+`cargo xtask check-corpus` MUST compare `vlie check` output on real
+projects against a committed baseline, fail on a crash or a new unknown
+diagnostic, and rewrite the baseline under `--update-baseline`.
 
 ## REQ-8871
 
@@ -907,7 +1165,8 @@ The default text output MUST use colors on a terminal and plain text when piped,
 - revised: 2026-12-19
 - verification: behavioural
 
-The check-corpus harness MUST download its real-world projects from GitHub into cache directories, as the base corpus does.
+The check-corpus harness MUST download its real-world projects from
+GitHub into cache directories, as the base corpus does.
 
 ## REQ-8872
 
@@ -915,9 +1174,15 @@ The check-corpus harness MUST download its real-world projects from GitHub into 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-The formatter MUST apply `indent_size`, `indent_style`, `tab_width`, and `max_line_length` from the nearest applicable `.editorconfig` sections (the formatter always trims trailing whitespace and ends a file with one newline, so `trim_trailing_whitespace` and `insert_final_newline` do not apply), with `.vlie.toml` `[format]` keys taking precedence and `[format].use_editorconfig = false` opting out.
+The formatter MUST apply `indent_size`, `indent_style`, `tab_width`, and
+`max_line_length` from the nearest applicable `.editorconfig` sections
+(the formatter always trims trailing whitespace and ends a file with one
+newline, so `trim_trailing_whitespace` and `insert_final_newline` do not
+apply), with `.vlie.toml` `[format]` keys taking precedence and
+`[format].use_editorconfig = false` opting out.
 
 ## REQ-8874
 
@@ -926,7 +1191,9 @@ The formatter MUST apply `indent_size`, `indent_style`, `tab_width`, and `max_li
 - revised: 2026-12-19
 - verification: behavioural
 
-The `vlie` binary MUST initialize a logging subscriber filtered by `VLIE_LOG` or `RUST_LOG` before running any subcommand, raising the level with `--verbose`.
+The `vlie` binary MUST initialize a logging subscriber filtered by
+`VLIE_LOG` or `RUST_LOG` before running any subcommand, raising the
+level with `--verbose`.
 
 ## REQ-8875
 
@@ -935,7 +1202,11 @@ The `vlie` binary MUST initialize a logging subscriber filtered by `VLIE_LOG` or
 - revised: 2026-12-19
 - verification: behavioural
 
-Tracing spans carrying file, function, and query fields SHOULD cover each major analysis stage (project detection, workspace bootstrap, VFS scan, parse, item tree, resolution, lowering, inference, CFG, dataflow, and diagnostic collection), so a debug run shows the full stage trace for one file.
+Tracing spans carrying file, function, and query fields SHOULD cover
+each major analysis stage (project detection, workspace bootstrap, VFS
+scan, parse, item tree, resolution, lowering, inference, CFG, dataflow,
+and diagnostic collection), so a debug run shows the full stage trace
+for one file.
 
 ## REQ-8876
 
@@ -945,7 +1216,8 @@ Tracing spans carrying file, function, and query fields SHOULD cover each major 
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/workspace_lints.rs]
 
-Library crates MUST route diagnostic-channel output through `tracing`, with no `log` dependency and no `println!` or `eprintln!` outside tests.
+Library crates MUST route diagnostic-channel output through `tracing`,
+with no `log` dependency and no `println!` or `eprintln!` outside tests.
 
 ## REQ-8877
 
@@ -954,7 +1226,9 @@ Library crates MUST route diagnostic-channel output through `tracing`, with no `
 - revised: 2026-12-19
 - verification: behavioural
 
-Logging SHOULD offer a human-readable default and a JSON format (`--log-format json`), with timing events for expensive queries, with disabled spans costing nothing on the hot path.
+Logging SHOULD offer a human-readable default and a JSON format
+(`--log-format json`), with timing events for expensive queries, with
+disabled spans costing nothing on the hot path.
 
 ## REQ-8879
 
@@ -964,7 +1238,8 @@ Logging SHOULD offer a human-readable default and a JSON format (`--log-format j
 - verification: evaluation
 - tests: [crates/vlied/src/output/tests.rs]
 
-When the agent output format is not requested, collecting its diagnostic context MUST NOT change the output or performance of the other formats.
+When the agent output format is not requested, collecting its diagnostic
+context MUST NOT change the output or performance of the other formats.
 
 ## REQ-8881
 
@@ -974,7 +1249,9 @@ When the agent output format is not requested, collecting its diagnostic context
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-`vlie check --fix` SHOULD apply every available fix for enabled, non-suppressed diagnostics and rewrite the affected files, reporting diagnostics whose codes have no fix.
+`vlie check --fix` SHOULD apply every available fix for enabled,
+non-suppressed diagnostics and rewrite the affected files, reporting
+diagnostics whose codes have no fix.
 
 ## REQ-8882
 
@@ -984,7 +1261,9 @@ When the agent output format is not requested, collecting its diagnostic context
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-`vlie check --fix` MUST NOT apply overlapping or conflicting edits in one pass; it defers or reports the conflicts, and a second run on its output changes nothing.
+`vlie check --fix` MUST NOT apply overlapping or conflicting edits in
+one pass; it defers or reports the conflicts, and a second run on its
+output changes nothing.
 
 ## REQ-8883
 
@@ -994,7 +1273,8 @@ When the agent output format is not requested, collecting its diagnostic context
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
 
-The exit code and summary of `vlie check --fix` SHOULD distinguish the number of diagnostics fixed from the number remaining without a fix.
+The exit code and summary of `vlie check --fix` SHOULD distinguish the
+number of diagnostics fixed from the number remaining without a fix.
 
 ## REQ-8884
 
@@ -1003,7 +1283,9 @@ The exit code and summary of `vlie check --fix` SHOULD distinguish the number of
 - revised: 2026-12-19
 - verification: evaluation
 
-`vlie check` SHOULD wait for the classpath prefetch before analysis only when source volume plainly dominates the classpath, and otherwise let it run in the background.
+`vlie check` SHOULD wait for the classpath prefetch before analysis only
+when source volume plainly dominates the classpath, and otherwise let it
+run in the background.
 
 ## REQ-8885
 
@@ -1013,7 +1295,8 @@ The exit code and summary of `vlie check --fix` SHOULD distinguish the number of
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlie-bench/src/bench/check.rs]
 
-The phase report MUST state whether the classpath prefetch was joined before analysis.
+The phase report MUST state whether the classpath prefetch was joined
+before analysis.
 
 ## REQ-9501
 
@@ -1023,7 +1306,8 @@ The phase report MUST state whether the classpath prefetch was joined before ana
 - verification: behavioural
 - tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
-`vlie check` MUST write only the selected output format's payload to stdout.
+`vlie check` MUST write only the selected output format's payload to
+stdout.
 
 ## REQ-9952
 
@@ -1031,11 +1315,17 @@ The phase report MUST state whether the classpath prefetch was joined before ana
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/smoke.rs, crates/vlie-lsp/src/workspace/settings.rs, crates/vlied/src/main.rs]
+- tests: [tests/it/smoke.rs, crates/vlie-lsp/src/workspace/settings.rs,
+  crates/vlied/src/main.rs]
 
-`vlie lsp --settings-schema` MUST print the LSP server's editor settings schema—listing the exact `vlie.*` settings the server reads with each setting's type, default value, and description—as a JSON Schema document on stdout and exit with status 0 without starting the LSP protocol loop.
+`vlie lsp --settings-schema` MUST print the LSP server's editor settings
+schema—listing the exact `vlie.*` settings the server reads with each
+setting's type, default value, and description—as a JSON Schema document
+on stdout and exit with status 0 without starting the LSP protocol loop.
 
-This lets an editor plugin's build or test suite invoke the binary directly and compare its own settings declaration against the server's schema without launching an editor or an LSP session.
+This lets an editor plugin's build or test suite invoke the binary
+directly and compare its own settings declaration against the server's
+schema without launching an editor or an LSP session.
 
 ## REQ-9962
 
@@ -1045,9 +1335,13 @@ This lets an editor plugin's build or test suite invoke the binary directly and 
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlied/src/main.rs]
 
-`vlie version` and `vlie --version` MUST print exactly one line to stdout, `vlie <version>`, where `<version>` is the workspace's SemVer version with no prefix.
+`vlie version` and `vlie --version` MUST print exactly one line to
+stdout, `vlie <version>`, where `<version>` is the workspace's SemVer
+version with no prefix.
 
-A plugin decides whether the server it found is one it supports by parsing this line, so `vlie v0.1.0` from one command and `vlie 0.1.0` from the other makes the plugin's parser depend on which command it ran.
+A plugin decides whether the server it found is one it supports by
+parsing this line, so `vlie v0.1.0` from one command and `vlie 0.1.0`
+from the other makes the plugin's parser depend on which command it ran.
 
 ## REQ-9996
 
@@ -1058,9 +1352,14 @@ A plugin decides whether the server it found is one it supports by parsing this 
 - elaborates: [REQ-7200]
 - tests: [crates/vlied/src/lib.rs, crates/vlied/src/output/tests.rs]
 
-When a build module's compilation has a diagnostic javac reports with no source position, `vlie check` MUST print it once for the module, with the module's build descriptor as its file and no line number, naming the module.
+When a build module's compilation has a diagnostic javac reports with no
+source position, `vlie check` MUST print it once for the module, with
+the module's build descriptor as its file and no line number, naming the
+module.
 
-javac's `unsupported.encoding`, `warnings.and.werror` and `no.java.lang` concern a whole compilation, whose options the build descriptor states, so the descriptor is the file the user edits to fix them.
+javac's `unsupported.encoding`, `warnings.and.werror` and `no.java.lang`
+concern a whole compilation, whose options the build descriptor states,
+so the descriptor is the file the user edits to fix them.
 
 ## REQ-1985
 
@@ -1068,10 +1367,12 @@ javac's `unsupported.encoding`, `warnings.and.werror` and `no.java.lang` concern
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/it/doctor_cli.rs, crates/vlied/src/doctor.rs, crates/vlie-project/src/sync/inspection.rs]
+- tests: [tests/it/doctor_cli.rs, crates/vlied/src/doctor.rs,
+  crates/vlie-project/src/sync/inspection.rs]
 
-The CLI MUST provide a read-only workspace report covering the analysis and
-sync JDKs, Kotlin standard library, build launcher readiness, trust, model
-freshness and failures, store locations and sizes, and configuration. It MUST
-provide the same findings, statuses, and applicable fix hints in text and JSON.
-The command MUST perform no builds or filesystem writes.
+The CLI MUST provide a read-only workspace report covering the analysis
+and sync JDKs, Kotlin standard library, build launcher readiness, trust,
+model freshness and failures, store locations and sizes, and
+configuration. It MUST provide the same findings, statuses, and
+applicable fix hints in text and JSON. The command MUST perform no
+builds or filesystem writes.

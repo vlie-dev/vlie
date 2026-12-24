@@ -20,6 +20,8 @@ use vlie_gold::FixtureHeader;
 use vlie_gold::annotations::parse_annotations;
 use vlie_gold::layer::{collect_fixtures, workspace_root};
 
+use crate::markdown::unwrapped;
+
 /// What the fixtures show for one code.
 #[derive(Default)]
 struct Evidence {
@@ -467,6 +469,7 @@ fn specification_refs(root: &std::path::Path) -> BTreeMap<String, (BTreeSet<Stri
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
         };
+        let text = unwrapped(&text);
         let mut heading_code: Option<String> = None;
         for line in text.lines() {
             if let Some(heading) = line.strip_prefix("### ") {

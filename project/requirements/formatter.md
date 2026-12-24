@@ -12,9 +12,11 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/properties.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-formatter/tests/properties.rs]
 
-Formatting MUST be idempotent: `format(format(x))` equals `format(x)` for every input.
+Formatting MUST be idempotent: `format(format(x))` equals `format(x)`
+for every input.
 
 ## REQ-1421
 
@@ -22,9 +24,12 @@ Formatting MUST be idempotent: `format(format(x))` equals `format(x)` for every 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/printer.rs, crates/vlie-formatter/tests/properties.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-formatter/tests/printer.rs,
+  crates/vlie-formatter/tests/properties.rs]
 
-The formatter MUST NOT drop or reorder a comment, including when range formatting moves punctuation before a trailing comment.
+The formatter MUST NOT drop or reorder a comment, including when range
+formatting moves punctuation before a trailing comment.
 
 ## REQ-1422
 
@@ -32,9 +37,11 @@ The formatter MUST NOT drop or reorder a comment, including when range formattin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/properties.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-formatter/tests/properties.rs]
 
-The formatter MUST reproduce the text of every `ERROR` node region verbatim.
+The formatter MUST reproduce the text of every `ERROR` node region
+verbatim.
 
 ## REQ-1424
 
@@ -42,9 +49,12 @@ The formatter MUST reproduce the text of every `ERROR` node region verbatim.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/range.rs, crates/vlie-service/src/formatting.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-formatter/tests/range.rs,
+  crates/vlie-service/src/formatting.rs]
 
-Range formatting MUST NOT return edits outside the requested syntactic container unless expanding the range keeps a comment attached.
+Range formatting MUST NOT return edits outside the requested syntactic
+container unless expanding the range keeps a comment attached.
 
 ## REQ-1425
 
@@ -73,7 +83,8 @@ The formatter SHOULD format one file in under 100 ms.
 - revised: 2026-12-19
 - verification: behavioural
 
-When a file's content hash and format-config hash match a cache entry marked formatted, `vlie fmt` MUST skip formatting the file.
+When a file's content hash and format-config hash match a cache entry
+marked formatted, `vlie fmt` MUST skip formatting the file.
 
 ## REQ-8202
 
@@ -81,7 +92,8 @@ When a file's content hash and format-config hash match a cache entry marked for
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlied/src/fmt.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlied/src/fmt.rs,
+  tests/it/smoke.rs]
 
 `vlie fmt` MUST offer a `--check` mode and a `--diff` mode.
 
@@ -91,9 +103,15 @@ When a file's content hash and format-config hash match a cache entry marked for
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/printer.rs, crates/vlie-formatter/tests/properties.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-formatter/tests/printer.rs,
+  crates/vlie-formatter/tests/properties.rs]
 
-The formatter MUST preserve every comment, attaching each as a leading, trailing, or dangling comment of its nearest meaningful node. Dangling comments inside an empty delimiter pair MUST remain inside that pair. Consecutive line comments MUST remain separate tokens, including when a separator moves before a trailing comment.
+The formatter MUST preserve every comment, attaching each as a leading,
+trailing, or dangling comment of its nearest meaningful node. Dangling
+comments inside an empty delimiter pair MUST remain inside that pair.
+Consecutive line comments MUST remain separate tokens, including when a
+separator moves before a trailing comment.
 
 ## REQ-8206
 
@@ -101,9 +119,13 @@ The formatter MUST preserve every comment, attaching each as a leading, trailing
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/formatting.rs, crates/vlie-formatter/tests/range.rs, crates/vlie-service/src/formatting.rs]
+- tests: [crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-formatter/tests/range.rs,
+  crates/vlie-service/src/formatting.rs]
 
-When asked to format a range, the formatter MUST expand the range to the enclosing statement boundaries and return edits only for the expanded range.
+When asked to format a range, the formatter MUST expand the range to the
+enclosing statement boundaries and return edits only for the expanded
+range.
 
 ## REQ-8207
 
@@ -111,9 +133,11 @@ When asked to format a range, the formatter MUST expand the range to the enclosi
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/printer.rs, crates/vlie-formatter/tests/formatting.rs]
+- tests: [crates/vlie-formatter/tests/printer.rs,
+  crates/vlie-formatter/tests/formatting.rs]
 
-When a group's flat width exceeds the remaining line width, the printer MUST print the group in break mode.
+When a group's flat width exceeds the remaining line width, the printer
+MUST print the group in break mode.
 
 ## REQ-8208
 
@@ -122,7 +146,9 @@ When a group's flat width exceeds the remaining line width, the printer MUST pri
 - revised: 2026-12-19
 - verification: behavioural
 
-The formatter MUST read an indent style (tabs or spaces), an indent width defaulting to 4, and a line width defaulting to 120 from the `[format]` section of the project configuration.
+The formatter MUST read an indent style (tabs or spaces), an indent
+width defaulting to 4, and a line width defaulting to 120 from the
+`[format]` section of the project configuration.
 
 ## REQ-8209
 
@@ -131,7 +157,9 @@ The formatter MUST read an indent style (tabs or spaces), an indent width defaul
 - revised: 2026-12-19
 - verification: behavioural
 
-The formatter MUST sort Java imports into the groups `java.*` and `javax.*`, third-party, and project, separated by blank lines, alphabetical within each group and with duplicates removed.
+The formatter MUST sort Java imports into the groups `java.*` and
+`javax.*`, third-party, and project, separated by blank lines,
+alphabetical within each group and with duplicates removed.
 
 ## REQ-8210
 
@@ -140,7 +168,8 @@ The formatter MUST sort Java imports into the groups `java.*` and `javax.*`, thi
 - revised: 2026-12-19
 - verification: behavioural
 
-The Java import group order MUST be configurable in the project configuration.
+The Java import group order MUST be configurable in the project
+configuration.
 
 ## REQ-8211
 
@@ -150,7 +179,8 @@ The Java import group order MUST be configurable in the project configuration.
 - verification: behavioural
 - tests: [crates/vlie-formatter/tests/formatting.rs]
 
-When a chained call does not fit on one line, the Java and Kotlin formatters MUST break before each `.`.
+When a chained call does not fit on one line, the Java and Kotlin
+formatters MUST break before each `.`.
 
 ## REQ-8212
 
@@ -159,7 +189,9 @@ When a chained call does not fit on one line, the Java and Kotlin formatters MUS
 - revised: 2026-12-19
 - verification: behavioural
 
-The formatter MUST sort Kotlin imports into the groups `kotlin.*` and `kotlinx.*`, `java.*` and `javax.*`, third-party, and project, separated by blank lines, alphabetical within each group with alias imports last.
+The formatter MUST sort Kotlin imports into the groups `kotlin.*` and
+`kotlinx.*`, `java.*` and `javax.*`, third-party, and project, separated
+by blank lines, alphabetical within each group with alias imports last.
 
 ## REQ-8213
 
@@ -168,7 +200,8 @@ The formatter MUST sort Kotlin imports into the groups `kotlin.*` and `kotlinx.*
 - revised: 2026-12-19
 - verification: behavioural
 
-The Kotlin formatter MUST decide whether to use a star import from a configurable threshold.
+The Kotlin formatter MUST decide whether to use a star import from a
+configurable threshold.
 
 ## REQ-8214
 
@@ -177,7 +210,8 @@ The Kotlin formatter MUST decide whether to use a star import from a configurabl
 - revised: 2026-12-19
 - verification: evaluation
 
-A second `vlie fmt --check` run on an unchanged project of 10,000 files SHOULD finish in under 500 ms.
+A second `vlie fmt --check` run on an unchanged project of 10,000 files
+SHOULD finish in under 500 ms.
 
 ## REQ-8215
 
@@ -186,7 +220,8 @@ A second `vlie fmt --check` run on an unchanged project of 10,000 files SHOULD f
 - revised: 2026-12-19
 - verification: behavioural
 
-When the format configuration changes, the format cache MUST treat every entry as stale.
+When the format configuration changes, the format cache MUST treat every
+entry as stale.
 
 ## REQ-8216
 
@@ -204,6 +239,9 @@ When the format configuration changes, the format cache MUST treat every entry a
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-formatter/tests/printer.rs, crates/vlie-formatter/tests/formatting.rs]
+- tests: [crates/vlie-formatter/tests/printer.rs,
+  crates/vlie-formatter/tests/formatting.rs]
 
-For a best-fitting element, the printer MUST try the variants from most flat to least flat and print the first one that fits, counting queued line suffixes at breaks, boundaries and end of file.
+For a best-fitting element, the printer MUST try the variants from most
+flat to least flat and print the first one that fits, counting queued
+line suffixes at breaks, boundaries and end of file.

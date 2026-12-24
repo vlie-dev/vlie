@@ -36,7 +36,16 @@ states:
 
 ## Scope
 
-This specification defines `vlie-stubs`'s representation of a compiled class (`ClassStub` and `MemberStub`), how `parse_class_from_bytes` extracts JVM class-file facts and generic signatures, and how Kotlin `@kotlin.Metadata`, `.kotlin_builtins` resources, `.kotlin_module` files, metadata `.klib` archives and Kotlin Multiplatform composite metadata archives are decoded at the stub boundary, including which source sets of a composite archive a metadata compilation sees. Archive indexing, multi-release selection, persistent caching, prefetching, and Salsa stub queries belong to `SPC-0740`; presenting stubs through `DeclProvider` (`BytecodeTypeDecl`) belongs to `SPC-0720`.
+This specification defines `vlie-stubs`'s representation of a compiled
+class (`ClassStub` and `MemberStub`), how `parse_class_from_bytes`
+extracts JVM class-file facts and generic signatures, and how Kotlin
+`@kotlin.Metadata`, `.kotlin_builtins` resources, `.kotlin_module`
+files, metadata `.klib` archives and Kotlin Multiplatform composite
+metadata archives are decoded at the stub boundary, including which
+source sets of a composite archive a metadata compilation sees. Archive
+indexing, multi-release selection, persistent caching, prefetching, and
+Salsa stub queries belong to `SPC-0740`; presenting stubs through
+`DeclProvider` (`BytecodeTypeDecl`) belongs to `SPC-0720`.
 
 ## Boundary
 
@@ -53,9 +62,21 @@ This specification defines `vlie-stubs`'s representation of a compiled class (`C
 | Kotlin metadata `.klib`           | `<component>/manifest` `unique_name` and every `linkdata/package_*/*.knm` or `linkdata/root_package/*.knm` `ProtoBuf.PackageFragment`, with the klib extensions (`klib.rs`)                                                                                                                                                                                                            |
 | Composite metadata archive        | `META-INF/kotlin-project-structure-metadata.json` variants and source sets (`kotlin_project_structure.rs`), and each `<source set>/<component>/` klib component (`klib.rs`)                                                                                                                                                                                                            |
 
-Stubs carry declaration facts only (`REQ-3100`), with three narrow bytecode-inspection exceptions: the parameter names of `LocalVariableTable` (below) and two used for javac parity: `class_parser::constant_name` inspects a two-instruction `ldc` + `areturn` body on `String getName` for javac `Plugin` discovery, and `proprietary.rs` reads `ldc` string pairs from `com.sun.tools.javac.resources.ct.getContents` in `lib/modules`.
+Stubs carry declaration facts only (`REQ-3100`), with three narrow
+bytecode-inspection exceptions: the parameter names of
+`LocalVariableTable` (below) and two used for javac parity:
+`class_parser::constant_name` inspects a two-instruction `ldc` +
+`areturn` body on `String getName` for javac `Plugin` discovery, and
+`proprietary.rs` reads `ldc` string pairs from
+`com.sun.tools.javac.resources.ct.getContents` in `lib/modules`.
 
-`vlie-stubs::jimage` is owned directly in Vlie with no external jimage crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and 1.1 headers and tables in either little-endian or big-endian byte order, caches the sorted index per `(path, len, mtime)` in a process-global mutex map, and excludes preview-flagged locations (`ATTRIBUTE_PREVIEW_FLAGS` bits `0x2 | 0x4`) as well as `/<module>/META-INF/preview/` entries from both listing and lookup (`REQ-6036, REQ-6037`).
+`vlie-stubs::jimage` is owned directly in Vlie with no external jimage
+crate and no JVM `jrt-fs.jar`. It reads jimage 1.0 and 1.1 headers and
+tables in either little-endian or big-endian byte order, caches the
+sorted index per `(path, len, mtime)` in a process-global mutex map, and
+excludes preview-flagged locations (`ATTRIBUTE_PREVIEW_FLAGS` bits
+`0x2 | 0x4`) as well as `/<module>/META-INF/preview/` entries from both
+listing and lookup (`REQ-6036, REQ-6037`).
 
 ## Behaviour
 
@@ -73,7 +94,9 @@ flowchart LR
 
 ### `ClassStub` and `MemberStub` model
 
-`crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model (persisted in `vlie-store`'s `stubs` table via `rkyv`, `CACHE_FORMAT_VERSION = 64`):
+`crates/vlie-stubs/src/class_stub.rs` defines the serialized stub model
+(persisted in `vlie-store`'s `stubs` table via `rkyv`,
+`CACHE_FORMAT_VERSION = 64`):
 
 | Type                  | Key fields and variants                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -85,7 +108,8 @@ flowchart LR
 | `KotlinClassInfo`     | `kind` (`KotlinClassKind`), `container` (`k`), `metadata_version` (`mv`), `extra_int` (`xi`), `package_name` (`pn`), `module_name`, `visibility`, `modality`, `type_parameters`, `supertypes`, `context_receivers`, `nested_classes`, `enum_entries`, `sealed_subclasses`, `metadata_undecoded` (the class's `@Metadata` carried no class payload or failed to decode, so its class-level facts are missing rather than empty), `value_class` (underlying property and type), `annotations`, `type_aliases`, `multifile_parts`, `multifile_facade`, `is_data`, `is_inner`, `is_value`, `is_fun`, `is_expect`, `is_external`, `has_enum_entries`, `companion_object_name`, `is_file_facade`                  |
 | `KotlinMemberInfo`    | `Function(KotlinFunction)`, `Property(KotlinProperty)`, `Constructor(KotlinConstructor)`, `PropertyPart { property, role }` (a getter, setter or backing field of a property), `DefaultBridge { of }` (a `$default` bridge)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
-The Kotlin model in `kotlin_model.rs` is the persisted form of Kotlin metadata, independent of the protobuf schema:
+The Kotlin model in `kotlin_model.rs` is the persisted form of Kotlin
+metadata, independent of the protobuf schema:
 
 | Type                                   | Content                                                                                                                                                                                                                                                                                              |
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -98,76 +122,410 @@ The Kotlin model in `kotlin_model.rs` is the persisted form of Kotlin metadata, 
 | `KotlinAnnotation`                     | `class` and typed `arguments` (`Byte`, `Char`, `Short`, `Int`, `Long`, `Float`, `Double`, `Boolean`, `String`, `Class`, `Enum`, `Annotation`, `Array`, `Unsigned`)                                                                                                                                   |
 | `KotlinContract`                       | The `effects` list carries `returns`, `returns not null`, `callsInPlace(kind)` and `implies` conditions over parameter references, constants, `is` checks, conjunctions and disjunctions.                                                                                                            |
 
-Class names in the Kotlin model follow the stub convention: dotted package, nested classes joined by `$` (`kotlin.collections.Map$Entry`).
+Class names in the Kotlin model follow the stub convention: dotted
+package, nested classes joined by `$` (`kotlin.collections.Map$Entry`).
 
 Design invariants for the stub model:
 
-- `MemberStub::polymorphic_signature` is set by the shared `vlie_stubs::is_signature_polymorphic` predicate (matching javac 25's `Types.isSignaturePolymorphic`, used in both `ClassReader` and `MemberEnter`): a `native` method declared directly in `java.lang.invoke.MethodHandle` or `java.lang.invoke.VarHandle` whose erased descriptor takes a single `java.lang.Object[]` parameter, checking neither `@PolymorphicSignature` nor `ACC_VARARGS` (which also handles JDK `ct.sym` release signatures uniformly without special-casing). The declared result and thrown types stay intact.
+- `MemberStub::polymorphic_signature` is set by the shared
+  `vlie_stubs::is_signature_polymorphic` predicate (matching javac 25's
+  `Types.isSignaturePolymorphic`, used in both `ClassReader` and
+  `MemberEnter`): a `native` method declared directly in
+  `java.lang.invoke.MethodHandle` or `java.lang.invoke.VarHandle` whose
+  erased descriptor takes a single `java.lang.Object[]` parameter,
+  checking neither `@PolymorphicSignature` nor `ACC_VARARGS` (which also
+  handles JDK `ct.sym` release signatures uniformly without
+  special-casing). The declared result and thrown types stay intact.
 
-- **Enclosing generic arguments (`outer`):** `TypeRef::Generic.outer` (and `TypeKind::Applied.outer` in `vlie-types`) stores enclosing-class generic arguments separately rather than flattening them into the inner class's `args` list, preventing silent parameter-to-argument index misalignment across inference sites.
-- **Single-pass decoding:** All type-checking attributes are decoded in a single `lookup_class_stub` pass rather than split into a lazy second query, avoiding decoding class bytes twice and splitting disk-cache entry kinds (guarded by `<= 10%` cold-check overhead on the five-project probe set).
+- **Enclosing generic arguments (`outer`):** `TypeRef::Generic.outer`
+  (and `TypeKind::Applied.outer` in `vlie-types`) stores enclosing-class
+  generic arguments separately rather than flattening them into the
+  inner class's `args` list, preventing silent parameter-to-argument
+  index misalignment across inference sites.
+- **Single-pass decoding:** All type-checking attributes are decoded in
+  a single `lookup_class_stub` pass rather than split into a lazy second
+  query, avoiding decoding class bytes twice and splitting disk-cache
+  entry kinds (guarded by `<= 10%` cold-check overhead on the
+  five-project probe set).
 
 ### Class-file and generic signature parsing
 
-`parse_class_from_bytes` in `crates/vlie-stubs/src/class_parser.rs` parses raw class bytes with `cafebabe`:
+`parse_class_from_bytes` in `crates/vlie-stubs/src/class_parser.rs`
+parses raw class bytes with `cafebabe`:
 
-- **Attribute resilience (`REQ-8662`):** Unknown attributes are tolerated by ignoring them in the attribute match loop, whatever their payload, and the class reads as it does without them. Two `cafebabe` strictness workarounds match javac's `ClassReader`: reserved `MethodParameters` access-flag bits (present in JDK `ct.sym`) are masked before re-parsing, and invalid modified UTF-8 bytes in `CONSTANT_Utf8` entries are replaced with `?` while setting `read_notes.invalid_utf8 = true` so Java 21- compilations read leniently and Java 22+ rejects the class.
-- `MethodParameters` supplies optional names in signature order. The reader drops synthetic and mandated slots if doing so aligns the list with a shorter signature. It discards an unalignable list.
-- **Debug parameter names (`REQ-8705`):** a method with no usable `MethodParameters` takes its names from the `LocalVariableTable` of its `Code` attribute (`debug_parameter_names`). Each descriptor parameter is the entry live from instruction 0 in the parameter's slot, counted from 1 after `this` for an instance method, with a `long` or `double` taking two slots. A name a compiler makes (javac's `this$0`, kotlinc's `$this$ext`, `$receiver`, `$completion` and `<set-?>`) is no name. An inner class constructor's leading enclosing-instance slot is dropped as the signature drops it. The names are kept only when they align with the signature's parameters, and a method with no body, no table or no parameter entry keeps none.
-- **Version-agnostic caching and use-time rejection:** `parse_class_from_bytes` records `read_notes.major` and `read_notes.minor` without making a version verdict, so the stub cache (`Table::Stubs`) stores a single stub per class file regardless of which compiling JDK reads it. At use time, `ReadNotes::version_rejected` compares against the compiling JDK feature version `N`: versions `< (45, 3)`, `> N + 45`, or `(N + 45, 0xFFFF)` are rejected, `(N + 45, minor != 0xFFFF)` is accepted with `J33048`, and `major == 0` (`ct.sym` synthetic stubs) skips version rejection.
-- **Default methods (JVMS 4.6):** `class_parser.rs` marks a method `is_default` when its owner is an interface and the method is neither `ACC_ABSTRACT`, `ACC_STATIC` nor `ACC_PRIVATE`, so library views render `default` for it.
-- **Interface method readability check:** `ClassStub::unreadable` also checks javac `ClassReader.readMethod`'s rule rejecting interface class files older than major version `52.0` that contain a non-abstract, non-`<clinit>` method (`default` or `static`), sharing one reader between classpath uses (`J06009`) and annotation-processor-generated class roots (`J33047`).
-- **Generic signatures (`REQ-8663`):** `crates/vlie-stubs/src/signature.rs` parses JVM `Signature` attributes (JVMS 4.7.9.1) for classes, methods, and fields, preserving bounded/multi-bounded type parameters, `TypeRef::TypeVariable`, `?` / `? extends` / `? super` wildcards, array dimensions, generic `throws` clauses (overriding erased `Exceptions`), and enclosing class type arguments on inner-class suffixes (`Lp/Outer<TT;>.Inner<TU;>;`). Descriptors serve as the fallback when no `Signature` attribute is present.
-- **Member filtering and access:** `ACC_SYNTHETIC` fields and methods, `ACC_BRIDGE` methods, and `<clinit>` initializers are dropped during parsing. `ACC_ENUM` fields become `MemberKind::EnumConstant`. Member-type visibility, `is_inner`, and `is_anonymous` come from the class's own `InnerClasses` entry. Constructors keep their declared visibility and `ACC_VARARGS`.
-- **Nullability annotations (`REQ-3101`):** `crates/vlie-stubs/src/nullability.rs` recognizes `@Nullable`/`@NonNull` descriptors of `org.jetbrains.annotations`, JSR-305 (`javax.annotation`, including `@CheckForNull`), Jakarta, JSpecify (`org.jspecify.annotations`), Android, `org.eclipse.jdt.annotation`, Checker Framework, FindBugs, Error Prone and Lombok. `class_parser.rs` applies them: a field's or method's declaration annotations and its top-level type-use annotations (target `Empty` with an empty type path) set `MemberStub::nullability`; each parameter's declaration annotations (placed by the same slot mapping `@RequiresIdentity` uses) and top-level type-use annotations (`FormalParameter { index }`) set `MemberStub::param_nullability`. A statement of `Nullable` wins over `NonNull` when both appear. A class annotated JSpecify `@NullMarked` gets `nullability_default = NonNull`, and `@ParametersAreNonnullByDefault` makes every unannotated parameter of its methods `NonNull`.
-- **Integration coverage (`REQ-8939`):** `crates/vlie-stubs/tests/it/jar_integration.rs` tests committed hermetic `java-fixtures.jar` and `kotlin-fixtures.jar` alongside JDK `jimage`/`ct.sym` and three real Kotlin JARs (`kotlin-stdlib`, `kotlinx-coroutines-core-jvm`, `kotlinx-serialization-core-jvm`), each parsing at least ten classes. A real JAR absent locally skips its tests, and one absent under `CI` fails them.
-- **Module descriptors (`jdk_modules/descriptor.rs`):** `module_descriptor_from_class_bytes` decodes a `module-info.class` or `module-info.sig` `Module` attribute into a serializable `ModuleDescriptor` holding `name`, `requires` (`ModuleRequires`: `name`, `transitive` from `ACC_TRANSITIVE`, and `is_static` from `ACC_STATIC_PHASE`), `exports` (`ModuleExports`: `package` and `targets`), `opens` (`ModuleOpens` with a package and zero or more target modules), `uses` (service names), `provides` (`ModuleProvides` with a service and its implementations), `packages` (`ModulePackages`, supplemented from `ct.sym` entry paths when absent), `deprecation`, and `not_resolved_by_default` (`ModuleResolution`). The decoder preserves directive order and converts internal package and class names to dotted names. Empty export or open targets denote an unqualified directive. Caching and per-compilation archive selection live in `SPC-0740`.
+- **Attribute resilience (`REQ-8662`):** Unknown attributes are
+  tolerated by ignoring them in the attribute match loop, whatever their
+  payload, and the class reads as it does without them. Two `cafebabe`
+  strictness workarounds match javac's `ClassReader`: reserved
+  `MethodParameters` access-flag bits (present in JDK `ct.sym`) are
+  masked before re-parsing, and invalid modified UTF-8 bytes in
+  `CONSTANT_Utf8` entries are replaced with `?` while setting
+  `read_notes.invalid_utf8 = true` so Java 21- compilations read
+  leniently and Java 22+ rejects the class.
+- `MethodParameters` supplies optional names in signature order. The
+  reader drops synthetic and mandated slots if doing so aligns the list
+  with a shorter signature. It discards an unalignable list.
+- **Debug parameter names (`REQ-8705`):** a method with no usable
+  `MethodParameters` takes its names from the `LocalVariableTable` of
+  its `Code` attribute (`debug_parameter_names`). Each descriptor
+  parameter is the entry live from instruction 0 in the parameter's
+  slot, counted from 1 after `this` for an instance method, with a
+  `long` or `double` taking two slots. A name a compiler makes (javac's
+  `this$0`, kotlinc's `$this$ext`, `$receiver`, `$completion` and
+  `<set-?>`) is no name. An inner class constructor's leading
+  enclosing-instance slot is dropped as the signature drops it. The
+  names are kept only when they align with the signature's parameters,
+  and a method with no body, no table or no parameter entry keeps none.
+- **Version-agnostic caching and use-time rejection:**
+  `parse_class_from_bytes` records `read_notes.major` and
+  `read_notes.minor` without making a version verdict, so the stub cache
+  (`Table::Stubs`) stores a single stub per class file regardless of
+  which compiling JDK reads it. At use time,
+  `ReadNotes::version_rejected` compares against the compiling JDK
+  feature version `N`: versions `< (45, 3)`, `> N + 45`, or
+  `(N + 45, 0xFFFF)` are rejected, `(N + 45, minor != 0xFFFF)` is
+  accepted with `J33048`, and `major == 0` (`ct.sym` synthetic stubs)
+  skips version rejection.
+- **Default methods (JVMS 4.6):** `class_parser.rs` marks a method
+  `is_default` when its owner is an interface and the method is neither
+  `ACC_ABSTRACT`, `ACC_STATIC` nor `ACC_PRIVATE`, so library views
+  render `default` for it.
+- **Interface method readability check:** `ClassStub::unreadable` also
+  checks javac `ClassReader.readMethod`'s rule rejecting interface class
+  files older than major version `52.0` that contain a non-abstract,
+  non-`<clinit>` method (`default` or `static`), sharing one reader
+  between classpath uses (`J06009`) and annotation-processor-generated
+  class roots (`J33047`).
+- **Generic signatures (`REQ-8663`):**
+  `crates/vlie-stubs/src/signature.rs` parses JVM `Signature` attributes
+  (JVMS 4.7.9.1) for classes, methods, and fields, preserving
+  bounded/multi-bounded type parameters, `TypeRef::TypeVariable`, `?` /
+  `? extends` / `? super` wildcards, array dimensions, generic `throws`
+  clauses (overriding erased `Exceptions`), and enclosing class type
+  arguments on inner-class suffixes (`Lp/Outer<TT;>.Inner<TU;>;`).
+  Descriptors serve as the fallback when no `Signature` attribute is
+  present.
+- **Member filtering and access:** `ACC_SYNTHETIC` fields and methods,
+  `ACC_BRIDGE` methods, and `<clinit>` initializers are dropped during
+  parsing. `ACC_ENUM` fields become `MemberKind::EnumConstant`.
+  Member-type visibility, `is_inner`, and `is_anonymous` come from the
+  class's own `InnerClasses` entry. Constructors keep their declared
+  visibility and `ACC_VARARGS`.
+- **Nullability annotations (`REQ-3101`):**
+  `crates/vlie-stubs/src/nullability.rs` recognizes
+  `@Nullable`/`@NonNull` descriptors of `org.jetbrains.annotations`,
+  JSR-305 (`javax.annotation`, including `@CheckForNull`), Jakarta,
+  JSpecify (`org.jspecify.annotations`), Android,
+  `org.eclipse.jdt.annotation`, Checker Framework, FindBugs, Error Prone
+  and Lombok. `class_parser.rs` applies them: a field's or method's
+  declaration annotations and its top-level type-use annotations (target
+  `Empty` with an empty type path) set `MemberStub::nullability`; each
+  parameter's declaration annotations (placed by the same slot mapping
+  `@RequiresIdentity` uses) and top-level type-use annotations
+  (`FormalParameter { index }`) set `MemberStub::param_nullability`. A
+  statement of `Nullable` wins over `NonNull` when both appear. A class
+  annotated JSpecify `@NullMarked` gets `nullability_default = NonNull`,
+  and `@ParametersAreNonnullByDefault` makes every unannotated parameter
+  of its methods `NonNull`.
+- **Integration coverage (`REQ-8939`):**
+  `crates/vlie-stubs/tests/it/jar_integration.rs` tests committed
+  hermetic `java-fixtures.jar` and `kotlin-fixtures.jar` alongside JDK
+  `jimage`/`ct.sym` and three real Kotlin JARs (`kotlin-stdlib`,
+  `kotlinx-coroutines-core-jvm`, `kotlinx-serialization-core-jvm`), each
+  parsing at least ten classes. A real JAR absent locally skips its
+  tests, and one absent under `CI` fails them.
+- **Module descriptors (`jdk_modules/descriptor.rs`):**
+  `module_descriptor_from_class_bytes` decodes a `module-info.class` or
+  `module-info.sig` `Module` attribute into a serializable
+  `ModuleDescriptor` holding `name`, `requires` (`ModuleRequires`:
+  `name`, `transitive` from `ACC_TRANSITIVE`, and `is_static` from
+  `ACC_STATIC_PHASE`), `exports` (`ModuleExports`: `package` and
+  `targets`), `opens` (`ModuleOpens` with a package and zero or more
+  target modules), `uses` (service names), `provides` (`ModuleProvides`
+  with a service and its implementations), `packages` (`ModulePackages`,
+  supplemented from `ct.sym` entry paths when absent), `deprecation`,
+  and `not_resolved_by_default` (`ModuleResolution`). The decoder
+  preserves directive order and converts internal package and class
+  names to dotted names. Empty export or open targets denote an
+  unqualified directive. Caching and per-compilation archive selection
+  live in `SPC-0740`.
 
 ### Kotlin `@Metadata` decoding and enrichment
 
-Kotlin metadata is decoded at the stub boundary (`REQ-3123`) right after structural parsing: `class_parser.rs::extract_kotlin_metadata` reads `@kotlin.Metadata`'s `k` (default `1`), `mv` (an `IntArray`, `[major, minor, patch]`), `d1`, `d2`, `xs`, `pn` and `xi` into a `MetadataAnnotation`, and `kotlin_metadata.rs::enrich_class_stub_with_kotlin_metadata` decodes it.
+Kotlin metadata is decoded at the stub boundary (`REQ-3123`) right after
+structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
+`@kotlin.Metadata`'s `k` (default `1`), `mv` (an `IntArray`,
+`[major, minor, patch]`), `d1`, `d2`, `xs`, `pn` and `xi` into a
+`MetadataAnnotation`, and
+`kotlin_metadata.rs::enrich_class_stub_with_kotlin_metadata` decodes it.
 
-- **Bounded protobuf reader:** `kotlin_proto.rs` checks lengths, offsets, indices and wire types for JVM, built-ins and klib metadata (`REQ-3103`). It rejects varints longer than ten bytes and nesting deeper than 64 levels. Each class, package or package fragment can expand at most 65,536 types across its declarations and nested type tables. Repeated references count each time the decoder materializes a type, which bounds expansion even for shallow graphs with shared children. An annotation value with an omitted type tag uses the protobuf default `BYTE`.
-- **`d1` wire format:** `d1` decodes in two modes selected by its first character. UTF-8 mode (Kotlin 2.x) starts with `U+0000`; the marker is stripped and each remaining `char` is a byte. 8-to-7 mode (Kotlin 1.x) has an optional `U+FFFF` marker; each `char` is a byte decremented mod 128 and the stream is unpacked 7-to-8 bits (`decode_7to8`). The decoded bytes are a delimited `JvmProtoBuf.StringTableTypes` followed by the raw payload.
-- **`JvmNameResolver`:** `StringTableTypes` records (`range`, `predefined_index` into the 44 predefined strings, `string`, `operation` `INTERNAL_TO_CLASS_ID` or `DESC_TO_CLASS_ID`, `substring_index` and `replace_char`) map each string index onto `d2`. Class names convert from Kotlin's `ClassId` form (`kotlin/collections/Map.Entry`) to the stub convention (`kotlin.collections.Map$Entry`). A record range past `2^20` entries is rejected.
-- **Container dispatch (`REQ-3104`, `REQ-3105`):** `k = 1` decodes `ProtoBuf.Class`; `k = 2` (file facade) and `k = 5` (multi-file part) decode `ProtoBuf.Package` (`function = 3`, `property = 4`, `type_alias = 5`, `REQ-3106`); `k = 4` (multi-file facade) reads `d1` as the list of its parts' internal names into `KotlinClassInfo::multifile_parts`, and a part's `xs` names its facade (`multifile_facade`); `k = 3` and any other kind decode no payload. `KotlinClassInfo.kind` keeps its default for every `k != 1`. `KotlinClassInfo.is_file_facade` is `true` for `k` in `{2, 4, 5}`, which distinguishes Kotlin facade classes from Java classes with `public static` methods; naming heuristics (`*Kt`) fail under `@JvmName` and `@JvmMultifileClass`.
-- **Types:** every type position reads either an inline `ProtoBuf.Type` or an index into the message's `TypeTable`, applying `first_nullable`. A type keeps its classifier (class, type parameter by id, or type alias), its projections with their variance, nullability, the definitely-non-null and `suspend` flags, its flexible upper bound, its outer type, its abbreviation, its type annotations (`ExtensionFunctionType`, `ContextFunctionTypeParams`, `Composable`, …) and `is_raw`. Type parameters resolve by id against the scope of the declarations enclosing them, innermost first, so a bound can name a parameter declared after it. A `suspend` function type keeps the JVM form kotlinc writes, `Function1<Continuation<T>, Any?>` with the `suspend` flag; the declaration model (`decl_provider/kotlin_types.rs`) and the receiver keys of `SPC-0270` read it as `suspend () -> T`.
-- **Flags:** `ProtoBuf.Class.flags` carries `hasAnnotations` (bit 0), visibility (bits 1–3: `INTERNAL`, `PRIVATE`, `PROTECTED`, `PUBLIC`, `PRIVATE_TO_THIS`, `LOCAL`), modality (bits 4–5), class kind (bits 6–8), `isInner` (9), `isData` (10), `isExternal` (11), `isExpect` (12), `isValue` (13), `isFun` (14) and `hasEnumEntries` (15). Function flags add member kind (6–7), `operator` (8), `infix` (9), `inline` (10), `tailrec` (11), `external` (12), `suspend` (13), `expect` (14) and `hasNonStableParameterNames` (15); property flags add `var` (8), `hasGetter` (9), `hasSetter` (10), `const` (11), `lateinit` (12), `hasConstant` (13), `external` (14), `delegated` (15) and `expect` (16); constructor flags carry visibility (bits 1–3) and `isSecondary` (bit 4); accessor flags add `isNotDefault` (6), `external` (7) and `inline` (8). A member with only `old_flags` (field 1) converts them as kotlinc does, `(old & 0x3f) + ((old >> 8) << 6)`, and a missing flags field takes proto2's defaults (`6` for a function and `518` for a property: public, final, declaration, with a getter).
-- **Declarations:** a class decodes its FQ name, companion object name, type parameters, supertypes, nested class names, context receivers, constructors, functions, properties, type aliases, enum entries, sealed subclasses, value-class underlying property and type, annotations and JVM module name. A function decodes its type parameters, extension receiver, context receivers and context parameters, value parameters (name, type, `vararg` element type, `declaresDefault`, `crossinline`, `noinline`), return type, contract and `JvmMethodSignature`; a property its accessors, setter parameter and `JvmPropertySignature`. A JVM signature without a descriptor takes the descriptor kotlinc's `ClassMapperLite` computes from the Kotlin types. A member that fails to decode is dropped; the rest of the class stays.
-- **Member reconciliation (`REQ-3102`):** a function claims the structural method whose name and JVM descriptor its `JvmMethodSignature` gives, otherwise the one method of its name with its JVM arity (context parameters, receiver, value parameters and a `suspend` function's `Continuation`); an ambiguous arity claims nothing. The claimed method takes the Kotlin visibility (`internal` becomes `Visibility::Internal`), modality, return nullability, per-parameter nullability and `KotlinMemberInfo::Function`. A function with no class-file method, such as an `@InlineOnly` one, is added as a member typed from its metadata. Package members in file facades and multifile parts are static. An ambiguous match adds no member. A `name$default` method of a function declaring defaults becomes `KotlinMemberInfo::DefaultBridge`. Constructors match `<init>` by JVM descriptor, otherwise by arity (an inner class's counting its enclosing instance), and are added from metadata only when the class file has none.
+- **Bounded protobuf reader:** `kotlin_proto.rs` checks lengths,
+  offsets, indices and wire types for JVM, built-ins and klib metadata
+  (`REQ-3103`). It rejects varints longer than ten bytes and nesting
+  deeper than 64 levels. Each class, package or package fragment can
+  expand at most 65,536 types across its declarations and nested type
+  tables. Repeated references count each time the decoder materializes a
+  type, which bounds expansion even for shallow graphs with shared
+  children. An annotation value with an omitted type tag uses the
+  protobuf default `BYTE`.
+- **`d1` wire format:** `d1` decodes in two modes selected by its first
+  character. UTF-8 mode (Kotlin 2.x) starts with `U+0000`; the marker is
+  stripped and each remaining `char` is a byte. 8-to-7 mode (Kotlin 1.x)
+  has an optional `U+FFFF` marker; each `char` is a byte decremented mod
+  128 and the stream is unpacked 7-to-8 bits (`decode_7to8`). The
+  decoded bytes are a delimited `JvmProtoBuf.StringTableTypes` followed
+  by the raw payload.
+- **`JvmNameResolver`:** `StringTableTypes` records (`range`,
+  `predefined_index` into the 44 predefined strings, `string`,
+  `operation` `INTERNAL_TO_CLASS_ID` or `DESC_TO_CLASS_ID`,
+  `substring_index` and `replace_char`) map each string index onto `d2`.
+  Class names convert from Kotlin's `ClassId` form
+  (`kotlin/collections/Map.Entry`) to the stub convention
+  (`kotlin.collections.Map$Entry`). A record range past `2^20` entries
+  is rejected.
+- **Container dispatch (`REQ-3104`, `REQ-3105`):** `k = 1` decodes
+  `ProtoBuf.Class`; `k = 2` (file facade) and `k = 5` (multi-file part)
+  decode `ProtoBuf.Package` (`function = 3`, `property = 4`,
+  `type_alias = 5`, `REQ-3106`); `k = 4` (multi-file facade) reads `d1`
+  as the list of its parts' internal names into
+  `KotlinClassInfo::multifile_parts`, and a part's `xs` names its facade
+  (`multifile_facade`); `k = 3` and any other kind decode no payload.
+  `KotlinClassInfo.kind` keeps its default for every `k != 1`.
+  `KotlinClassInfo.is_file_facade` is `true` for `k` in `{2, 4, 5}`,
+  which distinguishes Kotlin facade classes from Java classes with
+  `public static` methods; naming heuristics (`*Kt`) fail under
+  `@JvmName` and `@JvmMultifileClass`.
+- **Types:** every type position reads either an inline `ProtoBuf.Type`
+  or an index into the message's `TypeTable`, applying `first_nullable`.
+  A type keeps its classifier (class, type parameter by id, or type
+  alias), its projections with their variance, nullability, the
+  definitely-non-null and `suspend` flags, its flexible upper bound, its
+  outer type, its abbreviation, its type annotations
+  (`ExtensionFunctionType`, `ContextFunctionTypeParams`, `Composable`,
+  …) and `is_raw`. Type parameters resolve by id against the scope of
+  the declarations enclosing them, innermost first, so a bound can name
+  a parameter declared after it. A `suspend` function type keeps the JVM
+  form kotlinc writes, `Function1<Continuation<T>, Any?>` with the
+  `suspend` flag; the declaration model
+  (`decl_provider/kotlin_types.rs`) and the receiver keys of `SPC-0270`
+  read it as `suspend () -> T`.
+- **Flags:** `ProtoBuf.Class.flags` carries `hasAnnotations` (bit 0),
+  visibility (bits 1–3: `INTERNAL`, `PRIVATE`, `PROTECTED`, `PUBLIC`,
+  `PRIVATE_TO_THIS`, `LOCAL`), modality (bits 4–5), class kind (bits
+  6–8), `isInner` (9), `isData` (10), `isExternal` (11), `isExpect`
+  (12), `isValue` (13), `isFun` (14) and `hasEnumEntries` (15). Function
+  flags add member kind (6–7), `operator` (8), `infix` (9), `inline`
+  (10), `tailrec` (11), `external` (12), `suspend` (13), `expect` (14)
+  and `hasNonStableParameterNames` (15); property flags add `var` (8),
+  `hasGetter` (9), `hasSetter` (10), `const` (11), `lateinit` (12),
+  `hasConstant` (13), `external` (14), `delegated` (15) and `expect`
+  (16); constructor flags carry visibility (bits 1–3) and `isSecondary`
+  (bit 4); accessor flags add `isNotDefault` (6), `external` (7) and
+  `inline` (8). A member with only `old_flags` (field 1) converts them
+  as kotlinc does, `(old & 0x3f) + ((old >> 8) << 6)`, and a missing
+  flags field takes proto2's defaults (`6` for a function and `518` for
+  a property: public, final, declaration, with a getter).
+- **Declarations:** a class decodes its FQ name, companion object name,
+  type parameters, supertypes, nested class names, context receivers,
+  constructors, functions, properties, type aliases, enum entries,
+  sealed subclasses, value-class underlying property and type,
+  annotations and JVM module name. A function decodes its type
+  parameters, extension receiver, context receivers and context
+  parameters, value parameters (name, type, `vararg` element type,
+  `declaresDefault`, `crossinline`, `noinline`), return type, contract
+  and `JvmMethodSignature`; a property its accessors, setter parameter
+  and `JvmPropertySignature`. A JVM signature without a descriptor takes
+  the descriptor kotlinc's `ClassMapperLite` computes from the Kotlin
+  types. A member that fails to decode is dropped; the rest of the class
+  stays.
+- **Member reconciliation (`REQ-3102`):** a function claims the
+  structural method whose name and JVM descriptor its
+  `JvmMethodSignature` gives, otherwise the one method of its name with
+  its JVM arity (context parameters, receiver, value parameters and a
+  `suspend` function's `Continuation`); an ambiguous arity claims
+  nothing. The claimed method takes the Kotlin visibility (`internal`
+  becomes `Visibility::Internal`), modality, return nullability,
+  per-parameter nullability and `KotlinMemberInfo::Function`. A function
+  with no class-file method, such as an `@InlineOnly` one, is added as a
+  member typed from its metadata. Package members in file facades and
+  multifile parts are static. An ambiguous match adds no member. A
+  `name$default` method of a function declaring defaults becomes
+  `KotlinMemberInfo::DefaultBridge`. Constructors match `<init>` by JVM
+  descriptor, otherwise by arity (an inner class's counting its
+  enclosing instance), and are added from metadata only when the class
+  file has none.
 
 ### Kotlin properties
 
-Each decoded property produces one `MemberKind::Property` member (`REQ-9890`) carrying `is_static`, `is_var`, `is_const`, `is_lateinit`, and the JVM names of its `getter`, `setter` and `backing_field`:
+Each decoded property produces one `MemberKind::Property` member
+(`REQ-9890`) carrying `is_static`, `is_var`, `is_const`, `is_lateinit`,
+and the JVM names of its `getter`, `setter` and `backing_field`:
 
-- **Linkage:** the getter, setter and field are the members its `JvmPropertySignature` names, otherwise Kotlin's default accessor names (`isX`/`setX` for `is[A-Z]…`, `getX`/`setX` otherwise) and the property's own field name, matching a field's descriptor when the signature gives one.
-- The property copies its `signature.return_type` and `deprecation` from the getter, or from the field when there is no getter (`const val`); its nullability is its Kotlin type's.
-- The structural accessors and field stay in `ClassStub::members`, so Java callers resolve `getName`; each carries `KotlinMemberInfo::PropertyPart` naming the property and its role, with the getter's return nullability and the setter's parameter nullability set from the property type.
-- **Rationale:** properties come from metadata rather than `getX`/`setX` naming, which misclassifies Java beans, `isX` methods and `@JvmName` accessors.
-- `vlie-def`'s `map_stub_member` maps `MemberKind::Property` to `MemberDeclKind::Property`.
+- **Linkage:** the getter, setter and field are the members its
+  `JvmPropertySignature` names, otherwise Kotlin's default accessor
+  names (`isX`/`setX` for `is[A-Z]…`, `getX`/`setX` otherwise) and the
+  property's own field name, matching a field's descriptor when the
+  signature gives one.
+- The property copies its `signature.return_type` and `deprecation` from
+  the getter, or from the field when there is no getter (`const val`);
+  its nullability is its Kotlin type's.
+- The structural accessors and field stay in `ClassStub::members`, so
+  Java callers resolve `getName`; each carries
+  `KotlinMemberInfo::PropertyPart` naming the property and its role,
+  with the getter's return nullability and the setter's parameter
+  nullability set from the property type.
+- **Rationale:** properties come from metadata rather than `getX`/`setX`
+  naming, which misclassifies Java beans, `isX` methods and `@JvmName`
+  accessors.
+- `vlie-def`'s `map_stub_member` maps `MemberKind::Property` to
+  `MemberDeclKind::Property`.
 
 ### Kotlin `.kotlin_builtins`, `.kotlin_module` and `.klib` decoding
 
-- **Fragments:** `kotlin_builtins.rs::parse_fragment` decodes one `ProtoBuf.PackageFragment` (`strings = 1`, `qualified_names = 2`, `package = 3`, `class = 4`). Its name table joins package segments with `.` and class segments with `$`, and fails on a qualified-name chain that loops. Each class becomes a `ClassStub` typed from metadata alone: kind, visibility, modality, type parameters with bounds, supertypes with their arguments (in `interfaces`), sealed subclasses (in `permitted_subclasses`), enum entries, constructors, functions, and properties as `MemberKind::Property` members with their JVM getter and, for a `var`, setter. Every builtin stub has `nullability_default = Nullability::NonNull`, because a Kotlin type is non-null unless written `T?`. A Kotlin type reaches a stub `TypeRef` with `out T` as `? extends T`, `in T` as `? super T` and `*` as `?`.
-- **`.kotlin_builtins`:** The reader strips the big-endian `BinaryVersion` header and decodes a package fragment with the built-ins extensions. When the package declares functions, properties or type aliases, its name from field 151 determines the `__BuiltinsKt` facade that holds them. An archive with any `.kotlin_builtins` resource, or a klib component that declares `kotlin.Function`, such as the `commonMain` source set of the standard library's composite metadata archive, also serves `kotlin.FunctionN`, `kotlin.coroutines.SuspendFunctionN`, `kotlin.reflect.KFunctionN`, and `kotlin.reflect.KSuspendFunctionN` stubs for arities 0 through 32. Their generic signatures and invocation members follow `SPC-0530`. Builtin and synthesized stubs are embedded into `JarClassIndex` and served by `lookup_class_stub` under the builtins sentinel path (`SPC-0740`). The archive reader limits each built-ins fragment and `.kotlin_module` entry to 64 MiB.
-- **`.kotlin_module`:** `kotlin_module.rs::parse_kotlin_module` reads the version header (a word count, the version words, and from version 1.4 a flags word) and `JvmModuleProtoBuf.Module`: each `PackageParts` entry's part classes and the multi-file facade each belongs to, including parts whose JVM package differs. `KotlinModuleMapping::facade_classes` answers, per package, the classes that hold its top-level declarations. Every `META-INF/*.kotlin_module` file of an archive is merged into the archive's index (`SPC-0740`).
-- **`.klib`:** `klib.rs::read_klib` requires a `<component>/manifest`, takes its `unique_name` as the module name, and parses every `<component>/linkdata/package_<fq name>/<file>.knm` and `linkdata/root_package/*.knm` as a fragment with the klib extensions. Each fragment's package declarations become a file facade stub `<package>.__<module>__[<source set>__[<component>__]]<file>` with static members, where `<module>` is the component's `unique_name`, `<source set>` the source set directory of a component of a composite metadata archive, and `<component>` that component's directory when it isn't `default`, each with every character other than an ASCII letter or digit replaced by `_`. Components with fragments of the same package and file name keep apart facades, including the source sets of one composite archive that share a `unique_name`, as the standard library's all name theirs `kotlin-stdlib-common`. A fragment that fails to decode is skipped, and a fragment is read at most 64 MiB.
-- **Composite metadata archives:** a JAR holding `META-INF/kotlin-project-structure-metadata.json` is the common metadata artifact of a Kotlin Multiplatform library, which Gradle resolves as `<artifact>-metadata-<version>.jar`. `kotlin_project_structure.rs::ProjectStructure` reads the document, at most 16 MiB: each published variant with the source sets it includes, and each source set with the source sets it depends on. `klib.rs::read_composite` reads every `<source set>/<component>/` as a klib component, with its manifest and fragments, and keeps the components of each source set together under that source set. `CompositeArchive::open` names the source sets an archive holds a component of, most specific first. That order is a depth-first walk of the `dependsOn` edges in reverse post-order, so a source set comes before every source set it depends on. A `dependsOn` cycle ends the walk.
-- **Visible source sets:** `ProjectStructure::visible_source_sets` gives the source sets of a library that a metadata compilation sees, most specific first, from the variants each of its platform compilations resolved the library to. The rule follows the Kotlin Gradle plugin's own:
-  - A platform compilation sees the union of the source sets of its variants, with a `-published` suffix stripped from each variant name.
-  - A platform whose variants name no published variant is left out, and so is a platform compilation that recorded no variants.
-  - A platform that resolves the library to no variant hides the whole library.
+- **Fragments:** `kotlin_builtins.rs::parse_fragment` decodes one
+  `ProtoBuf.PackageFragment` (`strings = 1`, `qualified_names = 2`,
+  `package = 3`, `class = 4`). Its name table joins package segments
+  with `.` and class segments with `$`, and fails on a qualified-name
+  chain that loops. Each class becomes a `ClassStub` typed from metadata
+  alone: kind, visibility, modality, type parameters with bounds,
+  supertypes with their arguments (in `interfaces`), sealed subclasses
+  (in `permitted_subclasses`), enum entries, constructors, functions,
+  and properties as `MemberKind::Property` members with their JVM getter
+  and, for a `var`, setter. Every builtin stub has
+  `nullability_default = Nullability::NonNull`, because a Kotlin type is
+  non-null unless written `T?`. A Kotlin type reaches a stub `TypeRef`
+  with `out T` as `? extends T`, `in T` as `? super T` and `*` as `?`.
+- **`.kotlin_builtins`:** The reader strips the big-endian
+  `BinaryVersion` header and decodes a package fragment with the
+  built-ins extensions. When the package declares functions, properties
+  or type aliases, its name from field 151 determines the `__BuiltinsKt`
+  facade that holds them. An archive with any `.kotlin_builtins`
+  resource, or a klib component that declares `kotlin.Function`, such as
+  the `commonMain` source set of the standard library's composite
+  metadata archive, also serves `kotlin.FunctionN`,
+  `kotlin.coroutines.SuspendFunctionN`, `kotlin.reflect.KFunctionN`, and
+  `kotlin.reflect.KSuspendFunctionN` stubs for arities 0 through 32.
+  Their generic signatures and invocation members follow `SPC-0530`.
+  Builtin and synthesized stubs are embedded into `JarClassIndex` and
+  served by `lookup_class_stub` under the builtins sentinel path
+  (`SPC-0740`). The archive reader limits each built-ins fragment and
+  `.kotlin_module` entry to 64 MiB.
+- **`.kotlin_module`:** `kotlin_module.rs::parse_kotlin_module` reads
+  the version header (a word count, the version words, and from version
+  1.4 a flags word) and `JvmModuleProtoBuf.Module`: each `PackageParts`
+  entry's part classes and the multi-file facade each belongs to,
+  including parts whose JVM package differs.
+  `KotlinModuleMapping::facade_classes` answers, per package, the
+  classes that hold its top-level declarations. Every
+  `META-INF/*.kotlin_module` file of an archive is merged into the
+  archive's index (`SPC-0740`).
+- **`.klib`:** `klib.rs::read_klib` requires a `<component>/manifest`,
+  takes its `unique_name` as the module name, and parses every
+  `<component>/linkdata/package_<fq name>/<file>.knm` and
+  `linkdata/root_package/*.knm` as a fragment with the klib extensions.
+  Each fragment's package declarations become a file facade stub
+  `<package>.__<module>__[<source set>__[<component>__]]<file>` with
+  static members, where `<module>` is the component's `unique_name`,
+  `<source set>` the source set directory of a component of a composite
+  metadata archive, and `<component>` that component's directory when it
+  isn't `default`, each with every character other than an ASCII letter
+  or digit replaced by `_`. Components with fragments of the same
+  package and file name keep apart facades, including the source sets of
+  one composite archive that share a `unique_name`, as the standard
+  library's all name theirs `kotlin-stdlib-common`. A fragment that
+  fails to decode is skipped, and a fragment is read at most 64 MiB.
+- **Composite metadata archives:** a JAR holding
+  `META-INF/kotlin-project-structure-metadata.json` is the common
+  metadata artifact of a Kotlin Multiplatform library, which Gradle
+  resolves as `<artifact>-metadata-<version>.jar`.
+  `kotlin_project_structure.rs::ProjectStructure` reads the document, at
+  most 16 MiB: each published variant with the source sets it includes,
+  and each source set with the source sets it depends on.
+  `klib.rs::read_composite` reads every `<source set>/<component>/` as a
+  klib component, with its manifest and fragments, and keeps the
+  components of each source set together under that source set.
+  `CompositeArchive::open` names the source sets an archive holds a
+  component of, most specific first. That order is a depth-first walk of
+  the `dependsOn` edges in reverse post-order, so a source set comes
+  before every source set it depends on. A `dependsOn` cycle ends the
+  walk.
+- **Visible source sets:** `ProjectStructure::visible_source_sets` gives
+  the source sets of a library that a metadata compilation sees, most
+  specific first, from the variants each of its platform compilations
+  resolved the library to. The rule follows the Kotlin Gradle plugin's
+  own:
+  - A platform compilation sees the union of the source sets of its
+    variants, with a `-published` suffix stripped from each variant
+    name.
+  - A platform whose variants name no published variant is left out, and
+    so is a platform compilation that recorded no variants.
+  - A platform that resolves the library to no variant hides the whole
+    library.
   - The consumer sees the intersection over the remaining platforms.
-  - When no platform compilation recorded its variants, the consumer sees the source sets that every published variant a consumer resolves on its own includes. A capability variant, whose target name (the variant name without `-published` and its `ApiElements`, `RuntimeElements` or `SourcesElements` usage) extends another variant's target name and whose source sets are a strict subset of that variant's, such as `jvmJUnitApiElements` beside `jvmApiElements`, is resolved only beside its base variant and doesn't narrow the intersection. When the build compiles the source set for platforms that each resolve a base variant of the library, the fallback sees no source set the build itself doesn't transform for it. When no platform compiles the source set, or one of them doesn't resolve the library, the build transforms none of the library and the fallback still sees those source sets.
-- The archive reader limits metadata to 16,384 entries and 256 MiB in total, with a 64 MiB limit on each entry. Built-ins and module mappings in a JAR share the budget. A klib manifest and its fragments share one budget.
+  - When no platform compilation recorded its variants, the consumer
+    sees the source sets that every published variant a consumer
+    resolves on its own includes. A capability variant, whose target
+    name (the variant name without `-published` and its `ApiElements`,
+    `RuntimeElements` or `SourcesElements` usage) extends another
+    variant's target name and whose source sets are a strict subset of
+    that variant's, such as `jvmJUnitApiElements` beside
+    `jvmApiElements`, is resolved only beside its base variant and
+    doesn't narrow the intersection. When the build compiles the source
+    set for platforms that each resolve a base variant of the library,
+    the fallback sees no source set the build itself doesn't transform
+    for it. When no platform compiles the source set, or one of them
+    doesn't resolve the library, the build transforms none of the
+    library and the fallback still sees those source sets.
+- The archive reader limits metadata to 16,384 entries and 256 MiB in
+  total, with a 64 MiB limit on each entry. Built-ins and module
+  mappings in a JAR share the budget. A klib manifest and its fragments
+  share one budget.
 
 ## Failure paths
 
-- **Absent return type (`REQ-3122`):** Every class-file method and field carries `signature.return_type = Some(...)`, `"void"` included, and a function appended from `@Metadata` alone is typed from its metadata. A member without a return type is a `@Metadata` property that links no JVM getter or backing field: `add_property` leaves its `return_type` as `None`, while `TypeDecl::kotlin_return_type` still gives its Kotlin type. A value class's member `f` compiles to a static `f-impl`, which `enrich_members` does not link to `f`; it appends `f` from its metadata, so a Kotlin call finds it by its Kotlin name. `vlie-infer` reads an absent type per reader:
-  - A Kotlin read answers the type from `kotlin_return_type` first, and `Error`, never `Unit`, when that and the member's type reference are both absent: `Declared::member` (`crates/vlie-infer/src/walk/candidate.rs`), `member_type_from_index` and `lookup_field_in_type` (`crates/vlie-infer/src/walk/resolve.rs`), and `member_signature_direct`, which types a bytecode method reference (`crates/vlie-infer/src/walk/func.rs`).
-  - A Java read of a property with no type reference finds no field, as javac sees only the class file's own fields: `lookup_field_in_type` answers `None` and the read reports `J06006`.
-  - `declared_return` (`crates/vlie-infer/src/member_parameters/overrides.rs`) answers `None`, "unknown", for a class-file method whose return type is absent, so an override check compares nothing against it.
-- **jimage reader errors (`jimage.rs`):** Unsupported format versions fail with `JImageError::UnsupportedVersion { major, minor }`, malformed tables fail with `JImageError::Malformed`, and `jlink --compress` compressed resources fail with `JImageError::Compressed(name)` naming the resource (there is no zip or string-sharing decompressor; add decompressors only if a supported JDK ships a compressed image).
-- **Malformed metadata (`REQ-3103`):** A wire-type mismatch, truncation, overlong varint, out-of-range index or over-deep nesting fails the payload with `ProtoError`; `enrich_class_stub_with_kotlin_metadata` still records the annotation's container kind and version and keeps the class's structural members intact.
-- **Unenumerated container kinds:** Any `@kotlin.Metadata` container kind `k` outside `{1, 2, 4, 5}` skips payload decoding and preserves structural members.
-- **Corrupt Kotlin resources:** Truncated or malformed `.kotlin_builtins` bytes yield no classes, a malformed `.kotlin_module` is ignored (its archive's facades are then found by reading its classes), a `.klib` without a manifest fails to index, and a composite metadata archive whose project structure document is malformed fails to index, all without panicking.
+- **Absent return type (`REQ-3122`):** Every class-file method and field
+  carries `signature.return_type = Some(...)`, `"void"` included, and a
+  function appended from `@Metadata` alone is typed from its metadata. A
+  member without a return type is a `@Metadata` property that links no
+  JVM getter or backing field: `add_property` leaves its `return_type`
+  as `None`, while `TypeDecl::kotlin_return_type` still gives its Kotlin
+  type. A value class's member `f` compiles to a static `f-impl`, which
+  `enrich_members` does not link to `f`; it appends `f` from its
+  metadata, so a Kotlin call finds it by its Kotlin name. `vlie-infer`
+  reads an absent type per reader:
+  - A Kotlin read answers the type from `kotlin_return_type` first, and
+    `Error`, never `Unit`, when that and the member's type reference are
+    both absent: `Declared::member`
+    (`crates/vlie-infer/src/walk/candidate.rs`),
+    `member_type_from_index` and `lookup_field_in_type`
+    (`crates/vlie-infer/src/walk/resolve.rs`), and
+    `member_signature_direct`, which types a bytecode method reference
+    (`crates/vlie-infer/src/walk/func.rs`).
+  - A Java read of a property with no type reference finds no field, as
+    javac sees only the class file's own fields: `lookup_field_in_type`
+    answers `None` and the read reports `J06006`.
+  - `declared_return`
+    (`crates/vlie-infer/src/member_parameters/overrides.rs`) answers
+    `None`, "unknown", for a class-file method whose return type is
+    absent, so an override check compares nothing against it.
+- **jimage reader errors (`jimage.rs`):** Unsupported format versions
+  fail with `JImageError::UnsupportedVersion { major, minor }`,
+  malformed tables fail with `JImageError::Malformed`, and
+  `jlink --compress` compressed resources fail with
+  `JImageError::Compressed(name)` naming the resource (there is no zip
+  or string-sharing decompressor; add decompressors only if a supported
+  JDK ships a compressed image).
+- **Malformed metadata (`REQ-3103`):** A wire-type mismatch, truncation,
+  overlong varint, out-of-range index or over-deep nesting fails the
+  payload with `ProtoError`; `enrich_class_stub_with_kotlin_metadata`
+  still records the annotation's container kind and version and keeps
+  the class's structural members intact.
+- **Unenumerated container kinds:** Any `@kotlin.Metadata` container
+  kind `k` outside `{1, 2, 4, 5}` skips payload decoding and preserves
+  structural members.
+- **Corrupt Kotlin resources:** Truncated or malformed
+  `.kotlin_builtins` bytes yield no classes, a malformed
+  `.kotlin_module` is ignored (its archive's facades are then found by
+  reading its classes), a `.klib` without a manifest fails to index, and
+  a composite metadata archive whose project structure document is
+  malformed fails to index, all without panicking.

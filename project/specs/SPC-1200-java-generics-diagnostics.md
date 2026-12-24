@@ -43,7 +43,12 @@ states:
 
 ## Status
 
-Theme `09` defines **21 implemented codes** (`J09001`–`J09021`) and **0 reserved codes**: 12 `Error`-level codes (`J09001`–`J09009`, `J09018`–`J09020`) and 9 `Warning`-level codes (`J09010` in `rawtypes`, `J09014` in `varargs`, and `J09011`–`J09013`, `J09015`–`J09017`, `J09021` in `unchecked`, all off by default), matching `crates/vlie-common/src/diagnostics/kind.rs`.
+Theme `09` defines **21 implemented codes** (`J09001`–`J09021`) and **0
+reserved codes**: 12 `Error`-level codes (`J09001`–`J09009`,
+`J09018`–`J09020`) and 9 `Warning`-level codes (`J09010` in `rawtypes`,
+`J09014` in `varargs`, and `J09011`–`J09013`, `J09015`–`J09017`,
+`J09021` in `unchecked`, all off by default), matching
+`crates/vlie-common/src/diagnostics/kind.rs`.
 
 | Code     | Variant                               | Level   | Lint        | Fixtures | Emitting crates                |
 | -------- | ------------------------------------- | ------- | ----------- | -------- | ------------------------------ |
@@ -69,216 +74,451 @@ Theme `09` defines **21 implemented codes** (`J09001`–`J09021`) and **0 reserv
 | `J09020` | `InstanceofReifiableNotSafe`          | Error   | —           | 3        | `vlie-infer`                   |
 | `J09021` | `UncheckedAssignToField`              | Warning | `unchecked` | 3        | `vlie-infer`                   |
 
-- **Emitting stages**: `vlie-parser` (`analysis/java/varargs.rs`), `vlie-analysis` (`semantic/java/generics.rs`, `semantic/java/raw_types.rs`, `hir/java/varargs.rs`), and `vlie-infer` (`walk/expr.rs`, `walk/flow.rs`, `walk/lint.rs`).
+- **Emitting stages**: `vlie-parser` (`analysis/java/varargs.rs`),
+  `vlie-analysis` (`semantic/java/generics.rs`,
+  `semantic/java/raw_types.rs`, `hir/java/varargs.rs`), and `vlie-infer`
+  (`walk/expr.rs`, `walk/flow.rs`, `walk/lint.rs`).
 
 ## Scope
 
-Theme `09` covers how Java generic types are formed, applied, and checked across 21 codes (`J09001`–`J09021`): type-argument arity and bounds, selecting through type variables or parameterized outer types, reifiability rules (generic arrays, generic `Throwable`, unsafe `instanceof`), malformed type-parameter declarations, constructor type arguments on anonymous interfaces or arrays, and javac's `rawtypes`, `unchecked`, and `varargs` warnings.
+Theme `09` covers how Java generic types are formed, applied, and
+checked across 21 codes (`J09001`–`J09021`): type-argument arity and
+bounds, selecting through type variables or parameterized outer types,
+reifiability rules (generic arrays, generic `Throwable`, unsafe
+`instanceof`), malformed type-parameter declarations, constructor type
+arguments on anonymous interfaces or arrays, and javac's `rawtypes`,
+`unchecked`, and `varargs` warnings.
 
 ## Boundary
 
 - Emission spans three stages:
-- `vlie-parser` (`analysis/java/varargs.rs`) emits `J09015` for declared methods and constructors by inspecting syntax-level reifiability.
-- `vlie-analysis` emits `J09001`–`J09009`, `J09018`, and `J09019` (`semantic/java/generics.rs`), `J09010` (`semantic/java/raw_types.rs`, querying `vlie_infer::java_class_type_rawness` for inner-class enclosing rawness), and `J09015` (`hir/java/varargs.rs`, `AnonymousConstructorVarargsCheck`).
-- `vlie-infer` emits `J09010` (`walk/flow.rs` for uninferable record patterns and `walk/lint.rs` for raw method-reference qualifiers and inferred variable types), `J09011`–`J09014`, `J09016`, `J09017`, and `J09021` (`walk/lint.rs` post-pass), and `J09020` (`walk/expr.rs`).
-- `J09001`–`J09009` run as `vlie-analysis` semantic visitors (`crates/vlie-analysis/src/semantic/java/generics.rs`) rather than syntax checks (they require resolved declaration type parameters and bounds), type-ref lowering (lowering stays diagnostic-free), or the inference walk (which covers method bodies only, whereas generic type rules apply to signatures, fields, supertypes, and bounds).
-- Every resolution-backed visitor in `semantic/java/generics.rs` returns early when a referenced type does not resolve, so an unresolved type reports only its theme-06 diagnostic without cascading into theme-09 errors.
-- Each failure falls back to a usable type so sibling analysis continues.
-- `J09001`–`J09009` and `J09018`–`J09020` have `Error` severity; `J09010` (`rawtypes`), `J09014` (`varargs`), and `J09011`–`J09013`, `J09015`–`J09017`, `J09021` (`unchecked`) have `Warning` severity and are off by default.
+- `vlie-parser` (`analysis/java/varargs.rs`) emits `J09015` for declared
+  methods and constructors by inspecting syntax-level reifiability.
+- `vlie-analysis` emits `J09001`–`J09009`, `J09018`, and `J09019`
+  (`semantic/java/generics.rs`), `J09010` (`semantic/java/raw_types.rs`,
+  querying `vlie_infer::java_class_type_rawness` for inner-class
+  enclosing rawness), and `J09015` (`hir/java/varargs.rs`,
+  `AnonymousConstructorVarargsCheck`).
+- `vlie-infer` emits `J09010` (`walk/flow.rs` for uninferable record
+  patterns and `walk/lint.rs` for raw method-reference qualifiers and
+  inferred variable types), `J09011`–`J09014`, `J09016`, `J09017`, and
+  `J09021` (`walk/lint.rs` post-pass), and `J09020` (`walk/expr.rs`).
+- `J09001`–`J09009` run as `vlie-analysis` semantic visitors
+  (`crates/vlie-analysis/src/semantic/java/generics.rs`) rather than
+  syntax checks (they require resolved declaration type parameters and
+  bounds), type-ref lowering (lowering stays diagnostic-free), or the
+  inference walk (which covers method bodies only, whereas generic type
+  rules apply to signatures, fields, supertypes, and bounds).
+- Every resolution-backed visitor in `semantic/java/generics.rs` returns
+  early when a referenced type does not resolve, so an unresolved type
+  reports only its theme-06 diagnostic without cascading into theme-09
+  errors.
+- Each failure falls back to a usable type so sibling analysis
+  continues.
+- `J09001`–`J09009` and `J09018`–`J09020` have `Error` severity;
+  `J09010` (`rawtypes`), `J09014` (`varargs`), and `J09011`–`J09013`,
+  `J09015`–`J09017`, `J09021` (`unchecked`) have `Warning` severity and
+  are off by default.
 
 ## Behaviour
 
 ### Shared raw-type and unchecked-conversion model
 
-- **Raw types and erasure (JLS 4.8, 6.5.5.1)**: A member reached through a raw type — or through a type that names a supertype raw on the way to the member's declaring class — takes the erasure of its declared type, and a generic method reached through a raw type loses its own type parameters. An inner class of a generic class is raw when named without the enclosing class's type arguments (`Out.Inn`) or inherited from a raw superclass, whereas `Inn` or `Mid.In` inside `Out<T>`'s body inherits `Out<T>`'s type parameters from scope.
-- **Unchecked conversion predicate (`unchecked_conversion`)**: Shared by `J09011` and `J09017`. Fires when the target type (or an enclosing type of it) has a type argument other than `?` or `? extends Object` and the source type reaches the target's class only through a raw type, a raw supertype clause (including anonymous and local classes), a type-variable or capture bound, or an array element type. An invocation applicable only via an unchecked conversion is re-inferred without a target type (unbounded variables take their declared bounds per JLS 18.4, 18.5.2.1), and its return type is erased (JLS 15.12.2.6).
-- **Reifiability and `@SafeVarargs`**: `Type::is_reifiable` (JLS 4.7, treating `? extends Object` as `?`) governs `J09014` and `J09016`. `@SafeVarargs` trust is read from `RuntimeVisibleAnnotations` for class-file members and from annotations resolving to `java.lang.SafeVarargs` for source members, restricted to constructors and `static`, `final`, or (from Java 9) `private` methods (`Check.isTrustMeAllowedOnMethod`).
-- **Invocation and constructor solving**: Invocation-based `unchecked` checks (`J09016`, `J09017`, and argument-position `J09011`) read overload selection and inference results across method calls, explicit constructor invocations (`this(...)`, `super(...)`), and class instance creations (`new`, including diamonds and anonymous classes). `diagnose_constructor_call` solves generic constructors via `java_call::infer_generic_invocation` and completes deferred poly arguments of non-generic constructors via `check_selected_arguments` and `java_call::check_arguments`, while `java_call.rs` solves nested generic invocations jointly.
+- **Raw types and erasure (JLS 4.8, 6.5.5.1)**: A member reached through
+  a raw type — or through a type that names a supertype raw on the way
+  to the member's declaring class — takes the erasure of its declared
+  type, and a generic method reached through a raw type loses its own
+  type parameters. An inner class of a generic class is raw when named
+  without the enclosing class's type arguments (`Out.Inn`) or inherited
+  from a raw superclass, whereas `Inn` or `Mid.In` inside `Out<T>`'s
+  body inherits `Out<T>`'s type parameters from scope.
+- **Unchecked conversion predicate (`unchecked_conversion`)**: Shared by
+  `J09011` and `J09017`. Fires when the target type (or an enclosing
+  type of it) has a type argument other than `?` or `? extends Object`
+  and the source type reaches the target's class only through a raw
+  type, a raw supertype clause (including anonymous and local classes),
+  a type-variable or capture bound, or an array element type. An
+  invocation applicable only via an unchecked conversion is re-inferred
+  without a target type (unbounded variables take their declared bounds
+  per JLS 18.4, 18.5.2.1), and its return type is erased (JLS
+  15.12.2.6).
+- **Reifiability and `@SafeVarargs`**: `Type::is_reifiable` (JLS 4.7,
+  treating `? extends Object` as `?`) governs `J09014` and `J09016`.
+  `@SafeVarargs` trust is read from `RuntimeVisibleAnnotations` for
+  class-file members and from annotations resolving to
+  `java.lang.SafeVarargs` for source members, restricted to constructors
+  and `static`, `final`, or (from Java 9) `private` methods
+  (`Check.isTrustMeAllowedOnMethod`).
+- **Invocation and constructor solving**: Invocation-based `unchecked`
+  checks (`J09016`, `J09017`, and argument-position `J09011`) read
+  overload selection and inference results across method calls, explicit
+  constructor invocations (`this(...)`, `super(...)`), and class
+  instance creations (`new`, including diamonds and anonymous classes).
+  `diagnose_constructor_call` solves generic constructors via
+  `java_call::infer_generic_invocation` and completes deferred poly
+  arguments of non-generic constructors via `check_selected_arguments`
+  and `java_call::check_arguments`, while `java_call.rs` solves nested
+  generic invocations jointly.
 
 ### J09001 CannotSelectFromTypeVariable
 
 - **Severity**: Error
-- **javac ref:** `compiler.err.type.var.cant.be.deref`, `compiler.err.cant.resolve.location`, `compiler.err.cant.resolve.location.args`, `compiler.err.report.access`
-- **Message**: `"Cannot select from the type variable '{0}'. Type variables are erased at runtime — pass a 'Class<T>' instead."`, where `{0}` is the type variable name.
+- **javac ref:** `compiler.err.type.var.cant.be.deref`,
+  `compiler.err.cant.resolve.location`,
+  `compiler.err.cant.resolve.location.args`,
+  `compiler.err.report.access`
+- **Message**:
+  `"Cannot select from the type variable '{0}'. Type variables are erased at runtime — pass a 'Class<T>' instead."`,
+  where `{0}` is the type variable name.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a class literal (`T.class`), a nested type in an `extends` or `implements` clause (`Base<T.Member>`), or a field, method or member type `T.name` is selected from an in-scope type variable `T` and no bound of `T` has a member called `name` (REQ-4550). A bound has the member when it, or a type it extends, declares a member of the name that is not private: a method for `T.name(..)`, a field or a member type otherwise; the bounds are each bound of an intersection and, for a bound that is itself a type variable, that variable's bounds. The static methods of an interface are not selected when `T` has more than one bound. `vlie_resolve::bound_offers_member` decides this for both `vlie-analysis` and `vlie-infer`.
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a
+class literal (`T.class`), a nested type in an `extends` or `implements`
+clause (`Base<T.Member>`), or a field, method or member type `T.name` is
+selected from an in-scope type variable `T` and no bound of `T` has a
+member called `name` (REQ-4550). A bound has the member when it, or a
+type it extends, declares a member of the name that is not private: a
+method for `T.name(..)`, a field or a member type otherwise; the bounds
+are each bound of an intersection and, for a bound that is itself a type
+variable, that variable's bounds. The static methods of an interface are
+not selected when `T` has more than one bound.
+`vlie_resolve::bound_offers_member` decides this for both
+`vlie-analysis` and `vlie-infer`.
 
-When a bound has the member, `vlie-infer` resolves the qualifier `T` of `T.name` and `T.name(..)` to the first such bound as a type qualifier, so the selection is checked as `Bound.name` is: static context (`J07001`), arguments, types, access and exceptions, and a member type continues the qualified name (`T.Member.d`).
+When a bound has the member, `vlie-infer` resolves the qualifier `T` of
+`T.name` and `T.name(..)` to the first such bound as a type qualifier,
+so the selection is checked as `Bound.name` is: static context
+(`J07001`), arguments, types, access and exceptions, and a member type
+continues the qualified name (`T.Member.d`).
 
 ### J09002 StaticClassFromParameterizedType
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.cant.select.static.class.from.param.type`
-- **Message**: `"Cannot select the static nested type '{0}' from a parameterized type. Drop the type arguments on the outer type and use the raw form."`, where `{0}` is the static nested type name.
+- **Message**:
+  `"Cannot select the static nested type '{0}' from a parameterized type. Drop the type arguments on the outer type and use the raw form."`,
+  where `{0}` is the static nested type name.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a `static` or implicitly static member type (member interface or member enum) is selected through a parameterized outer type, such as `Outer<String>.S` (REQ-4551).
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a
+`static` or implicitly static member type (member interface or member
+enum) is selected through a parameterized outer type, such as
+`Outer<String>.S` (REQ-4551).
 
 ### J09003 TypeArgumentNotWithinBounds
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.not.within.bounds`
-- **Message**: `"Type argument '{0}' is not within the bounds of type variable '{1}' (extends '{2}'). Use a subtype of '{2}'."`, where `{0}` is the argument, `{1}` is the type variable, and `{2}` is the violated bound.
+- **Message**:
+  `"Type argument '{0}' is not within the bounds of type variable '{1}' (extends '{2}'). Use a subtype of '{2}'."`,
+  where `{0}` is the argument, `{1}` is the type variable, and `{2}` is
+  the violated bound.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when an explicit type argument fails to satisfy its corresponding type parameter's declared class or interface bound (REQ-4552).
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when an
+explicit type argument fails to satisfy its corresponding type
+parameter's declared class or interface bound (REQ-4552).
 
 ### J09004 WrongNumberOfTypeArguments
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.wrong.number.type.args`
-- **Message**: `"Wrong number of type arguments: '{0}' requires {1}. Provide the correct number of arguments."`, where `{0}` is the generic type and `{1}` is its declared type-parameter count.
+- **Message**:
+  `"Wrong number of type arguments: '{0}' requires {1}. Provide the correct number of arguments."`,
+  where `{0}` is the generic type and `{1}` is its declared
+  type-parameter count.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a parameterized type reference supplies a different number of type arguments than the generic type declares and is neither a legal raw use nor a diamond `<>` (REQ-4553).
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a
+parameterized type reference supplies a different number of type
+arguments than the generic type declares and is neither a legal raw use
+nor a diamond `<>` (REQ-4553).
 
 ### J09005 TypeDoesNotTakeParameters
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.type.doesnt.take.params`
-- **Message**: `"Type '{0}' does not take type parameters. Remove the type arguments."`, where `{0}` is the non-generic type.
+- **Message**:
+  `"Type '{0}' does not take type parameters. Remove the type arguments."`,
+  where `{0}` is the non-generic type.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when type arguments are supplied to a source or classpath type that declares zero type parameters (REQ-4554).
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when
+type arguments are supplied to a source or classpath type that declares
+zero type parameters (REQ-4554).
 
 ### J09006 GenericArrayCreation
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.generic.array.creation`
-- **Message**: `"Generic array creation is not allowed. Use a raw array and cast, or use a collection."`
+- **Message**:
+  `"Generic array creation is not allowed. Use a raw array and cast, or use a collection."`
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when an array creation expression (`new T[n]`) has a parameterized, bounded-wildcard, or type-variable element type (REQ-4555).
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when an
+array creation expression (`new T[n]`) has a parameterized,
+bounded-wildcard, or type-variable element type (REQ-4555).
 
 ### J09007 GenericThrowable
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.generic.throwable`
-- **Message**: `"A generic class may not extend 'java.lang.Throwable'. Remove the type parameter."`
+- **Message**:
+  `"A generic class may not extend 'java.lang.Throwable'. Remove the type parameter."`
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a class declaring type parameters has `java.lang.Throwable` in its resolved supertype chain (REQ-4556).
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a
+class declaring type parameters has `java.lang.Throwable` in its
+resolved supertype chain (REQ-4556).
 
 ### J09008 ImproperlyFormedType
 
 - **Severity**: Error
-- **javac ref:** `compiler.err.improperly.formed.type.inner.raw.param`, `compiler.err.improperly.formed.type.param.missing`
-- **Message**: `"Improperly formed type: type arguments cannot be given on a member of a raw type, and inner parameters cannot be omitted. Parameterize the outer type, or drop the inner arguments."`
+- **javac ref:** `compiler.err.improperly.formed.type.inner.raw.param`,
+  `compiler.err.improperly.formed.type.param.missing`
+- **Message**:
+  `"Improperly formed type: type arguments cannot be given on a member of a raw type, and inner parameters cannot be omitted. Parameterize the outer type, or drop the inner arguments."`
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when type arguments are written on a member of a raw outer type (`improperly.formed.type.inner.raw.param`) or when an inner generic member class omits its type arguments after a parameterized outer type such as `Outer<?>.Inner` (`improperly.formed.type.param.missing`) (REQ-4557).
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when
+type arguments are written on a member of a raw outer type
+(`improperly.formed.type.inner.raw.param`) or when an inner generic
+member class omits its type arguments after a parameterized outer type
+such as `Outer<?>.Inner` (`improperly.formed.type.param.missing`)
+(REQ-4557).
 
 ### J09009 MalformedTypeParameterBounds
 
 - **Severity**: Error
-- **javac ref:** `compiler.err.type.var.may.not.be.followed.by.other.bounds`
-- **Message**: `"Type variable '{0}' may not be followed by other bounds. Put the class or interface bound first."`, where `{0}` is the first-bound type variable.
+- **javac ref:**
+  `compiler.err.type.var.may.not.be.followed.by.other.bounds`
+- **Message**:
+  `"Type variable '{0}' may not be followed by other bounds. Put the class or interface bound first."`,
+  where `{0}` is the first-bound type variable.
 
-Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a type-parameter declaration's first bound resolves to a type variable and additional bounds follow it (REQ-4558).
+Emitted by `vlie-analysis` (`semantic/java/generics.rs`). Fires when a
+type-parameter declaration's first bound resolves to a type variable and
+additional bounds follow it (REQ-4558).
 
 ### J09010 RawTypeUse
 
 - **Severity**: Warning (`lint = "rawtypes"`, off by default)
 - **javac ref:** `compiler.warn.raw.class.use`
-- **Message**: `"Generic type '{0}' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do."`, where `{0}` is the raw type name.
+- **Message**:
+  `"Generic type '{0}' is used raw, without type arguments. Give its type arguments, or '<?>' when any will do."`,
+  where `{0}` is the raw type name.
 
-Emitted across `vlie-analysis` (`semantic/java/raw_types.rs`) and `vlie-infer` (`walk/flow.rs`, `walk/lint.rs`) (REQ-4568, REQ-5727, REQ-4568):
+Emitted across `vlie-analysis` (`semantic/java/raw_types.rs`) and
+`vlie-infer` (`walk/flow.rs`, `walk/lint.rs`) (REQ-4568, REQ-5727,
+REQ-4568):
 
-- `RawTypeUseCheck` (`raw_types.rs`): reports a `CLASS_TYPE` with no type arguments naming a generic class or an inner class with a raw enclosing type, excluding class literals, non-pattern `instanceof`, casts, array constructor references, imports, `permits` clauses, outermost `Class<Raw>` arguments, qualifiers of other class types, and record patterns (reported at the last `.` of a qualified name or at the name).
-- `vlie-infer` (`walk/flow.rs`): reports a raw generic record pattern alongside `J10008` when its type arguments fail to infer (JLS 18.5.5).
-- `vlie-infer` (`walk/lint.rs`): reports an unbound method reference searching a raw type and any raw type nested inside the inferred type of a bare or `var` lambda parameter or `var` enhanced `for` variable (excluding outermost `Class` arguments and array element types), reported at the parameter name or `var`.
+- `RawTypeUseCheck` (`raw_types.rs`): reports a `CLASS_TYPE` with no
+  type arguments naming a generic class or an inner class with a raw
+  enclosing type, excluding class literals, non-pattern `instanceof`,
+  casts, array constructor references, imports, `permits` clauses,
+  outermost `Class<Raw>` arguments, qualifiers of other class types, and
+  record patterns (reported at the last `.` of a qualified name or at
+  the name).
+- `vlie-infer` (`walk/flow.rs`): reports a raw generic record pattern
+  alongside `J10008` when its type arguments fail to infer (JLS 18.5.5).
+- `vlie-infer` (`walk/lint.rs`): reports an unbound method reference
+  searching a raw type and any raw type nested inside the inferred type
+  of a bare or `var` lambda parameter or `var` enhanced `for` variable
+  (excluding outermost `Class` arguments and array element types),
+  reported at the parameter name or `var`.
 
 ### J09011 UncheckedAssignment
 
 - **Severity**: Warning (`lint = "unchecked"`, off by default)
-- **javac ref:** `compiler.warn.unchecked.assign`, `compiler.warn.prob.found.req`
-- **Message**: `"This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments."`
+- **javac ref:** `compiler.warn.unchecked.assign`,
+  `compiler.warn.prob.found.req`
+- **Message**:
+  `"This assigns a raw value to a parameterized type, an unchecked conversion. Give the value its type arguments."`
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires when a value in an assignment context (local or field initializer, assignment, `return`, lambda result, array-initializer element, reference conditional operand, or switch-expression result) or an invocation argument against its substituted formal parameter converts only via `unchecked_conversion` (REQ-4569). Reported at javac's value position (`.` of field access, `[` of array access, `(` of call, or first token).
+Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires when a value
+in an assignment context (local or field initializer, assignment,
+`return`, lambda result, array-initializer element, reference
+conditional operand, or switch-expression result) or an invocation
+argument against its substituted formal parameter converts only via
+`unchecked_conversion` (REQ-4569). Reported at javac's value position
+(`.` of field access, `[` of array access, `(` of call, or first token).
 
 ### J09012 UncheckedCast
 
 - **Severity**: Warning (`lint = "unchecked"`, off by default)
-- **javac ref:** `compiler.warn.prob.found.req`, `compiler.warn.unchecked.cast.to.type`
-- **Message**: `"This cast to a parameterized type can't be checked at run time. Check the elements, or cast to a wildcard type."`
+- **javac ref:** `compiler.warn.prob.found.req`,
+  `compiler.warn.unchecked.cast.to.type`
+- **Message**:
+  `"This cast to a parameterized type can't be checked at run time. Check the elements, or cast to a wildcard type."`
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires when `vlie_infer::castability` finds an allowed cast unchecked: either a cast to a parameterized type with a non-`?` argument where the operand is not a subtype and the implied type arguments (treating unreached parameters as `?`) are not contained in the target's (including raw operands and signature-polymorphic invocations returning `Object`, whose erased cast result is checked against the parameterized target), or a cast to a type variable (REQ-4561). Type variables with intersection bounds are checked against each component bound; reported at javac's operand value position.
+Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires when
+`vlie_infer::castability` finds an allowed cast unchecked: either a cast
+to a parameterized type with a non-`?` argument where the operand is not
+a subtype and the implied type arguments (treating unreached parameters
+as `?`) are not contained in the target's (including raw operands and
+signature-polymorphic invocations returning `Object`, whose erased cast
+result is checked against the parameterized target), or a cast to a type
+variable (REQ-4561). Type variables with intersection bounds are checked
+against each component bound; reported at javac's operand value
+position.
 
 ### J09013 UncheckedCallOnRawType
 
 - **Severity**: Warning (`lint = "unchecked"`, off by default)
 - **javac ref:** `compiler.warn.unchecked.call.mbr.of.raw.type`
-- **Message**: `"This calls a generic method through a raw type, so its arguments aren't checked. Give the receiver its type arguments."`
+- **Message**:
+  `"This calls a generic method through a raw type, so its arguments aren't checked. Give the receiver its type arguments."`
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` when a call through a receiver whose view of the declaring generic class is raw (directly or via a raw supertype, `super` included) invokes a method whose parameters differ from their erasure — naming a class or method type variable or carrying type arguments including `<?>` (`Attr.checkMethod`) (REQ-4571, REQ-4571, REQ-4571, REQ-4571, REQ-5792). Also fires for constructors with such parameters invoked via `super(...)` through a raw superclass (at `(`), via a raw `new` (at `new`), or via a raw anonymous class creation (at `{`), excluding diamonds.
+Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` when a
+call through a receiver whose view of the declaring generic class is raw
+(directly or via a raw supertype, `super` included) invokes a method
+whose parameters differ from their erasure — naming a class or method
+type variable or carrying type arguments including `<?>`
+(`Attr.checkMethod`) (REQ-4571, REQ-4571, REQ-4571, REQ-4571, REQ-5792).
+Also fires for constructors with such parameters invoked via
+`super(...)` through a raw superclass (at `(`), via a raw `new` (at
+`new`), or via a raw anonymous class creation (at `{`), excluding
+diamonds.
 
 ### J09014 UnsafeVarargsParameterUse
 
 - **Severity**: Warning (`lint = "varargs"`, off by default)
 - **javac ref:** `compiler.warn.varargs.unsafe.use.varargs.param`
-- **Message**: `"This '@SafeVarargs' method hands on its varargs array '{0}' as another type, which can pollute the heap. Pass a copy of the elements instead."`, where `{0}` is the varargs parameter name.
+- **Message**:
+  `"This '@SafeVarargs' method hands on its varargs array '{0}' as another type, which can pollute the heap. Pass a copy of the elements instead."`,
+  where `{0}` is the varargs parameter name.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). In a validly `@SafeVarargs` method or constructor whose varargs element type is non-reifiable, fires at each simple-name use of the varargs parameter converted to another type — in a typed local initializer, assignment, `return`, cast, `instanceof`, array-initializer element, or invocation argument whose declared formal is neither a bare type variable nor a same-compilation varargs parameter independent of the callee's type parameters (`Types.checkUnsafeVarargsConversion`, REQ-5790).
+Emitted by `vlie-infer` (`walk/lint.rs` post-pass). In a validly
+`@SafeVarargs` method or constructor whose varargs element type is
+non-reifiable, fires at each simple-name use of the varargs parameter
+converted to another type — in a typed local initializer, assignment,
+`return`, cast, `instanceof`, array-initializer element, or invocation
+argument whose declared formal is neither a bare type variable nor a
+same-compilation varargs parameter independent of the callee's type
+parameters (`Types.checkUnsafeVarargsConversion`, REQ-5790).
 
-- Conversion weighing walks recursively through conditional (`?:`) branches and switch-expression results (`conversion_results`), and skips `var` local initializers and assignments to `var` locals or implicitly typed lambda parameters (which keep the value's type).
-- Because class-file varargs parameters do not retain the varargs-array type and javac reads members of other compilations from class files (`vlie_salsa::javac_reads_class_file`), passing the varargs array whole to a bytecode or cross-compilation varargs parameter is reported, whereas passing it whole to a same-compilation source varargs parameter that does not mention the callee's own type parameters is kept.
-- `J09014` runs in `vlie-infer` rather than the CST validator — and therefore only where inference runs — because deciding whether an invocation argument converts requires overload selection and inspection of the selected member's formal parameter type (for example, bare type-variable formals such as `Objects.requireNonNull(elems)` keep the varargs type while `Arrays.asList(elems)` or `sink(T[])` converts it).
+- Conversion weighing walks recursively through conditional (`?:`)
+  branches and switch-expression results (`conversion_results`), and
+  skips `var` local initializers and assignments to `var` locals or
+  implicitly typed lambda parameters (which keep the value's type).
+- Because class-file varargs parameters do not retain the varargs-array
+  type and javac reads members of other compilations from class files
+  (`vlie_salsa::javac_reads_class_file`), passing the varargs array
+  whole to a bytecode or cross-compilation varargs parameter is
+  reported, whereas passing it whole to a same-compilation source
+  varargs parameter that does not mention the callee's own type
+  parameters is kept.
+- `J09014` runs in `vlie-infer` rather than the CST validator — and
+  therefore only where inference runs — because deciding whether an
+  invocation argument converts requires overload selection and
+  inspection of the selected member's formal parameter type (for
+  example, bare type-variable formals such as
+  `Objects.requireNonNull(elems)` keep the varargs type while
+  `Arrays.asList(elems)` or `sink(T[])` converts it).
 
 ### J09015 PossibleHeapPollutionVarargs
 
 - **Severity**: Warning (`lint = "unchecked"`, off by default)
 - **javac ref:** `compiler.warn.unchecked.varargs.non.reifiable.type`
-- **Message**: `"This varargs parameter has a non-reifiable element type, so callers may pollute the heap. Add '@SafeVarargs' if the method is safe."`
+- **Message**:
+  `"This varargs parameter has a non-reifiable element type, so callers may pollute the heap. Add '@SafeVarargs' if the method is safe."`
 
 Emitted by two stages (REQ-5794, REQ-5696):
 
-- `vlie-parser` (`analysis/java/varargs.rs`): fires on declared methods and constructors without `@SafeVarargs` whose varargs parameter has a non-reifiable element type (in-scope type variable or parameterized type with non-`?` arguments), reported at the name of the first formal parameter (`Check.checkVarargsMethodDecl`).
-- `vlie-analysis` (`hir/java/varargs.rs`, `AnonymousConstructorVarargsCheck`, a HIR-analysis file check): fires on anonymous classes (at `{`) and enum constants (at the constant name) whose implicit constructor delegates to a superclass constructor with a non-reifiable varargs element type, regardless of `@SafeVarargs` on the superclass constructor (JLS 15.9.5.1).
+- `vlie-parser` (`analysis/java/varargs.rs`): fires on declared methods
+  and constructors without `@SafeVarargs` whose varargs parameter has a
+  non-reifiable element type (in-scope type variable or parameterized
+  type with non-`?` arguments), reported at the name of the first formal
+  parameter (`Check.checkVarargsMethodDecl`).
+- `vlie-analysis` (`hir/java/varargs.rs`,
+  `AnonymousConstructorVarargsCheck`, a HIR-analysis file check): fires
+  on anonymous classes (at `{`) and enum constants (at the constant
+  name) whose implicit constructor delegates to a superclass constructor
+  with a non-reifiable varargs element type, regardless of
+  `@SafeVarargs` on the superclass constructor (JLS 15.9.5.1).
 
 ### J09016 UncheckedGenericArrayCreation
 
 - **Severity**: Warning (`lint = "unchecked"`, off by default)
 - **javac ref:** `compiler.warn.unchecked.generic.array.creation`
-- **Message**: `"This varargs call creates an array of the non-reifiable type '{0}', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe."`, where `{0}` is the non-reifiable array type.
+- **Message**:
+  `"This varargs call creates an array of the non-reifiable type '{0}', which can pollute the heap. Pass the elements as an array, or mark the method '@SafeVarargs' if it's safe."`,
+  where `{0}` is the non-reifiable array type.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` or `new` when a call, creation, or explicit constructor invocation applies only by variable arity to a member not validly annotated `@SafeVarargs` (anonymous class creations and enum constants never inherit superclass `@SafeVarargs`) and the substituted (or raw-erased) varargs array element type is non-reifiable (REQ-4565).
+Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` or
+`new` when a call, creation, or explicit constructor invocation applies
+only by variable arity to a member not validly annotated `@SafeVarargs`
+(anonymous class creations and enum constants never inherit superclass
+`@SafeVarargs`) and the substituted (or raw-erased) varargs array
+element type is non-reifiable (REQ-4565).
 
 ### J09017 UncheckedMethodInvocation
 
 - **Severity**: Warning (`lint = "unchecked"`, off by default)
 - **javac ref:** `compiler.warn.unchecked.meth.invocation.applied`
-- **Message**: `"This call to '{0}' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments."`, where `{0}` is the method or constructor name.
+- **Message**:
+  `"This call to '{0}' applies only by an unchecked conversion of an argument, so its result type is erased. Give the argument its type arguments."`,
+  where `{0}` is the method or constructor name.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` or `new` when a call, creation, or explicit constructor invocation (not reached through a raw receiver) applies only because a raw argument — or one reaching the formal's class through a raw supertype — meets a parameterized formal (with an argument other than `?` or `? extends Object`), meets an argument-inferred type-variable solution via an unchecked conversion (JLS 18.5.1), or satisfies a declared type-parameter bound only via an unchecked conversion (REQ-4566, REQ-5796).
+Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `(` or
+`new` when a call, creation, or explicit constructor invocation (not
+reached through a raw receiver) applies only because a raw argument — or
+one reaching the formal's class through a raw supertype — meets a
+parameterized formal (with an argument other than `?` or
+`? extends Object`), meets an argument-inferred type-variable solution
+via an unchecked conversion (JLS 18.5.1), or satisfies a declared
+type-parameter bound only via an unchecked conversion (REQ-4566,
+REQ-5796).
 
 ### J09018 AnonymousInterfaceWithTypeArguments
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.anon.class.impl.intf.no.typeargs`
-- **Message**: `"An anonymous class of an interface takes no constructor type arguments. Remove them."`
+- **Message**:
+  `"An anonymous class of an interface takes no constructor type arguments. Remove them."`
 
-Emitted by `CreationFormCheck` (`vlie-analysis/src/semantic/java/generics.rs`). Fires when an anonymous class creation naming an interface writes explicit constructor type arguments after `new`, such as `new <Integer> Runnable {}` (REQ-5409, JLS 15.9.5.1).
+Emitted by `CreationFormCheck`
+(`vlie-analysis/src/semantic/java/generics.rs`). Fires when an anonymous
+class creation naming an interface writes explicit constructor type
+arguments after `new`, such as `new <Integer> Runnable {}` (REQ-5409,
+JLS 15.9.5.1).
 
 ### J09019 CannotCreateArrayWithTypeArguments
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.cannot.create.array.with.type.arguments`
-- **Message**: `"An array creation takes no type arguments after 'new'. Remove them."`
+- **Message**:
+  `"An array creation takes no type arguments after 'new'. Remove them."`
 
-Emitted by `CreationFormCheck` (`vlie-analysis/src/semantic/java/generics.rs`). Fires when an array creation writes explicit type arguments after `new`, such as `new <Integer> Object[3]` (REQ-5410, JLS 15.10.1).
+Emitted by `CreationFormCheck`
+(`vlie-analysis/src/semantic/java/generics.rs`). Fires when an array
+creation writes explicit type arguments after `new`, such as
+`new <Integer> Object[3]` (REQ-5410, JLS 15.10.1).
 
 ### J09020 InstanceofReifiableNotSafe
 
 - **Severity**: Error
 - **javac ref:** `compiler.err.instanceof.reifiable.not.safe`
-- **Message**: `"A '{0}' can't be safely tested against '{1}', whose type arguments aren't checked at run time. Test against '{1}' with wildcards, or narrow the operand first."`, where `{0}` is the operand type and `{1}` is the tested type.
+- **Message**:
+  `"A '{0}' can't be safely tested against '{1}', whose type arguments aren't checked at run time. Test against '{1}' with wildcards, or narrow the operand first."`,
+  where `{0}` is the operand type and `{1}` is the tested type.
 
-Emitted by `vlie-infer` (`walk/expr.rs`). Fires when an `instanceof` expression (with a type pattern or none, excluding record patterns) tests a parameterized type containing a non-wildcard argument and narrowing the operand type to that type is unchecked according to `vlie_infer::castability` (REQ-5411, REQ-5411, JLS 15.20.2).
+Emitted by `vlie-infer` (`walk/expr.rs`). Fires when an `instanceof`
+expression (with a type pattern or none, excluding record patterns)
+tests a parameterized type containing a non-wildcard argument and
+narrowing the operand type to that type is unchecked according to
+`vlie_infer::castability` (REQ-5411, REQ-5411, JLS 15.20.2).
 
 ### J09021 UncheckedAssignToField
 
 - **Severity**: Warning (`lint = "unchecked"`, off by default)
 - **javac ref:** `compiler.warn.unchecked.assign.to.var`
-- **Message**: `"This assigns field '{0}' of raw '{1}', whose type names its class's type variable, so the value isn't checked. Give the receiver its type arguments."`, where `{0}` is the field name and `{1}` is the raw receiver class.
+- **Message**:
+  `"This assigns field '{0}' of raw '{1}', whose type names its class's type variable, so the value isn't checked. Give the receiver its type arguments."`,
+  where `{0}` is the field name and `{1}` is the raw receiver class.
 
-Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `.` and the field name when an assignment targets an instance field accessed through a raw receiver whose declared field type mentions a type variable of the field's declaring class (REQ-5485, JLS 4.8).
+Emitted by `vlie-infer` (`walk/lint.rs` post-pass). Fires at `.` and the
+field name when an assignment targets an instance field accessed through
+a raw receiver whose declared field type mentions a type variable of the
+field's declaring class (REQ-5485, JLS 4.8).
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                               | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                                         |
 | -------- | ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

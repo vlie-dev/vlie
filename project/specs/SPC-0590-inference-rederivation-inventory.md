@@ -33,16 +33,29 @@ states:
 | Implementation state     | **Implemented** (29-behavior regression inventory, single-entry-point constraint inference, and verification protocol)           |
 | Owning crate and modules | `vlie-infer` (`infer/`, `walk/solve.rs`, `walk/overload.rs`, `walk/resolve.rs`, `supertypes.rs`), `vlie-salsa` (`core_types.rs`) |
 
-All 29 inventory behaviors are implemented in the constraint engine (`SPC-0570`, `SPC-0580`), covering capture conversion, `throws` inference, target-contradiction attribution, and `parameterized_supertypes` memoization, with every call site entering through `crates/vlie-infer/src/walk/solve.rs`.
+All 29 inventory behaviors are implemented in the constraint engine
+(`SPC-0570`, `SPC-0580`), covering capture conversion, `throws`
+inference, target-contradiction attribution, and
+`parameterized_supertypes` memoization, with every call site entering
+through `crates/vlie-infer/src/walk/solve.rs`.
 
 ## Scope
 
-This specification records the 29 regression-inventory behaviors preserved by the constraint engine (`SPC-0570`), each paired with its corpus witness; the key mechanisms implementing them; the single-entry-point invariant; and the verification protocol required for inference changes. It is a child of `SPC-0570`.
+This specification records the 29 regression-inventory behaviors
+preserved by the constraint engine (`SPC-0570`), each paired with its
+corpus witness; the key mechanisms implementing them; the
+single-entry-point invariant; and the verification protocol required for
+inference changes. It is a child of `SPC-0570`.
 
 ## Boundary
 
-- Each inventory behavior lands with a fail-before/pass-after test (`vlie-infer` unit test where the JDK-free `TestDb` harness suffices, or a diagnostics gold fixture otherwise) plus corpus verification (`REQ-2470`).
-- Behavioral specifications for the engine itself live in `SPC-0570` and `SPC-0580`; this record owns the regression inventory and verification rules.
+- Each inventory behavior lands with a fail-before/pass-after test
+  (`vlie-infer` unit test where the JDK-free `TestDb` harness suffices,
+  or a diagnostics gold fixture otherwise) plus corpus verification
+  (`REQ-2470`).
+- Behavioral specifications for the engine itself live in `SPC-0570` and
+  `SPC-0580`; this record owns the regression inventory and verification
+  rules.
 
 ## Behaviour
 
@@ -80,23 +93,90 @@ This specification records the 29 regression-inventory behaviors preserved by th
 | 28  | Nested generic call is typed against the applicable overload, not the first candidate (JLS §18.5.2)             | jackson `assertLengthValue(mapper.readValue(json, short[].class), (short) 1)`    |
 | 29  | Row 6 applies to bytecode methods; explicit witnesses resolve in written scope (JLS §6.5.5.1)                   | byte-buddy `ElementMatchers.<FieldDescription>none`; vavr `TreeMap.<K, V> empty` |
 
-Rows 15, 16, and 17 are structural consequences of the constraint model; if any requires a local guard, that guard is a model defect rather than a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in `SPC-0580`.
+Rows 15, 16, and 17 are structural consequences of the constraint model;
+if any requires a local guard, that guard is a model defect rather than
+a fix (`REQ-2474`). Rows 19, 20, 24, 25, 26, and 27 are specified in
+`SPC-0580`.
 
 ### Key implementation mechanisms
 
-- **Single-entry-point solving (`crates/vlie-infer/src/walk/solve.rs`)**: `walk/solve.rs` is the sole entry point to constraint inference for call sites, with no side-by-side shadow matcher or structural fallback path. Inventory rows 25–28 reflect call-site input modeling handled directly in the constraint engine and body walker, and edge cases such as contradicting target types (`Retry::WithoutTarget`, `Solution::target_irreducible` vs. `Solution::target_contradicted`, `REQ-2464`) are resolved inside `walk/solve.rs`.
-- **Row 26 — location-keyed method type-parameter owners (`crates/vlie-salsa/src/core_types.rs`, `crates/vlie-infer/src/declared_bounds.rs`)**: Method type parameters use `DeclOrigin::MethodTypeParams`, `DeclOrigin::BytecodeMethodTypeParams`, and `DeclOrigin::InnerMethodTypeParams`, all deriving structural `PartialEq, Eq, Hash` to preserve Salsa backdating (`REQ-2475`). Because Salsa interns `TypeId` on `(origin, fqn)`, location-keyed origins keep unrelated same-named methods (such as `get<T>` and `get<U>`) distinct and allow `type_decl` to answer their bounds; flattening `(file, top_level, nesting, member_index)` into `DeclOrigin::MethodTypeParams` avoids a `vlie-salsa` to `vlie-hir` dependency, mirroring `Anonymous` and `Local`. `MethodTypeParamsDecl` and `BytecodeMethodTypeParamsDecl` serve `vlie_def::type_decl` (with `TypeDecl` equality comparing `type_index` and the declaration kind structurally, so a bound edit changes the value and invalidates its readers), whereas `DeclOrigin::InnerMethodTypeParams` is answered in `vlie-infer/src/declared_bounds.rs` via `vlie_hir::inner_method_type_params` because `vlie_def::type_decl` cannot reach body-local declarations. The `incremental_property` cases in `crates/vlie-analysis/src/incremental_property/generics.rs` check this identity against Salsa backdating for a method shifted by a sibling insert or removal, a method whose `(member_index, name)` slot a same-named overload takes over, a bound edited in place within one file and across files, a method of a local or anonymous class, and a Kotlin expression-bodied generic function (`REQ-2475`).
-- **Rows 20 and 27 — capture conversion (`walk/resolve.rs`, `vlie-types`)**: Implemented with `TypeKind::Captured` (`SPC-0500`, `SPC-0580`) and `capture_java_type`.
-- **`throws` inference**: `InferVar::throws`, `Problem::exceptions`, the `THROWS` resolution step, and `walk/checked.rs` handle exception-bound variables (`SPC-0570`).
-- **Supertype memoization** in `crates/vlie-infer/src/supertypes.rs` uses one class view for the whole walk. `parameterized_supertypes` keeps the caller's view if `view_matters` holds for the applied class or any applied component of an intersection. Otherwise it pools the view. When `ty.has_transient_capture(db)` is true, `closure_in_view` calls the untracked `compute_supertypes` directly to keep invocation-local captures out of the memo. Other closures use the tracked query `supertypes_in_view(db, ty, view)`. The test `editing_a_supertype_invalidates_the_memo` checks invalidation after edits.
+- **Single-entry-point solving
+  (`crates/vlie-infer/src/walk/solve.rs`)**: `walk/solve.rs` is the sole
+  entry point to constraint inference for call sites, with no
+  side-by-side shadow matcher or structural fallback path. Inventory
+  rows 25–28 reflect call-site input modeling handled directly in the
+  constraint engine and body walker, and edge cases such as
+  contradicting target types (`Retry::WithoutTarget`,
+  `Solution::target_irreducible` vs. `Solution::target_contradicted`,
+  `REQ-2464`) are resolved inside `walk/solve.rs`.
+- **Row 26 — location-keyed method type-parameter owners
+  (`crates/vlie-salsa/src/core_types.rs`,
+  `crates/vlie-infer/src/declared_bounds.rs`)**: Method type parameters
+  use `DeclOrigin::MethodTypeParams`,
+  `DeclOrigin::BytecodeMethodTypeParams`, and
+  `DeclOrigin::InnerMethodTypeParams`, all deriving structural
+  `PartialEq, Eq, Hash` to preserve Salsa backdating (`REQ-2475`).
+  Because Salsa interns `TypeId` on `(origin, fqn)`, location-keyed
+  origins keep unrelated same-named methods (such as `get<T>` and
+  `get<U>`) distinct and allow `type_decl` to answer their bounds;
+  flattening `(file, top_level, nesting, member_index)` into
+  `DeclOrigin::MethodTypeParams` avoids a `vlie-salsa` to `vlie-hir`
+  dependency, mirroring `Anonymous` and `Local`. `MethodTypeParamsDecl`
+  and `BytecodeMethodTypeParamsDecl` serve `vlie_def::type_decl` (with
+  `TypeDecl` equality comparing `type_index` and the declaration kind
+  structurally, so a bound edit changes the value and invalidates its
+  readers), whereas `DeclOrigin::InnerMethodTypeParams` is answered in
+  `vlie-infer/src/declared_bounds.rs` via
+  `vlie_hir::inner_method_type_params` because `vlie_def::type_decl`
+  cannot reach body-local declarations. The `incremental_property` cases
+  in `crates/vlie-analysis/src/incremental_property/generics.rs` check
+  this identity against Salsa backdating for a method shifted by a
+  sibling insert or removal, a method whose `(member_index, name)` slot
+  a same-named overload takes over, a bound edited in place within one
+  file and across files, a method of a local or anonymous class, and a
+  Kotlin expression-bodied generic function (`REQ-2475`).
+- **Rows 20 and 27 — capture conversion (`walk/resolve.rs`,
+  `vlie-types`)**: Implemented with `TypeKind::Captured` (`SPC-0500`,
+  `SPC-0580`) and `capture_java_type`.
+- **`throws` inference**: `InferVar::throws`, `Problem::exceptions`, the
+  `THROWS` resolution step, and `walk/checked.rs` handle exception-bound
+  variables (`SPC-0570`).
+- **Supertype memoization** in `crates/vlie-infer/src/supertypes.rs`
+  uses one class view for the whole walk. `parameterized_supertypes`
+  keeps the caller's view if `view_matters` holds for the applied class
+  or any applied component of an intersection. Otherwise it pools the
+  view. When `ty.has_transient_capture(db)` is true, `closure_in_view`
+  calls the untracked `compute_supertypes` directly to keep
+  invocation-local captures out of the memo. Other closures use the
+  tracked query `supertypes_in_view(db, ty, view)`. The test
+  `editing_a_supertype_invalidates_the_memo` checks invalidation after
+  edits.
 
 ### Verification protocol
 
-1. **Fail-before/pass-after test**: Every inference change adds a focused test at the owning layer that fails before the fix and passes after (`REQ-2470`); any test that passes with the fix disabled is removed (`REQ-2471`).
-2. **Corpus delta and determinism**: Record per-code, per-project corpus deltas for inference changes, confirming determinism across three runs (`REQ-2472`).
-3. **Performance gate**: Measure `VLIE_TIMINGS=1` before and after on at least `hikaricp` (small) and `elasticsearch` (large) (`REQ-2473`). A regression exceeding 10% on `elasticsearch` under `VLIE_TIMINGS=1` requires redesigning incorporation.
-4. **Single-entry-point discipline**: Every call site solves through `crates/vlie-infer/src/walk/solve.rs` with no parallel structural fallback or shadow matcher; this design holds unless a confirmed deterministic corpus pass reveals a regression on a stable project (such as `vavr` or `rxjava`) that cannot be expressed inside the constraint engine, or an edge case such as contradicted-target re-solving proves unfixable inside `walk/solve.rs`.
+1. **Fail-before/pass-after test**: Every inference change adds a
+   focused test at the owning layer that fails before the fix and passes
+   after (`REQ-2470`); any test that passes with the fix disabled is
+   removed (`REQ-2471`).
+2. **Corpus delta and determinism**: Record per-code, per-project corpus
+   deltas for inference changes, confirming determinism across three
+   runs (`REQ-2472`).
+3. **Performance gate**: Measure `VLIE_TIMINGS=1` before and after on at
+   least `hikaricp` (small) and `elasticsearch` (large) (`REQ-2473`). A
+   regression exceeding 10% on `elasticsearch` under `VLIE_TIMINGS=1`
+   requires redesigning incorporation.
+4. **Single-entry-point discipline**: Every call site solves through
+   `crates/vlie-infer/src/walk/solve.rs` with no parallel structural
+   fallback or shadow matcher; this design holds unless a confirmed
+   deterministic corpus pass reveals a regression on a stable project
+   (such as `vavr` or `rxjava`) that cannot be expressed inside the
+   constraint engine, or an edge case such as contradicted-target
+   re-solving proves unfixable inside `walk/solve.rs`.
 
 ## Failure paths
 
-Unresolved names, cyclic type definitions, and malformed signatures lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading type-mismatch diagnostics while preserving downstream inference progress. Recursive type traversal and constraint solving enforce bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.
+Unresolved names, cyclic type definitions, and malformed signatures
+lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading
+type-mismatch diagnostics while preserving downstream inference
+progress. Recursive type traversal and constraint solving enforce
+bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.

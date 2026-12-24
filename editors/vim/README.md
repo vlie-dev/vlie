@@ -2,11 +2,11 @@
 
 Two ways to use Vlie in Vim:
 
-- [coc.nvim](#cocnvim) with the `coc-vlie` extension gives every language
-  server feature: completion, navigation, rename, code actions, inlay hints and
-  formatting.
-- [ALE](#ale) is the lighter setup: diagnostics from `vlie check` on save, or
-  from `vlie lsp`.
+- [coc.nvim](#cocnvim) with the `coc-vlie` extension gives every
+  language server feature: completion, navigation, rename, code actions,
+  inlay hints and formatting.
+- [ALE](#ale) is the lighter setup: diagnostics from `vlie check` on
+  save, or from `vlie lsp`.
 
 Use one of them for Java and Kotlin, not both.
 
@@ -18,18 +18,20 @@ With [coc.nvim](https://github.com/neoclide/coc.nvim) 0.0.82 or later:
 :CocInstall coc-vlie
 ```
 
-This installs the newest stable release. A suffixed pre-release uses npm's `next` tag.
-Coc.nvim installs it by full version, for example `:CocInstall coc-vlie@0.0.2-pre-alpha`.
+This installs the newest stable release. A suffixed pre-release uses
+npm's `next` tag. Coc.nvim installs it by full version, for example
+`:CocInstall coc-vlie@0.0.2-pre-alpha`.
 
-Vim must set the `kotlin` filetype for `.kt` files. Recent Vim releases do.
+Vim must set the `kotlin` filetype for `.kt` files. Recent Vim releases
+do.
 
 ### The server
 
 The extension starts the first of these that runs:
 
 1. the `vlie.server.path` setting;
-2. the release with the extension's own version, downloaded once from GitHub,
-   checked against its SHA-256 file and cached;
+2. the release with the extension's own version, downloaded once from
+   GitHub, checked against its SHA-256 file and cached;
 3. `vlie` on `PATH`.
 
 ### Settings
@@ -67,8 +69,8 @@ Reference code lenses open their results in coc.nvim's list.
 
 ## ALE
 
-With [ALE](https://github.com/dense-analysis/ale) installed and `vlie` on
-`PATH`, add this directory of a Vlie checkout to your `runtimepath`:
+With [ALE](https://github.com/dense-analysis/ale) installed and `vlie`
+on `PATH`, add this directory of a Vlie checkout to your `runtimepath`:
 
 ```vim
 set runtimepath+=/path/to/vlie/editors/vim/ale
@@ -83,8 +85,8 @@ let g:ale_lint_on_insert_leave = 0
 let g:ale_lint_on_save = 1
 ```
 
-To run `vlie lsp` as ALE's language server, with diagnostics as you type and
-ALE's definition, references, hover and completion commands:
+To run `vlie lsp` as ALE's language server, with diagnostics as you type
+and ALE's definition, references, hover and completion commands:
 
 ```vim
 let g:ale_linters = {'java': ['vlie_lsp'], 'kotlin': ['vlie_lsp']}
@@ -99,17 +101,18 @@ let g:ale_linters = {'java': ['vlie_lsp'], 'kotlin': ['vlie_lsp']}
 
 ## Trust and project sync
 
-A project sync runs the project's build, so the server syncs only folders you
-have trusted. Trust one by running `vlie sync --trust` in the project
-directory, list trusted folders with `vlie trust`, and take trust back with
-`vlie trust --revoke`.
+A project sync runs the project's build, so the server syncs only
+folders you have trusted. Trust one by running `vlie sync --trust` in
+the project directory, list trusted folders with `vlie trust`, and take
+trust back with `vlie trust --revoke`.
 
 ## Developing
 
-With [mise](https://mise.jdx.dev), `mise run ci` in this directory runs every
-check: coc-vlie's format, lint, types, unit tests and package, then both ALE
-modes and the packed extension in headless Vim against a server built from the
-checkout. `test/run.sh <vlie>` runs the Vim tests alone.
+With [mise](https://mise.jdx.dev), `mise run ci` in this directory runs
+every check: coc-vlie's format, lint, types, unit tests and package,
+then both ALE modes and the packed extension in headless Vim against a
+server built from the checkout. `test/run.sh <vlie>` runs the Vim tests
+alone.
 
 After a server setting changes, record its schema again:
 

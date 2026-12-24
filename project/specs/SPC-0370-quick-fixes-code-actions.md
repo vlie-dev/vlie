@@ -51,21 +51,35 @@ states:
 
 ## Scope
 
-This specification defines the code-action and quick-fix engine: the `FixProvider` registry in `vlie-service`, the shared `ImportBlock` model for Java and Kotlin import edits, built-in quick fixes and source actions, and LSP `textDocument/codeAction`, `codeAction/resolve`, and fallback command delivery.
+This specification defines the code-action and quick-fix engine: the
+`FixProvider` registry in `vlie-service`, the shared `ImportBlock` model
+for Java and Kotlin import edits, built-in quick fixes and source
+actions, and LSP `textDocument/codeAction`, `codeAction/resolve`, and
+fallback command delivery.
 
-Transaction validation and `WorkspaceEdit` encoding are specified in `SPC-0350`. Symbol rename is specified in `SPC-0360`.
+Transaction validation and `WorkspaceEdit` encoding are specified in
+`SPC-0350`. Symbol rename is specified in `SPC-0360`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
 ### Service API (`vlie_service::fixes`)
 
-Analysis emits diagnostics. Providers in `vlie_service::fixes` own the edits. The LSP adapter reads the same `file_diagnostics` report as push and pull delivery, so configured severity, suppression and range agree across requests.
+Analysis emits diagnostics. Providers in `vlie_service::fixes` own the
+edits. The LSP adapter reads the same `file_diagnostics` report as push
+and pull delivery, so configured severity, suppression and range agree
+across requests.
 
-The static `PROVIDERS` registry separates applicability checks in `code_actions` (target under 1 ms per `REQ-1461`) from validated transaction computation in `compute_fix`.
+The static `PROVIDERS` registry separates applicability checks in
+`code_actions` (target under 1 ms per `REQ-1461`) from validated
+transaction computation in `compute_fix`.
 
 ```rust
 pub enum ActionKind {
@@ -132,19 +146,58 @@ pub fn compute_fix(
 
 Collection in `code_actions`:
 
-- Does not run analysis itself; callers pass the file's `diagnostics` (overlapping the requested range) and `shown` (all diagnostics reported to the client for the file, `REQ-9925`).
-- Built-in providers are stateless `Sync` singletons in `PROVIDERS` executed sequentially on the caller's single Salsa snapshot rather than in parallel on rayon, avoiding database cloning and snapshot contention; total listing cost therefore scales linearly with provider count and assumes built-in providers stay modest (~20 or fewer) with sub-1 ms `offer*` checks (`REQ-1461`).
-- Filters providers up front by `wanted(provider.kind)` (`REQ-1464`, `REQ-9804`) and `provider.languages.contains(&file.language(db))`.
+- Does not run analysis itself; callers pass the file's `diagnostics`
+  (overlapping the requested range) and `shown` (all diagnostics
+  reported to the client for the file, `REQ-9925`).
+- Built-in providers are stateless `Sync` singletons in `PROVIDERS`
+  executed sequentially on the caller's single Salsa snapshot rather
+  than in parallel on rayon, avoiding database cloning and snapshot
+  contention; total listing cost therefore scales linearly with provider
+  count and assumes built-in providers stay modest (~20 or fewer) with
+  sub-1 ms `offer*` checks (`REQ-1461`).
+- Filters providers up front by `wanted(provider.kind)` (`REQ-1464`,
+  `REQ-9804`) and `provider.languages.contains(&file.language(db))`.
 - Collects actions in three phases:
 
-1. **Quick fixes** (`ActionKind::QuickFix`): iterates `diagnostics` in caller order and invokes providers whose `codes` contain `diagnostic.kind`. If a diagnostic yields **exactly one** quick fix, that action is marked `preferred: true` (`REQ-9933`).
-2. **Source actions** (non-quick-fix, non-refactoring): invokes `offer_file(db, file, shown, layout)` for each matching provider, where `layout` lazily gives the file's import layout.
-3. **Refactorings** (`ActionKind::is_refactoring`): when `range` is `Some`, invokes `offer_range(db, file, range)` for each matching provider.
+1. **Quick fixes** (`ActionKind::QuickFix`): iterates `diagnostics` in
+   caller order and invokes providers whose `codes` contain
+   `diagnostic.kind`. If a diagnostic yields **exactly one** quick fix,
+   that action is marked `preferred: true` (`REQ-9933`).
+2. **Source actions** (non-quick-fix, non-refactoring): invokes
+   `offer_file(db, file, shown, layout)` for each matching provider,
+   where `layout` lazily gives the file's import layout.
+3. **Refactorings** (`ActionKind::is_refactoring`): when `range` is
+   `Some`, invokes `offer_range(db, file, range)` for each matching
+   provider.
 
-- Wraps every provider's `offer`, `offer_file`, and `offer_range` call in `std::panic::catch_unwind` (`REQ-1460`): a `salsa::Cancelled` unwind propagates to cancel the request, while any other panic is logged via `tracing::warn!` and skipped so remaining providers still answer.
-- `QuickFixContext` lazily reads the import block once per compilation file view and reuses the candidate list and conflict check for each repeated simple name. The provider attaches the name's current range to each qualification offer.
-- `compute_fix` prepares and validates one quick fix or dispatches a source action or refactoring to its provider. Stale ranges return `TransactionError::StaleContent`. An import addition that requires no edit returns an empty transaction. The caller supplies the file's `FormatOptions`. Import additions and organized import blocks use the supplied layout and normalize generated text. Qualifications replace the name with its full spelling directly. Removals delete the import and its line when possible. A library-call replacement inserts its supplied text directly and normalizes any import it adds. `AddOverride` copies the indentation of the method's own line.
-- `resolve_quick_fixes` lists and resolves the quick fixes of one compilation file view. It shares the listing context, the original text's hash and parse, and preparation and rendering of identical fixes. It places independent edited ranges in validation groups, adding any shared import edit once per group. Overlapping alternatives use separate groups. A failed group is split and retried down to individual validation as needed. Files with existing parse errors validate fixes individually. Each accepted quick fix contains only its own transaction's edits.
+- Wraps every provider's `offer`, `offer_file`, and `offer_range` call
+  in `std::panic::catch_unwind` (`REQ-1460`): a `salsa::Cancelled`
+  unwind propagates to cancel the request, while any other panic is
+  logged via `tracing::warn!` and skipped so remaining providers still
+  answer.
+- `QuickFixContext` lazily reads the import block once per compilation
+  file view and reuses the candidate list and conflict check for each
+  repeated simple name. The provider attaches the name's current range
+  to each qualification offer.
+- `compute_fix` prepares and validates one quick fix or dispatches a
+  source action or refactoring to its provider. Stale ranges return
+  `TransactionError::StaleContent`. An import addition that requires no
+  edit returns an empty transaction. The caller supplies the file's
+  `FormatOptions`. Import additions and organized import blocks use the
+  supplied layout and normalize generated text. Qualifications replace
+  the name with its full spelling directly. Removals delete the import
+  and its line when possible. A library-call replacement inserts its
+  supplied text directly and normalizes any import it adds.
+  `AddOverride` copies the indentation of the method's own line.
+- `resolve_quick_fixes` lists and resolves the quick fixes of one
+  compilation file view. It shares the listing context, the original
+  text's hash and parse, and preparation and rendering of identical
+  fixes. It places independent edited ranges in validation groups,
+  adding any shared import edit once per group. Overlapping alternatives
+  use separate groups. A failed group is split and retried down to
+  individual validation as needed. Files with existing parse errors
+  validate fixes individually. Each accepted quick fix contains only its
+  own transaction's edits.
 
 ### Built-in providers
 
@@ -159,38 +212,133 @@ Six providers are registered in `PROVIDERS` in this order.
 | `AddOverride`     | `refactor.rewrite`       | Java                        | Cursor or selection in a method header                                                                                                     | Offers `Add '@Override'` for an unannotated override (`REQ-8772`).                                                                                                                                                                                                                   |
 | `ReplaceText`     | `quickfix`               | Java                        | J54001 to J54006 (`SPC-1854`)                                                                                                              | Offers the diagnostic's own rewrite under the title it carries, replacing its range with its text and importing the type it names.                                                                                                                                                   |
 
-For a partial file report, the LSP adapter withholds Organize Imports, unused-import removal quick fixes, and Fix All offers that remove imports. An import-removing action requires a complete current report when resolved or applied, even if the document text hash still matches. Organize Imports removes duplicates as well as unused declarations, so this check applies even to a cached Organize Imports action with no unused-import ranges.
+For a partial file report, the LSP adapter withholds Organize Imports,
+unused-import removal quick fixes, and Fix All offers that remove
+imports. An import-removing action requires a complete current report
+when resolved or applied, even if the document text hash still matches.
+Organize Imports removes duplicates as well as unused declarations, so
+this check applies even to a cached Organize Imports action with no
+unused-import ranges.
 
 #### Import choice and batch edits
 
-For an uppercase, unqualified simple name, `AddImport` searches accessible workspace, JDK and classpath types, including member types, in the file's compilation. It excludes unnamed packages, top-level types of the file's package and, in Java, types available only through `.kotlin_builtins` (`REQ-1465`, `REQ-8770`, `REQ-9334`, `REQ-9336`).
+For an uppercase, unqualified simple name, `AddImport` searches
+accessible workspace, JDK and classpath types, including member types,
+in the file's compilation. It excludes unnamed packages, top-level types
+of the file's package and, in Java, types available only through
+`.kotlin_builtins` (`REQ-1465`, `REQ-8770`, `REQ-9334`, `REQ-9336`).
 
-`Import '<fqn>'` inserts in sorted order. `ImportBlock::conflicting` checks single type imports for a different path bound to that simple name, using the alias of a Kotlin import when present. Wildcards, Java static imports and module imports do not reserve a type name in this check. A conflict or a top-level type declaration of that name in the file yields `Qualify as '<fqn>'` instead (`REQ-1466`). Resolve verifies that the original byte range still spells the simple name and replaces just that range. A sole qualification is preferred like a sole import.
+`Import '<fqn>'` inserts in sorted order. `ImportBlock::conflicting`
+checks single type imports for a different path bound to that simple
+name, using the alias of a Kotlin import when present. Wildcards, Java
+static imports and module imports do not reserve a type name in this
+check. A conflict or a top-level type declaration of that name in the
+file yields `Qualify as '<fqn>'` instead (`REQ-1466`). Resolve verifies
+that the original byte range still spells the simple name and replaces
+just that range. A sole qualification is preferred like a sole import.
 
-`FixAll` coalesces additions and removals through one `ImportBlock::edit`, so simultaneous imports share one insertion. It computes the other sole quick fixes in diagnostic order and accepts each single-file transaction as a unit unless any edit overlaps an accepted edit. It validates the combined transaction before delivery. Source actions and range refactorings cannot be batch members.
+`FixAll` coalesces additions and removals through one
+`ImportBlock::edit`, so simultaneous imports share one insertion. It
+computes the other sole quick fixes in diagnostic order and accepts each
+single-file transaction as a unit unless any edit overlaps an accepted
+edit. It validates the combined transaction before delivery. Source
+actions and range refactorings cannot be batch members.
 
 #### Rewrites the analysis computed
 
-`ReplaceText` reads `Diagnostic::replacement`, which the analysis fills with the exact text that replaces the range, so offering the rewrite needs no parse of the replacement. Resolve rejects a range that is empty, past the end of the file or off a character boundary. The text is applied as written, without a formatter pass, because the analysis copies it from the source. When the rewrite names a type that needs an import and no single-type import or on-demand import of its package binds it, the same transaction adds the import through `ImportBlock::edit`. As a sole quick fix it is a `FixAll` member.
+`ReplaceText` reads `Diagnostic::replacement`, which the analysis fills
+with the exact text that replaces the range, so offering the rewrite
+needs no parse of the replacement. Resolve rejects a range that is
+empty, past the end of the file or off a character boundary. The text is
+applied as written, without a formatter pass, because the analysis
+copies it from the source. When the rewrite names a type that needs an
+import and no single-type import or on-demand import of its package
+binds it, the same transaction adds the import through
+`ImportBlock::edit`. As a sole quick fix it is a `FixAll` member.
 
 #### Java method annotations
 
-Omitting `@Override` is legal. Under `REQ-3429`, a Vlie-only diagnostic defaults to off unless it almost always indicates a defect. The Java provider uses `offer_range` independently of diagnostics. The cursor or selection must lie between the first significant token (including annotations and modifiers) and the end of the parameter list. A body, constructor, static or private method, local or anonymous class and record component accessor are ineligible.
+Omitting `@Override` is legal. Under `REQ-3429`, a Vlie-only diagnostic
+defaults to off unless it almost always indicates a defect. The Java
+provider uses `offer_range` independently of diagnostics. The cursor or
+selection must lie between the first significant token (including
+annotations and modifiers) and the end of the parameter list. A body,
+constructor, static or private method, local or anonymous class and
+record component accessor are ineligible.
 
-The provider matches the method name range in its named class, interface, enum or record to the member index in `vlie_infer::overridden_methods`. A nonempty match identifies a superclass override or interface implementation. An existing annotation ending in `Override` blocks the action if it resolves to `java.lang.Override` or is unresolved.
+The provider matches the method name range in its named class,
+interface, enum or record to the member index in
+`vlie_infer::overridden_methods`. A nonempty match identifies a
+superclass override or interface implementation. An existing annotation
+ending in `Override` blocks the action if it resolves to
+`java.lang.Override` or is unresolved.
 
-Resolve looks up the method's `SymbolId` in the current document and repeats the checks. It inserts the annotation after documentation and before the first declaration token, followed by the file's line ending and the declaration's indentation. If another type binds the simple name, the spelling is `@java.lang.Override`.
+Resolve looks up the method's `SymbolId` in the current document and
+repeats the checks. It inserts the annotation after documentation and
+before the first declaration token, followed by the file's line ending
+and the declaration's indentation. If another type binds the simple
+name, the spelling is `@java.lang.Override`.
 
 ### Import block model (`vlie_service::imports::ImportBlock`)
 
-`crates/vlie-service/src/imports.rs` parses a file's import block directly from its CST (`PACKAGE_DECL`/`KT_PACKAGE_DIRECTIVE`, `IMPORT_DECL`/`IMPORT_MODULE_DECL`/`KT_IMPORT_DIRECTIVE`) and serves completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`, `FixAll`, and `file_moves.rs`:
+`crates/vlie-service/src/imports.rs` parses a file's import block
+directly from its CST (`PACKAGE_DECL`/`KT_PACKAGE_DIRECTIVE`,
+`IMPORT_DECL`/`IMPORT_MODULE_DECL`/`KT_IMPORT_DIRECTIVE`) and serves
+completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
+`FixAll`, and `file_moves.rs`:
 
-- **Ordering and idempotency**: `ImportBlock` delegates import comparison, section grouping, and statement rendering to `vlie_formatter::imports::ImportLayout` (`SPC-0340`). By default, Java places `ImportGroup::Module` first, followed by `ImportGroup::Type` (single-type and on-demand) and `ImportGroup::Static`, sorted by path within each group and separated by a blank line; `static_imports = "first"` puts the static group before the type group. Kotlin sorts all imports in path order (`ImportGroup::Type`, preserving `as` aliases); `alias_imports = "last"` moves aliased imports to a trailing section after the others, separated by a blank line. The caller passes the layout of the file being edited (`FormatOptions::imports`, from `[format.java]` or `[format.kotlin]`, `SPC-0770`) to `edit`, `edit_repathing`, and `organize`, so add-import, completion imports, Fix all, organize imports, and file-move rewrites order a block one way. Every added import is inserted at its exact sorted position (`REQ-9934`) so organizing a block immediately after an add is a no-op under every layout (`REQ-3313`). The `Organize imports` offer compares the block with the layout of its own file, so a block organized under that layout offers nothing; `code_actions` takes the layout lazily, and only a source action that orders imports reads it.
-- For Kotlin imports with the same path, an unaliased import sorts before aliased imports. Insertion and organization use the same comparison and section rules.
-- **Edit normalization (`crates/vlie-service/src/formatting.rs`)** applies `format_range`, with the `FormatOptions` of the file the transaction edits, to a temporary Java, Kotlin, or Kotlin script document containing the replacement from `fixes::transaction_of`, `imports::import_transaction`, or the Fix all batch's import-block edit. The service incorporates the result only when the entire formatted range lies within the replacement. Deletions and all bytes outside the replacement stay untouched.
-- **Minimal edits (`edit`, `edit_repathing`)**: Removes, repaths, and inserts imports as one non-overlapping spliced `(TextRange, String)` edit while preserving untouched lines and comments. When a file has no package declaration, inserts after `header_end` (shebang, Kotlin `@file:` annotations, and leading comments separated by a blank line). When deleting the last remaining import empties the block, removes the trailing blank line.
-- **Organized text (`fixes::organized_text`)**: Returns the file's text with its import block organized under the given `FormatOptions`, or `None` when the block is organized already or can't be organized. `vlie fmt --organize-imports` calls it with the file's diagnostics and `vlie_analysis::unresolved_name_diagnostics`, which the analysis hides for a file with an incomplete classpath or outside the default build, and skips a file whose lexing or parse reports a finding (`SPC-0750`).
-- **Organize (`organize`)**: Rewrites from the first import declaration to the last (or deletes the full lines when empty), returning `None` if no change is needed or if a comment lies between two imports, because the block cannot attribute an intervening comment to a specific import declaration and moving or dropping it would lose or misplace user text.
+- **Ordering and idempotency**: `ImportBlock` delegates import
+  comparison, section grouping, and statement rendering to
+  `vlie_formatter::imports::ImportLayout` (`SPC-0340`). By default, Java
+  places `ImportGroup::Module` first, followed by `ImportGroup::Type`
+  (single-type and on-demand) and `ImportGroup::Static`, sorted by path
+  within each group and separated by a blank line;
+  `static_imports = "first"` puts the static group before the type
+  group. Kotlin sorts all imports in path order (`ImportGroup::Type`,
+  preserving `as` aliases); `alias_imports = "last"` moves aliased
+  imports to a trailing section after the others, separated by a blank
+  line. The caller passes the layout of the file being edited
+  (`FormatOptions::imports`, from `[format.java]` or `[format.kotlin]`,
+  `SPC-0770`) to `edit`, `edit_repathing`, and `organize`, so
+  add-import, completion imports, Fix all, organize imports, and
+  file-move rewrites order a block one way. Every added import is
+  inserted at its exact sorted position (`REQ-9934`) so organizing a
+  block immediately after an add is a no-op under every layout
+  (`REQ-3313`). The `Organize imports` offer compares the block with the
+  layout of its own file, so a block organized under that layout offers
+  nothing; `code_actions` takes the layout lazily, and only a source
+  action that orders imports reads it.
+- For Kotlin imports with the same path, an unaliased import sorts
+  before aliased imports. Insertion and organization use the same
+  comparison and section rules.
+- **Edit normalization (`crates/vlie-service/src/formatting.rs`)**
+  applies `format_range`, with the `FormatOptions` of the file the
+  transaction edits, to a temporary Java, Kotlin, or Kotlin script
+  document containing the replacement from `fixes::transaction_of`,
+  `imports::import_transaction`, or the Fix all batch's import-block
+  edit. The service incorporates the result only when the entire
+  formatted range lies within the replacement. Deletions and all bytes
+  outside the replacement stay untouched.
+- **Minimal edits (`edit`, `edit_repathing`)**: Removes, repaths, and
+  inserts imports as one non-overlapping spliced `(TextRange, String)`
+  edit while preserving untouched lines and comments. When a file has no
+  package declaration, inserts after `header_end` (shebang, Kotlin
+  `@file:` annotations, and leading comments separated by a blank line).
+  When deleting the last remaining import empties the block, removes the
+  trailing blank line.
+- **Organized text (`fixes::organized_text`)**: Returns the file's text
+  with its import block organized under the given `FormatOptions`, or
+  `None` when the block is organized already or can't be organized.
+  `vlie fmt --organize-imports` calls it with the file's diagnostics and
+  `vlie_analysis::unresolved_name_diagnostics`, which the analysis hides
+  for a file with an incomplete classpath or outside the default build,
+  and skips a file whose lexing or parse reports a finding (`SPC-0750`).
+- **Organize (`organize`)**: Rewrites from the first import declaration
+  to the last (or deletes the full lines when empty), returning `None`
+  if no change is needed or if a comment lies between two imports,
+  because the block cannot attribute an intervening comment to a
+  specific import declaration and moving or dropping it would lose or
+  misplace user text.
 
 ### LSP integration (`crates/vlie-lsp/src/actions.rs`)
 
@@ -204,39 +352,107 @@ flowchart LR
  Svc --> D3["Delivery::Eager (inline WorkspaceEdit)"]
 ```
 
-- **Server capabilities (`actions::options`)**: Advertises `codeActionKinds` derived from `offered_kinds` (`quickfix`, `source.organizeImports`, `source.fixAll`, `refactor.rewrite`), `resolveProvider: true`, and LSP 3.18 `documentation` entries invoking `vlie.explainActionKind` (registered in `crates/vlie-lsp/src/commands.rs`, `REQ-9876`).
+- **Server capabilities (`actions::options`)**: Advertises
+  `codeActionKinds` derived from `offered_kinds` (`quickfix`,
+  `source.organizeImports`, `source.fixAll`, `refactor.rewrite`),
+  `resolveProvider: true`, and LSP 3.18 `documentation` entries invoking
+  `vlie.explainActionKind` (registered in
+  `crates/vlie-lsp/src/commands.rs`, `REQ-9876`).
 - **Diagnostics source and filtering**:
 - Library documents return an empty action list.
-- Uses server-side `Shown::report(db)` (`file_diagnostics`) rather than trusting client-supplied `context.diagnostics` (`REQ-1467`), ensuring actions match configured, view-merged diagnostics shown to the client (`REQ-9925`).
-- Passes only diagnostics intersecting the requested range to quick-fix providers (`REQ-1462`), and passes all `shown` diagnostics to source actions.
-- Filters kinds by `context.only` using whole dot-separated segment matching rather than raw string prefixes (`source` matches `source.*`, `refactor` matches `refactor.*`, `REQ-1464`, `REQ-9804`), so an invalid prefix such as `source.f` never matches `source.fixAll`.
-- Suppresses `source.*` actions when `triggerKind == Automatic` and `context.only` is omitted (`REQ-9940`).
-- **Three-tier edit delivery (`Delivery::of`, negotiated once at `initialize`)**: Deferring `FixProvider::compute` to `codeAction/resolve` (or `vlie.applyCodeAction`) avoids paying edit-computation cost on every cursor move when the editor queries `textDocument/codeAction` to show the lightbulb.
+- Uses server-side `Shown::report(db)` (`file_diagnostics`) rather than
+  trusting client-supplied `context.diagnostics` (`REQ-1467`), ensuring
+  actions match configured, view-merged diagnostics shown to the client
+  (`REQ-9925`).
+- Passes only diagnostics intersecting the requested range to quick-fix
+  providers (`REQ-1462`), and passes all `shown` diagnostics to source
+  actions.
+- Filters kinds by `context.only` using whole dot-separated segment
+  matching rather than raw string prefixes (`source` matches `source.*`,
+  `refactor` matches `refactor.*`, `REQ-1464`, `REQ-9804`), so an
+  invalid prefix such as `source.f` never matches `source.fixAll`.
+- Suppresses `source.*` actions when `triggerKind == Automatic` and
+  `context.only` is omitted (`REQ-9940`).
+- **Three-tier edit delivery (`Delivery::of`, negotiated once at
+  `initialize`)**: Deferring `FixProvider::compute` to
+  `codeAction/resolve` (or `vlie.applyCodeAction`) avoids paying
+  edit-computation cost on every cursor move when the editor queries
+  `textDocument/codeAction` to show the lightbulb.
 
-1. `Delivery::Resolve` (`code_action_data && code_action_resolve_edit`): omits `edit` and attaches versioned `ResolveData` (`v: 2`, document URI, `ContentHash`, `ResolveItem::Action { title, fix, anchor }`).
-2. `Delivery::Command` (`apply_edit` without resolve): attaches command `vlie.applyCodeAction` with `[data]` (`REQ-9941`). Running it computes the edit on current text, sends `workspace/applyEdit` (marking `WorkspaceEditMetadata { is_refactoring: Some(true) }` when supported, `REQ-9872`), and shows an error message if the client rejects the edit (`REQ-9871`).
-3. `Delivery::Eager` (neither): computes `WorkspaceEdit` inline during `textDocument/codeAction` (`REQ-1463`, `REQ-8756`), omitting actions whose edit fails.
+1. `Delivery::Resolve` (`code_action_data && code_action_resolve_edit`):
+   omits `edit` and attaches versioned `ResolveData` (`v: 2`, document
+   URI, `ContentHash`, `ResolveItem::Action { title, fix, anchor }`).
+2. `Delivery::Command` (`apply_edit` without resolve): attaches command
+   `vlie.applyCodeAction` with `[data]` (`REQ-9941`). Running it
+   computes the edit on current text, sends `workspace/applyEdit`
+   (marking `WorkspaceEditMetadata { is_refactoring: Some(true) }` when
+   supported, `REQ-9872`), and shows an error message if the client
+   rejects the edit (`REQ-9871`).
+3. `Delivery::Eager` (neither): computes `WorkspaceEdit` inline during
+   `textDocument/codeAction` (`REQ-1463`, `REQ-8756`), omitting actions
+   whose edit fails.
 
-- **Capability filtering (`crates/vlie-lsp/src/capabilities.rs`)**: Strips `isPreferred` when the client lacks `isPreferredSupport` (`REQ-9933`), and degrades `CodeAction` literals to `Command`s when the client lacks `codeActionLiteralSupport`.
-- **Startup (`REQ-8807`, `REQ-1227`)**. Before `FullSemantic`, `codeAction/resolve` returns the incoming action unchanged and a valid `vlie.applyCodeAction` command returns `null` without sending `workspace/applyEdit`.
+- **Capability filtering (`crates/vlie-lsp/src/capabilities.rs`)**:
+  Strips `isPreferred` when the client lacks `isPreferredSupport`
+  (`REQ-9933`), and degrades `CodeAction` literals to `Command`s when
+  the client lacks `codeActionLiteralSupport`.
+- **Startup (`REQ-8807`, `REQ-1227`)**. Before `FullSemantic`,
+  `codeAction/resolve` returns the incoming action unchanged and a valid
+  `vlie.applyCodeAction` command returns `null` without sending
+  `workspace/applyEdit`.
 - **Resolve and staleness (`codeAction/resolve`)**:
 - Unknown or incompatible `ResolveData` returns the action unchanged.
-- If the document's `ContentHash` still matches `ResolveData`, actions that can proceed with partial diagnostics call `compute_fix` directly, with the file's settings resolved on the request worker from the nearest `.vlie.toml` and `.editorconfig` as formatting does (`SPC-0340`, `REQ-3313`). `Delivery::Eager` resolves them once per request and only when an action's edit is computed.
-- For a quick fix, `ActionAnchor { code: SmolStr, args: Vec<SmolStr>, ordinal: u32, count: u32 }` records the zero-based occurrence and total count among **all** shown diagnostics with that code and arguments. On changed text or for an import-removal quick fix, both resolve and command delivery require the same count and re-offer quick fixes for that occurrence alone. The title must still match (`REQ-9921`).
-- Source actions use the current whole-file report and match kind and title. A rewrite revalidates the method symbol. Neither carries a diagnostic anchor.
+- If the document's `ContentHash` still matches `ResolveData`, actions
+  that can proceed with partial diagnostics call `compute_fix` directly,
+  with the file's settings resolved on the request worker from the
+  nearest `.vlie.toml` and `.editorconfig` as formatting does
+  (`SPC-0340`, `REQ-3313`). `Delivery::Eager` resolves them once per
+  request and only when an action's edit is computed.
+- For a quick fix,
+  `ActionAnchor { code: SmolStr, args: Vec<SmolStr>, ordinal: u32, count: u32 }`
+  records the zero-based occurrence and total count among **all** shown
+  diagnostics with that code and arguments. On changed text or for an
+  import-removal quick fix, both resolve and command delivery require
+  the same count and re-offer quick fixes for that occurrence alone. The
+  title must still match (`REQ-9921`).
+- Source actions use the current whole-file report and match kind and
+  title. A rewrite revalidates the method symbol. Neither carries a
+  diagnostic anchor.
 
 ### Verification contract
 
-The apply-and-reanalyze harness in the `vlie-service` tests (`crates/vlie-service/src/fixes/harness.rs`) checks every registered provider. For each fixture it offers the provider's actions, computes each transaction with `compute_fix`, applies it to a fresh in-memory copy of the fixture, and runs the full diagnostic pipeline over every file before and after. A fixture fails when:
+The apply-and-reanalyze harness in the `vlie-service` tests
+(`crates/vlie-service/src/fixes/harness.rs`) checks every registered
+provider. For each fixture it offers the provider's actions, computes
+each transaction with `compute_fix`, applies it to a fresh in-memory
+copy of the fixture, and runs the full diagnostic pipeline over every
+file before and after. A fixture fails when:
 
-- the provider offers no action, or an action fails to compute or changes nothing;
+- the provider offers no action, or an action fails to compute or
+  changes nothing;
 - the result has a parser finding the original lacked;
-- the result has an error-level diagnostic the original lacked (`REQ-9802`), for every action kind, at the level the server reports it: the file's Kotlin language features, then the diagnostics configuration and source origin;
-- a quick fix leaves its offering diagnostic's code at the edited position, which is the edited text or where the diagnostic's range moved to (`REQ-9806`, `REQ-9410`). A diagnostic that only touches the edited text is not at it.
+- the result has an error-level diagnostic the original lacked
+  (`REQ-9802`), for every action kind, at the level the server reports
+  it: the file's Kotlin language features, then the diagnostics
+  configuration and source origin;
+- a quick fix leaves its offering diagnostic's code at the edited
+  position, which is the edited text or where the diagnostic's range
+  moved to (`REQ-9806`, `REQ-9410`). A diagnostic that only touches the
+  edited text is not at it.
 
-A finding of the result is one the original had only when file, code and arguments agree and the edits account for its place (`crates/vlie-service/src/fixes/harness/correspond.rs`). Outside replaced text, it stands at the range the edits move the original to. Inside replaced text, it stands in what the same edit wrote, on lines with the same text at the same column, as a reordered import line does. Each original finding accounts for one result, so an error moved to another site is new while their count stays.
+A finding of the result is one the original had only when file, code and
+arguments agree and the edits account for its place
+(`crates/vlie-service/src/fixes/harness/correspond.rs`). Outside
+replaced text, it stands at the range the edits move the original to.
+Inside replaced text, it stands in what the same edit wrote, on lines
+with the same text at the same column, as a reordered import line does.
+Each original finding accounts for one result, so an error moved to
+another site is new while their count stays.
 
-Every provider in `PROVIDERS` has a fixture for each language it serves, and a meta test fails when one is missing. The harness applies text edits only, and fails on a transaction that creates, deletes or moves a file.
+Every provider in `PROVIDERS` has a fixture for each language it serves,
+and a meta test fails when one is missing. The harness applies text
+edits only, and fails on a transaction that creates, deletes or moves a
+file.
 
 ## Failure paths
 
@@ -250,4 +466,5 @@ Every provider in `PROVIDERS` has a fixture for each language it serves, and a m
 | `compute_fix` fails other validation                                                                                                        | Fails with `ErrorCode::REQUEST_FAILED` (or omits the action in `Delivery::Eager`)                            |
 | Client rejects `workspace/applyEdit` from `vlie.applyCodeAction`                                                                            | Sends `window/showMessage` (`MessageType::Error`) naming the action and failure reason (`REQ-9871`)          |
 
-Before `FullSemantic`, edits are unavailable. Resolving a cached action returns it without an edit.
+Before `FullSemantic`, edits are unavailable. Resolving a cached action
+returns it without an edit.

@@ -14,7 +14,8 @@ revised: 2026-12-23
 - verification: static
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-Service-layer functions MUST NOT accept or return LSP-specific types such as `Uri`, `Position`, or LSP `TextEdit`.
+Service-layer functions MUST NOT accept or return LSP-specific types
+such as `Uri`, `Position`, or LSP `TextEdit`.
 
 ## REQ-1226
 
@@ -22,9 +23,15 @@ Service-layer functions MUST NOT accept or return LSP-specific types such as `Ur
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/src/completion.rs, crates/vlie-service/src/semantic_tokens/tests.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/registration.rs]
+- tests: [crates/vlie-service/src/hover.rs,
+  crates/vlie-service/src/signature/tests.rs,
+  crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/semantic_tokens/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/registration.rs]
 
-A service function MUST NOT block waiting for a higher availability level; it degrades to what the current level supports.
+A service function MUST NOT block waiting for a higher availability
+level; it degrades to what the current level supports.
 
 ## REQ-1227
 
@@ -32,9 +39,16 @@ A service function MUST NOT block waiting for a higher availability level; it de
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/src/completion.rs, crates/vlie-service/src/semantic_tokens/tests.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/registration.rs]
+- tests: [crates/vlie-service/src/hover.rs,
+  crates/vlie-service/src/signature/tests.rs,
+  crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/semantic_tokens/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/registration.rs]
 
-When semantic data is not ready, a service function MUST return its partial result as a success value, reserving errors for invalid requests, cancellation, and internal failures.
+When semantic data is not ready, a service function MUST return its
+partial result as a success value, reserving errors for invalid
+requests, cancellation, and internal failures.
 
 ## REQ-1228
 
@@ -42,9 +56,17 @@ When semantic data is not ready, a service function MUST return its partial resu
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver/unit.rs, crates/vlie-analysis/src/driver/longest_first.rs, crates/vlie-service/src/diagnostics.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/delivery/push.rs, crates/vlie-lsp/src/diagnostics.rs, crates/vlied/src/lib.rs, crates/vlied/src/watch/session.rs, crates/vlied/src/fmt/organize.rs, crates/vlied/src/output/tests.rs]
+- tests: [crates/vlie-analysis/src/driver/unit.rs,
+  crates/vlie-analysis/src/driver/longest_first.rs,
+  crates/vlie-service/src/diagnostics.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/delivery/push.rs,
+  crates/vlie-lsp/src/diagnostics.rs, crates/vlied/src/lib.rs,
+  crates/vlied/src/watch/session.rs, crates/vlied/src/fmt/organize.rs,
+  crates/vlied/src/output/tests.rs]
 
-When one diagnostic category panics, the service layer MUST return the diagnostics of the categories that completed and mark the response partial.
+When one diagnostic category panics, the service layer MUST return the
+diagnostics of the categories that completed and mark the response
+partial.
 
 ## REQ-1229
 
@@ -54,7 +76,8 @@ When one diagnostic category panics, the service layer MUST return the diagnosti
 - verification: judgement
 - verifier: person
 
-The service API MUST stay protocol-agnostic, so the LSP and MCP each adapt the same functions to their own transport.
+The service API MUST stay protocol-agnostic, so the LSP and MCP each
+adapt the same functions to their own transport.
 
 ## REQ-1230
 
@@ -64,7 +87,8 @@ The service API MUST stay protocol-agnostic, so the LSP and MCP each adapt the s
 - verification: judgement
 - verifier: person
 
-An IDE feature MUST NOT mutate analysis state; it reads the Salsa graph only.
+An IDE feature MUST NOT mutate analysis state; it reads the Salsa graph
+only.
 
 ## REQ-8740
 
@@ -73,7 +97,9 @@ An IDE feature MUST NOT mutate analysis state; it reads the Salsa graph only.
 - revised: 2026-12-19
 - verification: behavioural
 
-When a root-cause diagnostic such as an unresolved import is shown, the diagnostics pipeline SHOULD hide the consequence diagnostics it causes, such as unknown types and missing methods on that type.
+When a root-cause diagnostic such as an unresolved import is shown, the
+diagnostics pipeline SHOULD hide the consequence diagnostics it causes,
+such as unknown types and missing methods on that type.
 
 ## REQ-8742
 
@@ -81,9 +107,14 @@ When a root-cause diagnostic such as an unresolved import is shown, the diagnost
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-lsp/src/delivery.rs, crates/vlied/src/lib.rs, tests/diagnostics/java/01-syntax/ExpectedExpr_saturated_parse.java, tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
+- tests: [crates/vlie-analysis/src/lib.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/lib.rs,
+  tests/diagnostics/java/01-syntax/ExpectedExpr_saturated_parse.java,
+  tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_saturated_parse.kt]
 
-The pipeline SHOULD cap a file at the parse availability level when it has more than 100 parse errors, and at the syntax level when parsing took more than 5 seconds.
+The pipeline SHOULD cap a file at the parse availability level when it
+has more than 100 parse errors, and at the syntax level when parsing
+took more than 5 seconds.
 
 ## REQ-8743
 
@@ -92,7 +123,8 @@ The pipeline SHOULD cap a file at the parse availability level when it has more 
 - revised: 2026-12-19
 - verification: behavioural
 
-The diagnostics pipeline SHOULD record each stage's success rate and panic frequency.
+The diagnostics pipeline SHOULD record each stage's success rate and
+panic frequency.
 
 ## REQ-8751
 
@@ -100,9 +132,12 @@ The diagnostics pipeline SHOULD record each stage's success rate and panic frequ
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-service/src/formatting.rs, crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/src/formatting.rs,
+  crates/vlie-service/tests/sweep.rs]
 
-The service layer MUST expose completion, navigation, hover, symbols, signature help, and formatting as protocol-agnostic APIs that delegate to the semantic queries and formatter.
+The service layer MUST expose completion, navigation, hover, symbols,
+signature help, and formatting as protocol-agnostic APIs that delegate
+to the semantic queries and formatter.
 
 ## REQ-8752
 
@@ -112,7 +147,8 @@ The service layer MUST expose completion, navigation, hover, symbols, signature 
 - verification: behavioural
 - tests: [crates/vlie-service/src/structure.rs]
 
-Document symbols MUST be returned as a hierarchical tree built from the file's ItemTree.
+Document symbols MUST be returned as a hierarchical tree built from the
+file's ItemTree.
 
 ## REQ-8754
 
@@ -120,9 +156,12 @@ Document symbols MUST be returned as a hierarchical tree built from the file's I
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/rename/tests.rs]
 
-Rename MUST edit the declaration and every reference across files, renaming a Java constructor with its class and the file of a renamed top-level class.
+Rename MUST edit the declaration and every reference across files,
+renaming a Java constructor with its class and the file of a renamed
+top-level class.
 
 ## REQ-8755
 
@@ -132,7 +171,8 @@ Rename MUST edit the declaration and every reference across files, renaming a Ja
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-A refactoring MUST be able to return its edits as a preview without applying them.
+A refactoring MUST be able to return its edits as a preview without
+applying them.
 
 ## REQ-8756
 
@@ -140,9 +180,11 @@ A refactoring MUST be able to return its edits as a preview without applying the
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/fixes/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/fixes/tests.rs]
 
-Code actions SHOULD be returned lightweight, with their edits computed on `codeAction/resolve`, each reporting its code action kind.
+Code actions SHOULD be returned lightweight, with their edits computed
+on `codeAction/resolve`, each reporting its code action kind.
 
 ## REQ-8758
 
@@ -150,9 +192,13 @@ Code actions SHOULD be returned lightweight, with their edits computed on `codeA
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/src/completion/cursor.rs, crates/vlie-service/src/completion/unlowered.rs, crates/vlie-service/src/completion/unlowered/chain.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/cursor.rs,
+  crates/vlie-service/src/completion/unlowered.rs,
+  crates/vlie-service/src/completion/unlowered/chain.rs]
 
-Completion MUST work on incomplete code at the cursor, parsing the broken expression with a placeholder.
+Completion MUST work on incomplete code at the cursor, parsing the
+broken expression with a placeholder.
 
 ## REQ-8761
 
@@ -162,7 +208,8 @@ Completion MUST work on incomplete code at the cursor, parsing the broken expres
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-Refactoring edits sent to the client MUST be LSP `WorkspaceEdit` document changes carrying document versions.
+Refactoring edits sent to the client MUST be LSP `WorkspaceEdit`
+document changes carrying document versions.
 
 ## REQ-8765
 
@@ -171,7 +218,8 @@ Refactoring edits sent to the client MUST be LSP `WorkspaceEdit` document change
 - revised: 2026-12-19
 - verification: behavioural
 
-A suppression whose rule does not match a diagnostic MUST NOT suppress it.
+A suppression whose rule does not match a diagnostic MUST NOT suppress
+it.
 
 ## REQ-8766
 
@@ -191,7 +239,9 @@ Hovering a local variable MUST show its inferred type.
 - verification: behavioural
 - tests: [crates/vlie-service/src/hover/tests.rs]
 
-Hovering a method call or a class name MUST show the method's full signature or the class declaration together with its Javadoc or KDoc comment, rendering `@param` and `@return` tags.
+Hovering a method call or a class name MUST show the method's full
+signature or the class declaration together with its Javadoc or KDoc
+comment, rendering `@param` and `@return` tags.
 
 ## REQ-8768
 
@@ -211,7 +261,8 @@ Hover content MUST be valid CommonMark markdown.
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-When no documentation source exists for a JDK or library symbol, hover MUST still show its signature.
+When no documentation source exists for a JDK or library symbol, hover
+MUST still show its signature.
 
 ## REQ-8770
 
@@ -219,9 +270,16 @@ When no documentation source exists for a JDK or library symbol, hover MUST stil
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-service/src/add_override.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/session/quick_fixes.rs]
+- tests: [crates/vlie-service/src/fixes.rs,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/add_override.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/session/quick_fixes.rs]
 
-For an unresolved type name, the server MUST offer one action per importable workspace, JDK or classpath candidate in qualified name order. Each action inserts a sorted import or qualifies the use when the import conflicts (REQ-1466).
+For an unresolved type name, the server MUST offer one action per
+importable workspace, JDK or classpath candidate in qualified name
+order. Each action inserts a sorted import or qualifies the use when the
+import conflicts (REQ-1466).
 
 ## REQ-8771
 
@@ -229,9 +287,14 @@ For an unresolved type name, the server MUST offer one action per importable wor
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-service/src/add_override.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/fixes.rs,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/add_override.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-For a shown J50001 UnusedImport diagnostic, the server MUST offer removal of the Java import without leaving a stray blank line or deleting other text on the same line.
+For a shown J50001 UnusedImport diagnostic, the server MUST offer
+removal of the Java import without leaving a stray blank line or
+deleting other text on the same line.
 
 ## REQ-8772
 
@@ -239,9 +302,17 @@ For a shown J50001 UnusedImport diagnostic, the server MUST offer removal of the
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-service/src/add_override.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/session/quick_fixes.rs]
+- tests: [crates/vlie-service/src/fixes.rs,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/add_override.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/session/quick_fixes.rs]
 
-For a cursor or selection in the header of a Java method that overrides a supertype method and lacks `java.lang.Override`, the server MUST offer a `refactor.rewrite` action that inserts the annotation before the declaration. The action MUST use the qualified spelling when a different type binds `Override`.
+For a cursor or selection in the header of a Java method that overrides
+a supertype method and lacks `java.lang.Override`, the server MUST offer
+a `refactor.rewrite` action that inserts the annotation before the
+declaration. The action MUST use the qualified spelling when a different
+type binds `Override`.
 
 ## REQ-8773
 
@@ -249,9 +320,15 @@ For a cursor or selection in the header of a Java method that overrides a supert
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/src/completion/members.rs, crates/vlie-service/src/completion/members/signature.rs, crates/vlie-service/src/completion/unlowered.rs, crates/vlie-service/src/completion/unlowered/chain.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/members.rs,
+  crates/vlie-service/src/completion/members/signature.rs,
+  crates/vlie-service/src/completion/unlowered.rs,
+  crates/vlie-service/src/completion/unlowered/chain.rs]
 
-After `expr.`, completion MUST offer the declared and inherited members of the inferred type of `expr`, so `str.` on a `String` offers `length()` and `substring()`, in Java and Kotlin files.
+After `expr.`, completion MUST offer the declared and inherited members
+of the inferred type of `expr`, so `str.` on a `String` offers
+`length()` and `substring()`, in Java and Kotlin files.
 
 ## REQ-8774
 
@@ -261,7 +338,9 @@ After `expr.`, completion MUST offer the declared and inherited members of the i
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-Completion MUST offer workspace, JDK, and dependency type names in type positions, qualified names in import statements, annotation types after `@`, and overridable supertype methods in override position.
+Completion MUST offer workspace, JDK, and dependency type names in type
+positions, qualified names in import statements, annotation types after
+`@`, and overridable supertype methods in override position.
 
 ## REQ-8775
 
@@ -269,9 +348,21 @@ Completion MUST offer workspace, JDK, and dependency type names in type position
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/completion.rs, crates/vlie-service/src/usages.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/usages.rs]
 
-Completion SHOULD rank candidates by locality, compatibility with the expected type, and usage frequency. For a plain name the locality order is: the keywords the typed prefix starts and the locals and parameters in scope, then members (and the keywords while no prefix is typed), then the types the file names without an import (its own, its package's, imported and implicit ones), then the types that need an import or a qualified name (and the keywords the prefix matches only by scattered letters). A type that a named import of the same simple name shadows needs its qualified name. A nearer group ranks before every candidate of a farther one, and the other criteria order the candidates within a group.
+Completion SHOULD rank candidates by locality, compatibility with the
+expected type, and usage frequency. For a plain name the locality order
+is: the keywords the typed prefix starts and the locals and parameters
+in scope, then members (and the keywords while no prefix is typed), then
+the types the file names without an import (its own, its package's,
+imported and implicit ones), then the types that need an import or a
+qualified name (and the keywords the prefix matches only by scattered
+letters). A type that a named import of the same simple name shadows
+needs its qualified name. A nearer group ranks before every candidate of
+a farther one, and the other criteria order the candidates within a
+group.
 
 ## REQ-8776
 
@@ -281,7 +372,9 @@ Completion SHOULD rank candidates by locality, compatibility with the expected t
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs]
 
-A method completion SHOULD insert a snippet with a tab stop per parameter, which shows the parameter's name where one is known and its type where none is.
+A method completion SHOULD insert a snippet with a tab stop per
+parameter, which shows the parameter's name where one is known and its
+type where none is.
 
 ## REQ-8777
 
@@ -291,7 +384,9 @@ A method completion SHOULD insert a snippet with a tab stop per parameter, which
 - verification: behavioural
 - tests: [crates/vlie-service/src/signature/tests.rs]
 
-Inside a Java or Kotlin call, signature help MUST show every overload, mark the best arity match as the active signature, and highlight the parameter at the cursor's argument index.
+Inside a Java or Kotlin call, signature help MUST show every overload,
+mark the best arity match as the active signature, and highlight the
+parameter at the cursor's argument index.
 
 ## REQ-8778
 
@@ -301,7 +396,8 @@ Inside a Java or Kotlin call, signature help MUST show every overload, mark the 
 - verification: behavioural
 - tests: [crates/vlie-service/tests/signature_help.rs]
 
-When a generic method's type arguments can be inferred, signature help SHOULD show the instantiated signature.
+When a generic method's type arguments can be inferred, signature help
+SHOULD show the instantiated signature.
 
 ## REQ-9945
 
@@ -310,9 +406,15 @@ When a generic method's type arguments can be inferred, signature help SHOULD sh
 - revised: 2026-12-19
 - verification: behavioural
 
-In a Kotlin call, signature help MUST mark as active the parameter a named argument names, and the last function-typed parameter when the cursor is in a trailing lambda, and label a parameter with a default value as `name: Type = …`.
+In a Kotlin call, signature help MUST mark as active the parameter a
+named argument names, and the last function-typed parameter when the
+cursor is in a trailing lambda, and label a parameter with a default
+value as `name: Type = …`.
 
-A Kotlin call passes arguments by name and outside the parentheses, so counting commas marks the wrong parameter in `f(b = 1, a = 2)` and none in `f(1) { … }`, and a user who can't see a default can't tell which arguments may be left out.
+A Kotlin call passes arguments by name and outside the parentheses, so
+counting commas marks the wrong parameter in `f(b = 1, a = 2)` and none
+in `f(1) { … }`, and a user who can't see a default can't tell which
+arguments may be left out.
 
 ## REQ-8706
 
@@ -320,9 +422,17 @@ A Kotlin call passes arguments by name and outside the parentheses, so counting 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/src/hover.rs, crates/vlie-service/src/library/tests.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/signature/tests.rs,
+  crates/vlie-service/src/hover.rs,
+  crates/vlie-service/src/library/tests.rs]
 
-A library method's or constructor's parameter names, shown by completion, signature help and hover, MUST come from the class file's `MethodParameters` or debug information where it has them, else from the declaration in the class's attached source archive, and where neither names a parameter it MUST show the parameter's type, never a synthesized `argN`.
+A library method's or constructor's parameter names, shown by
+completion, signature help and hover, MUST come from the class file's
+`MethodParameters` or debug information where it has them, else from the
+declaration in the class's attached source archive, and where neither
+names a parameter it MUST show the parameter's type, never a synthesized
+`argN`.
 
 ## REQ-9340
 
@@ -330,6 +440,13 @@ A library method's or constructor's parameter names, shown by completion, signat
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion/postfix.rs, crates/vlie-lsp/src/completion.rs]
+- tests: [crates/vlie-service/src/completion/postfix.rs,
+  crates/vlie-lsp/src/completion.rs]
 
-After `.` on a Kotlin expression, completion MUST offer the postfix templates `let`, `also`, `apply`, `if`, `for`, `val` and `return` after every real member, where accepting one replaces the expression, the dot and the typed prefix with the template text as a snippet, with a text edit on the cursor's line and the expression removed by an additional edit. `if` MUST be offered only for a `Boolean` expression and `for` only for an iterable one, and neither for a nullable expression.
+After `.` on a Kotlin expression, completion MUST offer the postfix
+templates `let`, `also`, `apply`, `if`, `for`, `val` and `return` after
+every real member, where accepting one replaces the expression, the dot
+and the typed prefix with the template text as a snippet, with a text
+edit on the cursor's line and the expression removed by an additional
+edit. `if` MUST be offered only for a `Boolean` expression and `for`
+only for an iterable one, and neither for a nullable expression.

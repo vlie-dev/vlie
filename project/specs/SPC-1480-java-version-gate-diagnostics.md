@@ -44,22 +44,94 @@ states:
 
 ## Status
 
-- **Implemented**: 24 codes (`J27001`–`J27024`): 17 `Error` codes (`J27001`–`J27014`, `J27019`–`J27021`) and 7 `Warning` codes (`J27015`–`J27018`, `J27023` in lint `always`; `J27022`, `J27024` in lint `preview`).
-- **Emitting crates**: `vlie-parser` (`parser/java/declarations/08_helpers.rs` for `J27020`–`J27021`; `analysis/java/version_gates.rs` for `J27001`–`J27014`; `analysis/java/restricted.rs` for `J27015`–`J27018`, `J27023`), `vlie-analysis` (`hir/java/version_gates.rs` for `J27006`, `J27011`, `J27013`, `J27014`, `J27022`; `hir/java/preview_use.rs` for `J27022`; `semantic/java/deprecation.rs` for `J27019`, `J27024`), and `vlie-infer` (`walk/deprecation.rs` for `J27019`, `J27024`).
+- **Implemented**: 24 codes (`J27001`–`J27024`): 17 `Error` codes
+  (`J27001`–`J27014`, `J27019`–`J27021`) and 7 `Warning` codes
+  (`J27015`–`J27018`, `J27023` in lint `always`; `J27022`, `J27024` in
+  lint `preview`).
+- **Emitting crates**: `vlie-parser`
+  (`parser/java/declarations/08_helpers.rs` for `J27020`–`J27021`;
+  `analysis/java/version_gates.rs` for `J27001`–`J27014`;
+  `analysis/java/restricted.rs` for `J27015`–`J27018`, `J27023`),
+  `vlie-analysis` (`hir/java/version_gates.rs` for `J27006`, `J27011`,
+  `J27013`, `J27014`, `J27022`; `hir/java/preview_use.rs` for `J27022`;
+  `semantic/java/deprecation.rs` for `J27019`, `J27024`), and
+  `vlie-infer` (`walk/deprecation.rs` for `J27019`, `J27024`).
 
 ## Scope
 
-Theme `27` covers syntactically valid constructs that require a minimum Java release (text blocks, records, sealed classes, `instanceof` and switch patterns, record patterns, switch expressions, unnamed variables, module imports, and compact source files), the `_` rules of JLS 3.9 and 6.1, the warnings javac reports below the release that restricts an identifier or turns `yield(...)` into a statement, the keywords `assert` and `enum` written as names, preview language feature uses (`J27011`, `J27013`, `J27022`), and preview API uses (`J27019`, `J27024`). It defines 24 implemented codes (`J27001` through `J27024`), with `J27014` reporting whichever feature of the table carries no code of its own. Every gate reads one feature table, `JAVA_FEATURES` in `vlie-common`, which holds each feature's final release, its preview releases, and its code. Because javac enables preview features only at its own latest release, a release inside an older preview window reports the feature's code; `J27011` reports a preview of the latest release, primitive types in patterns (JEP 507) at Java 25, and `J27013` reports them in a release outside their preview window.
+Theme `27` covers syntactically valid constructs that require a minimum
+Java release (text blocks, records, sealed classes, `instanceof` and
+switch patterns, record patterns, switch expressions, unnamed variables,
+module imports, and compact source files), the `_` rules of JLS 3.9 and
+6.1, the warnings javac reports below the release that restricts an
+identifier or turns `yield(...)` into a statement, the keywords `assert`
+and `enum` written as names, preview language feature uses (`J27011`,
+`J27013`, `J27022`), and preview API uses (`J27019`, `J27024`). It
+defines 24 implemented codes (`J27001` through `J27024`), with `J27014`
+reporting whichever feature of the table carries no code of its own.
+Every gate reads one feature table, `JAVA_FEATURES` in `vlie-common`,
+which holds each feature's final release, its preview releases, and its
+code. Because javac enables preview features only at its own latest
+release, a release inside an older preview window reports the feature's
+code; `J27011` reports a preview of the latest release, primitive types
+in patterns (JEP 507) at Java 25, and `J27013` reports them in a release
+outside their preview window.
 
 ## Boundary
 
-- The parser accepts each construct unconditionally, as the error-recovery invariant requires (REQ-5256).
-- Preview class-file diagnostics (`compiler.err.preview.feature.disabled.classfile` and `compiler.warn.preview.feature.use.classfile`) live in theme `33` as `J33051` and `J33052`.
-- Version gates span five stages: parser (`J27020`–`J27021`), syntax analysis (`J27001`–`J27018`, `J27023`, reading `context.java_version`), HIR analysis (`J27006` selector type, `J27011` and `J27013` type-dependent primitive pattern/switch/`instanceof` uses via `JavaPrimitivePatternsGateCheck` and `-XDforcePreview` switch selector, `J27014` `instanceof`, `J27022`), semantic analysis (`J27014` inner-class static members, `J27019`, `J27024`), and type inference (`J27019`, `J27024` body uses).
-- Seventeen codes (`J27001`–`J27014`, `J27019`–`J27021`) have `Error` severity. Seven codes have `Warning` severity: `J27015`–`J27018` and `J27023` belong to lint `always` (on by default), each below the release from which the same construct is an error (`J01087`, `J27008`, or `J19005` for `yield(...)`, which the control-flow check leaves to `J27018` below release 14), and `J27022` and `J27024` belong to lint `preview`. Because javac disables its `preview` lint category by default when `--enable-preview` is set, `J27022` is off by default under lint `preview` (covering `compiler.warn.preview.feature.use` and `compiler.warn.preview.feature.use.plural` for primitive types in patterns and `-XDforcePreview` features), whereas `J27024` reads `vlie_salsa::preview_lint_enabled` (on by default while preview is off, off under `--enable-preview` unless `-Xlint:preview` is enabled).
-- With preview off or at a release below `JavaVersion::LATEST`, `PatternMatchingVersionCheck` gates syntactic primitive `TYPE_PATTERN` nodes while `JavaPrimitivePatternsGateCheck` (`crates/vlie-analysis/src/hir/java/version_gates.rs`, a HIR-analysis file check) reuses `preview_use::primitive_pattern_uses` to gate type-dependent JEP 507 uses (`boolean`/`long`/`float`/`double` switch selectors and compatible constant case labels, primitive `instanceof` operands, and primitive-converting record pattern components); `keep_first_use_of_each_feature` keeps at most one report per file.
-- A module compiled with `-XDforcePreview` makes every feature of the table its release has a preview, as javac's `Preview.isPreview` does for every feature `checkSourceLevel` checks (REQ-6810): with preview off, a syntax-stage gate reports `J27011` at the first use of each feature, and with `--enable-preview` it reports `J27022` at every use, which javac's `preview` lint warns on. Of the gates the HIR stage reads, the switch on a type no switch took before release 21 reads the option the same way, at the parenthesized selector, as javac's `Attr.handleSwitch` checks it through `Preview.checkSourceLevel` (REQ-6816); an unconditional pattern in `instanceof` and a type in `instanceof` that isn't reifiable don't, because javac's `Attr.visitTypeTest` checks both through `Feature.allowedInSource`, which the option doesn't change.
-- A row whose message reads "see Messages" uses the message declared in `crates/vlie-common/src/diagnostics/kind.rs`; `J27015` and `J27016` interpolate the restricted identifier name.
+- The parser accepts each construct unconditionally, as the
+  error-recovery invariant requires (REQ-5256).
+- Preview class-file diagnostics
+  (`compiler.err.preview.feature.disabled.classfile` and
+  `compiler.warn.preview.feature.use.classfile`) live in theme `33` as
+  `J33051` and `J33052`.
+- Version gates span five stages: parser (`J27020`–`J27021`), syntax
+  analysis (`J27001`–`J27018`, `J27023`, reading
+  `context.java_version`), HIR analysis (`J27006` selector type,
+  `J27011` and `J27013` type-dependent primitive
+  pattern/switch/`instanceof` uses via `JavaPrimitivePatternsGateCheck`
+  and `-XDforcePreview` switch selector, `J27014` `instanceof`,
+  `J27022`), semantic analysis (`J27014` inner-class static members,
+  `J27019`, `J27024`), and type inference (`J27019`, `J27024` body
+  uses).
+- Seventeen codes (`J27001`–`J27014`, `J27019`–`J27021`) have `Error`
+  severity. Seven codes have `Warning` severity: `J27015`–`J27018` and
+  `J27023` belong to lint `always` (on by default), each below the
+  release from which the same construct is an error (`J01087`, `J27008`,
+  or `J19005` for `yield(...)`, which the control-flow check leaves to
+  `J27018` below release 14), and `J27022` and `J27024` belong to lint
+  `preview`. Because javac disables its `preview` lint category by
+  default when `--enable-preview` is set, `J27022` is off by default
+  under lint `preview` (covering `compiler.warn.preview.feature.use` and
+  `compiler.warn.preview.feature.use.plural` for primitive types in
+  patterns and `-XDforcePreview` features), whereas `J27024` reads
+  `vlie_salsa::preview_lint_enabled` (on by default while preview is
+  off, off under `--enable-preview` unless `-Xlint:preview` is enabled).
+- With preview off or at a release below `JavaVersion::LATEST`,
+  `PatternMatchingVersionCheck` gates syntactic primitive `TYPE_PATTERN`
+  nodes while `JavaPrimitivePatternsGateCheck`
+  (`crates/vlie-analysis/src/hir/java/version_gates.rs`, a HIR-analysis
+  file check) reuses `preview_use::primitive_pattern_uses` to gate
+  type-dependent JEP 507 uses (`boolean`/`long`/`float`/`double` switch
+  selectors and compatible constant case labels, primitive `instanceof`
+  operands, and primitive-converting record pattern components);
+  `keep_first_use_of_each_feature` keeps at most one report per file.
+- A module compiled with `-XDforcePreview` makes every feature of the
+  table its release has a preview, as javac's `Preview.isPreview` does
+  for every feature `checkSourceLevel` checks (REQ-6810): with preview
+  off, a syntax-stage gate reports `J27011` at the first use of each
+  feature, and with `--enable-preview` it reports `J27022` at every use,
+  which javac's `preview` lint warns on. Of the gates the HIR stage
+  reads, the switch on a type no switch took before release 21 reads the
+  option the same way, at the parenthesized selector, as javac's
+  `Attr.handleSwitch` checks it through `Preview.checkSourceLevel`
+  (REQ-6816); an unconditional pattern in `instanceof` and a type in
+  `instanceof` that isn't reifiable don't, because javac's
+  `Attr.visitTypeTest` checks both through `Feature.allowedInSource`,
+  which the option doesn't change.
+- A row whose message reads "see Messages" uses the message declared in
+  `crates/vlie-common/src/diagnostics/kind.rs`; `J27015` and `J27016`
+  interpolate the restricted identifier name.
 
 ## Behaviour
 
@@ -90,39 +162,111 @@ Theme `27` covers syntactically valid constructs that require a minimum Java rel
 | `J27023` | RestrictedTypeReference                  | Warning (`always`)  | `illegal.ref.to.restricted.type`                                                                                                                                                                                                                            | `YieldTypeReference`, a `CLASS_TYPE` naming `yield` where javac resolves it, below release 14                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `java_version < V14`                                                                                          | see Messages                                                                                                        | REQ-5401                     |
 | `J27024` | PreviewApiReflectiveUse                  | Warning (`preview`) | `is.preview.reflective`                                                                                                                                                                                                                                     | a type, constructor, method or field its class file marks `@PreviewFeature(reflective = true)`, used outside an import; `DeprecatedTypeUseCheck` reports a type at its name and the inference post-pass a body use, beside `J27019`. The stub reader keeps the flag as `PreviewApi::Reflective`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | the `preview` lint on, which it is by default only while preview is off (`vlie_salsa::preview_lint_enabled`)  | see Messages                                                                                                        | REQ-5417                     |
 
-`J27020` and `J27021` are reported beside the parser's error frontier, as javac reports a keyword written as a name wherever it stands (SPC-1040's one error per fault).
+`J27020` and `J27021` are reported beside the parser's error frontier,
+as javac reports a keyword written as a name wherever it stands
+(SPC-1040's one error per fault).
 
-The table's features below release 8 are unreachable: javac 25 accepts no release below 8, so lambda expressions, method references, and default and static interface methods have no gate. Below release 10 `var` is a type name (REQ-5260), so javac 25 gates no use of local variable type inference either, and a qualified enum constant as a case label below release 21 is `compiler.err.enum.label.must.be.unqualified.enum`, a switch rule of theme 22, not a gate.
+The table's features below release 8 are unreachable: javac 25 accepts
+no release below 8, so lambda expressions, method references, and
+default and static interface methods have no gate. Below release 10
+`var` is a type name (REQ-5260), so javac 25 gates no use of local
+variable type inference either, and a qualified enum constant as a case
+label below release 21 is
+`compiler.err.enum.label.must.be.unqualified.enum`, a switch rule of
+theme 22, not a gate.
 
-`PatternMatchingVersionCheck` routes each pattern to `J27004` or `J27006` by whether it has a switch-label ancestor.
+`PatternMatchingVersionCheck` routes each pattern to `J27004` or
+`J27006` by whether it has a switch-label ancestor.
 
-`J27006` also reports a switch whose selector type no switch took before release 21: a class or array type other than `String`, the boxes of `char`, `byte`, `short` and `int`, and an enum. `JavaPatternSwitchSelectorCheck` in HIR analysis reads the selector's inferred type and reports at the parenthesized selector. A type variable, a primitive, an unresolved type and a local or anonymous class are left alone.
+`J27006` also reports a switch whose selector type no switch took before
+release 21: a class or array type other than `String`, the boxes of
+`char`, `byte`, `short` and `int`, and an enum.
+`JavaPatternSwitchSelectorCheck` in HIR analysis reads the selector's
+inferred type and reports at the parenthesized selector. A type
+variable, a primitive, an unresolved type and a local or anonymous class
+are left alone.
 
 ### `var` below release 10
 
-Below release 10, `var` is an ordinary type identifier (JLS 3.9), so a local variable, `for` variable, resource or lambda parameter declared with the type `var` takes the type the simple name `var` resolves to (REQ-5260). Where no type `var` is in scope, the name is reported as `J06007`, javac's `compiler.err.cant.resolve.location`, beside `J27015`'s warning at the same `var`; where a class `var` is in scope, the declaration is typed by it, so `var x = new var;` and `var y = null;` are accepted and `var z = 1;` is `J08001`. The rules of a `var` declaration hold only from release 10: `J02001`, `J02002` and `J02003` don't fire below it, so `var a = x, b = y;` declares two variables of the type `var`, and a lambda parameter's `var` below it is an explicitly typed parameter, not the feature `J27014` gates from release 10 to 11.
+Below release 10, `var` is an ordinary type identifier (JLS 3.9), so a
+local variable, `for` variable, resource or lambda parameter declared
+with the type `var` takes the type the simple name `var` resolves to
+(REQ-5260). Where no type `var` is in scope, the name is reported as
+`J06007`, javac's `compiler.err.cant.resolve.location`, beside
+`J27015`'s warning at the same `var`; where a class `var` is in scope,
+the declaration is typed by it, so `var x = new var;` and
+`var y = null;` are accepted and `var z = 1;` is `J08001`. The rules of
+a `var` declaration hold only from release 10: `J02001`, `J02002` and
+`J02003` don't fire below it, so `var a = x, b = y;` declares two
+variables of the type `var`, and a lambda parameter's `var` below it is
+an explicitly typed parameter, not the feature `J27014` gates from
+release 10 to 11.
 
-The parser reads `var` as one `VAR_TYPE` node at every release, so the green tree doesn't depend on the release, and lowering keeps it as the type name `var`. Inference, which reads the module's release from the `LanguageVersions` input, decides between inferring the type from the initializer and resolving the name, and the syntax checks that gate a `var` rule read the release from their traversal context. The restricted type identifiers and the release that restricted each are one table in `vlie-common` beside `JavaVersion`, which `JavaVersion::restricts_type_name` reads for every stage.
+The parser reads `var` as one `VAR_TYPE` node at every release, so the
+green tree doesn't depend on the release, and lowering keeps it as the
+type name `var`. Inference, which reads the module's release from the
+`LanguageVersions` input, decides between inferring the type from the
+initializer and resolving the name, and the syntax checks that gate a
+`var` rule read the release from their traversal context. The restricted
+type identifiers and the release that restricted each are one table in
+`vlie-common` beside `JavaVersion`, which
+`JavaVersion::restricts_type_name` reads for every stage.
 
 ### The feature table and preview
 
-When Java source uses a language feature that its module's release doesn't have, it is reported as an Error, and as a disabled preview feature where the release has the feature only as a preview and preview isn't enabled (REQ-9742). One feature table, static data in `vlie-common` beside `JavaVersion`, lists every Java language feature that changes what source is legal, with the release that finalized it and the releases in which it was a preview; it is the only place a release number for a gate is written. Every gate reads it: the CST validator's gates in this theme, the `_` rules of JLS 3.9 and 6.1, and later stages that gate a construct, such as module imports. A gate's minimum is the release that finalized the construct.
+When Java source uses a language feature that its module's release
+doesn't have, it is reported as an Error, and as a disabled preview
+feature where the release has the feature only as a preview and preview
+isn't enabled (REQ-9742). One feature table, static data in
+`vlie-common` beside `JavaVersion`, lists every Java language feature
+that changes what source is legal, with the release that finalized it
+and the releases in which it was a preview; it is the only place a
+release number for a gate is written. Every gate reads it: the CST
+validator's gates in this theme, the `_` rules of JLS 3.9 and 6.1, and
+later stages that gate a construct, such as module imports. A gate's
+minimum is the release that finalized the construct.
 
 A use has three outcomes:
 
 - At or above the finalizing release, nothing is reported.
-- In a release where the feature is a preview, with preview not enabled for the module, one shared code reports it, the counterpart of javac's `compiler.err.preview.feature.disabled`. With preview enabled, the use is accepted and gets the preview-use warning javac gives under `-Xlint:preview` (off by default when `--enable-preview` is set).
-- Below any release that has the feature, the feature's own gate code, which its table row names, reports it.
+- In a release where the feature is a preview, with preview not enabled
+  for the module, one shared code reports it, the counterpart of javac's
+  `compiler.err.preview.feature.disabled`. With preview enabled, the use
+  is accepted and gets the preview-use warning javac gives under
+  `-Xlint:preview` (off by default when `--enable-preview` is set).
+- Below any release that has the feature, the feature's own gate code,
+  which its table row names, reports it.
 
-A feature is reported once per file, as javac reports it at the first use it meets. javac parses the whole file before it attributes any of it, so the per-file aggregator keeps a use the syntax stage found over one HIR analysis found from a type, and otherwise the earlier use.
+A feature is reported once per file, as javac reports it at the first
+use it meets. javac parses the whole file before it attributes any of
+it, so the per-file aggregator keeps a use the syntax stage found over
+one HIR analysis found from a type, and otherwise the earlier use.
 
-A use covers the construct that needs the feature: a private interface method, a local enum or interface and a `var` lambda parameter their declaration's header through the name, and a statement before `super` or `this` the whole invocation, which holds the `(` javac reports it at. Two `J27014` uses record javac's position, because javac's parser reports them past the construct: a private interface method at the `(` after its name, and a variable as a try resource at the token after the variable. `J27015` and `J27016` on a local variable's declared type, a `for` variable's included, cover the type through the first variable's name, where javac reports them; on a field, a parameter or a method they cover the type alone.
+A use covers the construct that needs the feature: a private interface
+method, a local enum or interface and a `var` lambda parameter their
+declaration's header through the name, and a statement before `super` or
+`this` the whole invocation, which holds the `(` javac reports it at.
+Two `J27014` uses record javac's position, because javac's parser
+reports them past the construct: a private interface method at the `(`
+after its name, and a variable as a try resource at the token after the
+variable. `J27015` and `J27016` on a local variable's declared type, a
+`for` variable's included, cover the type through the first variable's
+name, where javac reports them; on a field, a parameter or a method they
+cover the type alone.
 
-Whether preview is enabled is a per-module flag of the project model (SPC-0160). The syntax-stage gates run in the per-file `syntax_diagnostics` query and read the module's release and preview flag from the project model's Salsa input, so changing one module's release or preview flag reruns only that module's gates, and no parse depends on the release. The parser accepts every construct whatever the release (REQ-5256).
+Whether preview is enabled is a per-module flag of the project model
+(SPC-0160). The syntax-stage gates run in the per-file
+`syntax_diagnostics` query and read the module's release and preview
+flag from the project model's Salsa input, so changing one module's
+release or preview flag reruns only that module's gates, and no parse
+depends on the release. The parser accepts every construct whatever the
+release (REQ-5256).
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                | What the fixture shows                                                                                                                                                             |
 | -------- | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -242,4 +386,6 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ## Failure paths
 
-- Every gate recovers without mutating the CST: the parser, syntax, semantic, or inference check appends the diagnostic and continues traversing siblings and subsequent expressions.
+- Every gate recovers without mutating the CST: the parser, syntax,
+  semantic, or inference check appends the diagnostic and continues
+  traversing siblings and subsequent expressions.

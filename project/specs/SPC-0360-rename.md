@@ -28,19 +28,36 @@ states:
 
 ## Scope
 
-This specification defines symbol rename across Java and Kotlin source files in a workspace: validating eligibility and target names, detecting declaration and shadowing collisions, rewriting declarations and references across language boundaries using projected JVM names (`REQ-9916`), renaming matching top-level class files and Kotlin file-facade references, and serving LSP `textDocument/prepareRename` and `textDocument/rename`.
+This specification defines symbol rename across Java and Kotlin source
+files in a workspace: validating eligibility and target names, detecting
+declaration and shadowing collisions, rewriting declarations and
+references across language boundaries using projected JVM names
+(`REQ-9916`), renaming matching top-level class files and Kotlin
+file-facade references, and serving LSP `textDocument/prepareRename` and
+`textDocument/rename`.
 
-Transaction construction, edit validation, and LSP `WorkspaceEdit` encoding are specified in `SPC-0350`. Cursor resolution (`symbol_at`) and cross-language reference collection (`find_references`, `Spellings`) are specified in `SPC-0280` and `SPC-0290`. File-move-triggered refactoring (`workspace/willRenameFiles`) reuses `rename` and `facade_edits` from `crates/vlie-service/src/file_moves.rs`.
+Transaction construction, edit validation, and LSP `WorkspaceEdit`
+encoding are specified in `SPC-0350`. Cursor resolution (`symbol_at`)
+and cross-language reference collection (`find_references`, `Spellings`)
+are specified in `SPC-0280` and `SPC-0290`. File-move-triggered
+refactoring (`workspace/willRenameFiles`) reuses `rename` and
+`facade_edits` from `crates/vlie-service/src/file_moves.rs`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
 ### Service API (`vlie_service::rename`)
 
-`crates/vlie-service/src/rename.rs` exposes the rename entry points and error type. `rename` builds and validates a `RefactoringTransaction` (`SPC-0350`) directly rather than returning a separate edit struct:
+`crates/vlie-service/src/rename.rs` exposes the rename entry points and
+error type. `rename` builds and validates a `RefactoringTransaction`
+(`SPC-0350`) directly rather than returning a separate edit struct:
 
 ```rust
 pub fn prepare_rename(
@@ -65,11 +82,23 @@ pub enum RenameError {
 }
 ```
 
-Rename is intentionally a standalone service entry point with its own `RenameError`, not a `FixProvider` in `vlie_service::fixes` (`SPC-0370`), because it takes a user-supplied target name, serves a dedicated LSP request pair (`prepareRename`/`rename`), and reports domain-specific conflicts; code-action dispatch concerns such as lazy `codeAction/resolve`, provider ordering, and Starlark fix providers therefore do not apply to rename.
+Rename is intentionally a standalone service entry point with its own
+`RenameError`, not a `FixProvider` in `vlie_service::fixes`
+(`SPC-0370`), because it takes a user-supplied target name, serves a
+dedicated LSP request pair (`prepareRename`/`rename`), and reports
+domain-specific conflicts; code-action dispatch concerns such as lazy
+`codeAction/resolve`, provider ordering, and Starlark fix providers
+therefore do not apply to rename.
 
-`crates/vlie-service/src/rename.rs` also exposes `pub(crate) fn facade_edits(db, file, new_file_name)` so `crates/vlie-service/src/file_moves.rs` shares the exact Kotlin file-facade rewrite logic when a Kotlin file is moved or renamed on disk.
+`crates/vlie-service/src/rename.rs` also exposes
+`pub(crate) fn facade_edits(db, file, new_file_name)` so
+`crates/vlie-service/src/file_moves.rs` shares the exact Kotlin
+file-facade rewrite logic when a Kotlin file is moved or renamed on
+disk.
 
-Salsa cancellation during reference collection or validation unwinds to the LSP executor, so `RenameError` intentionally has no `Cancelled` variant.
+Salsa cancellation during reference collection or validation unwinds to
+the LSP executor, so `RenameError` intentionally has no `Cancelled`
+variant.
 
 ### Rename pipeline
 
@@ -85,66 +114,151 @@ flowchart LR
 
 1. **Resolve and check eligibility (`renamable`)**:
 
-- Resolves the symbol at `offset` via `symbol_at` (`SPC-0280`). Only `DefKind::Local`, `Type`, `Function`, `Field`, `Property`, and `Constructor` are accepted; other kinds (such as packages) return `RenameError::NoSymbol`.
-- Rejects library declarations, members and nested types synthesized by Java plugins, and declarations (including locals) in generated source with `NotRenamable` (`REQ-1450`). Source is generated as `vlie_salsa::is_generated` decides (`SPC-0150`): under a synced root marked `generated`, or under `target/generated-sources/`, `target/generated-test-sources/`, `build/generated/` or `build/generated-src/` below the workspace root, with or without a synced model. Bootstrap records the synced roots marked `generated` as canonical logical paths in `ModuleAssignments.generated_roots`.
-- Rejects reserved methods (`reserved_method`, `REQ-1454`): `static` Java `main` methods, top-level Kotlin file-facade `main` functions, and any `toString` method.
-- Checks every member of `references::override_family` for eligibility, including library declarations, sibling overrides and methods in other compilations.
-- Normalizes a `DefKind::Constructor` to its enclosing `DefKind::Type`, so renaming a constructor renames its class and all constructors.
+- Resolves the symbol at `offset` via `symbol_at` (`SPC-0280`). Only
+  `DefKind::Local`, `Type`, `Function`, `Field`, `Property`, and
+  `Constructor` are accepted; other kinds (such as packages) return
+  `RenameError::NoSymbol`.
+- Rejects library declarations, members and nested types synthesized by
+  Java plugins, and declarations (including locals) in generated source
+  with `NotRenamable` (`REQ-1450`). Source is generated as
+  `vlie_salsa::is_generated` decides (`SPC-0150`): under a synced root
+  marked `generated`, or under `target/generated-sources/`,
+  `target/generated-test-sources/`, `build/generated/` or
+  `build/generated-src/` below the workspace root, with or without a
+  synced model. Bootstrap records the synced roots marked `generated` as
+  canonical logical paths in `ModuleAssignments.generated_roots`.
+- Rejects reserved methods (`reserved_method`, `REQ-1454`): `static`
+  Java `main` methods, top-level Kotlin file-facade `main` functions,
+  and any `toString` method.
+- Checks every member of `references::override_family` for eligibility,
+  including library declarations, sibling overrides and methods in other
+  compilations.
+- Normalizes a `DefKind::Constructor` to its enclosing `DefKind::Type`,
+  so renaming a constructor renames its class and all constructors.
 
 1. **Validate the new identifier (`is_identifier`)** (`REQ-1451`):
 
-- Validates `new_name` in the **declaring file's** language (`declaring_language`, falling back to the request file's language).
-- Accepts non-empty unquoted identifiers starting with a Unicode alphabetic character, `_`, or (for Java only) `$`, followed by alphanumeric characters, `_`, or (for Java only) `$`.
-- Rejects hard keywords of the declaring language (Java keywords including `_`; Kotlin hard keywords).
+- Validates `new_name` in the **declaring file's** language
+  (`declaring_language`, falling back to the request file's language).
+- Accepts non-empty unquoted identifiers starting with a Unicode
+  alphabetic character, `_`, or (for Java only) `$`, followed by
+  alphanumeric characters, `_`, or (for Java only) `$`.
+- Rejects hard keywords of the declaring language (Java keywords
+  including `_`; Kotlin hard keywords).
 
 1. **Check declaration-site conflicts (`conflict`)** (`REQ-1452`):
 
-- A local conflicts with a binding named `new_name` whose scope overlaps its own. The HIR scope chain and declaration order allow sibling blocks to reuse the name.
-- A top-level type conflicts with a same-package type visible in `ScopedTypeIndex` from the declaration file. Nested types check the enclosing type.
-- **Field or property**: refuses if the declaring type already has a field or property named `new_name`.
-- Every method in the override family checks its declaring type in that file's compilation for a method with its new declared spelling and the same erased parameter signature (JLS 8.4.2). The comparison uses `crate::moniker::param_erasures` with type-variable erasure and written-type fallback.
+- A local conflicts with a binding named `new_name` whose scope overlaps
+  its own. The HIR scope chain and declaration order allow sibling
+  blocks to reuse the name.
+- A top-level type conflicts with a same-package type visible in
+  `ScopedTypeIndex` from the declaration file. Nested types check the
+  enclosing type.
+- **Field or property**: refuses if the declaring type already has a
+  field or property named `new_name`.
+- Every method in the override family checks its declaring type in that
+  file's compilation for a method with its new declared spelling and the
+  same erased parameter signature (JLS 8.4.2). The comparison uses
+  `crate::moniker::param_erasures` with type-variable erasure and
+  written-type fallback.
 
 1. **Collect affected ranges** (`REQ-1455`, `REQ-8754`):
 
-- Expands Java record components (`record_component_family`): renaming a record component field or its 0-argument accessor collects the component field, its 0-argument accessor(s), and the matching parameter of any explicit canonical constructor (JLS 8.10.3, 8.10.4).
-- Runs `find_references_with_members` (including declarations) for the symbol and any record-component family members, retaining the member each reference names.
-- For methods and properties, includes the declaration focus range of every member of the override family.
-- For `DefKind::Type`, adds declaration focus ranges of all declared constructors, and checks `class_file_rename`: if a top-level class's current name equals its file stem, schedules moving `<OldName>.<ext>` to `<NewName>.<ext>`.
+- Expands Java record components (`record_component_family`): renaming a
+  record component field or its 0-argument accessor collects the
+  component field, its 0-argument accessor(s), and the matching
+  parameter of any explicit canonical constructor (JLS 8.10.3, 8.10.4).
+- Runs `find_references_with_members` (including declarations) for the
+  symbol and any record-component family members, retaining the member
+  each reference names.
+- For methods and properties, includes the declaration focus range of
+  every member of the override family.
+- For `DefKind::Type`, adds declaration focus ranges of all declared
+  constructors, and checks `class_file_rename`: if a top-level class's
+  current name equals its file stem, schedules moving `<OldName>.<ext>`
+  to `<NewName>.<ext>`.
 - Sorts and deduplicates all `(FileId, TextRange)` pairs.
 
 1. **Check reference-site shadowing (`shadowing`)** (`REQ-1452`):
 
-- A renamed local must preserve the targets of unqualified references to other locals, fields and properties. A binding can hide another name only after its declaration and in expressions whose HIR scopes include the binding.
-- A renamed field or property must remain visible at every unqualified use; Java accessor calls are method names and do not participate in property shadowing checks. A matching local in a disjoint scope leaves the use intact.
+- A renamed local must preserve the targets of unqualified references to
+  other locals, fields and properties. A binding can hide another name
+  only after its declaration and in expressions whose HIR scopes include
+  the binding.
+- A renamed field or property must remain visible at every unqualified
+  use; Java accessor calls are method names and do not participate in
+  property shadowing checks. A matching local in a disjoint scope leaves
+  the use intact.
 
 1. **Compute per-use-site spellings (`Spellings::after`)** (`REQ-9916`):
 
-- For a mixed Kotlin property and Java accessor override family, derives the new property, getter, and setter names from the selected declaration and requested name, validates each declaration name, and checks conflicts using its own spelling. A rename selected on an accessor requires the derived property name to project back to the requested accessor name. Every override family, including a Kotlin `val` overridden by a `var`, uses each range’s resolved member retained by the reference search, including Kotlin short template entries.
-- Inspects each range's current source text and syntax context (`UseSite::of`: `Java`, `KotlinPropertyRead`, or `Kotlin`).
+- For a mixed Kotlin property and Java accessor override family, derives
+  the new property, getter, and setter names from the selected
+  declaration and requested name, validates each declaration name, and
+  checks conflicts using its own spelling. A rename selected on an
+  accessor requires the derived property name to project back to the
+  requested accessor name. Every override family, including a Kotlin
+  `val` overridden by a `var`, uses each range’s resolved member
+  retained by the reference search, including Kotlin short template
+  entries.
+- Inspects each range's current source text and syntax context
+  (`UseSite::of`: `Java`, `KotlinPropertyRead`, or `Kotlin`).
 - Rewrites declaration-language uses to `new_name`.
-- In files with declarations or semantic uses, rename replaces whole words in documentation and string text, including template parts and text blocks. Escape sequences and documentation tag names stay intact. Local matches require a containing expression in scope, except that parameter bindings also update their own callable’s documentation, including `@param name` and KDoc `[name]`. Ordinary comments remain unchanged.
+- In files with declarations or semantic uses, rename replaces whole
+  words in documentation and string text, including template parts and
+  text blocks. Escape sequences and documentation tag names stay intact.
+  Local matches require a containing expression in scope, except that
+  parameter bindings also update their own callable’s documentation,
+  including `@param name` and KDoc `[name]`. Ordinary comments remain
+  unchanged.
 - For Java uses of a Kotlin source member (`UseSite::Java`):
-- Keeps Kotlin `object` `INSTANCE` field references unchanged (no edit emitted).
+- Keeps Kotlin `object` `INSTANCE` field references unchanged (no edit
+  emitted).
 - Keeps `@JvmName`-pinned JVM names unchanged (no edit emitted).
-- Rewrites derived getter/setter names (`JvmNameKind::Getter` / `Setter`), e.g. renaming Kotlin `var size` to `count` turns Java `getSize` into `getCount` and `setSize(1)` into `setCount(1)`, and renaming `isOpen` to `shut` turns Java `isOpen` into `getShut`.
-- For Kotlin property-syntax reads of a Java getter (`UseSite::KotlinPropertyRead`, i.e., neither a call callee nor a callable reference): rewrites to the derived Kotlin property name of the new getter, or fails with `NotRenamable` if `new_name` is not a valid getter name.
-- If any referenced `FileId` is missing from the workspace, fails with `RenameError::Edit(TransactionError::MissingFile(file))` rather than emitting a partial edit.
+- Rewrites derived getter/setter names (`JvmNameKind::Getter` /
+  `Setter`), e.g. renaming Kotlin `var size` to `count` turns Java
+  `getSize` into `getCount` and `setSize(1)` into `setCount(1)`, and
+  renaming `isOpen` to `shut` turns Java `isOpen` into `getShut`.
+- For Kotlin property-syntax reads of a Java getter
+  (`UseSite::KotlinPropertyRead`, i.e., neither a call callee nor a
+  callable reference): rewrites to the derived Kotlin property name of
+  the new getter, or fails with `NotRenamable` if `new_name` is not a
+  valid getter name.
+- If any referenced `FileId` is missing from the workspace, fails with
+  `RenameError::Edit(TransactionError::MissingFile(file))` rather than
+  emitting a partial edit.
 
 1. **Rewrite Kotlin file-facade references and validate**:
 
-- When `class_file_rename` renames a Kotlin file (e.g., `Box.kt` to `Crate.kt`), `facade_edits` updates Java references (including imports) from `BoxKt` to `CrateKt`, unless `@file:JvmName` pins the facade name.
-- Calls `transaction.move_file(file, name)` and finishes with `transaction.validate(db)` (`SPC-0350`), checking stale content, overlapping edits, and post-edit parse cleanliness before returning the transaction.
+- When `class_file_rename` renames a Kotlin file (e.g., `Box.kt` to
+  `Crate.kt`), `facade_edits` updates Java references (including
+  imports) from `BoxKt` to `CrateKt`, unless `@file:JvmName` pins the
+  facade name.
+- Calls `transaction.move_file(file, name)` and finishes with
+  `transaction.validate(db)` (`SPC-0350`), checking stale content,
+  overlapping edits, and post-edit parse cleanliness before returning
+  the transaction.
 
 ### LSP integration (`crates/vlie-lsp/src/rename.rs`)
 
-- **Library documents**: Requests on a non-workspace (library/decompiled) document fail immediately with `ErrorCode::REQUEST_FAILED` (`"can't rename a library declaration"`).
-- **`textDocument/prepareRename`** (`REQ-9861`): Calls `vlie_service::prepare_rename`.
-- Returns `PrepareRenamePlaceholder { range, placeholder }` using the identifier token's range at the cursor and the symbol's declaration name (`def_name`).
+- **Library documents**: Requests on a non-workspace
+  (library/decompiled) document fail immediately with
+  `ErrorCode::REQUEST_FAILED` (`"can't rename a library declaration"`).
+- **`textDocument/prepareRename`** (`REQ-9861`): Calls
+  `vlie_service::prepare_rename`.
+- Returns `PrepareRenamePlaceholder { range, placeholder }` using the
+  identifier token's range at the cursor and the symbol's declaration
+  name (`def_name`).
 - Maps `RenameError::NoSymbol` to `Ok(None)`.
 - Maps all other `RenameError` variants to `ErrorCode::REQUEST_FAILED`.
-- **`textDocument/rename`**: Calls `vlie_service::rename` and encodes the validated `RefactoringTransaction` via `crate::edits::to_workspace_edit`:
-- Emits `documentChanges` (with open document versions, and trailing `RenameFile` operations when the client advertises `documentChanges` and `resourceOperations` including `rename`).
-- Falls back to `changes` when the client does not advertise `documentChanges`.
+- **`textDocument/rename`**: Calls `vlie_service::rename` and encodes
+  the validated `RefactoringTransaction` via
+  `crate::edits::to_workspace_edit`:
+- Emits `documentChanges` (with open document versions, and trailing
+  `RenameFile` operations when the client advertises `documentChanges`
+  and `resourceOperations` including `rename`).
+- Falls back to `changes` when the client does not advertise
+  `documentChanges`.
 - Maps all `RenameError` variants to `ErrorCode::REQUEST_FAILED`.
 
 ## Failure paths
@@ -157,4 +271,5 @@ flowchart LR
 | `Conflict { conflicting_with }` | Colliding declaration in the target scope or shadowing collision at a reference site (`REQ-1452`)                                                                                                                                                                                                        |
 | `Edit(TransactionError)`        | Missing file during edit assembly or transaction validation failure (`SPC-0350`)                                                                                                                                                                                                                         |
 
-Salsa cancellation unwinds out of `prepare_rename` and `rename` to the LSP executor and is not represented in `RenameError`.
+Salsa cancellation unwinds out of `prepare_rename` and `rename` to the
+LSP executor and is not represented in `RenameError`.

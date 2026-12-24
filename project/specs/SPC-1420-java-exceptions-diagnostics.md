@@ -33,28 +33,58 @@ states:
 
 ## Status
 
-- **Implemented codes**: 10 (`J23001`–`J23010`) — 8 `Error` diagnostics (`J23001`–`J23005`, `J23007`–`J23009`) and 2 `Warning` diagnostics (`J23006` lint `always`, `J23010` lint `try`).
+- **Implemented codes**: 10 (`J23001`–`J23010`) — 8 `Error` diagnostics
+  (`J23001`–`J23005`, `J23007`–`J23009`) and 2 `Warning` diagnostics
+  (`J23006` lint `always`, `J23010` lint `try`).
 - **Emitting crates**:
-- `vlie-infer` (`walk/checked.rs`): `J23001`, `J23002`, `J23003`, `J23005`, `J23006`, `J23007`, `J23008`, and `J23010` (for resource variables).
-- `vlie-analysis` (`semantic/java/exceptions.rs`): `J23004` (`ExceptionOrderCheck`) and `J23010` (`InterruptibleCloseCheck`, for type declarations, anonymous classes, and intersections).
-- `vlie-parser` (`analysis/java/try_catch.rs`): `J23009` (`InvalidTryResourceExpression`, `stage = Parser`).
+- `vlie-infer` (`walk/checked.rs`): `J23001`, `J23002`, `J23003`,
+  `J23005`, `J23006`, `J23007`, `J23008`, and `J23010` (for resource
+  variables).
+- `vlie-analysis` (`semantic/java/exceptions.rs`): `J23004`
+  (`ExceptionOrderCheck`) and `J23010` (`InterruptibleCloseCheck`, for
+  type declarations, anonymous classes, and intersections).
+- `vlie-parser` (`analysis/java/try_catch.rs`): `J23009`
+  (`InvalidTryResourceExpression`, `stage = Parser`).
 
 ## Scope
 
-Theme `23` covers Java checked-exception flow, `catch` ordering and reachability, method-reference `throws` compatibility, multi-catch disjointness, and try-with-resources rules across 10 implemented codes (`J23001` through `J23010`).
+Theme `23` covers Java checked-exception flow, `catch` ordering and
+reachability, method-reference `throws` compatibility, multi-catch
+disjointness, and try-with-resources rules across 10 implemented codes
+(`J23001` through `J23010`).
 
 ## Boundary
 
 - **Stage split**:
-- Syntax analysis (`vlie-parser`, `analysis/java/try_catch.rs`): `J23009` (`stage = Parser`).
-- Type inference (`vlie-infer`, `walk/checked.rs`): post-pass over each typed body walking the HIR with a stack of active handlers and resolved callee `throws` sets—emits `J23001` (`stage = Flow`), `J23002`, `J23003` (`stage = Flow`), `J23005` (`stage = Flow`), `J23006`, `J23007` (`stage = Flow`), `J23008`, and `J23010` (for resource variables). Because `J23001`, `J23003`, `J23005`, and `J23007` carry `stage = Flow`, an attribution `Error` in the body drops them.
-- Semantic analysis (`vlie-analysis`, `semantic/java/exceptions.rs`): `J23004` (`ExceptionOrderCheck`) and `J23010` (`InterruptibleCloseCheck` on type declarations, anonymous classes, and intersection types).
+- Syntax analysis (`vlie-parser`, `analysis/java/try_catch.rs`):
+  `J23009` (`stage = Parser`).
+- Type inference (`vlie-infer`, `walk/checked.rs`): post-pass over each
+  typed body walking the HIR with a stack of active handlers and
+  resolved callee `throws` sets—emits `J23001` (`stage = Flow`),
+  `J23002`, `J23003` (`stage = Flow`), `J23005` (`stage = Flow`),
+  `J23006`, `J23007` (`stage = Flow`), `J23008`, and `J23010` (for
+  resource variables). Because `J23001`, `J23003`, `J23005`, and
+  `J23007` carry `stage = Flow`, an attribution `Error` in the body
+  drops them.
+- Semantic analysis (`vlie-analysis`, `semantic/java/exceptions.rs`):
+  `J23004` (`ExceptionOrderCheck`) and `J23010`
+  (`InterruptibleCloseCheck` on type declarations, anonymous classes,
+  and intersection types).
 - **Severities and lint categories**:
 - `Error`: `J23001`–`J23005`, `J23007`–`J23009`.
-- `Warning`: `J23006` (lint `always`, on by default) and `J23010` (lint `try`, off by default).
-- **Checkedness classification**: Checkedness is classified against `java.lang.Throwable`, `RuntimeException`, and `Error` from the JDK classpath or source stubs; classpath callee `throws` sets come from class files (`REQ-9772`).
-- **Conservative unknown handling**: An unknown callee or unresolved constructor contributes nothing to escaping sets and marks a `try` body's thrown set not fully known so `J23003` and `J23006` do not false-positive (REQ-5105).
-- **Adjacent themes**: Plain statement reachability (`J20001`, theme `20`) excludes `catch` blocks; try-with-resources finality rules (`J21009`, `J21010`) belong to theme `21`.
+- `Warning`: `J23006` (lint `always`, on by default) and `J23010` (lint
+  `try`, off by default).
+- **Checkedness classification**: Checkedness is classified against
+  `java.lang.Throwable`, `RuntimeException`, and `Error` from the JDK
+  classpath or source stubs; classpath callee `throws` sets come from
+  class files (`REQ-9772`).
+- **Conservative unknown handling**: An unknown callee or unresolved
+  constructor contributes nothing to escaping sets and marks a `try`
+  body's thrown set not fully known so `J23003` and `J23006` do not
+  false-positive (REQ-5105).
+- **Adjacent themes**: Plain statement reachability (`J20001`, theme
+  `20`) excludes `catch` blocks; try-with-resources finality rules
+  (`J21009`, `J21010`) belong to theme `21`.
 
 ## Behaviour
 
@@ -73,105 +103,226 @@ Theme `23` covers Java checked-exception flow, `catch` ordering and reachability
 
 ### Class instance creation and initializers
 
-A class instance creation (`new T(...)`)—including an anonymous class creation (`Expr::NewAnonymous`) and an enum constant with a class body, whose anonymous constructor throws the checked exceptions declared by its resolved superclass constructor (JLS 15.9.5.1)—throws the checked exceptions declared by the constructor selected by overload selection, falling back to the class's sole constructor or default constructor if overload selection recorded none and treating the thrown set as unknown otherwise. Thus `new FileInputStream("x")` outside a handler fires `J23001` (REQ-5100) and feeds `try` thrown sets for `J23003` and `J23006`.
+A class instance creation (`new T(...)`)—including an anonymous class
+creation (`Expr::NewAnonymous`) and an enum constant with a class body,
+whose anonymous constructor throws the checked exceptions declared by
+its resolved superclass constructor (JLS 15.9.5.1)—throws the checked
+exceptions declared by the constructor selected by overload selection,
+falling back to the class's sole constructor or default constructor if
+overload selection recorded none and treating the thrown set as unknown
+otherwise. Thus `new FileInputStream("x")` outside a handler fires
+`J23001` (REQ-5100) and feeds `try` thrown sets for `J23003` and
+`J23006`.
 
 Initializers follow JLS 11.2.3:
 
-- A static initializer or static field initializer may throw no checked exception.
-- An instance initializer or instance field initializer of a named or local class may throw a checked exception only if every constructor of that class declares or covers it (nothing when the class declares no constructor).
-- An instance initializer or instance field initializer of an anonymous class may throw whatever is permitted at its creation site (the creating body's allowed set plus enclosing `catch` clauses, recorded in `InferenceResult::anonymous_creation_throws`, JLS 11.2.3, 15.9.5.1), reporting any escape at the raise site inside the initializer.
+- A static initializer or static field initializer may throw no checked
+  exception.
+- An instance initializer or instance field initializer of a named or
+  local class may throw a checked exception only if every constructor of
+  that class declares or covers it (nothing when the class declares no
+  constructor).
+- An instance initializer or instance field initializer of an anonymous
+  class may throw whatever is permitted at its creation site (the
+  creating body's allowed set plus enclosing `catch` clauses, recorded
+  in `InferenceResult::anonymous_creation_throws`, JLS 11.2.3,
+  15.9.5.1), reporting any escape at the raise site inside the
+  initializer.
 
 ### J23001 UnreportedCheckedException
 
-A checked exception raised by a `throw` of a checked type, a call (including override-equivalent abstract methods whose narrowed `throws` follows JLS 15.12.2.5, REQ-5764), an implicit `super` call, a class instance creation, an enum constant constructor, or the implicit `close` of an expression-resource `try (r)` (REQ-5106) fires `J23001` at the raise site when neither an enclosing handler nor the enclosing declaration's `throws` covers it (REQ-5100).
+A checked exception raised by a `throw` of a checked type, a call
+(including override-equivalent abstract methods whose narrowed `throws`
+follows JLS 15.12.2.5, REQ-5764), an implicit `super` call, a class
+instance creation, an enum constant constructor, or the implicit `close`
+of an expression-resource `try (r)` (REQ-5106) fires `J23001` at the
+raise site when neither an enclosing handler nor the enclosing
+declaration's `throws` covers it (REQ-5100).
 
-A `throws` type variable of the callee's class is substituted from the receiver's type argument (enclosing class for unqualified calls, created type for creations), leaving `? super` wildcards unknown (REQ-5630). An unbounded `throws` type variable defaults to `RuntimeException` (JLS 18.4); one bounded by a lambda body or method reference propagates the checked type to the call (JLS 18.2.5). Lambda bodies are checked against their target function type's `throws` clause (JLS 11.2.3), with `void` lambdas selecting `Runnable` over throwing `Callable` overloads where applicable (REQ-5812). A `finally` block is checked against handlers enclosing its `try` statement, never its own `try`'s `catch` clauses (REQ-5109). Precise rethrow of a `Throwable` or multi-catch parameter accounts for nested handlers and earlier `catch` clauses (REQ-5713, JLS 11.2.2). The pass is skipped when `java.lang.Throwable` cannot be resolved.
+A `throws` type variable of the callee's class is substituted from the
+receiver's type argument (enclosing class for unqualified calls, created
+type for creations), leaving `? super` wildcards unknown (REQ-5630). An
+unbounded `throws` type variable defaults to `RuntimeException` (JLS
+18.4); one bounded by a lambda body or method reference propagates the
+checked type to the call (JLS 18.2.5). Lambda bodies are checked against
+their target function type's `throws` clause (JLS 11.2.3), with `void`
+lambdas selecting `Runnable` over throwing `Callable` overloads where
+applicable (REQ-5812). A `finally` block is checked against handlers
+enclosing its `try` statement, never its own `try`'s `catch` clauses
+(REQ-5109). Precise rethrow of a `Throwable` or multi-catch parameter
+accounts for nested handlers and earlier `catch` clauses (REQ-5713, JLS
+11.2.2). The pass is skipped when `java.lang.Throwable` cannot be
+resolved.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`, `stage = Flow`)
 - javac ref: `compiler.err.unreported.exception.need.to.catch.or.throw`
-- Message: `"Unreported exception '{0}' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch."`
+- Message:
+  `"Unreported exception '{0}' must be caught or declared. Add it to the method's 'throws' clause, or wrap the call in try/catch."`
 
 ### J23002 UnreportedExceptionDefaultConstructor
 
-A class (top-level, member, or local) with no declared constructor has a synthesized default constructor whose `super` selects a superclass constructor declaring a checked exception; the checked-exception pass reports `J23002` at the subclass's `class` keyword (REQ-5693). Silent when the JDK hierarchy is unavailable.
+A class (top-level, member, or local) with no declared constructor has a
+synthesized default constructor whose `super` selects a superclass
+constructor declaring a checked exception; the checked-exception pass
+reports `J23002` at the subclass's `class` keyword (REQ-5693). Silent
+when the JDK hierarchy is unavailable.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)
 - javac ref: `compiler.err.unreported.exception.default.constructor`
-- Message: `"The default constructor of 'B' cannot throw 'IOException' inherited from the superclass constructor. Declare an explicit constructor that handles or declares it."`
+- Message:
+  `"The default constructor of 'B' cannot throw 'IOException' inherited from the superclass constructor. Declare an explicit constructor that handles or declares it."`
 
 ### J23003 ExceptionNeverThrownInTry
 
-For each `try` whose body's thrown set is fully known (no unresolved callee or unresolved `new`), Vlie collects checked exceptions thrown by the body, subtracting exceptions caught by nested `try` handlers (REQ-5713). A single-type `catch` of a checked exception unrelated in either subtype direction to every thrown type fires `J23003` (REQ-5104). `catch` types broad enough to catch `RuntimeException` (`Exception`, `Throwable`) are exempt, and multi-catch alternatives are handled by `J23006` rather than `J23003`.
+For each `try` whose body's thrown set is fully known (no unresolved
+callee or unresolved `new`), Vlie collects checked exceptions thrown by
+the body, subtracting exceptions caught by nested `try` handlers
+(REQ-5713). A single-type `catch` of a checked exception unrelated in
+either subtype direction to every thrown type fires `J23003` (REQ-5104).
+`catch` types broad enough to catch `RuntimeException` (`Exception`,
+`Throwable`) are exempt, and multi-catch alternatives are handled by
+`J23006` rather than `J23003`.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`, `stage = Flow`)
 - javac ref: `compiler.err.except.never.thrown.in.try`
-- Message: `"Exception '{0}' is never thrown in the try body. Remove the catch clause, or throw the exception."`
+- Message:
+  `"Exception '{0}' is never thrown in the try body. Remove the catch clause, or throw the exception."`
 
 ### J23004 ExceptionAlreadyCaught
 
-Over each `TRY_STMT`, `ExceptionOrderCheck` resolves every `catch` clause's caught types in order and fires `J23004` when a caught type—whether a whole single-type clause or an alternative in a multi-catch (REQ-5103)—is a subtype (`SubtypeChecker`) of a type caught by an earlier clause (REQ-5103). Compares only the caught types, not checkedness, so it needs no JDK stubs. Single-type clauses report over `catch (T e)` (keyword through `)`); multi-catch alternatives report at the covered alternative.
+Over each `TRY_STMT`, `ExceptionOrderCheck` resolves every `catch`
+clause's caught types in order and fires `J23004` when a caught
+type—whether a whole single-type clause or an alternative in a
+multi-catch (REQ-5103)—is a subtype (`SubtypeChecker`) of a type caught
+by an earlier clause (REQ-5103). Compares only the caught types, not
+checkedness, so it needs no JDK stubs. Single-type clauses report over
+`catch (T e)` (keyword through `)`); multi-catch alternatives report at
+the covered alternative.
 
-`J23004` stays in `vlie-analysis` (`semantic/java/exceptions.rs`) rather than `vlie-cfg` or `vlie-infer`'s checked-exception walk (`walk/checked.rs`) because it depends only on `catch`-clause source order and resolved-type subtyping—needing neither a CFG nor the thrown-type sets tied to inference memoization. In a multi-catch clause, each alternative is checked independently against earlier clauses, so a single multi-catch clause may report `J23004` more than once (once per covered alternative).
+`J23004` stays in `vlie-analysis` (`semantic/java/exceptions.rs`) rather
+than `vlie-cfg` or `vlie-infer`'s checked-exception walk
+(`walk/checked.rs`) because it depends only on `catch`-clause source
+order and resolved-type subtyping—needing neither a CFG nor the
+thrown-type sets tied to inference memoization. In a multi-catch clause,
+each alternative is checked independently against earlier clauses, so a
+single multi-catch clause may report `J23004` more than once (once per
+covered alternative).
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
 - javac ref: `compiler.err.except.already.caught`
-- Message: `"Exception 'IOException' is already caught by an earlier clause. Reorder the catches (most specific first), or remove the redundant one."`
+- Message:
+  `"Exception 'IOException' is already caught by an earlier clause. Reorder the catches (most specific first), or remove the redundant one."`
 
 ### J23005 UnreportedExceptionImplicitClose
 
-Try-with-resources lowering follows JLS 14.20.3.2: an inner `try` declares resources, runs the body, and closes each resource in its `finally`, nested inside an outer `try` carrying the statement's `catch` and `finally` clauses. The body source map records each implicit `close` with its resource (`resource_closes`). When the resolved `close` of a declared resource variable (accounting for overriding `close` declarations with narrower `throws`, REQ-5716) declares a checked exception not covered by the statement's catches, an enclosing handler, or the enclosing `throws`, `J23005` fires over that resource's declaration in place of `J23001` (REQ-5102), once per such resource (REQ-5102).
+Try-with-resources lowering follows JLS 14.20.3.2: an inner `try`
+declares resources, runs the body, and closes each resource in its
+`finally`, nested inside an outer `try` carrying the statement's `catch`
+and `finally` clauses. The body source map records each implicit `close`
+with its resource (`resource_closes`). When the resolved `close` of a
+declared resource variable (accounting for overriding `close`
+declarations with narrower `throws`, REQ-5716) declares a checked
+exception not covered by the statement's catches, an enclosing handler,
+or the enclosing `throws`, `J23005` fires over that resource's
+declaration in place of `J23001` (REQ-5102), once per such resource
+(REQ-5102).
 
 - Level: `Error` | Stage: type inference (`vlie-infer`, `stage = Flow`)
 - javac ref: `compiler.err.unreported.exception.implicit.close`
-- Message: `"The implicit 'close' on this resource throws an unreported checked exception '{0}'. Catch it, or declare it in 'throws'."`
+- Message:
+  `"The implicit 'close' on this resource throws an unreported checked exception '{0}'. Catch it, or declare it in 'throws'."`
 
 ### J23006 UnreachableCatch
 
-For each `try` with a fully known thrown set (as in `J23003`), each checked caught type—including multi-catch alternatives—that is neither `Exception` nor `Throwable` and is not already a subtype of an earlier `catch` (`J23004`) is narrowed to the thrown types it can actually catch (each thrown subtype of it, plus the caught type itself when it is a subtype of a thrown type). When that narrowed set is non-empty and every type in it is already covered by an earlier `catch`, `J23006` fires at the `catch` keyword recorded in the body source map (REQ-5107, JLS 11.2.3).
+For each `try` with a fully known thrown set (as in `J23003`), each
+checked caught type—including multi-catch alternatives—that is neither
+`Exception` nor `Throwable` and is not already a subtype of an earlier
+`catch` (`J23004`) is narrowed to the thrown types it can actually catch
+(each thrown subtype of it, plus the caught type itself when it is a
+subtype of a thrown type). When that narrowed set is non-empty and every
+type in it is already covered by an earlier `catch`, `J23006` fires at
+the `catch` keyword recorded in the body source map (REQ-5107, JLS
+11.2.3).
 
-- Level: `Warning` | Lint: `always` (default on) | Stage: type inference (`vlie-infer`)
-- javac ref: `compiler.warn.unreachable.catch`, `compiler.warn.unreachable.catch.1`
-- Message: `"This catch clause is unreachable: every exception it could catch here ('{0}') is caught by an earlier clause. Remove it."`
+- Level: `Warning` | Lint: `always` (default on) | Stage: type inference
+  (`vlie-infer`)
+- javac ref: `compiler.warn.unreachable.catch`,
+  `compiler.warn.unreachable.catch.1`
+- Message:
+  `"This catch clause is unreachable: every exception it could catch here ('{0}') is caught by an earlier clause. Remove it."`
 
 ### J23007 MethodReferenceThrowsIncompatible
 
-A method reference whose target method or constructor declares a checked exception not covered by its functional interface's `throws` clause fires `J23007` at the reference, naming the uncovered exceptions (REQ-5397, JLS 15.13.2). Silent when the target function type or referenced method's `throws` cannot be read.
+A method reference whose target method or constructor declares a checked
+exception not covered by its functional interface's `throws` clause
+fires `J23007` at the reference, naming the uncovered exceptions
+(REQ-5397, JLS 15.13.2). Silent when the target function type or
+referenced method's `throws` cannot be read.
 
 - Level: `Error` | Stage: type inference (`vlie-infer`, `stage = Flow`)
 - javac ref: `compiler.err.incompatible.thrown.types.in.mref`
-- Message: `"The method this reference names throws '{0}', which the function type's 'throws' doesn't allow. Catch it in a lambda, or target an interface that declares it."`
+- Message:
+  `"The method this reference names throws '{0}', which the function type's 'throws' doesn't allow. Catch it in a lambda, or target an interface that declares it."`
 
 ### J23008 MultiCatchAlternativesRelated
 
-An alternative in a multi-catch that is a subtype or supertype of an earlier alternative in the same `catch` fires `J23008` at the later alternative, naming the subclass and superclass (REQ-5398, JLS 14.20).
+An alternative in a multi-catch that is a subtype or supertype of an
+earlier alternative in the same `catch` fires `J23008` at the later
+alternative, naming the subclass and superclass (REQ-5398, JLS 14.20).
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)
 - javac ref: `compiler.err.multicatch.types.must.be.disjoint`
-- Message: `"'{0}' is a subclass of '{1}', so this multi-catch names it twice. Remove the subclass alternative."`
+- Message:
+  `"'{0}' is a subclass of '{1}', so this multi-catch names it twice. Remove the subclass alternative."`
 
 ### J23009 InvalidTryResourceExpression
 
-A try-with-resources entry that neither declares a variable nor is a simple name, `this`, or a field access (of any qualifier, matching javac's parser)—such as `try (new R)` or `try (open)`—fires `J23009` at the resource (REQ-5489, JLS 14.20.3). Carries `stage = Parser` because javac's parser reports it.
+A try-with-resources entry that neither declares a variable nor is a
+simple name, `this`, or a field access (of any qualifier, matching
+javac's parser)—such as `try (new R)` or `try (open)`—fires `J23009` at
+the resource (REQ-5489, JLS 14.20.3). Carries `stage = Parser` because
+javac's parser reports it.
 
-- Level: `Error` | Stage: syntax analysis (`vlie-parser`, `stage = Parser`)
+- Level: `Error` | Stage: syntax analysis (`vlie-parser`,
+  `stage = Parser`)
 - javac ref: `compiler.err.try.with.resources.expr.needs.var`
-- Message: `"A try-with-resources resource must declare a variable or name one. Declare it, as in 'try (var r = ...)'."`
+- Message:
+  `"A try-with-resources resource must declare a variable or name one. Declare it, as in 'try (var r = ...)'."`
 
 ### J23010 TryResourceCloseMayBeInterrupted
 
-Fires in javac's `try` lint category (off by default) when an `AutoCloseable`'s `close` may throw `InterruptedException`, which try-with-resources would suppress.
+Fires in javac's `try` lint category (off by default) when an
+`AutoCloseable`'s `close` may throw `InterruptedException`, which
+try-with-resources would suppress.
 
-For declarations and intersections (`vlie-analysis`, `InterruptibleCloseCheck`), a class, interface, enum, record, or anonymous class subtype of `AutoCloseable` (excluding `AutoCloseable` itself) whose parameterless `close` (declared or first inherited, superclasses before interfaces) declares `InterruptedException` or a supertype fires at its declaration keyword or anonymous body `{` (REQ-5110). Intersection types (type parameter bounds or intersection casts) with at least one `AutoCloseable` bound are checked similarly at the type parameter name or cast `(`, skipping intersections where a non-`AutoCloseable` bound declares `close` (REQ-5728).
+For declarations and intersections (`vlie-analysis`,
+`InterruptibleCloseCheck`), a class, interface, enum, record, or
+anonymous class subtype of `AutoCloseable` (excluding `AutoCloseable`
+itself) whose parameterless `close` (declared or first inherited,
+superclasses before interfaces) declares `InterruptedException` or a
+supertype fires at its declaration keyword or anonymous body `{`
+(REQ-5110). Intersection types (type parameter bounds or intersection
+casts) with at least one `AutoCloseable` bound are checked similarly at
+the type parameter name or cast `(`, skipping intersections where a
+non-`AutoCloseable` bound declares `close` (REQ-5728).
 
-For resource variables (`vlie-infer`, `walk/checked.rs`), each try-with-resources variable whose resolved implicit `close` throws `InterruptedException` or a supertype—substituting class type arguments such as `Generic<InterruptedException>` (REQ-5111)—fires at the resource variable (REQ-5111).
+For resource variables (`vlie-infer`, `walk/checked.rs`), each
+try-with-resources variable whose resolved implicit `close` throws
+`InterruptedException` or a supertype—substituting class type arguments
+such as `Generic<InterruptedException>` (REQ-5111)—fires at the resource
+variable (REQ-5111).
 
-- Level: `Warning` | Lint: `try` (default off) | Stage: semantic analysis (`vlie-analysis`) and type inference (`vlie-infer`)
+- Level: `Warning` | Lint: `try` (default off) | Stage: semantic
+  analysis (`vlie-analysis`) and type inference (`vlie-infer`)
 - javac ref: `compiler.warn.try.resource.throws.interrupted.exc`
-- Message: `"The 'close' of resource type '{0}' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close' that doesn't throw it."`
+- Message:
+  `"The 'close' of resource type '{0}' may throw 'InterruptedException', which a try-with-resources then suppresses. Declare a 'close' that doesn't throw it."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                  | What the fixture shows                                                                                                                                                                                         |
 | -------- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

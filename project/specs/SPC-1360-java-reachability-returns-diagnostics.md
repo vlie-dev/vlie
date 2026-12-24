@@ -24,25 +24,69 @@ states:
 
 ## Status
 
-- **Implemented codes**: 8 (`J20001`–`J20008`) — 7 `Error` diagnostics (`J20001`–`J20007`) and 1 `Warning` diagnostic (`J20008`, lint `finally`, off by default).
+- **Implemented codes**: 8 (`J20001`–`J20008`) — 7 `Error` diagnostics
+  (`J20001`–`J20007`) and 1 `Warning` diagnostic (`J20008`, lint
+  `finally`, off by default).
 - **Emitting crates**:
-- `vlie-cfg` (`flow_diagnostics.rs`): `J20001`, `J20003`, `J20006`, `J20007`, `J20008`.
+- `vlie-cfg` (`flow_diagnostics.rs`): `J20001`, `J20003`, `J20006`,
+  `J20007`, `J20008`.
 - `vlie-analysis` (`semantic/java/initializer.rs`): `J20002`.
 - `vlie-infer` (`walk/expr.rs`): `J20004`, `J20005`.
 
 ## Scope
 
-Theme `20` covers statement reachability, normal completion, and value-return completeness across 8 implemented codes (`J20001` through `J20008`): unreachable statements (`J20001`), initializer blocks that cannot complete normally (`J20002`), value-returning methods that can fall off the end (`J20003`), missing or unexpected return values (`J20004`, `J20005`), switch expressions whose arms complete normally or produce no value (`J20006`, `J20007`), and `finally` blocks that cannot complete normally (`J20008`).
+Theme `20` covers statement reachability, normal completion, and
+value-return completeness across 8 implemented codes (`J20001` through
+`J20008`): unreachable statements (`J20001`), initializer blocks that
+cannot complete normally (`J20002`), value-returning methods that can
+fall off the end (`J20003`), missing or unexpected return values
+(`J20004`, `J20005`), switch expressions whose arms complete normally or
+produce no value (`J20006`, `J20007`), and `finally` blocks that cannot
+complete normally (`J20008`).
 
 ## Boundary
 
 - **Stage split**:
-- Flow analysis (`vlie-cfg`, `flow_diagnostics`): `J20001`, `J20003`, `J20006`, `J20007`, and `J20008`. Vlie judges Java statement normal completion in one place (`vlie_resolve::completion`, also used by name resolution for pattern variable scope) for every completion-dependent diagnostic (`J19007`, `J20001`, `J20003`, `J20006`, `J20008`, `J22009`), with no syntactic completion estimator in `vlie-parser` (`J22010` stays in `vlie-parser`'s `SwitchLabelStructure` because it inspects only whether cases contain statements, never whether a block completes normally. `J20006` and `J20007` also read switch-arm and join-block facts from the CFG. `J20001`, `J20003`, `J20006`, and `J20007` are gated on `clean_parse` (no lowering `Expr::Missing` in the body), whereas `J20008` runs without a parse gate.
-- Semantic analysis (`vlie-analysis`, `InitializerCompletionCheck`): `J20002`, structural normal-completion analysis over an initializer block's CST.
-- Type inference (`vlie-infer`, `walk/expr.rs`): `J20004` and `J20005`, model by-products emitted while typing `return` statements.
-- **Severities and tags**: `J20001`–`J20007` have `Error` severity (`J20001` also carries `tag = Unnecessary` and is an error in Java, unlike Kotlin's `K20003` warning). `J20008` has `Warning` severity in javac's lint category `finally`, off by default.
-- **Adjacent themes**: `catch`-block reachability belongs to theme `23` (`J23003`, `J23004`); a `return` inside an initializer belongs to theme `19` (`J19006`); lambda body value compatibility and checked exceptions belong to typing (`J08009`) and exceptions (theme `23`).
-- **Body coverage**: Reachability, return, and exception checks run on every method, constructor, initializer block, field initializer, enum constant argument, and lambda body—including member, local, and anonymous classes at any nesting depth (REQ-9781). `file_flow_diagnostics` visits `vlie_hir::file_functions` chained with `vlie_hir::file_field_initializers` plus `java_field_init_diagnostics`. An initializer block is an `ItemTree` member (`MemberItem::Initializer`) inferred and checked for exceptions as its own body, with reachability and definite assignment also checked in its class's field-initialization body. Local and anonymous class methods and local class constructors are addressed through their enclosing method (`FunctionLoc::inner_path` / `FunctionLoc::inner_step` in `crates/vlie-hir/src/lib.rs`) and typed against their own parameters and `throws` clauses (`vlie_hir::inner_member_item`).
+- Flow analysis (`vlie-cfg`, `flow_diagnostics`): `J20001`, `J20003`,
+  `J20006`, `J20007`, and `J20008`. Vlie judges Java statement normal
+  completion in one place (`vlie_resolve::completion`, also used by name
+  resolution for pattern variable scope) for every completion-dependent
+  diagnostic (`J19007`, `J20001`, `J20003`, `J20006`, `J20008`,
+  `J22009`), with no syntactic completion estimator in `vlie-parser`
+  (`J22010` stays in `vlie-parser`'s `SwitchLabelStructure` because it
+  inspects only whether cases contain statements, never whether a block
+  completes normally. `J20006` and `J20007` also read switch-arm and
+  join-block facts from the CFG. `J20001`, `J20003`, `J20006`, and
+  `J20007` are gated on `clean_parse` (no lowering `Expr::Missing` in
+  the body), whereas `J20008` runs without a parse gate.
+- Semantic analysis (`vlie-analysis`, `InitializerCompletionCheck`):
+  `J20002`, structural normal-completion analysis over an initializer
+  block's CST.
+- Type inference (`vlie-infer`, `walk/expr.rs`): `J20004` and `J20005`,
+  model by-products emitted while typing `return` statements.
+- **Severities and tags**: `J20001`–`J20007` have `Error` severity
+  (`J20001` also carries `tag = Unnecessary` and is an error in Java,
+  unlike Kotlin's `K20003` warning). `J20008` has `Warning` severity in
+  javac's lint category `finally`, off by default.
+- **Adjacent themes**: `catch`-block reachability belongs to theme `23`
+  (`J23003`, `J23004`); a `return` inside an initializer belongs to
+  theme `19` (`J19006`); lambda body value compatibility and checked
+  exceptions belong to typing (`J08009`) and exceptions (theme `23`).
+- **Body coverage**: Reachability, return, and exception checks run on
+  every method, constructor, initializer block, field initializer, enum
+  constant argument, and lambda body—including member, local, and
+  anonymous classes at any nesting depth (REQ-9781).
+  `file_flow_diagnostics` visits `vlie_hir::file_functions` chained with
+  `vlie_hir::file_field_initializers` plus
+  `java_field_init_diagnostics`. An initializer block is an `ItemTree`
+  member (`MemberItem::Initializer`) inferred and checked for exceptions
+  as its own body, with reachability and definite assignment also
+  checked in its class's field-initialization body. Local and anonymous
+  class methods and local class constructors are addressed through their
+  enclosing method (`FunctionLoc::inner_path` /
+  `FunctionLoc::inner_step` in `crates/vlie-hir/src/lib.rs`) and typed
+  against their own parameters and `throws` clauses
+  (`vlie_hir::inner_member_item`).
 
 ## Behaviour
 
@@ -59,79 +103,188 @@ Theme `20` covers statement reachability, normal completion, and value-return co
 
 ### J20001 UnreachableStatement
 
-`completion::body_reachability` walks the body's statements per JLS 14.22: a statement is reachable when the preceding statement can complete normally, a loop's body is reachable unless its condition is the constant `false`, and a statement beginning a `case` group is reachable regardless of what precedes it. Because the walk does not descend into expressions, `completion::body_walks` walks the body and, once each, every lambda body and switch-expression arm from its own root (`completion::statement_roots`) (inside a method or lambda root, a stray `yield` belongs to no switch expression and completes normally).
+`completion::body_reachability` walks the body's statements per JLS
+14.22: a statement is reachable when the preceding statement can
+complete normally, a loop's body is reachable unless its condition is
+the constant `false`, and a statement beginning a `case` group is
+reachable regardless of what precedes it. Because the walk does not
+descend into expressions, `completion::body_walks` walks the body and,
+once each, every lambda body and switch-expression arm from its own root
+(`completion::statement_roots`) (inside a method or lambda root, a stray
+`yield` belongs to no switch expression and completes normally).
 
-The earliest unreachable statement of the enclosing body and of each lambda body (by source position) is reported at the statement's start so a dead region produces one diagnostic (REQ-4950). `expected_exhaustive_switches` passes in enhanced switch statements whose selector types require exhaustiveness. An erroneous `break OUT;` inside a switch expression (`J19002`) still exits the named loop, leaving statements after that loop reachable (REQ-5352). The `layers` runner in `vlie-testsuite` checks the walk against the CFG's reachable blocks across Java gold fixtures. Suppressed on bodies containing lowering `Expr::Missing` nodes (`!clean_parse`).
+The earliest unreachable statement of the enclosing body and of each
+lambda body (by source position) is reported at the statement's start so
+a dead region produces one diagnostic (REQ-4950).
+`expected_exhaustive_switches` passes in enhanced switch statements
+whose selector types require exhaustiveness. An erroneous `break OUT;`
+inside a switch expression (`J19002`) still exits the named loop,
+leaving statements after that loop reachable (REQ-5352). The `layers`
+runner in `vlie-testsuite` checks the walk against the CFG's reachable
+blocks across Java gold fixtures. Suppressed on bodies containing
+lowering `Expr::Missing` nodes (`!clean_parse`).
 
-Never reported (REQ-4957): a basic `for`'s `ForUpdate`, a loop condition, a `catch` block, the body of `if (false)` and the `else` of `if (true)` (JLS 14.22 conditional-compilation exemption; constant loop conditions are not exempt, so a statement after `while (true) { ... }` is unreachable), and a statement bearing a `case` label. `catch` blocks are excluded because JLS 14.22 gives `catch` reachability its own type-based rules—an `Exception`, supertype, or unchecked catch parameter is reachable regardless of the `try` body—enforced by theme `23` (`J23003`, `J23004`), and `javac` never emits `compiler.err.unreachable.stmt` for a `catch` block. `J20001` still judges statements inside a `catch` block relative to the handler's entry and statements after a `try` statement per JLS 14.22; a `catch` block dead for a reason outside `J23003`/`J23004` goes unreported by `J20001`.
+Never reported (REQ-4957): a basic `for`'s `ForUpdate`, a loop
+condition, a `catch` block, the body of `if (false)` and the `else` of
+`if (true)` (JLS 14.22 conditional-compilation exemption; constant loop
+conditions are not exempt, so a statement after `while (true) { ... }`
+is unreachable), and a statement bearing a `case` label. `catch` blocks
+are excluded because JLS 14.22 gives `catch` reachability its own
+type-based rules—an `Exception`, supertype, or unchecked catch parameter
+is reachable regardless of the `try` body—enforced by theme `23`
+(`J23003`, `J23004`), and `javac` never emits
+`compiler.err.unreachable.stmt` for a `catch` block. `J20001` still
+judges statements inside a `catch` block relative to the handler's entry
+and statements after a `try` statement per JLS 14.22; a `catch` block
+dead for a reason outside `J23003`/`J23004` goes unreported by `J20001`.
 
-- Level: `Error` | Tag: `Unnecessary` | Stage: flow analysis (`vlie-cfg`)
+- Level: `Error` | Tag: `Unnecessary` | Stage: flow analysis
+  (`vlie-cfg`)
 - javac ref: `compiler.err.unreachable.stmt`
-- Message: `"Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable."`
+- Message:
+  `"Unreachable statement. Remove the dead code, or fix the control flow that makes it unreachable."`
 
 ### J20002 InitializerCannotCompleteNormally
 
-`InitializerCompletionCheck` runs a deliberately conservative structural normal-completion walk (JLS 8.6, 8.7, 14.22) over an initializer block's `BLOCK` CST in `vlie-analysis` (`semantic/java/initializer.rs`), skipping blocks containing CST `ERROR` nodes to preserve zero false positives. A block completes normally when its last statement does (an earlier diverging statement makes the rest unreachable under `J20001`, after which javac resumes reachability). A statement fails to complete normally for `throw`, `return` (reported beside `J19006`), an `if`/`else` whose branches both diverge, an infinite `while (true)`, `for (;;)`, or `do ... while (true)` containing no `break`, or a nested block, `synchronized`, or labeled statement (with no `break`) whose body cannot complete (REQ-4951). Because `J20002` maintains this CST walk separately from `vlie_resolve::completion`, updates to JLS 14.22 handling in `vlie_resolve::completion` do not apply to `J20002`, and unmodeled constructs—`try`/`finally`, `switch`, constant-expression loop conditions such as `while (FOREVER)`, `for (; true; )`, and loops containing a `break` targeting an inner loop or `switch`—are conservatively treated as completing normally.
+`InitializerCompletionCheck` runs a deliberately conservative structural
+normal-completion walk (JLS 8.6, 8.7, 14.22) over an initializer block's
+`BLOCK` CST in `vlie-analysis` (`semantic/java/initializer.rs`),
+skipping blocks containing CST `ERROR` nodes to preserve zero false
+positives. A block completes normally when its last statement does (an
+earlier diverging statement makes the rest unreachable under `J20001`,
+after which javac resumes reachability). A statement fails to complete
+normally for `throw`, `return` (reported beside `J19006`), an
+`if`/`else` whose branches both diverge, an infinite `while (true)`,
+`for (;;)`, or `do ... while (true)` containing no `break`, or a nested
+block, `synchronized`, or labeled statement (with no `break`) whose body
+cannot complete (REQ-4951). Because `J20002` maintains this CST walk
+separately from `vlie_resolve::completion`, updates to JLS 14.22
+handling in `vlie_resolve::completion` do not apply to `J20002`, and
+unmodeled constructs—`try`/`finally`, `switch`, constant-expression loop
+conditions such as `while (FOREVER)`, `for (; true; )`, and loops
+containing a `break` targeting an inner loop or `switch`—are
+conservatively treated as completing normally.
 
 - Level: `Error` | Stage: semantic analysis (`vlie-analysis`)
-- javac ref: `compiler.err.initializer.must.be.able.to.complete.normally`
-- Message: `"This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end."`
+- javac ref:
+  `compiler.err.initializer.must.be.able.to.complete.normally`
+- Message:
+  `"This initializer block cannot complete normally. Remove the always-throwing or infinite-loop path so control can reach its end."`
 
 ### J20003 MissingReturnStatement
 
-Fires at the body's closing brace when a method returns a value (`FunctionItem::return_type` is present; `void` methods and constructors carry none) and `completion::body_reachability` determines that the body can complete normally (REQ-4952, JLS 8.4.7, 14.22). A constant-`true` loop completes normally only via a reachable `break` targeting it; a labeled statement also completes via a `break` to its label; a `try` completes only when its `finally` (if present) can complete.
+Fires at the body's closing brace when a method returns a value
+(`FunctionItem::return_type` is present; `void` methods and constructors
+carry none) and `completion::body_reachability` determines that the body
+can complete normally (REQ-4952, JLS 8.4.7, 14.22). A constant-`true`
+loop completes normally only via a reachable `break` targeting it; a
+labeled statement also completes via a `break` to its label; a `try`
+completes only when its `finally` (if present) can complete.
 
-An exhaustive Java switch completes normally only through its arms (REQ-9730): every switch expression, and any enhanced switch statement (one with a pattern or `null` label, or a resolved selector type other than `char`, `byte`, `short`, `int`, their wrapper classes, `String`, and enums, matching javac's `patternSwitch`). An unresolved selector type does not make a switch enhanced, and a legacy constant switch over an enum retains its normal-completion edge so a method ending in one still reports `J20003`. Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
+An exhaustive Java switch completes normally only through its arms
+(REQ-9730): every switch expression, and any enhanced switch statement
+(one with a pattern or `null` label, or a resolved selector type other
+than `char`, `byte`, `short`, `int`, their wrapper classes, `String`,
+and enums, matching javac's `patternSwitch`). An unresolved selector
+type does not make a switch enhanced, and a legacy constant switch over
+an enum retains its normal-completion edge so a method ending in one
+still reports `J20003`. Suppressed on bodies containing `Expr::Missing`
+(`!clean_parse`).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.missing.ret.stmt`
-- Message: `"Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch."`
+- Message:
+  `"Missing return statement — not all paths return a value. Add a 'return' on every path, or an 'else' branch."`
 
 ### J20004 MissingReturnValue
 
-Fires while typing a bare `return;` when the enclosing method's resolved return type is non-`void` (REQ-4953, JLS 14.17). Suppressed inside lambda bodies (where lambda return compatibility is checked by `J08009`).
+Fires while typing a bare `return;` when the enclosing method's resolved
+return type is non-`void` (REQ-4953, JLS 14.17). Suppressed inside
+lambda bodies (where lambda return compatibility is checked by
+`J08009`).
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)
-- javac ref: `compiler.err.prob.found.req` (with `compiler.misc.missing.ret.val`)
-- Message: `"Missing return value — this method must return a '{0}'. Provide a value, e.g. 'return 0;'."`
+- javac ref: `compiler.err.prob.found.req` (with
+  `compiler.misc.missing.ret.val`)
+- Message:
+  `"Missing return value — this method must return a '{0}'. Provide a value, e.g. 'return 0;'."`
 
 ### J20005 UnexpectedReturnValue
 
-Fires while typing `return expr;` when the enclosing method returns `void` or the enclosing member is a constructor (REQ-4954, JLS 14.17). Suppressed inside lambda bodies (checked by `J08009`).
+Fires while typing `return expr;` when the enclosing method returns
+`void` or the enclosing member is a constructor (REQ-4954, JLS 14.17).
+Suppressed inside lambda bodies (checked by `J08009`).
 
 - Level: `Error` | Stage: type inference (`vlie-infer`)
-- javac ref: `compiler.err.prob.found.req` (with `compiler.misc.unexpected.ret.val`)
-- Message: `"Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type."`
+- javac ref: `compiler.err.prob.found.req` (with
+  `compiler.misc.unexpected.ret.val`)
+- Message:
+  `"Unexpected return value — a 'void' method cannot return a value. Use 'return;', or change the return type."`
 
 ### J20006 SwitchExpressionCompletesNormally
 
-`Expr::Match` carries an `is_expression` flag set by lowering. The CFG builder models `yield` as a terminator to a per-switch-expression join block (`switch_join_stack`); every block-bodied arm from which control can leave the switch is recorded in `Cfg::switch_arm_blocks`, and the arm fires when its walk (`vlie_resolve::completion::BodyWalks::of_root`) determines that its block can complete normally (REQ-6025, REQ-6026). Using the JLS 14.22 walk instead of CFG fall-through reachability avoids false positives from CFG lowering duplicating `finally` and try-with-resources cleanup blocks after diverging bodies, which would otherwise make `try (lock) { yield x; }` appear to fall off the arm. Bare arrow-expression arms yield implicitly and are not checked.
+`Expr::Match` carries an `is_expression` flag set by lowering. The CFG
+builder models `yield` as a terminator to a per-switch-expression join
+block (`switch_join_stack`); every block-bodied arm from which control
+can leave the switch is recorded in `Cfg::switch_arm_blocks`, and the
+arm fires when its walk (`vlie_resolve::completion::BodyWalks::of_root`)
+determines that its block can complete normally (REQ-6025, REQ-6026).
+Using the JLS 14.22 walk instead of CFG fall-through reachability avoids
+false positives from CFG lowering duplicating `finally` and
+try-with-resources cleanup blocks after diverging bodies, which would
+otherwise make `try (lock) { yield x; }` appear to fall off the arm.
+Bare arrow-expression arms yield implicitly and are not checked.
 
-A rule block reports at the block (`compiler.err.rule.completes.normally`). Colon-form groups fall into subsequent groups as in a switch statement, so control can only fall off past the last group: it reports once at the switch's closing brace (`compiler.err.switch.expression.completes.normally`), and a group falling into a later yielding group reports nothing. Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
+A rule block reports at the block
+(`compiler.err.rule.completes.normally`). Colon-form groups fall into
+subsequent groups as in a switch statement, so control can only fall off
+past the last group: it reports once at the switch's closing brace
+(`compiler.err.switch.expression.completes.normally`), and a group
+falling into a later yielding group reports nothing. Suppressed on
+bodies containing `Expr::Missing` (`!clean_parse`).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
-- javac ref: `compiler.err.rule.completes.normally`, `compiler.err.switch.expression.completes.normally`
-- Message: `"Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw."`
+- javac ref: `compiler.err.rule.completes.normally`,
+  `compiler.err.switch.expression.completes.normally`
+- Message:
+  `"Control can reach the end of this switch-expression arm without providing a value. Every path of a switch-expression arm must 'yield' a value or throw."`
 
 ### J20007 SwitchExpressionNoResultExpressions
 
-Fires when a switch expression's join block has no predecessor—meaning no arm yields, completes normally, or is a bare arrow expression—recorded in `Cfg::switch_no_result` (REQ-4956, JLS 15.28.1). Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
+Fires when a switch expression's join block has no predecessor—meaning
+no arm yields, completes normally, or is a bare arrow
+expression—recorded in `Cfg::switch_no_result` (REQ-4956, JLS 15.28.1).
+Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.switch.expression.no.result.expressions`
-- Message: `"This switch expression has no result value — every arm throws. Make at least one arm 'yield' a value."`
+- Message:
+  `"This switch expression has no result value — every arm throws. Make at least one arm 'yield' a value."`
 
 ### J20008 FinallyCannotComplete
 
-A `finally` block that cannot complete normally fires at its closing brace (REQ-4961, JLS 14.20.2). Flow analysis reads `completion::BodyReachability::abrupt_finallies` from the JLS 14.22 walk, evaluating constant loop conditions, binding each `break` to its target, and walking lambda bodies from their own roots as well as unreachable statements, matching javac's `Flow.AliveAnalyzer.visitTry`. Runs across methods, constructors, initializer blocks, field initializers, enum constant arguments, and lambdas inside them, and runs without a `clean_parse` gate so it reports past parse errors as javac does.
+A `finally` block that cannot complete normally fires at its closing
+brace (REQ-4961, JLS 14.20.2). Flow analysis reads
+`completion::BodyReachability::abrupt_finallies` from the JLS 14.22
+walk, evaluating constant loop conditions, binding each `break` to its
+target, and walking lambda bodies from their own roots as well as
+unreachable statements, matching javac's `Flow.AliveAnalyzer.visitTry`.
+Runs across methods, constructors, initializer blocks, field
+initializers, enum constant arguments, and lambdas inside them, and runs
+without a `clean_parse` gate so it reports past parse errors as javac
+does.
 
-- Level: `Warning` | Lint: `finally` (default off) | Stage: flow analysis (`vlie-cfg`)
+- Level: `Warning` | Lint: `finally` (default off) | Stage: flow
+  analysis (`vlie-cfg`)
 - javac ref: `compiler.warn.finally.cannot.complete`
-- Message: `"This 'finally' block cannot complete normally, so it discards the exception or value of its 'try'. Let it complete."`
+- Message:
+  `"This 'finally' block cannot complete normally, so it discards the exception or value of its 'try'. Let it complete."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                | What the fixture shows                                                                                                                                                                                                              |
 | -------- | -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

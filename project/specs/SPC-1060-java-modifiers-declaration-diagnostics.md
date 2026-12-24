@@ -35,19 +35,66 @@ states:
 | Implemented codes (`kind.rs`) | **17** descriptors (**16** `Error`, **1** `Warning`): `J02001`–`J02017`                                                                                                                                                                                                                                                                           |
 | Emitting crates               | `vlie-parser` (`analysis/java/var.rs`, `analysis/java/params.rs`, `analysis/java/method.rs`, `analysis/java/modifier.rs`, `analysis/java/structure.rs`, `analysis/java/version_gates.rs`, `parser/java/declarations/04_class_body_and_members.rs`, `parser/java/module_info.rs`), `vlie-analysis` (`semantic/java/lambda_params.rs` for `J02002`) |
 
-All 17 descriptors in theme `02` have `Counterpart::Javac` mappings in `crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and gold fixtures under `tests/diagnostics/java/02-modifiers-and-declaration/`.
+All 17 descriptors in theme `02` have `Counterpart::Javac` mappings in
+`crates/vlie-common/src/diagnostics/kind.rs`, requirements in force, and
+gold fixtures under
+`tests/diagnostics/java/02-modifiers-and-declaration/`.
 
 ## Scope
 
-Theme `02` covers Java modifier and declaration-shape diagnostics: illegal modifier combinations and placements, method bodies that disagree with a method's modifiers or enclosing interface, `var` misuse, varargs parameter placement, and redundant `strictfp`. It defines 17 implemented codes (`J02001`–`J02017`). The whole-catalog contract lives in `SPC-1000`.
+Theme `02` covers Java modifier and declaration-shape diagnostics:
+illegal modifier combinations and placements, method bodies that
+disagree with a method's modifiers or enclosing interface, `var` misuse,
+varargs parameter placement, and redundant `strictfp`. It defines 17
+implemented codes (`J02001`–`J02017`). The whole-catalog contract lives
+in `SPC-1000`.
 
 ## Boundary
 
-- **CST validator and parser checks**: Most codes in theme `02` are CST validator checks over the finished, error-recovered tree in `crates/vlie-parser/src/analysis/java/`. The Java parser stays permissive for well-bracketed illegal declaration forms (such as `abstract void f {}` or `var x[] = y;`) and leaves rejection to CST validator checks under `crates/vlie-parser/src/analysis/java/` so the intact CST remains usable for navigation, hover, and later checks without parser-recovery damage, while keeping CST-decidable rules out of `vlie-analysis` so they require neither name resolution nor type inference. In addition, the parser emits `J02016` for body-less concrete methods (`04_class_body_and_members.rs`) and `J02008` for duplicate modifiers on module directives (`module_info.rs`), `InterfaceMethodBodyCheck` (`modifier.rs`) emits `J02016` for bodies on implicitly abstract interface methods, and `MixedLambdaAttributionCheck` (`crates/vlie-analysis/src/semantic/java/lambda_params.rs`) emits `J02002` for a `var` parameter inside a mixed-style lambda parameter list.
-- **`var` release gate (JLS §3.9)**: `J02001`, `J02002`, and `J02003` apply from Java 10 on, so `VarCheck` reads the target `java_version` from `SyntaxContext`. Below release 10, `var` is an ordinary type name (`REQ-5260`), so `var a = x, b = y;` with a class `var` in scope is accepted. The parser reads every declarator of a local-variable declaration as a `DECLARATOR` regardless of release so the green tree stays release-independent. A try resource declares one variable, so a comma after a try resource reports `J01002`.
-- **`var` precedence**: One `var` declaration emits at most one of the three codes in `javac`'s order: `J02003` for array brackets on the type or first declarator, else `J02001` for multiple declarators, else `J02002` for a missing initializer. `javac`'s parser reports the first two (`stage = Syntax`), whereas `J02002` comes from attribution (`stage = Attribution`).
-- **Method bodies** follow the immediate declaration context. `MethodDeclCheck` reports `J02006` for an abstract class method with a body. An interface method with a body lacking `default`, `static`, and `private` receives only `J02016`, even with explicit `abstract` (JLS 9.4.3). Annotation elements with bodies receive `J14004` (JLS 9.6.1). The parser reports `J02016` for concrete methods missing bodies.
-- **Severities and lint activation**: Every code in theme `02` has default severity `Error` except `J02017`, which has default severity `Warning` in `javac`'s `strictfp` lint category. `J02017` is enabled by default from Java 17 on via `vlie_salsa::check_enabled`, or at any release when the compilation passes `-Xlint:strictfp` / `-Xlint:all` or `[lint.rules]` enables `J02017`.
+- **CST validator and parser checks**: Most codes in theme `02` are CST
+  validator checks over the finished, error-recovered tree in
+  `crates/vlie-parser/src/analysis/java/`. The Java parser stays
+  permissive for well-bracketed illegal declaration forms (such as
+  `abstract void f {}` or `var x[] = y;`) and leaves rejection to CST
+  validator checks under `crates/vlie-parser/src/analysis/java/` so the
+  intact CST remains usable for navigation, hover, and later checks
+  without parser-recovery damage, while keeping CST-decidable rules out
+  of `vlie-analysis` so they require neither name resolution nor type
+  inference. In addition, the parser emits `J02016` for body-less
+  concrete methods (`04_class_body_and_members.rs`) and `J02008` for
+  duplicate modifiers on module directives (`module_info.rs`),
+  `InterfaceMethodBodyCheck` (`modifier.rs`) emits `J02016` for bodies
+  on implicitly abstract interface methods, and
+  `MixedLambdaAttributionCheck`
+  (`crates/vlie-analysis/src/semantic/java/lambda_params.rs`) emits
+  `J02002` for a `var` parameter inside a mixed-style lambda parameter
+  list.
+- **`var` release gate (JLS §3.9)**: `J02001`, `J02002`, and `J02003`
+  apply from Java 10 on, so `VarCheck` reads the target `java_version`
+  from `SyntaxContext`. Below release 10, `var` is an ordinary type name
+  (`REQ-5260`), so `var a = x, b = y;` with a class `var` in scope is
+  accepted. The parser reads every declarator of a local-variable
+  declaration as a `DECLARATOR` regardless of release so the green tree
+  stays release-independent. A try resource declares one variable, so a
+  comma after a try resource reports `J01002`.
+- **`var` precedence**: One `var` declaration emits at most one of the
+  three codes in `javac`'s order: `J02003` for array brackets on the
+  type or first declarator, else `J02001` for multiple declarators, else
+  `J02002` for a missing initializer. `javac`'s parser reports the first
+  two (`stage = Syntax`), whereas `J02002` comes from attribution
+  (`stage = Attribution`).
+- **Method bodies** follow the immediate declaration context.
+  `MethodDeclCheck` reports `J02006` for an abstract class method with a
+  body. An interface method with a body lacking `default`, `static`, and
+  `private` receives only `J02016`, even with explicit `abstract` (JLS
+  9.4.3). Annotation elements with bodies receive `J14004` (JLS 9.6.1).
+  The parser reports `J02016` for concrete methods missing bodies.
+- **Severities and lint activation**: Every code in theme `02` has
+  default severity `Error` except `J02017`, which has default severity
+  `Warning` in `javac`'s `strictfp` lint category. `J02017` is enabled
+  by default from Java 17 on via `vlie_salsa::check_enabled`, or at any
+  release when the compilation passes `-Xlint:strictfp` / `-Xlint:all`
+  or `[lint.rules]` enables `J02017`.
 
 ## Behaviour
 
@@ -73,35 +120,81 @@ Theme `02` covers Java modifier and declaration-shape diagnostics: illegal modif
 
 ### The modifier table
 
-Every Java modifier and modifier combination the JLS forbids for a declaration kind and context is reported (`REQ-9738`). One static table in `crates/vlie-parser/src/analysis/java/modifier.rs` (`allowed_modifiers`) is keyed by declaration kind (class, interface, enum, record, annotation interface, constructor, method, field, parameter, record component, type pattern, unnamed pattern, record pattern) and context (`TopLevel`, `ClassMember`, `EnumMember`, `InterfaceMember`, `AnnotationMember`, `Local`). Each row lists the allowed modifiers under JLS §8 and §9, and `ModifierListCheck` reads it inside the per-file `syntax_diagnostics` query. Disallowed modifiers report `J02010`, and forbidden combinations report `J02009` (or `J02012`–`J02014`).
+Every Java modifier and modifier combination the JLS forbids for a
+declaration kind and context is reported (`REQ-9738`). One static table
+in `crates/vlie-parser/src/analysis/java/modifier.rs`
+(`allowed_modifiers`) is keyed by declaration kind (class, interface,
+enum, record, annotation interface, constructor, method, field,
+parameter, record component, type pattern, unnamed pattern, record
+pattern) and context (`TopLevel`, `ClassMember`, `EnumMember`,
+`InterfaceMember`, `AnnotationMember`, `Local`). Each row lists the
+allowed modifiers under JLS §8 and §9, and `ModifierListCheck` reads it
+inside the per-file `syntax_diagnostics` query. Disallowed modifiers
+report `J02010`, and forbidden combinations report `J02009` (or
+`J02012`–`J02014`).
 
-A type pattern declares a local variable (JLS §14.30.1) and takes only `final`, and an unnamed pattern uses the same row; a record pattern takes no modifier (`final` reports `J02010`). Because a member type of an interface is implicitly `public` (JLS §9.5) and an interface is implicitly `abstract` (JLS §9.1.1.1), `private`/`protected` on an interface member type and `final` on an interface report `J02009`. Modifiers on an enum constant are syntax errors; modifiers on a record component report `J14020`; a block statement starting with `static` reports `J01028` (a local class cannot be `static`, JLS §14.3), whereas a later `static` among a local class's modifiers reports `J02010`.
+A type pattern declares a local variable (JLS §14.30.1) and takes only
+`final`, and an unnamed pattern uses the same row; a record pattern
+takes no modifier (`final` reports `J02010`). Because a member type of
+an interface is implicitly `public` (JLS §9.5) and an interface is
+implicitly `abstract` (JLS §9.1.1.1), `private`/`protected` on an
+interface member type and `final` on an interface report `J02009`.
+Modifiers on an enum constant are syntax errors; modifiers on a record
+component report `J14020`; a block statement starting with `static`
+reports `J01028` (a local class cannot be `static`, JLS §14.3), whereas
+a later `static` among a local class's modifiers reports `J02010`.
 
-`J02009` and `J02010` span the offending modifier token and record `javac`'s anchor position in `Diagnostic::reported_at`: the method, constructor, field, or catch-parameter name, the keyword introducing a type declaration (`class` for a `static` member class of an inner class below Java 16), a type pattern's type (`var` in `Box(@A static var v)`), an unnamed pattern's `_`, or a record pattern's first modifier. `J02015` records the catch parameter's name, and parser-emitted `J02016` records the method's name.
+`J02009` and `J02010` span the offending modifier token and record
+`javac`'s anchor position in `Diagnostic::reported_at`: the method,
+constructor, field, or catch-parameter name, the keyword introducing a
+type declaration (`class` for a `static` member class of an inner class
+below Java 16), a type pattern's type (`var` in `Box(@A static var v)`),
+an unnamed pattern's `_`, or a record pattern's first modifier. `J02015`
+records the catch parameter's name, and parser-emitted `J02016` records
+the method's name.
 
 ### Messages
 
-- `J02001`: `"'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'."`
-- `J02002`: `"'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type."`
-- `J02003`: `"'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side."`
-- `J02004`: `"A varargs ('...') parameter must come last. Move the parameter before the varargs parameter, or make the varargs parameter the final one."`
-- `J02005`: `"A method or constructor can have at most one varargs parameter. Remove the extra '...', changing that parameter to an array type if needed."`
-- `J02006`: `"An abstract method cannot have a body. Remove the body, or drop 'abstract' and keep the implementation."`
-- `J02007`: `"A native method cannot have a body — its implementation comes from JNI. Remove the body, or drop 'native'."`
-- `J02008`: `"This modifier appears more than once. Remove the redundant occurrence."`
-- `J02009`: `"These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them."`
-- `J02010`: `"This modifier is not allowed on this kind of declaration. Remove it, or change the declaration."`
-- `J02011`: `"Local variables take only 'final' and annotations — visibility modifiers like 'public' are not allowed here. Remove the modifier."`
-- `J02012`: `"A method cannot be both 'abstract' (no body) and 'native' (body supplied by JNI). Remove one of the modifiers."`
-- `J02013`: `"A method cannot be both 'abstract' (no body) and 'synchronized' (acquires a monitor). Remove one of the modifiers."`
-- `J02014`: `"A method cannot be both 'abstract' and 'strictfp'. Remove one of the modifiers ('strictfp' has been deprecated since Java 17)."`
-- `J02015`: `"A catch parameter takes only 'final' and annotations. Remove the unsupported modifier."`
-- `J02016`: `"This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one."`
-- `J02017`: `"'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it."`
+- `J02001`:
+  `"'var' can declare only one variable. Split this into separate declarations, e.g. 'var x = 1; var y = 2;'."`
+- `J02002`:
+  `"'var' needs an initializer to infer the type from. Add '= <expression>', or replace 'var' with an explicit type."`
+- `J02003`:
+  `"'var' cannot be combined with array brackets. Use an explicit array type such as 'int[]', or let 'var' infer the type from the right-hand side."`
+- `J02004`:
+  `"A varargs ('...') parameter must come last. Move the parameter before the varargs parameter, or make the varargs parameter the final one."`
+- `J02005`:
+  `"A method or constructor can have at most one varargs parameter. Remove the extra '...', changing that parameter to an array type if needed."`
+- `J02006`:
+  `"An abstract method cannot have a body. Remove the body, or drop 'abstract' and keep the implementation."`
+- `J02007`:
+  `"A native method cannot have a body — its implementation comes from JNI. Remove the body, or drop 'native'."`
+- `J02008`:
+  `"This modifier appears more than once. Remove the redundant occurrence."`
+- `J02009`:
+  `"These modifiers conflict (e.g. 'public' with 'private'). Keep only one of them."`
+- `J02010`:
+  `"This modifier is not allowed on this kind of declaration. Remove it, or change the declaration."`
+- `J02011`:
+  `"Local variables take only 'final' and annotations — visibility modifiers like 'public' are not allowed here. Remove the modifier."`
+- `J02012`:
+  `"A method cannot be both 'abstract' (no body) and 'native' (body supplied by JNI). Remove one of the modifiers."`
+- `J02013`:
+  `"A method cannot be both 'abstract' (no body) and 'synchronized' (acquires a monitor). Remove one of the modifiers."`
+- `J02014`:
+  `"A method cannot be both 'abstract' and 'strictfp'. Remove one of the modifiers ('strictfp' has been deprecated since Java 17)."`
+- `J02015`:
+  `"A catch parameter takes only 'final' and annotations. Remove the unsupported modifier."`
+- `J02016`:
+  `"This method's body is missing or its presence contradicts its modifiers. Abstract and interface methods must not have a body; non-abstract methods must have one."`
+- `J02017`:
+  `"'strictfp' has no effect: from Java 17 on, every floating-point expression is evaluated strictly. Remove it."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                          | What the fixture shows                                                                                                                                                     |
 | -------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -189,6 +282,18 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ## Failure paths
 
-- **Stage gating (`SPC-0480`)**: `J02001`, `J02003`, `J02004`, `J02005`, `J02008`, `J02011`, and `J02015` belong to `javac`'s `Syntax` or `Parser` stage, so a Java file with any of them keeps only lexer and parser findings. All other theme `02` codes belong to `javac`'s `Attribution` stage and are hidden on a failed parse. `J02001` is reported after reading the declaration's declarators, so a syntax error inside them at a later offset than `var` hides it (`SPC-0240`).
-- **Non-mutating CST walk (`REQ-1273`)**: CST validator checks (`J02001`–`J02015`, `J02016` interface bodies, and `J02017`) append diagnostics without mutating the tree, and the single pre-order walk continues over the whole tree.
-- **Method recovery (`J02016`)**: The member is entered with its declared signature; a body-less concrete method acts as an abstract stub and an illegal interface-method body is ignored for signature resolution so references continue to resolve.
+- **Stage gating (`SPC-0480`)**: `J02001`, `J02003`, `J02004`, `J02005`,
+  `J02008`, `J02011`, and `J02015` belong to `javac`'s `Syntax` or
+  `Parser` stage, so a Java file with any of them keeps only lexer and
+  parser findings. All other theme `02` codes belong to `javac`'s
+  `Attribution` stage and are hidden on a failed parse. `J02001` is
+  reported after reading the declaration's declarators, so a syntax
+  error inside them at a later offset than `var` hides it (`SPC-0240`).
+- **Non-mutating CST walk (`REQ-1273`)**: CST validator checks
+  (`J02001`–`J02015`, `J02016` interface bodies, and `J02017`) append
+  diagnostics without mutating the tree, and the single pre-order walk
+  continues over the whole tree.
+- **Method recovery (`J02016`)**: The member is entered with its
+  declared signature; a body-less concrete method acts as an abstract
+  stub and an illegal interface-method body is ignored for signature
+  resolution so references continue to resolve.

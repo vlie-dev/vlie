@@ -30,32 +30,85 @@ states:
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively emitted with `Counterpart::Kotlinc`, with 86 gold fixtures total:
-- **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold fixture: `ReifiedWithoutInlineIsFlagged.kt`).
-- **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and `Counterpart::Kotlinc(&["REDUNDANT_PROJECTION"])` (11 gold fixtures).
+- **Descriptors in `kind.rs`:** 18 (`K09001`–`K09018`), all actively
+  emitted with `Counterpart::Kotlinc`, with 86 gold fixtures total:
+- **17 errors (`K09001`–`K09017`):** all `Error` (`K09001` has 1 gold
+  fixture: `ReifiedWithoutInlineIsFlagged.kt`).
+- **1 warning (`K09018`):** `Warning` with `tag = Unnecessary` and
+  `Counterpart::Kotlinc(&["REDUNDANT_PROJECTION"])` (11 gold fixtures).
 - **Emitting crates:**
-- `vlie-parser` (`analysis/kotlin/function.rs`): `K09001`, `K09004`, `K09005`.
-- `vlie-analysis` (`semantic/kotlin/generics.rs`, `semantic/kotlin/expansive_inheritance.rs`): `K09002`, `K09003`, `K09006`–`K09015`, `K09017`, `K09018`.
-- `vlie-infer` (`lib.rs`, `type_parameter_misuse_diagnostics`): `K09016`.
+- `vlie-parser` (`analysis/kotlin/function.rs`): `K09001`, `K09004`,
+  `K09005`.
+- `vlie-analysis` (`semantic/kotlin/generics.rs`,
+  `semantic/kotlin/expansive_inheritance.rs`): `K09002`, `K09003`,
+  `K09006`–`K09015`, `K09017`, `K09018`.
+- `vlie-infer` (`lib.rs`, `type_parameter_misuse_diagnostics`):
+  `K09016`.
 
 ## Scope
 
-Theme `09` covers Kotlin type parameters and type arguments: arity, bounds, variance and projections, `reified` rules, type-parameter placement and misuse, and non-terminating (expansive) generic inheritance. It defines 18 descriptors: 17 errors (`K09001` through `K09017`) and 1 warning (`K09018`). `DYNAMIC_UPPER_BOUND` is permanently out of scope because Vlie's JVM-only front end has no `dynamic` grammar production.
+Theme `09` covers Kotlin type parameters and type arguments: arity,
+bounds, variance and projections, `reified` rules, type-parameter
+placement and misuse, and non-terminating (expansive) generic
+inheritance. It defines 18 descriptors: 17 errors (`K09001` through
+`K09017`) and 1 warning (`K09018`). `DYNAMIC_UPPER_BOUND` is permanently
+out of scope because Vlie's JVM-only front end has no `dynamic` grammar
+production.
 
 ## Boundary
 
-- `K09001`, `K09004`, and `K09005` are structural syntax-analysis checks in `vlie-parser` (`analysis/kotlin/function.rs`) over type-parameter placement.
-- `K09002`, `K09003`, `K09006`, `K09007`, `K09013`, `K09014`, `K09015`, and `K09018` are semantic-analysis checks in `vlie-analysis` (`semantic/kotlin/generics.rs`) over the declaration model, resolving each written type's head against the classpath-independent Kotlin builtin type provider plus workspace and classpath. `K09008` through `K09012` inspect a declaration's own type-parameter list and `where` clause, resolving only each bound's head. `K09017` (`semantic/kotlin/expansive_inheritance.rs`) inspects a class's written supertype clauses structurally.
-- Declaration-site checks live in `vlie-analysis` rather than `vlie-infer` because a written type is not a call: checking it on the declaration reports once per written type regardless of how many calls reach it. Bound violations that arise only through call-site type inference belong to theme `10`.
-- Kotlin generics checks stay separate from Java's (`crates/vlie-analysis/src/semantic/kotlin/generics.rs` versus `crates/vlie-analysis/src/semantic/java/generics.rs`) because projections, `where` clauses, and `KClass` signatures are Kotlin-only rules; sharing one checker with Java would branch on language at most steps, at the cost of maintaining shared arity and bound logic separately. New declaration-site Kotlin generics rules belong in `crates/vlie-analysis/src/semantic/kotlin/generics.rs`.
-- When a written type's head fails to resolve, theme `09` stays silent so only the unresolved-type diagnostic fires. A rule moves from `vlie-analysis` to `vlie-infer` only if it requires an expression type to be sound or if a false positive traces to resolving a written head without its enclosing walk scope.
-- `K09016` is emitted by `type_parameter_misuse_diagnostics` in `vlie-infer` (`lib.rs`) over Kotlin HIR lowering and body scopes without running full expression-type inference.
-- Theme `09` has no catch-all type-parameter placement code because placement rules are split across theme `09` (`K09004` for variance on functions and properties, `K09005` for local variables) and theme `14` (`K14014` for `object` declarations, `K14008` for `enum` declarations), and anonymous objects have no grammar slot for a type-parameter list. A dedicated placement code in theme `09` is warranted only if the Kotlin grammar gains an illegal type-parameter slot not owned by `K09004`, `K09005`, `K14014`, or `K14008`, or if `K14014` or `K14008` is retired or narrowed.
-- Failure recovery uses `TypeKind::Error` or the declared bound where typing adjusts a node, while read-only semantic checks emit diagnostics without altering types so downstream analysis continues.
+- `K09001`, `K09004`, and `K09005` are structural syntax-analysis checks
+  in `vlie-parser` (`analysis/kotlin/function.rs`) over type-parameter
+  placement.
+- `K09002`, `K09003`, `K09006`, `K09007`, `K09013`, `K09014`, `K09015`,
+  and `K09018` are semantic-analysis checks in `vlie-analysis`
+  (`semantic/kotlin/generics.rs`) over the declaration model, resolving
+  each written type's head against the classpath-independent Kotlin
+  builtin type provider plus workspace and classpath. `K09008` through
+  `K09012` inspect a declaration's own type-parameter list and `where`
+  clause, resolving only each bound's head. `K09017`
+  (`semantic/kotlin/expansive_inheritance.rs`) inspects a class's
+  written supertype clauses structurally.
+- Declaration-site checks live in `vlie-analysis` rather than
+  `vlie-infer` because a written type is not a call: checking it on the
+  declaration reports once per written type regardless of how many calls
+  reach it. Bound violations that arise only through call-site type
+  inference belong to theme `10`.
+- Kotlin generics checks stay separate from Java's
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs` versus
+  `crates/vlie-analysis/src/semantic/java/generics.rs`) because
+  projections, `where` clauses, and `KClass` signatures are Kotlin-only
+  rules; sharing one checker with Java would branch on language at most
+  steps, at the cost of maintaining shared arity and bound logic
+  separately. New declaration-site Kotlin generics rules belong in
+  `crates/vlie-analysis/src/semantic/kotlin/generics.rs`.
+- When a written type's head fails to resolve, theme `09` stays silent
+  so only the unresolved-type diagnostic fires. A rule moves from
+  `vlie-analysis` to `vlie-infer` only if it requires an expression type
+  to be sound or if a false positive traces to resolving a written head
+  without its enclosing walk scope.
+- `K09016` is emitted by `type_parameter_misuse_diagnostics` in
+  `vlie-infer` (`lib.rs`) over Kotlin HIR lowering and body scopes
+  without running full expression-type inference.
+- Theme `09` has no catch-all type-parameter placement code because
+  placement rules are split across theme `09` (`K09004` for variance on
+  functions and properties, `K09005` for local variables) and theme `14`
+  (`K14014` for `object` declarations, `K14008` for `enum`
+  declarations), and anonymous objects have no grammar slot for a
+  type-parameter list. A dedicated placement code in theme `09` is
+  warranted only if the Kotlin grammar gains an illegal type-parameter
+  slot not owned by `K09004`, `K09005`, `K14014`, or `K14008`, or if
+  `K14014` or `K14008` is retired or narrowed.
+- Failure recovery uses `TypeKind::Error` or the declared bound where
+  typing adjusts a node, while read-only semantic checks emit
+  diagnostics without altering types so downstream analysis continues.
 
 ## Behaviour
 
-Codes `K09001` through `K09017` have severity `Error`, and `K09018` has severity `Warning` with `DiagnosticTag::Unnecessary`. All 18 descriptors carry `Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
+Codes `K09001` through `K09017` have severity `Error`, and `K09018` has
+severity `Warning` with `DiagnosticTag::Unnecessary`. All 18 descriptors
+carry `Counterpart::Kotlinc` in
+`crates/vlie-common/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor                                    | Level   | Counterpart                                                                      | Stage             | Status  |
 | -------- | --------------------------------------------- | ------- | -------------------------------------------------------------------------------- | ----------------- | ------- |
@@ -80,120 +133,265 @@ Codes `K09001` through `K09017` have severity `Error`, and `K09018` has severity
 
 ### K09001 ReifiedWithoutInline
 
-- Trigger: a `KT_TYPE_PARAM` carries a `reified` modifier whose nearest `KT_FUN_DECL` ancestor (stopping at class, object, and file boundaries) lacks `inline`; emitted at the `reified` token range. (REQ-6001)
+- Trigger: a `KT_TYPE_PARAM` carries a `reified` modifier whose nearest
+  `KT_FUN_DECL` ancestor (stopping at class, object, and file
+  boundaries) lacks `inline`; emitted at the `reified` token range.
+  (REQ-6001)
 - Message: `"'reified' type parameter requires 'inline' function"`
-- Emission: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/function.rs`); FIR `REIFIED_TYPE_PARAMETER_NO_INLINE`.
-- Gold fixture: `tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInlineIsFlagged.kt`.
+- Emission: syntax analysis
+  (`crates/vlie-parser/src/analysis/kotlin/function.rs`); FIR
+  `REIFIED_TYPE_PARAMETER_NO_INLINE`.
+- Gold fixture:
+  `tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInlineIsFlagged.kt`.
 
 ### K09002 WrongNumberOfTypeArguments
 
-- Trigger: a written `KT_USER_TYPE` whose base resolves to a declaration supplies a type-argument count different from `type_params(db).len`, each segment of a qualified type by itself; an unresolved head is skipped. (REQ-6002)
-- Message: `"{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `WRONG_NUMBER_OF_TYPE_ARGUMENTS`, `NO_TYPE_ARGUMENTS_ON_RHS`, `OUTER_CLASS_ARGUMENTS_REQUIRED`, `TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED`.
+- Trigger: a written `KT_USER_TYPE` whose base resolves to a declaration
+  supplies a type-argument count different from `type_params(db).len`,
+  each segment of a qualified type by itself; an unresolved head is
+  skipped. (REQ-6002)
+- Message:
+  `"{1} type argument(s) expected for '{0}'. Supply the correct number of type arguments."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `WRONG_NUMBER_OF_TYPE_ARGUMENTS`, `NO_TYPE_ARGUMENTS_ON_RHS`,
+  `OUTER_CLASS_ARGUMENTS_REQUIRED`,
+  `TYPE_ARGUMENTS_FOR_OUTER_CLASS_WHEN_NESTED_REFERENCED`.
 
 ### K09003 TypeArgumentsNotAllowed
 
-- Trigger: type arguments appear on a base that resolves to a classifier with empty `type_params`; type-parameter heads are not reported. A qualified type is checked segment by segment, so `Outer<Int>.Nested` with a `Nested` that isn't `inner` reports the arguments of `Outer`. (REQ-6003)
-- Message: `"Type arguments are not allowed here. Remove the angle-bracket arguments."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `TYPE_ARGUMENTS_NOT_ALLOWED`.
+- Trigger: type arguments appear on a base that resolves to a classifier
+  with empty `type_params`; type-parameter heads are not reported. A
+  qualified type is checked segment by segment, so `Outer<Int>.Nested`
+  with a `Nested` that isn't `inner` reports the arguments of `Outer`.
+  (REQ-6003)
+- Message:
+  `"Type arguments are not allowed here. Remove the angle-bracket arguments."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `TYPE_ARGUMENTS_NOT_ALLOWED`.
 
 ### K09004 VarianceOnTypeParameterNotAllowed
 
-- Trigger: a `KT_TYPE_PARAM` modifier list carries `out` (an `IDENT`) or `in` (`KT_IN_KW` or `IDENT`) and the nearest declaration is a `KT_FUN_DECL` or `KT_PROPERTY_DECL`; silent for class, object, and file declarations, so a local class's type parameter attributes to the class. (REQ-6004)
-- Message: `"Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces."`
-- Emission: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/function.rs`); FIR `VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED`.
+- Trigger: a `KT_TYPE_PARAM` modifier list carries `out` (an `IDENT`) or
+  `in` (`KT_IN_KW` or `IDENT`) and the nearest declaration is a
+  `KT_FUN_DECL` or `KT_PROPERTY_DECL`; silent for class, object, and
+  file declarations, so a local class's type parameter attributes to the
+  class. (REQ-6004)
+- Message:
+  `"Variance modifier 'in'/'out' is not allowed on the type parameter of a function or property. Declaration-site variance can only be used on classes and interfaces."`
+- Emission: syntax analysis
+  (`crates/vlie-parser/src/analysis/kotlin/function.rs`); FIR
+  `VARIANCE_ON_TYPE_PARAMETER_NOT_ALLOWED`.
 
 ### K09005 LocalVariableWithTypeParameters
 
-- Trigger: a `KT_PROPERTY_DECL` whose parent is a `KT_BLOCK` carries a `KT_TYPE_PARAM_LIST`; emitted at the type-parameter list range. (REQ-6005)
-- Message: `"A local variable cannot declare type parameters. Remove the type parameters."`
-- Emission: syntax analysis (`crates/vlie-parser/src/analysis/kotlin/function.rs`); FIR `LOCAL_VARIABLE_WITH_TYPE_PARAMETERS`.
+- Trigger: a `KT_PROPERTY_DECL` whose parent is a `KT_BLOCK` carries a
+  `KT_TYPE_PARAM_LIST`; emitted at the type-parameter list range.
+  (REQ-6005)
+- Message:
+  `"A local variable cannot declare type parameters. Remove the type parameters."`
+- Emission: syntax analysis
+  (`crates/vlie-parser/src/analysis/kotlin/function.rs`); FIR
+  `LOCAL_VARIABLE_WITH_TYPE_PARAMETERS`.
 
 ### K09006 UpperBoundViolated
 
-- Trigger: `KotlinTypeArgBoundsCheck` on `KT_USER_TYPE` resolves the head's `ClassItem`; when argument and parameter counts match, it resolves each argument and bound to a `TypeId` and reports when `SubtypeChecker::is_subtype(arg, bound)` returns `false`. Intersection bounds are flattened and each conjunct is checked; unbounded parameters and unresolved arguments or bounds are skipped. (REQ-6006)
-- Message: `"Type argument '{0}' is not within the bound of type parameter '{1}': it must be a subtype of '{2}'. Use a conforming type."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `UPPER_BOUND_VIOLATED`.
+- Trigger: `KotlinTypeArgBoundsCheck` on `KT_USER_TYPE` resolves the
+  head's `ClassItem`; when argument and parameter counts match, it
+  resolves each argument and bound to a `TypeId` and reports when
+  `SubtypeChecker::is_subtype(arg, bound)` returns `false`. Intersection
+  bounds are flattened and each conjunct is checked; unbounded
+  parameters and unresolved arguments or bounds are skipped. (REQ-6006)
+- Message:
+  `"Type argument '{0}' is not within the bound of type parameter '{1}': it must be a subtype of '{2}'. Use a conforming type."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `UPPER_BOUND_VIOLATED`.
 
 ### K09007 ProjectionConflict
 
-- Trigger: `KotlinProjectionConflictCheck` on `KT_USER_TYPE` resolves the head through `class_item_of` and finds a use-site `in` projection on a declared-`out` parameter or `out` on a declared-`in` parameter; invariant parameters permit any projection. It inspects direct class-type arguments and skips typealias expansions, non-class arguments, qualifiers, and immediate supertype arguments. (REQ-6007)
-- Message: `"Use-site projection '{0}' conflicts with the declaration-site variance '{1}' of type parameter '{2}'. Remove the projection."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `CONFLICTING_PROJECTION`.
+- Trigger: `KotlinProjectionConflictCheck` on `KT_USER_TYPE` resolves
+  the head through `class_item_of` and finds a use-site `in` projection
+  on a declared-`out` parameter or `out` on a declared-`in` parameter;
+  invariant parameters permit any projection. It inspects direct
+  class-type arguments and skips typealias expansions, non-class
+  arguments, qualifiers, and immediate supertype arguments. (REQ-6007)
+- Message:
+  `"Use-site projection '{0}' conflicts with the declaration-site variance '{1}' of type parameter '{2}'. Remove the projection."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `CONFLICTING_PROJECTION`.
 
 ### K09008 ConflictingUpperBounds
 
-- Trigger: `KotlinTypeParamBoundErrorsCheck` (dispatched on `KT_CLASS_DECL`, `KT_FUN_DECL`, and `KT_PROPERTY_DECL`, merging inline `<T : Bound>` bounds with `where` constraints) excludes bare sibling-type-parameter bounds and finds more than one bound resolving to a class-kind declaration; the first two are reported. (REQ-6008)
-- Message: `"Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `CONFLICTING_UPPER_BOUNDS`.
+- Trigger: `KotlinTypeParamBoundErrorsCheck` (dispatched on
+  `KT_CLASS_DECL`, `KT_FUN_DECL`, and `KT_PROPERTY_DECL`, merging inline
+  `<T : Bound>` bounds with `where` constraints) excludes bare
+  sibling-type-parameter bounds and finds more than one bound resolving
+  to a class-kind declaration; the first two are reported. (REQ-6008)
+- Message:
+  `"Upper bounds '{0}' and '{1}' cannot be satisfied simultaneously: a type parameter can have at most one class bound. Use compatible bounds."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `CONFLICTING_UPPER_BOUNDS`.
 
 ### K09009 CyclicUpperBound
 
-- Trigger: `KotlinTypeParamBoundErrorsCheck` follows bare sibling-type-parameter bounds with a visited set (including `T : T`) and returns to the starting parameter; reported at that parameter naming the first hop. (REQ-6009)
-- Message: `"Type parameter '{0}' has a cyclic upper bound through '{1}'. Break the cyclic bound chain."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `CYCLIC_GENERIC_UPPER_BOUND`.
+- Trigger: `KotlinTypeParamBoundErrorsCheck` follows bare
+  sibling-type-parameter bounds with a visited set (including `T : T`)
+  and returns to the starting parameter; reported at that parameter
+  naming the first hop. (REQ-6009)
+- Message:
+  `"Type parameter '{0}' has a cyclic upper bound through '{1}'. Break the cyclic bound chain."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `CYCLIC_GENERIC_UPPER_BOUND`.
 
 ### K09010 NameInConstraintIsNotATypeParameter
 
-- Trigger: `KotlinTypeParamBoundErrorsCheck` finds a `KT_TYPE_CONSTRAINT` whose name matches no parameter in the declaration's own `KT_TYPE_PARAM_LIST`. (REQ-6010)
-- Message: `"'{0}' in the where-clause constraint is not a type parameter of this declaration. Use a declared type parameter name."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER`.
+- Trigger: `KotlinTypeParamBoundErrorsCheck` finds a
+  `KT_TYPE_CONSTRAINT` whose name matches no parameter in the
+  declaration's own `KT_TYPE_PARAM_LIST`. (REQ-6010)
+- Message:
+  `"'{0}' in the where-clause constraint is not a type parameter of this declaration. Use a declared type parameter name."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `NAME_IN_CONSTRAINT_IS_NOT_A_TYPE_PARAMETER`.
 
 ### K09011 BoundedByTypeParameterWithAdditionalBounds
 
-- Trigger: `KotlinTypeParamBoundErrorsCheck` finds a type parameter that has a bare sibling-type-parameter bound and more than one bound in total. (REQ-6011)
-- Message: `"Type parameter '{0}' is already bounded by type parameter '{1}' and cannot declare additional bounds. Remove the extra bounds."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER`.
+- Trigger: `KotlinTypeParamBoundErrorsCheck` finds a type parameter that
+  has a bare sibling-type-parameter bound and more than one bound in
+  total. (REQ-6011)
+- Message:
+  `"Type parameter '{0}' is already bounded by type parameter '{1}' and cannot declare additional bounds. Remove the extra bounds."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `BOUNDS_NOT_ALLOWED_IF_BOUNDED_BY_TYPE_PARAMETER`.
 
 ### K09012 UpperBoundIsExtensionFunctionType
 
-- Trigger: `KotlinTypeParamBoundErrorsCheck` finds a bound that is a `vlie_def::TypeRef::Function` carrying a receiver (`kotlin_function_type` recognizes a receiver both inside `KT_RECEIVER_TYPE` and as a bare type child before the parameter list). `TypeRef::Function` does not distinguish context-function-type bounds, so this check covers extension function types only. (REQ-6012)
-- Message: `"Upper bound of type parameter '{0}' cannot be an extension function type. Use a plain function type or class bound."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE` (extension subset).
+- Trigger: `KotlinTypeParamBoundErrorsCheck` finds a bound that is a
+  `vlie_def::TypeRef::Function` carrying a receiver
+  (`kotlin_function_type` recognizes a receiver both inside
+  `KT_RECEIVER_TYPE` and as a bare type child before the parameter
+  list). `TypeRef::Function` does not distinguish context-function-type
+  bounds, so this check covers extension function types only. (REQ-6012)
+- Message:
+  `"Upper bound of type parameter '{0}' cannot be an extension function type. Use a plain function type or class bound."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `UPPER_BOUND_IS_EXTENSION_OR_CONTEXT_FUNCTION_TYPE` (extension
+  subset).
 
 ### K09013 NullableTypeParameterInKClassSignature
 
-- Trigger: `KotlinNullableKClassTypeArgCheck` on `KT_USER_TYPE` finds a head resolving to `kotlin.reflect.KClass` whose single type argument, after unwrapping any use-site projection, is a `KT_NULLABLE_TYPE`. (REQ-6013)
-- Message: `"Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE`.
+- Trigger: `KotlinNullableKClassTypeArgCheck` on `KT_USER_TYPE` finds a
+  head resolving to `kotlin.reflect.KClass` whose single type argument,
+  after unwrapping any use-site projection, is a `KT_NULLABLE_TYPE`.
+  (REQ-6013)
+- Message:
+  `"Type argument '{0}' to 'KClass' cannot be nullable. Use the non-nullable type."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `KCLASS_WITH_NULLABLE_TYPE_PARAMETER_IN_SIGNATURE`.
 
 ### K09014 TypeParameterInCatchClause
 
-- Trigger: `KotlinTypeParameterInCatchClauseCheck` on `KT_CATCH_CLAUSE` matches the declared exception parameter type against the type parameters of every enclosing class or function. (REQ-6014)
-- Message: `"Type parameter '{0}' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `TYPE_PARAMETER_IN_CATCH_CLAUSE`.
+- Trigger: `KotlinTypeParameterInCatchClauseCheck` on `KT_CATCH_CLAUSE`
+  matches the declared exception parameter type against the type
+  parameters of every enclosing class or function. (REQ-6014)
+- Message:
+  `"Type parameter '{0}' cannot be used as a 'catch' clause's exception type. Catch a concrete 'Throwable' subtype."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `TYPE_PARAMETER_IN_CATCH_CLAUSE`.
 
 ### K09015 CompanionExtensionReceiverIsTypeParameter
 
-- Trigger: `KotlinCompanionExtensionReceiverCheck` on `KT_FUN_DECL` or `KT_PROPERTY_DECL` finds a `KT_RECEIVER_TYPE` equal to an outer class's type-parameter name when the nearest class-like container is a `companion object`. (REQ-6015)
-- Message: `"A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
+- Trigger: `KotlinCompanionExtensionReceiverCheck` on `KT_FUN_DECL` or
+  `KT_PROPERTY_DECL` finds a `KT_RECEIVER_TYPE` equal to an outer
+  class's type-parameter name when the nearest class-like container is a
+  `companion object`. (REQ-6015)
+- Message:
+  `"A companion object's extension receiver cannot be the outer class's type parameter '{0}'. Use a concrete type."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); FIR
+  `COMPANION_EXTENSION_RECEIVER_IS_TYPE_PARAMETER`.
 
 ### K09016 TypeParameterNotAValue
 
-- Trigger: `type_parameter_misuse_diagnostics` finds a single-segment `Expr::Path` in a function body, bare or as the receiver of `.`, that matches the enclosing function's or class's type-parameter names while the name resolves to no value there, neither a nearer local or parameter nor a member. The operand of `T::class` is skipped when `T` is a `reified` type parameter of the function or of the property an accessor belongs to. (REQ-6016)
-- Message: `"Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration."`
-- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `TYPE_PARAMETER_IS_NOT_AN_EXPRESSION`, `TYPE_PARAMETER_ON_LHS_OF_DOT`.
+- Trigger: `type_parameter_misuse_diagnostics` finds a single-segment
+  `Expr::Path` in a function body, bare or as the receiver of `.`, that
+  matches the enclosing function's or class's type-parameter names while
+  the name resolves to no value there, neither a nearer local or
+  parameter nor a member. The operand of `T::class` is skipped when `T`
+  is a `reified` type parameter of the function or of the property an
+  accessor belongs to. (REQ-6016)
+- Message:
+  `"Type parameter '{0}' cannot be used here. Use a concrete type, or restructure the declaration."`
+- Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR
+  `TYPE_PARAMETER_IS_NOT_AN_EXPRESSION`, `TYPE_PARAMETER_ON_LHS_OF_DOT`.
 
 ### K09017 ExpansiveInheritance
 
-- Trigger: `KotlinExpansiveInheritanceCheck` on `KT_CLASS_DECL` reads the class's own written `KT_SUPER_TYPE_LIST` as nested `TypeRef::Named` trees without declaration resolution, locates each nested bare reference matching the class's simple name, and flags a type parameter whose argument at that occurrence wraps the parameter in a further type application. A pass-through such as `abstract class Node<T> : Comparable<Node<T>>` (the curiously recurring generic pattern) is not flagged. (REQ-6017, REQ-6017)
-- Design boundary: inspecting only the class's written `TypeRef` trees avoids an inheritance walk and keeps `K09017` in theme `09`'s declaration checks. Although `SupertypeTypeArg::Concrete` in `vlie-def` preserves recursive nesting, `vlie-infer`'s `parameterized_supertypes` deduplicates `(current_base, super_type_id)` edges by declaration identity, and a separate multi-class expansion graph overlaps with plain cyclic inheritance (`K13001`). Multi-class expansive cycles, typealias expansions, and same-simple-name disambiguation are outside this structural check; replace it with a resolved supertype-graph expansion check if a corpus project or `kotlinc` test triggers a false positive on an accepted supertype clause, hits a same-simple-name clash, or requires detecting multi-class or alias-mediated expansive cycles.
-- Message: `"Expansive (non-terminating) generic inheritance detected through type parameter '{0}'. Break the recursive type-argument chain."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/expansive_inheritance.rs`); FIR `EXPANSIVE_INHERITANCE`.
+- Trigger: `KotlinExpansiveInheritanceCheck` on `KT_CLASS_DECL` reads
+  the class's own written `KT_SUPER_TYPE_LIST` as nested
+  `TypeRef::Named` trees without declaration resolution, locates each
+  nested bare reference matching the class's simple name, and flags a
+  type parameter whose argument at that occurrence wraps the parameter
+  in a further type application. A pass-through such as
+  `abstract class Node<T> : Comparable<Node<T>>` (the curiously
+  recurring generic pattern) is not flagged. (REQ-6017, REQ-6017)
+- Design boundary: inspecting only the class's written `TypeRef` trees
+  avoids an inheritance walk and keeps `K09017` in theme `09`'s
+  declaration checks. Although `SupertypeTypeArg::Concrete` in
+  `vlie-def` preserves recursive nesting, `vlie-infer`'s
+  `parameterized_supertypes` deduplicates
+  `(current_base, super_type_id)` edges by declaration identity, and a
+  separate multi-class expansion graph overlaps with plain cyclic
+  inheritance (`K13001`). Multi-class expansive cycles, typealias
+  expansions, and same-simple-name disambiguation are outside this
+  structural check; replace it with a resolved supertype-graph expansion
+  check if a corpus project or `kotlinc` test triggers a false positive
+  on an accepted supertype clause, hits a same-simple-name clash, or
+  requires detecting multi-class or alias-mediated expansive cycles.
+- Message:
+  `"Expansive (non-terminating) generic inheritance detected through type parameter '{0}'. Break the recursive type-argument chain."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/expansive_inheritance.rs`);
+  FIR `EXPANSIVE_INHERITANCE`.
 
 ### K09018 RedundantProjection
 
-- Trigger: `KotlinProjectionConflictCheck` on `KT_USER_TYPE` resolves the head through `class_item_of` and finds a use-site projection whose variance matches the declaration-site variance of a non-invariant type parameter. (REQ-6041)
+- Trigger: `KotlinProjectionConflictCheck` on `KT_USER_TYPE` resolves
+  the head through `class_item_of` and finds a use-site projection whose
+  variance matches the declaration-site variance of a non-invariant type
+  parameter. (REQ-6041)
 - Level: `Warning`, `DiagnosticTag::Unnecessary`.
-- Message: `"Projection '{0}' is redundant: type parameter '{1}' is already declared '{0}'. Remove the projection."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`); `Counterpart::Kotlinc(&["REDUNDANT_PROJECTION"])`.
-- Kotlin suppression annotations match `K09018` exactly and `REDUNDANT_PROJECTION` ignoring ASCII case (`SPC-0240`). Gold fixtures cover declaration, expression, file, property, accessor, and parameter scopes, plus code-only comment matching.
+- Message:
+  `"Projection '{0}' is redundant: type parameter '{1}' is already declared '{0}'. Remove the projection."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/generics.rs`);
+  `Counterpart::Kotlinc(&["REDUNDANT_PROJECTION"])`.
+- Kotlin suppression annotations match `K09018` exactly and
+  `REDUNDANT_PROJECTION` ignoring ASCII case (`SPC-0240`). Gold fixtures
+  cover declaration, expression, file, property, accessor, and parameter
+  scopes, plus code-only comment matching.
 
 ## Failure paths
 
-- Syntax checks `K09001`, `K09004`, and `K09005` emit and continue; `K09004` treats the parameter as invariant and `K09005` ignores the type parameters.
-- `K09002` types from the base at its declared arity; `K09003` ignores the type arguments; `K09006` still resolves to the head declaration; `K09007` drops the projection; `K09018` analyzes as if the projection were absent; `K09013` treats the argument as non-nullable.
-- `K09008`, `K09009`, and `K09012` treat the parameter as bounded by `Any?`; `K09010` ignores the constraint; `K09011` keeps only the sibling bound.
-- `K09017` runs as a read-only check in `vlie-analysis` and emits the diagnostic without modifying supertype edges.
+- Syntax checks `K09001`, `K09004`, and `K09005` emit and continue;
+  `K09004` treats the parameter as invariant and `K09005` ignores the
+  type parameters.
+- `K09002` types from the base at its declared arity; `K09003` ignores
+  the type arguments; `K09006` still resolves to the head declaration;
+  `K09007` drops the projection; `K09018` analyzes as if the projection
+  were absent; `K09013` treats the argument as non-nullable.
+- `K09008`, `K09009`, and `K09012` treat the parameter as bounded by
+  `Any?`; `K09010` ignores the constraint; `K09011` keeps only the
+  sibling bound.
+- `K09017` runs as a read-only check in `vlie-analysis` and emits the
+  diagnostic without modifying supertype edges.
 - `K09014`, `K09015`, and `K09016` emit and continue.

@@ -14,7 +14,8 @@ revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-The LSP server MUST reject a request that arrives before `initialize` completes.
+The LSP server MUST reject a request that arrives before `initialize`
+completes.
 
 ## REQ-1297
 
@@ -24,7 +25,8 @@ The LSP server MUST reject a request that arrives before `initialize` completes.
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs]
 
-When a request handler panics, the LSP server MUST answer that request with `-32603 InternalError` and keep serving.
+When a request handler panics, the LSP server MUST answer that request
+with `-32603 InternalError` and keep serving.
 
 ## REQ-1299
 
@@ -32,9 +34,14 @@ When a request handler panics, the LSP server MUST answer that request with `-32
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/priority.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/concurrency.rs,
+  crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-lsp/src/priority.rs]
 
-When the client sends `$/cancelRequest` for an in-flight request, the LSP server MUST drop the request future and answer `-32800 RequestCancelled`.
+When the client sends `$/cancelRequest` for an in-flight request, the
+LSP server MUST drop the request future and answer
+`-32800 RequestCancelled`.
 
 ## REQ-1300
 
@@ -42,9 +49,15 @@ When the client sends `$/cancelRequest` for an in-flight request, the LSP server
 - status: approved
 - revised: 2026-12-23
 - verification: evaluation
-- tests: [crates/vlie-lsp/src/priority.rs, crates/vlie-lsp/src/priority/budget.rs, crates/vlie-lsp/src/concurrency.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/tests/it/session/middleware.rs]
+- tests: [crates/vlie-lsp/src/priority.rs,
+  crates/vlie-lsp/src/priority/budget.rs,
+  crates/vlie-lsp/src/concurrency.rs,
+  crates/vlie-lsp/src/delivery/batch.rs,
+  crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-lsp/tests/it/session/middleware.rs]
 
-Completion, hover, and go-to-definition requests MUST NOT wait behind indexing or diagnostic pushes.
+Completion, hover, and go-to-definition requests MUST NOT wait behind
+indexing or diagnostic pushes.
 
 ## REQ-1301
 
@@ -54,7 +67,8 @@ Completion, hover, and go-to-definition requests MUST NOT wait behind indexing o
 - verification: static
 - tests: [crates/vlie-lsp/src/position.rs]
 
-Positions MUST be stored as UTF-8 byte offsets internally and converted to the negotiated client encoding only at the LSP boundary.
+Positions MUST be stored as UTF-8 byte offsets internally and converted
+to the negotiated client encoding only at the LSP boundary.
 
 ## REQ-1302
 
@@ -62,9 +76,12 @@ Positions MUST be stored as UTF-8 byte offsets internally and converted to the n
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery/push.rs, crates/vlie-lsp/tests/it/session/diagnostics.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/delivery/push.rs,
+  crates/vlie-lsp/tests/it/session/diagnostics.rs]
 
-The LSP server MUST NOT publish diagnostics computed for an older document version than the one it last received.
+The LSP server MUST NOT publish diagnostics computed for an older
+document version than the one it last received.
 
 ## REQ-1303
 
@@ -72,9 +89,11 @@ The LSP server MUST NOT publish diagnostics computed for an older document versi
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/registration.rs, crates/vlie-lsp/tests/it/lifecycle.rs]
+- tests: [crates/vlie-lsp/src/registration.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs]
 
-The LSP server MUST NOT register a dynamic capability before the availability level that capability needs is reached.
+The LSP server MUST NOT register a dynamic capability before the
+availability level that capability needs is reached.
 
 ## REQ-1304
 
@@ -84,7 +103,8 @@ The LSP server MUST NOT register a dynamic capability before the availability le
 - verification: judgement
 - verifier: person
 
-An LSP-layer cache MUST NOT hold semantic facts; it stores only ranges, versions, and delta tokens.
+An LSP-layer cache MUST NOT hold semantic facts; it stores only ranges,
+versions, and delta tokens.
 
 ## REQ-1305
 
@@ -92,9 +112,11 @@ An LSP-layer cache MUST NOT hold semantic facts; it stores only ranges, versions
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/src/commands.rs]
+- tests: [crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/commands.rs]
 
-An LSP request handler MUST NOT mutate the database; only notification handlers write, and request handlers run on snapshots.
+An LSP request handler MUST NOT mutate the database; only notification
+handlers write, and request handlers run on snapshots.
 
 ## REQ-6045
 
@@ -102,11 +124,20 @@ An LSP request handler MUST NOT mutate the database; only notification handlers 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt, tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt]
 
-In a Kotlin file, a simple name MUST resolve to a visible top-level function or property declared in Kotlin source when the declaration is in the same package, is imported explicitly by name, or belongs to a package imported on demand.
+In a Kotlin file, a simple name MUST resolve to a visible top-level
+function or property declared in Kotlin source when the declaration is
+in the same package, is imported explicitly by name, or belongs to a
+package imported on demand.
 
-`kotlinc` resolves same-package and imported top-level Kotlin-source functions and properties consistently with compiled classpath declarations; without this rule, valid Kotlin calls such as `top()` across files in the same package produce false `K06004` errors.
+`kotlinc` resolves same-package and imported top-level Kotlin-source
+functions and properties consistently with compiled classpath
+declarations; without this rule, valid Kotlin calls such as `top()`
+across files in the same package produce false `K06004` errors.
 
 ## REQ-6046
 
@@ -116,9 +147,13 @@ In a Kotlin file, a simple name MUST resolve to a visible top-level function or 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-In a Kotlin file, a top-level declaration imported explicitly by name MUST take precedence over any declaration of the same simple name in the file's own package, including declarations in the same file.
+In a Kotlin file, a top-level declaration imported explicitly by name
+MUST take precedence over any declaration of the same simple name in the
+file's own package, including declarations in the same file.
 
-`kotlinc` ranks explicit imports above same-package and same-file declarations, so a file that imports `a.x` and also declares its own `x` resolves simple name `x` to `a.x`.
+`kotlinc` ranks explicit imports above same-package and same-file
+declarations, so a file that imports `a.x` and also declares its own `x`
+resolves simple name `x` to `a.x`.
 
 ## REQ-6047
 
@@ -128,9 +163,13 @@ In a Kotlin file, a top-level declaration imported explicitly by name MUST take 
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-When the server proposes an edit—such as a rename, a code action fix, or a completion import—it MUST either include every change required across all affected files or refuse the edit with an error, and MUST NOT emit a partial edit.
+When the server proposes an edit—such as a rename, a code action fix, or
+a completion import—it MUST either include every change required across
+all affected files or refuse the edit with an error, and MUST NOT emit a
+partial edit.
 
-Applying only a subset of required changes leaves user source code in an inconsistent or broken state without the user's consent.
+Applying only a subset of required changes leaves user source code in an
+inconsistent or broken state without the user's consent.
 
 ## REQ-6048
 
@@ -140,9 +179,13 @@ Applying only a subset of required changes leaves user source code in an inconsi
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-Before sending a proposed edit to the client, the server MUST validate it and refuse the edit with an error if any of its text changes overlap, if any target document has changed since the edit was computed, or if applying the edit would produce unparseable source.
+Before sending a proposed edit to the client, the server MUST validate
+it and refuse the edit with an error if any of its text changes overlap,
+if any target document has changed since the edit was computed, or if
+applying the edit would produce unparseable source.
 
-Overlapping, stale, or syntactically invalid edits corrupt open buffers when applied by the client.
+Overlapping, stale, or syntactically invalid edits corrupt open buffers
+when applied by the client.
 
 ## REQ-6049
 
@@ -150,11 +193,17 @@ Overlapping, stale, or syntactically invalid edits corrupt open buffers when app
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-lsp/src/disk_sync/rescan.rs]
+- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlie-lsp/src/disk_sync/rescan.rs]
 
-While the server performs background indexing, workspace synchronization, or usage collection, it MUST continue accepting client notifications and answering requests without blocking the main event loop.
+While the server performs background indexing, workspace
+synchronization, or usage collection, it MUST continue accepting client
+notifications and answering requests without blocking the main event
+loop.
 
-Running background indexing or collection on the main loop stalls interactive editor operations until the background task completes.
+Running background indexing or collection on the main loop stalls
+interactive editor operations until the background task completes.
 
 ## REQ-6050
 
@@ -162,11 +211,15 @@ Running background indexing or collection on the main loop stalls interactive ed
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-The server MUST catch and log every panic raised during background indexing, workspace synchronization, or usage collection rather than silently dropping the failure or terminating the server.
+The server MUST catch and log every panic raised during background
+indexing, workspace synchronization, or usage collection rather than
+silently dropping the failure or terminating the server.
 
-Unlogged background panics leave workspace state incomplete with no diagnostic record for troubleshooting.
+Unlogged background panics leave workspace state incomplete with no
+diagnostic record for troubleshooting.
 
 ## REQ-6060
 
@@ -174,11 +227,16 @@ Unlogged background panics leave workspace state incomplete with no diagnostic r
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-The server MUST NOT apply any background indexing, workspace synchronization, or usage-collection result computed for a revision that has been superseded by a newer revision, and MUST discard stale results upon completion.
+The server MUST NOT apply any background indexing, workspace
+synchronization, or usage-collection result computed for a revision that
+has been superseded by a newer revision, and MUST discard stale results
+upon completion.
 
-Committing an outdated background result without verifying revision currency overwrites newer analysis state with stale data.
+Committing an outdated background result without verifying revision
+currency overwrites newer analysis state with stale data.
 
 ## REQ-6061
 
@@ -186,11 +244,18 @@ Committing an outdated background result without verifying revision currency ove
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-Every location or symbol record the server sends for a declaration—across go-to-definition, declaration, type definition, implementation, document symbols, workspace symbols, and hierarchies—MUST set the selection range to the declaration's identifier name and the full range to the entire declaration.
+Every location or symbol record the server sends for a
+declaration—across go-to-definition, declaration, type definition,
+implementation, document symbols, workspace symbols, and
+hierarchies—MUST set the selection range to the declaration's identifier
+name and the full range to the entire declaration.
 
-Returning different spans for the same declaration across navigation and outline features causes inconsistent cursor placement and highlighting in editors.
+Returning different spans for the same declaration across navigation and
+outline features causes inconsistent cursor placement and highlighting
+in editors.
 
 ## REQ-6062
 
@@ -198,11 +263,15 @@ Returning different spans for the same declaration across navigation and outline
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-Whenever the server returns a `LocationLink`, it MUST set `originSelectionRange` to the full identifier name on which the request was invoked rather than an empty range at the cursor.
+Whenever the server returns a `LocationLink`, it MUST set
+`originSelectionRange` to the full identifier name on which the request
+was invoked rather than an empty range at the cursor.
 
-An empty origin range prevents editors from accurately underlining the active symbol token during link navigation.
+An empty origin range prevents editors from accurately underlining the
+active symbol token during link navigation.
 
 ## REQ-6217
 
@@ -210,9 +279,15 @@ An empty origin range prevents editors from accurately underlining the active sy
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/library/tests.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-service/src/references.rs, crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/completion.rs]
 
-The service and LSP layers MUST scope symbol resolution, navigation, hover, completion, and references strictly to the enclosing compilation's module and classpath view without leaking symbols across unrelated modules.
+The service and LSP layers MUST scope symbol resolution, navigation,
+hover, completion, and references strictly to the enclosing
+compilation's module and classpath view without leaking symbols across
+unrelated modules.
 
 ## REQ-8794
 
@@ -222,7 +297,8 @@ The service and LSP layers MUST scope symbol resolution, navigation, hover, comp
 - verification: behavioural
 - tests: [tests/it/lsp_process.rs, crates/vlie-lsp/tests/it/session.rs]
 
-When the client process dies or sends `exit`, the LSP server MUST shut down gracefully.
+When the client process dies or sends `exit`, the LSP server MUST shut
+down gracefully.
 
 ## REQ-8796
 
@@ -230,9 +306,16 @@ When the client process dies or sends `exit`, the LSP server MUST shut down grac
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/guard.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/priority/budget.rs, crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs, crates/vlie-lsp/src/workspace.rs, crates/vlie-salsa/src/vfs_bridge.rs]
+- tests: [crates/vlie-lsp/src/guard.rs,
+  crates/vlie-lsp/src/delivery/batch.rs,
+  crates/vlie-lsp/src/priority/budget.rs,
+  crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs,
+  crates/vlie-lsp/src/workspace.rs, crates/vlie-salsa/src/vfs_bridge.rs]
 
-When more than 16 database snapshots are outstanding at a mutation, the server SHOULD force-abort them, and warn the user when that happens three or more times in 60 seconds.
+When more than 16 database snapshots are outstanding at a mutation, the
+server SHOULD force-abort them, and warn the user when that happens
+three or more times in 60 seconds.
 
 ## REQ-8797
 
@@ -240,9 +323,12 @@ When more than 16 database snapshots are outstanding at a mutation, the server S
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
+- tests: [crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/document/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
-When a document is opened, the server MUST compute its diagnostics immediately, bypassing the edit debounce.
+When a document is opened, the server MUST compute its diagnostics
+immediately, bypassing the edit debounce.
 
 ## REQ-8798
 
@@ -252,7 +338,9 @@ When a document is opened, the server MUST compute its diagnostics immediately, 
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
-The server MUST apply the changes of one `didChange` notification in order, interpreting each change's range in the coordinates left by the changes before it, per LSP 3.17.
+The server MUST apply the changes of one `didChange` notification in
+order, interpreting each change's range in the coordinates left by the
+changes before it, per LSP 3.17.
 
 ## REQ-8799
 
@@ -260,9 +348,15 @@ The server MUST apply the changes of one `didChange` notification in order, inte
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session/diagnostics.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-vfs/src/vfs.rs, crates/vlie-salsa/src/vfs_bridge.rs, crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
+- tests: [crates/vlie-lsp/tests/it/session/diagnostics.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-vfs/src/vfs.rs,
+  crates/vlie-salsa/src/vfs_bridge.rs,
+  crates/vlie-lsp/src/document/tests.rs,
+  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
-When a document is closed, the server MUST revert its content to disk and publish an empty diagnostic set for it.
+When a document is closed, the server MUST revert its content to disk
+and publish an empty diagnostic set for it.
 
 ## REQ-8800
 
@@ -270,9 +364,13 @@ When a document is closed, the server MUST revert its content to disk and publis
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-vfs/tests/change_pipeline.rs, crates/vlie-vfs/tests/vfs.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/lifecycle/watched_files.rs]
+- tests: [crates/vlie-vfs/tests/change_pipeline.rs,
+  crates/vlie-vfs/tests/vfs.rs, crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/lifecycle/watched_files.rs]
 
-The server MUST apply `workspace/didChangeWatchedFiles` create, change, and delete events to the VFS.
+The server MUST apply `workspace/didChangeWatchedFiles` create, change,
+and delete events to the VFS.
 
 ## REQ-8801
 
@@ -280,9 +378,11 @@ The server MUST apply `workspace/didChangeWatchedFiles` create, change, and dele
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-Every LSP request handler MUST answer correctly for an empty file, a cursor at end of file, and a request with no results.
+Every LSP request handler MUST answer correctly for an empty file, a
+cursor at end of file, and a request with no results.
 
 ## REQ-8802
 
@@ -292,7 +392,9 @@ Every LSP request handler MUST answer correctly for an empty file, a cursor at e
 - verification: behavioural
 - tests: [crates/vlie-service/src/structure.rs]
 
-The server MUST provide folding ranges for blocks, import groups, and comments from the CST, and document highlights for occurrences of the symbol at the cursor within the file.
+The server MUST provide folding ranges for blocks, import groups, and
+comments from the CST, and document highlights for occurrences of the
+symbol at the cursor within the file.
 
 ## REQ-8803
 
@@ -302,7 +404,8 @@ The server MUST provide folding ranges for blocks, import groups, and comments f
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/delivery.rs]
 
-The server SHOULD compute diagnostics 200 ms after the last edit to a file, so rapid edits produce a single publish.
+The server SHOULD compute diagnostics 200 ms after the last edit to a
+file, so rapid edits produce a single publish.
 
 ## REQ-8804
 
@@ -310,9 +413,12 @@ The server SHOULD compute diagnostics 200 ms after the last edit to a file, so r
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session/diagnostics.rs, crates/vlie-lsp/src/delivery/push.rs]
+- tests: [crates/vlie-lsp/tests/it/session/diagnostics.rs,
+  crates/vlie-lsp/src/delivery/push.rs]
 
-The server SHOULD publish diagnostics for open files first, then for files with existing diagnostics, batching several files per publish tick.
+The server SHOULD publish diagnostics for open files first, then for
+files with existing diagnostics, batching several files per publish
+tick.
 
 ## REQ-8805
 
@@ -320,9 +426,11 @@ The server SHOULD publish diagnostics for open files first, then for files with 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery/push.rs, crates/vlie-lsp/tests/it/session/diagnostics.rs]
+- tests: [crates/vlie-lsp/src/delivery/push.rs,
+  crates/vlie-lsp/tests/it/session/diagnostics.rs]
 
-The server MUST re-publish a file's diagnostics only when they differ from the last published set.
+The server MUST re-publish a file's diagnostics only when they differ
+from the last published set.
 
 ## REQ-8807
 
@@ -330,9 +438,12 @@ The server MUST re-publish a file's diagnostics only when they differ from the l
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/registration.rs, crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/registration.rs,
+  crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/tests/it/session.rs]
 
-The server SHOULD register capabilities dynamically as availability advances, and when the client lacks dynamic registration, register all statically and return partial or empty results until ready.
+The server SHOULD register capabilities dynamically as availability
+advances, and when the client lacks dynamic registration, register all
+statically and return partial or empty results until ready.
 
 ## REQ-8808
 
@@ -340,9 +451,12 @@ The server SHOULD register capabilities dynamically as availability advances, an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/server/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/server/tests.rs]
 
-The server SHOULD report indexing progress through `$/progress` as "Indexing: N/M files" with a percentage, ending when full semantic availability is reached.
+The server SHOULD report indexing progress through `$/progress` as
+"Indexing: N/M files" with a percentage, ending when full semantic
+availability is reached.
 
 ## REQ-8809
 
@@ -352,7 +466,9 @@ The server SHOULD report indexing progress through `$/progress` as "Indexing: N/
 - verification: behavioural
 - tests: [crates/vlie-service/src/semantic_tokens/tests.rs]
 
-`textDocument/semanticTokens/full` MUST classify class names as `class`, methods as `method`, and locals as `variable` in Java and Kotlin files, falling back to lexical classification for unresolved identifiers.
+`textDocument/semanticTokens/full` MUST classify class names as `class`,
+methods as `method`, and locals as `variable` in Java and Kotlin files,
+falling back to lexical classification for unresolved identifiers.
 
 ## REQ-9810
 
@@ -360,11 +476,14 @@ The server SHOULD report indexing progress through `$/progress` as "Indexing: N/
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [tests/it/lsp_process.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-The LSP server MUST implement the Language Server Protocol version 3.18.0 over stdin/stdout JSON-RPC.
+The LSP server MUST implement the Language Server Protocol version
+3.18.0 over stdin/stdout JSON-RPC.
 
-3.18.0 is the latest release, so a first server built against 3.17 would start one version behind and need a migration before it shipped.
+3.18.0 is the latest release, so a first server built against 3.17 would
+start one version behind and need a migration before it shipped.
 
 ## REQ-9811
 
@@ -374,9 +493,14 @@ The LSP server MUST implement the Language Server Protocol version 3.18.0 over s
 - verification: judgement
 - verifier: person
 
-When the Language Server Protocol project publishes a release later than the version the server implements, the record MUST state, before the next Vlie minor release, whether the server adopts it.
+When the Language Server Protocol project publishes a release later than
+the version the server implements, the record MUST state, before the
+next Vlie minor release, whether the server adopts it.
 
-A version pinned with no adoption rule goes stale without anyone deciding it should, which is how the record came to pin 3.17 after 3.18 shipped. The project owner judges whether the statement was made in time.
+A version pinned with no adoption rule goes stale without anyone
+deciding it should, which is how the record came to pin 3.17 after 3.18
+shipped. The project owner judges whether the statement was made in
+time.
 
 ## REQ-9812
 
@@ -386,9 +510,12 @@ A version pinned with no adoption rule goes stale without anyone deciding it sho
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/conformance.rs]
 
-The LSP server MUST handle every request and notification that the LSP 3.18 metaModel defines, in the direction the metaModel gives it.
+The LSP server MUST handle every request and notification that the LSP
+3.18 metaModel defines, in the direction the metaModel gives it.
 
-The protocol itself would accept a server that leaves features out. The owner chose full coverage, so notebook sync, document color, inline values and telemetry are in scope with every other feature.
+The protocol itself would accept a server that leaves features out. The
+owner chose full coverage, so notebook sync, document color, inline
+values and telemetry are in scope with every other feature.
 
 ## REQ-9813
 
@@ -396,11 +523,16 @@ The protocol itself would accept a server that leaves features out. The owner ch
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-lsp/src/server/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlie-lsp/src/server/tests.rs]
 
-The LSP server MUST NOT advertise a capability, in its `initialize` result or by registration, whose requests it doesn't answer as the 3.18 specification defines.
+The LSP server MUST NOT advertise a capability, in its `initialize`
+result or by registration, whose requests it doesn't answer as the 3.18
+specification defines.
 
-A client reads an advertised capability as a promise and shows its feature to the user, so a capability answered emptily or wrongly looks like a broken editor.
+A client reads an advertised capability as a promise and shows its
+feature to the user, so a capability answered emptily or wrongly looks
+like a broken editor.
 
 ## REQ-9814
 
@@ -410,9 +542,11 @@ A client reads an advertised capability as a promise and shows its feature to th
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/position.rs]
 
-When a client declares no position encodings, or declares only encodings the server doesn't support, the LSP server MUST use UTF-16 positions.
+When a client declares no position encodings, or declares only encodings
+the server doesn't support, the LSP server MUST use UTF-16 positions.
 
-The 3.18 specification makes UTF-16 the mandatory encoding and the default when a client sends no `positionEncodings`.
+The 3.18 specification makes UTF-16 the mandatory encoding and the
+default when a client sends no `positionEncodings`.
 
 ## REQ-9815
 
@@ -422,9 +556,14 @@ The 3.18 specification makes UTF-16 the mandatory encoding and the default when 
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/position.rs]
 
-Internal source positions MUST be byte offsets, converted to and from the position encoding negotiated at `initialize` only at the LSP boundary.
+Internal source positions MUST be byte offsets, converted to and from
+the position encoding negotiated at `initialize` only at the LSP
+boundary.
 
-An earlier lexer requirement names UTF-16 as the only boundary encoding, which contradicts the negotiation the server specification states. This obligation keeps byte offsets inside and lets the boundary use whichever encoding was negotiated.
+An earlier lexer requirement names UTF-16 as the only boundary encoding,
+which contradicts the negotiation the server specification states. This
+obligation keeps byte offsets inside and lets the boundary use whichever
+encoding was negotiated.
 
 ## REQ-9816
 
@@ -432,11 +571,17 @@ An earlier lexer requirement names UTF-16 as the only boundary encoding, which c
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor.rs]
+- tests: [crates/vlie-lsp/src/cancellation.rs,
+  crates/vlie-lsp/src/executor.rs]
 
-The LSP server MUST answer `-32802 ServerCancelled` only for a request the 3.18 specification lets a server cancel: a document or workspace diagnostic pull, or a semantic tokens request from a client that declares `serverCancelSupport`.
+The LSP server MUST answer `-32802 ServerCancelled` only for a request
+the 3.18 specification lets a server cancel: a document or workspace
+diagnostic pull, or a semantic tokens request from a client that
+declares `serverCancelSupport`.
 
-The specification says the code "should only be used for requests that explicitly support being server cancellable", and a client that receives it for any other request has no defined way to recover.
+The specification says the code "should only be used for requests that
+explicitly support being server cancellable", and a client that receives
+it for any other request has no defined way to recover.
 
 ## REQ-9817
 
@@ -444,11 +589,21 @@ The specification says the code "should only be used for requests that explicitl
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server/tests.rs]
+- tests: [crates/vlie-lsp/src/cancellation.rs,
+  crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-lsp/src/server/tests.rs]
 
-When an internal state change, such as a project model reload, invalidates a running request that the server may not cancel, the LSP server MUST answer that request with `-32801 ContentModified`.
+When an internal state change, such as a project model reload,
+invalidates a running request that the server may not cancel, the LSP
+server MUST answer that request with `-32801 ContentModified`.
 
-The 3.18 specification reserves `ContentModified` for this case, and clients hide it from the user and may retry, so the user sees no error for work the server threw away. `workspace/willRenameFiles` is not invalidated by an internal change or reload: clients apply its edit once as the file moves and cannot retry it, so it re-prepares against the rebuilt workspace instead (`REQ-9865`, `REQ-9866`) and fails explicitly if rebuilding fails.
+The 3.18 specification reserves `ContentModified` for this case, and
+clients hide it from the user and may retry, so the user sees no error
+for work the server threw away. `workspace/willRenameFiles` is not
+invalidated by an internal change or reload: clients apply its edit once
+as the file moves and cannot retry it, so it re-prepares against the
+rebuilt workspace instead (`REQ-9865`, `REQ-9866`) and fails explicitly
+if rebuilding fails.
 
 ## REQ-9818
 
@@ -456,11 +611,17 @@ The 3.18 specification reserves `ContentModified` for this case, and clients hid
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/guard.rs]
+- tests: [crates/vlie-lsp/src/cancellation.rs,
+  crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/guard.rs]
 
-When a document change arrives while a request that the server may not cancel is running, the LSP server MUST answer that request with a result computed on either the old or the new document state, and never with an error.
+When a document change arrives while a request that the server may not
+cancel is running, the LSP server MUST answer that request with a result
+computed on either the old or the new document state, and never with an
+error.
 
-The 3.18 specification says a server "should NOT send" `ContentModified` because of a content change in its unprocessed messages, since a result computed on the older state "might still be useful for the client".
+The 3.18 specification says a server "should NOT send" `ContentModified`
+because of a content change in its unprocessed messages, since a result
+computed on the older state "might still be useful for the client".
 
 ## REQ-9819
 
@@ -470,9 +631,14 @@ The 3.18 specification says a server "should NOT send" `ContentModified` because
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/capabilities/tests.rs]
 
-The LSP server MUST NOT send a message, structure, property or value that the 3.18 specification gates on a client capability, unless the client declared that capability.
+The LSP server MUST NOT send a message, structure, property or value
+that the 3.18 specification gates on a client capability, unless the
+client declared that capability.
 
-A client that never declared, for example, `snippetEditSupport` or `workspace.inlayHint.refreshSupport` can misapply or reject what it receives, and the specification says servers "shouldn't" send gated forms.
+A client that never declared, for example, `snippetEditSupport` or
+`workspace.inlayHint.refreshSupport` can misapply or reject what it
+receives, and the specification says servers "shouldn't" send gated
+forms.
 
 ## REQ-9820
 
@@ -482,9 +648,11 @@ A client that never declared, for example, `snippetEditSupport` or `workspace.in
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/capabilities/tests.rs]
 
-When a client supports the non-deprecated form of a structure, the LSP server MUST NOT send that structure's deprecated form.
+When a client supports the non-deprecated form of a structure, the LSP
+server MUST NOT send that structure's deprecated form.
 
-3.18 deprecates forms such as `MarkedString` in hover, and keeps them only for clients that support nothing newer.
+3.18 deprecates forms such as `MarkedString` in hover, and keeps them
+only for clients that support nothing newer.
 
 ## REQ-9821
 
@@ -492,9 +660,12 @@ When a client supports the non-deprecated form of a structure, the LSP server MU
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/logging.rs, crates/vlie-lsp/src/window.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/logging.rs, crates/vlie-lsp/src/window.rs]
 
-The LSP server MUST send `$/logTrace` only at the trace level the client last set through `initialize` or `$/setTrace`, and send none while that level is `off`.
+The LSP server MUST send `$/logTrace` only at the trace level the client
+last set through `initialize` or `$/setTrace`, and send none while that
+level is `off`.
 
 ## REQ-9822
 
@@ -502,11 +673,19 @@ The LSP server MUST send `$/logTrace` only at the trace level the client last se
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/window.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/window.rs]
+- tests: [crates/vlie-lsp/src/cancellation.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/window.rs]
 
-When the LSP server recovers from a failure that leaves no trace in any result, such as a handler panic or a failed project sync, it MUST report the failure through `window/logMessage` with type `Error`.
+When the LSP server recovers from a failure that leaves no trace in any
+result, such as a handler panic or a failed project sync, it MUST report
+the failure through `window/logMessage` with type `Error`.
 
-A recovered failure otherwise disappears, and the editor's server log is the one place a user looks when a feature stops working. This includes the recovered failures reported as `J90001` or `K90001` in a file report.
+A recovered failure otherwise disappears, and the editor's server log is
+the one place a user looks when a feature stops working. This includes
+the recovered failures reported as `J90001` or `K90001` in a file
+report.
 
 ## REQ-9942
 
@@ -516,9 +695,17 @@ A recovered failure otherwise disappears, and the editor's server log is the one
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/poison/tests.rs]
 
-When the handler of a notification or of a server-internal event panics, the LSP server MUST keep running and report the panic through `window/showMessage`. When a panic or a Salsa cancellation interrupts a `didOpen`, `didChange` or `didClose`, the server MUST answer requests for that document with `-32801 ContentModified` until it has applied a later `didOpen` of it. A Salsa cancellation MUST NOT be reported.
+When the handler of a notification or of a server-internal event panics,
+the LSP server MUST keep running and report the panic through
+`window/showMessage`. When a panic or a Salsa cancellation interrupts a
+`didOpen`, `didChange` or `didClose`, the server MUST answer requests
+for that document with `-32801 ContentModified` until it has applied a
+later `didOpen` of it. A Salsa cancellation MUST NOT be reported.
 
-No response carries a notification's failure, and ending the server loses the state of every open document. A change that stopped part way leaves a text the server can't vouch for, and only a `didOpen` sends the whole text again.
+No response carries a notification's failure, and ending the server
+loses the state of every open document. A change that stopped part way
+leaves a text the server can't vouch for, and only a `didOpen` sends the
+whole text again.
 
 ## REQ-9823
 
@@ -526,13 +713,24 @@ No response carries a notification's failure, and ending the server loses the st
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/window.rs, crates/vlie-lsp/tests/it/window.rs]
+- tests: [crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/tests/it/window.rs]
 
-When a failure disables a feature for the rest of the session, such as a project model that fails to load, the LSP server MUST tell the user through `window/showMessage`.
+When a failure disables a feature for the rest of the session, such as a
+project model that fails to load, the LSP server MUST tell the user
+through `window/showMessage`.
 
-A failed project sync MUST show the error text through an error-level `window/showMessageRequest` with **Show Log** and **Retry** actions. If the client rejects an active failure request, the server MUST send the error text through `window/showMessage`. **Retry** MUST reschedule the affected workspace folder through the normal trust gate when its notice is still active. An incomplete model MUST produce a warning that names the failed builds. The LSP server MUST show each continuous sync failure or incomplete condition once per folder.
+A failed project sync MUST show the error text through an error-level
+`window/showMessageRequest` with **Show Log** and **Retry** actions. If
+the client rejects an active failure request, the server MUST send the
+error text through `window/showMessage`. **Retry** MUST reschedule the
+affected workspace folder through the normal trust gate when its notice
+is still active. An incomplete model MUST produce a warning that names
+the failed builds. The LSP server MUST show each continuous sync failure
+or incomplete condition once per folder.
 
-A user who sees only empty results can't tell a disabled feature from a symbol with no references.
+A user who sees only empty results can't tell a disabled feature from a
+symbol with no references.
 
 ## REQ-9824
 
@@ -540,11 +738,21 @@ A user who sees only empty results can't tell a disabled feature from a symbol w
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/sync.rs]
+- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/sync.rs]
 
-When a build file of a trusted workspace folder changes on disk and configuration doesn't set project sync to automatic, the LSP server MUST ask the user through `window/showMessageRequest` whether to sync the project. When the folder isn't trusted, the server MUST NOT ask and MUST NOT sync under either setting: it refuses at once, as REQ-0757 states, and reports the refusal through `window/logMessage`.
+When a build file of a trusted workspace folder changes on disk and
+configuration doesn't set project sync to automatic, the LSP server MUST
+ask the user through `window/showMessageRequest` whether to sync the
+project. When the folder isn't trusted, the server MUST NOT ask and MUST
+NOT sync under either setting: it refuses at once, as REQ-0757 states,
+and reports the refusal through `window/logMessage`.
 
-A sync runs the build tool, which can take minutes and download dependencies, so the user decides when it runs. Asking is the default I chose; automatic sync is the configured alternative. A prompt in an untrusted folder would offer a sync the server then has to refuse, so the question is asked only where the answer can be acted on.
+A sync runs the build tool, which can take minutes and download
+dependencies, so the user decides when it runs. Asking is the default I
+chose; automatic sync is the configured alternative. A prompt in an
+untrusted folder would offer a sync the server then has to refuse, so
+the question is asked only where the answer can be acted on.
 
 ## REQ-9953
 
@@ -552,11 +760,23 @@ A sync runs the build tool, which can take minutes and download dependencies, so
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/window.rs, crates/vlie-project/src/sync/first.rs]
+- tests: [crates/vlie-lsp/tests/it/window.rs,
+  crates/vlie-project/src/sync/first.rs]
 
-When a session starts with, or is given, a workspace folder that holds a Maven or Gradle descriptor and no synced project model, the LSP server MUST offer to sync it. A trusted folder with project sync set to automatic MUST start the sync without asking. For every other such folder the server MUST ask through `window/showMessageRequest`, once per folder and session, and an accepted sync MUST pass the same trust check as `vlie.sync`.
+When a session starts with, or is given, a workspace folder that holds a
+Maven or Gradle descriptor and no synced project model, the LSP server
+MUST offer to sync it. A trusted folder with project sync set to
+automatic MUST start the sync without asking. For every other such
+folder the server MUST ask through `window/showMessageRequest`, once per
+folder and session, and an accepted sync MUST pass the same trust check
+as `vlie.sync`.
 
-Without a model the server analyzes the folder with no dependencies, and a user who opens a project for the first time otherwise sees them missing with no explanation. The question comes from the server so that every editor gets it. An untrusted folder is asked about too: accepting reports the refusal and the command that grants trust, which tells the user why the dependencies stay unknown.
+Without a model the server analyzes the folder with no dependencies, and
+a user who opens a project for the first time otherwise sees them
+missing with no explanation. The question comes from the server so that
+every editor gets it. An untrusted folder is asked about too: accepting
+reports the refusal and the command that grants trust, which tells the
+user why the dependencies stay unknown.
 
 ## REQ-9825
 
@@ -564,9 +784,12 @@ Without a model the server analyzes the folder with no dependencies, and a user 
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/window.rs, crates/vlie-lsp/tests/it/window.rs]
+- tests: [crates/vlie-lsp/src/window.rs,
+  crates/vlie-lsp/tests/it/window.rs]
 
-When a command the LSP server executes yields a document for the user to see, such as the build file of the current module, the server MUST ask the client to open it through `window/showDocument`.
+When a command the LSP server executes yields a document for the user to
+see, such as the build file of the current module, the server MUST ask
+the client to open it through `window/showDocument`.
 
 ## REQ-9826
 
@@ -574,9 +797,14 @@ When a command the LSP server executes yields a document for the user to see, su
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/window.rs, crates/vlie-project/src/sync/mod.rs, crates/vlie-project/src/sync/process.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/window.rs,
+  crates/vlie-project/src/sync/mod.rs,
+  crates/vlie-project/src/sync/process.rs]
 
-When the client cancels a server-initiated work-done progress through `window/workDoneProgress/cancel`, the LSP server MUST stop the work that progress reports.
+When the client cancels a server-initiated work-done progress through
+`window/workDoneProgress/cancel`, the LSP server MUST stop the work that
+progress reports.
 
 ## REQ-9827
 
@@ -584,11 +812,20 @@ When the client cancels a server-initiated work-done progress through `window/wo
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/partial.rs, crates/vlie-service/src/references.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/partial.rs,
+  crates/vlie-service/src/references.rs]
 
-When a references, workspace symbol, call hierarchy or workspace diagnostic request carries a `partialResultToken`, the LSP server MUST report its results through `$/progress` as they are found, all of them before the response, and return an empty final result.
+When a references, workspace symbol, call hierarchy or workspace
+diagnostic request carries a `partialResultToken`, the LSP server MUST
+report its results through `$/progress` as they are found, all of them
+before the response, and return an empty final result.
 
-These four requests search the whole workspace, so the first results can reach the user long before the last. The 3.18 specification requires the final response to be empty when partial results were sent. A client stops listening on the token once the response arrives, so a result sent after it is lost.
+These four requests search the whole workspace, so the first results can
+reach the user long before the last. The 3.18 specification requires the
+final response to be empty when partial results were sent. A client
+stops listening on the token once the response arrives, so a result sent
+after it is lost.
 
 ## REQ-9828
 
@@ -598,9 +835,11 @@ These four requests search the whole workspace, so the first results can reach t
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/window.rs]
 
-The LSP server MUST send `telemetry/event` only while the user has enabled telemetry in configuration, and send none by default.
+The LSP server MUST send `telemetry/event` only while the user has
+enabled telemetry in configuration, and send none by default.
 
-Telemetry leaves the user's machine through the editor, so it is off until the user turns it on. Off by default is the choice I made.
+Telemetry leaves the user's machine through the editor, so it is off
+until the user turns it on. Off by default is the choice I made.
 
 ## REQ-9829
 
@@ -610,9 +849,11 @@ Telemetry leaves the user's machine through the editor, so it is off until the u
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/window.rs]
 
-A `telemetry/event` the LSP server sends MUST carry no source text, file path, symbol name or project name.
+A `telemetry/event` the LSP server sends MUST carry no source text, file
+path, symbol name or project name.
 
-Each of these can identify a user's code or employer, and the server can't know where the editor forwards the event.
+Each of these can identify a user's code or employer, and the server
+can't know where the editor forwards the event.
 
 ## REQ-9830
 
@@ -620,11 +861,17 @@ Each of these can identify a user's code or employer, and the server can't know 
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-def/src/decl_queries.rs]
+- tests: [crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-def/src/decl_queries.rs]
 
-When a document is saved, the LSP server MUST recompute the diagnostics of the other open documents that depend on it, without waiting for the edit debounce.
+When a document is saved, the LSP server MUST recompute the diagnostics
+of the other open documents that depend on it, without waiting for the
+edit debounce.
 
-A save is the moment a user expects the rest of the project to reflect an edit, such as a changed method signature.
+A save is the moment a user expects the rest of the project to reflect
+an edit, such as a changed method signature.
 
 ## REQ-9831
 
@@ -634,7 +881,9 @@ A save is the moment a user expects the rest of the project to reflect an edit, 
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-When the client sends `textDocument/willSaveWaitUntil` and configuration enables format on save, the LSP server MUST return the edits that format the whole document.
+When the client sends `textDocument/willSaveWaitUntil` and configuration
+enables format on save, the LSP server MUST return the edits that format
+the whole document.
 
 ## REQ-9832
 
@@ -642,11 +891,15 @@ When the client sends `textDocument/willSaveWaitUntil` and configuration enables
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs]
+- tests: [crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/server/tests.rs]
 
-When the client sends `textDocument/willSave` for a document, the LSP server MUST start computing the diagnostics of the document about to be saved at once, bypassing the edit debounce.
+When the client sends `textDocument/willSave` for a document, the LSP
+server MUST start computing the diagnostics of the document about to be
+saved at once, bypassing the edit debounce.
 
-The user has stopped typing, so the debounce that protects against recomputing on every keystroke only delays the result.
+The user has stopped typing, so the debounce that protects against
+recomputing on every keystroke only delays the result.
 
 ## REQ-9833
 
@@ -655,9 +908,14 @@ The user has stopped typing, so the debounce that protects against recomputing o
 - revised: 2026-12-19
 - verification: behavioural
 
-The LSP server MUST analyze the code cells of a notebook whose cell language is Kotlin as one Kotlin script in cell order, and serve every language feature in each cell.
+The LSP server MUST analyze the code cells of a notebook whose cell
+language is Kotlin as one Kotlin script in cell order, and serve every
+language feature in each cell.
 
-A Kotlin notebook runs its cells in order in one session, so a declaration in one cell is visible in every later cell. Kotlin is the only notebook language I chose to serve, because Java notebooks have no kernel in common use.
+A Kotlin notebook runs its cells in order in one session, so a
+declaration in one cell is visible in every later cell. Kotlin is the
+only notebook language I chose to serve, because Java notebooks have no
+kernel in common use.
 
 ## REQ-9834
 
@@ -665,11 +923,17 @@ A Kotlin notebook runs its cells in order in one session, so a declaration in on
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-def/src/expect_actual.rs]
+- tests: [crates/vlie-service/src/hierarchy.rs,
+  crates/vlie-def/src/expect_actual.rs]
 
-`textDocument/declaration` MUST return the matching `expect` declaration for a Kotlin `actual` declaration or a reference to one, and the definition location for every other symbol. The match MUST distinguish enclosing classes and overloads and respect source-set refinement when the build supplies it.
+`textDocument/declaration` MUST return the matching `expect` declaration
+for a Kotlin `actual` declaration or a reference to one, and the
+definition location for every other symbol. The match MUST distinguish
+enclosing classes and overloads and respect source-set refinement when
+the build supplies it.
 
-Java and Kotlin separate a declaration from its definition only for Kotlin multiplatform `expect` and `actual`.
+Java and Kotlin separate a declaration from its definition only for
+Kotlin multiplatform `expect` and `actual`.
 
 ## REQ-9835
 
@@ -678,7 +942,8 @@ Java and Kotlin separate a declaration from its definition only for Kotlin multi
 - revised: 2026-11-14
 - verification: behavioural
 
-When a configuration change alters the folding ranges of open documents, the LSP server MUST send `workspace/foldingRange/refresh`.
+When a configuration change alters the folding ranges of open documents,
+the LSP server MUST send `workspace/foldingRange/refresh`.
 
 ## REQ-9836
 
@@ -687,9 +952,14 @@ When a configuration change alters the folding ranges of open documents, the LSP
 - revised: 2026-12-19
 - verification: behavioural
 
-`textDocument/inlineCompletion` MUST return, as inline text, the candidate that `textDocument/completion` ranks first at the same position, leaving out the postfix templates, which rewrite more than the typed prefix.
+`textDocument/inlineCompletion` MUST return, as inline text, the
+candidate that `textDocument/completion` ranks first at the same
+position, leaving out the postfix templates, which rewrite more than the
+typed prefix.
 
-Vlie has no model that writes multi-token suggestions, so the inline suggestion is the ranked completion the user would otherwise pick from a list. That is the default I chose.
+Vlie has no model that writes multi-token suggestions, so the inline
+suggestion is the ranked completion the user would otherwise pick from a
+list. That is the default I chose.
 
 ## REQ-9837
 
@@ -697,9 +967,12 @@ Vlie has no model that writes multi-token suggestions, so the inline suggestion 
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/lenses.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/lenses.rs]
 
-The LSP server MUST return a code lens above each type, method, constructor, field and Kotlin property declaration, showing how many references find references reports for it.
+The LSP server MUST return a code lens above each type, method,
+constructor, field and Kotlin property declaration, showing how many
+references find references reports for it.
 
 ## REQ-9839
 
@@ -709,9 +982,13 @@ The LSP server MUST return a code lens above each type, method, constructor, fie
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/conformance.rs]
 
-When the client supports `codeLens/resolve`, the LSP server MUST answer `textDocument/codeLens` without counting references or implementations, and count them only when the client resolves the lens.
+When the client supports `codeLens/resolve`, the LSP server MUST answer
+`textDocument/codeLens` without counting references or implementations,
+and count them only when the client resolves the lens.
 
-A file can hold hundreds of declarations and the editor shows only the visible ones, so counting every lens up front wastes a workspace search on each lens nobody sees.
+A file can hold hundreds of declarations and the editor shows only the
+visible ones, so counting every lens up front wastes a workspace search
+on each lens nobody sees.
 
 ## REQ-9840
 
@@ -719,9 +996,12 @@ A file can hold hundreds of declarations and the editor shows only the visible o
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-When an edit in one document changes a count shown in a code lens of another open document, the LSP server MUST send `workspace/codeLens/refresh`.
+When an edit in one document changes a count shown in a code lens of
+another open document, the LSP server MUST send
+`workspace/codeLens/refresh`.
 
 ## REQ-9841
 
@@ -731,7 +1011,8 @@ When an edit in one document changes a count shown in a code lens of another ope
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-Every command the LSP server returns in a code lens MUST carry a `tooltip` saying what running it does.
+Every command the LSP server returns in a code lens MUST carry a
+`tooltip` saying what running it does.
 
 ## REQ-9842
 
@@ -741,7 +1022,8 @@ Every command the LSP server returns in a code lens MUST carry a `tooltip` sayin
 - verification: behavioural
 - tests: [crates/vlie-service/src/structure/links.rs]
 
-`textDocument/documentLink` MUST return a link for every `http` or `https` URL that appears in a comment or a string literal.
+`textDocument/documentLink` MUST return a link for every `http` or
+`https` URL that appears in a comment or a string literal.
 
 ## REQ-9843
 
@@ -749,9 +1031,15 @@ Every command the LSP server returns in a code lens MUST carry a `tooltip` sayin
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/structure/links.rs, crates/vlie-service/src/hover.rs, crates/vlie-service/src/multiplatform_tests.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/structure/links.rs,
+  crates/vlie-service/src/hover.rs,
+  crates/vlie-service/src/multiplatform_tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-`textDocument/documentLink` MUST return a link to the target declaration for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a Javadoc comment, and every resolved `[name]` reference in a KDoc comment.
+`textDocument/documentLink` MUST return a link to the target declaration
+for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a
+Javadoc comment, and every resolved `[name]` reference in a KDoc
+comment.
 
 ## REQ-9844
 
@@ -759,11 +1047,17 @@ Every command the LSP server returns in a code lens MUST carry a `tooltip` sayin
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/colors.rs, crates/vlie-resolve/src/constant/kotlin.rs]
+- tests: [crates/vlie-service/src/colors.rs,
+  crates/vlie-resolve/src/constant/kotlin.rs]
 
-`textDocument/documentColor` MUST return the color of every Jetpack Compose `Color(...)` call and every `android.graphics.Color.rgb` or `android.graphics.Color.argb` call whose arguments are constant expressions.
+`textDocument/documentColor` MUST return the color of every Jetpack
+Compose `Color(...)` call and every `android.graphics.Color.rgb` or
+`android.graphics.Color.argb` call whose arguments are constant
+expressions.
 
-Java and Kotlin have no color literal, and these Android calls are the color values JVM code most often writes. Limiting the feature to them is the default I chose.
+Java and Kotlin have no color literal, and these Android calls are the
+color values JVM code most often writes. Limiting the feature to them is
+the default I chose.
 
 ## REQ-9845
 
@@ -773,7 +1067,9 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - verification: behavioural
 - tests: [crates/vlie-service/src/colors.rs]
 
-`textDocument/colorPresentation` MUST return an edit that rewrites the color call in its original form, keeping the same function and argument style, with the picked color's values.
+`textDocument/colorPresentation` MUST return an edit that rewrites the
+color call in its original form, keeping the same function and argument
+style, with the picked color's values.
 
 ## REQ-9846
 
@@ -783,7 +1079,9 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - verification: behavioural
 - tests: [crates/vlie-service/src/structure/selection.rs]
 
-`textDocument/selectionRange` MUST return, for each requested position, the ranges of the syntax nodes that enclose it, from the innermost token to the whole file, with no two ranges equal.
+`textDocument/selectionRange` MUST return, for each requested position,
+the ranges of the syntax nodes that enclose it, from the innermost token
+to the whole file, with no two ranges equal.
 
 ## REQ-9847
 
@@ -791,9 +1089,13 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/hierarchy.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-`callHierarchy/incomingCalls` MUST list every method, constructor, initializer and Kotlin property accessor in the workspace that calls the item, including calls through a method reference or a callable reference, with the range of each call.
+`callHierarchy/incomingCalls` MUST list every method, constructor,
+initializer and Kotlin property accessor in the workspace that calls the
+item, including calls through a method reference or a callable
+reference, with the range of each call.
 
 ## REQ-9848
 
@@ -801,9 +1103,12 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/hierarchy.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-`callHierarchy/outgoingCalls` MUST list every method, constructor and Kotlin property accessor that the item's body calls, library members included, with the range of each call.
+`callHierarchy/outgoingCalls` MUST list every method, constructor and
+Kotlin property accessor that the item's body calls, library members
+included, with the range of each call.
 
 ## REQ-9849
 
@@ -811,9 +1116,11 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/hierarchy.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-`typeHierarchy/supertypes` MUST list every direct supertype of the item, library and JDK types included.
+`typeHierarchy/supertypes` MUST list every direct supertype of the item,
+library and JDK types included.
 
 ## REQ-9850
 
@@ -821,9 +1128,12 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-service/src/hierarchy.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/hierarchy.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-`typeHierarchy/subtypes` MUST list every direct subtype of the item declared in the workspace, anonymous classes and Kotlin object expressions included.
+`typeHierarchy/subtypes` MUST list every direct subtype of the item
+declared in the workspace, anonymous classes and Kotlin object
+expressions included.
 
 ## REQ-9851
 
@@ -833,9 +1143,14 @@ Java and Kotlin have no color literal, and these Android calls are the color val
 - verification: behavioural
 - tests: [crates/vlie-service/src/structure/labels.rs]
 
-`textDocument/linkedEditingRange` MUST link a Java statement label with every `break` and `continue` that names it, and a Kotlin `label@` with every `@label` that names it.
+`textDocument/linkedEditingRange` MUST link a Java statement label with
+every `break` and `continue` that names it, and a Kotlin `label@` with
+every `@label` that names it.
 
-Labels are the only names in either language whose every use sits in one file next to the declaration and must change with it. Linking them is the default I chose; other names go through rename, which checks for conflicts.
+Labels are the only names in either language whose every use sits in one
+file next to the declaration and must change with it. Linking them is
+the default I chose; other names go through rename, which checks for
+conflicts.
 
 ## REQ-9852
 
@@ -843,11 +1158,15 @@ Labels are the only names in either language whose every use sits in one file ne
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/moniker.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/moniker.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-`textDocument/moniker` MUST return, for the declaration at or referenced from the position, a moniker whose identifier is the same for every reference to that declaration from any project that compiles against it.
+`textDocument/moniker` MUST return, for the declaration at or referenced
+from the position, a moniker whose identifier is the same for every
+reference to that declaration from any project that compiles against it.
 
-Cross-repository indexes match symbols by moniker, so an identifier that differs between the declaring project and a consumer breaks the match.
+Cross-repository indexes match symbols by moniker, so an identifier that
+differs between the declaring project and a consumer breaks the match.
 
 ## REQ-9853
 
@@ -857,9 +1176,12 @@ Cross-repository indexes match symbols by moniker, so an identifier that differs
 - verification: behavioural
 - tests: [crates/vlie-service/src/inline_values.rs]
 
-`textDocument/inlineValue` MUST return a variable lookup for each local variable and parameter that is in scope and referenced within the requested range, up to the stopped location.
+`textDocument/inlineValue` MUST return a variable lookup for each local
+variable and parameter that is in scope and referenced within the
+requested range, up to the stopped location.
 
-The debugger evaluates the lookups, so the server names only what is visible at the stop, and Vlie runs no JVM to produce a value itself.
+The debugger evaluates the lookups, so the server names only what is
+visible at the stop, and Vlie runs no JVM to produce a value itself.
 
 ## REQ-9854
 
@@ -868,7 +1190,8 @@ The debugger evaluates the lookups, so the server names only what is visible at 
 - revised: 2026-11-14
 - verification: behavioural
 
-When an edit or a configuration change alters the inline values of an open document, the LSP server MUST send `workspace/inlineValue/refresh`.
+When an edit or a configuration change alters the inline values of an
+open document, the LSP server MUST send `workspace/inlineValue/refresh`.
 
 ## REQ-9855
 
@@ -876,9 +1199,12 @@ When an edit or a configuration change alters the inline values of an open docum
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
 
-`textDocument/diagnostic` MUST return the document's diagnostics with a `resultId`, and an `unchanged` report when they are the same as the result the client's `previousResultId` names.
+`textDocument/diagnostic` MUST return the document's diagnostics with a
+`resultId`, and an `unchanged` report when they are the same as the
+result the client's `previousResultId` names.
 
 ## REQ-9856
 
@@ -886,9 +1212,13 @@ When an edit or a configuration change alters the inline values of an open docum
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/document/tests.rs, crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
+- tests: [crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/document/tests.rs,
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
 
-`workspace/diagnostic` MUST report the diagnostics of every source file in the workspace, with an `unchanged` report for each file whose result matches the `previousResultIds` the client sent.
+`workspace/diagnostic` MUST report the diagnostics of every source file
+in the workspace, with an `unchanged` report for each file whose result
+matches the `previousResultIds` the client sent.
 
 ## REQ-9857
 
@@ -896,11 +1226,16 @@ When an edit or a configuration change alters the inline values of an open docum
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/disk_sync.rs]
+- tests: [crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/disk_sync.rs]
 
-When an edit, a sync or a configuration change alters the diagnostics of a file other than the one edited, the LSP server MUST send `workspace/diagnostic/refresh` to a client that pulls diagnostics.
+When an edit, a sync or a configuration change alters the diagnostics of
+a file other than the one edited, the LSP server MUST send
+`workspace/diagnostic/refresh` to a client that pulls diagnostics.
 
-A pulling client asks again only for the document it changed, so without the refresh a dependent file keeps showing diagnostics that are no longer true.
+A pulling client asks again only for the document it changed, so without
+the refresh a dependent file keeps showing diagnostics that are no
+longer true.
 
 ## REQ-9858
 
@@ -908,11 +1243,14 @@ A pulling client asks again only for the document it changed, so without the ref
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/delivery.rs]
 
-When the client supports pull diagnostics, the LSP server MUST NOT also publish diagnostics through `textDocument/publishDiagnostics`.
+When the client supports pull diagnostics, the LSP server MUST NOT also
+publish diagnostics through `textDocument/publishDiagnostics`.
 
-A client merges diagnostics by source, so the same diagnostic arriving by push and by pull shows twice.
+A client merges diagnostics by source, so the same diagnostic arriving
+by push and by pull shows twice.
 
 ## REQ-9859
 
@@ -922,7 +1260,9 @@ A client merges diagnostics by source, so the same diagnostic arriving by push a
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-`textDocument/rangesFormatting` MUST return edits that format each requested range exactly as `textDocument/rangeFormatting` would format that range alone.
+`textDocument/rangesFormatting` MUST return edits that format each
+requested range exactly as `textDocument/rangeFormatting` would format
+that range alone.
 
 ## REQ-9860
 
@@ -930,11 +1270,16 @@ A client merges diagnostics by source, so the same diagnostic arriving by push a
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-service/src/on_type.rs, crates/vlie-formatter/tests/formatting.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/on_type.rs,
+  crates/vlie-formatter/tests/formatting.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-When the user types `}`, `;` or a newline, `textDocument/onTypeFormatting` MUST return edits that indent the affected lines as the formatter would, changing no other line.
+When the user types `}`, `;` or a newline,
+`textDocument/onTypeFormatting` MUST return edits that indent the
+affected lines as the formatter would, changing no other line.
 
-Changing only the lines the keystroke affected keeps the cursor and the rest of an unfinished edit where the user left them.
+Changing only the lines the keystroke affected keeps the cursor and the
+rest of an unfinished edit where the user left them.
 
 ## REQ-9861
 
@@ -943,9 +1288,12 @@ Changing only the lines the keystroke affected keeps the cursor and the rest of 
 - revised: 2026-11-14
 - verification: behavioural
 
-`textDocument/prepareRename` MUST return the identifier's range and current name for a symbol rename accepts, and an error stating the reason for a symbol rename refuses.
+`textDocument/prepareRename` MUST return the identifier's range and
+current name for a symbol rename accepts, and an error stating the
+reason for a symbol rename refuses.
 
-The user learns that a rename will fail before typing a new name, which the specification and the record otherwise leave open.
+The user learns that a rename will fail before typing a new name, which
+the specification and the record otherwise leave open.
 
 ## REQ-9862
 
@@ -955,7 +1303,8 @@ The user learns that a rename will fail before typing a new name, which the spec
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/watch.rs]
 
-When the client adds or removes a workspace folder, the LSP server MUST add or remove that folder's projects without a restart.
+When the client adds or removes a workspace folder, the LSP server MUST
+add or remove that folder's projects without a restart.
 
 ## REQ-9863
 
@@ -964,9 +1313,12 @@ When the client adds or removes a workspace folder, the LSP server MUST add or r
 - revised: 2026-11-14
 - verification: behavioural
 
-When the client supports `workspace/configuration`, the LSP server MUST read its editor settings for each workspace folder with that folder as the scope.
+When the client supports `workspace/configuration`, the LSP server MUST
+read its editor settings for each workspace folder with that folder as
+the scope.
 
-Two folders can hold projects with different settings, such as a Java 8 library beside a Java 25 service.
+Two folders can hold projects with different settings, such as a Java 8
+library beside a Java 25 service.
 
 ## REQ-9864
 
@@ -975,7 +1327,8 @@ Two folders can hold projects with different settings, such as a Java 8 library 
 - revised: 2026-11-14
 - verification: behavioural
 
-When the client sends `workspace/didChangeConfiguration`, the LSP server MUST apply the changed settings to every later result without a restart.
+When the client sends `workspace/didChangeConfiguration`, the LSP server
+MUST apply the changed settings to every later result without a restart.
 
 ## REQ-9865
 
@@ -983,11 +1336,15 @@ When the client sends `workspace/didChangeConfiguration`, the LSP server MUST ap
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs]
 
-When the client is about to rename a `.java` or `.kt` file whose top-level type has the file's old name, `workspace/willRenameFiles` MUST return the edit that renames that type and every reference to it.
+When the client is about to rename a `.java` or `.kt` file whose
+top-level type has the file's old name, `workspace/willRenameFiles` MUST
+return the edit that renames that type and every reference to it.
 
-Java requires a public top-level type to match its file name, so renaming the file alone breaks the build.
+Java requires a public top-level type to match its file name, so
+renaming the file alone breaks the build.
 
 ## REQ-9866
 
@@ -995,9 +1352,14 @@ Java requires a public top-level type to match its file name, so renaming the fi
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs, crates/vlie-service/src/file_moves/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs,
+  crates/vlie-service/src/file_moves/tests.rs]
 
-When the client is about to rename or move a directory under a source root, `workspace/willRenameFiles` MUST return the edit that changes the package declaration of each file in it and every reference to those packages.
+When the client is about to rename or move a directory under a source
+root, `workspace/willRenameFiles` MUST return the edit that changes the
+package declaration of each file in it and every reference to those
+packages.
 
 ## REQ-9867
 
@@ -1006,7 +1368,10 @@ When the client is about to rename or move a directory under a source root, `wor
 - revised: 2026-11-14
 - verification: behavioural
 
-When the client is about to create an empty `.java` or `.kt` file under a source root, `workspace/willCreateFiles` MUST return the edit that inserts the package declaration the directory implies and, for a `.java` file, a class named after the file.
+When the client is about to create an empty `.java` or `.kt` file under
+a source root, `workspace/willCreateFiles` MUST return the edit that
+inserts the package declaration the directory implies and, for a `.java`
+file, a class named after the file.
 
 ## REQ-9868
 
@@ -1014,9 +1379,14 @@ When the client is about to create an empty `.java` or `.kt` file under a source
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/disk_sync.rs, crates/vlie-workspace/tests/changes.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-workspace/tests/changes.rs]
 
-When the client reports created, renamed or deleted files through `workspace/didCreateFiles`, `workspace/didRenameFiles` or `workspace/didDeleteFiles`, the LSP server MUST reflect them in every result it computes afterwards, without waiting for the file watcher.
+When the client reports created, renamed or deleted files through
+`workspace/didCreateFiles`, `workspace/didRenameFiles` or
+`workspace/didDeleteFiles`, the LSP server MUST reflect them in every
+result it computes afterwards, without waiting for the file watcher.
 
 ## REQ-9869
 
@@ -1027,7 +1397,9 @@ When the client reports created, renamed or deleted files through `workspace/did
 
 `workspace/willDeleteFiles` MUST answer with no edit.
 
-Deleting a type leaves references that the user has to fix one by one, and an automatic edit that removed them would hide what the deletion broke. Returning no edit is the default I chose.
+Deleting a type leaves references that the user has to fix one by one,
+and an automatic edit that removed them would hide what the deletion
+broke. Returning no edit is the default I chose.
 
 ## REQ-9870
 
@@ -1036,7 +1408,9 @@ Deleting a type leaves references that the user has to fix one by one, and an au
 - revised: 2026-11-14
 - verification: behavioural
 
-`workspace/executeCommand` MUST run every command the LSP server lists in its `executeCommandProvider`, and answer any other command with `-32602 InvalidParams`.
+`workspace/executeCommand` MUST run every command the LSP server lists
+in its `executeCommandProvider`, and answer any other command with
+`-32602 InvalidParams`.
 
 ## REQ-9871
 
@@ -1044,9 +1418,12 @@ Deleting a type leaves references that the user has to fix one by one, and an au
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/actions.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/actions.rs]
 
-When the client rejects an edit the LSP server sent through `workspace/applyEdit`, the server MUST tell the user the command didn't complete, with the client's `failureReason` where it gives one.
+When the client rejects an edit the LSP server sent through
+`workspace/applyEdit`, the server MUST tell the user the command didn't
+complete, with the client's `failureReason` where it gives one.
 
 ## REQ-9872
 
@@ -1055,7 +1432,9 @@ When the client rejects an edit the LSP server sent through `workspace/applyEdit
 - revised: 2026-11-14
 - verification: behavioural
 
-When the client supports workspace edit metadata, an edit that a refactoring sends through `workspace/applyEdit` MUST carry `isRefactoring: true`.
+When the client supports workspace edit metadata, an edit that a
+refactoring sends through `workspace/applyEdit` MUST carry
+`isRefactoring: true`.
 
 A client can then group the edit as one undoable refactoring.
 
@@ -1066,7 +1445,9 @@ A client can then group the edit as one undoable refactoring.
 - revised: 2026-11-14
 - verification: behavioural
 
-When the client supports snippet edits, a code action that inserts generated code MUST place a tab stop at each part the user is expected to replace, such as a generated method body or a new variable's name.
+When the client supports snippet edits, a code action that inserts
+generated code MUST place a tab stop at each part the user is expected
+to replace, such as a generated method body or a new variable's name.
 
 ## REQ-9874
 
@@ -1074,11 +1455,26 @@ When the client supports snippet edits, a code action that inserts generated cod
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs, crates/vlie-service/src/library.rs, crates/vlie-service/src/library/tests.rs, crates/vlie-lsp/src/uri.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlie-service/src/library.rs,
+  crates/vlie-service/src/library/tests.rs, crates/vlie-lsp/src/uri.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-When the client supports `workspace/textDocumentContent`, a location the LSP server returns inside a library or JDK class MUST open as read-only content: the class's source where a source archive exists, and a stub rendered from its bytecode otherwise. The location MUST name the archive view the requesting compilation reads, so a class read at a release, or in one source set of a Kotlin Multiplatform composite metadata archive, opens that view's copy again. The server MUST accept a library address with its empty authority written (`vlie-lib:///<archive>/<path>`) or omitted (`vlie-lib:/<archive>/<path>`) as the same document, emit the written form, and refuse a nonempty authority, a relative path, or a malformed escape as invalid params.
+When the client supports `workspace/textDocumentContent`, a location the
+LSP server returns inside a library or JDK class MUST open as read-only
+content: the class's source where a source archive exists, and a stub
+rendered from its bytecode otherwise. The location MUST name the archive
+view the requesting compilation reads, so a class read at a release, or
+in one source set of a Kotlin Multiplatform composite metadata archive,
+opens that view's copy again. The server MUST accept a library address
+with its empty authority written (`vlie-lib:///<archive>/<path>`) or
+omitted (`vlie-lib:/<archive>/<path>`) as the same document, emit the
+written form, and refuse a nonempty authority, a relative path, or a
+malformed escape as invalid params.
 
-A user who navigates to `String.format` expects to read its declaration, and a path inside a jar file opens nothing in most editors.
+A user who navigates to `String.format` expects to read its declaration,
+and a path inside a jar file opens nothing in most editors.
 
 ## REQ-9875
 
@@ -1086,9 +1482,13 @@ A user who navigates to `String.format` expects to read its declaration, and a p
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/library.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/library.rs]
 
-When the content behind a library document the LSP server served changes, such as a stub replaced by a newly found source archive, the server MUST send `workspace/textDocumentContent/refresh` for the library document whose content changed.
+When the content behind a library document the LSP server served
+changes, such as a stub replaced by a newly found source archive, the
+server MUST send `workspace/textDocumentContent/refresh` for the library
+document whose content changed.
 
 ## REQ-9876
 
@@ -1098,7 +1498,8 @@ When the content behind a library document the LSP server served changes, such a
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-When the client supports code action documentation, the LSP server MUST provide documentation for every code action kind it offers.
+When the client supports code action documentation, the LSP server MUST
+provide documentation for every code action kind it offers.
 
 ## REQ-9877
 
@@ -1108,7 +1509,9 @@ When the client supports code action documentation, the LSP server MUST provide 
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/diagnostics.rs]
 
-When the client supports Markdown diagnostic messages, a diagnostic message that quotes code, such as a type or a member name, MUST show that code formatted as code.
+When the client supports Markdown diagnostic messages, a diagnostic
+message that quotes code, such as a type or a member name, MUST show
+that code formatted as code.
 
 ## REQ-9878
 
@@ -1117,9 +1520,12 @@ When the client supports Markdown diagnostic messages, a diagnostic message that
 - revised: 2026-11-14
 - verification: behavioural
 
-When the cursor is past the last parameter of a signature with no variable-arity parameter, `textDocument/signatureHelp` MUST mark no parameter of that signature as active.
+When the cursor is past the last parameter of a signature with no
+variable-arity parameter, `textDocument/signatureHelp` MUST mark no
+parameter of that signature as active.
 
-Highlighting the last parameter there tells the user an extra argument fits where it doesn't.
+Highlighting the last parameter there tells the user an extra argument
+fits where it doesn't.
 
 ## REQ-9879
 
@@ -1128,7 +1534,8 @@ Highlighting the last parameter there tells the user an extra argument fits wher
 - revised: 2026-11-14
 - verification: behavioural
 
-Semantic tokens MUST classify a Java statement label and a Kotlin label, at its declaration and at every use, as the token type `label`.
+Semantic tokens MUST classify a Java statement label and a Kotlin label,
+at its declaration and at every use, as the token type `label`.
 
 ## REQ-9880
 
@@ -1138,9 +1545,11 @@ Semantic tokens MUST classify a Java statement label and a Kotlin label, at its 
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/invalidation.rs]
 
-An edit to one document MUST NOT recompute any LSP result for another document whose inputs the edit didn't change.
+An edit to one document MUST NOT recompute any LSP result for another
+document whose inputs the edit didn't change.
 
-Every result the server recomputes without need is paid on every keystroke, so an edit's cost has to stay with the documents it affects.
+Every result the server recomputes without need is paid on every
+keystroke, so an edit's cost has to stay with the documents it affects.
 
 ## REQ-9881
 
@@ -1148,11 +1557,17 @@ Every result the server recomputes without need is paid on every keystroke, so a
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
+- tests: [crates/vlie-bench/src/bench/lsp.rs,
+  crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
-Document symbol, folding range, selection range, document link, linked editing range and on-type formatting requests MUST each answer within 20 ms at p95 for a document of up to 5,000 lines.
+Document symbol, folding range, selection range, document link, linked
+editing range and on-type formatting requests MUST each answer within 20
+ms at p95 for a document of up to 5,000 lines.
 
-These requests read only the open document's syntax, so nothing but the document's own size can justify a slower answer. The 20 ms budget is the default I chose.
+These requests read only the open document's syntax, so nothing but the
+document's own size can justify a slower answer. The 20 ms budget is the
+default I chose.
 
 ## REQ-9882
 
@@ -1160,11 +1575,19 @@ These requests read only the open document's syntax, so nothing but the document
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
+- tests: [crates/vlie-bench/src/bench/lsp.rs,
+  crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
-Once the server is at full semantic availability, definition, type definition, declaration, implementation, document highlight, inlay hint, code action, prepare rename, inline value, code lens and document diagnostic requests MUST each answer within 50 ms at p95 for a document of up to 5,000 lines.
+Once the server is at full semantic availability, definition, type
+definition, declaration, implementation, document highlight, inlay hint,
+code action, prepare rename, inline value, code lens and document
+diagnostic requests MUST each answer within 50 ms at p95 for a document
+of up to 5,000 lines.
 
-The record already sets 50 ms as the goal for a warm interactive response. These requests answer about one document, so each has to meet that goal on its own.
+The record already sets 50 ms as the goal for a warm interactive
+response. These requests answer about one document, so each has to meet
+that goal on its own.
 
 ## REQ-9883
 
@@ -1172,11 +1595,15 @@ The record already sets 50 ms as the goal for a warm interactive response. These
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
+- tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
-After a one-character edit inside a method or function body of an open 5,000-line document, the edited document's syntax tree MUST be current again within 5 ms.
+After a one-character edit inside a method or function body of an open
+5,000-line document, the edited document's syntax tree MUST be current
+again within 5 ms.
 
-Every request about the document waits for its syntax tree, and today each edit reparses the whole file.
+Every request about the document waits for its syntax tree, and today
+each edit reparses the whole file.
 
 ## REQ-9884
 
@@ -1186,9 +1613,13 @@ Every request about the document waits for its syntax tree, and today each edit 
 - verification: behavioural
 - tests: [crates/vlie-parser/src/queries.rs]
 
-The syntax diagnostics the LSP server reports for an open document MUST include every syntax error inside method, constructor, initializer, function and lambda bodies.
+The syntax diagnostics the LSP server reports for an open document MUST
+include every syntax error inside method, constructor, initializer,
+function and lambda bodies.
 
-Today parser diagnostics come from the diet parse, which skips bodies, so a user typing inside a method would see none of the syntax errors there.
+Today parser diagnostics come from the diet parse, which skips bodies,
+so a user typing inside a method would see none of the syntax errors
+there.
 
 ## REQ-9885
 
@@ -1198,9 +1629,11 @@ Today parser diagnostics come from the diet parse, which skips bodies, so a user
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/check.rs]
 
-`vlie bench` MUST report the memory that each never-evicted query retains per workspace file, `diet_cst` and `item_tree` included.
+`vlie bench` MUST report the memory that each never-evicted query
+retains per workspace file, `diet_cst` and `item_tree` included.
 
-No figure for these queries exists, and one of them alone can exceed the 2 GB goal on a large workspace.
+No figure for these queries exists, and one of them alone can exceed the
+2 GB goal on a large workspace.
 
 ## REQ-9886
 
@@ -1210,9 +1643,12 @@ No figure for these queries exists, and one of them alone can exceed the 2 GB go
 - verification: behavioural
 - tests: [crates/vlie-bench/src/bench/check.rs]
 
-`vlie bench` MUST measure a workspace of at least 100,000 source files and report peak memory after indexing, time to full parse availability and the time to re-analyze after an edit inside one body.
+`vlie bench` MUST measure a workspace of at least 100,000 source files
+and report peak memory after indexing, time to full parse availability
+and the time to re-analyze after an edit inside one body.
 
-The record's speed and memory goals are claims about large workspaces, and today no benchmark runs one.
+The record's speed and memory goals are claims about large workspaces,
+and today no benchmark runs one.
 
 ## REQ-9887
 
@@ -1220,11 +1656,16 @@ The record's speed and memory goals are claims about large workspaces, and today
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-lsp/src/delivery/batch.rs, crates/vlie-lsp/src/executor/resuming.rs]
+- tests: [crates/vlie-analysis/src/driver.rs,
+  crates/vlie-lsp/src/delivery/batch.rs,
+  crates/vlie-lsp/src/executor/resuming.rs]
 
-When an edit cancels work in progress in the server, the results already computed for files the edit didn't affect MUST be kept and reused.
+When an edit cancels work in progress in the server, the results already
+computed for files the edit didn't affect MUST be kept and reused.
 
-The batch rule that `vlie check` follows abandons every finished result on any cancellation, which in an editor means throwing work away on each keystroke.
+The batch rule that `vlie check` follows abandons every finished result
+on any cancellation, which in an editor means throwing work away on each
+keystroke.
 
 ## REQ-9891
 
@@ -1234,9 +1675,12 @@ The batch rule that `vlie check` follows abandons every finished result on any c
 - verification: static
 - tests: [crates/vlie-salsa/tests/it/availability_levels.rs]
 
-The availability levels in the code MUST be the levels the record's specifications name, with one model shared by every specification and every caller.
+The availability levels in the code MUST be the levels the record's
+specifications name, with one model shared by every specification and
+every caller.
 
-A common order keeps registration and request execution consistent while the workspace loads.
+A common order keeps registration and request execution consistent while
+the workspace loads.
 
 ## REQ-9893
 
@@ -1244,11 +1688,16 @@ A common order keeps registration and request execution consistent while the wor
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/driver.rs, crates/vlie-analysis/src/lib.rs, crates/vlie-lsp/src/diagnostics.rs]
+- tests: [crates/vlie-analysis/src/driver.rs,
+  crates/vlie-analysis/src/lib.rs, crates/vlie-lsp/src/diagnostics.rs]
 
-The LSP server MUST return the same result for the same request on the same inputs, whatever the worker count and whatever order earlier requests ran in.
+The LSP server MUST return the same result for the same request on the
+same inputs, whatever the worker count and whatever order earlier
+requests ran in.
 
-A result that changes between identical requests makes a diagnostic flicker in the editor and a refactoring produce a different edit each time it runs.
+A result that changes between identical requests makes a diagnostic
+flicker in the editor and a refactoring produce a different edit each
+time it runs.
 
 ## REQ-9894
 
@@ -1256,11 +1705,17 @@ A result that changes between identical requests makes a diagnostic flicker in t
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/gate.rs, .github/workflows/bench-lsp.yml]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-bench/src/bench/lsp.rs,
+  crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
-Within one second of `initialized`, the LSP server MUST answer the syntax-only requests for every open document, whatever the size of the workspace.
+Within one second of `initialized`, the LSP server MUST answer the
+syntax-only requests for every open document, whatever the size of the
+workspace.
 
-An open document needs only its own text for these answers, so making the user wait for the workspace to load gives them nothing in return.
+An open document needs only its own text for these answers, so making
+the user wait for the workspace to load gives them nothing in return.
 
 ## REQ-9905
 
@@ -1269,9 +1724,13 @@ An open document needs only its own text for these answers, so making the user w
 - revised: 2026-12-19
 - verification: behavioural
 
-Find references on a Kotlin declaration MUST include every Java use of it through its JVM name, such as a file facade class `FooKt`, a property accessor `getName`, a `Companion` member, and a name given by `@JvmName`, `@JvmStatic`, `@JvmField` or `@JvmOverloads`.
+Find references on a Kotlin declaration MUST include every Java use of
+it through its JVM name, such as a file facade class `FooKt`, a property
+accessor `getName`, a `Companion` member, and a name given by
+`@JvmName`, `@JvmStatic`, `@JvmField` or `@JvmOverloads`.
 
-Rename edits every reference that find references reports, so a missed Java use leaves the mixed-language build broken after a rename.
+Rename edits every reference that find references reports, so a missed
+Java use leaves the mixed-language build broken after a rename.
 
 ## REQ-9907
 
@@ -1280,9 +1739,13 @@ Rename edits every reference that find references reports, so a missed Java use 
 - revised: 2026-12-19
 - verification: behavioural
 
-When the project model names a working set of modules, the server MUST analyze bodies and report diagnostics only for files in those modules, while still resolving names and references into every other module.
+When the project model names a working set of modules, the server MUST
+analyze bodies and report diagnostics only for files in those modules,
+while still resolving names and references into every other module.
 
-An engineer in a monorepo of thousands of modules works in about ten of them, so analyzing the rest in full spends memory and time on code nobody is reading.
+An engineer in a monorepo of thousands of modules works in about ten of
+them, so analyzing the rest in full spends memory and time on code
+nobody is reading.
 
 ## REQ-9908
 
@@ -1291,9 +1754,12 @@ An engineer in a monorepo of thousands of modules works in about ten of them, so
 - revised: 2026-12-19
 - verification: behavioural
 
-The LSP server MUST serve every language feature in a `build.gradle.kts` or `settings.gradle.kts` file, resolving names against the Gradle Kotlin DSL API of the build's Gradle version.
+The LSP server MUST serve every language feature in a `build.gradle.kts`
+or `settings.gradle.kts` file, resolving names against the Gradle Kotlin
+DSL API of the build's Gradle version.
 
-A Kotlin user opens the build script in the first minute, and an editor that shows it full of unresolved names looks broken.
+A Kotlin user opens the build script in the first minute, and an editor
+that shows it full of unresolved names looks broken.
 
 ## REQ-9910
 
@@ -1301,11 +1767,19 @@ A Kotlin user opens the build script in the first minute, and an editor that sho
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-salsa/src/db.rs, crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-service/src/signature/tests.rs]
+- tests: [crates/vlie-salsa/src/db.rs,
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-service/src/signature/tests.rs]
 
-During startup the server's availability level MUST only rise, progressing strictly through `Lexical`, `OpenFilesParsed`, `FullyParsed`, and `FullSemantic` in that order.
+During startup the server's availability level MUST only rise,
+progressing strictly through `Lexical`, `OpenFilesParsed`,
+`FullyParsed`, and `FullSemantic` in that order.
 
-Allowing the availability level to fall back during startup would withdraw diagnostics, completions, or navigation results that the editor has already displayed.
+Allowing the availability level to fall back during startup would
+withdraw diagnostics, completions, or navigation results that the editor
+has already displayed.
 
 ## REQ-9911
 
@@ -1315,9 +1789,12 @@ Allowing the availability level to fall back during startup would withdraw diagn
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/position.rs]
 
-At `initialize`, the LSP server MUST choose the first of UTF-8, UTF-32 and UTF-16, in that order, that the client lists in `general.positionEncodings`.
+At `initialize`, the LSP server MUST choose the first of UTF-8, UTF-32
+and UTF-16, in that order, that the client lists in
+`general.positionEncodings`.
 
-Vlie's positions are byte offsets, so UTF-8 needs no conversion. UTF-32 needs only a count of characters, and UTF-16 needs the line index.
+Vlie's positions are byte offsets, so UTF-8 needs no conversion. UTF-32
+needs only a count of characters, and UTF-16 needs the line index.
 
 ## REQ-9912
 
@@ -1326,9 +1803,14 @@ Vlie's positions are byte offsets, so UTF-8 needs no conversion. UTF-32 needs on
 - revised: 2026-12-19
 - verification: evaluation
 
-After a one-character edit inside a method or function body of an open 5,000-line document, the edited document's diet tree MUST be current again within 5 ms.
+After a one-character edit inside a method or function body of an open
+5,000-line document, the edited document's diet tree MUST be current
+again within 5 ms.
 
-The diet tree keeps a body's tokens in a stub so it stays lossless, so an edit inside a body changes it, and the item tree every other query reads is built from it. Without this bound, each keystroke lexes and diet-parses the whole file even when the full parse is incremental.
+The diet tree keeps a body's tokens in a stub so it stays lossless, so
+an edit inside a body changes it, and the item tree every other query
+reads is built from it. Without this bound, each keystroke lexes and
+diet-parses the whole file even when the full parse is incremental.
 
 ## REQ-9913
 
@@ -1336,11 +1818,22 @@ The diet tree keeps a body's tokens in a stub so it stays lossless, so an edit i
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java, tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java, tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java]
+- tests:
+  [tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
+  tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java]
 
-Java name resolution MUST resolve a use of a Kotlin source declaration's JVM name to that declaration: a property's accessor, such as `getSize()` and `setSize(int)` for `var size: Int`, to the property, and a file facade class, such as `BoxKt` for `Box.kt`, to the file's top-level declarations.
+Java name resolution MUST resolve a use of a Kotlin source declaration's
+JVM name to that declaration: a property's accessor, such as `getSize()`
+and `setSize(int)` for `var size: Int`, to the property, and a file
+facade class, such as `BoxKt` for `Box.kt`, to the file's top-level
+declarations.
 
-Because javac compiles Java against the bytecode classes kotlinc emits—which expose these JVM-synthesized accessor and file-facade names—a mixed Java-Kotlin project that javac accepts would otherwise suffer false J06005 and J06001 resolution errors. Cross-language find references and rename also depend on this resolution.
+Because javac compiles Java against the bytecode classes kotlinc
+emits—which expose these JVM-synthesized accessor and file-facade
+names—a mixed Java-Kotlin project that javac accepts would otherwise
+suffer false J06005 and J06001 resolution errors. Cross-language find
+references and rename also depend on this resolution.
 
 ## REQ-9914
 
@@ -1348,11 +1841,18 @@ Because javac compiles Java against the bytecode classes kotlinc emits—which e
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java, tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java, tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
+- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
+  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
-Java type inference MUST give a Kotlin source declaration's type, read from Java, as the JVM type kotlinc compiles it to: `Int` as `int`, `Int?` as `Integer`, `String` as `java.lang.String`, and `List<String>` as `java.util.List<String>`.
+Java type inference MUST give a Kotlin source declaration's type, read
+from Java, as the JVM type kotlinc compiles it to: `Int` as `int`,
+`Int?` as `Integer`, `String` as `java.lang.String`, and `List<String>`
+as `java.util.List<String>`.
 
-javac reads those JVM types from the class file, so reading Kotlin's own types instead produces false errors such as J08008 on `b.count() + 1` and J08001 on `java.util.List<String> names = b.names()`.
+javac reads those JVM types from the class file, so reading Kotlin's own
+types instead produces false errors such as J08008 on `b.count() + 1`
+and J08001 on `java.util.List<String> names = b.names()`.
 
 ## REQ-9917
 
@@ -1360,11 +1860,32 @@ javac reads those JVM types from the class file, so reading Kotlin's own types i
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt, tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt, tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt, tests/diagnostics/kotlin/06-resolution/MappedJavaPropertyOnSourceSubclassIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
+  tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/MappedJavaPropertyOnSourceSubclassIsClean.kt]
 
-In a Kotlin file, a property read `r.name` through an instance receiver, or a bare `name` through an implicit one, MUST resolve to the Java getter Kotlin exposes as `name` when the type of `r` declares no member named `name` and a Java class declares the getter. Kotlin maps `getName()` to `name`, `getURL()` to `url`, `getHTMLText()` to `htmlText`, and `isOpen()` to `isOpen`, and treats only an instance method with no parameters, no type parameters of its own, and a non-`void` return type as a getter, so a type-qualified `J.name` with a static `getName()`, `m.orDefault` on a `HashMap`, and `b.generic` with `<T> T getGeneric()` stay unresolved. A getter that overrides a member of a mapped type whose Kotlin type declares it as a function, such as `ArrayList.isEmpty()` overriding `Collection.isEmpty()`, MUST NOT be exposed as a property, while a Kotlin override of a Java getter preserves the property.
+In a Kotlin file, a property read `r.name` through an instance receiver,
+or a bare `name` through an implicit one, MUST resolve to the Java
+getter Kotlin exposes as `name` when the type of `r` declares no member
+named `name` and a Java class declares the getter. Kotlin maps
+`getName()` to `name`, `getURL()` to `url`, `getHTMLText()` to
+`htmlText`, and `isOpen()` to `isOpen`, and treats only an instance
+method with no parameters, no type parameters of its own, and a
+non-`void` return type as a getter, so a type-qualified `J.name` with a
+static `getName()`, `m.orDefault` on a `HashMap`, and `b.generic` with
+`<T> T getGeneric()` stay unresolved. A getter that overrides a member
+of a mapped type whose Kotlin type declares it as a function, such as
+`ArrayList.isEmpty()` overriding `Collection.isEmpty()`, MUST NOT be
+exposed as a property, while a Kotlin override of a Java getter
+preserves the property.
 
-kotlinc exposes Java getters as synthetic properties, so without this rule go-to-definition, hover, find references, and rename miss every such read, and reading a Java source class's getter from Kotlin triggers a false K06004 error.
+kotlinc exposes Java getters as synthetic properties, so without this
+rule go-to-definition, hover, find references, and rename miss every
+such read, and reading a Java source class's getter from Kotlin triggers
+a false K06004 error.
 
 ## REQ-9920
 
@@ -1374,9 +1895,15 @@ kotlinc exposes Java getters as synthetic properties, so without this rule go-to
 - verification: behavioural
 - tests: [crates/vlie-service/src/symbol.rs]
 
-Every feature that identifies a symbol across requests or in a stored index MUST use a single canonical symbol identity that distinguishes any two declarations (including overloads of the same top-level function), qualifies each library declaration with its archive, and remains stable across edits that do not modify the declaration.
+Every feature that identifies a symbol across requests or in a stored
+index MUST use a single canonical symbol identity that distinguishes any
+two declarations (including overloads of the same top-level function),
+qualifies each library declaration with its archive, and remains stable
+across edits that do not modify the declaration.
 
-Features such as find references key symbol uses by this identity, so any collision causes distinct declarations—such as overloaded functions—to return each other's references.
+Features such as find references key symbol uses by this identity, so
+any collision causes distinct declarations—such as overloaded
+functions—to return each other's references.
 
 ## REQ-9921
 
@@ -1386,9 +1913,15 @@ Features such as find references key symbol uses by this identity, so any collis
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-When a resolve request, such as `codeAction/resolve`, `completionItem/resolve`, or a hierarchy follow-up, carries payload data produced for an older revision of a document that has since changed, the server MUST NOT apply or act on the stale data, and MUST compute its response against the document's current text.
+When a resolve request, such as `codeAction/resolve`,
+`completionItem/resolve`, or a hierarchy follow-up, carries payload data
+produced for an older revision of a document that has since changed, the
+server MUST NOT apply or act on the stale data, and MUST compute its
+response against the document's current text.
 
-Acting on stale offsets after an edit corrupts the document—for example, a remove-import fix resolved after a subsequent edit would delete whatever text now occupies the recorded offsets.
+Acting on stale offsets after an edit corrupts the document—for example,
+a remove-import fix resolved after a subsequent edit would delete
+whatever text now occupies the recorded offsets.
 
 ## REQ-9922
 
@@ -1396,11 +1929,17 @@ Acting on stale offsets after an edit corrupts the document—for example, a rem
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/guard.rs]
+- tests: [crates/vlie-lsp/src/executor/reruns.rs,
+  crates/vlie-lsp/src/guard.rs]
 
-When a document edit arrives while a document request is in flight, the server MUST re-evaluate and answer the request against the edited revision, and MUST NOT fail the request with a `ContentModified` or similar edit-conflict error.
+When a document edit arrives while a document request is in flight, the
+server MUST re-evaluate and answer the request against the edited
+revision, and MUST NOT fail the request with a `ContentModified` or
+similar edit-conflict error.
 
-Interactive features such as hover and go-to-definition must continue returning valid answers seamlessly while the user types, rather than rejecting in-flight requests with `ContentModified`.
+Interactive features such as hover and go-to-definition must continue
+returning valid answers seamlessly while the user types, rather than
+rejecting in-flight requests with `ContentModified`.
 
 ## REQ-9924
 
@@ -1410,9 +1949,14 @@ Interactive features such as hover and go-to-definition must continue returning 
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-Every document request the server answers for a workspace file—including document symbols, folding ranges, selection ranges, document highlights, monikers, signature help, and semantic tokens—MUST also be answered for a library document, whether the client opened it via its `vlie-lib` URI or via an extracted file copy.
+Every document request the server answers for a workspace file—including
+document symbols, folding ranges, selection ranges, document highlights,
+monikers, signature help, and semantic tokens—MUST also be answered for
+a library document, whether the client opened it via its `vlie-lib` URI
+or via an extracted file copy.
 
-Users navigating into JDK or dependency sources expect full editor support rather than empty responses for library documents.
+Users navigating into JDK or dependency sources expect full editor
+support rather than empty responses for library documents.
 
 ## REQ-9925
 
@@ -1420,11 +1964,18 @@ Users navigating into JDK or dependency sources expect full editor support rathe
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/actions.rs, crates/vlie-service/src/fixes/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/actions.rs,
+  crates/vlie-service/src/fixes/tests.rs]
 
-A diagnostic-backed code action MUST be offered only for a diagnostic the server actually sent to the client—matching the severity, message, and range sent—and MUST NOT be offered for any diagnostic disabled by configuration.
+A diagnostic-backed code action MUST be offered only for a diagnostic
+the server actually sent to the client—matching the severity, message,
+and range sent—and MUST NOT be offered for any diagnostic disabled by
+configuration.
 
-Computing code actions directly from unfiltered analysis diagnostics would surface quick fixes for diagnostics the user explicitly turned off or whose published severity and range differ.
+Computing code actions directly from unfiltered analysis diagnostics
+would surface quick fixes for diagnostics the user explicitly turned off
+or whose published severity and range differ.
 
 ## REQ-9926
 
@@ -1432,11 +1983,17 @@ Computing code actions directly from unfiltered analysis diagnostics would surfa
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/lifecycle.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-The server MUST NOT send a client any LSP representation the client did not declare support for in its capabilities—such as Markdown documentation in signature help, a symbol kind or completion item kind outside the client's declared value set, or a deprecation tag—and MUST send the appropriate fallback representation in its place.
+The server MUST NOT send a client any LSP representation the client did
+not declare support for in its capabilities—such as Markdown
+documentation in signature help, a symbol kind or completion item kind
+outside the client's declared value set, or a deprecation tag—and MUST
+send the appropriate fallback representation in its place.
 
-Respecting negotiated client capabilities prevents editors with limited markup or enum support from misrendering or rejecting server responses.
+Respecting negotiated client capabilities prevents editors with limited
+markup or enum support from misrendering or rejecting server responses.
 
 ## REQ-9927
 
@@ -1444,11 +2001,21 @@ Respecting negotiated client capabilities prevents editors with limited markup o
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/lifecycle/document_sync.rs, crates/vlie-lsp/src/disk_sync.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/lifecycle/document_sync.rs,
+  crates/vlie-lsp/src/disk_sync.rs]
 
-When a workspace event other than a direct edit to an open document can change a feature's output for that document—such as declarations changing in another file, a file being created or deleted, a project sync completing, settings changing, or indexing finishing—the server MUST send the corresponding LSP refresh request (such as semantic tokens, inlay hints, code lenses, or diagnostics refresh) to any client that declared support for it.
+When a workspace event other than a direct edit to an open document can
+change a feature's output for that document—such as declarations
+changing in another file, a file being created or deleted, a project
+sync completing, settings changing, or indexing finishing—the server
+MUST send the corresponding LSP refresh request (such as semantic
+tokens, inlay hints, code lenses, or diagnostics refresh) to any client
+that declared support for it.
 
-Without cross-file and workspace-driven refresh notifications, open documents retain stale decorations such as semantic tokens when dependent declarations change elsewhere in the workspace.
+Without cross-file and workspace-driven refresh notifications, open
+documents retain stale decorations such as semantic tokens when
+dependent declarations change elsewhere in the workspace.
 
 ## REQ-9929
 
@@ -1457,9 +2024,14 @@ Without cross-file and workspace-driven refresh notifications, open documents re
 - revised: 2026-12-19
 - verification: behavioural
 
-Definition, find references, document highlights, and rename MUST agree on which symbol a name in the source denotes: every name that find references counts as a use of a symbol MUST resolve to that same symbol under go-to-definition, be highlighted with it, and be edited by rename.
+Definition, find references, document highlights, and rename MUST agree
+on which symbol a name in the source denotes: every name that find
+references counts as a use of a symbol MUST resolve to that same symbol
+under go-to-definition, be highlighted with it, and be edited by rename.
 
-For example, `Foo` in `new Foo()` MUST resolve to the same target across all four operations rather than treating it as the constructor in find references and as the type in go-to-definition.
+For example, `Foo` in `new Foo()` MUST resolve to the same target across
+all four operations rather than treating it as the constructor in find
+references and as the type in go-to-definition.
 
 ## REQ-9930
 
@@ -1468,9 +2040,15 @@ For example, `Foo` in `new Foo()` MUST resolve to the same target across all fou
 - revised: 2026-12-19
 - verification: behavioural
 
-Every language feature and code action the LSP server offers for Java MUST also be offered for Kotlin with the same behavior, and each MUST be tested in both languages, unless one language has no corresponding construct.
+Every language feature and code action the LSP server offers for Java
+MUST also be offered for Kotlin with the same behavior, and each MUST be
+tested in both languages, unless one language has no corresponding
+construct.
 
-Both languages share the same user-facing capabilities, so diagnostics, quick fixes (such as removing unused imports and adding missing imports), navigation, and refactoring features MUST maintain parity and test coverage across Java and Kotlin.
+Both languages share the same user-facing capabilities, so diagnostics,
+quick fixes (such as removing unused imports and adding missing
+imports), navigation, and refactoring features MUST maintain parity and
+test coverage across Java and Kotlin.
 
 ## REQ-9931
 
@@ -1478,11 +2056,21 @@ Both languages share the same user-facing capabilities, so diagnostics, quick fi
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-lsp/src/actions.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-lsp/src/actions.rs]
 
-The LSP server MUST offer a `source.organizeImports` code action for any Java or Kotlin file whose import block is not organized, removing imports reported as unused (including K50001 in Kotlin) unless the file has a name that doesn't resolve, in which case it keeps every unused import, removing duplicate imports, ordering the remaining imports, and leaving every other part of the file unchanged.
+The LSP server MUST offer a `source.organizeImports` code action for any
+Java or Kotlin file whose import block is not organized, removing
+imports reported as unused (including K50001 in Kotlin) unless the file
+has a name that doesn't resolve, in which case it keeps every unused
+import, removing duplicate imports, ordering the remaining imports, and
+leaving every other part of the file unchanged.
 
-When the import block is already organized, the server MUST NOT offer the `source.organizeImports` code action, because editors commonly invoke it on save and returning a redundant action would rewrite clean files on every save.
+When the import block is already organized, the server MUST NOT offer
+the `source.organizeImports` code action, because editors commonly
+invoke it on save and returning a redundant action would rewrite clean
+files on every save.
 
 ## REQ-9932
 
@@ -1490,11 +2078,19 @@ When the import block is already organized, the server MUST NOT offer the `sourc
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/tests.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-The LSP server MUST offer a `source.fixAll` code action for a Java or Kotlin file that applies, in one edit, every fix the file's shown diagnostics offer that needs no choice from the user, and none that does.
+The LSP server MUST offer a `source.fixAll` code action for a Java or
+Kotlin file that applies, in one edit, every fix the file's shown
+diagnostics offer that needs no choice from the user, and none that
+does.
 
-The project owner's feature review of 2026-11-15 lists fix-all among the code actions this branch serves. A fix needs a choice when it has several candidates, such as an unresolved `Helper` that two packages declare, so fix-all imports a type only when one candidate exists, and the user picks among several through the quick fix.
+The project owner's feature review of 2026-11-15 lists fix-all among the
+code actions this branch serves. A fix needs a choice when it has
+several candidates, such as an unresolved `Helper` that two packages
+declare, so fix-all imports a type only when one candidate exists, and
+the user picks among several through the quick fix.
 
 ## REQ-9933
 
@@ -1502,11 +2098,18 @@ The project owner's feature review of 2026-11-15 lists fix-all among the code ac
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/actions.rs, crates/vlie-lsp/src/capabilities/tests.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/actions.rs,
+  crates/vlie-lsp/src/capabilities/tests.rs]
 
-When a client supports preferred code actions, the LSP server MUST mark a quick fix `isPreferred` exactly when it is the only fix its diagnostic offers.
+When a client supports preferred code actions, the LSP server MUST mark
+a quick fix `isPreferred` exactly when it is the only fix its diagnostic
+offers.
 
-An editor applies the preferred fix from one keystroke, so marking one of two import candidates would pick a package for the user. A remove-import fix and an add-import fix with a single candidate are each their diagnostic's only fix.
+An editor applies the preferred fix from one keystroke, so marking one
+of two import candidates would pick a package for the user. A
+remove-import fix and an add-import fix with a single candidate are each
+their diagnostic's only fix.
 
 ## REQ-9935
 
@@ -1514,11 +2117,20 @@ An editor applies the preferred fix from one keystroke, so marking one of two im
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/tests/inlay_hints.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/tests/inlay_hints.rs]
 
-For a Java or Kotlin call argument that is a literal or `null`, the LSP server MUST return an inlay hint of kind `Parameter` naming the parameter the argument binds to, such as `timeout:` before `30` in `connect(host, 30)`, and none for a Kotlin named argument or a parameter whose name is absent from the source, the library's class file and its attached source archive.
+For a Java or Kotlin call argument that is a literal or `null`, the LSP
+server MUST return an inlay hint of kind `Parameter` naming the
+parameter the argument binds to, such as `timeout:` before `30` in
+`connect(host, 30)`, and none for a Kotlin named argument or a parameter
+whose name is absent from the source, the library's class file and its
+attached source archive.
 
-A literal says nothing about what it means, so `connect(host, 30, true)` reads only with the names. A named argument already shows its name, and a library compiled without parameter names would show `arg0`, which tells the reader nothing.
+A literal says nothing about what it means, so `connect(host, 30, true)`
+reads only with the names. A named argument already shows its name, and
+a library compiled without parameter names would show `arg0`, which
+tells the reader nothing.
 
 ## REQ-9936
 
@@ -1528,9 +2140,14 @@ A literal says nothing about what it means, so `connect(host, 30, true)` reads o
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-When indexing ends, a declaration or a workspace file changes, or the inlay hint settings change, the LSP server MUST send `workspace/inlayHint/refresh` to a client that declares `workspace.inlayHint.refreshSupport`, and never to one that doesn't.
+When indexing ends, a declaration or a workspace file changes, or the
+inlay hint settings change, the LSP server MUST send
+`workspace/inlayHint/refresh` to a client that declares
+`workspace.inlayHint.refreshSupport`, and never to one that doesn't.
 
-A hint in one file shows a type another file declares, so renaming `Helper` to `Service` leaves `: Helper` hints in every open file until the client asks again, and only the refresh tells it to.
+A hint in one file shows a type another file declares, so renaming
+`Helper` to `Service` leaves `: Helper` hints in every open file until
+the client asks again, and only the refresh tells it to.
 
 ## REQ-9937
 
@@ -1539,11 +2156,20 @@ A hint in one file shows a type another file declares, so renaming `Helper` to `
 - revised: 2026-12-24
 - verification: behavioural
 - elaborates: REQ-8483
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/workspace/settings.rs, crates/vlie-service/tests/inlay_hints.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/workspace/settings.rs,
+  crates/vlie-service/tests/inlay_hints.rs]
 
-The editor settings `vlie.inlayHints.types`, `vlie.inlayHints.parameterNames`, `vlie.inlayHints.lambdaReceivers` and `vlie.inlayHints.lambdaReturns`, each on unless set to `false`, MUST turn the type hints, the parameter name hints, the lambda receiver hints and the lambda result hints off separately, each from the next inlay hint result after the setting changes, with no restart.
+The editor settings `vlie.inlayHints.types`,
+`vlie.inlayHints.parameterNames`, `vlie.inlayHints.lambdaReceivers` and
+`vlie.inlayHints.lambdaReturns`, each on unless set to `false`, MUST
+turn the type hints, the parameter name hints, the lambda receiver hints
+and the lambda result hints off separately, each from the next inlay
+hint result after the setting changes, with no restart.
 
-An editor's own toggle hides every hint at once, so a user who wants the types and finds the parameter names noisy has no way to keep one kind without this setting.
+An editor's own toggle hides every hint at once, so a user who wants the
+types and finds the parameter names noisy has no way to keep one kind
+without this setting.
 
 ## REQ-9938
 
@@ -1551,11 +2177,18 @@ An editor's own toggle hides every hint at once, so a user who wants the types a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/tests/inlay_hints.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/tests/inlay_hints.rs]
 
-The LSP server MUST give an inlay hint a tooltip with the documentation of the type or parameter it names, and each label part that names a declaration that declaration's location, on `inlayHint/resolve` for a client that resolves them and in the list for one that doesn't.
+The LSP server MUST give an inlay hint a tooltip with the documentation
+of the type or parameter it names, and each label part that names a
+declaration that declaration's location, on `inlayHint/resolve` for a
+client that resolves them and in the list for one that doesn't.
 
-A hint `: Map<String, Helper>` is where a reader asks what `Helper` is, so its part has to lead to the declaration, and computing every tooltip while listing the hints of a long file would cost the documentation of every type in it.
+A hint `: Map<String, Helper>` is where a reader asks what `Helper` is,
+so its part has to lead to the declaration, and computing every tooltip
+while listing the hints of a long file would cost the documentation of
+every type in it.
 
 ## REQ-9939
 
@@ -1565,9 +2198,16 @@ A hint `: Map<String, Helper>` is where a reader asks what `Helper` is, so its p
 - verification: behavioural
 - tests: [crates/vlie-service/src/lenses.rs]
 
-The LSP server MUST return an implementations code lens above each interface, abstract class, Kotlin `sealed` class, abstract method, and interface instance method, as well as above any other overridable class or method that has at least one implementation, showing the count of implementations that `textDocument/implementation` reports for it.
+The LSP server MUST return an implementations code lens above each
+interface, abstract class, Kotlin `sealed` class, abstract method, and
+interface instance method, as well as above any other overridable class
+or method that has at least one implementation, showing the count of
+implementations that `textDocument/implementation` reports for it.
 
-Non-abstract concrete classes and methods with zero implementations MUST NOT display a `0 implementations` code lens, because showing a lens above every non-`final` Java method clutters the editor and obscures the meaningful counts.
+Non-abstract concrete classes and methods with zero implementations MUST
+NOT display a `0 implementations` code lens, because showing a lens
+above every non-`final` Java method clutters the editor and obscures the
+meaningful counts.
 
 ## REQ-9940
 
@@ -1575,11 +2215,18 @@ Non-abstract concrete classes and methods with zero implementations MUST NOT dis
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/actions.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/actions.rs]
 
-When a `textDocument/codeAction` request's trigger kind is `Automatic` and it names no `only` kinds, the LSP server MUST leave out source actions.
+When a `textDocument/codeAction` request's trigger kind is `Automatic`
+and it names no `only` kinds, the LSP server MUST leave out source
+actions.
 
-An editor sends that request each time the cursor stops, to decide whether to show a light bulb, and shows quick fixes and refactorings there, not source actions, so organize imports and fix-all would be computed for nothing on every move. A request that names a kind, such as `source.organizeImports` on save, still gets it.
+An editor sends that request each time the cursor stops, to decide
+whether to show a light bulb, and shows quick fixes and refactorings
+there, not source actions, so organize imports and fix-all would be
+computed for nothing on every move. A request that names a kind, such as
+`source.organizeImports` on save, still gets it.
 
 ## REQ-9941
 
@@ -1587,11 +2234,18 @@ An editor sends that request each time the cursor stops, to decide whether to sh
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/actions.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/actions.rs]
 
-For a client that can't resolve a code action's edit but accepts `workspace/applyEdit`, each code action MUST carry a command that computes its edit when the user runs it and applies the edit through `workspace/applyEdit`.
+For a client that can't resolve a code action's edit but accepts
+`workspace/applyEdit`, each code action MUST carry a command that
+computes its edit when the user runs it and applies the edit through
+`workspace/applyEdit`.
 
-Computing every action's edit when the list is requested costs one transaction per action on each request, most of which the user never runs, and an edit computed then can be outdated by the time the user picks it.
+Computing every action's edit when the list is requested costs one
+transaction per action on each request, most of which the user never
+runs, and an edit computed then can be outdated by the time the user
+picks it.
 
 ## REQ-9943
 
@@ -1599,11 +2253,16 @@ Computing every action's edit when the list is requested costs one transaction p
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/semantic_tokens/tests.rs, crates/vlie-service/tests/semantic_tokens.rs]
+- tests: [crates/vlie-service/src/semantic_tokens/tests.rs,
+  crates/vlie-service/tests/semantic_tokens.rs]
 
-`textDocument/semanticTokens` MUST give the `readonly` modifier to every use of a Java local variable or parameter that is effectively final and of every Kotlin `val`.
+`textDocument/semanticTokens` MUST give the `readonly` modifier to every
+use of a Java local variable or parameter that is effectively final and
+of every Kotlin `val`.
 
-A Java reader can't tell `int n = 1;` that nothing reassigns from one a loop writes, and the flow analysis that decides lambda capture already knows which is which, so the editor shows what the compiler checks.
+A Java reader can't tell `int n = 1;` that nothing reassigns from one a
+loop writes, and the flow analysis that decides lambda capture already
+knows which is which, so the editor shows what the compiler checks.
 
 ## REQ-9944
 
@@ -1612,9 +2271,13 @@ A Java reader can't tell `int n = 1;` that nothing reassigns from one a loop wri
 - revised: 2026-12-19
 - verification: behavioural
 
-With several workspace folders open, the LSP server MUST report each file's diagnostics at the severities of the `.vlie.toml` of the folder that holds the file.
+With several workspace folders open, the LSP server MUST report each
+file's diagnostics at the severities of the `.vlie.toml` of the folder
+that holds the file.
 
-`vlie check` reads a file's severities from its own project, so a folder that silences a code there sees the code silenced in the editor too, and the first folder's configuration doesn't decide every other folder's.
+`vlie check` reads a file's severities from its own project, so a folder
+that silences a code there sees the code silenced in the editor too, and
+the first folder's configuration doesn't decide every other folder's.
 
 ## REQ-9946
 
@@ -1624,9 +2287,15 @@ With several workspace folders open, the LSP server MUST report each file's diag
 - verification: behavioural
 - tests: [crates/vlie-service/src/semantic_tokens/tests.rs]
 
-`textDocument/semanticTokens` MUST mark each use of a Kotlin name that a smart cast narrows at that use with a custom `smartCast` modifier, and each use of a Kotlin `var` local with a custom `mutable` modifier, both of which the legend lists.
+`textDocument/semanticTokens` MUST mark each use of a Kotlin name that a
+smart cast narrows at that use with a custom `smartCast` modifier, and
+each use of a Kotlin `var` local with a custom `mutable` modifier, both
+of which the legend lists.
 
-A smart cast changes which members a name has at one use and not another, and a `var` reads like a `val` at its uses, so without the marks the editor shows neither of the two things a Kotlin reader most needs to see.
+A smart cast changes which members a name has at one use and not
+another, and a `var` reads like a `val` at its uses, so without the
+marks the editor shows neither of the two things a Kotlin reader most
+needs to see.
 
 ## REQ-9950
 
@@ -1634,11 +2303,19 @@ A smart cast changes which members a name has at one use and not another, and a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/tests/it/delivery.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/tests/it/delivery.rs]
 
-When the `.vlie.toml` file that the LSP server reads changes on disk, the server MUST reload and apply the updated configuration to every subsequent analysis and diagnostic result without requiring a server restart.
+When the `.vlie.toml` file that the LSP server reads changes on disk,
+the server MUST reload and apply the updated configuration to every
+subsequent analysis and diagnostic result without requiring a server
+restart.
 
-Editor sessions stay open for hours, so a user who enables, disables, or reconfigures a rule in `.vlie.toml` expects the editor diagnostics to reflect the change immediately, matching the behavior of `vlie check` on its next invocation.
+Editor sessions stay open for hours, so a user who enables, disables, or
+reconfigures a rule in `.vlie.toml` expects the editor diagnostics to
+reflect the change immediately, matching the behavior of `vlie check` on
+its next invocation.
 
 ## REQ-9951
 
@@ -1648,9 +2325,14 @@ Editor sessions stay open for hours, so a user who enables, disables, or reconfi
 - verification: static
 - tests: [crates/vlie-lsp/src/workspace/settings.rs]
 
-The editor settings schema that the LSP server publishes MUST list the exact set of `vlie.*` settings the server reads, including each setting's type, default value, and description.
+The editor settings schema that the LSP server publishes MUST list the
+exact set of `vlie.*` settings the server reads, including each
+setting's type, default value, and description.
 
-Maintaining one authoritative schema in the server and verifying it against the settings the server actually reads prevents editor plugin declarations from drifting and exposing removed or unrecognized options that have no effect.
+Maintaining one authoritative schema in the server and verifying it
+against the settings the server actually reads prevents editor plugin
+declarations from drifting and exposing removed or unrecognized options
+that have no effect.
 
 ## REQ-9955
 
@@ -1658,11 +2340,20 @@ Maintaining one authoritative schema in the server and verifying it against the 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, crates/vlied/src/main.rs, crates/vlie-lsp/src/logging.rs]
+- tests: [tests/it/lsp_process.rs, crates/vlied/src/main.rs,
+  crates/vlie-lsp/src/logging.rs]
 
-The `vlie lsp` process MUST write its log to stderr and nothing but protocol messages to stdout, keeping the events the `tracing` filter directive in `VLIE_LOG` passes, or the one in `RUST_LOG` when `VLIE_LOG` is unset, or warnings and errors when neither is set, except a warning or error that the server sends the attached client typed through `window/logMessage`, which stderr carries only when no client is attached or the send fails.
+The `vlie lsp` process MUST write its log to stderr and nothing but
+protocol messages to stdout, keeping the events the `tracing` filter
+directive in `VLIE_LOG` passes, or the one in `RUST_LOG` when `VLIE_LOG`
+is unset, or warnings and errors when neither is set, except a warning
+or error that the server sends the attached client typed through
+`window/logMessage`, which stderr carries only when no client is
+attached or the send fails.
 
-Without a log, a warning the server raises goes nowhere, and an editor plugin that captures stderr shows the user nothing; a log line on stdout would corrupt the protocol stream.
+Without a log, a warning the server raises goes nowhere, and an editor
+plugin that captures stderr shows the user nothing; a log line on stdout
+would corrupt the protocol stream.
 
 ## REQ-9956
 
@@ -1670,11 +2361,23 @@ Without a log, a warning the server raises goes nowhere, and an editor plugin th
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/logging.rs, crates/vlied/src/main.rs, tests/it/lsp_process.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/logging.rs, crates/vlied/src/main.rs,
+  tests/it/lsp_process.rs]
 
-While the client's active trace level (as last set through `initialize` or `$/setTrace`) is `messages` or `verbose`, the LSP server MUST forward each log event accepted by its log filter, except a warning or error sent typed through `window/logMessage`, to the client as a `$/logTrace` notification, setting `message` to the event's level and message and, only when the trace level is `verbose`, setting `verbose` to the event's target and structured fields. While the trace level is `off`, the server MUST NOT send `$/logTrace` notifications for log events.
+While the client's active trace level (as last set through `initialize`
+or `$/setTrace`) is `messages` or `verbose`, the LSP server MUST forward
+each log event accepted by its log filter, except a warning or error
+sent typed through `window/logMessage`, to the client as a `$/logTrace`
+notification, setting `message` to the event's level and message and,
+only when the trace level is `verbose`, setting `verbose` to the event's
+target and structured fields. While the trace level is `off`, the server
+MUST NOT send `$/logTrace` notifications for log events.
 
-Forwarding filtered log events over `$/logTrace` ensures that clients unable to read the server's stderr—such as clients connecting over a socket or hiding stderr—still observe server warnings and diagnostics in their trace view at the user-selected trace level.
+Forwarding filtered log events over `$/logTrace` ensures that clients
+unable to read the server's stderr—such as clients connecting over a
+socket or hiding stderr—still observe server warnings and diagnostics in
+their trace view at the user-selected trace level.
 
 ## REQ-9957
 
@@ -1684,9 +2387,15 @@ Forwarding filtered log events over `$/logTrace` ensures that clients unable to 
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-The LSP server MUST answer `vlie/syntaxTree` with the text of the syntax tree of the document a `textDocument` identifier names, and `vlie/itemTree` with the text of its item tree, for a workspace file and a library document alike, and answer `null` for a document it doesn't hold.
+The LSP server MUST answer `vlie/syntaxTree` with the text of the syntax
+tree of the document a `textDocument` identifier names, and
+`vlie/itemTree` with the text of its item tree, for a workspace file and
+a library document alike, and answer `null` for a document it doesn't
+hold.
 
-A user who reports a wrong outline, fold or diagnostic can then show the tree the server built, from the editor, without building Vlie from source.
+A user who reports a wrong outline, fold or diagnostic can then show the
+tree the server built, from the editor, without building Vlie from
+source.
 
 ## REQ-9958
 
@@ -1696,9 +2405,13 @@ A user who reports a wrong outline, fold or diagnostic can then show the tree th
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-The LSP server MUST list the method of every custom request it answers, and only those, in `capabilities.experimental.vlie.requests` of its `initialize` result.
+The LSP server MUST list the method of every custom request it answers,
+and only those, in `capabilities.experimental.vlie.requests` of its
+`initialize` result.
 
-A plugin then offers a command only when the server it talks to answers it, so a plugin newer than its server never sends a request the server refuses with `MethodNotFound`.
+A plugin then offers a command only when the server it talks to answers
+it, so a plugin newer than its server never sends a request the server
+refuses with `MethodNotFound`.
 
 ## REQ-9959
 
@@ -1708,9 +2421,14 @@ A plugin then offers a command only when the server it talks to answers it, so a
 - verification: behavioural
 - tests: [tests/it/lsp_process.rs]
 
-When the process that `initialize`'s `processId` names exits, or the server's input closes, before the client sends `exit`, the `vlie lsp` process MUST exit with code 1 within five seconds, whatever background work is running.
+When the process that `initialize`'s `processId` names exits, or the
+server's input closes, before the client sends `exit`, the `vlie lsp`
+process MUST exit with code 1 within five seconds, whatever background
+work is running.
 
-An editor that crashes sends no `exit`, and a server left running holds its memory and the workspace's index store until the user finds and kills it.
+An editor that crashes sends no `exit`, and a server left running holds
+its memory and the workspace's index store until the user finds and
+kills it.
 
 ## REQ-9963
 
@@ -1720,9 +2438,15 @@ An editor that crashes sends no `exit`, and a server left running holds its memo
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-The LSP server's `initialize` result MUST set `serverInfo.name` to `"vlie"` and set `serverInfo.version` to the workspace's SemVer version with no `v` prefix, matching the version reported by `vlie version` and `vlie --version`.
+The LSP server's `initialize` result MUST set `serverInfo.name` to
+`"vlie"` and set `serverInfo.version` to the workspace's SemVer version
+with no `v` prefix, matching the version reported by `vlie version` and
+`vlie --version`.
 
-An editor plugin that launches the server over stdio reads the version from the `initialize` response, so `serverInfo.version` MUST match the CLI version output to keep version-compatibility checks consistent regardless of how the plugin queries the binary.
+An editor plugin that launches the server over stdio reads the version
+from the `initialize` response, so `serverInfo.version` MUST match the
+CLI version output to keep version-compatibility checks consistent
+regardless of how the plugin queries the binary.
 
 ## REQ-9972
 
@@ -1730,9 +2454,18 @@ An editor plugin that launches the server over stdio reads the version from the 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-bench/src/bench/servers/scenarios/requests/formatting.rs, crates/vlie-lsp/src/registration.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-bench/src/bench/servers/scenarios/requests/formatting.rs,
+  crates/vlie-lsp/src/registration.rs]
 
-The server MUST advertise only newline and `}` as on-type formatting triggers. It MUST also handle explicit `;` requests under `REQ-9860`. It MUST change only leading whitespace on the affected line, use the client's tab size for indentation and line fitting, and leave lines starting inside literals or comments and braces following other code untouched. When syntax recovery prevents formatter indentation, each open bracket contributes one level, excluding a bracket closed at the start of the line.
+The server MUST advertise only newline and `}` as on-type formatting
+triggers. It MUST also handle explicit `;` requests under `REQ-9860`. It
+MUST change only leading whitespace on the affected line, use the
+client's tab size for indentation and line fitting, and leave lines
+starting inside literals or comments and braces following other code
+untouched. When syntax recovery prevents formatter indentation, each
+open bracket contributes one level, excluding a bracket closed at the
+start of the line.
 
 ## REQ-9997
 
@@ -1741,8 +2474,13 @@ The server MUST advertise only newline and `}` as on-type formatting triggers. I
 - revised: 2026-12-01
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/diagnostics.rs]
 
-The language server MUST deliver each compilation-level diagnostic of a build module on the module's build descriptor, its `pom.xml`, its Gradle build file, or `.vlie/project.json` where it has neither, with an empty range at the start of the file, in push and in workspace pull delivery.
+The language server MUST deliver each compilation-level diagnostic of a
+build module on the module's build descriptor, its `pom.xml`, its Gradle
+build file, or `.vlie/project.json` where it has neither, with an empty
+range at the start of the file, in push and in workspace pull delivery.
 
-A diagnostic with no source position has no source file to sit on, and the descriptor holds the options that cause it.
+A diagnostic with no source position has no source file to sit on, and
+the descriptor holds the options that cause it.

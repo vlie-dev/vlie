@@ -33,13 +33,20 @@ states:
 
 ## Scope
 
-This specification covers the `ItemTree` data model, single-file declaration extraction from a diet CST for Java, Kotlin, and Kotlin scripts (`.kts`), compiler-synthesized item-tree members, and the `FileAstId` numbering shared between `vlie-def` and HIR body lowering.
+This specification covers the `ItemTree` data model, single-file
+declaration extraction from a diet CST for Java, Kotlin, and Kotlin
+scripts (`.kts`), compiler-synthesized item-tree members, and the
+`FileAstId` numbering shared between `vlie-def` and HIR body lowering.
 
-How declarations are adapted and served across files and compilations is specified in `SPC-0700` and `SPC-0720`. Bytecode stubs live in `SPC-0730`, and LMDB persistence mechanics live in `SPC-0175`.
+How declarations are adapted and served across files and compilations is
+specified in `SPC-0700` and `SPC-0720`. Bytecode stubs live in
+`SPC-0730`, and LMDB persistence mechanics live in `SPC-0175`.
 
 ## Boundary
 
-`ItemTree` (`crates/vlie-def/src/item_tree.rs`) is a plain, serializable Rust struct returned as `Arc<ItemTree>` by the Salsa tracked query `vlie_def::queries::item_tree(db, file)`:
+`ItemTree` (`crates/vlie-def/src/item_tree.rs`) is a plain, serializable
+Rust struct returned as `Arc<ItemTree>` by the Salsa tracked query
+`vlie_def::queries::item_tree(db, file)`:
 
 ```rust
 pub struct ItemTree {
@@ -51,20 +58,66 @@ pub struct ItemTree {
 }
 ```
 
-- **Query lifecycle:** `item_tree(db, file)` first checks the workspace LMDB store via `vlie_def::persist::stored::<ItemTreeIndex>(db, file)` and returns a cached tree directly without parsing when the file's content hash matches. On a cache miss, it extracts from `vlie_parser::queries::expanded_cst(db, file)` (which delegates to `diet_cst(db, file)`).
-- **Firewall invariant and consumer boundary:** `ItemTree` holds no `SyntaxNode` handles, no statement-level body IR, and no source offset: no `TextRange` or `TextSize` appears anywhere in its type graph (`REQ-3000`, `REQ-3001`). A declaration is located by its `FileAstId` alone, and whether it writes a body or a default is a flag (`FunctionItem::has_body`, `FunctionItem::has_expression_body`, `FunctionItem::has_default_value`, `ParamItem::has_default`, `PropertyItem::has_initializer`), never the range of what it writes. `item_tree_names_no_syntax_node_and_no_source_offset` (`queries.rs`) fails if the model names a syntax or offset type. Body-level declarations (local and anonymous classes) stay out of `ItemTree` and belong to HIR lowering or on-demand helpers so body edits do not invalidate cross-file dependents. Downstream cross-file queries must read declaration facts from `ItemTree` rather than re-walking the CST, because reading syntax trees directly couples cross-file queries to CST revisions and forfeits Salsa backdating.
-- **Equality and declaration-edit trade-off:** `item_tree(db, file)` is file-granular and `ItemTree` derives structural `PartialEq` across its fields. Because it holds no offset, an edit inside a function body of any length, and a trivia or comment edit anywhere that toggles no Java `@deprecated` tag, produce an equal `ItemTree` (`REQ-3003`, `REQ-1371`), so every declaration after the edit compares equal though it moved. Structural declaration changes (such as adding a field) and semantically neutral declaration-level edits (such as reordering modifiers) change `ItemTree` and re-run downstream dependents (`REQ-8284`).
-- **Boundary evolution criteria:** Split `item_tree` into narrower per-consumer queries if profiling shows it invalidating dependents whose outputs stay equal, and introduce a separate query if a cross-file analysis ever requires a body-level fact that `ItemTree` omits.
+- **Query lifecycle:** `item_tree(db, file)` first checks the workspace
+  LMDB store via `vlie_def::persist::stored::<ItemTreeIndex>(db, file)`
+  and returns a cached tree directly without parsing when the file's
+  content hash matches. On a cache miss, it extracts from
+  `vlie_parser::queries::expanded_cst(db, file)` (which delegates to
+  `diet_cst(db, file)`).
+- **Firewall invariant and consumer boundary:** `ItemTree` holds no
+  `SyntaxNode` handles, no statement-level body IR, and no source
+  offset: no `TextRange` or `TextSize` appears anywhere in its type
+  graph (`REQ-3000`, `REQ-3001`). A declaration is located by its
+  `FileAstId` alone, and whether it writes a body or a default is a flag
+  (`FunctionItem::has_body`, `FunctionItem::has_expression_body`,
+  `FunctionItem::has_default_value`, `ParamItem::has_default`,
+  `PropertyItem::has_initializer`), never the range of what it writes.
+  `item_tree_names_no_syntax_node_and_no_source_offset` (`queries.rs`)
+  fails if the model names a syntax or offset type. Body-level
+  declarations (local and anonymous classes) stay out of `ItemTree` and
+  belong to HIR lowering or on-demand helpers so body edits do not
+  invalidate cross-file dependents. Downstream cross-file queries must
+  read declaration facts from `ItemTree` rather than re-walking the CST,
+  because reading syntax trees directly couples cross-file queries to
+  CST revisions and forfeits Salsa backdating.
+- **Equality and declaration-edit trade-off:** `item_tree(db, file)` is
+  file-granular and `ItemTree` derives structural `PartialEq` across its
+  fields. Because it holds no offset, an edit inside a function body of
+  any length, and a trivia or comment edit anywhere that toggles no Java
+  `@deprecated` tag, produce an equal `ItemTree` (`REQ-3003`,
+  `REQ-1371`), so every declaration after the edit compares equal though
+  it moved. Structural declaration changes (such as adding a field) and
+  semantically neutral declaration-level edits (such as reordering
+  modifiers) change `ItemTree` and re-run downstream dependents
+  (`REQ-8284`).
+- **Boundary evolution criteria:** Split `item_tree` into narrower
+  per-consumer queries if profiling shows it invalidating dependents
+  whose outputs stay equal, and introduce a separate query if a
+  cross-file analysis ever requires a body-level fact that `ItemTree`
+  omits.
 
 ## Behaviour
 
-The collector records delegated supertypes separately and stores type-use annotations with the annotated header ranges. Annotation arguments preserve numeric spelling and decoded constant strings, booleans, enum constants, class literals, nested annotations and arrays.
+The collector records delegated supertypes separately and stores
+type-use annotations with the annotated header ranges. Annotation
+arguments preserve numeric spelling and decoded constant strings,
+booleans, enum constants, class literals, nested annotations and arrays.
 
-Constructor property extraction routes use-site annotations to their targets. Explicit getter and setter records and initializer blocks have file-local identities. A getter record retains its written return type. The property record uses that type when its header omits a type and it has no initializer or delegate. A `var` has a setter even when the source omits the accessor. Extension properties retain type parameters and context parameters.
+Constructor property extraction routes use-site annotations to their
+targets. Explicit getter and setter records and initializer blocks have
+file-local identities. A getter record retains its written return type.
+The property record uses that type when its header omits a type and it
+has no initializer or delegate. A `var` has a setter even when the
+source omits the accessor. Extension properties retain type parameters
+and context parameters.
 
 ### Extracted declarations
 
-`extract_item_tree(file, root, language)` dispatches `Language::Java` to `collector::java::collect_java` and `Language::Kotlin | Language::KotlinScript` to `collector::kotlin::collect_kotlin` (`REQ-8133`, `REQ-8134`, `REQ-8135`, `REQ-8136`, `REQ-8282`):
+`extract_item_tree(file, root, language)` dispatches `Language::Java` to
+`collector::java::collect_java` and
+`Language::Kotlin | Language::KotlinScript` to
+`collector::kotlin::collect_kotlin` (`REQ-8133`, `REQ-8134`, `REQ-8135`,
+`REQ-8136`, `REQ-8282`):
 
 | Source construct  | ItemTree representation                                                                              | Notes                                                                                                                                                                                                                                                                              |
 | ----------------- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -79,63 +132,211 @@ Constructor property extraction routes use-site annotations to their targets. Ex
 
 Additional Java and Kotlin rules applied during extraction:
 
-- **Implicit Java modifiers and permits:** Interface and annotation members receive implicit `public`/`abstract` and interface fields receive implicit `public static final`; nested interfaces/enums/records and member types of interfaces/annotations receive implicit `static`. For a Java `sealed` type or implicitly sealed enum (an enum with a constant body) that omits a `permits` clause, `fill_implicit_permits` populates `ClassItem::permits` from direct subtypes in the same compilation unit.
-- **Type-use annotations:** `collector/types.rs` inspects JSR-308 type-use annotations inside `CLASS_TYPE` by simple name to compute three-state `Nullability` on `TypeRef`.
-- **Kotlin `where` constraints and unnamed companions:** `where T : Bound` clauses on classes and functions merge into the inline `TypeParam` bounds. An unnamed `companion object` is recorded with the implicit name `Companion` (`REQ-3010`). Legacy unnamed `context(Type)` receivers (without `name:`) are skipped to avoid fabricating bogus named parameters.
-- **On-demand body-local extraction helpers:** Because `ItemTree` never descends into method bodies, `collector/mod.rs` also exposes single-node extraction helpers (`class_item_from_node` for Java, `method_item_from_node`, `java_constructor_item_from_node`, `java_field_items_from_node`, `java_anonymous_class_members`, and `kotlin_object_literal_members`) reused by `vlie-hir` and `vlie-infer` for local and anonymous classes. `java_anonymous_class_members` takes the `CLASS_BODY` of a Java anonymous class creation. `kotlin_object_literal_members` takes the `KT_CLASS_BODY` of a Kotlin object expression (`KT_OBJECT_LITERAL`) and reads it with the collector that reads an `object` declaration's body (`ClassKind::Object`), returning the members in collector index order. Neither adds anything to the `ItemTree`: `vlie_hir::local_or_anon_members` finds the expression through the `AnonymousClassInfo::declaration_site` of the body that declares it and calls the helper on that body's class body on each lookup.
+- **Implicit Java modifiers and permits:** Interface and annotation
+  members receive implicit `public`/`abstract` and interface fields
+  receive implicit `public static final`; nested
+  interfaces/enums/records and member types of interfaces/annotations
+  receive implicit `static`. For a Java `sealed` type or implicitly
+  sealed enum (an enum with a constant body) that omits a `permits`
+  clause, `fill_implicit_permits` populates `ClassItem::permits` from
+  direct subtypes in the same compilation unit.
+- **Type-use annotations:** `collector/types.rs` inspects JSR-308
+  type-use annotations inside `CLASS_TYPE` by simple name to compute
+  three-state `Nullability` on `TypeRef`.
+- **Kotlin `where` constraints and unnamed companions:**
+  `where T : Bound` clauses on classes and functions merge into the
+  inline `TypeParam` bounds. An unnamed `companion object` is recorded
+  with the implicit name `Companion` (`REQ-3010`). Legacy unnamed
+  `context(Type)` receivers (without `name:`) are skipped to avoid
+  fabricating bogus named parameters.
+- **On-demand body-local extraction helpers:** Because `ItemTree` never
+  descends into method bodies, `collector/mod.rs` also exposes
+  single-node extraction helpers (`class_item_from_node` for Java,
+  `method_item_from_node`, `java_constructor_item_from_node`,
+  `java_field_items_from_node`, `java_anonymous_class_members`, and
+  `kotlin_object_literal_members`) reused by `vlie-hir` and `vlie-infer`
+  for local and anonymous classes. `java_anonymous_class_members` takes
+  the `CLASS_BODY` of a Java anonymous class creation.
+  `kotlin_object_literal_members` takes the `KT_CLASS_BODY` of a Kotlin
+  object expression (`KT_OBJECT_LITERAL`) and reads it with the
+  collector that reads an `object` declaration's body
+  (`ClassKind::Object`), returning the members in collector index order.
+  Neither adds anything to the `ItemTree`:
+  `vlie_hir::local_or_anon_members` finds the expression through the
+  `AnonymousClassInfo::declaration_site` of the body that declares it
+  and calls the helper on that body's class body on each lookup.
 
 ### Diet parse consistency
 
-A diet CST replaces method and function bodies with `BLOCK_STUB` or `EXPRESSION_BODY_STUB` leaves (keeping Kotlin `inline` bodies and annotation/constant expressions as specified in `SPC-0190`):
+A diet CST replaces method and function bodies with `BLOCK_STUB` or
+`EXPRESSION_BODY_STUB` leaves (keeping Kotlin `inline` bodies and
+annotation/constant expressions as specified in `SPC-0190`):
 
 | Mode              | Output                       | Use                                                  |
 | ----------------- | ---------------------------- | ---------------------------------------------------- |
 | `ParseMode::Full` | Full CST with bodies         | Open-file diagnostics, completion, HIR body lowering |
 | `ParseMode::Diet` | Diet CST with stubbed bodies | `ItemTree` extraction, background symbol indexing    |
 
-Extraction walks declaration nodes only to produce identical `ItemTree` values from `ParseMode::Diet` and `ParseMode::Full`, including on files with parse errors (`REQ-3002`).
+Extraction walks declaration nodes only to produce identical `ItemTree`
+values from `ParseMode::Diet` and `ParseMode::Full`, including on files
+with parse errors (`REQ-3002`).
 
 ### `FileAstId` numbering and node lookup
 
-`ItemTreeCollector::alloc_id` assigns a sequential `FileAstId(u32)` in pre-order to each declaration node (skipping bodies). A Java multi-declarator field (`int a, b;`) allocates one ID per declared variable.
+`ItemTreeCollector::alloc_id` assigns a sequential `FileAstId(u32)` in
+pre-order to each declaration node (skipping bodies). A Java
+multi-declarator field (`int a, b;`) allocates one ID per declared
+variable.
 
-To map a `FileAstId` back to its `SyntaxNode` in a full CST during HIR lowering or navigation without drifting from collector order (`REQ-3004`), `crates/vlie-def/src/ast_ids.rs` implements the single authoritative replay walk (`declaration_nodes` and `declaration_node`) directly beside the collector, guarded by `every_collected_id_names_its_own_node`. `vlie-hir` (`crates/vlie-hir/src/lower/entry.rs`) imports `vlie_def::declaration_node` directly rather than maintaining a separate walker; each `declaration_node` call rebuilds the `Vec<SyntaxNode>` via `declaration_nodes`.
+To map a `FileAstId` back to its `SyntaxNode` in a full CST during HIR
+lowering or navigation without drifting from collector order
+(`REQ-3004`), `crates/vlie-def/src/ast_ids.rs` implements the single
+authoritative replay walk (`declaration_nodes` and `declaration_node`)
+directly beside the collector, guarded by
+`every_collected_id_names_its_own_node`. `vlie-hir`
+(`crates/vlie-hir/src/lower/entry.rs`) imports
+`vlie_def::declaration_node` directly rather than maintaining a separate
+walker; each `declaration_node` call rebuilds the `Vec<SyntaxNode>` via
+`declaration_nodes`.
 
 ### Source locations outside the tree
 
-A consumer that reports at, or reads the syntax of, something a declaration writes finds it outside `ItemTree` (`REQ-3001`):
+A consumer that reports at, or reads the syntax of, something a
+declaration writes finds it outside `ItemTree` (`REQ-3001`):
 
-- **Import spans:** `vlie_def::queries::import_spans(db, file)` (`lru = 128`, sized by `vlie_def::queries::set_memo_capacity`) returns `Arc<[ImportSpan]>` from `expanded_cst`, index for index with `ItemTree::imports`. Each `ImportSpan` holds the declaration's `span` (the import node's range, its leading trivia included) and `selected_at`, the offset of the `.` before a Java single-type import's last name, where javac's `JCFieldAccess` sits, and the span's start for every other import. `extract_import_spans(root, language)` and the collector read each import node through one function per language (`java::import_decl`, `java::module_import`, `kotlin::import_directive`), so an import enters both or neither, a malformed one such as `import foo.;` included. A trivia edit above the imports moves the spans while `ItemTree` stays equal.
-- **Lazy span reads:** `vlie_def::LazyImportSpans` reads `import_spans` the first time a span is asked for. `file_import_map` (`vlie-resolve`) and the module-import checks (`vlie-analysis::module_graph`) report through it, so a file whose imports all resolve never reads the parse, and a file whose `ItemTree` the persistent store holds stays unparsed (`REQ-9895`). Checks that already walk the file's syntax, such as the qualified-type-use and profile-import checks, read `import_spans` directly.
-- **Declaration syntax** comes from the current CST. Given a node from `declaration_nodes`, `vlie_def::decl_syntax` finds declaration annotations with `annotation_nodes`, parameters and Java record components with `parameter_nodes`, and Java element or Kotlin parameter defaults with `default_value_node`. The collector and `source_class_notes` share these accessors. The latter indexes the full CST once per file and reads each Java field declaration once, even when it declares several variables. Kotlin implicit-return diagnostics (`K10001`, `K10002`) use `kt_expression_body_range` on the full CST only when a diagnostic needs a location.
+- **Import spans:** `vlie_def::queries::import_spans(db, file)`
+  (`lru = 128`, sized by `vlie_def::queries::set_memo_capacity`) returns
+  `Arc<[ImportSpan]>` from `expanded_cst`, index for index with
+  `ItemTree::imports`. Each `ImportSpan` holds the declaration's `span`
+  (the import node's range, its leading trivia included) and
+  `selected_at`, the offset of the `.` before a Java single-type
+  import's last name, where javac's `JCFieldAccess` sits, and the span's
+  start for every other import. `extract_import_spans(root, language)`
+  and the collector read each import node through one function per
+  language (`java::import_decl`, `java::module_import`,
+  `kotlin::import_directive`), so an import enters both or neither, a
+  malformed one such as `import foo.;` included. A trivia edit above the
+  imports moves the spans while `ItemTree` stays equal.
+- **Lazy span reads:** `vlie_def::LazyImportSpans` reads `import_spans`
+  the first time a span is asked for. `file_import_map` (`vlie-resolve`)
+  and the module-import checks (`vlie-analysis::module_graph`) report
+  through it, so a file whose imports all resolve never reads the parse,
+  and a file whose `ItemTree` the persistent store holds stays unparsed
+  (`REQ-9895`). Checks that already walk the file's syntax, such as the
+  qualified-type-use and profile-import checks, read `import_spans`
+  directly.
+- **Declaration syntax** comes from the current CST. Given a node from
+  `declaration_nodes`, `vlie_def::decl_syntax` finds declaration
+  annotations with `annotation_nodes`, parameters and Java record
+  components with `parameter_nodes`, and Java element or Kotlin
+  parameter defaults with `default_value_node`. The collector and
+  `source_class_notes` share these accessors. The latter indexes the
+  full CST once per file and reads each Java field declaration once,
+  even when it declares several variables. Kotlin implicit-return
+  diagnostics (`K10001`, `K10002`) use `kt_expression_body_range` on the
+  full CST only when a diagnostic needs a location.
 
 ### Compact compilation units (Java 25+)
 
-Java 25 compact compilation units (top-level methods or fields outside any explicit `class`, optionally interleaved with top-level member type declarations such as `class`, `interface`, `enum`, `record`, or `@interface`) are extracted into one implicit class (`REQ-9749`, JLS 7.3, 8.1.8):
+Java 25 compact compilation units (top-level methods or fields outside
+any explicit `class`, optionally interleaved with top-level member type
+declarations such as `class`, `interface`, `enum`, `record`, or
+`@interface`) are extracted into one implicit class (`REQ-9749`, JLS
+7.3, 8.1.8):
 
-1. `vlie-parser` (`parser/java/declarations/02_compilation_unit.rs` and `03_type_declarations.rs`) checks via `unit_has_implicit_class_member` whether the compilation unit contains any top-level method or field outside explicit type declarations and, when so, wraps every top-level declaration in the unit (methods, fields, and member types in any order) inside one `CLASS_DECL` -> `CLASS_BODY` without a `CLASS_KW` or name.
-2. `collect_java` extracts that `CLASS_DECL` as an unnamed `ClassItem` whose nested types and members sit in `ClassItem::members`.
-3. `vlie_def::queries::item_tree` (`name_implicit_class`) detects the keyword-less `CLASS_DECL`, assigns the file stem (stripping `.java`, defaulting to `"Main"`) as its `name`, stamps `Modifiers::FINAL | Modifiers::IMPLICIT`, and runs `fill_implicit_permits` so any sealed member type in the compact unit that omits a `permits` clause gets its enclosing-qualified permitted subtypes.
-4. Downstream HIR lowering, resolution, and analysis treat it as an ordinary top-level `Item::Class`. The implicit `import module java.base;` is handled during name resolution (`SPC-0600`).
+1. `vlie-parser` (`parser/java/declarations/02_compilation_unit.rs` and
+   `03_type_declarations.rs`) checks via
+   `unit_has_implicit_class_member` whether the compilation unit
+   contains any top-level method or field outside explicit type
+   declarations and, when so, wraps every top-level declaration in the
+   unit (methods, fields, and member types in any order) inside one
+   `CLASS_DECL` -> `CLASS_BODY` without a `CLASS_KW` or name.
+2. `collect_java` extracts that `CLASS_DECL` as an unnamed `ClassItem`
+   whose nested types and members sit in `ClassItem::members`.
+3. `vlie_def::queries::item_tree` (`name_implicit_class`) detects the
+   keyword-less `CLASS_DECL`, assigns the file stem (stripping `.java`,
+   defaulting to `"Main"`) as its `name`, stamps
+   `Modifiers::FINAL | Modifiers::IMPLICIT`, and runs
+   `fill_implicit_permits` so any sealed member type in the compact unit
+   that omits a `permits` clause gets its enclosing-qualified permitted
+   subtypes.
+4. Downstream HIR lowering, resolution, and analysis treat it as an
+   ordinary top-level `Item::Class`. The implicit
+   `import module java.base;` is handled during name resolution
+   (`SPC-0600`).
 
 ### Synthesized members
 
-Declarations with their own syntax receive a `FileAstId`. Compiler-generated members without a CST node borrow an existing ID so later declarations keep their IDs (`REQ-9103`).
+Declarations with their own syntax receive a `FileAstId`.
+Compiler-generated members without a CST node borrow an existing ID so
+later declarations keep their IDs (`REQ-9103`).
 
-- The synthesized field, accessor, and implicit canonical constructor parameter reuse the record component type. On a variadic component, recognized JSR-305 declaration annotations qualify the array and recognized leading type-use nullability annotations qualify the base element (SPC-0500).
-- A Java record declares a canonical constructor with the component types in header order (JLS 8.10.4). A compact constructor takes its implicit parameters from the header, including the array type and `Modifiers::VARARG` of a variadic component. It retains its own `FileAstId`, visibility, modifiers and annotations. A written parameter list, even `()`, supplies its own parameters.
-- `synthesize_record_members` supplies the canonical constructor only when no declared constructor has the canonical signature. It also supplies `private final` component fields and any missing `public` zero-argument component accessors. Each synthesized member uses the record's `FileAstId`.
-- **Java enums (`synthesize_enum_members`):** `public static E[] values` and `public static E valueOf(String)` (unless explicitly declared with matching signature) reuse the enum's `FileAstId`.
-- **Kotlin primary constructors (`collect_primary_constructor_properties`):** `val` and `var` primary-constructor parameters are synthesized as `MemberItem::Property` members reusing the class's `FileAstId`. Their default accessors leave `has_getter` and `has_setter` false. These flags describe explicit accessors.
-- Type-use annotations wrap the type they annotate in `TypeRef::Annotated`, in Java and Kotlin signatures alike: a type argument, bound, supertype, wildcard bound, thrown type, receiver, and each array dimension. An annotation inside a qualified Java name wraps the whole class type, and `outward` says how many classes out of the named one it stands on: 1 for `@A` in `@A Outer.@B Inner`, 0 for `@B`. An annotation among a Java declaration's modifiers stays on the declaration, as its `@Target` decides what it applies to (JLS 9.7.4). Readers of a type's shape go through `TypeRef::unannotated`. Object and primitive array factories in annotation arguments contribute their elements.
+- The synthesized field, accessor, and implicit canonical constructor
+  parameter reuse the record component type. On a variadic component,
+  recognized JSR-305 declaration annotations qualify the array and
+  recognized leading type-use nullability annotations qualify the base
+  element (SPC-0500).
+- A Java record declares a canonical constructor with the component
+  types in header order (JLS 8.10.4). A compact constructor takes its
+  implicit parameters from the header, including the array type and
+  `Modifiers::VARARG` of a variadic component. It retains its own
+  `FileAstId`, visibility, modifiers and annotations. A written
+  parameter list, even `()`, supplies its own parameters.
+- `synthesize_record_members` supplies the canonical constructor only
+  when no declared constructor has the canonical signature. It also
+  supplies `private final` component fields and any missing `public`
+  zero-argument component accessors. Each synthesized member uses the
+  record's `FileAstId`.
+- **Java enums (`synthesize_enum_members`):** `public static E[] values`
+  and `public static E valueOf(String)` (unless explicitly declared with
+  matching signature) reuse the enum's `FileAstId`.
+- **Kotlin primary constructors
+  (`collect_primary_constructor_properties`):** `val` and `var`
+  primary-constructor parameters are synthesized as
+  `MemberItem::Property` members reusing the class's `FileAstId`. Their
+  default accessors leave `has_getter` and `has_setter` false. These
+  flags describe explicit accessors.
+- Type-use annotations wrap the type they annotate in
+  `TypeRef::Annotated`, in Java and Kotlin signatures alike: a type
+  argument, bound, supertype, wildcard bound, thrown type, receiver, and
+  each array dimension. An annotation inside a qualified Java name wraps
+  the whole class type, and `outward` says how many classes out of the
+  named one it stands on: 1 for `@A` in `@A Outer.@B Inner`, 0 for `@B`.
+  An annotation among a Java declaration's modifiers stays on the
+  declaration, as its `@Target` decides what it applies to (JLS 9.7.4).
+  Readers of a type's shape go through `TypeRef::unannotated`. Object
+  and primitive array factories in annotation arguments contribute their
+  elements.
 
 Additional invariants and boundaries for synthesized members:
 
-- **Consumer invariant**. A synthesized member's borrowed `FileAstId` identifies its owner. Navigation and diagnostics use the originating declaration. `source_class_notes` reads Java record component annotations directly on the record and Kotlin constructor property annotations on the primary constructor parameters. It skips synthesized members. Compiler plugins identify their synthesized members with synthetic `DefId`s and origin markers.
-- **Reversal conditions:** Revisit owner-ID reuse if `vlie-hir` stops re-deriving `FileAstId`-to-CST mappings by re-walking the CST in collector order (for example, by storing an `AstPtr` per item so distinct IDs cannot shift later IDs), or if a consumer needs to resolve a synthesized member's own CST node via its `FileAstId`.
+- **Consumer invariant**. A synthesized member's borrowed `FileAstId`
+  identifies its owner. Navigation and diagnostics use the originating
+  declaration. `source_class_notes` reads Java record component
+  annotations directly on the record and Kotlin constructor property
+  annotations on the primary constructor parameters. It skips
+  synthesized members. Compiler plugins identify their synthesized
+  members with synthetic `DefId`s and origin markers.
+- **Reversal conditions:** Revisit owner-ID reuse if `vlie-hir` stops
+  re-deriving `FileAstId`-to-CST mappings by re-walking the CST in
+  collector order (for example, by storing an `AstPtr` per item so
+  distinct IDs cannot shift later IDs), or if a consumer needs to
+  resolve a synthesized member's own CST node via its `FileAstId`.
 
 ## Failure paths
 
-- Any declaration kind that `ast_ids::declaration_nodes` visits while the collector skips (or vice versa) shifts every later `FileAstId` in the file, causing `declaration_node` to return the wrong syntax node during HIR lowering (`REQ-3004`). Keeping both walks in `vlie-def` with parity tests prevents drift.
-- Malformed Java imports that break before a complete qualified name (such as `import foo.;`) are skipped by `import_name` so resolution does not cascade past the syntax error; `import_spans` skips them too, so the two stay index for index. Unparseable type positions lower to `TypeRef::Error`.
-- `LazyImportSpans::get` panics on an index `ItemTree::imports` doesn't hold, which only a tree and spans extracted by different collectors could produce; a change to `ItemTree`'s serialized layout bumps `ItemTreeIndex::FORMAT_VERSION` (`SPC-0175`), so a stored tree is always one the running collector extracts.
+- Any declaration kind that `ast_ids::declaration_nodes` visits while
+  the collector skips (or vice versa) shifts every later `FileAstId` in
+  the file, causing `declaration_node` to return the wrong syntax node
+  during HIR lowering (`REQ-3004`). Keeping both walks in `vlie-def`
+  with parity tests prevents drift.
+- Malformed Java imports that break before a complete qualified name
+  (such as `import foo.;`) are skipped by `import_name` so resolution
+  does not cascade past the syntax error; `import_spans` skips them too,
+  so the two stay index for index. Unparseable type positions lower to
+  `TypeRef::Error`.
+- `LazyImportSpans::get` panics on an index `ItemTree::imports` doesn't
+  hold, which only a tree and spans extracted by different collectors
+  could produce; a change to `ItemTree`'s serialized layout bumps
+  `ItemTreeIndex::FORMAT_VERSION` (`SPC-0175`), so a stored tree is
+  always one the running collector extracts.
