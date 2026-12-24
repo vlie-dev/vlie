@@ -23,8 +23,7 @@ use crate::class_stub::ClassStub;
 use crate::disk_cache;
 use crate::jar::JarClassIndex;
 use crate::jdk_modules::ModuleDescriptor;
-use crate::library_symbols::LibrarySymbolIndex;
-use crate::symbol_cache::{ArchiveSymbols, write_archive_symbols, write_kotlin_classes};
+use crate::symbol_cache::{ArchiveEntry, ArchiveValue, write_archive_values, write_kotlin_classes};
 
 /// The most stubs one write transaction commits, so a reader of another
 /// process never waits behind one long transaction.
@@ -56,19 +55,19 @@ struct IndexWrite {
     index: Arc<JarClassIndex>,
 }
 
-/// One queued archive symbol index, built from the archive hashed `hash` as
-/// Java release `release` and source set `source_set` see it, for the
-/// shared user cache.
-struct SymbolsWrite {
+/// One queued value read out of the classes of the archive hashed `hash`, as
+/// Java release `release` and source set `source_set` see it, for the shared
+/// user cache.
+struct ArchiveWrite {
     hash: [u8; 16],
     release: Option<u16>,
     source_set: Option<SmolStr>,
-    index: Arc<LibrarySymbolIndex>,
+    value: ArchiveValue,
 }
 
 enum Message {
     Write(Write),
-    Symbols(SymbolsWrite),
+    Archive(ArchiveWrite),
     /// Whether the archive with this content has Kotlin classes.
     KotlinClasses([u8; 16], bool),
     JdkModules(JdkModulesWrite),
@@ -137,20 +136,20 @@ pub(crate) fn queue_index(hash: [u8; 16], release: Option<u16>, index: Arc<JarCl
     }
 }
 
-/// Queue `index`, the symbol index of the archive hashed `hash` at `release`
-/// and `source_set`, for the shared user cache.
-pub(crate) fn queue_symbols(
+/// Queue `value`, read out of the archive hashed `hash` at `release` and
+/// `source_set`, for the shared user cache.
+pub(crate) fn queue_archive_value(
     hash: [u8; 16],
     release: Option<u16>,
     source_set: Option<SmolStr>,
-    index: Arc<LibrarySymbolIndex>,
+    value: ArchiveValue,
 ) {
     if let Some(writer) = writer() {
-        let _ = writer.send(Message::Symbols(SymbolsWrite {
+        let _ = writer.send(Message::Archive(ArchiveWrite {
             hash,
             release,
             source_set,
-            index,
+            value,
         }));
     }
 }
@@ -202,7 +201,7 @@ fn run(receive: &Receiver<Message>) {
         let mut writes = Vec::new();
         let mut descriptor_writes = Vec::new();
         let mut indexes = Vec::new();
-        let mut symbols = Vec::new();
+        let mut archives = Vec::new();
         let mut kotlin_classes = Vec::new();
         let mut flushes = Vec::new();
         let mut next = Some(first);
@@ -211,11 +210,11 @@ fn run(receive: &Receiver<Message>) {
                 Message::Write(write) => writes.push(write),
                 Message::JdkModules(write) => descriptor_writes.push(write),
                 Message::Index(index) => indexes.push(index),
-                Message::Symbols(write) => symbols.push(write),
+                Message::Archive(write) => archives.push(write),
                 Message::KotlinClasses(hash, found) => kotlin_classes.push((hash, found)),
                 Message::Flush(done) => flushes.push(done),
             }
-            let taken = writes.len() + indexes.len() + symbols.len() + kotlin_classes.len();
+            let taken = writes.len() + indexes.len() + archives.len() + kotlin_classes.len();
             next = if taken < BATCH {
                 receive.try_recv().ok()
             } else {
@@ -224,7 +223,7 @@ fn run(receive: &Receiver<Message>) {
         }
         commit(writes);
         commit_indexes(&indexes);
-        commit_symbols(&symbols);
+        commit_archives(&archives);
         if !kotlin_classes.is_empty()
             && let Err(e) = write_kotlin_classes(&kotlin_classes)
         {
@@ -274,22 +273,22 @@ fn commit_indexes(indexes: &[IndexWrite]) {
     }
 }
 
-/// Commit `symbols` to the shared user cache in one transaction.
-fn commit_symbols(symbols: &[SymbolsWrite]) {
-    if symbols.is_empty() {
+/// Commit `archives` to the shared user cache in one transaction.
+fn commit_archives(archives: &[ArchiveWrite]) {
+    if archives.is_empty() {
         return;
     }
-    let archives: Vec<_> = symbols
+    let entries: Vec<_> = archives
         .iter()
-        .map(|w| ArchiveSymbols {
+        .map(|w| ArchiveEntry {
             hash: w.hash,
             release: w.release,
             source_set: w.source_set.as_deref(),
-            index: &w.index,
+            value: &w.value,
         })
         .collect();
-    if let Err(e) = write_archive_symbols(&archives) {
-        tracing::debug!("archive symbol index cache write error: {e}");
+    if let Err(e) = write_archive_values(&entries) {
+        tracing::debug!("archive value cache write error: {e}");
     }
 }
 

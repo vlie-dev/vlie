@@ -90,7 +90,7 @@ A syntax-analysis check MUST NOT call a Salsa tracked function; it reads only th
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/usages.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/usages.rs]
+- tests: [crates/vlie-lsp/src/server/tests.rs, crates/vlie-lsp/src/usages.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/subtype_edges.rs, crates/vlie-service/src/usages.rs]
 
 Background indexing of files that are not open MUST NOT trigger a full parse.
 

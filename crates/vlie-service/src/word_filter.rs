@@ -114,29 +114,54 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
     if let Some(filter) = vlie_def::persist::stored::<WordFilterIndex>(db, file) {
         return filter;
     }
-    let content = file.content(db);
-    let lexed = match file.language(db) {
+    Arc::new(WordFilter::new(words(file.content(db), file.language(db))))
+}
+
+/// Every name `content` spells in `language`, repeats included, without its
+/// backticks, and no name for a language Vlie doesn't analyze.
+fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
+    let mut words = Vec::new();
+    for_each_token(content, language, |kind, text| {
+        words.extend(spelled_name(kind, text));
+    });
+    words
+}
+
+/// Visit the kind and text of each token of `content` in `language`, and of
+/// none for a language Vlie doesn't analyze.
+pub(crate) fn for_each_token<'c>(
+    content: &'c str,
+    language: vlie_salsa::Language,
+    mut visit: impl FnMut(SyntaxKind, &'c str),
+) {
+    let lexed = match language {
         vlie_salsa::Language::Java => vlie_parser::lexer::java::token_stream(content),
         vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript => {
             vlie_parser::lexer::kotlin::token_stream(content)
         }
-        _ => return Arc::new(WordFilter::new(std::iter::empty())),
+        _ => return,
     };
     let mut end = 0usize;
-    let words = lexed.tokens.iter().filter_map(|token| {
+    for token in &lexed.tokens {
         let start = end;
         // A token's length is a byte count of the text it came from.
         end = start.saturating_add(token.len as usize);
-        let text = content.get(start..end)?;
-        if token.kind == SyntaxKind::STRING_REF {
-            return Some(vlie_parser::lexer::kotlin_literal::kotlin_string_ref_name(
-                text,
-            ));
+        if let Some(text) = content.get(start..end) {
+            visit(token.kind, text);
         }
-        let word = text.trim_matches('`');
-        is_identifier_like(word).then_some(word)
-    });
-    Arc::new(WordFilter::new(words))
+    }
+}
+
+/// The name a token spells: an identifier's or a keyword's own text without
+/// backticks, and the one a short Kotlin string-template entry reads.
+pub(crate) fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
+    if kind == SyntaxKind::STRING_REF {
+        return Some(vlie_parser::lexer::kotlin_literal::kotlin_string_ref_name(
+            text,
+        ));
+    }
+    let word = text.trim_matches('`');
+    is_identifier_like(word).then_some(word)
 }
 
 /// Whether `text` could name a declaration: it starts with a letter, `_` or

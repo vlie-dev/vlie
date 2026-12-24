@@ -7,8 +7,9 @@
 //! A file's declaration hash changes when anything another file can resolve
 //! against changes, and stays when only a method, constructor or initializer
 //! body does. The workspace declaration fingerprint joins every module's
-//! hashes with the classpath's archive hashes, so a stored usage resolved
-//! under one fingerprint is fresh exactly while the fingerprint holds.
+//! hashes with the fingerprint of what the files are compiled with. It
+//! stamps a stored usage list whose dependencies the declaration graph can't
+//! bound.
 
 use std::sync::Arc;
 
@@ -16,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use vlie_common::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
 use vlie_def::{SymbolUnit, symbol_units, unit_files};
-use vlie_parser::SyntaxNode;
+use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 use xxhash_rust::xxh3::Xxh3;
@@ -58,6 +59,39 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
     hash_declarations(&SyntaxNode::new_root(parse.green().clone()))
 }
 
+/// Visit the kind and text of each token of `file`'s declarations, out of
+/// the ones [`file_declaration_hash`] hashes, so files of equal hash refer to
+/// the same names. The package directive, the imports and the name each
+/// declaration gives itself refer to nothing and are left out. A local of a
+/// Kotlin expression that declares no function or class isn't told from a use,
+/// so its name is visited too.
+pub(crate) fn for_each_declaration_token(
+    db: &dyn Db,
+    file: SourceFile,
+    mut visit: impl FnMut(SyntaxKind, &str),
+) {
+    let parse = vlie_parser::queries::diet_cst(db, file);
+    let refers_to_nothing = |kind| {
+        matches!(
+            kind,
+            SyntaxKind::PACKAGE_DECL
+                | SyntaxKind::KT_PACKAGE_DIRECTIVE
+                | SyntaxKind::IMPORT_DECL
+                | SyntaxKind::KT_IMPORT_DIRECTIVE
+                | SyntaxKind::NAME
+                | SyntaxKind::KT_NAME
+        )
+    };
+    let root = SyntaxNode::new_root(parse.green().clone());
+    walk_declarations(&root, refers_to_nothing, |part| {
+        if let DeclarationPart::Token(token) = part
+            && !token.kind().is_trivia()
+        {
+            visit(token.kind(), token.text());
+        }
+    });
+}
+
 /// The declaration hash of `text` of the file at `path` read as `language`, parsed outside any
 /// database, as [`file_declaration_hash`] gives it for a file holding the
 /// text: for comparing a file's saved text with the buffer an editor holds.
@@ -74,10 +108,23 @@ pub fn declaration_hash_of_text(
     hash_declarations(&parsed.cst())
 }
 
-/// Hash the significant tokens under `root`, each body block replaced by a
-/// marker.
-fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
-    let mut hasher = Xxh3::new();
+/// A part of a file's declarations.
+enum DeclarationPart {
+    /// A block body, in place of all it holds.
+    Body,
+    /// A token outside every body, trivia included.
+    Token(SyntaxToken),
+}
+
+/// Visit the declarations under `root`, the root of a diet tree, in source
+/// order, without the nodes of a kind `left_out` accepts. A Kotlin stub that
+/// can hold declarations is parsed on its own, so the bodies inside it are
+/// told from the rest.
+fn walk_declarations(
+    root: &SyntaxNode,
+    left_out: impl Fn(SyntaxKind) -> bool,
+    mut visit: impl FnMut(DeclarationPart),
+) {
     let mut walk = root.preorder_with_tokens();
     let mut pending = Vec::new();
     loop {
@@ -93,8 +140,10 @@ fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
         };
         match element {
             rowan::NodeOrToken::Node(node) => {
-                if is_body(&node) {
-                    hasher.update(b"\0{}\0");
+                if left_out(node.kind()) {
+                    walk.skip_subtree();
+                } else if is_body(&node) {
+                    visit(DeclarationPart::Body);
                     walk.skip_subtree();
                 } else if let Some(fragment) =
                     vlie_parser::parser::expand_kotlin_declaration_stub(&node)
@@ -104,7 +153,21 @@ fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
                     walk = fragment.preorder_with_tokens();
                 }
             }
-            rowan::NodeOrToken::Token(token) => {
+            rowan::NodeOrToken::Token(token) => visit(DeclarationPart::Token(token)),
+        }
+    }
+}
+
+/// Hash the significant tokens under `root`, each body block replaced by a
+/// marker.
+fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
+    let mut hasher = Xxh3::new();
+    walk_declarations(
+        root,
+        |_| false,
+        |part| match part {
+            DeclarationPart::Body => hasher.update(b"\0{}\0"),
+            DeclarationPart::Token(token) => {
                 if !token.kind().is_trivia() {
                     hasher.update(token.text().as_bytes());
                     hasher.update(b"\0");
@@ -116,8 +179,8 @@ fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
                     hasher.update(b"\0@deprecated\0");
                 }
             }
-        }
-    }
+        },
+    );
     DeclarationHash(hasher.digest())
 }
 
@@ -167,24 +230,33 @@ fn unit_declaration_hash<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> u64 {
         let Some(source) = db.lookup_file(file) else {
             continue;
         };
-        hasher.update(source.path(db).as_bytes());
-        hasher.update(&file_declaration_hash(db, source).0.to_le_bytes());
-        // What the file is compiled as decides its resolutions too.
-        let compilation = db
-            .file_compilations()
-            .and_then(|c| c.compilation_of(db, file));
-        let versions = vlie_salsa::resolve_target_versions(db, file);
-        hasher.update(format!("{compilation:?}{versions:?}").as_bytes());
+        hash_compiled_declarations(db, source, &mut hasher);
     }
     hasher.digest()
 }
 
-/// The workspace declaration fingerprint: every module's declaration hash,
-/// with each file's compilation and language versions, the compilations'
-/// classpaths and the module edges, and every classpath archive's content
-/// hash. A resolution depends on nothing else a file doesn't hold itself,
-/// so a value resolved under one fingerprint is current while the
-/// fingerprint is unchanged.
+/// Add to `hasher` what another file resolves against in `file`: its path,
+/// its declarations, and its build module, compilation and language
+/// versions, which decide what its declarations resolve to and which files
+/// see them.
+pub(crate) fn hash_compiled_declarations(db: &dyn Db, file: SourceFile, hasher: &mut Xxh3) {
+    let id = file.file_id(db);
+    hasher.update(file.path(db).as_bytes());
+    hasher.update(&file_declaration_hash(db, file).0.to_le_bytes());
+    let compilation = db
+        .file_compilations()
+        .and_then(|c| c.compilation_of(db, id));
+    let module = db
+        .module_assignments()
+        .and_then(|assignments| assignments.module_of(db, id));
+    let versions = vlie_salsa::resolve_target_versions(db, id);
+    hasher.update(format!("{module:?}{compilation:?}{versions:?}").as_bytes());
+}
+
+/// The workspace declaration fingerprint: every module's declaration hash
+/// with the fingerprint of what they are compiled with. A resolution depends
+/// on nothing else a file doesn't hold itself, so a value resolved under one
+/// fingerprint is current while the fingerprint is unchanged.
 #[salsa::tracked(returns(clone))]
 pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64 {
     let mut hasher = Xxh3::new();
@@ -192,16 +264,42 @@ pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64 {
         hasher.update(unit.module(db).as_bytes());
         hasher.update(&unit_declaration_hash(db, unit).to_le_bytes());
     }
+    hasher.update(&environment_fingerprint(db).to_le_bytes());
+    hasher.digest()
+}
+
+/// The fingerprint of what the whole workspace is compiled with, apart from
+/// its own declarations: the compilations and their classpaths, the build
+/// modules' edges, names and generated roots, every classpath archive's
+/// content hash, and the extensions with their configuration, which add
+/// members to a declaration.
+#[salsa::tracked(returns(clone))]
+pub(crate) fn environment_fingerprint(db: &dyn Db) -> u64 {
+    let mut hasher = Xxh3::new();
     if let Some(compilations) = db.file_compilations() {
         hasher.update(format!("{:?}", compilations.compilations(db)).as_bytes());
+        hasher.update(format!("{:?}", compilations.jar_releases(db)).as_bytes());
     }
     if let Some(assignments) = db.module_assignments() {
-        hasher.update(format!("{:?}", assignments.dependencies(db)).as_bytes());
+        let model = (
+            assignments.dependencies(db),
+            assignments.declared_modules(db),
+            assignments.generated_roots(db),
+        );
+        hasher.update(format!("{model:?}").as_bytes());
     }
     if let Some(classpath) = db.classpath() {
         for jar in classpath.jars(db).iter() {
             hasher.update(&jar.hash);
         }
+    }
+    if let Some(set) = db.extension_set() {
+        let switches = (set.sources(db), set.enable(db), set.disable(db));
+        hasher.update(format!("{switches:?}").as_bytes());
+    }
+    if let Some(files) = db.extension_config_files() {
+        let files = (files.root(db), files.files(db), files.imported(db));
+        hasher.update(format!("{files:?}").as_bytes());
     }
     hasher.digest()
 }
@@ -392,5 +490,25 @@ mod tests {
         db.set_file_text(a, "package a; class A { int g() { return 2; } }");
         assert_ne!(workspace_declaration_fingerprint(db.db()), before);
         JOINED.with(|j| assert_eq!(*j.borrow(), [SmolStr::new(":a")]));
+    }
+
+    /// An extension adds members to the declarations it reads, so switching
+    /// one on makes what was resolved without it stale.
+    #[test]
+    fn an_extension_changes_the_fingerprint() {
+        let (mut db, _) = TestDb::single_java("class A {}");
+        let before = workspace_declaration_fingerprint(db.db());
+        let mut switch = |enabled: &[&str]| {
+            let enable = enabled.iter().copied().map(SmolStr::new).collect();
+            let sources = Arc::from([]);
+            let set = vlie_salsa::ExtensionSet::new(db.db(), sources, enable, Default::default());
+            db.db_mut().set_extension_set(set);
+            workspace_declaration_fingerprint(db.db())
+        };
+        let off = switch(&[]);
+        let on = switch(&["lombok"]);
+        assert_ne!(on, off);
+        assert_ne!(on, before);
+        assert_eq!(switch(&[]), off);
     }
 }

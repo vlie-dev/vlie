@@ -17,8 +17,10 @@ use std::time::{Duration, Instant};
 
 use smol_str::{SmolStr, format_smolstr};
 use vlie_def::SymbolUnit;
+use vlie_def::persist::PerFileIndex;
 use vlie_salsa::{Language, TestDb};
 use vlie_service::callables::{CallableLookup, kotlin_callables};
+use vlie_service::usages::UsageIndex;
 use vlie_service::workspace_symbols::unit_index;
 use vlie_service::{FoundSymbol, SearchScope, workspace_symbols};
 
@@ -195,6 +197,54 @@ fn a_warm_start_answers_from_the_stored_indexes() {
     assert_eq!(loaded, COUNT);
     assert_eq!(answered, expected);
     assert!(elapsed < WARM_START, "a warm start took {elapsed:?}");
+}
+
+/// The most validating every file's stored usage list may take on a debug
+/// build, the declaration graph included.
+const VALIDATE_USAGES: Duration = Duration::from_secs(5);
+
+/// A usage list is validated by a lookup of each name its file spells in one
+/// declaration graph, which one pass builds, so the time follows the size of
+/// the workspace and not of the closures, which here grow to all of it
+/// (REQ-8305).
+#[test]
+fn stored_usages_are_validated_without_a_walk_per_file() {
+    const COUNT: usize = 10_000;
+    let open = |changed: Option<usize>| {
+        let mut db = TestDb::new();
+        let files: Vec<_> = (0..COUNT)
+            .map(|n| {
+                let before = n.saturating_sub(1);
+                let member = if changed == Some(n) { "long" } else { "int" };
+                let text =
+                    format!("package p; public class C{n} {{ C{before} before; {member} f{n}; }}");
+                db.add_file_at(&format!("p/C{n}.java"), &text, Language::Java)
+                    .0
+            })
+            .collect();
+        db.seal_workspace();
+        (db, files)
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let store = vlie_store::Store::shared(dir.path()).unwrap();
+    let indexes = vlie_service::workspace_indexes();
+    let (cold, files) = open(None);
+    vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+    // The chain's last file reaches every other one, and its first none.
+    for (changed, fresh) in [(None, COUNT), (Some(COUNT - 1), COUNT - 1), (Some(1), 1)] {
+        let (mut warm, files) = open(changed);
+        vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+        let started = Instant::now();
+        let current = files
+            .iter()
+            .filter(|&&file| UsageIndex::is_current(warm.db(), file))
+            .count();
+        let elapsed = started.elapsed();
+        assert_eq!(current, fresh, "after a change to {changed:?}");
+        let limit = budget(VALIDATE_USAGES, 1_000);
+        assert!(elapsed < limit, "validating the lists took {elapsed:?}");
+        println!("validated {COUNT} lists in {elapsed:?}");
+    }
 }
 
 /// How many classes the restart test's class directory holds.

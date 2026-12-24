@@ -3,14 +3,12 @@
 
 //! The usage index (ADR-0452): each file's resolved type and member uses,
 //! keyed by `SymbolId::index_key` (ADR-0455), with each use's context,
-//! persisted with the workspace declaration fingerprint they were resolved
-//! under.
+//! persisted with a stamp of the declarations they were resolved under.
 //!
-//! A fresh entry, one whose fingerprint matches the workspace's, answers
-//! find references and completion's usage counts with no inference. A stale
-//! one is resolved again on semantic demand, which is the confirmation
-//! REQ-7433 asks of every reference result. Persistence can replace it with
-//! the new list.
+//! A fresh entry, one whose stamp still holds, answers find references and
+//! completion's usage counts with no inference. A stale one is resolved again
+//! on semantic demand, which is the confirmation REQ-7433 asks of every
+//! reference result. Persistence can replace it with the new list.
 
 use std::sync::Arc;
 
@@ -23,6 +21,7 @@ use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
 use crate::declarations::workspace_declaration_fingerprint;
+use crate::dependencies::{closure_fingerprint, has_untracked_dependency};
 use crate::references::{ReferenceKind, file_references_with_contexts};
 use crate::symbol::{index_key, type_index_key};
 use crate::workspace_symbols::stored_range;
@@ -57,12 +56,36 @@ pub struct Usage {
     pub expected: Option<SmolStr>,
 }
 
-/// The uses one file makes, in source order, and the workspace declaration
-/// fingerprint they were resolved under.
+/// What a usage list was resolved under, which it stays fresh by.
+#[derive(
+    Copy,
+    Clone,
+    Debug,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    rkyv::Archive,
+    rkyv::Serialize,
+    rkyv::Deserialize,
+)]
+pub enum Stamp {
+    /// The fingerprint of the declarations the file reaches through the
+    /// names it spells, their supertypes included, and of those every file
+    /// depends on, so a change to any other declaration leaves the list
+    /// fresh.
+    Closure(u64),
+    /// The workspace declaration fingerprint, for a list with a dependency
+    /// those names aren't known to lead to, so any declaration change makes it
+    /// stale.
+    Workspace(u64),
+}
+
+/// The uses one file makes, in source order, and the stamp they were
+/// resolved under.
 #[derive(
     Clone,
     Debug,
-    Default,
     PartialEq,
     Eq,
     Serialize,
@@ -72,8 +95,8 @@ pub struct Usage {
     rkyv::Deserialize,
 )]
 pub struct FileUsages {
-    /// The fingerprint the uses were resolved under.
-    pub fingerprint: u64,
+    /// The stamp the uses were resolved under.
+    pub stamp: Stamp,
     /// The uses, in source order.
     pub usages: Box<[Usage]>,
 }
@@ -86,13 +109,12 @@ impl FileUsages {
 }
 
 /// The uses of `file`: the stored list while the file's content and the
-/// workspace declaration fingerprint are both unchanged, so it runs no
+/// declarations it was resolved under are both unchanged, so it runs no
 /// inference, and else the list resolved from the file's references.
 ///
 /// A local is never in it, because only its own file names it.
 #[salsa::tracked(returns(clone))]
 pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
-    let fingerprint = workspace_declaration_fingerprint(db);
     if let Some(stored) = archived(db, file, |v| {
         rkyv::deserialize::<FileUsages, rkyv::rancor::Error>(v).ok()
     })
@@ -121,8 +143,13 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
         }
     }
     usages.sort_by(|a, b| (a.range.start(), &a.key).cmp(&(b.range.start(), &b.key)));
+    let stamp = if has_untracked_dependency(db, file) {
+        Stamp::Workspace(workspace_declaration_fingerprint(db))
+    } else {
+        Stamp::Closure(closure_fingerprint(db, file))
+    };
     Arc::new(FileUsages {
-        fingerprint,
+        stamp,
         usages: usages.into(),
     })
 }
@@ -195,12 +222,14 @@ pub struct UsageIndex;
 
 impl PerFileIndex for UsageIndex {
     const TABLE: Table = Table::Usage;
-    /// Archived usage lists keyed by the declaration and classpath
-    /// fingerprint. 7: one list per compilation view of a shared source.
+    /// Archived usage lists, each with its [`Stamp`].
+    /// 7 holds one list per compilation view of a shared source.
     /// 8 includes Kotlin import usages without the import keyword.
     /// 9 includes package-qualified Kotlin source properties.
     /// 10 includes short Kotlin string-template references.
-    const FORMAT_VERSION: u32 = 10;
+    /// 11 stamps a list with the declarations its file reaches, or with the
+    /// whole workspace's where they can't be told.
+    const FORMAT_VERSION: u32 = 11;
     const NEEDS_CURRENT_CHECK: bool = true;
     /// Each compilation resolves a shared source against its own classpath.
     const PER_COMPILATION: bool = true;
@@ -215,15 +244,27 @@ impl PerFileIndex for UsageIndex {
     }
 }
 
+/// Read `file`'s stored list in place, while its stamp holds. Only the
+/// fingerprint the stamp names is read, so a declaration change outside a
+/// closure leaves a list stamped with it as it was.
 fn archived<R>(
     db: &dyn Db,
     file: SourceFile,
     f: impl FnOnce(&ArchivedFileUsages) -> R,
 ) -> Option<R> {
-    let fingerprint = workspace_declaration_fingerprint(db);
-    vlie_def::persist::with_archived::<UsageIndex, _>(db, file, |v| {
-        (v.fingerprint.to_native() == fingerprint).then(|| f(v))
-    })?
+    // The callbacks read the store and must call no query.
+    let stamp = vlie_def::persist::with_archived::<UsageIndex, _>(db, file, |v| match &v.stamp {
+        ArchivedStamp::Closure(stamp) => Stamp::Closure(stamp.to_native()),
+        ArchivedStamp::Workspace(stamp) => Stamp::Workspace(stamp.to_native()),
+    })?;
+    let fresh = match stamp {
+        Stamp::Closure(stamp) => stamp == closure_fingerprint(db, file),
+        Stamp::Workspace(stamp) => stamp == workspace_declaration_fingerprint(db),
+    };
+    if !fresh {
+        return None;
+    }
+    vlie_def::persist::with_archived::<UsageIndex, _>(db, file, f)
 }
 
 pub(crate) fn for_key(
@@ -408,7 +449,7 @@ mod tests {
         let ran = logs.lock().take().unwrap();
         assert!(
             ran.iter()
-                .any(|event| event.contains("workspace_declaration_fingerprint"))
+                .any(|event| event.contains("closure_fingerprint"))
                 && !ran.iter().any(|event| event.contains("file_usages(")),
             "stored references must validate the fingerprint without materializing a usage list: {ran:?}"
         );
