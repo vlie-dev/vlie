@@ -401,7 +401,7 @@ fn user_type_name_token(user_type: &SyntaxNode) -> Option<SyntaxToken> {
 /// never an unresolved reference.
 fn in_scope_type_param_names(node: &SyntaxNode) -> FxHashSet<String> {
     let mut names = FxHashSet::default();
-    for ancestor in node.ancestors() {
+    for (ancestor, _) in crate::semantic::type_param_owners(node) {
         for list in ancestor
             .children()
             .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)

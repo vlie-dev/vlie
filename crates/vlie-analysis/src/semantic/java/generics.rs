@@ -922,8 +922,8 @@ fn type_arg_type_nodes(class_type: &SyntaxNode) -> Vec<SyntaxNode> {
 /// The set of type-variable names in scope at `node` — the parameters of every
 /// enclosing declaration's type-parameter list.
 fn enclosing_type_var_names(node: &vlie_parser::SyntaxNode) -> rustc_hash::FxHashSet<String> {
-    node.ancestors()
-        .filter_map(|anc| {
+    crate::semantic::type_param_owners(node)
+        .filter_map(|(anc, _)| {
             anc.children()
                 .find(|c| c.kind() == SyntaxKind::TYPE_PARAM_LIST)
         })

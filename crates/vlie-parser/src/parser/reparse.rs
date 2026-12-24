@@ -115,7 +115,8 @@ pub fn find_reparse_boundary(
     edit_range: TextRange,
     mode: ParseMode,
 ) -> Option<SyntaxNode> {
-    let token_at_start = root.token_at_offset(edit_range.start()).right_biased()?;
+    let token_at_start =
+        crate::positioning::token_at_offset(root, edit_range.start()).right_biased()?;
     let mut node = token_at_start.parent()?;
     loop {
         if is_reparse_boundary(&node, mode)

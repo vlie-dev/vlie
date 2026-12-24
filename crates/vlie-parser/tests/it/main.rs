@@ -15,3 +15,4 @@ mod operator_precedence;
 mod parser_properties;
 mod parser_recovery_budgets;
 mod type_argument_continuations;
+mod type_param_owners;

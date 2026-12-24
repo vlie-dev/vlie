@@ -45,7 +45,7 @@ pub fn indent_edit(
         return None;
     }
     let start = TextSize::try_from(line_start).ok()?;
-    if let Some(token) = root.token_at_offset(start).right_biased()
+    if let Some(token) = vlie_parser::positioning::token_at_offset(&root, start).right_biased()
         && token.text_range().start() < start
         && !matches!(token.kind(), SyntaxKind::WHITESPACE | SyntaxKind::NEWLINE)
     {

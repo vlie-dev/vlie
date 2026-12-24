@@ -48,7 +48,7 @@ pub(crate) fn cursor_scope<'db>(
 ) -> Option<CursorScope<'db>> {
     let at = gap.end();
     let mut best: Option<(TextRange, CursorScope<'db>)> = None;
-    let token = root.token_at_offset(gap.start()).left_biased()?;
+    let token = vlie_parser::positioning::token_at_offset(root, gap.start()).left_biased()?;
     let site = token.parent()?;
     for func in bodies_at(db, file, &site) {
         if func.owner(db) == vlie_hir::BodyOwner::ClassInit
@@ -138,7 +138,7 @@ fn scope_order<'db>(body: &BodyWithSourceMap<'db>, a: ScopeIdx<'db>, b: ScopeIdx
 /// Arms have no expression pointer of their own. Trivia before the next
 /// label can already belong to it, so follow the token *before* the gap.
 fn enclosing_arm(root: &SyntaxNode, outer: TextRange, before: TextSize) -> Option<SyntaxNode> {
-    root.token_at_offset(before)
+    vlie_parser::positioning::token_at_offset(root, before)
         .left_biased()?
         .parent_ancestors()
         .take_while(|node| outer.contains_range(node.text_range()))
@@ -290,7 +290,7 @@ fn scope_before<'db>(
     while scope != outer
         && body.scopes.encloses(outer, scope)
         && let Some(data) = body.scopes.get(scope)
-        && let Some(parent) = data.parent
+        && let Some(parent) = data.parent()
     {
         // A construct's scope ends with it, even if it has no named
         // bindings (an empty for initializer or a destructuring lambda).
@@ -329,7 +329,7 @@ fn scope_after<'db>(
     declaration: Option<TextRange>,
 ) -> ScopeIdx<'db> {
     while let Some((opened, _)) = body.scopes.iter().find(|(_, data)| {
-        if data.parent != Some(scope) {
+        if data.parent() != Some(scope) {
             return false;
         }
         let range = match data.kind {

@@ -77,6 +77,8 @@ pub(crate) struct LoweringCtx<'db> {
     /// Whether the property about to be lowered is a member of the class
     /// whose body this is, which its own scope declares.
     pub(crate) declares_members: bool,
+    /// See `Body::local_declarations`.
+    pub(crate) local_declarations: la_arena::ArenaMap<BindingId<'db>, StmtId<'db>>,
     /// The blank `final` fields a field-initialization body tracks as
     /// bindings, by name, so `this.x` lowers to the field's binding there.
     /// Empty for every other body.
@@ -136,6 +138,7 @@ impl<'db> LoweringCtx<'db> {
             backing_field: None,
             constructor_delegations: Vec::new(),
             declares_members: false,
+            local_declarations: la_arena::ArenaMap::default(),
             this_fields: FxHashMap::default(),
             statement_introductions: FxHashMap::default(),
             scopes,
@@ -300,6 +303,9 @@ impl<'db> LoweringCtx<'db> {
             &self.bindings,
         );
         scopes.local_class_scopes = self.local_class_scopes.into_boxed_slice();
+        let name_of = |b: BindingId<'db>| self.bindings[b].name.as_str();
+        let mut properties = self.properties;
+        properties.sort_unstable_by(|&a, &b| (name_of(a), a).cmp(&(name_of(b), b)));
         BodyWithSourceMap {
             body: Body {
                 exprs: self.exprs,
@@ -310,16 +316,17 @@ impl<'db> LoweringCtx<'db> {
                 params,
                 param_defaults: self.param_defaults.into_boxed_slice(),
                 annotation_values: self.annotation_values.into_boxed_slice(),
-                properties: self.properties.into_boxed_slice(),
+                properties: properties.into_boxed_slice(),
                 initialized_class: self.initialized_class,
                 backing_field: self.backing_field,
                 constructor_delegations: self.constructor_delegations.into_boxed_slice(),
                 body_expr,
                 anonymous_classes: self.anonymous_classes.into_boxed_slice(),
                 local_classes: self.local_classes.into_boxed_slice(),
-                for_update_exprs: self.for_update_exprs.into_boxed_slice(),
-                loop_condition_tests: self.loop_condition_tests.into_boxed_slice(),
-                statement_exprs: self.statement_exprs.into_boxed_slice(),
+                for_update_exprs: self.for_update_exprs.into(),
+                loop_condition_tests: self.loop_condition_tests.into(),
+                statement_exprs: self.statement_exprs.into(),
+                local_declarations: self.local_declarations,
             },
             source_map: self.source_map,
             scopes,
@@ -475,7 +482,17 @@ impl<'db> LoweringCtx<'db> {
     }
 
     pub(crate) fn alloc_stmt(&mut self, stmt: Stmt<'db>, ptr: Option<CstPtr>) -> StmtId<'db> {
+        let declared = match &stmt {
+            Stmt::Let { pat, .. } => match &self.pats[*pat] {
+                Pat::Bind { binding, .. } => Some(*binding),
+                _ => None,
+            },
+            Stmt::Expr(_) => None,
+        };
         let id = self.stmts.alloc(stmt);
+        if let Some(binding) = declared {
+            self.local_declarations.insert(binding, id);
+        }
         self.source_map.stmt_map_back.insert(id, ptr.clone());
         if let Some(p) = ptr {
             self.source_map.stmt_map.insert(p, id);

@@ -42,7 +42,7 @@ impl CursorSyntax {
             // a type and the marker look like its declared variable name.
             let detached_prefix =
                 if matches!(offsets, SourceOffsets::Truncated(_)) && !replace.is_empty() {
-                    root.token_at_offset(replace.end()).left_biased()
+                    vlie_parser::positioning::token_at_offset(root, replace.end()).left_biased()
                 } else {
                     None
                 };
@@ -172,7 +172,7 @@ fn parse_cursor<T: AstNode>(
 
 fn marker_token<T: AstNode>(parse: &Parse<T>, range: TextRange) -> Option<SyntaxToken> {
     let root = SyntaxNode::new_root(parse.green().clone());
-    let token = root.token_at_offset(range.start()).right_biased()?;
+    let token = vlie_parser::positioning::token_at_offset(&root, range.start()).right_biased()?;
     (token.kind() == SyntaxKind::IDENT && token.text_range().contains_range(range)).then_some(token)
 }
 

@@ -87,7 +87,7 @@ pub use walk::{HirNode, WalkStep, each_child, each_pat_expr, walk_body};
 pub use vlie_common::FileId;
 pub use vlie_def::{ItemLoc, PackageName, TypeRef};
 
-use la_arena::Arena;
+use la_arena::{Arena, ArenaMap};
 use std::sync::Arc;
 
 pub type ExprId<'db> = la_arena::Idx<Expr<'db>>;
@@ -370,6 +370,28 @@ impl<'db> FunctionLoc<'db> {
     }
 }
 
+/// A set of a body's expressions, kept sorted, so asking whether an
+/// expression is in it is a binary search rather than a scan: the CFG
+/// builder, flow diagnostics and inference ask it for each loop, statement or
+/// call of a body, which a scan would make cost the body's size each time.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExprSet<'db>(Box<[ExprId<'db>]>);
+
+impl<'db> ExprSet<'db> {
+    /// Whether `expr` is in the set.
+    pub fn contains(&self, expr: &ExprId<'db>) -> bool {
+        self.0.binary_search(expr).is_ok()
+    }
+}
+
+impl<'db> From<Vec<ExprId<'db>>> for ExprSet<'db> {
+    fn from(mut exprs: Vec<ExprId<'db>>) -> Self {
+        exprs.sort_unstable();
+        exprs.dedup();
+        Self(exprs.into_boxed_slice())
+    }
+}
+
 #[derive(Clone, Default, PartialEq)]
 pub struct Body<'db> {
     pub exprs: Arena<Expr<'db>>,
@@ -390,7 +412,9 @@ pub struct Body<'db> {
     /// The bindings a Kotlin class initialization gives the member properties
     /// it initializes, and the body of a delegated property the property. No
     /// scope publishes them: a name of one resolves to the member, and
-    /// [`Body::property_named`] finds the binding.
+    /// [`Body::property_named`] finds the binding. Sorted by name, those of
+    /// one name in declaration order, so a lookup is a binary search rather
+    /// than a scan for each name the initialization reads.
     pub properties: Box<[BindingId<'db>]>,
     /// The simple name of the class whose initialization the body is, which
     /// `this@Name` names the instance by. `None` for any other body.
@@ -420,7 +444,7 @@ pub struct Body<'db> {
     /// Type inference uses this list to resolve `new Foo()` expressions to the local type.
     pub local_classes: Box<[LocalClassInfo]>,
     /// `ExprId`s of the `ForUpdate` clause's statement-expressions for every basic
-    /// `for (init; cond; update) body` lowered in this function, in document order.
+    /// `for (init; cond; update) body` lowered in this function.
     /// `lower_for_stmt` desugars the update clause into ordinary trailing statements
     /// of the loop body block, so the CFG builder threads it exactly like any other
     /// statement — including flagging it unreachable when the loop body diverges on
@@ -430,7 +454,7 @@ pub struct Body<'db> {
     /// `Statement`s, so `ForUpdate` is exempt. This list lets `J20001` skip these
     /// ids rather than teach the generic CFG builder a Java-grammar distinction it
     /// has no other reason to know.
-    pub for_update_exprs: Box<[ExprId<'db>]>,
+    pub for_update_exprs: ExprSet<'db>,
     /// `ExprId`s of the synthetic `if (!cond) break` tests that `while`,
     /// `do`/`while` and basic `for` desugar their condition into.
     ///
@@ -443,14 +467,18 @@ pub struct Body<'db> {
     /// compilation, so `if (false) { … }` and the `else` of `if (true)` stay
     /// reachable and must not be reported. Both arrive at the CFG builder as
     /// `Expr::If`, so this list is what tells the two apart.
-    pub loop_condition_tests: Box<[ExprId<'db>]>,
+    pub loop_condition_tests: ExprSet<'db>,
     /// The expression of every Java expression statement (JLS 14.8), the
-    /// items of a basic `for`'s init and update lists included, in lowering
-    /// order. Java lowers a statement that is not in a block, such as an
-    /// unbraced `if` branch or loop body, to its expression alone, so this
-    /// list is what still tells a discarded value apart from one a context
-    /// reads: a signature-polymorphic invocation here is `void` (JLS 15.12.3).
-    pub statement_exprs: Box<[ExprId<'db>]>,
+    /// items of a basic `for`'s init and update lists included. Java lowers a
+    /// statement that is not in a block, such as an unbraced `if` branch or
+    /// loop body, to its expression alone, so this list is what still tells a
+    /// discarded value apart from one a context reads: a signature-polymorphic
+    /// invocation here is `void` (JLS 15.12.3).
+    pub statement_exprs: ExprSet<'db>,
+    /// The `let` statement that declares each local whose pattern is a plain
+    /// binding, so a reader of one local's declaration finds it without
+    /// scanning the body's statements.
+    pub local_declarations: ArenaMap<BindingId<'db>, StmtId<'db>>,
 }
 
 impl<'db> Body<'db> {
@@ -486,12 +514,23 @@ impl<'db> Body<'db> {
             .map(|(_, class)| class)
     }
 
-    /// The binding of the member property `name` this body initializes.
+    /// The binding of the member property `name` this body initializes, the
+    /// first one when several have the name.
     pub fn property_named(&self, name: &str) -> Option<BindingId<'db>> {
+        let name_of = |binding: BindingId<'db>| self.bindings[binding].name.as_str();
+        let at = self.properties.partition_point(|&b| name_of(b) < name);
+        let &binding = self.properties.get(at)?;
+        (name_of(binding) == name).then_some(binding)
+    }
+
+    /// Whether `binding` is one of the member properties this body
+    /// initializes.
+    pub fn is_property(&self, binding: BindingId<'db>) -> bool {
+        let key = |b: BindingId<'db>| (self.bindings[b].name.as_str(), b);
+        let wanted = key(binding);
         self.properties
-            .iter()
-            .copied()
-            .find(|&binding| self.bindings[binding].name == name)
+            .binary_search_by(|&b| key(b).cmp(&wanted))
+            .is_ok()
     }
 }
 

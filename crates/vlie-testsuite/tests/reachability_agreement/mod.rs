@@ -21,7 +21,7 @@ use vlie_common::{DiagnosticKind, Language};
 use vlie_gold::GoldWriter;
 use vlie_gold::layer::{collect_fixtures, trial_name, workspace_root};
 use vlie_hir::{BodyWithSourceMap, Expr, ExprId, FunctionLoc, Stmt, StmtId};
-use vlie_resolve::completion::{BodyReachability, body_reachability, reachability_from};
+use vlie_resolve::completion::body_walks;
 
 use vlie_gold::fixture_trial;
 
@@ -111,11 +111,8 @@ fn check_function<'db>(
         dead.extend(vlie_cfg::unreachable_code(g).exprs);
     }
 
-    let reach = body_reachability(db, fim, func, &bwsm, &exhaustive);
-    let mut walks: Vec<BodyReachability<'db>> = vec![reach.clone()];
-    for root in vlie_resolve::completion::statement_roots(&bwsm) {
-        walks.push(reachability_from(db, fim, func, &bwsm, root, &exhaustive));
-    }
+    let walks = body_walks(db, fim, func, &bwsm, &exhaustive);
+    let reach = &walks.body;
     let excluded = excluded_ranges(&bwsm);
     let judged = |stmt: StmtId<'db>| -> Option<ExprId<'db>> {
         let Stmt::Expr(e) = &body.stmts[stmt] else {
@@ -130,7 +127,7 @@ fn check_function<'db>(
         }
         mapped.contains(e).then_some(*e)
     };
-    for walk in &walks {
+    for walk in walks.all() {
         for &stmt in &walk.reachable {
             if let Some(e) = judged(stmt)
                 && dead.contains(&e)

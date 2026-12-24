@@ -141,7 +141,7 @@ pub fn document_link_destination(
         .content(db)
         .get(usize::from(range.start())..usize::from(range.end()))?;
     let root = SyntaxDocument::File(file).root(db);
-    let token = root.token_at_offset(range.start()).right_biased()?;
+    let token = vlie_parser::positioning::token_at_offset(&root, range.start()).right_biased()?;
     if token.kind() != SyntaxKind::DOC_COMMENT
         || !references(&token, file.language(db)).any(|r| r == range)
     {

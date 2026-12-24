@@ -338,7 +338,7 @@ fn catch_site<'db>(
         .catch_keywords
         .get(&binding)
         .and_then(|keyword| {
-            root.token_at_offset(keyword.start())
+            vlie_parser::positioning::token_at_offset(root, keyword.start())
                 .right_biased()
                 .and_then(|t| t.parent())
                 .filter(|p| p.kind() == SyntaxKind::CATCH_CLAUSE)

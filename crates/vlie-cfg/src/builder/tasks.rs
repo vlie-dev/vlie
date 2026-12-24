@@ -3,7 +3,9 @@
 
 use super::{CfgBuilder, FinallyRoute, MatchState, TryState, WhenTest};
 use crate::{BasicBlockId, Cfg, CfgOp, NestedGraph};
+use rustc_hash::FxHashSet;
 use smallvec::SmallVec;
+use std::sync::Arc;
 use vlie_hir::{BindingId, ExprId, LabelId, PatId, StmtId};
 
 /// A step of the depth-first walk. A task may schedule children and a
@@ -111,12 +113,14 @@ pub(super) struct ConditionTargets<'db> {
 }
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
-    pub(super) fn build(mut self) -> Cfg<'db> {
+    /// The graph, with the locals the body's declarations assign, which the
+    /// caller gives every graph of the body ([`CfgBuilder::finish`]).
+    pub(super) fn build(mut self) -> (Cfg<'db>, FxHashSet<BindingId<'db>>) {
         self.schedule_root();
         while let Some(task) = self.tasks.pop() {
             self.run(task);
         }
-        self.finish()
+        self.finish(Arc::default())
     }
 
     fn schedule_root(&mut self) {
@@ -293,6 +297,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             self.scopes,
             self.constants,
             self.expected_exhaustive,
+            self.locals.clone(),
         );
         inner.root = Some(body);
         inner.params = params;
@@ -305,7 +310,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         });
         // A local declared outside the lambda keeps how its declaration
         // assigned it, so assignment in the lambda can distinguish that case.
-        inner.declared_with_value = self.declared_with_value.clone();
+        inner.declared_with_value = std::mem::take(&mut self.declared_with_value);
 
         // Suspend the enclosing graph on the same task stack. Its builder has
         // an empty worklist while the lambda builds with fresh flow frames.
@@ -327,6 +332,9 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
     ) {
         let mut inner = std::mem::replace(self, parent);
         self.tasks = std::mem::take(&mut inner.tasks);
+        // The body's graph hands every graph the finished set.
+        let (graph, declared) = inner.finish(Arc::default());
+        self.declared_with_value = declared;
         let index = self.nested.len() as u32;
         let called_in_place = self
             .kotlin
@@ -334,7 +342,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             .is_some_and(|flow| (flow.called_in_place)(lambda));
         self.nested.push(NestedGraph {
             lambda,
-            graph: inner.finish(),
+            graph,
             called_in_place,
         });
         self.emit(block, CfgOp::Nested(index));

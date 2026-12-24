@@ -65,8 +65,8 @@ pub(super) fn receivers_around_class<'db>(ctx: &InferenceContext<'db>) -> Vec<Ty
         receivers.extend(
             site.body
                 .scopes
-                .enclosing(site.scope)
-                .filter_map(|(scope, _)| inferred.lambda_receiver(scope)),
+                .lambda_scopes(site.scope)
+                .filter_map(|scope| inferred.lambda_receiver(scope)),
         );
         inner = site.owner;
     }
@@ -109,8 +109,8 @@ fn enclosing_receivers<'db>(
     let scopes = ctx.scopes();
     let at = scopes.expr_scopes.get(&expr).copied();
     at.into_iter()
-        .flat_map(|at| scopes.enclosing(at))
-        .filter_map(|(scope, _)| ctx.lambda_receiver_scopes.get(&scope).copied())
+        .flat_map(|at| scopes.lambda_scopes(at))
+        .filter_map(|scope| ctx.lambda_receiver_scopes.get(&scope).copied())
         .collect()
 }
 
@@ -218,8 +218,8 @@ pub(super) fn implicit_lambda_param<'db>(
     let scopes = ctx.scopes();
     let at = scopes.expr_scopes.get(&expr).copied();
     at.into_iter()
-        .flat_map(|at| scopes.enclosing(at))
-        .find_map(|(scope, _)| ctx.implicit_params.get(&scope).copied())
+        .flat_map(|at| scopes.lambda_scopes(at))
+        .find_map(|scope| ctx.implicit_params.get(&scope).copied())
         .flatten()
 }
 

@@ -245,14 +245,15 @@ fn stop_scope<'db>(
 /// one: a node's range starts at the trivia before it.
 fn identifier(root: &SyntaxNode, range: TextRange) -> Option<TextRange> {
     let start = identifier_start(root, range)?;
-    let token = root.token_at_offset(start).right_biased()?;
+    let token = vlie_parser::positioning::token_at_offset(root, start).right_biased()?;
     (token.text_range().end() == range.end()).then(|| token.text_range())
 }
 
 /// Where the first token of the node at `range` starts, past the trivia a
 /// node's range starts with.
 pub(crate) fn identifier_start(root: &SyntaxNode, range: TextRange) -> Option<TextSize> {
-    let mut token = root.token_at_offset(range.start()).right_biased()?;
+    let mut token =
+        vlie_parser::positioning::token_at_offset(root, range.start()).right_biased()?;
     while token.kind().is_trivia() {
         token = token.next_token()?;
     }

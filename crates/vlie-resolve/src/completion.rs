@@ -17,7 +17,7 @@
 
 use std::borrow::Cow;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_hir::{
     BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, IntroductionRule, LabelId,
     MatchArm, Pat, PatId, PatternIntroduction, ScopeIdx, Stmt, StmtId, each_child,
@@ -160,7 +160,7 @@ pub struct BodyReachability<'db> {
 }
 
 /// The reachability of the statements of the Java body `bwsm` (JLS 14.22),
-/// with `exhaustive` as [`reachability_from`] reads it.
+/// with `exhaustive` as [`body_walks`] reads it.
 pub fn body_reachability<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
@@ -169,66 +169,163 @@ pub fn body_reachability<'db>(
     exhaustive: &FxHashSet<ExprId<'db>>,
 ) -> BodyReachability<'db> {
     match bwsm.body.body_expr {
-        Some(root) => reachability_from(db, fim, func, bwsm, root, exhaustive),
-        None => BodyReachability {
-            can_complete_normally: true,
-            unreachable: Vec::new(),
-            reachable: Vec::new(),
-            fall_throughs: Vec::new(),
-            completing_groups: Vec::new(),
-            abrupt_finallies: Vec::new(),
-        },
+        Some(root) => Roots {
+            db,
+            fim,
+            func,
+            bwsm,
+            exhaustive,
+        }
+        .walk(StatementRoot::Block(root)),
+        None => BodyReachability::of_no_block(),
     }
 }
 
-/// The reachability of the statements under `root`, a statement of the Java
-/// body `bwsm` taken as reachable (JLS 14.22): the body's block, a lambda's
-/// body or a switch expression arm's body.
+/// The 14.22 walks of the Java body `bwsm`: its block's, and the walk from
+/// each root [`statement_roots`] names, which a lambda's body and a switch
+/// expression arm's body are because the walk over statements doesn't enter
+/// expressions.
 ///
 /// `exhaustive` holds the switch statements inference found enhanced by
 /// their selector's type (JLS 14.11.2), which can't complete normally by
 /// matching no label. This crate sits below inference, so it sees only the
 /// labels; without the set, a switch over a sealed interface whose labels
 /// are all qualified enum constants reads as one that can.
-pub fn reachability_from<'db>(
+pub fn body_walks<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
-    root: ExprId<'db>,
     exhaustive: &FxHashSet<ExprId<'db>>,
-) -> BodyReachability<'db> {
-    let mut walker = Walker::new(db, fim, func, bwsm);
-    walker.exhaustive = Some(exhaustive);
-    walker.walk_dead_code = true;
-    walker.yield_completes = !bwsm.body.exprs.iter().any(|(_, e)| {
-        matches!(e, Expr::Match { arms, is_expression: true, .. }
-            if arms.iter().any(|a| a.body == root))
-    });
-    let can_complete_normally = walker.expr(root);
-    BodyReachability {
-        can_complete_normally,
-        unreachable: walker.unreachable,
-        reachable: walker.reachable,
-        fall_throughs: walker.fall_throughs,
-        completing_groups: walker.completing_groups,
-        abrupt_finallies: walker.abrupt_finallies,
+) -> BodyWalks<'db> {
+    let walker = Roots {
+        db,
+        fim,
+        func,
+        bwsm,
+        exhaustive,
+    };
+    let body = match bwsm.body.body_expr {
+        Some(root) => walker.walk(StatementRoot::Block(root)),
+        None => BodyReachability::of_no_block(),
+    };
+    let roots: Vec<_> = statement_roots(bwsm)
+        .into_iter()
+        .map(|root| (root, walker.walk(root)))
+        .collect();
+    let by_root = roots
+        .iter()
+        .enumerate()
+        .map(|(index, (root, _))| (root.body(), index))
+        .collect();
+    BodyWalks {
+        body,
+        roots,
+        by_root,
+    }
+}
+
+/// The walks [`body_walks`] answers for one body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BodyWalks<'db> {
+    /// The walk of the body's block.
+    pub body: BodyReachability<'db>,
+    /// The walk from each root [`statement_roots`] names, in its order.
+    pub roots: Vec<(StatementRoot<'db>, BodyReachability<'db>)>,
+    /// The index into `roots` of each root's statement.
+    by_root: FxHashMap<ExprId<'db>, usize>,
+}
+
+impl<'db> BodyWalks<'db> {
+    /// The block's walk, then each root's.
+    pub fn all(&self) -> impl Iterator<Item = &BodyReachability<'db>> + '_ {
+        std::iter::once(&self.body).chain(self.roots.iter().map(|(_, walk)| walk))
+    }
+
+    /// The walk from the root whose statement is `body`: a lambda's body or
+    /// a switch expression arm's body.
+    pub fn of_root(&self, body: ExprId<'db>) -> Option<&BodyReachability<'db>> {
+        self.by_root.get(&body).map(|&index| &self.roots[index].1)
+    }
+}
+
+impl BodyReachability<'_> {
+    /// The reachability of a body with no block, which completes normally.
+    fn of_no_block() -> Self {
+        Self {
+            can_complete_normally: true,
+            unreachable: Vec::new(),
+            reachable: Vec::new(),
+            fall_throughs: Vec::new(),
+            completing_groups: Vec::new(),
+            abrupt_finallies: Vec::new(),
+        }
+    }
+}
+
+/// What every walk of one body reads.
+#[derive(Copy, Clone)]
+struct Roots<'a, 'db> {
+    db: &'db dyn Db,
+    fim: &'a FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bwsm: &'a BodyWithSourceMap<'db>,
+    exhaustive: &'a FxHashSet<ExprId<'db>>,
+}
+
+impl<'a, 'db> Roots<'a, 'db> {
+    /// The reachability of the statements under `root`, taken as reachable.
+    fn walk(self, root: StatementRoot<'db>) -> BodyReachability<'db> {
+        let mut walker = Walker::new(self.db, self.fim, self.func, self.bwsm);
+        walker.exhaustive = Some(self.exhaustive);
+        walker.walk_dead_code = true;
+        walker.yield_completes = matches!(root, StatementRoot::Block(_));
+        let can_complete_normally = walker.expr(root.body());
+        BodyReachability {
+            can_complete_normally,
+            unreachable: walker.unreachable,
+            reachable: walker.reachable,
+            fall_throughs: walker.fall_throughs,
+            completing_groups: walker.completing_groups,
+            abrupt_finallies: walker.abrupt_finallies,
+        }
+    }
+}
+
+/// A statement whose statements 14.22 judges on their own, because the walk
+/// over statements doesn't enter expressions.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum StatementRoot<'db> {
+    /// The body's block or a lambda's body. It is in no switch expression,
+    /// so a `yield` in it, misplaced or below release 14 the call
+    /// `yield(…)`, completes normally.
+    Block(ExprId<'db>),
+    /// A switch expression arm's body, which a `yield` leaves.
+    SwitchArm(ExprId<'db>),
+}
+
+impl<'db> StatementRoot<'db> {
+    /// The statement the walk starts from.
+    pub fn body(self) -> ExprId<'db> {
+        match self {
+            Self::Block(body) | Self::SwitchArm(body) => body,
+        }
     }
 }
 
 /// The roots whose statements 14.22 judges apart from the body's block,
 /// because the walk over statements doesn't enter expressions: each lambda's
 /// body and each switch expression arm's body, in arena order.
-pub fn statement_roots<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<ExprId<'db>> {
+pub fn statement_roots<'db>(bwsm: &BodyWithSourceMap<'db>) -> Vec<StatementRoot<'db>> {
     let mut roots = Vec::new();
     for (_, expr) in bwsm.body.exprs.iter() {
         match expr {
-            Expr::Lambda { body, .. } => roots.push(*body),
+            Expr::Lambda { body, .. } => roots.push(StatementRoot::Block(*body)),
             Expr::Match {
                 arms,
                 is_expression: true,
                 ..
-            } => roots.extend(arms.iter().map(|a| a.body)),
+            } => roots.extend(arms.iter().map(|a| StatementRoot::SwitchArm(a.body))),
             _ => {}
         }
     }
@@ -255,8 +352,9 @@ struct Walker<'a, 'db> {
     fim: &'a FileImportMap<'db>,
     func: FunctionLoc<'db>,
     bwsm: &'a BodyWithSourceMap<'db>,
-    /// Built on the first loop condition the walk meets, because building
-    /// it reads every declaration of the body.
+    /// The evaluator of the loop conditions the walk meets, made on the
+    /// first, which keeps each condition's value for the walks of dead
+    /// statements it hands the evaluator to.
     constants: Option<OnDemandConstants<'a, 'db>>,
     /// The statements enclosing the current one that a jump can target,
     /// innermost last.
@@ -267,7 +365,7 @@ struct Walker<'a, 'db> {
     continued: FxHashSet<ExprId<'db>>,
     unreachable: Vec<StmtId<'db>>,
     reachable: Vec<StmtId<'db>>,
-    /// See [`reachability_from`]; `None` where the caller has no types.
+    /// See [`body_walks`]; `None` where the caller has no types.
     exhaustive: Option<&'a FxHashSet<ExprId<'db>>>,
     /// See [`BodyReachability::fall_throughs`].
     fall_throughs: Vec<ExprId<'db>>,
@@ -278,9 +376,9 @@ struct Walker<'a, 'db> {
     /// Whether statements no path reaches are walked too, for the switch
     /// groups they fall through; only a whole-body walk wants them.
     walk_dead_code: bool,
-    /// Whether a `yield` completes normally, because the walk's root is in
-    /// no switch expression. A walk from a single statement can't tell, so
-    /// it takes a `yield` as leaving one.
+    /// Whether a `yield` completes normally, because the walk's root is a
+    /// [`StatementRoot::Block`], in no switch expression. A walk from a
+    /// single statement can't tell, so it takes a `yield` as leaving one.
     yield_completes: bool,
 }
 

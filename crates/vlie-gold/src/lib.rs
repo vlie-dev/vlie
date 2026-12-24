@@ -1026,7 +1026,7 @@ impl GoldWriter {
             if range.start() == root.text_range().end() {
                 return true;
             }
-            return match root.token_at_offset(range.start()) {
+            return match vlie_parser::positioning::token_at_offset(&root, range.start()) {
                 TokenAtOffset::None => true,
                 TokenAtOffset::Single(token) => !token.kind().is_trivia(),
                 TokenAtOffset::Between(left, right) => {

@@ -666,7 +666,7 @@ fn indent_of<'a>(text: &'a str, import: &Import) -> &'a str {
 
 /// Whether a comment sits between `start` and `end`.
 fn comment_between(root: &SyntaxNode, start: TextSize, end: TextSize) -> bool {
-    let mut token = match root.token_at_offset(start).right_biased() {
+    let mut token = match vlie_parser::positioning::token_at_offset(root, start).right_biased() {
         Some(token) => Some(token),
         None => return false,
     };

@@ -2,7 +2,7 @@
 id: SPC-1360
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-5352,
@@ -59,7 +59,7 @@ Theme `20` covers statement reachability, normal completion, and value-return co
 
 ### J20001 UnreachableStatement
 
-`completion::body_reachability` walks the body's statements per JLS 14.22: a statement is reachable when the preceding statement can complete normally, a loop's body is reachable unless its condition is the constant `false`, and a statement beginning a `case` group is reachable regardless of what precedes it. Because the walk does not descend into expressions, `completion::reachability_from` walks each lambda body and switch-expression arm from its own root (inside a method or lambda root, a stray `yield` belongs to no switch expression and completes normally).
+`completion::body_reachability` walks the body's statements per JLS 14.22: a statement is reachable when the preceding statement can complete normally, a loop's body is reachable unless its condition is the constant `false`, and a statement beginning a `case` group is reachable regardless of what precedes it. Because the walk does not descend into expressions, `completion::body_walks` walks the body and, once each, every lambda body and switch-expression arm from its own root (`completion::statement_roots`) (inside a method or lambda root, a stray `yield` belongs to no switch expression and completes normally).
 
 The earliest unreachable statement of the enclosing body and of each lambda body (by source position) is reported at the statement's start so a dead region produces one diagnostic (REQ-4950). `expected_exhaustive_switches` passes in enhanced switch statements whose selector types require exhaustiveness. An erroneous `break OUT;` inside a switch expression (`J19002`) still exits the named loop, leaving statements after that loop reachable (REQ-5352). The `layers` runner in `vlie-testsuite` checks the walk against the CFG's reachable blocks across Java gold fixtures. Suppressed on bodies containing lowering `Expr::Missing` nodes (`!clean_parse`).
 
@@ -105,7 +105,7 @@ Fires while typing `return expr;` when the enclosing method returns `void` or th
 
 ### J20006 SwitchExpressionCompletesNormally
 
-`Expr::Match` carries an `is_expression` flag set by lowering. The CFG builder models `yield` as a terminator to a per-switch-expression join block (`switch_join_stack`); every block-bodied arm from which control can leave the switch is recorded in `Cfg::switch_arm_blocks`, and the arm fires when `vlie_resolve::completion::reachability_from` determines that its block can complete normally (REQ-6025, REQ-6026). Using `vlie_resolve::completion::reachability_from` instead of CFG fall-through reachability avoids false positives from CFG lowering duplicating `finally` and try-with-resources cleanup blocks after diverging bodies, which would otherwise make `try (lock) { yield x; }` appear to fall off the arm. Bare arrow-expression arms yield implicitly and are not checked.
+`Expr::Match` carries an `is_expression` flag set by lowering. The CFG builder models `yield` as a terminator to a per-switch-expression join block (`switch_join_stack`); every block-bodied arm from which control can leave the switch is recorded in `Cfg::switch_arm_blocks`, and the arm fires when its walk (`vlie_resolve::completion::BodyWalks::of_root`) determines that its block can complete normally (REQ-6025, REQ-6026). Using the JLS 14.22 walk instead of CFG fall-through reachability avoids false positives from CFG lowering duplicating `finally` and try-with-resources cleanup blocks after diverging bodies, which would otherwise make `try (lock) { yield x; }` appear to fall off the arm. Bare arrow-expression arms yield implicitly and are not checked.
 
 A rule block reports at the block (`compiler.err.rule.completes.normally`). Colon-form groups fall into subsequent groups as in a switch statement, so control can only fall off past the last group: it reports once at the switch's closing brace (`compiler.err.switch.expression.completes.normally`), and a group falling into a later yielding group reports nothing. Suppressed on bodies containing `Expr::Missing` (`!clean_parse`).
 

@@ -2,7 +2,7 @@
 id: SPC-0282
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-23
 states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 ---
 
@@ -61,7 +61,7 @@ flowchart LR
 `vlie_service::selection_ranges` computes one strictly nested chain of `TextRange` values per requested offset (`REQ-9846`):
 
 1. Each LSP position converts to a UTF-8 byte offset via `PositionCodec`.
-2. The service looks up `root.token_at_offset(offset).right_biased`.
+2. The service looks up `vlie_parser::positioning::token_at_offset(root, offset).right_biased`.
 
    - If the token is non-trivia or a comment (`LINE_COMMENT`, `BLOCK_COMMENT`, `DOC_COMMENT`), its range is pushed as the innermost selection, and the ancestor walk starts at `token.parent`.
    - If the offset falls in whitespace or has no right-biased token (such as EOF or an empty file), the walk starts at the enclosing node (or `root`).
