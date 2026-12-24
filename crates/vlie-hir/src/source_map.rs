@@ -61,6 +61,10 @@ pub struct BodySourceMap<'db> {
     pub binding_names: la_arena::ArenaMap<BindingId<'db>, TextRange>,
     /// Name of the untyped property whose initializer or getter this body types.
     pub implicit_property_name: Option<TextRange>,
+    /// Where the return type of the Kotlin function this body is would be
+    /// written, the end of its parameter list, when it has an expression body
+    /// and writes none.
+    pub implicit_return_anchor: Option<rowan::TextSize>,
     /// Diagnostics emitted during body lowering, using the unified diagnostic type.
     pub diagnostics: Vec<Diagnostic>,
     /// Unresolved jump labels from Kotlin non-local returns / labeled jumps where the
@@ -76,8 +80,9 @@ pub struct BodySourceMap<'db> {
     /// outside parentheses (`f { ... }`, `f(a) { ... }`).
     pub trailing_lambda_calls: FxHashSet<ExprId<'db>>,
     /// Kotlin `Expr::Lambda` nodes of a `fun` written with an expression body
-    /// and no return type, whose type the body gives it.
-    pub implicit_return_funs: FxHashSet<ExprId<'db>>,
+    /// and no return type, whose type the body gives it, each with the end of
+    /// its parameter list, where that type would be written.
+    pub implicit_return_funs: FxHashMap<ExprId<'db>, Option<rowan::TextSize>>,
     /// Where the `{` of each Kotlin block written with braces stands, keyed by
     /// its `Expr::Block`, whose own range starts at the node's leading trivia.
     /// A lambda literal's body is written without a block of its own.

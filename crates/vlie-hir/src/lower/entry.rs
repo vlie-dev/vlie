@@ -206,6 +206,8 @@ pub(super) fn lower_kotlin_member<'db>(
         _ => {
             let params = lower_kotlin::lower_params(ctx, node);
             let body = lower_kotlin::lower_function_body(ctx, node, has_expression_body);
+            ctx.source_map.implicit_return_anchor =
+                lower_kotlin::implicit_return_anchor(node, has_expression_body);
             (params, body)
         }
     }

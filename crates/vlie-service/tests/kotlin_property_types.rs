@@ -38,7 +38,7 @@ fn kotlin_properties_get_their_types() {
         .into_iter()
         .map(|hint| (hint.offset, hint.label()))
         .collect();
-    let expected: Vec<_> = [
+    let mut expected: Vec<_> = [
         "names",
         "items",
         "memberDelegate",
@@ -55,8 +55,16 @@ fn kotlin_properties_get_their_types() {
         (TextSize::of(&text[..at]), ": List<String>".to_owned())
     })
     .collect();
-    assert_eq!(hints, expected);
+    // The fixture's expression-bodied functions show their return types.
     let getter = expected[1].0;
+    expected.extend(
+        ["sizes(a: A)", "declaredGetter(a: A)", "objectSize()"].map(|signature| {
+            let at = text.find(signature).unwrap() + signature.len();
+            (TextSize::of(&text[..at]), ": Int".to_owned())
+        }),
+    );
+    expected.sort_by_key(|(offset, _)| *offset);
+    assert_eq!(hints, expected);
     let hint = inlay_hints(db.db(), file, TextRange::empty(getter), kinds);
     assert_eq!(hint.len(), 1);
     assert_eq!(hint[0].label(), ": List<String>");

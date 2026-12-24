@@ -28,7 +28,7 @@ states:
 
 ## Scope
 
-This specification defines `textDocument/inlayHint` and `inlayHint/resolve` for Java and Kotlin: inferred type hints on untyped declarations, parameter-name hints before literal arguments, receiver and result hints in Kotlin lambdas, per-kind editor settings, lazy vs. eager resolution of label-part locations and tooltips, and `workspace/inlayHint/refresh`.
+This specification defines `textDocument/inlayHint` and `inlayHint/resolve` for Java and Kotlin: inferred type hints on untyped declarations and Kotlin expression-bodied functions, parameter-name hints before literal arguments, receiver and result hints in Kotlin lambdas, per-kind editor settings, lazy vs. eager resolution of label-part locations and tooltips, and `workspace/inlayHint/refresh`.
 
 Hover and signature help belong to `SPC-0310`, type inference belongs to `SPC-0540`, and LSP transport/capability filtering belong to `SPC-0260` and `SPC-0262`.
 
@@ -46,17 +46,18 @@ To stay within the `REQ-9882` 50 ms p95 latency budget and avoid re-inferring un
 
 ### Type hints (`HintKind::Type`)
 
-A declaration with an inferred type receives a type hint after its name (`: <Type>`, `REQ-8481`, `REQ-8482`):
+A declaration with an inferred type receives a type hint (`: <Type>`, `REQ-8481`, `REQ-8482`), after its name, or after its parameter list for a function:
 
-| Language | Emitted declarations                                                                                                                                                                                                                 |
-| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Java     | `var` locals, `var` loop variables, bare or `var` lambda parameters                                                                                                                                                                  |
-| Kotlin   | Local `val` / `var`, top-level and member properties, loop variables, destructuring entries, lambda parameters (and `it: <Type>` after a lambda's `{` when inference records a single-parameter `TypeKind::Function` for the lambda) |
+| Language | Emitted declarations                                                                                                                                                                                                                                                                          |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Java     | `var` locals, `var` loop variables, bare or `var` lambda parameters                                                                                                                                                                                                                           |
+| Kotlin   | Local `val` / `var`, class, object, and top-level properties, expression-bodied functions with no return type, loop variables, destructuring entries, lambda parameters (and `it: <Type>` after a lambda's `{` when inference records a single-parameter `TypeKind::Function` for the lambda) |
 
 Inference, formatting, and suppression rules:
 
 - Local type hints read `InferenceResult::binding_types`, which records declaration types for unread locals as well as locals that have a smart-cast type at a use.
 - Property type hints use the cycle-safe type of the initializer, delegate value, or expression-bodied getter (SPC-0560). The property name range in HIR anchors the hint, including when the requested range reaches the name alone. A getter-only property with a written getter return type has no inferred hint.
+- A Kotlin function with an expression body and no written return type, whether top-level, member, extension, local, anonymous, or declared by a local or anonymous class, shows its return type after the `)` of its parameter list, ahead of any `where` clause. A declared function reads `vlie_infer::fn_inferred_return_type`, so a type that depends on itself shows no hint; a local or anonymous function reads the inferred type of its body. Lowering records the position in `BodySourceMap` (`implicit_return_anchor`, `implicit_return_funs`), so a requested range that reaches the signature alone includes the hint.
 - Kotlin body lowering resolves written types through `vlie_def::kotlin_type_ref`, preserving function types and generic arguments so nested lambda parameters receive inferred types.
 - Types render through `vlie_infer::TypePrinter::new(db).with_kotlin_style(kotlin).with_max_depth(6)` via `display_parts`, which shares `display_type`'s formatting so hints match hover while keeping each named type part navigable via its `SymbolId`. Adjacent punctuation parts without a `SymbolId` are coalesced.
 - Any type containing `TypeKind::Error` or `TypeKind::InferVar` is suppressed (`shown`).
