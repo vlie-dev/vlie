@@ -202,7 +202,7 @@ The workspace comprises the root `vlie` crate plus 28 member crates declared in 
 | `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests                                                                                             |
 | `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate                                                   |
 | `vlie-corpus`    | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                                                          |
-| `vlie-bench`     | Local performance and server comparison tools and the reference workspace memory gate                                                                                                                            |
+| `vlie-bench`     | Performance and server comparison tools and CI memory and latency gates                                                                                                                                          |
 | `vlie-oracle`    | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`)                                                                                                              |
 
 Every development job starts through `cargo xtask <job>`, which runs `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwards `corpus`, `check-corpus`, `bench`, `oracle`, and `verdict` to their own crates in its active build profile (`REQ-9460`). Hot-loop tasks in `mise.toml` invoke `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested `cargo run` overhead while `cargo xtask <job>` remains the single CLI entry point forwarding every job. Because `vlie-xtask` links no workspace crate at all (only `anyhow`, `clap`, and `ungrammar`), `cargo xtask codegen` builds and runs even when `vlie-parser` or `vlie-common` does not compile, and edits to analysis crates leave `vlie-xtask` nothing to recompile (`REQ-9461`).
@@ -268,7 +268,7 @@ Normal analysis never starts a JVM; only build synchronization (`vlie sync`, tru
 
 ### Product targets
 
-CI enforces both RAM targets on a reference workspace. The local benchmarks measure latency targets and performance on other workspaces (`SPC-0830`).
+CI enforces both RAM targets on a reference workspace and checks latency and editing-session memory growth nightly on pinned corpus projects. The local benchmarks measure performance on other workspaces (`SPC-0830`).
 
 | Target                    | Value                                       |
 | ------------------------- | ------------------------------------------- |

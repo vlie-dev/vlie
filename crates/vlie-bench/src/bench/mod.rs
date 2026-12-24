@@ -3,7 +3,8 @@
 
 //! `cargo xtask bench`: the local performance measurements (ADR-0406).
 //!
-//! The memory gate uses a fixed reference workspace in CI. The other
+//! The memory gate uses a fixed reference workspace in CI. The nightly LSP
+//! gate measures latency and editing-session RSS on corpus projects. Other
 //! benchmarks run locally, and `vlie-testsuite` checks deterministic work
 //! counts in CI. `check` and `edit` write each
 //! run's figures to `target/bench/<revision>-<label>.json`, and `compare`
@@ -13,6 +14,7 @@
 //! `format` times formatting one file in process, and `flow` times each flow
 //! pass on every function body.
 
+mod budgets;
 mod check;
 mod compare;
 mod edit;
@@ -25,6 +27,7 @@ mod parse;
 mod probe;
 mod record;
 mod servers;
+mod soak;
 mod workspace;
 
 use anyhow::Result;

@@ -430,7 +430,7 @@ fn storm(session: &mut Session<'_>, plan: &Plan) {
     if calls.is_empty() {
         return;
     }
-    let mut flight = InFlight::new();
+    let mut flight = InFlight::new(REQUEST_TIMEOUT);
     let started = Instant::now();
     let mut sent = 0;
     while started.elapsed() < STORM_LENGTH {

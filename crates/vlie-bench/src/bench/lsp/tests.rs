@@ -109,6 +109,8 @@ fn a_failed_private_lookup_leaves_no_private_latency_in_the_record() {
             index: 0.0,
             keystrokes: vec![0.0],
             tokens: Vec::new(),
+            soak: vec![],
+            failures: vec![],
         };
         let request = (PRIVATE_REFERENCES, Class::PrivateReferences);
         run.sampled.keep(request, 0.001, &found, uri, &here);
@@ -140,9 +142,10 @@ fn a_failed_private_lookup_leaves_no_private_latency_in_the_record() {
 }
 
 #[test]
-fn only_the_private_symbol_budget_excludes_its_bound() {
+fn strict_latency_budgets_exclude_their_bound() {
     assert!(!Class::PrivateReferences.over(0.019_999));
     assert!(Class::PrivateReferences.over(0.020));
+    assert!(Class::Formatting.over(0.100));
     assert!(!Class::Syntax.over(0.020));
     assert!(!Class::Workspace.over(60.0));
 }
@@ -185,6 +188,8 @@ fn token_samples_aggregate_per_row_and_run() {
         warm_up: 0.0,
         index: 0.0,
         keystrokes: vec![0.0],
+        soak: vec![],
+        failures: vec![],
         tokens: [3.0, 1.0, 2.0]
             .iter()
             .flat_map(|took| {
@@ -212,4 +217,21 @@ fn token_samples_aggregate_per_row_and_run() {
         let sampled = row == tokens::FULL_COLD || row == tokens::DELTA_WARM;
         assert_eq!(samples("p95", row).is_some(), sampled, "{row}");
     }
+}
+
+#[test]
+fn short_document_selection_enforces_the_thousand_line_limit() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for (name, lines) in [
+        ("too-long.java", 1001),
+        ("target.java", 1000),
+        ("short.java", 999),
+    ] {
+        std::fs::write(dir.join(name), "// line\n".repeat(lines)).unwrap();
+    }
+    assert_eq!(
+        measured_file_up_to(dir, "java", SHORT_DOCUMENT_LINES),
+        Some(dir.join("target.java"))
+    );
 }

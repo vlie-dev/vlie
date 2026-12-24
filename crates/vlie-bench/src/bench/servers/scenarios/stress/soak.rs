@@ -10,19 +10,15 @@ use crate::bench::record::Unit;
 use crate::bench::servers::catalog::Spec;
 use crate::bench::servers::judge::{self, failure};
 use crate::bench::servers::outcome::Outcome;
-use crate::bench::servers::session::Session;
+use crate::bench::servers::session::{REQUEST_TIMEOUT, Session};
 use crate::facts::check;
 use crate::facts::positions::{Category, Expected, Site};
+#[cfg(test)]
 use crate::facts::schema::Pos;
 
 use super::{Doc, InFlight, ONCE, at_position, offered};
 
-/// The edits of the session, their pace, the edits between two
-/// completions, and the edits in one reported window.
-const EDITS: usize = 5000;
-const PACE: Duration = Duration::from_millis(150);
-const COMPLETION_EVERY: usize = 10;
-const WINDOW: usize = 500;
+use crate::bench::soak::{COMPLETION_EVERY, EDITS, PACE, WINDOW, space_edit, within_memory_budget};
 
 pub(super) fn run(session: &mut Session<'_>) {
     let Some(spec) = offered(session, "O1") else {
@@ -64,8 +60,7 @@ fn flat_memory_outcome(resident: &[(usize, u64)]) -> Option<Outcome> {
     let last_window = window_of(EDITS - 1);
     let first = resident.iter().find(|(w, _)| *w == 0)?.1;
     let last = resident.iter().find(|(w, _)| *w == last_window)?.1;
-    // `last * 10 <= first * 11` is `last <= 1.1 * first` in integers.
-    let flat = u128::from(last) * 10 <= u128::from(first) * 11;
+    let flat = within_memory_budget(first, last);
     Some(if flat {
         Outcome::Passed
     } else {
@@ -99,17 +94,6 @@ fn window_of(n: usize) -> usize {
     n / WINDOW
 }
 
-/// Edit `n` of the session: a space inserted at the start of `line` when
-/// `n` is even and removed when it is odd, so after an even number of edits
-/// the text is the original.
-fn space_edit(n: usize, line: u32) -> (Pos, Pos, &'static str) {
-    if n.is_multiple_of(2) {
-        (Pos(line, 0), Pos(line, 0), " ")
-    } else {
-        (Pos(line, 0), Pos(line, 1), "")
-    }
-}
-
 /// Send every edit at [`PACE`], a completion at `site` after every
 /// [`COMPLETION_EVERY`]th, when the text is the original, and record each
 /// completion under its window. Returns each finished window's end.
@@ -120,7 +104,7 @@ fn type_for_a_working_day(
     site: &Site,
     label: &str,
 ) -> Vec<(usize, Instant)> {
-    let mut flight = InFlight::new();
+    let mut flight = InFlight::new(REQUEST_TIMEOUT);
     let mut window_ends = Vec::new();
     let started = Instant::now();
     for n in 0..EDITS {
