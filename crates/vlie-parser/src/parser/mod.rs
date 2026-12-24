@@ -17,6 +17,8 @@ pub mod tree_sink;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 
+pub use kotlin::stubs::expand_kotlin_declaration_stub;
+
 pub mod test_utils;
 
 use std::marker::PhantomData;
