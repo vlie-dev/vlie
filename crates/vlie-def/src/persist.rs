@@ -21,7 +21,7 @@
 //! persistence code of its own.
 
 use std::marker::PhantomData;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
@@ -36,6 +36,12 @@ use vlie_salsa::{Db, Persisted, PersistedReader, SourceFile};
 use vlie_store::{Store, StoreError, Table};
 
 use crate::ItemTree;
+
+mod workspace;
+
+pub use workspace::{
+    workspace_store_dir, workspace_store_dir_for_toolchain, workspace_store_dir_in,
+};
 
 /// One index computed from one file and stored under its path and content
 /// hash.
@@ -261,21 +267,49 @@ impl PerFileIndex for TypeIndexPersist {
     }
 }
 
-/// The directory of a workspace's store.
-pub fn workspace_store_dir(project_root: &Path) -> PathBuf {
-    project_root.join(".vlie").join("cache").join("index")
-}
-
-/// The workspace store at `project_root`, with the tables of `indexes`
-/// brought to this build, or `None` when it can't be opened.
+/// Open the workspace's model- and toolchain-salted store in the user's cache.
 ///
-/// A store that can't be opened costs the warm start and nothing else, so
-/// the failure is logged and analysis goes on without it.
+/// The tables of `indexes` are brought to this build, or `None` is returned
+/// when the store cannot be opened.
 pub fn open_workspace_store(
     project_root: &Path,
     indexes: &[&dyn StoredIndex],
 ) -> Option<Arc<Store>> {
-    let opened = Store::shared(&workspace_store_dir(project_root)).and_then(|store| {
+    open_workspace_store_in(project_root, &vlie_common::user_cache_dir(), indexes)
+}
+
+/// The workspace store at `project_root` under `cache`, with the tables of `indexes`
+/// brought to this build, or `None` when it can't be opened.
+///
+/// A store that can't be opened costs the warm start and nothing else, so
+/// the failure is logged and analysis goes on without it.
+pub fn open_workspace_store_in(
+    project_root: &Path,
+    cache: &Path,
+    indexes: &[&dyn StoredIndex],
+) -> Option<Arc<Store>> {
+    open_workspace_store_for_model_in(
+        project_root,
+        cache,
+        vlie_project::load_workspace_model_fingerprint(project_root),
+        indexes,
+    )
+}
+
+/// Open the workspace store under an explicit Vlie cache base, using the
+/// model captured during discovery.
+pub fn open_workspace_store_for_model_in(
+    project_root: &Path,
+    cache: &Path,
+    model: u64,
+    indexes: &[&dyn StoredIndex],
+) -> Option<Arc<Store>> {
+    let jdk = vlie_stubs::detect_jdk();
+    let stdlib = vlie_stubs::detect_kotlin_stdlib();
+    let directory =
+        workspace::directory_for_model(project_root, cache, model, jdk.path(), stdlib.as_deref());
+    let opened = Store::shared_retained(&directory).and_then(|store| {
+        Store::remove_legacy_workspace_store(project_root);
         for index in indexes {
             store.use_table_version(index.table(), index.version())?;
         }

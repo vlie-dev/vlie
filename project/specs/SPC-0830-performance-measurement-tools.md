@@ -784,14 +784,13 @@ For startup evaluation, use `cargo xtask bench workspace --files 50000`
 with an output workspace of that size. The benchmark reuses the
 assembled sources and model when the output already holds
 `.vlie/project.json`. Before the first timing child it clears the
-current workspace store format under `.vlie/cache/index` and the
-benchmark library cache under `.vlie/cache/workspace-bench`. The parent
-holds a workspace benchmark lock through all children, so another
+isolated XDG cache base under `.vlie/cache/workspace-bench`, which
+contains both the salted workspace store and the library cache. The
+parent holds a workspace benchmark lock through all children, so another
 invocation measuring the same workspace waits before clearing either
-cache. The timing children share that isolated library cache, so the
-first starts with both caches empty and the later children reuse the
-data it writes. Cache reset and index write failures abort the
-measurement.
+cache. The timing children share that isolated cache base, so the first
+starts with both caches empty and the later children reuse the data it
+writes. Cache reset and index write failures abort the measurement.
 
 The report counts indexed physical source files once, even when several
 compilations use one file. It gives the first child's time to
@@ -956,8 +955,8 @@ present, and publishes SHA-256 checksums.
 
 ### Release-only optimization passes
 
-Every release build leg runs `tools/pgo.sh` on its own native runner, in
-this order:
+Every release build leg builds the thin client with plain `dist` and
+runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
 
 1. **Training projects.** The leg prepares the probe projects `pmd`,
    `vavr`, and `jackson-databind` with
@@ -965,18 +964,19 @@ this order:
    absolute jar paths and cannot move between runners. They stand for
    real use: `pmd` is the tail (one 78,148-line file), `vavr` is heavy
    generics and inference with few files, and `jackson-databind` is a
-   typical classpath-backed project. Their `vlie check` runs spend their
-   time in Salsa query execution and allocation, the branch- and
-   layout-sensitive work that PGO and BOLT target.
+   typical classpath-backed project. Their `vlied --oneshot check` runs
+   spend their time in Salsa query execution and allocation, the branch-
+   and layout-sensitive work that PGO and BOLT target.
 2. **Instrumented build.** `--profile dist` with `-C profile-generate`
    into its own target directory.
-3. **Profile collection.** `pgo.sh train` runs `vlie check --no-sync`
-   over the three projects with the instrumented binary. Exit status `0`
-   and `1` (diagnostics found) are accepted; any other status, a missing
-   project, or an empty profile directory fails the leg, because a
-   profile from a smaller workload would optimize for something else.
-   `pgo.sh merge` merges the raw profiles with the toolchain's
-   `llvm-profdata` (`rustup component add llvm-tools`).
+3. **Profile collection.** `pgo.sh train` runs
+   `vlied --oneshot check --no-sync` over the three projects with the
+   instrumented binary. Exit status `0` and `1` (diagnostics found) are
+   accepted; any other status, a missing project, or an empty profile
+   directory fails the leg, because a profile from a smaller workload
+   would optimize for something else. `pgo.sh merge` merges the raw
+   profiles with the toolchain's `llvm-profdata`
+   (`rustup component add llvm-tools`).
 4. **Optimized build.** `--profile dist` with
    `-C profile-use=<merged profile>`. The four Linux legs also link with
    `-C link-arg=-Wl,--emit-relocs`, which BOLT needs.
@@ -995,14 +995,15 @@ this order:
    a project up to three times when a dump was cut off by the exit; a
    dynamic binary writes one file per process
    (`-instrumentation-file-append-pid`). The rewritten binary must
-   answer `vlie version` before it replaces the original. The macOS and
-   Windows legs skip BOLT.
+   answer `vlied --build-id` before it replaces the original. The macOS
+   and Windows legs skip BOLT.
 
-The signing, version-line, static-linkage, and packaging steps run on
-the final optimized binary. A manual `Release` run with the `measure`
-input builds the plain `dist` binary of `linux-x64-glibc` too and writes
-the best-of-five wall time of both on the training projects and their
-ratio to the job summary (`pgo.sh compare`).
+Signing, version and build identity verification, static linkage checks
+on musl, and packaging cover both final executables. A manual `Release`
+run with the `measure` input builds the plain `dist` engine of
+`linux-x64-glibc` too and writes the best-of-five wall time of both on
+the training projects and their ratio to the job summary
+(`pgo.sh compare`).
 
 ### Semantic validator check gating (`J09010`)
 

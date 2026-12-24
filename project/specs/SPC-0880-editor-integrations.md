@@ -150,12 +150,23 @@ a plugin launches, bundled, downloaded or on `PATH`, serves only with
 that sibling from the same build. A lone `vlie` exits `2` with a
 broken-installation error on stderr (`SPC-0750`).
 
+VS Code and coc-vlie check for a sibling engine file before accepting a
+candidate. On Unix they resolve a client symlink and look for `vlied`
+beside the target. On Windows they look for `vlied.exe` beside the
+candidate path, including when that path is a symlink. The client uses
+the same lookup and compares the build IDs when it starts the engine.
+
 **Binary resolution order**:
 
 1. User-configured binary path (e.g., `vlie.server.path`).
-2. The binary bundled with the plugin or downloaded from the GitHub
-   release tagged `v<version>` matching the plugin's exact version —
-   never "latest" (`REQ-9967`, `REQ-9970`).
+2. The installation for the plugin's exact version (`REQ-9967`,
+   `REQ-9970`). A plugin that downloads an archive uses the GitHub
+   release tagged `v<version>` for its own version and never uses the
+   latest release in its place. VS Code uses the pair bundled in the
+   platform VSIX. coc-vlie uses its cache, the matching archive in the
+   npm package, or a release download, in that order. Zed uses an
+   unpacked installation in its working directory or downloads the
+   matching release (`SPC-0888`).
 3. `vlie` on `PATH`.
 
 **Server environment variables**
@@ -168,7 +179,7 @@ broken-installation error on stderr (`SPC-0750`).
 | `KOTLIN_STDLIB`, `KOTLIN_HOME` | Kotlin standard library JAR path or installation directory.                                                                                                                                                                                                                                                                                            | Project's own dependency on `kotlin-stdlib`          |
 | `VLIE_LOG`                     | `tracing` `EnvFilter` directive (e.g., `vlie_lsp=debug`); falls back to `RUST_LOG`.                                                                                                                                                                                                                                                                    | `warn`                                               |
 | `VLIE_PHASES`                  | When set, enables phase-span timing reported in `vlie/metrics` as `phaseTimesMs`.                                                                                                                                                                                                                                                                      | Disabled (`phaseTimesMs: null`)                      |
-| `XDG_CACHE_HOME`               | Base cache directory for stub caches and extracted library files (`vlie/library`).                                                                                                                                                                                                                                                                     | `$HOME/.cache`, then system temp dir                 |
+| `XDG_CACHE_HOME`               | Base cache directory for workspace indexes, stub caches, and extracted library files (`vlie/library`).                                                                                                                                                                                                                                                 | `$HOME/.cache`, then system temp dir                 |
 | `XDG_CONFIG_HOME`              | Base configuration directory for the per-user workspace trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`, `SPC-0160`). Ignored if it resolves inside the workspace; no workspace is trusted from the list when unset and no home directory is known.                                                                                                     | `$HOME/.config` (`%USERPROFILE%\.config` on Windows) |
 
 `initialize` reads two `initializationOptions` keys:
@@ -313,9 +324,9 @@ starts `vlie lsp` from PATH and delegates analysis to the server.
   `vlie lsp` for Java and Kotlin in the binary resolution order above
   and forwards `lsp.vlie` settings (`SPC-0888`).
 - Vim uses the `coc-vlie` extension for coc.nvim, which resolves the
-  binary and downloads the matching release, or ALE linters over
-  `vlie check` and `vlie lsp` (`SPC-0886`). The coc.nvim extension opens
-  the Vlie output channel for **Show Log**.
+  pair from an installation, its bundle, or the matching release, or ALE
+  linters over `vlie check` and `vlie lsp` (`SPC-0886`). The coc.nvim
+  extension opens the Vlie output channel for **Show Log**.
 - Sublime Text loads the `LSP-vlie` package through LSP and selects Java
   and Kotlin syntax scopes. The package supplies a restart command in
   the command palette and shares the workspace version.

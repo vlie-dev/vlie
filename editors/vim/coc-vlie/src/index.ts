@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+import { join } from "node:path";
 import {
   commands,
   type Disposable,
@@ -56,6 +57,7 @@ export async function activate(context: ExtensionContext): Promise<void> {
     version: VERSION,
     download: config.get<boolean>("server.download", true),
     storage: context.storagePath,
+    bundle: join(context.extensionPath, "server"),
     platform: platform(),
     arch: arch(),
     libc: libc(),

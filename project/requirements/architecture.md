@@ -342,15 +342,15 @@ duplicate import resolution or cyclic optional features.
 
 - class: operational
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 
 Vlie MUST ship a thin client executable (`vlie`) and a multiplexed
-per-user daemon executable (`vlied`) that auto-starts lazily on first
-CLI, LSP, or MCP request, proxies stdio sessions concurrently across
-workspaces, shuts down after configurable inactivity, and supports
-host-to-container path translation and opt-in TLS-authenticated
-multi-user remote mode.
+per-user daemon executable (`vlied`) as a matching sibling pair. The
+daemon auto-starts lazily on first CLI, LSP, or MCP request, proxies
+stdio sessions concurrently across workspaces, shuts down after
+configurable inactivity, and supports host-to-container path translation
+and opt-in TLS-authenticated multi-user remote mode.
 
 ## REQ-8660
 

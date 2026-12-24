@@ -11,6 +11,7 @@ use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
+use vlie::BUILD_ID;
 use vlie::cli::{
     BenchScenario, BuildSystem, CaptureArg, Commands, Invocation, OutputFormat, SeverityFloor,
 };
@@ -123,10 +124,6 @@ fn report_alloc_stats() {
 /// command but `vlie lsp` sets it; the language server recovers from the
 /// panics of its request handlers and keeps the protocol's exit codes.
 static EXIT_ON_PANIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// The identity of this engine, from the engine package's own build script
-/// (`REQ-0768`).
-const BUILD_ID: &str = env!("VLIE_BUILD_ID");
 
 /// The engine's own line when it is started without a command to run.
 const USAGE: &str = "usage: vlied --oneshot <command> ... | vlied --build-id";

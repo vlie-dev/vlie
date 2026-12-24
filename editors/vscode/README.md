@@ -4,7 +4,9 @@ The Visual Studio Code extension for
 [Vlie](https://github.com/vlie-dev/vlie), a language server that
 formats, lints, analyzes, navigates and refactors Java and Kotlin
 without running a JVM. The extension starts `vlie lsp` and connects the
-editor to it.
+editor to it. Platform packages bundle both `vlie` and `vlied`. If you
+set `vlie.server.path` or use `PATH`, keep the matching `vlied` beside
+the `vlie` executable.
 
 It lives in `editors/vscode/` of the `vlie` repository, and its design
 is in the repository's record:
@@ -56,7 +58,7 @@ eight archives and its `SHA256SUMS` in one directory and run:
 npm run package -- --assets <directory>
 ```
 
-The packages land in `out/`, one per platform with the matching server
-inside.
+The packages land in `out/`, one per platform with both matching
+executables inside.
 
 Licensed under the [Apache License, Version 2.0](LICENSE).

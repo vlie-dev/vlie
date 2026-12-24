@@ -309,6 +309,13 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   `DEFAULT_STACK_MIB = 256` MiB (overridable via `VLIE_STACK_SIZE`
   within `64..=4096` MiB) so `MAX_DEPTH = 2_000` frames across nested
   debug-build walks do not overflow.
+- **Default-size stacks**: Parser and HIR lowering recurse up to
+  `MAX_DEPTH` and need the worker stack. Once a file's bodies are
+  lowered, `syntax_diagnostics`, `semantic_diagnostics`,
+  `hir_diagnostics` and `file_flow_diagnostics` handle code nested past
+  `MAX_DEPTH` HIR levels on a 2 MiB thread, the Rust runtime's default.
+  The `deep_analysis` tests in `crates/vlie-analysis/src/hir.rs` cover
+  Java and Kotlin.
 
 ## Failure paths
 

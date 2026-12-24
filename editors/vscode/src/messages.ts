@@ -16,12 +16,19 @@ export function releaseUrl(version: string): string {
 export function missingServerMessage(tried: Tried[], ownVersion: string): string {
   const places = tried.filter((t) => t.source !== "path").map((t) => `${t.path} (${t.reason})`);
   const onPath = tried.filter((t) => t.source === "path");
-  const printsOther = onPath.some((t) => t.reason !== "doesn't run");
-  places.push(
+  const reasons = new Set(onPath.map(({ reason }) => reason));
+  const failures = [];
+  if (reasons.has("has no sibling engine")) {
+    failures.push("a client is missing its sibling `vlied`");
+  }
+  if (reasons.has("doesn't print `vlie <version>`")) {
+    failures.push("a client doesn't print `vlie <version>`");
+  }
+  const summary =
     onPath.length === 0
-      ? "`vlie` on PATH (PATH is empty)"
-      : `\`vlie\` on PATH (${printsOther ? "found, but it doesn't print `vlie <version>`" : `in none of its ${onPath.length} directories`})`,
-  );
+      ? "PATH is empty"
+      : failures.join(", and ") || `in none of its ${onPath.length} directories`;
+  places.push(`\`vlie\` on PATH (${summary})`);
   return `Vlie found no server it could run. It looked at ${places.join(", ")}. Install vlie ${ownVersion} from ${releaseUrl(ownVersion)}, or set vlie.server.path.`;
 }
 

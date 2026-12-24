@@ -97,7 +97,7 @@
           "vlie.server.path": {
             "type": "string",
             "default": "",
-            "description": "The `vlie` binary to start. Empty uses the binary this extension bundles, then `vlie` on `PATH`."
+            "description": "The `vlie` executable to start. It needs a sibling `vlied`. Empty uses the bundled pair, then searches `PATH` for `vlie`."
           },
           "vlie.server.env": {
             "type": "object",

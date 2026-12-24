@@ -332,6 +332,7 @@ pub(crate) fn start() -> (TestClient, tokio::task::JoinHandle<i32>) {
 pub(crate) fn start_with_trust_dir(
     trust_dir: Option<std::path::PathBuf>,
 ) -> (TestClient, tokio::task::JoinHandle<i32>) {
+    let cache = crate::workspace_cache_dir();
     let (client, server) = tokio::io::duplex(1 << 20);
     let (server_read, server_write) = tokio::io::split(server);
     // The server's main loop parses as edits arrive, so it runs on a thread
@@ -343,10 +344,13 @@ pub(crate) fn start_with_trust_dir(
                 .enable_all()
                 .build()
                 .unwrap()
-                .block_on(vlie_lsp::serve_with_trust_config_dir(
+                .block_on(vlie_lsp::serve_with(
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
-                    trust_dir,
+                    |state| {
+                        state.set_workspace_cache_dir(cache);
+                        state.set_trust_config_dir(trust_dir);
+                    },
                 ))
                 .unwrap()
         })
@@ -1156,7 +1160,9 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
     };
     let root = folder.canonicalize().unwrap();
     let indexes = vlie_service::workspace_indexes();
-    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let store =
+        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+            .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
     let text = "class Disk {}";
@@ -1304,7 +1310,9 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
         std::fs::write(&b, "class B {}").unwrap();
     }
     let indexes = vlie_service::workspace_indexes();
-    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let store =
+        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+            .unwrap();
     let key = |path: &std::path::Path, text: &str| {
         vlie_store::file_key(
             &vlie_common::logical_path(path),
@@ -1496,7 +1504,9 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
     std::fs::write(&output, "class Out {}").unwrap();
     std::fs::write(&script, "plugins { java }").unwrap();
     let indexes = vlie_service::workspace_indexes();
-    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let store =
+        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+            .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let key = |path: &std::path::Path, text: &str| {
         vlie_store::file_key(
@@ -5571,7 +5581,8 @@ async fn completion_ranks_by_usage_after_the_background_collection() {
     }
     assert_eq!(ranked, ["beta", "alpha"]);
     assert!(
-        workspace.path().join(".vlie/cache/index").exists(),
+        vlie_def::persist::workspace_store_dir_in(workspace.path(), &crate::workspace_cache_dir())
+            .exists(),
         "the collection writes the usage lists to the workspace store"
     );
 }

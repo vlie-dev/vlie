@@ -26,7 +26,10 @@ scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir -p "$scratch/config" "$scratch/data/extensions"
 
-# The user's own settings: the server to run, and no download.
+# Release testing uses the shipped archive. Local testing supplies its build.
+if [ "${VLIE_COC_USE_BUNDLE:-0}" = 1 ]; then
+  vlie=
+fi
 cat > "$scratch/config/coc-settings.json" <<JSON
 {
   "vlie.server.path": "$vlie",

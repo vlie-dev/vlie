@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The build script of both `vlie` and `vlied`. It sets `VLIE_BUILD_ID`, the
-//! identity `vlie` requires its sibling engine to share (`REQ-0768`):
+//! Sets `VLIE_BUILD_ID` in the root `vlie` package. Both executables get their
+//! build identity from the `vlie` library (`REQ-0768`). The format is
 //! `<version>+<commit>.<profile>.store<format>`.
 //!
 //! The commit comes from `VLIE_BUILD_COMMIT` when set, else from the Git

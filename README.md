@@ -69,17 +69,19 @@ behavior and coverage.
 
 ## Try it
 
-Download a matching binary from
-[GitHub Releases](https://github.com/vlie-dev/vlie/releases) when
-available. Releases with attestations list the command that verifies a
-single download (`gh attestation verify <asset> --repo vlie-dev/vlie`,
-GitHub CLI 2.68 or later) in their notes.
+Download the archive for your platform from
+[GitHub Releases](https://github.com/vlie-dev/vlie/releases). Extract it
+and keep `vlie` and `vlied` together in the same directory. Both names
+end in `.exe` on Windows. Releases with attestations list the
+verification command in their notes
+(`gh attestation verify <asset> --repo vlie-dev/vlie`, GitHub CLI 2.68
+or later).
 
 On macOS, check a download with
 `tools/verify-macos-release.sh <dir> <version> <platform>` from a
-checkout of this repository with Python 3 available. It checks the
-archive checksum, verifies the Developer ID signature and Apple
-notarization of signed binaries, and runs the Java and Kotlin CLI and
+checkout of this repository with Python 3 and `jq` available. It checks
+the archive checksum and both build IDs, verifies both Developer ID
+signatures and Apple notarization, and runs the Java and Kotlin CLI and
 LSP smoke test. The release notes record the result for Intel and Apple
 Silicon and identify unsigned binaries whose signatures could not be
 verified.
@@ -107,8 +109,8 @@ and run the verification with the signer named in the notes
 ./tools/verify-windows-release.ps1 -Archive vlie-<version>-win32-x64.zip -Subject '<signer>'
 ```
 
-It fails unless the checksum matches and `vlie.exe` carries a valid
-Authenticode signature, a trusted timestamp, and that signer.
+It fails unless the checksum matches and both executables have valid
+Authenticode signatures, trusted timestamps, and the expected signer.
 
 For a Maven or Gradle project with no synced model, `vlie check` prints
 a hint to run `vlie sync --trust` if the workspace is untrusted. Until a
@@ -150,6 +152,14 @@ setup. It reports the JDKs, Kotlin standard library, build launcher,
 workspace trust, model freshness, stores, and configuration without
 running a build or writing to disk. Add `--format json` for a report to
 attach to a bug.
+
+Workspace indexes for `vlie check` and `vlie lsp` live in the user cache
+(`$XDG_CACHE_HOME/vlie/index`, or `~/.cache/vlie/index` on Unix when
+unset). Each project retains recent toolchain-specific indexes so
+switching JDK or Kotlin versions can reuse a warm index when switching
+back. `vlie doctor` reports the discovered store location and size,
+marking the path unconfirmed when macOS system JDK discovery is
+unconfirmed.
 
 Maven and Gradle still perform the build and code generation.
 `vlie sync` runs the trusted build tool to capture modules, compiler
@@ -243,11 +253,11 @@ Code, the language status item displays **Vlie: Sync failed** and lists
 affected folders until they publish a model or leave the workspace.
 
 - [VS Code](editors/vscode/README.md) has a platform-specific VSIX with
-  the matching server inside. Install the VSIX for the workspace host's
-  platform.
+  the matching `vlie` and `vlied` pair. Install the VSIX for the
+  workspace host's platform.
 - [Vim](editors/vim/README.md) has the `coc-vlie` extension for coc.nvim
-  (`:CocInstall coc-vlie`, naming the version for a pre-release) and ALE
-  linters.
+  (`:CocInstall coc-vlie`, naming the version for a pre-release), with
+  the matching pair bundled for each release platform, and ALE linters.
 - [Zed](editors/zed/README.md) has a WebAssembly extension that starts
   `vlie lsp` from a setting, the matching release, or `PATH`.
 - [Neovim](editors/neovim/README.md), [Emacs](editors/emacs/README.md),

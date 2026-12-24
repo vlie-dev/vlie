@@ -5,7 +5,6 @@
 //! source set's file is read in every compilation that refines it.
 
 use std::path::Path;
-use std::process::Command;
 
 use serde_json::{Value, json};
 
@@ -104,7 +103,7 @@ fn check(root: &Path) -> Vec<String> {
 /// root must give its probe's error in every compilation, so a project whose
 /// model is rejected or whose files aren't read fails here.
 fn diagnostics(root: &Path) -> Vec<Value> {
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--no-sync", "--quiet", "--format", "json"])
         .arg(root)
         .output()

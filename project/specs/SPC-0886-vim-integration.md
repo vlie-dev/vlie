@@ -3,7 +3,7 @@ id: SPC-0886
 artifact: spec
 status: live
 revised: 2026-12-24
-states: [REQ-8830]
+states: [REQ-8830, REQ-9967]
 ---
 
 # Vim integration: coc.nvim extension and ALE linters
@@ -31,9 +31,10 @@ and hold no Java or Kotlin analysis.
 
 `editors/vim/coc-vlie/` is the npm package `coc-vlie`, installed with
 `:CocInstall coc-vlie`. The published tarball holds one bundled
-`lib/index.js`, `LICENSE`, `README.md` and `package.json`. It requires
-coc.nvim `^0.0.82` and carries the workspace's full version, including
-any stage suffix.
+`lib/index.js`, `LICENSE`, `README.md` and `package.json`, plus the
+eight platform archives and their SHA-256 sidecars in `server/`. It
+requires coc.nvim `^0.0.82` and carries the workspace's full version,
+including any stage suffix.
 
 - **Activation**: `java` and `kotlin` filetypes and the `vlie.sync`,
   `vlie.restart` and `vlie.openBuildFile` commands. The language client
@@ -42,20 +43,19 @@ any stage suffix.
   are `.vlie.toml`, `settings.gradle(.kts)`, `pom.xml`,
   `build.gradle(.kts)` and `.git`, so the server's root is the project
   and not Vim's working directory.
-- **Server lookup**, in the order of `SPC-0880`: the user-level
-  `vlie.server.path`; the `v<version>` release; `vlie` on `PATH`. A
-  candidate must print `vlie <version>` from `vlie version`. When none
-  does, the extension starts nothing and reports every place searched
-  and the release page.
-- **Release download**: the archive for the platform
-  (`linux-{x64,arm64}-{glibc,musl}`, `darwin-{x64,arm64}`,
-  `win32-{x64,arm64}`) is checked against its `.sha256` file, only the
-  binary is unpacked, its version is checked, and it is moved into the
-  extension's storage, keyed by version and platform, in one rename. A
-  cached binary is used with no network access.
-  `vlie.server.download: false` turns downloads off.
-- **Cache repair**: a cached binary that doesn't print the extension's
-  own version is downloaded again and replaces the broken copy.
+- **Server lookup**: tries the user-level `vlie.server.path`, the
+  matching release, and `vlie` on `PATH` in order. A candidate must
+  print `vlie <version>` and have the sibling engine beside the client
+  as specified in `SPC-0880`. When no pair is accepted, coc-vlie reports
+  the searched locations and release page.
+- **Release installation**: the extension uses a working cache entry
+  first. For a missing or incomplete cache entry, it selects the
+  matching archive from the npm package or fetches that exact archive
+  and checksum from GitHub if absent. After checking SHA-256, it
+  extracts both executables into a temporary directory, checks the
+  client version, and renames the directory into storage keyed by
+  version and platform. `vlie.server.download: false` disables the
+  GitHub fetch and still allows installation from the bundled archive.
 - **Version mismatch**: a server from the setting or `PATH` whose major
   or minor version differs from the extension's, or that reports none,
   is warned about once per activation and keeps running (`REQ-9968`).
@@ -118,10 +118,11 @@ or Maven build file or `.git`, else the file's directory.
   `editors/vim/`, this specification, `SPC-0880`, `mise.toml`, `ci.yml`,
   `vim.yml` or `release.yml`, and on the full runs.
 - On a signed `v<version>` tag, the `npm-coc-vlie` job of `release.yml`
-  runs after the GitHub release is public. It builds `coc-vlie`, drives
-  the packed tarball in headless Vim against the released Linux x64
-  server, and publishes that same file with `tools/publish-coc-vlie.sh`.
-  Manual runs and pull requests publish nothing.
+  runs after the GitHub release is public. It checks the release
+  archives, packs them into `coc-vlie`, and drives the packed extension
+  in headless Vim using its bundled Linux x64 pair, and publishes that
+  same file with `tools/publish-coc-vlie.sh`. Manual runs and pull
+  requests publish nothing.
 - A stable version publishes under npm's `latest` dist-tag, which
   `:CocInstall coc-vlie` installs. A suffixed version publishes under
   `next` (`REQ-6064`, `REQ-0957`) and is installed by naming its full

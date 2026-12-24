@@ -6,7 +6,11 @@ const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 const { vlieVersion } = require("../../package.json");
 
 if (process.argv[2] === "version") {
-  process.stdout.write(`vlie ${vlieVersion}\n`);
+  const output =
+    process.argv[3] === "--json"
+      ? JSON.stringify({ version: vlieVersion, build_id: "fixture-build" })
+      : `vlie ${vlieVersion}`;
+  process.stdout.write(output + "\n");
   process.exit(0);
 }
 

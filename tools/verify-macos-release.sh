@@ -7,15 +7,16 @@
 #   tools/verify-macos-release.sh <dir> <version> <platform> [signing-status]
 #
 # <dir> holds the downloaded `vlie-<version>-<platform>.tar.gz` and SHA256SUMS.
-# The script checks the archive checksum, extracts the binary as a browser
+# The script checks the archive checksum, extracts both binaries as a browser
 # download would leave it (quarantined), and requires a Developer ID
 # Application signature under the hardened runtime that Apple has notarized,
-# then checks the version and runs the CLI and LSP smoke test using python3.
+# then checks the version and build identity with jq and runs the CLI and LSP
+# smoke test using python3.
 # <signing-status> is the platform's value in
 # build-info.json and defaults to `signed and notarized`. For `unsigned` there
-# is no signature to check, so the script leaves the binary unquarantined,
+# is no signature to check, so the script leaves the binaries unquarantined,
 # checks its checksum, architecture, version, and smoke behavior, and reports
-# the binary as not verified. It prints a final result line on success and exits
+# the pair as not verified. It prints a final result line on success and exits
 # nonzero with an `::error::` line on the first failed check.
 
 set -euo pipefail
@@ -49,9 +50,10 @@ grep -F "  $archive" SHA256SUMS | shasum -a 256 --check --status \
 
 work=$(mktemp -d) || fail "can't create a temporary directory"
 trap 'rm -rf "$work"' EXIT
+entries=$(tar -tzf "$archive" | LC_ALL=C sort)
+[ "$entries" = "$(printf '%s\n' LICENSE THIRD-PARTY-NOTICES.txt vlie vlied)" ] ||
+  fail "$archive has unexpected root contents: $entries"
 tar -xzf "$archive" -C "$work" || fail "$archive can't be extracted"
-bin="$work/vlie"
-[ -x "$bin" ] || fail "$archive holds no executable vlie at its root"
 
 arch=$(uname -m)
 case "$platform:$arch" in
@@ -59,41 +61,33 @@ case "$platform:$arch" in
   *) fail "this $arch Mac can't run a $platform binary" ;;
 esac
 
-check_version() {
-  local actual
-  actual=$("$bin" version) || fail "vlie version did not run"
-  [ "$actual" = "vlie $version" ] || fail "vlie version printed '$actual', expected 'vlie $version'"
-}
+for bin in "$work/vlie" "$work/vlied"; do
+  [ -x "$bin" ] || fail "$archive holds no executable $(basename "$bin") at its root"
+  [ "$(lipo -archs "$bin")" = "$arch" ] || fail "$(basename "$bin") is not built for $arch"
+  if [ "$signed" = false ]; then
+    continue
+  fi
+  # What Safari, Chrome, and curl-through-a-browser leave on a download.
+  xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Vlie verification;" "$bin" \
+    || fail "can't quarantine $bin"
+  codesign --verify --strict --verbose=2 "$bin" || fail "$bin: the signature does not verify"
+  details=$(codesign --display --verbose=4 "$bin" 2>&1) || fail "$bin: can't read the signature: $details"
+  printf '%s\n' "$details"
+  grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\(.*runtime' <<<"$details" \
+    || fail "$bin: the hardened runtime flag is not set"
+  grep -q '^Authority=Developer ID Application:' <<<"$details" \
+    || fail "$bin: the binary is not signed by a Developer ID Application identity"
+  grep -q '^Timestamp=' <<<"$details" || fail "$bin: the signature has no secure timestamp"
+  # A bare binary holds no stapled ticket, so this also checks for revocation.
+  codesign --verify --strict --check-notarization --test-requirement='=notarized' "$bin" \
+    || fail "$bin: Apple has not notarized the binary"
+done
 
-check_execution() {
-  check_version
-  "$tools_dir/release-smoke.sh" "$bin" || fail "release smoke test failed"
-}
+"$tools_dir/verify-server-pair.sh" "$work/vlie" "$work/vlied" "$version"
+"$tools_dir/release-smoke.sh" "$work/vlie" || fail "release smoke test failed"
 
 if [ "$signed" = false ]; then
-  check_execution
-  echo "$platform not verified: the binary is unsigned; its checksum matches and vlie $version runs"
-  exit 0
+  echo "$platform not verified: the pair is unsigned; its checksum matches and vlie $version runs"
+else
+  echo "$platform verified on $arch (macOS $(sw_vers -productVersion)): both binaries are signed, hardened, notarized, and report the same build"
 fi
-
-# What Safari, Chrome, and curl-through-a-browser leave on a download.
-xattr -w com.apple.quarantine "0083;$(printf '%x' "$(date +%s)");Vlie verification;" "$bin" \
-  || fail "can't quarantine the binary"
-
-codesign --verify --strict --verbose=2 "$bin" || fail "the signature does not verify"
-details=$(codesign --display --verbose=4 "$bin" 2>&1) || fail "can't read the signature: $details"
-printf '%s\n' "$details"
-grep -Eq '^CodeDirectory .*flags=0x[0-9a-f]+\(.*runtime' <<<"$details" \
-  || fail "the hardened runtime flag is not set"
-grep -q '^Authority=Developer ID Application:' <<<"$details" \
-  || fail "the binary is not signed by a Developer ID Application identity"
-grep -q '^Timestamp=' <<<"$details" || fail "the signature has no secure timestamp"
-# A bare binary holds no stapled ticket, so --check-notarization makes codesign
-# look the ticket up online, which also catches a revoked one.
-codesign --verify --strict --check-notarization --test-requirement='=notarized' "$bin" \
-  || fail "Apple has not notarized the binary"
-
-check_execution
-
-team=$(sed -n 's/^TeamIdentifier=//p' <<<"$details")
-echo "$platform verified on $arch (macOS $(sw_vers -productVersion)): signed by team $team, hardened runtime, notarized, vlie $version runs"

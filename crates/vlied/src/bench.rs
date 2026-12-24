@@ -130,7 +130,7 @@ pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io:
         .open(cache_dir.join("workspace-bench.lock"))?;
     lock.lock()?;
     let library_cache = cache_dir.join("workspace-bench");
-    reset_caches(&project_dir, &library_cache)?;
+    reset_caches(&library_cache)?;
     let mut timings = Vec::with_capacity(runs);
     for run in 0..runs.max(1) {
         report(format_args!("run {}/{}...", run + 1, runs.max(1)));
@@ -147,23 +147,16 @@ pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io:
     std::io::stderr().write_all(report.as_bytes())
 }
 
-fn reset_caches(project_dir: &Path, library_cache: &Path) -> std::io::Result<()> {
-    let store = vlie_def::persist::workspace_store_dir(project_dir)
-        .join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
-    // The timing children use this XDG cache base in place of the user cache.
-    for path in [store.as_path(), library_cache] {
-        match std::fs::remove_dir_all(path) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                return Err(std::io::Error::new(
-                    error.kind(),
-                    format!("clearing benchmark cache {}: {error}", path.display()),
-                ));
-            }
-        }
+fn reset_caches(cache: &Path) -> std::io::Result<()> {
+    // Both stores are isolated in the timing children's XDG cache base.
+    match std::fs::remove_dir_all(cache) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(std::io::Error::new(
+            error.kind(),
+            format!("clearing benchmark cache {}: {error}", cache.display()),
+        )),
     }
-    Ok(())
 }
 
 /// Run one child measurement in this process and print its report line to
@@ -230,7 +223,7 @@ fn measure_timings(project_dir: &Path) -> std::io::Result<WorkspaceRun> {
     }
     let files = sources(&db, &report.files_indexed);
     // Later runs can index unchanged files from the store without parsing them.
-    let store = vlied::open_store(project_dir)
+    let store = vlied::open_store(project_dir, report.model_fingerprint)
         .ok_or_else(|| std::io::Error::other("benchmark workspace store unavailable"))?;
     vlie_def::persist::load(&mut db, &store, &files, &vlie_service::workspace_indexes());
     vlie_def::workspace_type_index(&db);
@@ -625,23 +618,24 @@ mod tests {
     #[test]
     fn resetting_startup_caches_clears_previous_runs_and_preserves_other_project_data() {
         let project = tempfile::tempdir().unwrap();
-        let store_base = vlie_def::persist::workspace_store_dir(project.path());
+        let library_cache = project.path().join(".vlie/cache/workspace-bench");
+        let store_base =
+            vlie_def::persist::workspace_store_dir_in(project.path(), &library_cache.join("vlie"));
         let store = store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
         let other_format =
             store_base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION + 1));
-        let library_cache = project.path().join(".vlie/cache/workspace-bench");
         let other_cache = vlie_stubs::default_cache_dir(Some(project.path()));
         for directory in [&store, &other_format, &library_cache, &other_cache] {
             std::fs::create_dir_all(directory).unwrap();
             std::fs::write(directory.join("prior-run"), "").unwrap();
         }
 
-        reset_caches(project.path(), &library_cache).unwrap();
+        reset_caches(&library_cache).unwrap();
         assert!(!store.exists());
         assert!(!library_cache.exists());
-        assert!(other_format.join("prior-run").is_file());
+        assert!(!other_format.exists());
         assert!(other_cache.join("prior-run").is_file());
-        reset_caches(project.path(), &library_cache).unwrap();
+        reset_caches(&library_cache).unwrap();
     }
 
     #[test]

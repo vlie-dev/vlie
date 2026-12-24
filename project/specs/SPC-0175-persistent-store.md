@@ -25,11 +25,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                     |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                                                                                                               |
-| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                          |
-| Related crates       | `vlie-def` (`persist.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `subtype_edges.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
+| Field                | Value                                                                                                                                                                                                                                                                                                   |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                                                                                                                                                             |
+| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                        |
+| Related crates       | `vlie-def` (`persist.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `subtype_edges.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
 
@@ -52,10 +52,34 @@ subdirectory. LMDB (`heed`) is selected over `redb` (which copies values
 onto the heap on read) and SQLite (page-cache overhead), providing
 memory-mapped reads and non-blocking cross-process readers.
 
-| Environment          | Directory                                                                                 | Purpose                                                                                                                                          |
-| -------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Workspace store      | `<project_root>/.vlie/cache/index/format-1` (`vlie_def::persist::workspace_store_dir`)    | Per-file workspace indexes shared by `vlie check` and `vlie lsp`.                                                                                |
-| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-1` (`vlie_stubs::disk_cache::default_cache_dir(None)`) | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
+| Environment          | Directory                                                                                             | Purpose                                                                                                                                          |
+| -------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workspace store      | `$XDG_CACHE_HOME/vlie/index/<project-key>-<salt>/format-1` (`vlie_def::persist::workspace_store_dir`) | Per-file workspace indexes shared by `vlie check` and `vlie lsp`.                                                                                |
+| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-1` (`vlie_stubs::disk_cache::default_cache_dir(None)`)             | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
+
+The workspace key is the xxHash3-64 digest of the canonical project
+root. The salt is an xxHash3-64 digest of the project-model fingerprint,
+selected JDK feature and release-file digests (including explicit
+compilation JDKs), Kotlin standard-library content digest, and
+configured target versions. Both hashes use 16 hexadecimal digits. The
+model fingerprint includes the synced model when present, as well as
+convention detection with normalized module paths and order. It excludes
+the sync timestamp, build-file freshness digests, and failed-build
+reports. Source discovery captures this fingerprint and passes it to the
+CLI, benchmark, and LSP store open. Both environments use the platform
+user cache directory fallback when `XDG_CACHE_HOME` is unset.
+
+Each project retains four salted workspace stores, ordered by the last
+successful opening, recorded by a monotonically increasing sequence.
+Opening and retention serialize through a project lock in the cache
+directory. A peer waits at most two seconds to acquire the lock, then
+proceeds without the store. Pruning skips any directory whose format has
+an open recovery lease, allowing temporary excess while stores are held
+open. The process-local shared-store registry keeps opened environments
+live for the process lifetime. The project-local `.vlie/cache/index` is
+ignored. A successful open removes recognized unused LMDB format
+directories and the empty index directory. Redirected paths, open
+formats and unrelated files are preserved. No entries are copied.
 
 `vlie doctor` reports both environment directories and the sum of
 regular-file sizes without opening LMDB. It skips nested symbolic links
@@ -95,10 +119,14 @@ inference speedups barely move TTFD and doubling the classpath leaves
 TTFD unchanged). Persisted indexes must preserve both cold/warm session
 invariance and worker-count (`--jobs`) invariance (REQ-8304).
 
-- **Opening**: `open_workspace_store(project_root, indexes)` opens
-  `Store::shared` and registers each index's version via
-  `Store::use_table_version`. If the store cannot be opened, the warning
-  is logged and analysis proceeds cold.
+- **Opening**: `open_workspace_store(project_root, indexes)` uses the
+  user cache and loads the project-model fingerprint.
+  `open_workspace_store_in` accepts an explicit cache base. Both
+  delegate to
+  `open_workspace_store_for_model_in(project_root, cache, model, indexes)`,
+  which opens `Store::shared_retained` and registers each index's
+  version via `Store::use_table_version`. If the store cannot be opened,
+  the warning is logged and analysis proceeds cold.
 - **Workspace types and JVM facades**. The tracked per-file
   `indexed_file_types` projection reads the persisted type-name entry or
   collects names from the live declarations. It backdates when an edit
@@ -307,7 +335,7 @@ eviction.
 
 | Condition                                      | Current behavior                                                                                                                                          |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Store directory unavailable or LMDB open fails | `open_workspace_store` logs a warning and returns `None`; analysis runs cold without persistence.                                                         |
+| Store directory unavailable or LMDB open fails | `open_workspace_store_for_model_in` logs a warning and returns `None`; analysis runs cold without persistence.                                            |
 | Bad checksum or invalid archive                | Quarantines the store and returns a miss.                                                                                                                 |
 | Unix guard encounters `SIGBUS`                 | Marks the environment corrupt without issuing a write into the damaged map.                                                                               |
 | Another build's table version                  | Treated as a miss; other build's entries remain untouched (up to 4 retained versions per table, REQ-1162).                                                |

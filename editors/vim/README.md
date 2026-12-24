@@ -27,31 +27,34 @@ do.
 
 ### The server
 
-The extension starts the first of these that runs:
+The extension starts the first usable pair it finds. Keep a matching
+`vlied` beside any `vlie` you install yourself.
 
 1. the `vlie.server.path` setting;
-2. the release with the extension's own version, downloaded once from
-   GitHub, checked against its SHA-256 file and cached;
+2. the matching release pair in the cache or bundled with the extension.
+   If the bundle is absent, it downloads the matching archive from
+   GitHub. It verifies the SHA-256 checksum before installing either
+   archive;
 3. `vlie` on `PATH`.
 
 ### Settings
 
 Set them in `:CocConfig`:
 
-| Setting                           | Default | Meaning                                              |
-| --------------------------------- | ------- | ---------------------------------------------------- |
-| `vlie.enable`                     | `true`  | Start the server for Java and Kotlin files.          |
-| `vlie.server.path`                | `""`    | The `vlie` binary to start (user settings only).     |
-| `vlie.server.download`            | `true`  | Download the matching release when it isn't cached.  |
-| `vlie.server.env`                 | `{}`    | Environment for the server (user settings only).     |
-| `vlie.sync`                       | `"ask"` | Ask before a project sync, or run it `"automatic"`.  |
-| `vlie.formatOnSave`               | `false` | Format a document before saving it.                  |
-| `vlie.inlayHints.types`           | `true`  | Show inferred types.                                 |
-| `vlie.inlayHints.parameterNames`  | `true`  | Show parameter names before literal arguments.       |
-| `vlie.inlayHints.lambdaReceivers` | `true`  | Show what `this` is in a Kotlin lambda.              |
-| `vlie.inlayHints.lambdaReturns`   | `true`  | Show which Kotlin lambda a result belongs to.        |
-| `vlie.captureBuildDiagnostics`    | `true`  | Capture the build's own javac diagnostics on a sync. |
-| `vlie.telemetry`                  | `false` | Send telemetry events to the editor.                 |
+| Setting                           | Default | Meaning                                                      |
+| --------------------------------- | ------- | ------------------------------------------------------------ |
+| `vlie.enable`                     | `true`  | Start the server for Java and Kotlin files.                  |
+| `vlie.server.path`                | `""`    | The `vlie` binary to start (user settings only).             |
+| `vlie.server.download`            | `true`  | Download the matching release if neither cached nor bundled. |
+| `vlie.server.env`                 | `{}`    | Environment for the server (user settings only).             |
+| `vlie.sync`                       | `"ask"` | Ask before a project sync, or run it `"automatic"`.          |
+| `vlie.formatOnSave`               | `false` | Format a document before saving it.                          |
+| `vlie.inlayHints.types`           | `true`  | Show inferred types.                                         |
+| `vlie.inlayHints.parameterNames`  | `true`  | Show parameter names before literal arguments.               |
+| `vlie.inlayHints.lambdaReceivers` | `true`  | Show what `this` is in a Kotlin lambda.                      |
+| `vlie.inlayHints.lambdaReturns`   | `true`  | Show which Kotlin lambda a result belongs to.                |
+| `vlie.captureBuildDiagnostics`    | `true`  | Capture the build's own javac diagnostics on a sync.         |
+| `vlie.telemetry`                  | `false` | Send telemetry events to the editor.                         |
 
 ### Commands
 

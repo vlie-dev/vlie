@@ -110,16 +110,17 @@ TypeScript 7.0.
   `src/lookup.ts`) probes candidates in order:
 
 1. `vlie.server.path` (if non-empty after trimming),
-2. the bundled binary at `<extensionPath>/server/vlie` (`vlie.exe` on
-   Windows),
+2. the bundled pair at `<extensionPath>/server/`, starting `vlie`
+   (`vlie.exe` on Windows),
 3. each directory on `PATH`.
 
 Bundled precedes `PATH` so a stale `vlie` on `PATH` cannot silently
 override the version-matched bundled binary (developers override with
-`vlie.server.path`). A candidate is accepted only if executing
-`<candidate> version` succeeds and prints `vlie <version>` on stdout,
-turning opaque spawn failures into actionable per-candidate diagnostics
-(REQ-0902, REQ-0927).
+`vlie.server.path`). A candidate is accepted only if `vlied`
+(`vlied.exe` on Windows) exists beside the client as specified in
+`SPC-0880` and executing `<candidate> version` succeeds and prints
+`vlie <version>` on stdout, turning opaque spawn failures into
+actionable per-candidate diagnostics (REQ-0902, REQ-0927).
 
 - **Process launch:** The extension spawns `<found> lsp` with no other
   flags over stdio (omitting `TransportKind.stdio`, which would inject
@@ -370,9 +371,12 @@ ranked threats:
 
 ## Failure paths
 
+The `PATH` summary reports a missing sibling engine and invalid version
+output when it encounters those failures.
+
 | Condition                                          | Current behavior                                                                                                                                                                                                                                           |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No candidate binary runs                           | Logs and shows one error listing `vlie.server.path` (if set), the bundled path, a single `PATH` summary, and a link to `https://github.com/vlie-dev/vlie/releases/tag/v<version>` with **Open Release Page**; sets status item to `Vlie: Error` (REQ-0927) |
+| No candidate passes discovery                      | Logs and shows one error listing `vlie.server.path` (if set), the bundled path, a single `PATH` summary, and a link to `https://github.com/vlie-dev/vlie/releases/tag/v<version>` with **Open Release Page**; sets status item to `Vlie: Error` (REQ-0927) |
 | Server does not complete shutdown during a restart | Logs the failure to the `Vlie` output channel, kills the old process, ignores its later exit, and starts one replacement client whose commands, including `vlie.sync`, are registered (REQ-0928)                                                           |
 | Server exits without `shutdown`                    | Sets status item to `Vlie: Error`, shows one error with **Restart** and **Show Output**, and never restarts automatically (REQ-0928)                                                                                                                       |
 | Virtual workspace                                  | VS Code refuses activation and displays `virtualWorkspaces.description` explaining that Vlie reads files and build tools from disk (REQ-0924)                                                                                                              |

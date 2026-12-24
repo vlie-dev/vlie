@@ -2,31 +2,35 @@
 # SPDX-FileCopyrightText: 2026 Vlie Development Team
 # SPDX-License-Identifier: Apache-2.0
 
-# Build one server release archive from a final binary on any host:
+# Build one server release archive from the final binary pair on any host:
 #
-#   tools/package-server-archive.sh <platform> <version> <binary> <signing-status-file> <out-dir> <rust-target>
+#   tools/package-server-archive.sh <platform> <version> <binary-dir> <signing-status-file> <out-dir> <rust-target>
 #
 # The archive is `<out-dir>/vlie-<version>-<platform>.zip` for a `win32-*`
-# platform and `.tar.gz` for the others, with the binary (`vlie.exe` or `vlie`),
-# `LICENSE`, and `THIRD-PARTY-NOTICES.txt` at its root. The executable bit is set on the binary in a
+# platform and `.tar.gz` for the others, with `vlie` and `vlied` (with `.exe` on Windows),
+# `LICENSE`, and `THIRD-PARTY-NOTICES.txt` at its root. The executable bit is set on both binaries in a
 # `.tar.gz`, because an artifact download drops the mode. The script also
 # copies the signing status to `<out-dir>/<platform>.signing`.
 
 set -euo pipefail
 
 if [ "$#" -ne 6 ]; then
-  echo "usage: $0 <platform> <version> <binary> <signing-status-file> <out-dir> <rust-target>" >&2
+  echo "usage: $0 <platform> <version> <binary-dir> <signing-status-file> <out-dir> <rust-target>" >&2
   exit 2
 fi
 platform=$1
 version=$2
-binary=$3
+binary_dir=$3
 status_file=$4
 out=$5
 target=$6
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-[ -f "$binary" ] || { echo "::error::$platform: binary $binary is missing" >&2; exit 1; }
+suffix=
+if [[ "$platform" == win32-* ]]; then suffix=.exe; fi
+for binary in "vlie$suffix" "vlied$suffix"; do
+  [ -f "$binary_dir/$binary" ] || { echo "::error::$platform: $binary_dir/$binary is missing" >&2; exit 1; }
+done
 [ -f "$status_file" ] || { echo "::error::$platform: signing status $status_file is missing" >&2; exit 1; }
 
 stage=$(mktemp -d)
@@ -38,17 +42,17 @@ out=$(cd "$out" && pwd)
 name="vlie-$version-$platform"
 
 if [[ "$platform" == win32-* ]]; then
-  cp "$binary" "$stage/vlie.exe"
+  cp "$binary_dir/vlie.exe" "$binary_dir/vlied.exe" "$stage/"
   rm -f "$out/$name.zip"
   (cd "$stage" && python3 -I -c '
 import sys, zipfile
 with zipfile.ZipFile(sys.argv[1], "w", zipfile.ZIP_DEFLATED) as archive:
-    for entry in ("vlie.exe", "LICENSE", "THIRD-PARTY-NOTICES.txt"):
+    for entry in ("vlie.exe", "vlied.exe", "LICENSE", "THIRD-PARTY-NOTICES.txt"):
         archive.write(entry)
 ' "$out/$name.zip")
 else
-  cp "$binary" "$stage/vlie"
-  chmod 0755 "$stage/vlie"
-  tar --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" -C "$stage" vlie LICENSE THIRD-PARTY-NOTICES.txt
+  cp "$binary_dir/vlie" "$binary_dir/vlied" "$stage/"
+  chmod 0755 "$stage/vlie" "$stage/vlied"
+  tar --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" -C "$stage" vlie vlied LICENSE THIRD-PARTY-NOTICES.txt
 fi
 cp "$status_file" "$out/$platform.signing"

@@ -407,9 +407,12 @@ changed supertype.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs]
+- tests: [crates/vlie-def/src/persist/workspace.rs,
+  crates/vlie-store/tests/processes.rs, tests/it/smoke.rs,
+  tests/it/doctor_cli.rs, crates/vlied/src/doctor.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
 A persisted workspace index SHOULD live under `~/.cache/vlie/`, keyed on
 the project model and toolchain with the same salt discipline as the
