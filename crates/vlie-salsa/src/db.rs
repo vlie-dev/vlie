@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use dashmap::DashMap;
 use parking_lot::Mutex;
 use salsa::{Database, Setter};
+use smol_str::SmolStr;
 use vlie_common::FileId;
 
 use crate::{
@@ -77,8 +78,8 @@ struct Handles {
     compiler_options: Option<CompilerOptions>,
     #[returns(copy)]
     external_diagnostics: Option<crate::ExternalDiagnostics>,
-    #[returns(copy)]
-    diagnostics_config: Option<DiagnosticsConfig>,
+    #[returns(ref)]
+    diagnostics_configs: Vec<(SmolStr, DiagnosticsConfig)>,
     #[returns(copy)]
     extension_set: Option<crate::ExtensionSet>,
     #[returns(copy)]
@@ -136,8 +137,22 @@ impl VlieDatabase {
             handles: None,
         };
         let handles = Handles::builder(
-            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Vec::new(),
+            None,
+            None,
         )
         .durability(salsa::Durability::HIGH)
         .new(&db);
@@ -419,18 +434,31 @@ impl VlieDatabase {
         }
     }
 
-    /// Returns the stored diagnostics-configuration input handle, if one has been set.
+    /// The fallback diagnostic configuration, also used by single-project CLI callers.
     pub fn diagnostics_config(&self) -> Option<DiagnosticsConfig> {
-        self.handles()?.diagnostics_config(self)
+        self.diagnostics_configs()
+            .first()
+            .map(|(_, config)| *config)
     }
 
-    /// Store the diagnostics-configuration input handle in the database.
+    /// The folder configurations in workspace order, with the first as fallback.
+    pub fn diagnostics_configs(&self) -> &[(SmolStr, DiagnosticsConfig)] {
+        self.handles()
+            .map_or(&[], |handles| handles.diagnostics_configs(self))
+    }
+
+    /// Install one configuration for a single-project analysis.
     pub fn set_diagnostics_config(&mut self, config: DiagnosticsConfig) {
+        self.set_diagnostics_configs(vec![(SmolStr::default(), config)]);
+    }
+
+    /// Replace the ordered folder configuration handles, keyed by canonical logical paths.
+    pub fn set_diagnostics_configs(&mut self, configs: Vec<(SmolStr, DiagnosticsConfig)>) {
         if let Some(handles) = self.handles() {
             handles
-                .set_diagnostics_config(self)
+                .set_diagnostics_configs(self)
                 .with_durability(salsa::Durability::HIGH)
-                .to(Some(config));
+                .to(configs);
         }
     }
 
@@ -605,8 +633,8 @@ impl crate::Db for VlieDatabase {
         VlieDatabase::set_external_diagnostics(self, diagnostics);
     }
 
-    fn diagnostics_config(&self) -> Option<DiagnosticsConfig> {
-        VlieDatabase::diagnostics_config(self)
+    fn diagnostics_configs(&self) -> &[(SmolStr, DiagnosticsConfig)] {
+        VlieDatabase::diagnostics_configs(self)
     }
 
     fn set_diagnostics_config(&mut self, config: DiagnosticsConfig) {

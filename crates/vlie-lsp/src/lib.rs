@@ -23,6 +23,9 @@
 //! | That edit runs from the first changed byte to the last. | a pure data structure or algorithm | REQ-8019 | `document::tests::the_coalesced_edit_spans_only_changed_bytes` |
 //! | An unchanged or empty change batch writes no input. | incremental recomputation | REQ-8796 | `document::tests::an_unchanged_or_empty_batch_writes_nothing` |
 //! | An incomplete report prevents import removal on offer and resolve. | an error path that no source file can reach | REQ-9931 | `actions::tests::partial_reports_refuse_import_removal_at_offer_and_resolve` |
+//! | Cancelled and failed scans preserve workspace folder configuration order. | configuration, project-model or command-line parsing | REQ-9944 | `server::tests::an_interrupted_first_scan_preserves_workspace_config_order` |
+//! | A symlinked workspace reads configuration from its client path. | configuration, project-model or command-line parsing | REQ-9950 | `workspace::tests::a_symlinked_workspace_uses_the_clients_config_ancestors` |
+//! | A config event updates only folders whose nearest configuration changes. | configuration, project-model or command-line parsing | REQ-9950 | `workspace::tests::only_folders_reached_by_a_changed_config_are_updated` |
 
 pub mod actions;
 pub mod assist;

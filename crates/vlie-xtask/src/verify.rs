@@ -900,7 +900,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
         }
     }
 
-    // 5. vlie-testsuite meta checks (coverage, counterparts, requirements, fixpoint, projects, counts, disabled_checks)
+    // 5. vlie-testsuite record checks and isolated execution counters.
     if (tier == Tier::Push || scope.run_meta_testsuite)
         && !(tier == Tier::Push && runner.has_nextest)
     {
@@ -913,12 +913,14 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
             "counts",
             "--test",
             "disabled_checks",
+            "--test",
+            "folder_diagnostics",
             "--",
             "--test-threads",
         ]);
         cmd_args.push(jobs_str.clone());
         if !runner.run_cmd(
-            "testsuite meta (meta/counts/disabled)",
+            "testsuite meta (record and execution counters)",
             cargo,
             &cmd_args,
             &cargo_env,

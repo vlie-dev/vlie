@@ -1,0 +1,22 @@
+## Source
+//! tests: J50001 configured-nested-source
+//! enable: J50002
+//! verdict: javac 25.0.5 accept h=c3bc418acde8e3c2
+// ===== file: helpers/Helper.java =====
+package helpers;
+public class Helper {}
+// ===== file: nested/app/User.java =====
+package app;
+import helpers.Helper;
+//~^ J50001
+class User {
+    void f() {
+        int unused = 1;
+        //  ^ J50002 local-never-read
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J50001    UnusedImport                         Import 'helpers.Helper' is never used. Remove it.   9:1..9:23     "import helpers.Helper;"
+J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  13:13..13:19  "unused"

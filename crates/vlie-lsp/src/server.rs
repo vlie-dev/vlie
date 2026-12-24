@@ -286,9 +286,9 @@ pub struct ServerState {
     pub(crate) change_fault: Option<fn(DocumentChange, &str, Option<&str>)>,
     /// The refreshes waiting to go out (ADR-0461).
     pub(crate) refresh: crate::refresh::Refresh,
-    /// The `.vlie.toml` configuration in force, `None` until indexing
-    /// applies one to the database (ADR-0468).
-    pub(crate) project_config: Option<vlie_project::Config>,
+    /// The `.vlie.toml` configuration of each workspace folder in root order.
+    /// The first also supplies language versions, extensions and analysis settings.
+    project_configs: Vec<(PathBuf, vlie_project::Config)>,
     /// The `[format]` tables of the nearest `.vlie.toml` of each file, read
     /// on demand: formatting answers before indexing ends and for files
     /// outside the first folder.
@@ -356,7 +356,7 @@ impl ServerState {
             #[cfg(test)]
             change_fault: None,
             refresh: crate::refresh::Refresh::default(),
-            project_config: None,
+            project_configs: Vec::new(),
             format_configs: vlie_project::FormatConfigs::default(),
             idle: crate::idle::Idle::default(),
             classpath_prefetch: vlie_stubs::Prefetch::default(),
@@ -737,6 +737,10 @@ impl ServerState {
     /// replaced stays: apply what the watchers reported while it ran, and
     /// start the scanner the indexing stopped (REQ-8633, REQ-1095).
     fn scan_left_database(&mut self) {
+        if self.initialize_project_configs() {
+            crate::watch::refresh_config_watch(self);
+            delivery::configuration_changed(self);
+        }
         crate::workspace::replay_buffered(self);
         crate::watch::start_scanner(self);
     }
@@ -796,11 +800,10 @@ impl ServerState {
                 self.usages.add_store(&folder, store, report.files_indexed);
             }
         }
-        self.project_config = None;
+        self.project_configs.clear();
+        self.db.set_diagnostics_configs(Vec::new());
         let root = roots.first().cloned();
-        if let Some(root) = &root {
-            self.apply_project_config(root);
-        }
+        self.initialize_project_configs();
         self.reapply_open_documents();
         crate::workspace::resync_after_indexing(self);
         crate::workspace::replay_buffered(self);
@@ -937,66 +940,99 @@ impl ServerState {
         }
     }
 
-    /// The diagnostic configuration `config` gives, as an input of the
-    /// current database. It is an input, so a database replaced by a reload
-    /// or a rebuild needs a new one.
-    pub(crate) fn diagnostics_config(
-        &self,
-        config: &vlie_project::Config,
-    ) -> vlie_salsa::DiagnosticsConfig {
-        // An editor shows every level; the client filters.
-        vlie_workspace::diagnostics_config(&self.db, config, None)
+    /// The first folder's configuration supplies workspace-wide analysis settings.
+    pub(crate) fn project_config(&self) -> Option<&vlie_project::Config> {
+        self.project_configs.first().map(|(_, config)| config)
     }
 
-    /// Make `config` the diagnostic configuration in force: the database's
-    /// input, which decides which checks run at all, as `vlie check` sets
-    /// it, and delivery's, which resolves each code's level (REQ-9950).
-    pub(crate) fn install_diagnostics_config(&mut self, config: vlie_salsa::DiagnosticsConfig) {
-        self.db.set_diagnostics_config(config);
-        self.delivery.set_config(Some(config));
-    }
-
-    /// Load the `.vlie.toml` that `root` and its ancestors hold and, when it
-    /// differs from the configuration in force, set the language versions
-    /// and every code's severity from it (REQ-9950). Returns whether the
-    /// configuration changed.
-    ///
-    /// Severities come from the first folder's `.vlie.toml`, as `vlie check`
-    /// reads it, because the diagnostic configuration is one input for the
-    /// whole database. A malformed file is shown and the defaults hold,
-    /// because an editor session can't stop at a bad config the way a check
-    /// does.
-    pub(crate) fn apply_project_config(&mut self, root: &Path) -> bool {
-        let config = match vlie_project::load_from(root) {
-            Ok(config) => {
-                window::clear_condition(self, "config");
-                config
-            }
-            Err(e) => {
-                window::show_once(
-                    self,
-                    "config",
-                    format!("Vlie ignores .vlie.toml until it is fixed: {e}"),
-                );
-                vlie_project::Config::default()
-            }
-        };
-        if self.project_config.as_ref() == Some(&config) {
+    /// Install every folder's configuration in workspace order when the
+    /// database has none, including when indexing ends without a source scan.
+    fn initialize_project_configs(&mut self) -> bool {
+        if !self.project_configs.is_empty() {
             return false;
         }
-        self.internal_change();
-        self.before_db_mutation(Update::Configuration);
-        vlie_workspace::apply_language_versions(&mut self.db, &config);
-        // The same extension set `vlie check` loads, with each refused one
-        // in the server's log (REQ-1457, REQ-1459).
-        for refused in vlie_workspace::apply_extensions(&mut self.db, &config, root) {
-            tracing::warn!("{refused}");
+        let mut changed = false;
+        for index in 0..self.roots.len() {
+            changed |= self.apply_project_config(index);
         }
-        let diagnostics = self.diagnostics_config(&config);
-        self.install_diagnostics_config(diagnostics);
-        self.project_config = Some(config);
-        crate::idle::size_memos(self);
-        true
+        changed
+    }
+
+    /// Reload the configurations reached by a watched change. Initialize all
+    /// folders first if the change arrives before the first scan installs them.
+    pub(crate) fn reload_project_configs(&mut self, reaches: impl Fn(&Path) -> bool) -> bool {
+        if self.project_configs.is_empty() {
+            return self.roots.iter().any(|root| reaches(root))
+                && self.initialize_project_configs();
+        }
+        let mut changed = false;
+        for index in 0..self.roots.len() {
+            if reaches(&self.roots[index]) {
+                changed |= self.apply_project_config(index);
+            }
+        }
+        changed
+    }
+
+    /// Load the `.vlie.toml` for the workspace folder at `index` (REQ-9944,
+    /// REQ-9950). The first workspace folder supplies project-wide settings.
+    /// A malformed configuration file is shown once and defaults apply.
+    fn apply_project_config(&mut self, index: usize) -> bool {
+        let root = self.roots[index].clone();
+        let canonical_root = Vfs::canonical_path(&root);
+        let config = match vlie_project::find_config_file(&root) {
+            Some(path) => {
+                let key = format!("config:{}", Vfs::canonical_path(&path).display());
+                match vlie_project::load(&path) {
+                    Ok(config) => {
+                        window::clear_condition(self, &key);
+                        config
+                    }
+                    Err(e) => {
+                        window::show_once(
+                            self,
+                            &key,
+                            format!("Vlie ignores .vlie.toml until it is fixed: {e}"),
+                        );
+                        vlie_project::Config::default()
+                    }
+                }
+            }
+            None => vlie_project::Config::default(),
+        };
+        let previous = self.project_configs.get(index).map(|(_, config)| config);
+        let lint_changed = previous.is_none_or(|old| old.lint != config.lint);
+        let workspace_changed = index == 0 && previous.is_none_or(|old| old != &config);
+        if lint_changed || workspace_changed {
+            self.internal_change();
+            self.before_db_mutation(Update::Configuration);
+        }
+        if workspace_changed {
+            vlie_workspace::apply_language_versions(&mut self.db, &config);
+            for refused in vlie_workspace::apply_extensions(&mut self.db, &config, &root) {
+                tracing::warn!("{refused}");
+            }
+        }
+        if lint_changed {
+            // An editor shows every level; the client filters.
+            let diagnostics = vlie_workspace::diagnostics_config(&self.db, &config, None);
+            let mut configs = self.db.diagnostics_configs().to_vec();
+            if let Some((_, entry)) = configs.get_mut(index) {
+                *entry = diagnostics;
+            } else {
+                configs.push((vlie_common::logical_path(&canonical_root), diagnostics));
+            }
+            self.db.set_diagnostics_configs(configs);
+        }
+        if let Some((_, entry)) = self.project_configs.get_mut(index) {
+            *entry = config;
+        } else {
+            self.project_configs.push((root, config));
+        }
+        if workspace_changed {
+            crate::idle::size_memos(self);
+        }
+        lint_changed || workspace_changed
     }
 
     fn flush_workspace_stores(
@@ -1045,10 +1081,7 @@ impl ServerState {
         self.rebuilds.reloaded();
         self.db = VlieDatabase::new();
         self.vfs = Vfs::new();
-        // The diagnostics configuration is an input of the old database; the
-        // next indexing sets one in the new database.
-        self.delivery.set_config(None);
-        self.project_config = None;
+        self.project_configs.clear();
         let mut renumbered = Vec::with_capacity(texts.len());
         for (path, text) in texts {
             let language = language_of(&path);

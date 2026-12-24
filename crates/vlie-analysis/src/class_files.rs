@@ -524,7 +524,17 @@ fn compilation_check_enabled(
     versions: &vlie_common::TargetVersions,
 ) -> bool {
     let javac = vlie_salsa::javac_options_of(db, from);
-    vlie_salsa::check_enabled_in_compilation(db, kind, &javac, versions)
+    let module = db
+        .module_assignments()
+        .and_then(|assignments| assignments.module_of(db, from));
+    vlie_salsa::check_enabled_in_compilation(
+        db,
+        module.as_ref(),
+        Some(from),
+        kind,
+        &javac,
+        versions,
+    )
 }
 
 /// The diagnostics javac gives while it reads the class file of `tid` in a

@@ -2,7 +2,7 @@
 id: SPC-0332
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-8810,
@@ -55,7 +55,7 @@ This specification states what extension code may reach, who might abuse it, how
 
 ## Extension kinds
 
-Starlark processor plugins are the only extension kind the host runs. The host loads no Starlark rule or script entry point, WebAssembly (WASI) component, or downloaded package, and it keeps no extension download, `.cwasm`, or remote-source cache. It has no daemon process: one `vlie check` or `vlie lsp` process owns one Salsa database, and its extension inputs (`ExtensionSet`, `ExtensionConfigFiles`) are fields of that database. `vlie lsp` serves several workspace folders from one database and takes extensions and configuration from the first folder, so an `always = true` plugin of that folder also runs on the other folders' Java classes and reads the configuration files found for them. The extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
+Starlark processor plugins are the only extension kind the host runs. The host loads no Starlark rule or script entry point, WebAssembly (WASI) component, or downloaded package, and it keeps no extension download, `.cwasm`, or remote-source cache. It has no daemon process: one `vlie check` or `vlie lsp` process owns one Salsa database, and its extension inputs (`ExtensionSet`, `ExtensionConfigFiles`) are fields of that database. `vlie lsp` serves several workspace folders from one database and takes extension selection from the first folder, so an `always = true` plugin of that folder also runs on the other folders' Java classes and reads the configuration files found for them. The extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
 
 ## Rules for a Starlark processor plugin
 

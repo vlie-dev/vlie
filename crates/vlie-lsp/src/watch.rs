@@ -31,7 +31,7 @@ use parking_lot::RwLock;
 use serde_json::{Value, json};
 use vlie_vfs::{
     BackgroundScanner, Debouncer, DiskSender, NativeWatcher, RawFileEvent, ScanSnapshot,
-    ScanTrigger, ScannerHandle,
+    ScanTrigger, ScannerHandle, Vfs,
 };
 
 use crate::disk_sync::{is_build_file, is_source};
@@ -73,10 +73,9 @@ pub(crate) struct Watch {
     /// The sink of the disk batcher, which the watcher and the scanner of
     /// this generation both feed. Dropping it, with theirs, ends the batcher.
     sink: Option<DiskSender>,
-    /// The extensions' configuration names and files the running watchers
-    /// cover. The native watcher reads it for every event, so a change of it
-    /// takes effect without restarting the watcher.
-    config: Arc<RwLock<ExtensionConfigWatch>>,
+    /// The configuration paths the running watchers cover. The native watcher
+    /// reads the shared set for every event, so changes take effect in place.
+    config: Arc<RwLock<ConfigWatch>>,
     /// The changes reported while indexing reads the workspace, which are
     /// replayed once the scan is installed (REQ-8633).
     buffered: Vec<RawFileEvent>,
@@ -180,7 +179,7 @@ impl Watch {
 pub(crate) fn begin(state: &mut ServerState) {
     state.watch.stop();
     let (disk_tx, disk_rx) = vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
-    *state.watch.config.write() = ExtensionConfigWatch::of(state);
+    *state.watch.config.write() = ConfigWatch::of(state);
     let negotiated = state.client.filter().negotiated();
     if negotiated.watched_files_registration {
         register_client_watchers(state, negotiated.watched_files_relative);
@@ -219,13 +218,19 @@ pub(crate) fn indexed(state: &mut ServerState) {
     start_scanner(state);
 }
 
-/// Cover the configuration names and files the loaded extensions read now,
-/// where the running watchers cover an earlier set: the native watcher takes
-/// the new names at once and watches each new file outside the folders, and a
-/// client registers again. Nothing restarts, so no change is lost meanwhile.
-fn refresh_config_watch(state: &mut ServerState) {
-    let now = ExtensionConfigWatch::of(state);
-    let before = std::mem::replace(&mut *state.watch.config.write(), now.clone());
+/// Update watchers when the active project or extension configuration files
+/// change. The native watcher covers new names and external files in place;
+/// a client registers again.
+pub(crate) fn refresh_config_watch(state: &mut ServerState) {
+    let mut now = ConfigWatch::of(state);
+    let before = {
+        let mut current = state.watch.config.write();
+        // A removed or shadowed ancestor may take effect again before the
+        // next watch generation begins, so keep its explicit coverage.
+        now.project_files
+            .extend(current.project_files.iter().cloned());
+        std::mem::replace(&mut *current, now.clone())
+    };
     if before == now {
         return;
     }
@@ -243,6 +248,14 @@ fn refresh_config_watch(state: &mut ServerState) {
             continue;
         }
         if let Err(e) = native.watch(file) {
+            window::log_error(
+                &state.client,
+                format!("the file watcher can't watch {}: {e}", file.display()),
+            );
+        }
+    }
+    for file in now.project_files.difference(&before.project_files) {
+        if let Err(e) = native.watch_file(file) {
             window::log_error(
                 &state.client,
                 format!("the file watcher can't watch {}: {e}", file.display()),
@@ -276,11 +289,11 @@ pub(crate) fn buffer_changes(state: &mut ServerState, events: Vec<RawFileEvent>)
 /// Register the client's watchers for every folder's sources, build files
 /// and configuration, and for the extensions' configuration.
 fn register_client_watchers(state: &ServerState, relative: bool) {
-    let config = state
-        .roots
-        .first()
-        .and_then(|root| vlie_project::find_config_file(root));
-    let mut watchers = watchers(&state.roots, relative, config.as_deref());
+    let mut watchers = watchers(
+        &state.roots,
+        relative,
+        &state.watch.config.read().project_files,
+    );
     watchers.extend(extension_config_watchers(
         &state.roots,
         relative,
@@ -362,14 +375,39 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
     // no folder holds is watched itself, never its directory's tree
     // (REQ-1497).
     let config = state.watch.config.clone();
-    let outside: Vec<PathBuf> = config
-        .read()
-        .files
+    let (outside, project_files) = {
+        let config = config.read();
+        let outside: Vec<PathBuf> = config
+            .files
+            .iter()
+            .filter(|file| !state.roots.iter().any(|root| file.starts_with(root)))
+            .cloned()
+            .collect();
+        (outside, config.project_files.clone())
+    };
+    let root_paths: Vec<_> = state
+        .roots
         .iter()
-        .filter(|file| !state.roots.iter().any(|root| file.starts_with(root)))
-        .cloned()
+        .flat_map(|root| [root.clone(), Vfs::canonical_path(root)])
         .collect();
-    let keep = move |path: &Path| watched_by_server(path) || config.read().covers(path);
+    let keep = move |path: &Path| {
+        let config = config.read();
+        let external_parent_event = config.project_files.iter().any(|file| {
+            file.parent()
+                .is_some_and(|parent| parent == path || Some(parent) == path.parent())
+        }) && !root_paths.iter().any(|root| path.starts_with(root));
+        if external_parent_event {
+            // A shallow watch of an external config's parent can also report
+            // its siblings. Only the explicitly watched files belong here.
+            config.files.contains(path)
+                || config
+                    .files
+                    .contains(Path::new(vlie_common::logical_path(path).as_str()))
+                || config.project_files.contains(path)
+        } else {
+            watched_by_server(path) || config.covers(path)
+        }
+    };
     let mut watcher = match NativeWatcher::forwarding(disk_tx, keep) {
         Ok(watcher) => watcher,
         Err(e) => {
@@ -387,6 +425,14 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
             window::log_error(
                 &state.client,
                 format!("the file watcher can't watch {}: {e}", root.display()),
+            );
+        }
+    }
+    for file in project_files {
+        if let Err(e) = watcher.watch_file(&file) {
+            window::log_error(
+                &state.client,
+                format!("the file watcher can't watch {}: {e}", file.display()),
             );
         }
     }
@@ -477,17 +523,41 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         });
 }
 
-/// What the extensions' configuration watch covers: the configuration file
-/// names the loaded extensions read, and every file their import lines
-/// name, on the disk (ADR-0688).
+/// Configuration paths covered by the running watchers, including external
+/// project configurations and extension configuration names and imports.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct ExtensionConfigWatch {
+struct ConfigWatch {
     names: vlie_workspace::ConfigNames,
     files: std::collections::BTreeSet<PathBuf>,
+    project_files: std::collections::BTreeSet<PathBuf>,
 }
 
-impl ExtensionConfigWatch {
+impl ConfigWatch {
     fn of(state: &ServerState) -> Self {
+        let mut config = Self::extensions(state);
+        let canonical_roots: Vec<_> = state
+            .roots
+            .iter()
+            .map(|root| Vfs::canonical_path(root))
+            .collect();
+        config.project_files = state
+            .roots
+            .iter()
+            .filter_map(|root| vlie_project::find_config_file(root))
+            .filter(|file| !state.roots.iter().any(|root| file.starts_with(root)))
+            // Canonicalize the parent, keeping the watched file name even
+            // when the configuration itself is a symlink.
+            .filter_map(|file| {
+                file.parent().map(|directory| {
+                    Vfs::canonical_path(directory).join(vlie_project::CONFIG_FILE_NAME)
+                })
+            })
+            .filter(|file| !canonical_roots.iter().any(|root| file.starts_with(root)))
+            .collect();
+        config
+    }
+
+    fn extensions(state: &ServerState) -> Self {
         let files = state
             .db
             .extension_config_files()
@@ -500,9 +570,10 @@ impl ExtensionConfigWatch {
                 .watched_paths()
             })
             .unwrap_or_default();
-        ExtensionConfigWatch {
+        ConfigWatch {
             names: vlie_workspace::ConfigNames::of_db(&state.db),
             files,
+            project_files: Default::default(),
         }
     }
 
@@ -517,7 +588,7 @@ impl ExtensionConfigWatch {
 /// Whether `path` is a configuration file an extension reads, or one their
 /// import lines name.
 pub(crate) fn is_extension_config(state: &ServerState, path: &Path) -> bool {
-    ExtensionConfigWatch::of(state).covers(path)
+    ConfigWatch::extensions(state).covers(path)
 }
 
 /// Read the extensions' configuration files again after one was created,
@@ -567,11 +638,7 @@ const WATCHERS: &str = "vlie:watched-files";
 /// configuration file name under every folder, and each imported file no
 /// folder holds, by its directory where the client takes relative patterns
 /// and by its path otherwise.
-fn extension_config_watchers(
-    roots: &[PathBuf],
-    relative: bool,
-    watch: &ExtensionConfigWatch,
-) -> Vec<Value> {
+fn extension_config_watchers(roots: &[PathBuf], relative: bool, watch: &ConfigWatch) -> Vec<Value> {
     let globs: Vec<String> = watch.names.names().map(|n| format!("**/{n}")).collect();
     let mut out: Vec<Value> = if relative && !roots.is_empty() {
         roots
@@ -606,11 +673,13 @@ fn extension_config_watchers(
 }
 
 /// The file watchers for `roots`: each folder's sources, build files and
-/// `.vlie.toml`. A folder-relative pattern, new in 3.18, keeps one folder's
-/// watcher off its neighbors' files, and it also watches `config`, the
-/// `.vlie.toml` in force, when that file lies above every folder, because
-/// no folder's pattern reaches it.
-fn watchers(roots: &[PathBuf], relative: bool, config: Option<&Path>) -> Vec<Value> {
+/// `.vlie.toml`. Folder-relative patterns also watch each external project
+/// configuration reached during the watch generation.
+fn watchers(
+    roots: &[PathBuf],
+    relative: bool,
+    configs: &std::collections::BTreeSet<PathBuf>,
+) -> Vec<Value> {
     let globs = [
         "**/*.{java,kt,kts}",
         "**/{build.gradle,build.gradle.kts,settings.gradle,settings.gradle.kts,pom.xml}",
@@ -620,6 +689,12 @@ fn watchers(roots: &[PathBuf], relative: bool, config: Option<&Path>) -> Vec<Val
         return globs
             .iter()
             .map(|glob| json!({"globPattern": glob}))
+            .chain(
+                configs
+                    .iter()
+                    .filter(|file| !roots.iter().any(|root| file.starts_with(root)))
+                    .map(|file| json!({"globPattern": file.to_string_lossy()})),
+            )
             .collect();
     }
     let mut watchers: Vec<Value> = roots
@@ -631,8 +706,10 @@ fn watchers(roots: &[PathBuf], relative: bool, config: Option<&Path>) -> Vec<Val
                 .map(move |glob| json!({"globPattern": {"baseUri": base, "pattern": glob}}))
         })
         .collect();
-    if let Some(directory) = config.and_then(Path::parent)
-        && !roots.iter().any(|root| directory.starts_with(root))
+    for directory in configs
+        .iter()
+        .filter_map(|config| config.parent())
+        .filter(|directory| !roots.iter().any(|root| directory.starts_with(root)))
     {
         watchers.push(json!({"globPattern": {
             "baseUri": uri::from_path(directory).0,
@@ -653,17 +730,33 @@ mod tests {
     #[test]
     fn a_config_above_every_folder_is_watched() {
         let roots = [PathBuf::from("/w/app")];
-        let above = watchers(&roots, true, Some(Path::new("/w/.vlie.toml")));
+        let above = watchers(&roots, true, &[PathBuf::from("/w/.vlie.toml")].into());
         assert_eq!(above.len(), 4);
         assert_eq!(
             above[3]["globPattern"],
             json!({"baseUri": uri::from_path(Path::new("/w")).0, "pattern": ".vlie.toml"})
         );
-        let inside = watchers(&roots, true, Some(Path::new("/w/app/.vlie.toml")));
+        let roots = [PathBuf::from("/w/app"), PathBuf::from("/other/app")];
+        let configs = [
+            PathBuf::from("/w/.vlie.toml"),
+            PathBuf::from("/other/.vlie.toml"),
+        ]
+        .into();
+        let both = watchers(&roots, true, &configs);
+        assert_eq!(both.len(), 8);
+        for config in configs {
+            let directory = config.parent().unwrap();
+            assert!(both.iter().any(|watcher| watcher["globPattern"]
+                == json!({"baseUri": uri::from_path(directory).0, "pattern": ".vlie.toml"})));
+        }
+        let roots = [PathBuf::from("/w/app")];
+        let inside = watchers(&roots, true, &[PathBuf::from("/w/app/.vlie.toml")].into());
         assert_eq!(inside.len(), 3);
         assert_eq!(
-            watchers(&roots, false, Some(Path::new("/w/.vlie.toml"))).len(),
-            3
+            watchers(&roots, false, &[PathBuf::from("/w/.vlie.toml")].into())
+                .last()
+                .unwrap()["globPattern"],
+            "/w/.vlie.toml"
         );
     }
 

@@ -18,7 +18,7 @@ use salsa::Database;
 use vlie_analysis::UnitReport;
 use vlie_common::{Diagnostic, DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
-use vlie_salsa::{AvailabilityLevel, DiagnosticsConfig, SourceFile, VlieDatabase};
+use vlie_salsa::{AvailabilityLevel, SourceFile, VlieDatabase};
 
 use crate::position::{Encoding, PositionCodec};
 
@@ -59,12 +59,11 @@ impl FileReport {
 }
 
 /// What a request needs to compute a document's report as delivery sends
-/// it: the document's views, the configuration and the rendering, read on
+/// it: the document's views and rendering, read on
 /// the main loop (ADR-0459).
 #[derive(Clone)]
 pub(crate) struct Shown {
     views: Vec<vlie_common::FileId>,
-    config: Option<DiagnosticsConfig>,
     rendering: Rendering,
 }
 
@@ -77,7 +76,6 @@ impl Shown {
         };
         Shown {
             views,
-            config: state.delivery.config,
             rendering: state.delivery.rendering,
         }
     }
@@ -89,7 +87,7 @@ impl Shown {
             .iter()
             .filter_map(|&id| db.lookup_file(id))
             .collect();
-        file_diagnostics(db, &sources, self.config, self.rendering)
+        file_diagnostics(db, &sources, self.rendering)
     }
 }
 
@@ -98,7 +96,6 @@ impl Shown {
 pub fn file_diagnostics(
     db: &VlieDatabase,
     views: &[SourceFile],
-    config: Option<DiagnosticsConfig>,
     rendering: Rendering,
 ) -> FileReport {
     let reports = vlie_analysis::diagnostics_for_streaming_at(
@@ -110,7 +107,7 @@ pub fn file_diagnostics(
         |_, _| {},
     )
     .unwrap_or_else(|_| resume_cancellation(db));
-    file_diagnostics_from_reports(db, &reports, config, rendering)
+    file_diagnostics_from_reports(db, &reports, rendering)
 }
 
 /// Re-enter the executor's cancellation boundary, preserving a pending write
@@ -125,7 +122,6 @@ pub(crate) fn resume_cancellation(db: &VlieDatabase) -> ! {
 pub fn file_diagnostics_from_reports(
     db: &VlieDatabase,
     views: &[UnitReport],
-    config: Option<DiagnosticsConfig>,
     rendering: Rendering,
 ) -> FileReport {
     let Some(first) = views.first() else {
@@ -135,27 +131,26 @@ pub fn file_diagnostics_from_reports(
     let text = first.unit.content(db);
     let lines = LineIndex::new(text);
     let codec = PositionCodec::new(rendering.encoding, text, &lines);
-    let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) =
-        merged_views_from(db, views, config)
-            .into_iter()
-            .map(|(diagnostic, severity, compilations)| {
-                let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
-                item.related_information = related_information(db, &diagnostic, rendering.encoding);
-                let message = match &mut item.message {
-                    Message::String(text) => text,
-                    Message::MarkupContent(markup) => &mut markup.value,
-                };
-                if !compilations.is_empty() {
-                    use std::fmt::Write as _;
-                    let _ = write!(message, " [only in {}]", compilations.join(", "));
-                }
-                if partial {
-                    message.push_str(" [partial analysis]");
-                    item.data = Some(serde_json::json!({ "partial": true }));
-                }
-                (item, diagnostic)
-            })
-            .unzip();
+    let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = merged_views_from(db, views)
+        .into_iter()
+        .map(|(diagnostic, severity, compilations)| {
+            let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
+            item.related_information = related_information(db, &diagnostic, rendering.encoding);
+            let message = match &mut item.message {
+                Message::String(text) => text,
+                Message::MarkupContent(markup) => &mut markup.value,
+            };
+            if !compilations.is_empty() {
+                use std::fmt::Write as _;
+                let _ = write!(message, " [only in {}]", compilations.join(", "));
+            }
+            if partial {
+                message.push_str(" [partial analysis]");
+                item.data = Some(serde_json::json!({ "partial": true }));
+            }
+            (item, diagnostic)
+        })
+        .unzip();
     let result_id = result_id(&items);
     FileReport {
         items,
@@ -173,7 +168,6 @@ pub fn file_diagnostics_from_reports(
 /// whether a compilation has a warning.
 pub fn compilation_reports(
     db: &VlieDatabase,
-    config: Option<DiagnosticsConfig>,
     rendering: Rendering,
 ) -> Vec<(std::path::PathBuf, FileReport)> {
     if db.availability() < AvailabilityLevel::FullSemantic {
@@ -201,6 +195,7 @@ pub fn compilation_reports(
     by_descriptor
         .into_iter()
         .map(|(path, diagnostics)| {
+            let config = vlie_salsa::diagnostics_config_for_path(db, &path);
             let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = diagnostics
                 .into_iter()
                 .filter_map(|diagnostic| {
@@ -237,26 +232,21 @@ pub fn compilation_reports(
 fn merged_views_from(
     db: &VlieDatabase,
     views: &[UnitReport],
-    config: Option<DiagnosticsConfig>,
 ) -> Vec<(Diagnostic, Severity, Vec<String>)> {
-    let resolve = |view: SourceFile, kind: vlie_common::DiagnosticKind| {
-        let base = vlie_salsa::diagnostic_level(db, view.file_id(db), kind);
-        match config {
-            Some(config) => config.resolve_severity_in(
-                db,
-                kind,
-                base,
-                vlie_salsa::source_origin(db, view.file_id(db)),
-            ),
-            None => vlie_salsa::source_origin(db, view.file_id(db)).unconfigured_level(kind, base),
-        }
-    };
     use vlie_analysis::views as report_views;
     let ids: Vec<_> = views.iter().map(|view| view.unit.file_id(db)).collect();
     let labels = report_views::view_labels(db, &ids);
     let diagnostics = views.iter().enumerate().flat_map(|(index, view)| {
+        let file = view.unit.file_id(db);
+        let config = vlie_salsa::diagnostics_config_for_file(db, file);
+        let origin = vlie_salsa::source_origin(db, file);
         view.diagnostics.iter().filter_map(move |diagnostic| {
-            let severity = resolve(view.unit, diagnostic.kind)?;
+            let kind = diagnostic.kind;
+            let base = vlie_salsa::diagnostic_level(db, file, kind);
+            let severity = match config {
+                Some(config) => config.resolve_severity_in(db, kind, base, origin),
+                None => origin.unconfigured_level(kind, base),
+            }?;
             Some((index, (diagnostic.clone(), severity)))
         })
     });
@@ -423,6 +413,7 @@ mod tests {
 
     use super::*;
     use vlie_common::DiagnosticKind;
+    use vlie_salsa::DiagnosticsConfig;
 
     #[test]
     fn one_partial_view_marks_the_entire_file_report() {
@@ -451,8 +442,7 @@ mod tests {
             },
         ];
         for reports in [views.clone(), [views[1].clone(), views[0].clone()]] {
-            let report =
-                file_diagnostics_from_reports(db.db(), &reports, None, Rendering::default());
+            let report = file_diagnostics_from_reports(db.db(), &reports, Rendering::default());
             assert!(report.partial);
             assert_eq!(report.items.len(), 2);
             for item in report.items {
@@ -547,7 +537,7 @@ mod tests {
                 Language::Kotlin,
             );
             db.seal_workspace();
-            let config = lint_generated.map(|on| {
+            if let Some(on) = lint_generated {
                 let config = DiagnosticsConfig::builder(
                     BTreeSet::new(),
                     BTreeSet::new(),
@@ -560,10 +550,9 @@ mod tests {
                 .lint_generated(on)
                 .new(db.db());
                 db.db_mut().set_diagnostics_config(config);
-                config
-            });
+            }
             let kinds = |file| -> Vec<DiagnosticKind> {
-                file_diagnostics(db.db(), &[file], config, Rendering::default())
+                file_diagnostics(db.db(), &[file], Rendering::default())
                     .sources
                     .iter()
                     .map(|d| d.kind)
@@ -650,7 +639,7 @@ mod tests {
         // Without disabling K01066: plain reports Warning, strict reports
         // Error; the merged diagnostic carries the most severe level (Error)
         // and no `[only in ...]` suffix because both views report it.
-        let report = file_diagnostics(db.db(), &[plain_sf, strict_sf], None, Rendering::default());
+        let report = file_diagnostics(db.db(), &[plain_sf, strict_sf], Rendering::default());
         let wrapped: Vec<&LspDiagnostic> = report
             .items
             .iter()
@@ -677,12 +666,8 @@ mod tests {
             None,
             None,
         );
-        let report = file_diagnostics(
-            db.db(),
-            &[plain_sf, strict_sf],
-            Some(config),
-            Rendering::default(),
-        );
+        db.db_mut().set_diagnostics_config(config);
+        let report = file_diagnostics(db.db(), &[plain_sf, strict_sf], Rendering::default());
         let wrapped: Vec<&LspDiagnostic> = report
             .items
             .iter()
