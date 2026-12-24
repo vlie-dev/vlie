@@ -1,0 +1,34 @@
+## Source
+//! enable: J54003
+//! verdict: javac 25.0.5 accept h=836f5cfea0b9ed01
+class ManualPrimitiveHashCode {
+    long value;
+
+    int local(long v) {
+        return (int) (v ^ (v >>> 32)); //~ J54003 long-hash
+    }
+
+    int swapped(long v) {
+        return (int) ((v >>> 32) ^ v); //~ J54003 long-hash
+    }
+
+    int field() {
+        return (int) (value ^ (value >>> 32)); //~ J54003 long-hash
+    }
+
+    int qualified() {
+        return (int) (this.value ^ (this.value >>> 32)); //~ J54003 long-hash
+    }
+
+    int combined(long v) {
+        return 31 * 17 + (int) (v ^ (v >>> 32)); //~ J54003 long-hash
+    }
+}
+
+## Diagnostics
+  (count: 5)
+J54003    ManualPrimitiveHashCode              This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.  7:16..7:38    "(int) (v ^ (v >>> 32))"
+J54003    ManualPrimitiveHashCode              This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.  11:16..11:38  "(int) ((v >>> 32) ^ v)"
+J54003    ManualPrimitiveHashCode              This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.  15:16..15:46  "(int) (value ^ (value >>> 32))"
+J54003    ManualPrimitiveHashCode              This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.  19:16..19:56  "(int) (this.value ^ (this.value >>> 32))"
+J54003    ManualPrimitiveHashCode              This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.  23:26..23:48  "(int) (v ^ (v >>> 32))"

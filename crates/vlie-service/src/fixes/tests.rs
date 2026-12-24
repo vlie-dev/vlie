@@ -904,3 +904,187 @@ fn kotlin_script_gets_import_organize_and_fix_all_actions() {
         "import p.one.Single\n\nval s = Single.make()\n"
     );
 }
+
+#[test]
+fn replace_text_offers_only_the_rewrite_a_diagnostic_carries() {
+    let mut db = TestDb::new();
+    let text = "class A { int f(String s) { return Integer.valueOf(s).intValue(); } }";
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    let at = text.find("Integer.valueOf").unwrap();
+    let end = text.find(".intValue()").unwrap() + ".intValue()".len();
+    let range = TextRange::new(TextSize::from(at as u32), TextSize::from(end as u32));
+    let bare = Diagnostic::new(DiagnosticKind::TemporaryObjectOnStringParse, range);
+    assert!(code_actions(db.db(), file, std::slice::from_ref(&bare)).is_empty());
+
+    let carried = bare.with_replacement(vlie_common::TextReplacement {
+        range,
+        text: "Integer.parseInt(s)".into(),
+        title: "Call 'Integer.parseInt'".into(),
+        names: Box::default(),
+    });
+    let actions = code_actions(db.db(), file, &[carried]);
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].title, "Call 'Integer.parseInt'");
+    assert!(actions[0].preferred);
+    let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    assert_eq!(
+        crate::transaction::apply(text, &tx.file_edits[0].edits),
+        "class A { int f(String s) { return Integer.parseInt(s); } }"
+    );
+}
+
+#[test]
+fn replace_text_refuses_a_range_the_file_no_longer_has() {
+    let mut db = TestDb::new();
+    let file = db.add_java("class A {}").0;
+    db.seal_workspace();
+    for (start, end) in [(3, 3), (5, 4), (4, 400)] {
+        let data = FixData::ReplaceText {
+            start,
+            end,
+            text: "x".into(),
+            import: None,
+        };
+        let result = compute_fix(db.db(), file, &data, &FormatOptions::default());
+        assert!(
+            matches!(result, Err(TransactionError::StaleContent(_))),
+            "{start}..{end}"
+        );
+    }
+}
+
+#[test]
+fn replace_text_imports_a_type_unless_an_import_binds_it() {
+    let mut db = TestDb::new();
+    let plain = "class A { int f() { return 0; } }";
+    let wildcard = "import java.util.*;\nclass A { int f() { return 0; } }";
+    let files = [db.add_java(plain).0, db.add_java(wildcard).0];
+    db.seal_workspace();
+    let edits = |file, text: &str| {
+        let at = text.find("return 0;").unwrap() as u32;
+        let data = FixData::ReplaceText {
+            start: at,
+            end: at + 9,
+            text: "return Objects.hash(1);".into(),
+            import: Some("java.util.Objects".into()),
+        };
+        let tx = compute_fix(db.db(), file, &data, &FormatOptions::default()).unwrap();
+        crate::transaction::apply(text, &tx.file_edits[0].edits)
+    };
+    assert_eq!(
+        edits(files[0], plain),
+        "import java.util.Objects;\n\nclass A { int f() { return Objects.hash(1); } }"
+    );
+    assert_eq!(
+        edits(files[1], wildcard),
+        "import java.util.*;\nclass A { int f() { return Objects.hash(1); } }"
+    );
+}
+
+/// The file after the one fix that rewrites `old` to `new`, naming `name`
+/// at `at` in `new`.
+fn rewritten(text: &str, old: &str, new: &str, name: Option<(u32, &str, bool)>) -> String {
+    let mut db = TestDb::new();
+    let file = db.add_java(text).0;
+    db.seal_workspace();
+    let start = text.find(old).unwrap() as u32;
+    let range = TextRange::new(
+        TextSize::from(start),
+        TextSize::from(start + old.len() as u32),
+    );
+    let diagnostic = Diagnostic::new(DiagnosticKind::ManualHashCombination, range)
+        .with_replacement(vlie_common::TextReplacement {
+            range,
+            text: new.into(),
+            title: "Rewrite".into(),
+            names: name
+                .map(|(at, fqn, import)| vlie_common::TypeName {
+                    at,
+                    fqn: fqn.into(),
+                    import,
+                })
+                .into_iter()
+                .collect(),
+        });
+    let actions = code_actions(db.db(), file, &[diagnostic]);
+    let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    crate::transaction::apply(text, &tx.file_edits[0].edits)
+}
+
+#[test]
+fn replace_text_spells_a_type_in_full_where_another_declaration_binds_its_name() {
+    let objects = Some((7, "java.util.Objects", true));
+    let call = "return Objects.hash(1);";
+    let guava = "import com.google.common.base.Objects;\nclass A { int f() { return 0; } }";
+    assert_eq!(
+        rewritten(guava, "return 0;", call, objects),
+        "import com.google.common.base.Objects;\nclass A { int f() { return java.util.Objects.hash(1); } }"
+    );
+    let top = "class A { int f() { return 0; } }\nclass Objects {}";
+    assert_eq!(
+        rewritten(top, "return 0;", call, objects),
+        "class A { int f() { return java.util.Objects.hash(1); } }\nclass Objects {}"
+    );
+    let nested = "class A { class Objects {} int f() { return 0; } }";
+    assert_eq!(
+        rewritten(nested, "return 0;", call, objects),
+        "class A { class Objects {} int f() { return java.util.Objects.hash(1); } }"
+    );
+    let wrapper = "class A { class Integer {} int f(String s) { return java.lang.Integer.valueOf(s).intValue(); } }";
+    assert_eq!(
+        rewritten(
+            wrapper,
+            "java.lang.Integer.valueOf(s).intValue()",
+            "Integer.parseInt(s)",
+            Some((0, "java.lang.Integer", false)),
+        ),
+        "class A { class Integer {} int f(String s) { return java.lang.Integer.parseInt(s); } }"
+    );
+}
+
+#[test]
+fn replace_text_keeps_the_rewrite_apart_from_the_code_around_it() {
+    let text = "class A { int f(long v) { return(int) (v ^ (v >>> 32)); } }";
+    assert_eq!(
+        rewritten(text, "(int) (v ^ (v >>> 32))", "Long.hashCode(v)", None),
+        "class A { int f(long v) { return Long.hashCode(v); } }"
+    );
+    let tight = "class A { int f(long v) { return 1+(int) (v ^ (v >>> 32)); } }";
+    assert_eq!(
+        rewritten(tight, "(int) (v ^ (v >>> 32))", "Long.hashCode(v)", None),
+        "class A { int f(long v) { return 1+Long.hashCode(v); } }"
+    );
+}
+
+#[test]
+fn fix_all_shares_one_import_between_replacements() {
+    let text = "class A { int f() { return 0; } int g() { return 1; } int h() { return 2; } }";
+    let (db, file) = TestDb::single_java(text);
+    let fixes = ["return 0;", "return 1;", "return 2;"]
+        .iter()
+        .map(|old| {
+            let at = text.find(old).unwrap() as u32;
+            FixData::ReplaceText {
+                start: at,
+                end: at + 9,
+                text: "return Objects.hash();".into(),
+                import: Some("java.util.Objects".into()),
+            }
+        })
+        .collect();
+    let tx = compute_fix(
+        db.db(),
+        file,
+        &FixData::FixAll { fixes },
+        &FormatOptions::default(),
+    )
+    .unwrap();
+    let fixed = crate::transaction::apply(text, &tx.file_edits[0].edits);
+    assert_eq!(fixed.matches("Objects.hash()").count(), 3, "{fixed}");
+    assert_eq!(
+        fixed.matches("import java.util.Objects;").count(),
+        1,
+        "{fixed}"
+    );
+}

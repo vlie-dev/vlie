@@ -969,3 +969,75 @@ The element, key or value type is the type argument. A generic type that is neit
 When J43006 MutableStaticFinalCollection is enabled and a Java `static final` field, or interface field, of a collection or map type is initialized with a `new` expression of a collection or map class, and the file uses the field's name only as the receiver of a call to a read-only method or as the iterable of an enhanced `for` statement, the analysis MUST report J43006 on the initializer.
 
 The read-only methods are `contains`, `containsAll`, `containsKey`, `containsValue`, `equals`, `forEach`, `get`, `getOrDefault`, `hashCode`, `indexOf`, `isEmpty`, `lastIndexOf`, `size`, `stream` and `toString`. Any other use of the name in the file, including a same-named local, keeps the field silent, and so does an initializer that is not a `new` expression or has an anonymous class body. Other files are not read. The code is off by default.
+
+## REQ-8975
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/java/54-simplifiable-library-calls, crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-testsuite/tests/library_call_fixes.rs]
+
+When J54001 TemporaryObjectOnStringParse is enabled and a Java call `valueOf(s)` with a `String` first argument, with or without a radix, or a `new` expression of a primitive wrapper with a `String` argument, is the receiver of that wrapper's own unboxing method (`intValue`, `longValue`, `shortValue`, `byteValue`, `doubleValue`, `floatValue` or `booleanValue`), the analysis MUST report J54001 on the unboxing call.
+
+The wrapper is any primitive wrapper with a `parse` method: `Integer`, `Long`, `Short`, `Byte`, `Double`, `Float` and `Boolean`. A radix is part of the rewrite only for a wrapper whose `parse` takes one, so a wrapper with none, `Character`, a different unboxing method than the wrapper's own, a factory that takes a primitive and a class of the file that spells the same names are never reported. The quick fix calls the wrapper's static `parse` method with the same arguments. The code is off by default.
+
+## REQ-8976
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/java/54-simplifiable-library-calls, crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-testsuite/tests/library_call_fixes.rs]
+
+When J54002 TemporaryObjectOnToString is enabled and a Java call `valueOf(v)` or a `new` expression of a primitive wrapper with one argument of primitive type is the receiver of that wrapper's `toString()`, or of its `compareTo` with an argument that is not the `null` literal, the analysis MUST report J54002 on the call.
+
+An argument of boxed type is never reported, because nothing is boxed only for the call. `compareTo` is reported only where the release has the wrapper's static `compare`. The quick fix calls the wrapper's static `toString(v)`, titled "Call the wrapper's static toString", or its static `compare(v, other)`, titled "Call the wrapper's static compare". The code is off by default.
+
+## REQ-8977
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/java/54-simplifiable-library-calls, crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-testsuite/tests/library_call_fixes.rs]
+
+When J54003 ManualPrimitiveHashCode is enabled and a Java cast to `int` of `v ^ (v >>> 32)`, in either operand order, reads one variable `v` of type `long` twice, the analysis MUST report J54003 on the cast.
+
+`v` is a local, a field, or a field read through `this`: two reads of any other expression need not agree. A signed shift, another shift distance, another operand, an operand that is not a `long` and a release without `Long.hashCode(long)` are never reported. The quick fix calls `Long.hashCode(v)`. The code is off by default.
+
+## REQ-8978
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/java/54-simplifiable-library-calls, crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-testsuite/tests/library_call_fixes.rs]
+
+When J54004 HashOfHashCode is enabled and a Java call of `java.util.Objects.hash` has exactly one argument, which is a call of `hashCode()` that resolves to `Object.hashCode` or an override of it, the analysis MUST report J54004 on the `Objects.hash` call.
+
+A call with several arguments, an argument that is not a `hashCode()` call and a method of the file that spells `hash` are never reported. The quick fix replaces the call with its argument. The code is off by default.
+
+## REQ-8979
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/java/54-simplifiable-library-calls, crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-testsuite/tests/library_call_fixes.rs]
+
+When J54005 DoubleDateComparison is enabled and a Java `||` joins a call of `java.util.Date.before` or `after` and a call of `Date.equals`, in either order, whose receivers read the same variable and whose arguments read the same variable, the analysis MUST report J54005 on the `||` expression.
+
+A callee that is declared by a subclass of `Date`, such as an override of `equals`, `before` or `after` (the fix calls the opposite one), a different receiver or argument, a receiver or argument that is not a local, a field or a field read through `this`, and `&&` are never reported. The quick fix negates the opposite comparison: `!d.after(x)` for `before`, and `!d.before(x)` for `after`. The code is off by default.
+
+## REQ-8980
+
+- class: functional
+- status: approved
+- revised: 2026-12-23
+- verification: behavioural
+- tests: [tests/diagnostics/java/54-simplifiable-library-calls, crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-testsuite/tests/library_call_fixes.rs]
+
+When J54006 ManualHashCombination is enabled and a Java instance method `hashCode()` with no parameters holds only `int result = <init>;`, then `result = 31 * result + <term>;` for each further term, and `return result;`, with at least two terms, and every term hashes a field of the class by `f.hashCode()`, a null check of `f` around it, `Objects.hashCode(f)`, a wrapper's static `hashCode(f)` or the field itself when it is an `int`, `short`, `byte` or `char`, the analysis MUST report J54006 on the statements from the declaration to the `return`.
+
+The initial value is an `int` literal or the first term. A term that hashes the contents of an array, any other bit operation, a multiplier other than 31, a statement beyond the fold, a result kept in a field, a term that is not a field and a `hashCode` of an anonymous or local class are never reported. The quick fix replaces the statements with `return Objects.hash(f1, f2, ...);` over the same fields in the same order, importing `java.util.Objects` when the file does not, and its title says that it allocates an array and boxes primitive fields. The code is a hint and is off by default.

@@ -59,6 +59,37 @@ pub struct DiagnosticContext {
     /// declaration's name (ADR-0530). `None` means the diagnostic's own
     /// start.
     pub reported_at: Option<rowan::TextSize>,
+    /// The text a quick fix puts in place of a range, for a diagnostic whose
+    /// fix is a plain rewrite the analysis already computed. `None` for
+    /// every diagnostic without one.
+    pub replacement: Option<TextReplacement>,
+}
+
+/// A rewrite of source text: `text` in place of `range`. It holds owned data,
+/// never a syntax node, so it can cross a query boundary.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextReplacement {
+    /// The range the rewrite replaces.
+    pub range: rowan::TextRange,
+    /// The text it puts there.
+    pub text: SmolStr,
+    /// The title an editor shows for the rewrite.
+    pub title: SmolStr,
+    /// The types the new text names by their simple names.
+    pub names: Box<[TypeName]>,
+}
+
+/// A type a [`TextReplacement`]'s text names by its simple name, which the fix
+/// spells in full where another declaration binds that name, and imports
+/// where it needs an import and none binds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeName {
+    /// The offset in the text where the simple name starts.
+    pub at: u32,
+    /// The qualified name of the type.
+    pub fqn: SmolStr,
+    /// Whether the type needs an import: `false` for a type of `java.lang`.
+    pub import: bool,
 }
 
 /// A second location a diagnostic points to, as LSP's
@@ -214,6 +245,18 @@ impl Diagnostic {
             .as_ref()
             .and_then(|c| c.javac_stage)
             .or(self.kind.javac_stage())
+    }
+
+    /// Records the rewrite a quick fix applies, `text` in place of `range`
+    /// (builder-style). It is no part of the message.
+    pub fn with_replacement(mut self, replacement: TextReplacement) -> Self {
+        self.context.get_or_insert_default().replacement = Some(replacement);
+        self
+    }
+
+    /// The rewrite [`Self::with_replacement`] recorded, if any.
+    pub fn replacement(&self) -> Option<&TextReplacement> {
+        self.context.as_ref().and_then(|c| c.replacement.as_ref())
     }
 
     /// Records that javac reports this diagnostic at `offset`, outside the

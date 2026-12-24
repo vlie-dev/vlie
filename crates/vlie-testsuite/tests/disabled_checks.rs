@@ -45,6 +45,35 @@ const ARRAY_LIST: (&str, Language, &str) = (
     "package java.util;\n\npublic class ArrayList<E> implements List<E> {}\n",
 );
 
+/// The `java.lang` and `java.util` types the library-call advice matches by
+/// resolved identity, declared here so the result doesn't depend on the JDK a
+/// machine has.
+const OBJECT: (&str, Language, &str) = (
+    "java/lang/Object.java",
+    Language::Java,
+    "package java.lang;\n\npublic class Object {\n    public int hashCode() { return 0; }\n}\n",
+);
+const STRING: (&str, Language, &str) = (
+    "java/lang/String.java",
+    Language::Java,
+    "package java.lang;\n\npublic final class String {}\n",
+);
+const INTEGER: (&str, Language, &str) = (
+    "java/lang/Integer.java",
+    Language::Java,
+    "package java.lang;\n\npublic final class Integer {\n    public Integer(int value) {}\n    public static Integer valueOf(String s) { return null; }\n    public static Integer valueOf(int i) { return null; }\n    public int intValue() { return 0; }\n    public String toString() { return null; }\n}\n",
+);
+const OBJECTS: (&str, Language, &str) = (
+    "java/util/Objects.java",
+    Language::Java,
+    "package java.util;\n\npublic final class Objects {\n    public static int hash(Object... values) { return 0; }\n}\n",
+);
+const DATE: (&str, Language, &str) = (
+    "java/util/Date.java",
+    Language::Java,
+    "package java.util;\n\npublic class Date {\n    public boolean before(Date when) { return false; }\n    public boolean after(Date when) { return false; }\n    public boolean equals(Object other) { return false; }\n}\n",
+);
+
 /// Files, as `(path, language, text)`, that run the check for `kind`.
 fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static str)] {
     match kind {
@@ -155,6 +184,57 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
                 "test/Advice.java",
                 Language::Java,
                 "package test;\n\nimport java.util.ArrayList;\nimport java.util.List;\n\nclass Advice {\n    static final List<String> NAMES = new ArrayList<>();\n}\n",
+            ),
+        ],
+        DiagnosticKind::TemporaryObjectOnStringParse => &[
+            OBJECT,
+            STRING,
+            INTEGER,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nclass Advice {\n    int parse(String s) {\n        return Integer.valueOf(s).intValue();\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::TemporaryObjectOnToString => &[
+            OBJECT,
+            STRING,
+            INTEGER,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nclass Advice {\n    String text(int i) {\n        return Integer.valueOf(i).toString();\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::ManualPrimitiveHashCode => &[(
+            "test/Advice.java",
+            Language::Java,
+            "package test;\n\nclass Advice {\n    int hash(long v) {\n        return (int) (v ^ (v >>> 32));\n    }\n}\n",
+        )],
+        DiagnosticKind::HashOfHashCode => &[
+            OBJECT,
+            OBJECTS,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.Objects;\n\nclass Advice {\n    int hash(Object value) {\n        return Objects.hash(value.hashCode());\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::DoubleDateComparison => &[
+            OBJECT,
+            DATE,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nimport java.util.Date;\n\nclass Advice {\n    boolean notAfter(Date d, Date x) {\n        return d.before(x) || d.equals(x);\n    }\n}\n",
+            ),
+        ],
+        DiagnosticKind::ManualHashCombination => &[
+            OBJECT,
+            (
+                "test/Advice.java",
+                Language::Java,
+                "package test;\n\nclass Advice {\n    int a;\n    int b;\n\n    public int hashCode() {\n        int result = 1;\n        result = 31 * result + a;\n        result = 31 * result + b;\n        return result;\n    }\n}\n",
             ),
         ],
         DiagnosticKind::KUnusedVariable => &[(

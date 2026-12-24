@@ -2,7 +2,7 @@
 id: SPC-0780
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-0511,
@@ -88,7 +88,7 @@ Every built-in diagnostic code has the format `<Lang><MM><NNN>` (for example, `J
 | `90`–`99`                      | `None` (`Category::Internal`)        | Not in `Category::ALL` (`J90001`, `K90001`, `J90002`, `K90002`)          | Internal Vlie failures surfaced on caught unit panics and depth-limit truncation (`REQ-9888`) |
 | —                              | `None` (`Category::Custom(SmolStr)`) | Not in `Category::ALL`                                                   | Placeholder for extension rule categories; unused by built-in diagnostics (`REQ-3411`)        |
 
-A numbered theme holds either compiler rules (`00`–`39`) or advisories (`40`–`89`), never both. Compiler-rule themes `28` (`documentation-comment-syntax`), `29` (`unused-and-redundant-code-warnings`), `30` (`deprecation-and-opt-in`), `31` (`serialization-rules`), `32` (`suspicious-construct-warnings`), and `33` (`compilation`) all carry active codes; in the advisory range (`40`–`83`), themes `43` (`J43001`–`J43006`), `46` (`K46001`) and `50` (`J50001`–`J50003`) carry active codes. An advisory theme aims to hold at most ~60 codes per language because larger groups mix rules a user wants to keep with rules a user wants to silence, making the theme switch too coarse; growing past ~60 signals splitting the theme, and cross-cutting toggles across subjects belong in a separate tag or preset grouping rather than coarsened subject themes.
+A numbered theme holds either compiler rules (`00`–`39`) or advisories (`40`–`89`), never both. Compiler-rule themes `28` (`documentation-comment-syntax`), `29` (`unused-and-redundant-code-warnings`), `30` (`deprecation-and-opt-in`), `31` (`serialization-rules`), `32` (`suspicious-construct-warnings`), and `33` (`compilation`) all carry active codes; in the advisory range (`40`–`83`), themes `43` (`J43001`–`J43006`), `46` (`K46001`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`) carry active codes. An advisory theme aims to hold at most ~60 codes per language because larger groups mix rules a user wants to keep with rules a user wants to silence, making the theme switch too coarse; growing past ~60 signals splitting the theme, and cross-cutting toggles across subjects belong in a separate tag or preset grouping rather than coarsened subject themes.
 
 ### Severity levels and consumer mappings
 

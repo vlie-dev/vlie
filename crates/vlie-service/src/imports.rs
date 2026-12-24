@@ -89,6 +89,23 @@ pub(crate) fn declares_top_level(db: &dyn Db, file: SourceFile, name: &str) -> b
         })
 }
 
+/// Whether `file` declares a class named `name`, at the top level or nested
+/// at any depth.
+pub(crate) fn declares_type(db: &dyn Db, file: SourceFile, name: &str) -> bool {
+    fn named(class: &vlie_def::ClassItem, name: &str) -> bool {
+        class.name.as_ref().is_some_and(|n| n.as_str() == name)
+            || class.members.iter().any(|member| match member {
+                vlie_def::MemberItem::Nested(nested) => named(nested, name),
+                _ => false,
+            })
+    }
+    declares_top_level(db, file, name)
+        || vlie_def::queries::item_tree(db, file)
+            .items
+            .iter()
+            .any(|item| matches!(item, vlie_def::Item::Class(class) if named(class, name)))
+}
+
 impl ImportBlock {
     /// The single type import binding `name` to a different path, including a Kotlin alias.
     pub fn conflicting(&self, name: &str, fqn: &str) -> Option<&Import> {
@@ -101,6 +118,20 @@ impl ImportBlock {
                     .as_deref()
                     .or_else(|| import.path.rsplit('.').next())
                     == Some(name)
+        })
+    }
+
+    /// Whether a single-type or on-demand import of the package already
+    /// brings the type `fqn` into scope under its own name.
+    pub fn imports_type(&self, fqn: &str) -> bool {
+        let package = fqn.rsplit_once('.').map(|(package, _)| package);
+        self.imports.iter().any(|import| {
+            import.group == ImportGroup::Type
+                && import.alias.is_none()
+                && (import.path == fqn
+                    || package.is_some_and(|p| {
+                        import.path.strip_suffix(".*").is_some_and(|pkg| pkg == p)
+                    }))
         })
     }
 

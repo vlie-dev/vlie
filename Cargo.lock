@@ -4170,6 +4170,7 @@ dependencies = [
  "vlie-parser",
  "vlie-resolve",
  "vlie-salsa",
+ "vlie-service",
 ]
 
 [[package]]

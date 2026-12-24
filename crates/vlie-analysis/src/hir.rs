@@ -294,7 +294,7 @@ fn run_checks_on_body(
 /// The built-in HIR checks that apply to `language`.
 pub fn builtin_hir_checks(language: Language) -> &'static [&'static dyn HirCheck] {
     match language {
-        Language::Java => &[&divzero::DivisionByZero],
+        Language::Java => &[&divzero::DivisionByZero, &java::SimplifiableLibraryCalls],
         Language::Kotlin | Language::KotlinScript => kotlin::body_checks(),
         _ => &[],
     }

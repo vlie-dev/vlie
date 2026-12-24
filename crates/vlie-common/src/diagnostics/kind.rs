@@ -2121,6 +2121,21 @@ diagnostics! {
     /// A `static final` collection field initialized with a mutable
     /// collection nothing in the file mutates (SPC-1843, REQ-8967).
     MutableStaticFinalCollection = "J43006" => vlie_only, "The collection in '{0}' is never mutated in this file. Wrap it as unmodifiable, or build it with an immutable factory.", level = Hint, default = off;
+    /// A wrapper built from a string only to unbox it (SPC-1854, REQ-8975).
+    TemporaryObjectOnStringParse = "J54001" => vlie_only, "A temporary '{0}' is created from a string only to call '{1}'.", level = Warning, default = off;
+    /// A primitive boxed only to call `toString` or `compareTo` (SPC-1854,
+    /// REQ-8976).
+    TemporaryObjectOnToString = "J54002" => vlie_only, "A temporary '{0}' is created from a primitive only to call '{1}'.", level = Warning, default = off;
+    /// A `long` hash folded by hand (SPC-1854, REQ-8977).
+    ManualPrimitiveHashCode = "J54003" => vlie_only, "This expression folds a 'long' into an 'int' by hand, as 'Long.hashCode' does.", level = Warning, default = off;
+    /// `Objects.hash` applied to one `hashCode()` result (SPC-1854,
+    /// REQ-8978).
+    HashOfHashCode = "J54004" => vlie_only, "'Objects.hash' hashes the result of 'hashCode()', which it computes itself.", level = Warning, default = off;
+    /// A date compared with `before` and `equals` where `after` decides it
+    /// (SPC-1854, REQ-8979).
+    DoubleDateComparison = "J54005" => vlie_only, "This comparison calls '{0}' and 'equals' on the same date, which '{1}' answers alone.", level = Warning, default = off;
+    /// A `hashCode` that folds field hashes by hand (SPC-1854, REQ-8980).
+    ManualHashCombination = "J54006" => vlie_only, "This 'hashCode' folds the hashes of {0} fields by hand, as 'Objects.hash' does.", level = Hint, default = off;
     /// A method reference's method throws a checked exception its function type doesn't declare.
     MethodReferenceThrowsIncompatible = "J23007" => javac["incompatible.thrown.types.in.mref"], "The method this reference names throws '{0}', which the function type's 'throws' doesn't allow. Catch it in a lambda, or target an interface that declares it.", stage = Flow;
     /// Two alternatives of a multi-catch where one is a subclass of the other.

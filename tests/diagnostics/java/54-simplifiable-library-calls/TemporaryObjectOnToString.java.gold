@@ -1,0 +1,93 @@
+## Source
+//! enable: J54002
+//! release: 11
+//! verdict: javac 25.0.5 accept h=ecff8b0cdb4f0bf8
+class TemporaryObjectOnToString {
+    String text(int i) {
+        return Integer.valueOf(i).toString(); //~ J54002 to-string
+    }
+
+    String created(long l) {
+        return new Long(l).toString(); //~ J54002 to-string
+    }
+
+    String character(char c) {
+        return Character.valueOf(c).toString(); //~ J54002 to-string
+    }
+
+    String widened(byte b) {
+        return Integer.valueOf(b).toString(); //~ J54002 to-string
+    }
+
+    int compare(int a, int b) {
+        return Integer.valueOf(a).compareTo(b); //~ J54002 compare-to
+    }
+
+    int compareBoxed(double a, Double b) {
+        return Double.valueOf(a).compareTo(b); //~ J54002 compare-to
+    }
+
+    int compareCreated(long a, long b) {
+        return new Long(a).compareTo(b); //~ J54002 compare-to
+    }
+
+    String flag(boolean b) {
+        return Boolean.valueOf(b).toString(); //~ J54002 to-string
+    }
+
+    String small(short v) {
+        return Short.valueOf(v).toString(); //~ J54002 to-string
+    }
+
+    String octet(byte v) {
+        return Byte.valueOf(v).toString(); //~ J54002 to-string
+    }
+
+    String real(float v) {
+        return Float.valueOf(v).toString(); //~ J54002 to-string
+    }
+
+    String decimal(double v) {
+        return Double.valueOf(v).toString(); //~ J54002 to-string
+    }
+
+    int compareBoolean(boolean a, boolean b) {
+        return Boolean.valueOf(a).compareTo(b); //~ J54002 compare-to
+    }
+
+    int compareByte(byte a, byte b) {
+        return Byte.valueOf(a).compareTo(b); //~ J54002 compare-to
+    }
+
+    int compareShort(short a, short b) {
+        return Short.valueOf(a).compareTo(b); //~ J54002 compare-to
+    }
+
+    int compareFloat(float a, float b) {
+        return Float.valueOf(a).compareTo(b); //~ J54002 compare-to
+    }
+
+    int compareCharacter(char a, char b) {
+        return Character.valueOf(a).compareTo(b); //~ J54002 compare-to
+    }
+}
+
+## Diagnostics
+  (count: 17)
+J54002    TemporaryObjectOnToString            A temporary 'Integer' is created from a primitive only to call 'toString'.  6:16..6:45    "Integer.valueOf(i).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Long' is created from a primitive only to call 'toString'.  10:16..10:38  "new Long(l).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Character' is created from a primitive only to call 'toString'.  14:16..14:47  "Character.valueOf(c).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Integer' is created from a primitive only to call 'toString'.  18:16..18:45  "Integer.valueOf(b).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Integer' is created from a primitive only to call 'compareTo'.  22:16..22:47  "Integer.valueOf(a).compareTo(b)"
+J54002    TemporaryObjectOnToString            A temporary 'Double' is created from a primitive only to call 'compareTo'.  26:16..26:46  "Double.valueOf(a).compareTo(b)"
+J54002    TemporaryObjectOnToString            A temporary 'Long' is created from a primitive only to call 'compareTo'.  30:16..30:40  "new Long(a).compareTo(b)"
+J54002    TemporaryObjectOnToString            A temporary 'Boolean' is created from a primitive only to call 'toString'.  34:16..34:45  "Boolean.valueOf(b).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Short' is created from a primitive only to call 'toString'.  38:16..38:43  "Short.valueOf(v).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Byte' is created from a primitive only to call 'toString'.  42:16..42:42  "Byte.valueOf(v).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Float' is created from a primitive only to call 'toString'.  46:16..46:43  "Float.valueOf(v).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Double' is created from a primitive only to call 'toString'.  50:16..50:44  "Double.valueOf(v).toString()"
+J54002    TemporaryObjectOnToString            A temporary 'Boolean' is created from a primitive only to call 'compareTo'.  54:16..54:47  "Boolean.valueOf(a).compareTo(b)"
+J54002    TemporaryObjectOnToString            A temporary 'Byte' is created from a primitive only to call 'compareTo'.  58:16..58:44  "Byte.valueOf(a).compareTo(b)"
+J54002    TemporaryObjectOnToString            A temporary 'Short' is created from a primitive only to call 'compareTo'.  62:16..62:45  "Short.valueOf(a).compareTo(b)"
+J54002    TemporaryObjectOnToString            A temporary 'Float' is created from a primitive only to call 'compareTo'.  66:16..66:45  "Float.valueOf(a).compareTo(b)"
+J54002    TemporaryObjectOnToString            A temporary 'Character' is created from a primitive only to call 'compareTo'.  70:16..70:49  "Character.valueOf(a).compareTo(b)"

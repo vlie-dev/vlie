@@ -2,7 +2,7 @@
 id: SPC-0370
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-1460,
@@ -46,7 +46,7 @@ states:
 
 | Property      | Value                                                                                                                                                                                                                                                                                                                                    |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, five built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                             |
+| State         | Implemented (provider registry, `ImportBlock`, six built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                              |
 | Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/importable.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
@@ -85,6 +85,7 @@ pub enum FixData {
  QualifyName { fqn: SmolStr, start: u32, end: u32 },
  AddOverride { method: SymbolId },
  RemoveImport { start: u32, end: u32 },
+ ReplaceText { start: u32, end: u32, text: SmolStr, import: Option<SmolStr> },
  OrganizeImports { remove: Vec<(u32, u32)> },
  FixAll { fixes: Vec<FixData> },
 }
@@ -145,7 +146,7 @@ Collection in `code_actions`:
 
 ### Built-in providers
 
-Five providers are registered in `PROVIDERS` in this order.
+Six providers are registered in `PROVIDERS` in this order.
 
 | Provider          | Kind                     | Languages                   | Trigger                                                                                                                                    | Behavior                                                                                                                                                                                                                                                                             |
 | ----------------- | ------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -154,6 +155,7 @@ Five providers are registered in `PROVIDERS` in this order.
 | `OrganizeImports` | `source.organizeImports` | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Organize imports` when removing shown unused imports and duplicates and sorting the rest changes the block safely; a file with a shown diagnostic of an unresolved name, type, qualifier, method, field or import, in Java or Kotlin, keeps its unused imports (`REQ-9931`). |
 | `FixAll`          | `source.fixAll`          | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Fix all` for sole quick fixes and combines them in one transaction (`REQ-9932`).                                                                                                                                                                                             |
 | `AddOverride`     | `refactor.rewrite`       | Java                        | Cursor or selection in a method header                                                                                                     | Offers `Add '@Override'` for an unannotated override (`REQ-8772`).                                                                                                                                                                                                                   |
+| `ReplaceText`     | `quickfix`               | Java                        | J54001 to J54006 (`SPC-1854`)                                                                                                              | Offers the diagnostic's own rewrite under the title it carries, replacing its range with its text and importing the type it names.                                                                                                                                                   |
 
 #### Import choice and batch edits
 
@@ -162,6 +164,10 @@ For an uppercase, unqualified simple name, `AddImport` searches accessible works
 `Import '<fqn>'` inserts in sorted order. `ImportBlock::conflicting` checks single type imports for a different path bound to that simple name, using the alias of a Kotlin import when present. Wildcards, Java static imports and module imports do not reserve a type name in this check. A conflict or a top-level type declaration of that name in the file yields `Qualify as '<fqn>'` instead (`REQ-1466`). Resolve verifies that the original byte range still spells the simple name and replaces just that range. A sole qualification is preferred like a sole import.
 
 `FixAll` coalesces additions and removals through one `ImportBlock::edit`, so simultaneous imports share one insertion. It computes the other sole quick fixes in diagnostic order and accepts each single-file transaction as a unit unless any edit overlaps an accepted edit. It validates the combined transaction before delivery. Source actions and range refactorings cannot be batch members.
+
+#### Rewrites the analysis computed
+
+`ReplaceText` reads `Diagnostic::replacement`, which the analysis fills with the exact text that replaces the range, so the service parses nothing. Resolve rejects a range that is empty, past the end of the file or off a character boundary. The text is applied as written, without a formatter pass, because the analysis copies it from the source. When the rewrite names a type that needs an import and no single-type import or on-demand import of its package binds it, the same transaction adds the import through `ImportBlock::edit`. As a sole quick fix it is a `FixAll` member.
 
 #### Java method annotations
 
