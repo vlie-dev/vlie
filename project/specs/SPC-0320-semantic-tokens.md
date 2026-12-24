@@ -69,18 +69,18 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 | 17    | `decorator`     | Annotation `@` tokens, annotation names, annotation declarations            |
 | 18    | `label`         | Java statement labels and Kotlin labels (`loop@`, `break@loop`, `REQ-9879`) |
 
-| Bit | Modifier         | Current use                                                                                                                                        |
-| --- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | `declaration`    | Declaration sites (outline symbols, parameters, locals, type parameters)                                                                           |
-| 1   | `definition`     | Declared in legend; not emitted                                                                                                                    |
+| Bit | Modifier         | Current use                                                                                                                                                                |
+| --- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | `declaration`    | Declaration sites (outline symbols, parameters, locals, type parameters)                                                                                                   |
+| 1   | `definition`     | Declared in legend; not emitted                                                                                                                                            |
 | 2   | `readonly`       | `final` / `const` fields, non-`var` properties, enum constants, Java `final` or effectively final locals/parameters, Kotlin `val` / `for`-loop / destructured `val` locals |
-| 3   | `static`         | `static` members, `object`/`companion object` types and their members, enum constants                                                              |
-| 4   | `deprecated`     | Declarations and member references annotated `@Deprecated`                                                                                         |
-| 5   | `abstract`       | `abstract` / `sealed` types and `abstract` members at reference sites                                                                              |
-| 6   | `async`          | Kotlin `suspend` functions at reference sites                                                                                                      |
-| 7   | `modification`   | Write references (`ReferenceKind::Write` from `file_references`)                                                                                   |
-| 8   | `documentation`  | `DOC_COMMENT` tokens                                                                                                                               |
-| 9   | `defaultLibrary` | Non-source declarations in `java.*`, `javax.*`, or `kotlin.*` packages                                                                             |
+| 3   | `static`         | `static` members, `object`/`companion object` types and their members, enum constants                                                                                      |
+| 4   | `deprecated`     | Declarations and member references annotated `@Deprecated`                                                                                                                 |
+| 5   | `abstract`       | `abstract` / `sealed` types and `abstract` members at reference sites                                                                                                      |
+| 6   | `async`          | Kotlin `suspend` functions at reference sites                                                                                                                              |
+| 7   | `modification`   | Write references (`ReferenceKind::Write` from `file_references`)                                                                                                           |
+| 8   | `documentation`  | `DOC_COMMENT` tokens                                                                                                                                                       |
+| 9   | `defaultLibrary` | Non-source declarations in `java.*`, `javax.*`, or `kotlin.*` packages                                                                                                     |
 
 ### Two-pass classification pipeline
 
