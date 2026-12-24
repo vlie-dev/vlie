@@ -380,17 +380,17 @@ manual dispatch.
   `.github/workflows/vscode.yml` runs its five static and stub-server
   stages without `mise` and repeats root `mise.toml`'s pinned Node.js
   version. Its installed-client job uses mise.
-- On every pull request and merge group, `.github/workflows/ci.yml`
-  selects both the VS Code and thin-client workflows for changes under
-  `editors/` or `crates/vlie-lsp/`, including their ordinary checks as
-  well as the installed-client checks. On pull requests it also selects
-  both when either workflow file changes. On merge groups and Dependabot
-  pull requests, their component-specific filters also select the
-  workflows for shared grammar, specification, tool-pin, and relevant
-  workflow changes. The grammar workflow is selected on merge groups and
-  Dependabot pull requests for changes to `grammars/`, `mise.toml`, or
-  its own or the CI workflow file (`REQ-9988`). The Zed check runs for
-  changes to `editors/zed/`, `grammars/tree-sitter/`,
+- `.github/workflows/ci.yml` selects both the VS Code and thin-client
+  workflows, with their ordinary and installed-client checks, on merge
+  groups for changes under `editors/` or `crates/vlie-lsp/`. On pull
+  requests it selects both for changes under `editors/` other than
+  Markdown and for changes to either workflow file. On merge groups and
+  Dependabot pull requests, their component-specific filters also select
+  the workflows for shared grammar, specification, tool-pin, and
+  relevant workflow changes. The grammar workflow is selected on merge
+  groups and Dependabot pull requests for changes to `grammars/`,
+  `mise.toml`, or its own or the CI workflow file (`REQ-9988`). The Zed
+  check runs for changes to `editors/zed/`, `grammars/tree-sitter/`,
   `tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and
   `rust-toolchain.toml`, this specification, `SPC-0888`, and
   `.github/workflows/{ci,zed,release}.yml`.
