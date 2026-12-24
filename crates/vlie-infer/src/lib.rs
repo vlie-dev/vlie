@@ -890,7 +890,6 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
 fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
     use vlie_common::{Diagnostic, DiagnosticKind};
     use vlie_def::queries::item_tree;
-    use vlie_types::TypeKind;
 
     if !matches!(
         file_import_map(db, file).language,
@@ -904,7 +903,13 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
     // The body's range is file-local position data the item tree doesn't
     // hold, read from the parse only once a diagnostic reports.
     let declarations = std::cell::OnceCell::new();
-    let body_range = |ast_id: vlie_def::FileAstId| {
+    // A function of an object expression or local class is no item-tree
+    // declaration, so its own node holds its body.
+    let body_range = |func: FunctionLoc<'_>, ast_id: vlie_def::FileAstId| {
+        if func.inner_step(db).is_some() {
+            return vlie_hir::function_declaration_node(db, func)
+                .and_then(|node| vlie_def::decl_syntax::kt_expression_body_range(&node));
+        }
         let declarations = declarations.get_or_init(|| {
             let root = vlie_parser::queries::full_cst(db, file).cst();
             vlie_def::declaration_nodes(&root, file.language(db))
@@ -915,12 +920,7 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
     };
 
     for func in file_functions(db, file) {
-        // The item a body of a class declared in a function names is that
-        // function, which has a body of its own here.
-        if func.inner_class(db).is_some() {
-            continue;
-        }
-        let Some(fun_item) = func.function_item(db, tree) else {
+        let Some(fun_item) = func.declaration(db, tree) else {
             continue;
         };
 
@@ -932,7 +932,7 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
         match fn_inferred_return_type(db, func) {
             // The implicit type depends on itself.
             None => {
-                if let Some(range) = body_range(fun_item.ast_id) {
+                if let Some(range) = body_range(func, fun_item.ast_id) {
                     out.push(Diagnostic::with_args(
                         DiagnosticKind::KRecursionInImplicitTypes,
                         range,
@@ -940,8 +940,13 @@ fn implicit_return_type_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagno
                     ));
                 }
             }
-            Some(ty) if matches!(ty.kind(db), TypeKind::Never) => {
-                if let Some(range) = body_range(fun_item.ast_id) {
+            // An override's return type is the overridden function's, which
+            // its `throw` body need not spell.
+            Some(ty)
+                if ty.is_nothing(db)
+                    && !fun_item.modifiers.contains(vlie_def::Modifiers::OVERRIDE) =>
+            {
+                if let Some(range) = body_range(func, fun_item.ast_id) {
                     out.push(Diagnostic::new(DiagnosticKind::KImplicitNothingType, range));
                 }
             }
@@ -968,7 +973,7 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
             continue;
         }
         let on_cycle = func
-            .function_item(db, tree)
+            .declaration(db, tree)
             .is_some_and(|item| item.return_type.is_none() && item.has_expression_body)
             && fn_inferred_return_type(db, func).is_none();
         if on_cycle {

@@ -35,7 +35,7 @@ states:
 ## Status
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (195 fixtures in `tests/diagnostics/kotlin/06-resolution/`: 99 firing `K06*` across 14 codes, 91 clean negatives and 5 firing only codes of other themes; `K06013` and `K06014` are verified by byte-level unit tests over temporary JARs).
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (229 fixtures in `tests/diagnostics/kotlin/06-resolution/`: 107 firing `K06*` across 14 codes, 113 clean negatives and 9 firing only codes of other themes; `K06013` and `K06014` are verified by byte-level unit tests over temporary JARs).
 - **1 registered without an emission site:** `K06005 ResolutionToClassifier` (`REQ-5855`). A bare classifier in value position reports `K06009`; `K06005` stays registered for `kotlinc`'s call-resolution `RESOLUTION_TO_CLASSIFIER`, which no rule emits.
 - **Emitting crates:**
 - `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/flow.rs`): `K06004`, `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.

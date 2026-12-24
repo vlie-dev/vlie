@@ -41,7 +41,7 @@ When a qualified Kotlin type reference names an entry of an enum declaration, th
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseOfUnknownMember.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt, tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasUnknownMember.kt, crates/vlie-def/src/type_aliases.rs]
+- tests: [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseOfUnknownMember.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt, tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasUnknownMember.kt, crates/vlie-def/src/type_aliases.rs, tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt, tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsClean.kt, tests/diagnostics/kotlin/23-exceptions/CatchParameterResolvesInItsBlockIsClean.kt]
 
 When a Kotlin callee, bare name, qualifier segment, or member access resolves to no value anywhere in the resolution tower, the type inference MUST report K06004 UnresolvedReference.
 
@@ -68,9 +68,9 @@ When a Kotlin nested class is reached, as a reference or a constructor call, thr
 
 - class: functional
 - status: approved
-- revised: 2026-12-22
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/InvokeNonCallableLocalVal.kt, tests/diagnostics/kotlin/06-resolution/UncallableLocalHidesNoFunctionIsClean.kt, tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt, tests/diagnostics/kotlin/06-resolution/LocalExtensionFunctionsTakeTheirReceiver.kt, tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoFunction.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/InvokeNonCallableLocalVal.kt, tests/diagnostics/kotlin/06-resolution/UncallableLocalHidesNoFunctionIsClean.kt, tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt, tests/diagnostics/kotlin/06-resolution/LocalExtensionFunctionsTakeTheirReceiver.kt, tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoFunction.kt, tests/diagnostics/kotlin/06-resolution/NonInvokableValueDoesNotHideFunctionIsClean.kt]
 
 When a Kotlin call's callee is a value whose fully known type is neither a function type nor reachable by any invoke member or extension, the type inference MUST report K06007 FunctionExpected.
 
@@ -80,7 +80,7 @@ When a Kotlin call's callee is a value whose fully known type is neither a funct
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt, tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt, tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt, tests/it/kotlin_source_sets.rs, tests/diagnostics/kotlin/06-resolution/StringContainsStringIsClean.kt, tests/diagnostics/kotlin/06-resolution/StringContainsCharIsClean.kt, tests/diagnostics/kotlin/06-resolution/StringContainsRegexIsClean.kt, crates/vlie-infer/src/lib.rs, tests/diagnostics/kotlin/06-resolution/LibraryExtensionIntExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionDoubleExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionOtherExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionArraySortIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionRegexSplitIsClean.kt]
+- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt, tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt, tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt, tests/it/kotlin_source_sets.rs, tests/diagnostics/kotlin/06-resolution/StringContainsStringIsClean.kt, tests/diagnostics/kotlin/06-resolution/StringContainsCharIsClean.kt, tests/diagnostics/kotlin/06-resolution/StringContainsRegexIsClean.kt, crates/vlie-infer/src/lib.rs, tests/diagnostics/kotlin/06-resolution/LibraryExtensionIntExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionDoubleExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionOtherExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionArraySortIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionRegexSplitIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt, tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionArrayBoundReceiverIsClean.kt]
 
 When two or more Kotlin overload candidates are applicable to a call's inferred argument types and Kotlin's specificity rules yield no unique most specific candidate, the type inference MUST report K06008 OverloadResolutionAmbiguity.
 

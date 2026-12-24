@@ -332,6 +332,11 @@ pub(crate) struct InProgressResult<'db> {
     pub anonymous_supertypes: FxHashMap<u32, Type<'db>>,
     /// Collected diagnostics, using the shared pipeline-wide type directly.
     pub diagnostics: Vec<Diagnostic>,
+    /// The K17001-K17004 report each Kotlin read of an unstable member
+    /// property under a narrowing makes, keyed by the read, until the call
+    /// the read is an argument of shows whether its parameter needs the
+    /// smart cast; one no call settles is reported.
+    pub unstable_smartcasts: FxHashMap<ExprId<'db>, Diagnostic>,
 }
 
 impl<'db> InProgressResult<'db> {
@@ -352,6 +357,7 @@ impl<'db> InProgressResult<'db> {
             self_recursive_calls: rustc_hash::FxHashSet::default(),
             anonymous_creation_throws: FxHashMap::default(),
             anonymous_supertypes: FxHashMap::default(),
+            unstable_smartcasts: FxHashMap::default(),
             diagnostics: Vec::new(),
         }
     }
@@ -1550,6 +1556,14 @@ impl<'db> InferenceContext<'db> {
                 self.in_progress.self_recursive_calls.into_iter().collect(),
             ),
             final_bindings: SparseSet::from_keys(self.final_bindings.into_iter().collect()),
+            // A lambda a contract runs at most once may not run at all.
+            lambdas_called_in_place: SparseSet::from_keys(
+                self.in_place_lambdas
+                    .into_iter()
+                    .filter(|(_, kind)| !matches!(kind, vlie_def::InvocationKind::Optional))
+                    .map(|(lambda, _)| lambda)
+                    .collect(),
+            ),
             record_component_types: SparseMap::from_entries(
                 self.record_component_types
                     .into_iter()
@@ -1588,13 +1602,19 @@ impl<'db> InferenceContext<'db> {
             class_facts: ground_class_facts(db, self.class_facts),
         };
 
+        let mut diagnostics = self.in_progress.diagnostics;
+        let mut unsettled: Vec<(ExprId<'db>, Diagnostic)> =
+            self.in_progress.unstable_smartcasts.into_iter().collect();
+        unsettled.sort_by_key(|(read, _)| read.into_raw().into_u32());
+        diagnostics.extend(unsettled.into_iter().map(|(_, diagnostic)| diagnostic));
+
         InferenceResult::new(
             ExprTypeMap::from_slots(expr_types),
             call_resolutions,
             path_resolutions,
             field_resolutions,
             binding_types,
-            self.in_progress.diagnostics,
+            diagnostics,
             extras,
         )
     }

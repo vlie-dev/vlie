@@ -637,6 +637,16 @@ pub(crate) fn resolve_with<'db>(
         if unusable(lub) {
             return Resolution::Failed;
         }
+        // The lub leaves the null type out, but Kotlin's `null` is
+        // `Nothing?`, whose lower bound makes the variable nullable:
+        // `T :> Nothing?, T :> Int` resolves `T = Int?`.
+        if lang == Lang::Kotlin
+            && lowers.iter().any(|t| {
+                matches!(t.kind(db), TypeKind::Never) && t.nullability(db) == Nullability::Nullable
+            })
+        {
+            return Resolution::Solved(kotlin_nullable(db, sess.view, lub));
+        }
         return Resolution::Solved(lub);
     }
     if steps >= StepSet::All
@@ -656,6 +666,29 @@ pub(crate) fn resolve_with<'db>(
         return Resolution::Solved(resolved);
     }
     Resolution::NoBound
+}
+
+/// `ty` as Kotlin's nullable type: a JVM primitive as the nullable Kotlin
+/// class it stands for (`int` as `Int?`), and `Nothing` as `Nothing?`.
+fn kotlin_nullable<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    let ty = match ty.kind(db) {
+        TypeKind::Primitive(primitive) => {
+            crate::kotlin_view::builtin(db, view, primitive.kotlin_name())
+        }
+        // A literal that meets `null` takes its default type first.
+        TypeKind::IntegerLiteral(constant) => {
+            crate::subtype_checker::integer_literal::default_type(db, view, *constant)
+        }
+        _ => ty,
+    };
+    match ty.kind(db) {
+        TypeKind::Error | TypeKind::Unit => ty,
+        kind => Type::new(db, kind.clone(), Nullability::Nullable),
+    }
 }
 
 /// The fresh capture `capture` resolves a variable to (JLS 5.1.10): bounded
@@ -834,7 +867,10 @@ pub(crate) fn reduce_with<'db>(
     // type, so an argument `null` says nothing about a variable — javac drops
     // the constraint rather than recording the null type as a lower bound. A
     // ground `null` is still checked below: it must not convert to a primitive.
-    if !is_ground
+    // Kotlin's `null` is `Nothing?`, a lower bound like any other: `Ok(null)`
+    // infers `V = Nothing?`, and `listOf(1, null)` an `Int?` element.
+    if lang == Lang::Java
+        && !is_ground
         && matches!(c.lhs.kind(db), TypeKind::Never)
         && c.lhs.nullability(db) == Nullability::Nullable
     {

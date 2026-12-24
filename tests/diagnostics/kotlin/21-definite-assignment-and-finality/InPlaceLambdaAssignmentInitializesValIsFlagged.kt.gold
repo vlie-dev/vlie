@@ -1,0 +1,12 @@
+## Source
+// A lambda that may not run, or that can complete without assigning, leaves
+// the local unassigned.
+fun maybe(c: Boolean): Int { val v: Int; run { if (c) v = 2 }; return v }
+                                                                   // ^ K21001 assigned-on-one-path
+fun perElement(xs: List<Int>): Int { var v: Int; xs.forEach { v = it }; return v }
+                                                                            // ^ K21001 lambda-not-run-in-place
+
+## Diagnostics
+  (count: 2)
+K21001    KUninitializedVariable               Variable 'v' is read before it is assigned. Assign it on every path before this use.  3:71..3:72    "v"
+K21001    KUninitializedVariable               Variable 'v' is read before it is assigned. Assign it on every path before this use.  5:80..5:81    "v"

@@ -1,0 +1,13 @@
+## Source
+fun <T> pick(first: T, second: T): T = first
+
+fun mismatched(): Int {
+    val picked = pick(null, 1)
+    val text: String = picked
+                    // ^^^^^^ K08001 null-and-int-resolve-to-int-or-null
+    return 0
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int?'. Convert the value, or change the declared type.  5:24..5:30    "picked"

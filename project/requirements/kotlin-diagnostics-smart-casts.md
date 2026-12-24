@@ -10,9 +10,9 @@ revised: 2026-12-23
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossible.kt, tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleAfterAndGuard.kt, tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleViaThisQualifier.kt]
+- tests: [tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossible.kt, tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleAfterAndGuard.kt, tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleViaThisQualifier.kt, tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsClean.kt, tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsFlagged.kt]
 
 When a Kotlin read needs a smart cast on a member property declared var, the type inference MUST report K17001 MutablePropertySmartcastImpossible.
 

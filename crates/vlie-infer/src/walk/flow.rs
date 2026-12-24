@@ -908,10 +908,11 @@ fn is_primitive_narrowing<'db>(
     a != e && !crate::subtype_checker::primitives::can_widen_primitive(a, e)
 }
 
-/// Only non-null Never diverges. Kotlin and Java null literals also use Never.
+/// Only non-null `Nothing` diverges: `Never`, or the class `kotlin.Nothing`
+/// a declaration names (`TODO()`). Kotlin and Java null literals also use
+/// Never.
 pub(super) fn is_never<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
-    matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Never)
-        && t.nullability(ctx.db) == Nullability::NotNull)
+    matches!(ty, InferTy::Resolved(t) if t.is_nothing(ctx.db))
 }
 
 /// Drop facts about targets a back edge or exceptional exit may have changed.

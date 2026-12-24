@@ -86,17 +86,22 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
 /// The Kotlin graph of a lowered body. A compound assignment writes its local
 /// unless inference selects an assignment operator; when inference leaves the
 /// choice open, only a `var` can take the value operator, which reassigns it.
+/// A lambda is called in place when inference found a `callsInPlace` contract
+/// that runs it at least once.
 pub(crate) fn kotlin_body_cfg<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
 ) -> Cfg<'db> {
-    crate::builder::kotlin_cfg(&bwsm.body, &bwsm.scopes, &|assignment, b| match infer
-        .compound_assign_operator(assignment)
-    {
-        Some(vlie_hir::CompoundAssignOperator::Assign) => false,
-        Some(vlie_hir::CompoundAssignOperator::Value) => true,
-        None => bwsm.body.bindings[b].is_mutable,
-    })
+    crate::builder::kotlin_cfg(
+        &bwsm.body,
+        &bwsm.scopes,
+        &|assignment, b| match infer.compound_assign_operator(assignment) {
+            Some(vlie_hir::CompoundAssignOperator::Assign) => false,
+            Some(vlie_hir::CompoundAssignOperator::Value) => true,
+            None => bwsm.body.bindings[b].is_mutable,
+        },
+        &|lambda| infer.is_called_in_place(lambda),
+    )
 }
 
 /// One function body with the inputs its flow passes read.

@@ -332,6 +332,10 @@ pub struct InferenceExtras<'db> {
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
+    /// The Kotlin lambda arguments a `callsInPlace` contract of the chosen
+    /// callee runs at least once, `EXACTLY_ONCE` or `AT_LEAST_ONCE`, before
+    /// the call completes.
+    pub lambdas_called_in_place: SparseSet<ExprId<'db>>,
     /// The receiver of each Kotlin function literal that has one, by the
     /// scope of the literal's body, in a body that declares classes: a
     /// member of such a class inside the literal has it for a receiver too.
@@ -412,6 +416,7 @@ impl<'db> InferenceExtras<'db> {
             && self.implicit_returns_read.is_empty()
             && self.implicit_return_calls.is_empty()
             && self.compound_assign_operators.is_empty()
+            && self.lambdas_called_in_place.is_empty()
             && self.lambda_receivers.is_empty()
             && self.class_facts.is_empty()
     }
@@ -629,6 +634,15 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .and_then(|extras| extras.implicit_return_calls.get(expr).copied())
+    }
+
+    /// Whether a `callsInPlace` contract runs the lambda `lambda` at least
+    /// once before the call it is passed to completes.
+    #[inline]
+    pub fn is_called_in_place(&self, lambda: ExprId<'db>) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|extras| extras.lambdas_called_in_place.contains(lambda))
     }
 
     /// The operator selected for `expr`, when inference can determine one.

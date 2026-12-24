@@ -10,7 +10,7 @@ states: [REQ-5951]
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 40 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/`, 26 of which fire `K08001`.
+- **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with `Counterpart::Kotlinc`, and 50 gold fixtures under `tests/diagnostics/kotlin/08-type-compatibility/`, 33 of which fire `K08001`.
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in `let_binding_type`).
 

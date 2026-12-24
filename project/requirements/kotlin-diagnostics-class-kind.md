@@ -291,21 +291,21 @@ When a Kotlin equality or inequality compares two enum types neither of which is
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassBareCallIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassCallWithArgsIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassExpressionBodyCallIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassBareCallIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassCallWithArgsIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/AbstractClassExpressionBodyCallIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassCallsAreFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt]
 
-When a receiverless Kotlin call's callee resolves to an abstract class that is not sealed, the type inference MUST report K14031 AbstractClassInstantiated.
+When a Kotlin call constructs an abstract class that is not sealed, through a receiverless callee, a package-qualified callee, or a nested class's name qualified by its outer class with no `invoke` that takes the call, the type inference MUST report K14031 AbstractClassInstantiated.
 
 ## REQ-6282
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassBareCallIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassCallWithArgsIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/SealedClassExpressionBodyCallIsFlagged.kt]
 
-When a receiverless Kotlin call's callee resolves to a sealed class, the type inference MUST report K14032 SealedClassInstantiated.
+When a Kotlin call constructs a sealed class, through a receiverless callee, a package-qualified callee, or a nested class's name qualified by its outer class with no `invoke` that takes the call, the type inference MUST report K14032 SealedClassInstantiated.
 
 ## REQ-6283
 
@@ -331,11 +331,11 @@ When a Kotlin data class inherits an overridable copy function whose parameter c
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/14-class-kind-semantics/InterfaceBareCallNoCompanionIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/ObjectBareCallNoCompanionIsFlagged.kt, tests/diagnostics/kotlin/14-class-kind-semantics/ObjectWithNonInvokeMembersBareCallIsFlagged.kt]
 
-When a receiverless Kotlin call's callee resolves to a source object or non-functional interface that declares neither an operator invoke nor a companion object, the type inference MUST report K14035 ObjectOrInterfaceInstantiated.
+When a Kotlin call's receiverless, package-qualified, or outer-class-qualified callee resolves to a source object or non-functional interface that declares neither an operator invoke nor a companion object, the type inference MUST report K14035 ObjectOrInterfaceInstantiated.
 
 ## REQ-6286
 

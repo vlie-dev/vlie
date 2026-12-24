@@ -1,0 +1,37 @@
+## Source
+class C {
+    companion object {
+        fun m() { val s: Int = "x" }
+                            // ^^^ K08001 companion-object-member
+    }
+    class Nested {
+        fun n() { val s: Int = "x" }
+                            // ^^^ K08001 nested-class-member
+    }
+    inner class Inner {
+        fun i() { val s: Int = "x" }
+                            // ^^^ K08001 inner-class-member
+    }
+    object Named {
+        fun o() { val s: Int = "x" }
+                            // ^^^ K08001 nested-object-member
+    }
+    fun top() {
+        val o = object { fun z() { val s: Int = "x" } }
+                                             // ^^^ K08001 object-expression-in-function-member
+    }
+    val p = object { fun w() { val s: Int = "x" } }
+                                         // ^^^ K08001 object-expression-in-property-member
+}
+val q = object { fun w() { val s: Int = "x" } }
+                                     // ^^^ K08001 top-level-object-expression-member
+
+## Diagnostics
+  (count: 7)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  3:32..3:35    ""x""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  7:32..7:35    ""x""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  11:32..11:35  ""x""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  15:32..15:35  ""x""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  19:49..19:52  ""x""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  22:45..22:48  ""x""
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  25:41..25:44  ""x""

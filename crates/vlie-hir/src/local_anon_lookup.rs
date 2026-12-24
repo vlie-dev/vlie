@@ -189,6 +189,36 @@ pub fn inner_method_member<'db>(
     Some((class, member_index as u32))
 }
 
+/// The body of the method at `member_index` of the local or anonymous class
+/// `class`, as [`local_or_anon_members`] lists it: the inverse of
+/// [`inner_method_member`]. `None` for a member that is no method, or a class
+/// declared elsewhere.
+pub fn inner_member_function<'db>(
+    db: &'db dyn Db,
+    class: TypeId<'db>,
+    member_index: u32,
+) -> Option<FunctionLoc<'db>> {
+    let (creator, index) = declaring_body(db, class)?;
+    let inner = match class.origin(db) {
+        DeclOrigin::Local { .. } => crate::InnerClass::Local(index),
+        DeclOrigin::Anonymous { .. } => crate::InnerClass::Anonymous(index),
+        _ => return None,
+    };
+    let body = &crate::function_body(db, creator).body;
+    (0..)
+        .take_while(|&i| crate::inner_method_info(body, inner, i).is_some())
+        .map(|i| {
+            creator.child(
+                db,
+                crate::InnerStep {
+                    class: inner,
+                    member: crate::InnerMember::Method(i),
+                },
+            )
+        })
+        .find(|&method| inner_method_member(db, method) == Some((class, member_index)))
+}
+
 /// Whether the declaration of the Kotlin local class `tid` writes a primary
 /// constructor.
 fn has_primary_constructor<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {

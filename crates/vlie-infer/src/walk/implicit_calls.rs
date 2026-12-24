@@ -363,6 +363,14 @@ fn implicit_return_callee<'db>(
     owner: TypeId<'db>,
     member_index: u32,
 ) -> Option<FunctionLoc<'db>> {
+    // A function of an object expression or local class, a body of this
+    // file's.
+    if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
+        let m = vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index)?;
+        return (m.return_type.is_none() && m.has_expression_body)
+            .then(|| vlie_hir::inner_member_function(ctx.db, owner, member_index))
+            .flatten();
+    }
     let DeclOrigin::Source(file_id) = owner.origin(ctx.db) else {
         return None;
     };

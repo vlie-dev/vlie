@@ -1,0 +1,15 @@
+## Source
+// A `Nothing` call ends only the path it is on, and a lambda passed to a call
+// that may not run it, `forEach`, or one that can complete ends nothing.
+fun guardOnly(c: Boolean): Int { if (c) TODO() }
+                                            // ^ K20001 one-branch-diverges
+fun perElement(xs: List<Int>): Int { xs.forEach { return it } }
+                                                           // ^ K20001 lambda-not-run-in-place
+fun sometimes(c: Boolean): Int { c.let { if (it) return 1 } }
+                                                         // ^ K20001 in-place-lambda-completes
+
+## Diagnostics
+  (count: 3)
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'guardOnly' return a 'Int'. Add a 'return' on the fall-through path.  3:48..3:49    "}"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'perElement' return a 'Int'. Add a 'return' on the fall-through path.  5:63..5:64    "}"
+K20001    KNoReturnInFunctionWithBlockBody     Not all paths of 'sometimes' return a 'Int'. Add a 'return' on the fall-through path.  7:61..7:62    "}"

@@ -101,6 +101,28 @@ pub fn inner_property_item(
     vlie_def::kotlin_property_item_from_node(func.file(db), &node)
 }
 
+/// The declaration node of the function whose body `func` is: a top-level
+/// function's or a member method the item tree declares, or that of a method
+/// of a class declared inside a body; `None` for any other body.
+pub fn function_declaration_node<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: FunctionLoc<'db>,
+) -> Option<SyntaxNode> {
+    let source_file = db.lookup_file(func.file(db))?;
+    let cst_root = full_cst(db, source_file).cst();
+    if let Some(class) = func.inner_class(db) {
+        let index = func.inner_method_index(db)?;
+        let parent = crate::function_body(db, declaring_function(db, func));
+        let info = inner_method_info(&parent.body, class, index)?;
+        return find_cst_node_by_ptr(&cst_root, &info.cst_ptr);
+    }
+    let tree = vlie_def::queries::item_tree(db, source_file);
+    let item = func.function_item(db, tree)?;
+    vlie_def::declaration_nodes(&cst_root, source_file.language(db))
+        .into_iter()
+        .nth(item.ast_id.0 as usize)
+}
+
 /// [`inner_member_item`] when it is a method, which a constructor isn't.
 pub fn anonymous_method_item<'db>(
     db: &'db dyn vlie_salsa::Db,

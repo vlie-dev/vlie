@@ -1094,6 +1094,13 @@ pub(super) fn expression_body_result<'db>(
     owner: TypeId<'db>,
     member_index: u32,
 ) -> Option<CandidateResult<'db>> {
+    // A function of an object expression or local class is a body of the
+    // calling file's.
+    if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
+        let callee = vlie_hir::inner_member_function(ctx.db, owner, member_index)?;
+        let sf = ctx.db.lookup_file(callee.file(ctx.db))?;
+        return Some(CandidateResult::inferred(ctx, sf, callee));
+    }
     let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
         return None;
     };

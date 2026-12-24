@@ -1,7 +1,7 @@
 ## Source
+//! expect: none
+// A `null` body has the type `Nothing?`, which is no implicit `Nothing`.
 fun g() = null
-     // ^^^^^^ K10002
 
 ## Diagnostics
-  (count: 1)
-K10002    KImplicitNothingType                 Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear.  1:9..1:15     "= null"
+  (count: 0)

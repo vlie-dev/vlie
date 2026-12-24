@@ -1,0 +1,56 @@
+## Source
+fun loopA() = loopB()
+         // ^^^^^^^^^ K10001 mutual-recursion
+fun loopB() = loopA()
+         // ^^^^^^^^^ K10001 mutual-recursion
+
+class Named(name: String) {
+    init {
+        val length: Int = name
+                       // ^^^^ K08001 init-block-reads-constructor-parameter
+    }
+
+    init {
+        val unset: Int
+        println(unset)
+             // ^^^^^ K21001 init-block-local-read-before-assignment
+    }
+
+    init {
+        val fixed = 1
+        fixed = 2
+     // ^^^^^ K21002 init-block-val-reassigned
+    }
+
+    init {
+      // ^ K10001 call-into-cycle
+        loopA()
+     // ^^^^^^^ K10001 call-into-cycle
+    }
+
+    class Nested(count: Int) {
+        init {
+            val text: String = count
+                            // ^^^^^ K08001 nested-class-init-block
+        }
+    }
+}
+
+object Single {
+    init {
+        val number: Int = "one"
+                       // ^^^^^ K08001 object-init-block
+    }
+}
+
+## Diagnostics
+  (count: 9)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  1:13..1:22    "= loopB()"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopB' depends on itself. Declare an explicit return type.  3:13..3:22    "= loopA()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  8:27..8:31    "name"
+K21001    KUninitializedVariable               Variable 'unset' is read before it is assigned. Assign it on every path before this use.  14:17..14:22  "unset"
+K21002    KValReassignment                     'fixed' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment.  20:9..20:18   "fixed = 2"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  24:10..24:11  "{"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'loopA' depends on itself. Declare an explicit return type.  26:9..26:16   "loopA()"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  32:32..32:37  "count"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  40:27..40:32  ""one""

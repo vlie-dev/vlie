@@ -10,9 +10,9 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/20-reachability-and-returns/IfWithoutElseFallsThrough.kt, tests/diagnostics/kotlin/20-reachability-and-returns/LabeledLoopJumpsStayInTheFunction.kt, tests/diagnostics/kotlin/20-reachability-and-returns/BreakInWhenLeavesTheLoop.kt]
+- tests: [tests/diagnostics/kotlin/20-reachability-and-returns/IfWithoutElseFallsThrough.kt, tests/diagnostics/kotlin/20-reachability-and-returns/LabeledLoopJumpsStayInTheFunction.kt, tests/diagnostics/kotlin/20-reachability-and-returns/BreakInWhenLeavesTheLoop.kt, tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsClean.kt, tests/diagnostics/kotlin/20-reachability-and-returns/NothingCallsEndTheirPathIsFlagged.kt, tests/diagnostics/kotlin/20-reachability-and-returns/ObjectExpressionFunctionMissingReturnIsFlagged.kt]
 
 When a reachable path of a Kotlin block-body function declared to return a type other than Unit or Nothing reaches the closing brace without returning, the flow analysis MUST report K20001 NoReturnInFunctionWithBlockBody.
 

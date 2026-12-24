@@ -87,7 +87,7 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 
 ### K10002 ImplicitNothingType
 
-- Trigger: `implicit_return_type_diagnostics` finds a Kotlin expression-bodied function with no declared return type whose `fn_inferred_return_type` resolves to `Nothing` (`TypeKind::Never`), such as a `throw` body or a call to a `Nothing`-returning function; reported at the body range. (REQ-6052)
+- Trigger: `implicit_return_type_diagnostics` finds a Kotlin expression-bodied function with no declared return type whose `fn_inferred_return_type` is the not-null `Nothing` (`Type::is_nothing`: `TypeKind::Never`, or the `kotlin.Nothing` class a class file's function returns), such as a `throw` body or a call to a `Nothing`-returning function like `error(..)`; reported at the body range. A `null` body, of type `Nothing?`, reports nothing, nor does an `override`, whose return type is the overridden function's. An object expression's function takes part in K10001 and K10002 as a declared one does, and a call of it reads the type its expression body gives it. (REQ-6052)
 - Message: `"Implicit 'Nothing' type inferred. Declare an explicit type to make the intent clear."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `IMPLICIT_NOTHING_RETURN_TYPE`.
 
@@ -160,6 +160,8 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `K10001` | `read-of-recursive-property` | a qualified read of a member whose inferred type depends on a cycle                                      |
 | `K10001` | `extension-receiver`         | a bare read of a recursive property through an extension function's receiver                             |
 | `K10001` | `lambda-receiver`            | a bare read of a recursive property through a lambda receiver in `with` or `apply`                       |
+| `K10001` | `object-self-recursion`      | an object expression's function whose implicit return type is its own call                               |
+| `K10001` | `object-mutual-recursion`    | two functions of one object expression whose implicit return types are each other's                      |
 
 ## Failure paths
 

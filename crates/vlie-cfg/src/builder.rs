@@ -76,12 +76,14 @@ pub(crate) fn kotlin_cfg<'db>(
     body: &Body<'db>,
     scopes: &BodyScopes<'db>,
     compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+    called_in_place: &dyn Fn(ExprId<'db>) -> bool,
 ) -> Cfg<'db> {
     let constants = Default::default();
     let exhaustive = Default::default();
     let mut builder = CfgBuilder::new(body, scopes, &constants, &exhaustive);
     builder.kotlin = Some(KotlinFlow {
         compound_assign_rebinds,
+        called_in_place,
         finallys: Vec::new(),
     });
     build_body(builder)
@@ -194,6 +196,8 @@ struct CfgBuilder<'a, 'db> {
     nested: Vec<NestedGraph<'db>>,
     /// See [`Cfg::lambda_body`].
     lambda_body: bool,
+    /// See [`Cfg::nonlocal_returns`].
+    nonlocal_returns: Vec<BasicBlockId<'db>>,
     /// The lambda whose body the graph lowers, if it is one's.
     enclosing_lambda: Option<ExprId<'db>>,
     kotlin: Option<KotlinFlow<'a, 'db>>,
@@ -207,6 +211,9 @@ struct KotlinFlow<'a, 'db> {
     /// value to `binding`, rather than mutating the value it holds through
     /// an assignment operator such as `plusAssign`.
     compound_assign_rebinds: &'a dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
+    /// Whether the lambda is run at least once before the call it is passed
+    /// to completes ([`crate::NestedGraph::called_in_place`]).
+    called_in_place: &'a dyn Fn(ExprId<'db>) -> bool,
 }
 
 /// The copy of a `finally` that runs when its `try` completes normally.
@@ -255,6 +262,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             params: &body.params,
             nested: Vec::new(),
             lambda_body: false,
+            nonlocal_returns: Vec::new(),
             enclosing_lambda: None,
             kotlin: None,
         }
@@ -331,6 +339,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             switch_no_result: self.switch_no_result.into_boxed_slice(),
             nested: self.nested.into_boxed_slice(),
             lambda_body: self.lambda_body,
+            nonlocal_returns: self.nonlocal_returns.into_boxed_slice(),
         }
     }
 
