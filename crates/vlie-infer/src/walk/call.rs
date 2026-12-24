@@ -3041,15 +3041,20 @@ fn infer_call<'db>(
     // A Java call is diagnosed against its selection whatever the name
     // means; a Kotlin call whose name has one meaning needs none.
     let selection = (sole.is_none() || super::flow::is_java(ctx)).then(|| {
-        super::overload::CallSelection::of_call(
+        let mut lists = super::overload::candidate_param_lists(
             ctx,
             &candidates,
-            &arg_tys,
-            args,
             is_implicit_self,
             receiver_type,
-            &super::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id)),
-        )
+        );
+        if kotlin_caller {
+            for candidate in &mut lists {
+                super::kotlin_call::apply_argument_mapping(ctx, candidate, expr_id, args);
+            }
+        }
+        let witnesses =
+            super::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id));
+        super::overload::CallSelection::of_candidates(ctx, lists, &arg_tys, args, &witnesses)
     });
     let best = sole
         .or_else(|| {
@@ -3098,15 +3103,14 @@ fn infer_call<'db>(
             &arg_names,
         )
         || super::overload::diagnose_kt_spread_errors(ctx, &candidates, args, is_implicit_self);
-    if !kt_argument_diagnostic_fired {
+    if !kt_argument_diagnostic_fired && let Some(selection) = &selection {
         super::overload::diagnose_kt_inapplicable_candidate(
             ctx,
             expr_id,
             method_name,
-            &candidates,
+            selection,
             args,
             &arg_tys,
-            is_implicit_self,
         );
     }
     // A receiver that's still an inference variable hasn't constrained
@@ -3527,11 +3531,12 @@ pub(super) fn infer_call_result<'db>(
         None if receiver.is_none() => super::candidate::Site::ImplicitSelf,
         _ => super::candidate::Site::Declared,
     };
-    let candidate = super::candidate::Candidate::of(ctx, &best, site).map(|candidate| {
-        super::candidate::Candidate {
-            called_on: receiver_type,
-            ..candidate
+    let candidate = super::candidate::Candidate::of(ctx, &best, site).map(|mut candidate| {
+        candidate.called_on = receiver_type;
+        if !super::flow::is_java(ctx) {
+            super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr_id, args);
         }
+        candidate
     });
     if let Some(candidate) = candidate
         && let Some(generic_result) = resolve_generic_method(
@@ -6793,6 +6798,7 @@ fn diamond_constructor_candidates<'db>(
             method_name: smol_str::SmolStr::new(vlie_def::CONSTRUCTOR_NAME),
             type_params: Some(own_params),
             params,
+            kotlin_mapping: None,
             result: super::candidate::CandidateResult::declared(result),
             varargs,
             polymorphic_signature: false,

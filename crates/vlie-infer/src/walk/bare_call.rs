@@ -410,12 +410,15 @@ pub(super) fn takes_arguments<'db>(
     call: &ReceiverCall<'_, 'db>,
     mut candidate: Candidate<'db>,
 ) -> bool {
+    super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, call.expr_id, call.args);
     if !takes_count(ctx, call.expr_id, &candidate, call.args.len()) {
         return false;
     }
     let names_arguments = matches!(&ctx.bwsm.body.exprs[call.expr_id],
         Expr::Call { arg_names, .. } if arg_names.iter().any(Option::is_some));
-    if names_arguments || !candidate.takes_arity(call.args.len()) {
+    if candidate.kotlin_mapping.is_none()
+        && (names_arguments || !candidate.takes_arity(call.args.len()))
+    {
         let Some(Some(mapping)) = argument_mapping(ctx, call.expr_id, &candidate, call.args.len())
         else {
             return true;

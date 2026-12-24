@@ -2933,31 +2933,32 @@ pub(super) fn diagnose_kt_spread_errors<'db>(
     false
 }
 
-/// K11003: a Kotlin call whose candidate set has an arity-compatible member but
-/// no candidate is type-applicable — either a single candidate's argument types
-/// don't convert, or (with several candidates) none passes the loose
-/// applicability phase. Arity mismatches are K11002's job and are diagnosed
-/// first (see the call site in `call.rs`), so this never re-flags the same call.
-/// Kotlin-only. Returns whether a diagnostic fired.
+/// K11003: a Kotlin call with arity-compatible candidates but no applicable
+/// candidate. A single generic arity match belongs to generic inference.
+/// Arity mismatches are diagnosed first by K11002. Returns whether a
+/// diagnostic fired.
 pub(super) fn diagnose_kt_inapplicable_candidate<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
-    candidates: &[ResolvedName<'db>],
+    selection: &CallSelection<'db>,
     args: &[ExprId<'db>],
     arg_tys: &[InferTy<'db>],
-    is_implicit_self: bool,
 ) -> bool {
-    if super::flow::is_java(ctx) {
+    if super::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
         return false;
     }
-    let lists = candidate_param_lists(ctx, candidates, is_implicit_self, None);
-    if lists.is_empty() {
+    let mut arity_matches = selection
+        .candidates()
+        .iter()
+        .filter(|candidate| candidate.takes_arity(arg_tys.len()));
+    let Some(first) = arity_matches.next() else {
         return false;
-    }
-    let arg_len = arg_tys.len();
-    // An arity mismatch is K11002's job, not this card's.
-    if !lists.iter().any(|sig| sig.takes_arity(arg_len)) {
+    };
+    // Generic inference owns the failure when one generic candidate takes
+    // the argument count. Siblings of other arities cannot take part in
+    // this check, even when explicit type arguments specialize them all.
+    if first.is_generic() && arity_matches.next().is_none() {
         return false;
     }
     // An argument expression that is a callable reference (`::f`) is out of
@@ -3011,17 +3012,6 @@ pub(super) fn diagnose_kt_inapplicable_candidate<'db>(
     if args.iter().any(|a| arg_subtree_has_error_expr(ctx, *a)) {
         return false;
     }
-    // A lone generic candidate is diagnosed by inference instead (K10004 /
-    // K10005): its type parameters' declared bounds make it inapplicable
-    // exactly when the call's constraint system is contradictory, so
-    // reporting it here too would count one defect twice. The same rule
-    // `diagnose_call_application` applies for Java.
-    if lists.len() == 1 && lists[0].is_generic() {
-        return false;
-    }
-    if applicable_by_phase(ctx, &lists, &arg_types, &[], &[]).is_some() {
-        return false;
-    }
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
@@ -3045,19 +3035,58 @@ fn mentions_function_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bo
     }
 }
 
-/// Whether any expression already typed this pass, whose source range falls
-/// within `arg`'s own range, resolved to `TypeKind::Error`. Sweeps
-/// `ctx.in_progress.expr_tys` by range rather than re-walking the HIR, so it
-/// catches a poisoned sub-expression (e.g. the `net` in `net.tool`) even when
-/// the argument's own top-level type is a non-`Error` fallback.
+/// Whether `arg`'s type depends on an expression containing `Error`. Check
+/// the expressions typed in its range and follow inferred immutable locals
+/// to their initializers, whose recovery types can reach the argument.
 fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
-    let arg_range = ctx.expr_diagnostic_range(arg);
-    ctx.in_progress.expr_tys.iter().any(|(id, ty)| {
-        let Some(Some(ptr)) = ctx.bwsm.source_map.expr_map_back.get(id) else {
-            return false;
+    let body = &ctx.bwsm.body;
+    let mut pending = vec![arg];
+    let mut visited = rustc_hash::FxHashSet::default();
+    while let Some(expr) = pending.pop() {
+        ctx.db.unwind_if_revision_cancelled();
+        if !visited.insert(expr) {
+            continue;
+        }
+        let range = ctx.expr_diagnostic_range(expr);
+        for (id, ty) in ctx.in_progress.expr_tys.iter() {
+            let Some(Some(ptr)) = ctx.bwsm.source_map.expr_map_back.get(id) else {
+                continue;
+            };
+            if !range.contains_range(ptr.range) {
+                continue;
+            }
+            if matches!(ty, InferTy::Resolved(t) if t.has_error(ctx.db)) {
+                return true;
+            }
+            if let Some(binding) = crate::refinements::resolve_local(id, body, ctx.scopes())
+                && let Some(initializer) = inferred_val_initializer(body, binding)
+            {
+                pending.push(initializer);
+            }
+        }
+    }
+    false
+}
+
+/// The expression that gives an immutable Kotlin local its inferred type.
+fn inferred_val_initializer<'db>(
+    body: &vlie_hir::Body<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<ExprId<'db>> {
+    body.stmts.iter().find_map(|(_, stmt)| {
+        let vlie_hir::Stmt::Let {
+            pat,
+            type_ref: None,
+            initializer: Some(init),
+            is_mutable: false,
+            ..
+        } = stmt
+        else {
+            return None;
         };
-        arg_range.contains_range(ptr.range)
-            && matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::Error))
+        matches!(&body.pats[*pat], vlie_hir::Pat::Bind { binding: declared, .. }
+            if *declared == binding)
+        .then_some(*init)
     })
 }
 
@@ -4681,7 +4710,7 @@ fn most_specific<'db>(
         }
         if !more_specific(ctx, current, candidate, phase, args)
             || (current.is_abstract && !candidate.is_abstract)
-            || (current.varargs && !candidate.varargs)
+            || kotlin_specificity_rank(candidate) < kotlin_specificity_rank(current)
         {
             best = i;
         }
@@ -4882,15 +4911,23 @@ fn related_interfaces<'db>(
     base_a == base_b || reaches(a, *base_b) || reaches(b, *base_a)
 }
 
+/// Kotlin overload resolution prefers fixed arity, then fewer omitted
+/// default arguments, when the candidates are otherwise equally specific.
+fn kotlin_specificity_rank(candidate: &Candidate<'_>) -> (bool, usize) {
+    candidate
+        .kotlin_mapping
+        .map_or((candidate.varargs, 0), |mapping| {
+            (mapping.varargs, mapping.omitted_defaults)
+        })
+}
+
 /// Whether the applicable set has a single most specific member
 /// (§15.12.2.5). A Java invocation asks [`java_most_specific`].
 ///
-/// For Kotlin, candidates with pairwise identical parameter lists and
-/// variable arity are collapsed first: the same method reached twice is
-/// never a genuine ambiguity, and reflexive subtyping would otherwise make
-/// each dominate the other. A Kotlin `vararg` parameter is typed by its
-/// element, so the flag tells `f(vararg x: T)` from `f(x: T)`. Then exactly
-/// one candidate is more specific than every other.
+/// For Kotlin, candidates with identical parameter lists and variable arity
+/// are collapsed first. Distinct overloads whose signatures become identical
+/// through default argument mapping still compete. Then exactly one
+/// candidate is more specific than every other.
 fn has_unique_most_specific<'db>(
     ctx: &InferenceContext<'db>,
     phase: Phase,
@@ -4902,10 +4939,12 @@ fn has_unique_most_specific<'db>(
     }
     let mut distinct: Vec<&Candidate<'db>> = Vec::new();
     for cand in applicable {
-        if !distinct
-            .iter()
-            .any(|d| d.varargs == cand.varargs && d.params == cand.params)
-        {
+        if !distinct.iter().any(|d| {
+            kotlin_specificity_rank(d).0 == kotlin_specificity_rank(cand).0
+                && d.params == cand.params
+                && (d.name == cand.name
+                    || (d.kotlin_mapping.is_none() && cand.kotlin_mapping.is_none()))
+        }) {
             distinct.push(cand);
         }
     }
@@ -4914,12 +4953,11 @@ fn has_unique_most_specific<'db>(
         .enumerate()
         .filter(|(i, sig)| {
             distinct.iter().enumerate().all(|(j, other)| {
-                // Of two functions that take the same types, the one
-                // without a `vararg` is chosen.
+                // Mutually specific overloads are ranked by vararg and
+                // omitted defaults.
                 *i == j
                     || (more_specific(ctx, sig, other, phase, args)
-                        && !(sig.varargs
-                            && !other.varargs
+                        && !(kotlin_specificity_rank(sig) > kotlin_specificity_rank(other)
                             && more_specific(ctx, other, sig, phase, args)))
             })
         })
