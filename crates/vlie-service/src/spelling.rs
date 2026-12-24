@@ -374,8 +374,8 @@ pub(crate) fn operator_functions(kind: SyntaxKind) -> &'static [ConventionName] 
 
 /// What inference resolved the expression `expr` to: its path, field,
 /// method reference and call resolutions, the function an operator calls,
-/// the constructor a `new` expression calls (#757), and the type a qualified
-/// type name or a class literal names (ADR-0762). Each is the symbol in the declared view, as
+/// the selected constructor, and the type a qualified type name or a class
+/// literal names (ADR-0762). Each is the symbol in the declared view, as
 /// `crate::symbol::declared_symbol` maps it from `view`, the view of the
 /// file whose inference it is, so a Java call of a Kotlin property's
 /// accessor resolves to the property (ADR-0679).
@@ -623,8 +623,6 @@ mod tests {
         });
     }
 
-    /// The Kotlin counterpart names a method, because a Kotlin constructor
-    /// call records no constructor yet (BUG-0829, #780).
     #[test]
     fn kotlin_definition_references_and_highlights_agree_on_a_call() {
         let text =

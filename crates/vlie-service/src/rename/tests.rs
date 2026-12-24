@@ -256,27 +256,42 @@ fn a_record_component_renames_from_its_header_and_from_a_use() {
     }
 }
 
-/// A Kotlin primary constructor has no name of its own, so a class
-/// rename edits the class's name and not the constructor's first
-/// parameter. A constructor call isn't a reference yet (BUG-0829).
+/// A Kotlin primary constructor without a keyword has no identifier of
+/// its own. Class rename edits the class name, its type references and
+/// constructor calls.
 #[test]
 fn a_kotlin_class_renames_without_its_primary_constructor_parameters() {
-    let kt = "class P(val size: Int) {\n}\nfun g(p: P) = p.size";
+    let kt = "class P(val size: Int) {\n}\nfun g(p: P) = p.size\nfun create() = P(1)";
     let mut db = TestDb::new();
     let (file, id) = db.add_file_at("src/P.kt", kt, Language::Kotlin);
     db.seal_workspace();
-    let edit = rename(db.db(), file, at(kt, "P", 0), "Q").unwrap();
-    assert_eq!(
-        texts(&edit, id, kt),
-        [("P", "Q"), ("P", "Q")].map(|(a, b)| (a.to_owned(), b.to_owned()))
-    );
-    assert_eq!(edit.moves, [(id, "Q.kt".to_owned())]);
+    for site in [at(kt, "P", 0), at(kt, "P(1)", 0)] {
+        let edit = rename(db.db(), file, site, "Q").unwrap();
+        assert_eq!(
+            texts(&edit, id, kt),
+            [("P", "Q"), ("P", "Q"), ("P", "Q")].map(|(a, b)| (a.to_owned(), b.to_owned()))
+        );
+        assert_eq!(edit.moves, [(id, "Q.kt".to_owned())]);
+    }
 }
 
-/// A `val` parameter of a primary constructor declares a property, which
-/// renames from the parameter's name. Its uses as the constructor's
-/// parameter, in initializers and named arguments, wait for class
-/// initializers and constructor calls to be inferred (BUG-0829).
+#[test]
+fn kotlin_implicit_constructions_rename_with_their_classes() {
+    let kt = "class Bare\nclass Holder { class Nested }\nfun bare() = Bare()\nfun nested() = Holder.Nested()";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/Bare.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    for (name, replacement) in [("Bare", "Empty"), ("Nested", "Inside")] {
+        let expected = [at(kt, name, 0), at(kt, name, 1)];
+        for site in expected {
+            let edit = rename(db.db(), file, site, replacement).unwrap();
+            assert_eq!(starts(&edit, id), expected, "{name}");
+        }
+    }
+}
+
+/// A `val` parameter of a primary constructor declares a property that
+/// renames from its header and uses in bodies.
 #[test]
 fn a_kotlin_constructor_property_renames_from_its_header_and_from_a_use() {
     let kt = "class P(val size: Int, step: Int) {\n fun f() = size\n}\n\

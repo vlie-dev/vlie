@@ -51,6 +51,11 @@ scopes, including functions with default and vararg parameters.
 Find references and rename follow Kotlin property overrides, including
 related Java getter and setter declarations.
 
+In Kotlin, go-to-definition, find references, and signature help follow
+the selected constructor overload, including calls to Java and library
+classes. Implicit default constructor calls lead to their class
+declarations.
+
 When an editor requests a Kotlin file move across packages, Vlie updates
 imports and package-qualified references to top-level functions and
 properties.

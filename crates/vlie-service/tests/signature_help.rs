@@ -208,6 +208,18 @@ fn kotlin_receiver_and_call_type_arguments() {
 }
 
 #[test]
+fn kotlin_constructor_signatures_use_the_created_type() {
+    check(
+        Language::Kotlin,
+        "class S\nclass Box<T>(val value: T)\n",
+        &[
+            ("fun f(s: S) = Box(s|)", &["Box(value: S)"]),
+            ("fun f(s: S) = Box<S>(s|)", &["Box(value: S)"]),
+        ],
+    );
+}
+
+#[test]
 fn kotlin_extension_bounds_exclude_a_receiver_that_misses_them() {
     check(
         Language::Kotlin,

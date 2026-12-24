@@ -426,8 +426,7 @@ impl<'db> Hinter<'_, 'db> {
                 Expr::New { args, .. } => (args, &[]),
                 _ => continue,
             };
-            let Some(member) = crate::signature::call_member(self.db, file, &inference, expr, data)
-            else {
+            let Some(member) = crate::signature::call_member(&inference, expr) else {
                 continue;
             };
             let decl = crate::navigation::type_decl(self.db, view, member.owner);

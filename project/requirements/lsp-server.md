@@ -2042,7 +2042,10 @@ dependent declarations change elsewhere in the workspace.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/references.rs,
+- tests: [crates/vlie-infer/tests/kotlin_constructors.rs,
+  crates/vlie-lsp/tests/it/constructor_calls.rs,
+  crates/vlie-service/src/spelling.rs,
+  crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/tests/sweep.rs,
   crates/vlie-lsp/tests/it/session.rs]
@@ -2055,6 +2058,9 @@ under go-to-definition, be highlighted with it, and be edited by rename.
 For example, `Foo` in `new Foo()` MUST resolve to the same target across
 all four operations rather than treating it as the constructor in find
 references and as the type in go-to-definition.
+
+A Kotlin constructor call such as `Foo(1)` MUST likewise resolve to the
+constructor overload that accepts the supplied arguments.
 
 A Kotlin operator that calls a function by convention, such as the `+`
 of `a + b` for `plus`, is a use of that function at the operator:

@@ -450,7 +450,15 @@ fn container<'db>(
 /// and parameters, with annotations and comments left out and every run of
 /// whitespace one space, stopping at the body or an initializer.
 fn header_text(node: &SyntaxNode) -> String {
-    let mut out = String::new();
+    let mut out = if node.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR
+        && crate::navigation::header_name(node).is_none()
+    {
+        node.parent()
+            .and_then(|class| crate::navigation::header_name(&class))
+            .map_or_else(String::new, |name| name.text().to_owned())
+    } else {
+        String::new()
+    };
     let mut space = false;
     let mut walk = node.preorder_with_tokens();
     while let Some(event) = walk.next() {

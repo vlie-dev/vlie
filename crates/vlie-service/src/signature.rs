@@ -77,12 +77,20 @@ pub fn signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option
     }
     let access = Access::at(db, file, &root, call.text_range().start());
     let view = access.view;
-    let Call {
-        resolved,
-        overloads,
-        instantiation,
-        ..
-    } = call_resolution(&access, call.text_range())?;
+    let (resolved, overloads, instantiation) = match call_resolution(&access, call.text_range())? {
+        Call::Members(found) => (found.resolved, found.overloads, found.instantiation),
+        Call::DefaultConstructor(owner) => {
+            let name = owner.fqn_ref(db).class_path.last()?.as_str();
+            let mut signature = render_signature(name, &[], true, &TypeArguments::default());
+            signature.documentation = crate::hover::source_documentation(db, &DefKind::Type(owner))
+                .map(|doc| doc.to_string());
+            return Some(SignatureHelp {
+                signatures: vec![signature],
+                active_signature: 0,
+                active_parameter: arguments.active,
+            });
+        }
+    };
     if overloads.is_empty() {
         return None;
     }

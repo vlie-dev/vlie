@@ -85,7 +85,9 @@ pub fn prepare_rename(
     let (symbol, _) = renamable(db, file, offset)?;
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = vlie_parser::SyntaxNode::new_root(parse.green().clone());
-    let token = crate::navigation::identifier_at(&root, offset).ok_or(RenameError::NoSymbol)?;
+    let token = crate::navigation::identifier_at(&root, offset)
+        .filter(|token| !crate::navigation::constructor_keyword(token))
+        .ok_or(RenameError::NoSymbol)?;
     let name = def_name(db, symbol_view(db, file), &symbol).ok_or(RenameError::NoSymbol)?;
     Ok((token.text_range(), name))
 }
@@ -129,7 +131,11 @@ pub fn rename(
     let mut file_rename = None;
     if let DefKind::Type(tid) = &symbol {
         for constructor in constructors(db, view, *tid) {
-            if let Some(target) = def_target(db, &DefKind::Constructor(constructor)) {
+            if let Some(target) = def_target(db, &DefKind::Constructor(constructor))
+                && db
+                    .lookup_file(target.file)
+                    .is_some_and(|file| file.language(db) == Language::Java)
+            {
                 ranges.push((target.file, target.focus_range, symbol));
             }
         }

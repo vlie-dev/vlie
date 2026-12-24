@@ -524,12 +524,12 @@ pub fn highlights(db: &dyn Db, document: &SyntaxDocument, offset: TextSize) -> V
 /// there resolves to one with a use.
 fn resolved_highlights(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<Vec<TextRange>> {
     let symbol = crate::symbol_at(db, file, offset)?;
-    let mut ranges: Vec<TextRange> = crate::file_references(db, file)
-        .of(&symbol)
-        .iter()
-        .map(|&(range, _)| range)
+    let index = crate::file_references(db, file);
+    let mut ranges: Vec<TextRange> = std::iter::once(symbol)
+        .chain(crate::references::class_constructors(db, &symbol))
+        .flat_map(|symbol| index.of(&symbol).iter().map(|&(range, _)| range))
         .collect();
-    if let Some(target) = crate::navigation::def_target(db, &symbol)
+    if let Some(target) = crate::references::reference_declaration(db, &symbol)
         && vlie_salsa::same_declaring_file(db, target.file, file.file_id(db))
     {
         ranges.push(target.focus_range);

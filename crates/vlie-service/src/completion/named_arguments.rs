@@ -52,7 +52,9 @@ pub(super) fn items(
     let Some(call) = crate::signature::call_of(&list) else {
         return Vec::new();
     };
-    let Some(found) = crate::signature::call_resolution(access, call.text_range()) else {
+    let Some(crate::signature::Call::Members(found)) =
+        crate::signature::call_resolution(access, call.text_range())
+    else {
         return Vec::new();
     };
     // The argument being typed, with the name it may already have.

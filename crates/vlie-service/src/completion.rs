@@ -2619,6 +2619,22 @@ mod tests {
         dir
     }
 
+    #[test]
+    fn distinct_classpath_fixtures_keep_their_own_names() {
+        let text = "package q;\nclass A { void f() { Thi } }";
+        for (present, absent) in [("Thick", "Thin"), ("Thin", "Thick")] {
+            let mut db = TestDb::new();
+            let file = db.add_java(text).0;
+            let entry = format!("q/{present}");
+            let _jar = classpath_of(&mut db, &[&entry]);
+            db.seal_workspace();
+            let found = completion(db.db(), file, end_of(text, "{ Thi"));
+            let names = labels(&found);
+            assert!(names.contains(&present), "{names:?}");
+            assert!(!names.contains(&absent), "{names:?}");
+        }
+    }
+
     const REMOTE_TYPES: [&str; 5] = [
         "x/This",
         "x/ThisFieldRefForm",

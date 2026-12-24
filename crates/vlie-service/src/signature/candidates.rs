@@ -8,7 +8,7 @@ use rowan::TextRange;
 use vlie_common::Language;
 use vlie_def::{MemberDeclKind, TypeRef};
 use vlie_hir::{Body, DefKind, Expr, ExprId, FunctionLoc, InferenceResult, MemberId};
-use vlie_salsa::{Db, SourceFile, TypeId};
+use vlie_salsa::{Db, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use crate::access::Access;
@@ -20,7 +20,15 @@ use super::instantiate::Instantiation;
 use super::top_level::{extensions_in_scope, functions_in_scope, functions_of_package};
 
 /// What a call means.
-pub(crate) struct Call<'db> {
+pub(crate) enum Call<'db> {
+    /// A call to an explicitly declared member.
+    Members(MemberCall<'db>),
+    /// A Kotlin class's implicit default constructor.
+    DefaultConstructor(TypeId<'db>),
+}
+
+/// A member call and its alternatives in scope.
+pub(crate) struct MemberCall<'db> {
     /// The method or constructor it is resolved to.
     pub(crate) resolved: Option<MemberId<'db>>,
     /// Every one it could be.
@@ -52,7 +60,7 @@ pub(crate) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Op
             _ => (expr, false),
         };
         let data = &body.body.exprs[expr];
-        let resolved = call_member(db, file, &inference, expr, data);
+        let resolved = call_member(&inference, expr);
         let mut instantiation = Instantiation {
             call: Some((file, expr)),
             inference: Some(inference.clone()),
@@ -67,17 +75,35 @@ pub(crate) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Op
                 ..
             } => {
                 instantiation.written = type_args.clone();
-                if resolved.is_none()
-                    && let Some((created, owner)) =
-                        kotlin_constructed_type(db, file, &inference, expr, data)
+                if let Some(DefKind::Type(owner)) =
+                    inference.path_resolutions.get(expr).map(|def| def.kind)
                 {
-                    instantiation.receiver = Some(created);
-                    return Some(Call {
-                        resolved: None,
+                    return Some(Call::DefaultConstructor(owner));
+                }
+                // Constructor signatures use the created type for class arguments.
+                let created = inference.expr_types.get(expr);
+                let constructor = inference
+                    .constructor_resolution(expr)
+                    .and_then(|def| match def.kind {
+                        DefKind::Constructor(member) => Some(member.owner),
+                        _ => None,
+                    });
+                // An unfinished bare Kotlin constructor call can still list overloads.
+                let constructor = constructor.or_else(|| {
+                    if resolved.is_some() || !file.language(db).is_kotlin() || receiver.is_some() {
+                        return None;
+                    }
+                    let owner = class_of(db, created?)?;
+                    (owner.fqn_ref(db).class_path.last() == Some(method_name)).then_some(owner)
+                });
+                if let Some(owner) = constructor {
+                    instantiation.receiver = created;
+                    return Some(Call::Members(MemberCall {
+                        resolved,
                         overloads: constructors(access, owner),
                         site: (func, expr),
                         instantiation,
-                    });
+                    }));
                 }
                 let site = CallSite {
                     access,
@@ -116,74 +142,29 @@ pub(crate) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Op
                 constructors(access, *base)
             }
         };
-        return Some(Call {
+        return Some(Call::Members(MemberCall {
             resolved,
             overloads,
             site: (func, expr),
             instantiation,
-        });
+        }));
     }
     None
 }
 
-/// A Kotlin constructor call can carry just its constructed type. Only
-/// identify a specific constructor when the argument count is unambiguous.
+/// The callable declaration that inference resolved at `expr`.
 pub(crate) fn call_member<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
     inference: &InferenceResult<'db>,
     expr: ExprId<'db>,
-    data: &Expr<'db>,
 ) -> Option<MemberId<'db>> {
-    if let Some(resolved) = inference
+    let resolved = inference
         .call_resolutions
         .get(expr)
-        .or_else(|| inference.constructor_resolution(expr))
-    {
-        return match resolved.kind {
-            DefKind::Function(m) | DefKind::Constructor(m) => Some(m),
-            _ => None,
-        };
+        .or_else(|| inference.constructor_resolution(expr))?;
+    match resolved.kind {
+        DefKind::Function(m) | DefKind::Constructor(m) => Some(m),
+        _ => None,
     }
-    let Expr::Call { args, .. } = data else {
-        return None;
-    };
-    let (_, owner) = kotlin_constructed_type(db, file, inference, expr, data)?;
-    let decl = type_decl(db, crate::navigation::view_of(db, file), owner);
-    let members = decl.members(db);
-    let mut matching = members.iter().filter(|m| {
-        matches!(m.kind, MemberDeclKind::Constructor { .. })
-            && decl.member_param_count(db, m.member_index) == Some(args.len())
-    });
-    let member = matching.next()?;
-    matching
-        .next()
-        .is_none()
-        .then(|| MemberId::new(owner, member.member_index))
-}
-
-/// A Kotlin constructor call can resolve its type without selecting one overload.
-fn kotlin_constructed_type<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    inference: &InferenceResult<'db>,
-    expr: ExprId<'db>,
-    data: &Expr<'db>,
-) -> Option<(Type<'db>, TypeId<'db>)> {
-    let Expr::Call {
-        method_name,
-        receiver: None,
-        ..
-    } = data
-    else {
-        return None;
-    };
-    if file.language(db) == Language::Java {
-        return None;
-    }
-    let created = inference.expr_types.get(expr)?;
-    let owner = class_of(db, created)?;
-    (owner.fqn(db).class_path.last()? == method_name).then_some((created, owner))
 }
 
 /// The class a Kotlin call of `name` would construct.
@@ -279,12 +260,12 @@ impl<'db> CallSite<'_, 'db> {
                 .map_or_else(Vec::new, |class| constructors(access, class));
         }
         told.receiver = value.or_else(|| implicit_receiver(access, *overloads.first()?));
-        Call {
+        Call::Members(MemberCall {
             resolved: resolved.or_else(|| self.closest(&overloads).filter(|_| kotlin)),
             overloads,
             site: (self.func, self.expr),
             instantiation: told,
-        }
+        })
     }
 
     /// The type of the value the call is made on.

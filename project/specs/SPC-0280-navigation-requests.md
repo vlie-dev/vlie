@@ -148,8 +148,14 @@ candidates:
 - **Destinations (`Destination`)**: `destination(db, from, &symbol)`
   returns either `Destination::Workspace(NavTarget)` or
   `Destination::Library(LibraryLocation)` for the classpath copy seen by
-  `from`'s compilation. An implicit constructor without a source node
-  falls back to its enclosing class.
+  `from`'s compilation. A selected Kotlin constructor call goes to the
+  constructor declaration in source or the library document. An explicit
+  `constructor` keyword is the declaration's focus. A primary
+  constructor written without that keyword shares the class name as its
+  focus. A request at that name, including its end beside the opening
+  parenthesis, resolves to the class. The explicit constructor keyword
+  is a navigation anchor for the overload. An implicit default
+  construction resolves to the class declaration.
 
 ### Go to definition, declaration, type definition, and implementation
 
@@ -161,10 +167,9 @@ candidates:
   rejected Kotlin receiver members and further visible callable layers.
   Definition returns their distinct destinations at the callee name,
   including the class name of a creation and the constructor-delegation
-  keywords `this` and `super`. A uniquely selected method or Java
-  constructor returns its own destination. Kotlin source constructions
-  with a selected constructor navigate to the class. Other symbol
-  consumers use the single resolution. Returns `LocationLink` (with
+  keywords `this` and `super`. A uniquely selected method or constructor
+  returns its own declaration destination. Other symbol consumers use
+  the single resolution. Returns `LocationLink` (with
   `originSelectionRange` from `name_at`) when the client declares
   `linkSupport`, and plain `Location` at `focus_range` otherwise.
 - **Go to declaration (`REQ-9834`)**: Checks

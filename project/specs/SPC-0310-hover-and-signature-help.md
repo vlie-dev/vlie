@@ -50,6 +50,9 @@ LSP transport and capability filtering belong to `SPC-0260` and
 `SPC-0262`, symbol resolution belongs to `SPC-0280`, and inlay hints
 belong to `SPC-0860`.
 
+Hover on a Kotlin primary constructor written without the constructor
+keyword renders the class name with the constructor parameters.
+
 ## Boundary
 
 `vlie-service` exposes plain (non-Salsa) entry points returning
@@ -334,10 +337,11 @@ documentation.
   unresolved takes any value. A receiver of unknown type lists no
   extension.
 - Constructor calls list only accessible constructors of the constructed
-  class. When Kotlin inference supplies only the constructed type,
-  signature help still lists all accessible constructors, even when
-  several share an argument count. A unique constructor matching the
-  argument count supplies the active declaration.
+  class. A Kotlin call uses the constructor selected by inference to
+  choose its active signature. A Kotlin implicit default construction
+  presents the zero-parameter signature of its class. For a bare Kotlin
+  call with only a constructed type, signature help can list its
+  constructors and suggest a signature from the written arguments.
 - Returns every overload rather than only the best match or a top-N
   subset, because LSP supports `activeSignature` cycling and hiding
   non-matching overloads fails when the user intends another overload.
