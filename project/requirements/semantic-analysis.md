@@ -1337,6 +1337,7 @@ Per JLS 15.9.3, diamond type-argument inference incorporates the lambda argument
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/semantic_tokens/tests.rs]
 
 A range semantic tokens request MUST return every line of a multi-line token that overlaps the requested range, including tokens that start before the range or end after it.
 

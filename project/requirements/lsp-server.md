@@ -1599,7 +1599,7 @@ Computing every action's edit when the list is requested costs one transaction p
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/semantic_tokens.rs, crates/vlie-service/tests/semantic_tokens.rs]
+- tests: [crates/vlie-service/src/semantic_tokens/tests.rs, crates/vlie-service/tests/semantic_tokens.rs]
 
 `textDocument/semanticTokens` MUST give the `readonly` modifier to every use of a Java local variable or parameter that is effectively final and of every Kotlin `val`.
 

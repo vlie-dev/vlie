@@ -2925,38 +2925,64 @@ async fn an_inverted_range_answers_without_an_error() {
     }
 }
 
-/// REQ-8546: a range request returns the lines of a block comment that
-/// lie inside the range, though the comment starts before the range and
-/// ends after it.
+/// A document's name and text, a range's first and end line, and the pieces
+/// of the token crossing it as (line, start, length).
+type Case<'a> = (&'a str, &'a str, u64, u64, &'a [(u64, u64, u64)]);
+
+/// REQ-8546: a range request returns every line piece inside the range of a
+/// multi-line token that starts before it, ends after it or both: a block
+/// comment, a Java text block and a Kotlin raw string.
 #[tokio::test]
-async fn a_range_keeps_the_lines_of_a_comment_crossing_its_edges() {
-    let text = "/* one\n two\n three\n four */\nclass A { int x = 1; }\n";
-    let (mut client, _workspace, uris) = session_on(&[("A.java", text)], json!({})).await;
-    let tokens = client
-        .request(
-            2,
-            "textDocument/semanticTokens/range",
-            json!({
-                "textDocument": {"uri": uris[0]},
-                "range": {"start": {"line": 1, "character": 0}, "end": {"line": 3, "character": 0}}
-            }),
-        )
-        .await;
-    let data: Vec<u64> = tokens["result"]["data"]
-        .as_array()
-        .unwrap_or_else(|| panic!("{tokens}"))
-        .iter()
-        .map(|n| n.as_u64().unwrap())
-        .collect();
-    let mut line = 0;
-    let lines: Vec<(u64, u64, u64)> = data
-        .chunks(5)
-        .map(|group| {
+async fn a_range_keeps_the_lines_of_a_token_crossing_its_edges() {
+    let comment = "/* one\n two\n three\n four */\nclass A { int x = 1; }\n";
+    let block = "class A {\n  String s = \"\"\"\n    one\n    two\n    \"\"\";\n}\n";
+    let raw = "class A {\n  val s = \"\"\"\n    one\n    two\n    \"\"\"\n}\n";
+    // Each case: the range's first and end line, and the pieces of the
+    // crossing token as (line, start, length).
+    let cases: [Case; 6] = [
+        ("A.java", comment, 1, 3, &[(1, 0, 4), (2, 0, 6)]),
+        ("A.kt", comment, 1, 3, &[(1, 0, 4), (2, 0, 6)]),
+        ("A.java", block, 2, 4, &[(2, 0, 7), (3, 0, 7)]),
+        ("A.java", block, 0, 3, &[(1, 13, 3), (2, 0, 7)]),
+        ("A.java", block, 3, 6, &[(3, 0, 7), (4, 0, 7)]),
+        ("A.kt", raw, 2, 4, &[(2, 0, 7), (3, 0, 7)]),
+    ];
+    for (name, text, first, end, expected) in cases {
+        let (mut client, _workspace, uris) = session_on(&[(name, text)], json!({})).await;
+        let tokens = client
+            .request(
+                2,
+                "textDocument/semanticTokens/range",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "range": {
+                        "start": {"line": first, "character": 0},
+                        "end": {"line": end, "character": 0}
+                    }
+                }),
+            )
+            .await;
+        let data: Vec<u64> = tokens["result"]["data"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{tokens}"))
+            .iter()
+            .map(|n| n.as_u64().unwrap())
+            .collect();
+        let (mut line, mut start) = (0, 0);
+        let mut strings_or_comments = Vec::new();
+        for group in data.chunks(5) {
+            if group[0] > 0 {
+                start = 0;
+            }
             line += group[0];
-            (line, group[1], group[2])
-        })
-        .collect();
-    assert_eq!(lines, [(1, 0, 4), (2, 0, 6)], "{tokens}");
+            start += group[1];
+            // `comment` and `string` in the legend.
+            if matches!(group[3], 13 | 14) {
+                strings_or_comments.push((line, start, group[2]));
+            }
+        }
+        assert_eq!(strings_or_comments, expected, "{name}: {tokens}");
+    }
 }
 
 /// REQ-9836: inline completion suggests completion's first candidate as
