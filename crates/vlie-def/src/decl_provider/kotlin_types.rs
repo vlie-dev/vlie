@@ -6,14 +6,18 @@
 
 use std::sync::Arc;
 
+use vlie_salsa::{Db, FileId, TypeId};
+use vlie_stubs::MemberKind;
 use vlie_stubs::kotlin_model::{
-    KotlinClassifier, KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinTypeProjection,
-    KotlinVariance,
+    KotlinClassifier, KotlinMemberInfo, KotlinProperty, KotlinPropertyRole, KotlinType,
+    KotlinTypeParameter, KotlinTypeProjection, KotlinVariance,
 };
+
+use vlie_types::constant::{Constant, UnsignedType};
 
 use crate::item_tree::{Name, Nullability, TypeRef, WildcardBound};
 
-use super::{SupertypeTypeArg, TypeDecl, TypeParamDecl, map_kotlin_variance};
+use super::{SupertypeTypeArg, TypeDecl, TypeDeclKind, TypeParamDecl, map_kotlin_variance};
 
 impl TypeDecl {
     /// The extension receiver in the Kotlin signature, separate from value parameters.
@@ -33,6 +37,141 @@ impl TypeDecl {
             KotlinMemberInfo::Property(p) => Some(declared(&p.return_type)),
             _ => None,
         }
+    }
+
+    /// The constant a Kotlin reader sees at a compiled property or backing
+    /// field, using metadata to recover the unsigned type erased by the JVM.
+    pub fn kotlin_member_constant<'db>(
+        &self,
+        db: &'db dyn Db,
+        from: FileId,
+        owner: TypeId<'db>,
+        index: u32,
+    ) -> Option<Constant> {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return None;
+        };
+        let member = decl.stub.members.get(index as usize)?;
+        match (&member.kind, member.kotlin_info.as_ref()) {
+            (
+                MemberKind::Property {
+                    is_const: true,
+                    backing_field,
+                    ..
+                },
+                Some(KotlinMemberInfo::Property(property)),
+            ) => {
+                let value = if let Some(name) = backing_field {
+                    let field = decl.stub.members.iter().position(|m| {
+                        m.name == *name && matches!(m.kind, MemberKind::Field { .. })
+                    })?;
+                    self.member_constant(db, field as u32)?
+                } else {
+                    // A companion's const property stores its field on the
+                    // enclosing JVM class.
+                    let outer = crate::enclosing_class_type_id(db, owner)?;
+                    let outer = crate::type_decl_from(db, from, outer);
+                    if !self.is_companion_of(db, owner, &outer) {
+                        return None;
+                    }
+                    let field = outer.kotlin_property_field(property)?;
+                    outer.member_constant(db, field)?
+                };
+                kotlin_constant_value(property, value)
+            }
+            (
+                MemberKind::Field { .. },
+                Some(KotlinMemberInfo::PropertyPart {
+                    property,
+                    role: KotlinPropertyRole::BackingField,
+                }),
+            ) => {
+                let property_index = decl.stub.members.iter().position(|m| {
+                    m.name == *property && matches!(m.kind, MemberKind::Property { .. })
+                })?;
+                let KotlinMemberInfo::Property(property) =
+                    self.kotlin_member(property_index as u32)?
+                else {
+                    return None;
+                };
+                kotlin_constant_value(property, self.member_constant(db, index)?)
+            }
+            (
+                MemberKind::Field {
+                    is_static: true, ..
+                },
+                _,
+            ) => {
+                let value = self.member_constant(db, index)?;
+                let Some(companion) = self.companion_decl(db, from, owner) else {
+                    return Some(value);
+                };
+                let property = companion.members(db).iter().find_map(|candidate| {
+                    let property = companion
+                        .kotlin_member(candidate.member_index)?
+                        .property()?;
+                    let field = property.jvm.field.as_ref()?;
+                    (field.name == member.name && field.desc == member.jvm_descriptor)
+                        .then_some(property)
+                });
+                match property {
+                    Some(property) => kotlin_constant_value(property, value),
+                    None => Some(value),
+                }
+            }
+            _ => self.member_constant(db, index),
+        }
+    }
+
+    /// The JVM field the property metadata names in this class.
+    fn kotlin_property_field(&self, property: &KotlinProperty) -> Option<u32> {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return None;
+        };
+        let signature = property.jvm.field.as_ref()?;
+        let index = decl.stub.members.iter().position(|member| {
+            member.name == signature.name
+                && member.jvm_descriptor == signature.desc
+                && matches!(
+                    member.kind,
+                    MemberKind::Field {
+                        is_static: true,
+                        ..
+                    }
+                )
+        })?;
+        Some(index as u32)
+    }
+
+    /// A companion field and its metadata must come from the same archive.
+    fn is_companion_of<'db>(&self, db: &'db dyn Db, owner: TypeId<'db>, outer: &TypeDecl) -> bool {
+        let (TypeDeclKind::Bytecode(inner), TypeDeclKind::Bytecode(outer_decl)) =
+            (&self.kind, &outer.kind)
+        else {
+            return false;
+        };
+        inner.copy.jar_index == outer_decl.copy.jar_index
+            && self.kind(db) == super::DeclKind::CompanionObject
+            && outer.companion_object_name(db).is_some_and(|name| {
+                owner
+                    .fqn(db)
+                    .class_path
+                    .last()
+                    .is_some_and(|simple| simple.as_str() == name.as_str())
+            })
+    }
+
+    fn companion_decl<'db>(
+        &self,
+        db: &'db dyn Db,
+        from: FileId,
+        owner: TypeId<'db>,
+    ) -> Option<Arc<TypeDecl>> {
+        let name = self.companion_object_name(db)?;
+        let view = crate::ClassViewKey::of_file(db, from);
+        let companion = crate::declared_nested_type_id_in(db, view, owner, name.as_str())?;
+        let decl = crate::type_decl_from(db, from, companion);
+        decl.is_companion_of(db, companion, self).then_some(decl)
     }
 
     /// The value parameters visible to Kotlin argument matching. The receiver
@@ -68,6 +207,33 @@ impl TypeDecl {
         };
         Some(parameters.iter().map(parameter).collect())
     }
+}
+
+/// Interpret the bits of a compiled const field using Kotlin's source type.
+fn kotlin_constant_value(property: &KotlinProperty, value: Constant) -> Option<Constant> {
+    if !property
+        .modifiers
+        .contains(vlie_stubs::kotlin_model::KotlinModifiers::CONST)
+    {
+        return None;
+    }
+    let KotlinClassifier::Class(class) = &property.return_type.classifier else {
+        return Some(value);
+    };
+    let Some(ty) = class
+        .strip_prefix("kotlin.")
+        .and_then(UnsignedType::from_kotlin_name)
+    else {
+        return Some(value);
+    };
+    let bits = match (ty, value) {
+        (UnsignedType::Byte, Constant::Byte(value)) => u64::from(value as u8),
+        (UnsignedType::Short, Constant::Short(value)) => u64::from(value as u16),
+        (UnsignedType::Int, Constant::Int(value)) => u64::from(value as u32),
+        (UnsignedType::Long, Constant::Long(value)) => value as u64,
+        _ => return None,
+    };
+    Some(Constant::Unsigned(ty.from_bits(bits)))
 }
 
 pub(super) fn parameter(p: &KotlinTypeParameter) -> TypeParamDecl {

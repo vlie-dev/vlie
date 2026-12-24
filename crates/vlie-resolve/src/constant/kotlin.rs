@@ -9,6 +9,9 @@
 //! A folded value serves editor features independently of the compiler's
 //! rules for which expressions can initialize a `const val`.
 
+mod literals;
+
+use literals::{is_of_integer_literals, is_unsigned_literal_operator_tree, unsigned_literal};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_def::{Item, MemberItem, Modifiers, PropertyItem, TypeRef, queries::item_tree};
@@ -137,42 +140,6 @@ fn declared_type<'db>(
         .or_else(|| UnsignedType::from_kotlin_name(name.as_str()).map(KotlinConstType::Unsigned))
 }
 
-/// Whether `expr` is an integer literal without a suffix, or an operator on
-/// such literals alone, whose type kotlinc takes from what is expected of it.
-/// A `Byte` or a `Short` takes a signed literal, and only a `Long` the result
-/// of a `binary` operator.
-fn is_of_integer_literals<'db>(
-    bwsm: &BodyWithSourceMap<'db>,
-    expr: ExprId<'db>,
-    binary: bool,
-) -> bool {
-    match &bwsm.body.exprs[expr] {
-        Expr::Literal(literal) => matches!(literal.kind, LiteralKind::Int(_)),
-        Expr::UnaryOp {
-            expr,
-            op: UnaryOp::Neg | UnaryOp::Plus,
-        } => is_of_integer_literals(bwsm, *expr, binary),
-        Expr::BinaryOp {
-            lhs,
-            rhs,
-            op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod,
-        } => {
-            binary
-                && is_of_integer_literals(bwsm, *lhs, true)
-                && is_of_integer_literals(bwsm, *rhs, true)
-        }
-        _ => false,
-    }
-}
-
-/// A literal with a `u` suffix can take an unsigned type from context.
-fn unsigned_literal<'db>(bwsm: &BodyWithSourceMap<'db>, expr: ExprId<'db>) -> Option<u64> {
-    match &bwsm.body.exprs[expr] {
-        Expr::Literal(literal) if let LiteralKind::UInt(value) = literal.kind => Some(value),
-        _ => None,
-    }
-}
-
 struct Evaluator<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -268,12 +235,23 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 let receiver = self.eval(*receiver)?;
                 match args.as_ref() {
                     [] => unary_member(method_name, &receiver),
-                    [argument] => binary_member(
-                        method_name,
-                        &receiver,
-                        &self.eval(*argument)?,
-                        unsigned_literal(bwsm, *argument),
-                    ),
+                    [argument] => {
+                        let value = self.eval(*argument)?;
+                        let contextual = unsigned_literal(bwsm, *argument).or_else(|| {
+                            if let (
+                                Constant::Unsigned(UnsignedConstant::Long(_)),
+                                Constant::Unsigned(UnsignedConstant::Int(bits)),
+                            ) = (&receiver, &value)
+                                && matches!(method_name.as_str(), "and" | "or" | "xor")
+                                && is_unsigned_literal_operator_tree(bwsm, *argument)
+                            {
+                                Some(u64::from(*bits))
+                            } else {
+                                None
+                            }
+                        });
+                        binary_member(method_name, &receiver, &value, contextual)
+                    }
                     _ => None,
                 }
             }
@@ -662,6 +640,14 @@ mod tests {
             (" = 0u.toUByte().inv()", C::Unsigned(U::Byte(255))),
             (" = 3u.toUByte() and 1u", C::Unsigned(U::Byte(1))),
             (" = 3u.toUShort() or 4u", C::Unsigned(U::Short(7))),
+            (" = 3uL and (1u or 2u)", C::Unsigned(U::Long(3))),
+            (" = 0uL or (1u shl 2)", C::Unsigned(U::Long(4))),
+            (" = 0uL or 1u.plus(2u)", C::Unsigned(U::Long(3))),
+            (
+                " = 0xFFFF0000uL xor (1u + 2u)",
+                C::Unsigned(U::Long(0xFFFF_0003)),
+            ),
+            (" = 0uL or (0xFFFFFFFFu + 1u)", C::Unsigned(U::Long(0))),
             (" = 3uL xor 1u", C::Unsigned(U::Long(2))),
             (" = 0u.toUShort().inv()", C::Unsigned(U::Short(65_535))),
             (
@@ -704,6 +690,9 @@ mod tests {
             " = 1u == 1uL",
             " = 1u == 1",
             " = -1u",
+            " = 1u.toUByte() and (1u + 2u)",
+            " = 1u.toUShort() and (1u or 2u)",
+            " = 3uL and 1u.inv()",
             " = 1u ushr 1",
             " = 1u.toUByte() and 256u",
             " = 1u.toUByte() and 1uL",

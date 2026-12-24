@@ -369,6 +369,90 @@ mod tests {
         assert!(found.iter().all(|c| c.rgba == [1.0, 0.0, 0.0, 1.0]));
     }
 
+    #[test]
+    fn compiled_unsigned_palette_keeps_kotlin_width_and_java_storage() {
+        // Compiled from UnsignedPalette.kt with kotlinc 2.4.20.
+        let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/unsigned-palette.jar");
+        let hash = *vlie_common::ContentHash::of_archive(&jar)
+            .unwrap()
+            .as_bytes();
+        let mut db = TestDb::new();
+        let classpath = vlie_salsa::ClasspathInput::new(
+            db.db(),
+            vec![vlie_salsa::JarEntry::new(jar, hash)].into(),
+        );
+        db.db_mut().set_classpath(classpath);
+        db.add_kotlin(
+            "package kotlin
+            class UByte { fun toInt(): Int = 0 }
+            class UShort { fun toInt(): Int = 0 }
+            class UInt {
+                infix fun shr(bits: Int): UInt = this
+                infix fun or(other: UInt): UInt = this
+                fun toLong(): Long = 0L
+            }
+            class ULong {
+                infix fun shr(bits: Int): ULong = this
+                infix fun and(other: ULong): ULong = this
+                fun toLong(): Long = 0L
+            }",
+        );
+        let (package, compose) = COMPOSE.split_once('\n').unwrap();
+        let kotlin = db
+            .add_kotlin(&format!(
+                "{package}
+             import palette.RED8
+             import palette.RED16
+             import palette.RED32
+             import palette.RED64
+             import palette.Swatches
+             {compose}val shifted = Color((RED32 shr 8).toLong())
+             val combined = Color((RED32 or 0xffu).toLong())
+             val channels = Color(RED8.toInt(), RED16.toInt() / 256, 0)
+             val wide = Color((RED64 shr 32).toLong())
+             val nested = Color((Swatches.MAGENTA or 0xff000000u).toLong())
+             val companion = Color((Swatches.Companion.MAGENTA or 0xff000000u).toLong())
+             val operators = Color((3uL and (1u or 2u)).toLong())"
+            ))
+            .0;
+        db.add_java(ANDROID);
+        let java = db
+            .add_java(
+                "import android.graphics.Color;
+             import palette.UnsignedPaletteKt;
+             class Use {
+                 int value = Color.argb(UnsignedPaletteKt.RED64 < 0 ? 128 : 0,
+                     -UnsignedPaletteKt.RED8,
+                     -UnsignedPaletteKt.RED16 / 256, UnsignedPaletteKt.RED32 >>> 24);
+             }",
+            )
+            .0;
+        db.seal_workspace();
+        let colors = |file| {
+            document_colors(db.db(), file)
+                .into_iter()
+                .map(|color| color.rgba)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            colors(kotlin),
+            [
+                [1.0, 1.0, 0.0, 0.0],
+                [1.0, 0.0, 1.0, 1.0],
+                [1.0, 1.0, 0.0, 1.0],
+                [0.0, 0.0, 0.0, 128.0 / 255.0],
+                [1.0, 0.0, 1.0, 1.0],
+                [1.0, 0.0, 1.0, 1.0],
+                [0.0, 0.0, 3.0 / 255.0, 0.0],
+            ]
+        );
+        assert_eq!(
+            colors(java),
+            [[1.0 / 255.0, 1.0 / 255.0, 1.0, 128.0 / 255.0]]
+        );
+    }
+
     /// REQ-9844, REQ-9845: Android's `argb` gives its color in Java, and a
     /// picked color is written back in the call's own form.
     #[test]

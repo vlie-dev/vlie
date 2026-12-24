@@ -185,7 +185,15 @@ pub fn field_constant<'db>(
 ) -> Option<Constant> {
     match owner.origin(db) {
         DeclOrigin::Bytecode => {
-            vlie_def::type_decl_from(db, from, owner).member_constant(db, member_index)
+            let decl = vlie_def::type_decl_from(db, from, owner);
+            if db
+                .lookup_file(from)
+                .is_some_and(|file| file.language(db) != Language::Java)
+            {
+                decl.kotlin_member_constant(db, from, owner, member_index)
+            } else {
+                decl.member_constant(db, member_index)
+            }
         }
         DeclOrigin::Source(file)
             if db

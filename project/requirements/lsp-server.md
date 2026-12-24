@@ -731,7 +731,7 @@ Every command the LSP server returns in a code lens MUST carry a `tooltip` sayin
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/colors.rs, crates/vlie-resolve/src/constant/kotlin.rs]
 
