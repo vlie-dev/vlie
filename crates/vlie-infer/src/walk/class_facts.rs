@@ -9,7 +9,7 @@
 //! body starts from them.
 
 use vlie_hir::{ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, NarrowTarget};
-use vlie_types::InferTy;
+use vlie_types::{InferTy, Type};
 
 use crate::context::InferenceContext;
 
@@ -60,6 +60,18 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
     }
 }
 
+/// The type the local `binding` of `owner` has before any smart cast.
+pub(super) fn captured_declared_type<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: FunctionLoc<'db>,
+    binding: vlie_hir::BindingId<'db>,
+) -> Option<Type<'db>> {
+    crate::inference_cyclic(ctx.db, owner)
+        .binding_types
+        .get(binding)
+        .copied()
+}
+
 /// The type a read of the local `binding` of `owner`, a body around the
 /// class the body under inference is a member of, has here. The declaring
 /// body types the local, and its binding id means nothing here.
@@ -68,10 +80,7 @@ pub(super) fn captured_local_type<'db>(
     owner: FunctionLoc<'db>,
     binding: vlie_hir::BindingId<'db>,
 ) -> Option<InferTy<'db>> {
-    let declared = crate::inference_cyclic(ctx.db, owner)
-        .binding_types
-        .get(binding)
-        .copied()?;
+    let declared = captured_declared_type(ctx, owner, binding)?;
     let target = NarrowTarget::Captured { owner, binding };
     Some(InferTy::Resolved(
         ctx.refinements

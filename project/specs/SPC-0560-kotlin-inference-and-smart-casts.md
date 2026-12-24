@@ -154,6 +154,12 @@ pub(crate) enum Narrowing<'db> {
 - A comparison with null establishes `NotNull` on the unequal path, and in Kotlin `==` with a literal or a string template establishes it on the equal path. After a successful `x!!`, both the expression and subsequent reads of the target are non-null (`REQ-2251`). `NotNull` strips nullable and platform nullability.
 - Simple and compound assignments and prefix and postfix increments and decrements clear every fact for the resolved target after operand evaluation (`REQ-2252`). The capture scan (`refinements/writes.rs`) marks each mutable local that a closure reassigns, with where the first such closure is entered. A closure is a lambda or local function the local's scope strictly encloses, or a deferred member body of a class the body declares, which `vlie_hir::inner_class_bodies` lists, where only a stored `null` counts. A narrowed read is unstable after that point, or inside a closure that the local's scope encloses and that its callee doesn't run in place (`in_place_closures`, `walk/contracts.rs`) (`K17005`, `K17006`; `SPC-1680`).
 
+- `InferenceResult::smart_casts` lists the Kotlin reads whose type a narrowing changes: a local, a captured local, a property, the implicit `it`, or a value called by name. A narrowing that the declared type already satisfies is not listed, nor is one that is impossible (a local that a capturing write makes unstable at that read, or an unstable property).
+- A type test narrows a non-null property only when the property is stable (`SPC-1680`). A read of an unstable non-null property keeps its declared type and reports nothing.
+
+- A call of a value reads it as any other read does. A local, a captured local, a stable member property named bare or through `this`, and the implicit `it` of `it()` are called at their narrowed type, so `if (x is () -> Unit) x()` is a call. An unstable member-property callee keeps its declared type and reports nothing. `InferenceResult::value_callees` holds the local a call names.
+- A Kotlin callee is read before the arguments of its call. `InferenceContext::callee_facts` keeps the facts in force after the receiver and before the arguments, and the callee's type, its smart cast and `K12006` come from them, so `g(g!!)` still calls a nullable `g`.
+
 #### Joins and divergence
 
 - `snapshot_top` copies the current layer. `save_top` stacks it and `restore_saved` reinstates it. `join_saved` intersects the saved layer with the current one using `merge_layers`. A fact survives only if both paths retain it.

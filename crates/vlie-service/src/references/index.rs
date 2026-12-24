@@ -60,6 +60,7 @@ pub struct UsageContext<'db> {
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct FileReferences<'db> {
     refs: FxHashMap<DefKind<'db>, Vec<(TextRange, ReferenceKind)>>,
+    smart_casts: FxHashSet<TextRange>,
 }
 
 /// The context of each use that has one, by the range of its name.
@@ -69,6 +70,12 @@ impl<'db> FileReferences<'db> {
     /// The references to `symbol`, in source order.
     pub fn of(&self, symbol: &DefKind<'db>) -> &[(TextRange, ReferenceKind)] {
         self.refs.get(symbol).map_or(&[], Vec::as_slice)
+    }
+
+    /// The names a smart cast narrows where they stand, the implicit `it`
+    /// included, which names no symbol.
+    pub fn smart_casts(&self) -> impl Iterator<Item = TextRange> + '_ {
+        self.smart_casts.iter().copied()
     }
 
     /// Every symbol the file names, with its references, in no fixed order.
@@ -91,8 +98,8 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 // Salsa does not implement the trait for, which the orphan rule keeps this
 // crate from doing: the `BindingId` of a `DefKind::Local` key of
 // `FileReferences::refs`, a `la_arena::Idx<T>`, so `DefKind` cannot derive the
-// trait, and the `text_size::TextRange` the map of `FileReferences` holds
-// beside `'db` data. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
+// trait, and the `text_size::TextRange` the map and set of `FileReferences`
+// hold beside `'db` data. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
 // with no borrow and a `TextRange` is two `u32` offsets; every other key part
 // is an interned handle (`TypeId`, `FunctionLoc`, `Name`) or an index, every
 // other value a `ReferenceKind`, and the index holds no `rowan` node, token or
@@ -125,7 +132,8 @@ fn index_file<'db>(
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let mut found: FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)> = FxHashSet::default();
-    body_references(db, file, &root, &mut found, contexts);
+    let mut smart_casts = FxHashSet::default();
+    body_references(db, file, &root, &mut found, contexts, &mut smart_casts);
     qualified_references(db, file, &root, &mut found);
     let mut refs: FxHashMap<DefKind<'db>, Vec<(TextRange, ReferenceKind)>> = FxHashMap::default();
     for (symbol, range, kind) in found {
@@ -134,7 +142,7 @@ fn index_file<'db>(
     for list in refs.values_mut() {
         list.sort_by_key(|(range, _)| range.start());
     }
-    FileReferences { refs }
+    FileReferences { refs, smart_casts }
 }
 
 /// The class `func` is declared in, for a use with no receiver.
@@ -245,6 +253,7 @@ fn body_references<'db>(
     root: &SyntaxNode,
     found: &mut FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)>,
     mut contexts: Option<&mut UsageContexts<'db>>,
+    smart_casts: &mut FxHashSet<TextRange>,
 ) {
     // A file names one symbol many times, and listing its spellings reads
     // its declaration, so each symbol's are listed once.
@@ -261,6 +270,7 @@ fn body_references<'db>(
                 expected_classes(db, file, &body, &inference),
             )
         });
+        let narrowed: FxHashSet<_> = inference.smart_casts().iter().copied().collect();
         for (ptr, &expr) in body.source_map.expr_map.iter() {
             // Lowering maps a short Kotlin template entry to the name
             // inside a token. The range already excludes its dollar prefix.
@@ -272,6 +282,10 @@ fn body_references<'db>(
                     continue;
                 };
                 let name = vlie_parser::identifier_name(name);
+                // The entry is the name itself, the implicit `it` included.
+                if narrowed.contains(&expr) {
+                    smart_casts.insert(ptr.range);
+                }
                 for symbol in resolutions(db, view, &inference, expr) {
                     if spellings_of(db, &mut spellings, symbol)
                         .is_some_and(|spellings| spellings.spells(name))
@@ -282,13 +296,15 @@ fn body_references<'db>(
                 continue;
             }
             let symbols = resolutions(db, view, &inference, expr);
+            let smart_cast = narrowed.contains(&expr);
             // Most expressions resolve to nothing and need no node.
-            if symbols.is_empty() {
+            if symbols.is_empty() && !smart_cast {
                 continue;
             }
             let Some(node) = ptr.to_node(root) else {
                 continue;
             };
+            let mut named = false;
             for symbol in symbols {
                 // A Java call names a Kotlin property by its accessor, and a
                 // `new` expression its constructor by its class's name.
@@ -317,6 +333,20 @@ fn body_references<'db>(
                     }
                 }
                 found.insert((symbol, token.text_range(), access(&node)));
+                if smart_cast {
+                    named = true;
+                    smart_casts.insert(token.text_range());
+                }
+            }
+            // The implicit `it` names no symbol, and is narrowed all the same.
+            if smart_cast
+                && !named
+                && let Some(token) = node
+                    .descendants_with_tokens()
+                    .filter_map(rowan::NodeOrToken::into_token)
+                    .find(|t| t.kind() == SyntaxKind::IDENT && t.text() == "it")
+            {
+                smart_casts.insert(token.text_range());
             }
         }
     }
@@ -460,6 +490,24 @@ pub(crate) mod tests {
         }
         let without = refs(&db, file, text, "count", 0, false);
         assert_eq!(without.len(), 4);
+    }
+
+    /// A call of a local value has no expression for its callee.
+    #[test]
+    fn a_local_value_is_found_at_its_calls() {
+        let text = "fun f() { var run = {}\n  run()\n  val o = object { fun g() = run() }\n}";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(text);
+        db.seal_workspace();
+        let run = |nth| at(text, "run", nth);
+        assert_eq!(
+            refs(&db, file, text, "run", 1, true),
+            [
+                (id, run(0), ReferenceKind::Declaration),
+                (id, run(1), ReferenceKind::Read),
+                (id, run(2), ReferenceKind::Read),
+            ]
+        );
     }
 
     /// REQ-9905: a Kotlin operator calls a function without spelling its

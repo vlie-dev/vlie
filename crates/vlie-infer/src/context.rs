@@ -467,6 +467,12 @@ pub(crate) struct InferenceContext<'db> {
     pub(crate) invoked_operators: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
     /// The reads of a Kotlin local that a smart cast applies to.
     pub(crate) smart_cast_reads: FxHashSet<ExprId<'db>>,
+    /// See [`vlie_hir::InferenceExtras::smart_casts`]. A read typed again
+    /// keeps what its last typing decided.
+    pub(crate) smart_casts: FxHashSet<ExprId<'db>>,
+    /// See [`vlie_hir::InferenceExtras::value_callees`], each local with the
+    /// body that declares it.
+    pub(crate) value_callees: FxHashMap<ExprId<'db>, (FunctionLoc<'db>, vlie_hir::BindingId<'db>)>,
     /// Each Java lambda passed as an argument to an invocation that has one
     /// candidate member, whose function type the lambda alone must meet:
     /// javac reports a body that doesn't as that candidate's inapplicability,
@@ -587,6 +593,10 @@ pub(crate) struct InferenceContext<'db> {
     /// `inline` function that is neither `noinline` nor `crossinline`. A
     /// smart cast in one stays as stable as around the call (K17005).
     pub(crate) in_place_closures: FxHashSet<ExprId<'db>>,
+    /// The smart-cast facts in force where each Kotlin call with arguments
+    /// reads its callee: after its receiver, before its arguments, whose own
+    /// casts and writes don't reach the callee.
+    pub(crate) callee_facts: FxHashMap<ExprId<'db>, crate::refinements::RefinementLayer<'db>>,
     /// Argument expressions recorded into `postponed_bindings` as a
     /// legitimate call back into a postponed receiver's own member set (a
     /// `TypeKind::Postponed` value consumed exactly the way builder
@@ -927,6 +937,8 @@ impl<'db> InferenceContext<'db> {
             implicit_return_calls: FxHashMap::default(),
             invoked_operators: FxHashMap::default(),
             smart_cast_reads: FxHashSet::default(),
+            smart_casts: FxHashSet::default(),
+            value_callees: FxHashMap::default(),
             lone_candidate_lambdas: FxHashSet::default(),
             keep_target_captures: false,
             class_facts: FxHashMap::default(),
@@ -950,6 +962,7 @@ impl<'db> InferenceContext<'db> {
             in_place_lambdas: FxHashMap::default(),
             constructed_interfaces: FxHashMap::default(),
             in_place_closures: FxHashSet::default(),
+            callee_facts: FxHashMap::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
             nested_method_refs: FxHashMap::default(),
@@ -1314,6 +1327,22 @@ impl<'db> InferenceContext<'db> {
             .map_or(name, |&start| rowan::TextRange::new(start, name.end()))
     }
 
+    /// The type the call `call` reads its callee at: `declared` under the
+    /// smart casts of `target` in [`Self::callee_facts`].
+    pub(crate) fn callee_type(
+        &self,
+        call: ExprId<'db>,
+        target: &crate::refinements::NarrowTarget<'db>,
+        declared: Type<'db>,
+    ) -> Type<'db> {
+        let facts = self
+            .callee_facts
+            .get(&call)
+            .or_else(|| self.refinements.top());
+        self.refinements
+            .narrowed_type_in(facts, target, declared, self.db)
+    }
+
     /// The range to report a diagnostic against `expr` at
     /// ([`vlie_hir::BodySourceMap::expr_diagnostic_range`]).
     pub(crate) fn expr_diagnostic_range(&self, expr: ExprId<'db>) -> rowan::TextRange {
@@ -1647,6 +1676,19 @@ impl<'db> InferenceContext<'db> {
             ),
             serializable_functions: SparseSet::from_keys(
                 self.serializable_functions.into_iter().collect(),
+            ),
+            smart_casts: SparseSet::from_keys(self.smart_casts.into_iter().collect()),
+            value_callees: SparseMap::from_entries(
+                self.value_callees
+                    .into_iter()
+                    .map(|(call, (body_owner, binding))| {
+                        let local = DefKind::Local {
+                            body_owner,
+                            binding,
+                        };
+                        (call, DefId::new(local))
+                    })
+                    .collect(),
             ),
             implicit_returns_read: crate::sorted_functions(
                 self.implicit_returns_read

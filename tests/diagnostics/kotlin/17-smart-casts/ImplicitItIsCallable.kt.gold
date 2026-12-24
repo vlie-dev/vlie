@@ -1,0 +1,17 @@
+## Source
+fun use(block: ((() -> Unit)?) -> Unit) {}
+
+fun f() {
+    use { if (it != null) it() }
+}
+
+fun g() {
+    use {
+        it()
+//      ^^^^ K12006
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K12006    KUnsafeImplicitInvokeCall            Implicit 'invoke' on a value of nullable function type '(() -> Unit)?'. Use '?.invoke()', assert non-null with '!!', or guard with a null check.  9:9..9:13     "it()"

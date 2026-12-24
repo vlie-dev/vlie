@@ -10,7 +10,7 @@ use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeAr
 
 use crate::context::{InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params};
 use crate::declared_bounds::applied_bound_parts;
-use crate::refinements::Narrowing;
+use crate::refinements::{NarrowTarget, Narrowing};
 use crate::subtype_checker::SubtypeChecker;
 
 use super::drive::{PostStep, Step, push_post, sched_child_with_expected};
@@ -285,6 +285,10 @@ pub(super) fn post_call_receiver<'db>(
     };
     if let Some(receiver) = receiver {
         super::receivers::select_super(ctx, receiver, method_name, Some(args.len()));
+    }
+    if !args.is_empty() {
+        let facts = ctx.refinements.snapshot_top();
+        ctx.callee_facts.insert(expr_id, facts);
     }
     let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
     super::contracts::record_in_place_lambda_args(ctx, expr_id, receiver_ty.as_ref());
@@ -783,12 +787,23 @@ pub(super) fn value_lacks_operators<'db>(
 /// calls or handled elsewhere).
 pub(super) fn value_callee_type<'db>(
     ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
     best: &ResolvedName<'db>,
 ) -> Option<InferTy<'db>> {
     match best {
-        ResolvedName::Local(b) => ctx.binding_types.get(b).cloned(),
+        // A call reads the value as any other read does, smart casts
+        // included.
+        ResolvedName::Local(b) => ctx.binding_types.get(b).map(|declared| match declared {
+            InferTy::Resolved(ty) => {
+                InferTy::Resolved(ctx.callee_type(call, &NarrowTarget::Local(*b), *ty))
+            }
+            other => other.clone(),
+        }),
         ResolvedName::Captured { owner, binding } => {
-            super::class_facts::captured_local_type(ctx, *owner, *binding)
+            let (owner, binding) = (*owner, *binding);
+            let declared = super::class_facts::captured_declared_type(ctx, owner, binding)?;
+            let target = NarrowTarget::Captured { owner, binding };
+            Some(InferTy::Resolved(ctx.callee_type(call, &target, declared)))
         }
         ResolvedName::Member {
             owner,
@@ -950,7 +965,7 @@ fn called_function<'a, 'db>(
                 &crate::InferredSupertypes,
             )
             .first()
-            .and_then(|callee| value_callee_type(ctx, callee))
+            .and_then(|callee| value_callee_type(ctx, expr_id, callee))
         }
         (Some(_), Some(InferTy::Resolved(site))) if !has_member_function(ctx, *site, name) => {
             property_of_receiver(ctx, receiver, &receiver_ty, name)
@@ -987,7 +1002,7 @@ fn has_member_function<'db>(ctx: &InferenceContext<'db>, site: Type<'db>, name: 
 
 /// K06007: the call `expr_id` invokes the value `name`, whose type `callee_ty`
 /// has no way to be invoked.
-fn report_function_expected<'db>(
+pub(super) fn report_function_expected<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     name: &str,
@@ -1601,7 +1616,7 @@ pub(super) fn extensions_in_scope<'db>(
                 );
                 !recursive
                     && takes_receiver(ctx, candidate, Some(receiver))
-                    && value_callee_type(ctx, candidate)
+                    && value_callee_type(ctx, expr, candidate)
                         .is_none_or(|value| super::invoke::takes_receiver(ctx, &value, receiver))
             })
         },
@@ -2791,7 +2806,7 @@ fn infer_call<'db>(
         || (receiver.is_some()
             && candidates
                 .iter()
-                .all(|candidate| value_callee_type(ctx, candidate).is_some()));
+                .all(|candidate| value_callee_type(ctx, expr_id, candidate).is_some()));
     if kotlin_caller
         && only_values
         && let Some(result) = super::invoke::extension_property_call(
@@ -2870,6 +2885,17 @@ fn infer_call<'db>(
         }
         _ => candidates,
     };
+
+    // `it()` invokes the implicit lambda parameter, which no scope declares.
+    if receiver.is_none()
+        && kotlin_caller
+        && candidates.is_empty()
+        && method_name == "it"
+        && let Some(first) = ctx.kotlin_sites().implicit_it.get(&expr_id).copied()
+        && let Some(declared) = super::receivers::implicit_lambda_param(ctx, expr_id)
+    {
+        return super::invoke::implicit_it_call(ctx, &call, first, declared);
+    }
 
     if candidates.is_empty() {
         // K06006 (call form): `o.Nested()` constructs a nested class through an
@@ -3033,10 +3059,17 @@ fn infer_call<'db>(
                 property.member_index,
                 expr_id,
             );
-            if let TypeKind::Function { ret, .. } = property.ty.kind(ctx.db) {
+            let ty = super::resolve::member_callee_cast(
+                ctx,
+                expr_id,
+                property.owner,
+                property.member_index,
+                property.ty,
+            );
+            if let TypeKind::Function { ret, .. } = ty.kind(ctx.db) {
                 return InferTy::Resolved(*ret);
             }
-            let callee_ty = InferTy::Resolved(property.ty);
+            let callee_ty = InferTy::Resolved(ty);
             if value_not_invokable(ctx, expr_id, &callee_ty) {
                 report_function_expected(ctx, expr_id, method_name, &callee_ty);
             }
@@ -3207,6 +3240,7 @@ fn infer_call<'db>(
     }
 
     record_call_resolution(ctx, expr_id, &best);
+    record_value_callee(ctx, expr_id, &best);
 
     // K06017: the resolved callee declares one or more `context(...)` parameters
     // (Kotlin 2.4+) and, for at least one of them, more than one enclosing
@@ -3246,7 +3280,21 @@ fn infer_call<'db>(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
     ) {
-        let callee_ty = value_callee_type(ctx, &best);
+        let mut callee_ty = value_callee_type(ctx, expr_id, &best);
+        if let ResolvedName::Member {
+            owner,
+            member_index,
+        } = best
+            && let Some(InferTy::Resolved(declared)) = callee_ty
+        {
+            callee_ty = Some(InferTy::Resolved(super::resolve::member_callee_cast(
+                ctx,
+                expr_id,
+                owner,
+                member_index,
+                declared,
+            )));
+        }
         let is_value = callee_ty.is_some();
         // Calling a value of a function type gives the function's result.
         if let Some(InferTy::Resolved(callee)) = &callee_ty
@@ -3348,6 +3396,45 @@ pub(super) fn record_call_resolution<'db>(
     };
     if member.is_some() {
         ctx.in_progress.call_resolutions.insert(expr_id, member);
+    }
+}
+
+/// Record the local whose value the call `expr_id` calls, and whether a
+/// smart cast narrows it there. A call typed again keeps what its last typing
+/// chose.
+fn record_value_callee<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    callee: &ResolvedName<'db>,
+) {
+    ctx.value_callees.remove(&expr_id);
+    if super::flow::is_java(ctx) {
+        return;
+    }
+    let (owner, binding, declared) = match *callee {
+        ResolvedName::Local(binding) => {
+            let declared = match ctx.binding_types.get(&binding) {
+                Some(InferTy::Resolved(ty)) => Some(*ty),
+                _ => None,
+            };
+            (ctx.func, binding, declared)
+        }
+        ResolvedName::Captured { owner, binding } => (
+            owner,
+            binding,
+            super::class_facts::captured_declared_type(ctx, owner, binding),
+        ),
+        _ => return,
+    };
+    ctx.value_callees.insert(expr_id, (owner, binding));
+    if let Some(declared) = declared
+        && let Some(InferTy::Resolved(narrowed)) = value_callee_type(ctx, expr_id, callee)
+    {
+        // A captured `var` that a closure reassigns can't be narrowed (K17006).
+        let unstable = matches!(callee, ResolvedName::Local(_))
+            && super::resolve::is_unstable_local_read(ctx, binding, expr_id, narrowed);
+        let cast = if unstable { declared } else { narrowed };
+        super::resolve::note_smart_cast(ctx, expr_id, declared, cast);
     }
 }
 

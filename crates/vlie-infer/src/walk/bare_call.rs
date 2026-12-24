@@ -62,7 +62,7 @@ pub(super) fn literal_receivers_by_shape<'db>(
     args: &[ExprId<'db>],
 ) -> Vec<Type<'db>> {
     literal_receivers(ctx, expr, name, &|name| {
-        candidate(ctx, name).is_some_and(|c| takes_count(ctx, expr, &c, args.len()))
+        candidate(ctx, expr, name).is_some_and(|c| takes_count(ctx, expr, &c, args.len()))
     })
 }
 
@@ -209,7 +209,7 @@ pub(super) fn candidates_by_shape<'db>(
     args: &[ExprId<'db>],
 ) -> Vec<Candidate<'db>> {
     let fits = |name: &ResolvedName<'db>| {
-        candidate(ctx, name).is_some_and(|c| {
+        candidate(ctx, expr, name).is_some_and(|c| {
             takes_count(ctx, expr, &c, args.len())
                 && super::func::potentially_applicable(ctx, &c, args)
         }) && is_receiver_supplied(ctx, expr, name)
@@ -222,7 +222,7 @@ pub(super) fn candidates_by_shape<'db>(
         .unwrap_or(chosen)
         .names
         .iter()
-        .filter_map(|name| candidate(ctx, name))
+        .filter_map(|name| candidate(ctx, expr, name))
         .collect()
 }
 
@@ -364,11 +364,15 @@ pub(super) fn extend_navigation_candidates<'db>(
 }
 
 /// The function or function value `name` as a candidate of the bare call.
-fn candidate<'db>(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Candidate<'db>> {
+fn candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<Candidate<'db>> {
     if let Some(function) = Candidate::of(ctx, name, Site::ImplicitSelf) {
         return Some(function);
     }
-    match super::call::value_callee_type(ctx, name)? {
+    match super::call::value_callee_type(ctx, call, name)? {
         InferTy::Resolved(ty) => Candidate::function_value(ctx, name, ty),
         _ => None,
     }
@@ -410,8 +414,8 @@ fn is_applicable<'db>(
     call: &ReceiverCall<'_, 'db>,
     name: &ResolvedName<'db>,
 ) -> bool {
-    let Some(candidate) = candidate(ctx, name) else {
-        return super::call::value_callee_type(ctx, name)
+    let Some(candidate) = candidate(ctx, call.expr_id, name) else {
+        return super::call::value_callee_type(ctx, call.expr_id, name)
             .is_none_or(|ty| !super::call::value_not_invokable(ctx, call.expr_id, &ty));
     };
     // A local function's type doesn't tell its parameters' names or which of
