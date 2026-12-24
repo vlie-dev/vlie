@@ -127,7 +127,7 @@ Position-less compilation-level diagnostics (`compilation_diagnostics`, `class_f
 
 - **Parser** (`vlie-parser` Java and Kotlin `expr_bp`): calls `depth::enter`; on exhaustion reports `JInternalLimit` or `KInternalLimit` and stops descending.
 - **HIR lowering** (`vlie-hir` Java and Kotlin `lower_expr`): calls `depth::enter`; on exhaustion calls `LoweringCtx::depth_exceeded`, allocating `Expr::Missing` and recording `JInternalLimit` or `KInternalLimit` at most once per body into `BodySourceMap::diagnostics`.
-- **Iterative walks**: Expression typing (`vlie-infer/src/walk/drive.rs`), the Java checked-exception diagnostic walk (`SPC-0650`), Java constant evaluation (`vlie-resolve/src/constant/java.rs`), CFG construction (`vlie-cfg/src/builder.rs`, SPC-0620), and HIR analysis (`vlie-hir::walk_body`) use explicit heap worklists without imposing their own expression-nesting limits.
+- **Iterative walks**: Expression typing (`vlie-infer/src/walk/drive.rs`), the Java checked-exception diagnostic walk and thrown-set collection (`SPC-0650`), Java constant evaluation (`vlie-resolve/src/constant/java.rs`), CFG construction (`vlie-cfg/src/builder.rs`, SPC-0620), and HIR analysis (`vlie-hir::walk_body`) use explicit heap worklists without imposing their own expression-nesting limits.
 - **Worker stack size**: Analysis worker threads reserve `DEFAULT_STACK_MIB = 256` MiB (overridable via `VLIE_STACK_SIZE` within `64..=4096` MiB) so `MAX_DEPTH = 2_000` frames across nested debug-build walks do not overflow.
 
 ## Failure paths

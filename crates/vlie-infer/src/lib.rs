@@ -7,6 +7,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Checked-exception diagnostics preserve handler, rethrow, resource, and lambda scopes in traversal order. | pure data structure or algorithm | REQ-2903 | `walk::tests::checked_exception_walk_preserves_scoped_diagnostics` |
 //! | Inference reports a checked throw deeper than the recursion budget on a default-size stack. | property over generated input | REQ-9889 | `walk::tests::checked_exception_walk_reports_deep_throw_on_default_stack` |
+//! | A `try` body deeper than the recursion budget yields its thrown set on a default-size stack. | property over generated input | REQ-2202 | `walk::tests::checked_exception_thrown_set_reaches_deep_call_on_default_stack` |
 
 mod abstract_members;
 mod castability;

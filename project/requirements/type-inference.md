@@ -32,7 +32,7 @@ Type inference MUST run per function as a Salsa-tracked query that produces an `
 - status: approved
 - revised: 2026-12-23
 - verification: static
-- tests: [crates/vlie-resolve/src/constant.rs]
+- tests: [crates/vlie-resolve/src/constant.rs, crates/vlie-infer/src/walk/tests.rs]
 
 The body walk MUST NOT track expression-nesting depth on the native stack.
 
