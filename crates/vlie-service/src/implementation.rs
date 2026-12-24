@@ -8,6 +8,8 @@ use rowan::{TextRange, TextSize};
 use std::collections::VecDeque;
 
 use rustc_hash::FxHashSet;
+use vlie_common::Language;
+use vlie_def::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
 use vlie_def::{MemberDeclKind, MemberItem, Modifiers, Visibility};
 use vlie_hir::{DefKind, MemberId};
 use vlie_parser::SyntaxNode;
@@ -17,8 +19,8 @@ use vlie_types::{Type, TypeKind};
 use crate::hierarchy::subtypes;
 use crate::moniker::{binary_name, param_erasures, param_type_refs, primitive_letter, resolve_in};
 use crate::navigation::{
-    Destination, NavTarget, def_target, destination, identifier_at, symbol_at, symbol_view,
-    type_decl,
+    Destination, NavTarget, def_location, def_target, destination, identifier_at, location_target,
+    symbol_at, symbol_view, type_decl,
 };
 
 /// The declaration of the type of the expression or declaration at
@@ -129,9 +131,9 @@ pub(crate) fn declared_type<'db>(
     resolve_in(db, member.owner, ty)
 }
 
-/// The implementations of the type or method at `offset` (REQ-8608): every
-/// workspace subtype of a type, at any depth, and every method that
-/// overrides a method.
+/// The implementations of the declaration at `offset` (REQ-8608): every
+/// workspace subtype of a type, at any depth, every declaration that
+/// overrides a method or property, and every `actual` of an `expect`.
 pub fn implementation(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<NavTarget> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
@@ -141,9 +143,10 @@ pub fn implementation(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Na
         .unwrap_or_default()
 }
 
-/// The workspace implementations of the type, method or Kotlin property
-/// `symbol`, which may be a library declaration whose member index counts
-/// the members of the copy `view` reads (ADR-0620).
+/// The workspace implementations of the type, function or Kotlin property
+/// `symbol`, the `actual`s of an `expect` first. `symbol` may be a library
+/// declaration whose member index counts the members of the copy `view` reads
+/// (ADR-0620).
 pub fn implementations<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -161,7 +164,43 @@ pub fn implementations<'db>(
         DefKind::Property(member) => property_overriders(db, view, *member),
         _ => Vec::new(),
     };
-    symbols.iter().filter_map(|s| def_target(db, s)).collect()
+    let mut targets = actuals(db, symbol);
+    targets.extend(symbols.iter().filter_map(|s| def_target(db, s)));
+    targets
+}
+
+/// The `actual` declarations that fulfill the Kotlin `expect` class, function
+/// or property `symbol`, one in each source set that declares one. Empty for
+/// any other symbol.
+fn actuals(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<NavTarget> {
+    let kind = match symbol {
+        DefKind::Type(_) => ExpectActualKind::Class,
+        DefKind::Function(_) => ExpectActualKind::Function,
+        DefKind::Property(_) => ExpectActualKind::Property,
+        _ => return Vec::new(),
+    };
+    // Only a Kotlin declaration can be an `expect`, so a Java one needs no
+    // workspace index.
+    let Some(location) = def_location(db, symbol).filter(|location| {
+        db.lookup_file(location.file)
+            .is_some_and(|file| file.language(db) != Language::Java)
+    }) else {
+        return Vec::new();
+    };
+    let index = workspace_expect_actual_index(db);
+    let Some(expected) = index.iter().find(|d| {
+        d.is_expect
+            && d.kind == kind
+            && d.ast_id == location.ast_id
+            && vlie_salsa::same_declaring_file(db, d.file, location.file)
+    }) else {
+        return Vec::new();
+    };
+    index
+        .iter()
+        .filter(|d| d.fulfills(expected))
+        .filter_map(|d| location_target(db, d.file, d.ast_id))
+        .collect()
 }
 
 /// Every workspace subtype of `tid`, nearest first.
@@ -196,7 +235,7 @@ fn for_each_subtype<'db>(
     false
 }
 
-/// Whether the type, method or Kotlin property `symbol` has a workspace
+/// Whether the type, function or Kotlin property `symbol` has a workspace
 /// implementation, stopping at the first, which an implementations lens
 /// shown only when something implements it asks for every declaration.
 pub fn is_implemented<'db>(
@@ -204,6 +243,9 @@ pub fn is_implemented<'db>(
     view: vlie_def::ClassViewKey<'db>,
     symbol: &DefKind<'db>,
 ) -> bool {
+    if !actuals(db, symbol).is_empty() {
+        return true;
+    }
     match symbol {
         DefKind::Type(tid) => !subtypes(db, *tid).is_empty(),
         DefKind::Function(method) => for_each_subtype(db, method.owner, |sub| {
