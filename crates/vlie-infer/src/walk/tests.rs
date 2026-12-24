@@ -193,6 +193,51 @@ fn checked_exception_walk_reports_deep_throw_on_default_stack() {
 }
 
 #[test]
+fn checked_exception_thrown_set_reaches_deep_call_on_default_stack() {
+    use vlie_common::{DiagnosticKind, depth};
+
+    // Each unbraced while adds a loop and a block to the try body's HIR.
+    let nesting = depth::MAX_DEPTH as usize * 2 / 3;
+    let prefix = format!(
+        "class First extends Exception {{}} class Second extends Exception {{}}
+         class T {{ void raise() throws First {{}} void f(boolean flag) {{ try {{ {}raise(); }}
+         catch (First e) {{}} catch (",
+        "while (flag) ".repeat(nesting),
+    );
+    let never_thrown = prefix.rfind("catch (").unwrap();
+    let source = format!("{prefix}Second e) {{}} }} }}");
+    // Warm parsing and lowering on the analysis stack before running inference
+    // on a fresh thread with the platform's default stack size.
+    let (db, file) = std::thread::Builder::new()
+        .stack_size(depth::stack_size())
+        .spawn(move || {
+            let (db, file) = checked_exception_db(&source);
+            for func in vlie_hir::file_functions(db.db(), file) {
+                vlie_hir::function_body(db.db(), func);
+            }
+            (db, file)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    std::thread::Builder::new()
+        .name("checked-exception-thrown-set".into())
+        .spawn(move || {
+            let never_thrown_catches: Vec<_> = vlie_hir::file_functions(db.db(), file)
+                .into_iter()
+                .flat_map(|func| crate::inference(db.db(), func).diagnostics.clone())
+                .filter(|d| d.kind == DiagnosticKind::ExceptionNeverThrownInTry)
+                .map(|d| (usize::from(d.range.start()), d.args[0].to_string()))
+                .collect();
+            // Only `Second` is reported: the collection reached the deep call.
+            assert_eq!(never_thrown_catches, [(never_thrown, "Second".to_string())]);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn java_method_reference_argument_does_not_contradict_the_callees_bounds() {
     // vavr's `Collections.tabulate(n, f, empty(), Array::of)`: `C` is bounded
     // by `Trav<T>`, and every argument and the target agree with `C = Arr<T>`.
