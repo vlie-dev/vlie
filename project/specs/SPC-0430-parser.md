@@ -119,6 +119,8 @@ In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`), `Language::Kotli
 | `Full`      | Every body is expanded into CST nodes (default)                                                                          |
 | `Diet`      | Method and function bodies become `BLOCK_STUB` or `EXPRESSION_BODY_STUB`; structural declarations stay full (`REQ-1681`) |
 
+`expand_kotlin_declaration_stub` provides a transient fragment parse for declaration hashing (`SPC-0270`). It accepts a lossless Kotlin `EXPRESSION_BODY_STUB` or accessor `BLOCK_STUB` containing a function, class, object, or interface keyword, and parses the fragment using the full expression or block grammar. The original diet tree and its diagnostics stay intact.
+
 `Parse<T: AstNode>` holds a `rowan::GreenNode` and `Arc<[Diagnostic]>` and exposes `tree -> T`, `green -> &GreenNode`, `errors -> &[Diagnostic]`, and `ok -> bool`. `VlieLang` implements `rowan::Language` over `SyntaxKind`, defining `SyntaxNode`, `SyntaxToken`, `AstNode`, `JavaFile` (`SOURCE_FILE`), and `KotlinFile` (`KT_SOURCE_FILE`).
 
 ## Behaviour

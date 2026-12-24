@@ -457,6 +457,41 @@ mod tests {
             .count()
     }
 
+    /// REQ-1831: cold workspace indexes execute no full parse queries.
+    #[test]
+    fn workspace_indexing_runs_no_full_parses() {
+        use vlie_salsa::{Language, TestDb};
+
+        let logs: Logs = Arc::new(Mutex::new(Some(Vec::new())));
+        let mut db = TestDb::with_logs(logs.clone());
+        let files = db.load_fixture(
+            "// ===== file: app/p/A.java =====\n\
+             package p; public class A { int f() { return 1; } }\n\
+             // ===== file: app/p/K.kt =====\n\
+             package p; class K { fun f() = object { fun g() { } } }\n\
+             // ===== file: app/script.kts =====\n\
+             val scriptValue = 1\n\
+             // ===== file: app/module-info.java =====\n\
+             module app { requires java.logging; exports p; }\n",
+            Language::Java,
+        );
+        db.seal_workspace();
+        assert_eq!(files.len(), 4);
+        for (file, word) in files.into_iter().zip(["A", "K", "scriptValue", "app"]) {
+            vlie_def::queries::item_tree(db.db(), file);
+            vlie_service::file_declaration_hash(db.db(), file);
+            assert!(vlie_service::file_word_filter(db.db(), file).may_contain(word));
+        }
+        let graph = vlie_analysis::module_graph::module_graph(db.db());
+        assert_eq!(graph.modules.len(), 1);
+        let module = &graph.modules[0];
+        assert_eq!(module.name, "app");
+        assert!(module.requires.iter().any(|r| r.name == "java.logging"));
+        assert!(module.exports.iter().any(|e| e.package == "p"));
+        assert!(module.packages.iter().any(|p| p == "p"));
+        assert_eq!(full_parses(&logs), 0);
+    }
+
     const SOURCES: [(&str, &str); 3] = [
         ("/w/A.java", "class A { int m() { return 1; } }\n"),
         ("/w/B.java", "class B { int m() { return new A().m(); } }\n"),

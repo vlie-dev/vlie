@@ -54,10 +54,7 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
     {
         return hash;
     }
-    let parse = match file.language(db) {
-        vlie_salsa::Language::Java => vlie_parser::queries::diet_cst(db, file),
-        _ => vlie_parser::queries::full_cst(db, file),
-    };
+    let parse = vlie_parser::queries::diet_cst(db, file);
     hash_declarations(&SyntaxNode::new_root(parse.green().clone()))
 }
 
@@ -73,7 +70,7 @@ pub fn declaration_hash_of_text(
     if language != Language::Java && !language.is_kotlin() {
         return DeclarationHash(Xxh3::new().digest());
     }
-    let parsed = vlie_parser::parse_text(path, text, language, vlie_parser::ParseMode::Full);
+    let parsed = vlie_parser::parse_text(path, text, language, vlie_parser::ParseMode::Diet);
     hash_declarations(&parsed.cst())
 }
 
@@ -82,7 +79,15 @@ pub fn declaration_hash_of_text(
 fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
     let mut hasher = Xxh3::new();
     let mut walk = root.preorder_with_tokens();
-    while let Some(event) = walk.next() {
+    let mut pending = Vec::new();
+    loop {
+        let Some(event) = walk.next() else {
+            let Some(previous) = pending.pop() else {
+                break;
+            };
+            walk = previous;
+            continue;
+        };
         let rowan::WalkEvent::Enter(element) = event else {
             continue;
         };
@@ -91,6 +96,12 @@ fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
                 if is_body(&node) {
                     hasher.update(b"\0{}\0");
                     walk.skip_subtree();
+                } else if let Some(fragment) =
+                    vlie_parser::parser::expand_kotlin_declaration_stub(&node)
+                {
+                    walk.skip_subtree();
+                    pending.push(walk);
+                    walk = fragment.preorder_with_tokens();
                 }
             }
             rowan::NodeOrToken::Token(token) => {
@@ -137,7 +148,7 @@ pub struct DeclarationHashIndex;
 
 impl PerFileIndex for DeclarationHashIndex {
     const TABLE: Table = Table::DeclarationHash;
-    const FORMAT_VERSION: u32 = 2;
+    const FORMAT_VERSION: u32 = 4;
     type Value = DeclarationHash;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<DeclarationHash> {
@@ -260,6 +271,92 @@ mod tests {
             file_declaration_hash(db.db(), file),
             hash_declarations(&SyntaxNode::new_root(full.green().clone()))
         );
+    }
+
+    /// REQ-1831: Kotlin diet stubs retain the tokens needed by the declaration hash.
+    #[test]
+    fn a_kotlin_diet_tree_hashes_as_its_full_tree() {
+        let text = r#"
+            class A {
+                /** @deprecated use next */
+                fun old() = 1 + 2
+                fun next(): Int { return 3 }
+                var count = 1
+                    get() = field + 1
+                    set(value) { field = value }
+                val name: String
+                    get() { return "name" }
+                init { count++ }
+                constructor() { count = 2 }
+                val listener = object : Listener {
+                    init { initialize() }
+                    override fun on() { /** @deprecated */ work() }
+                }
+                fun create(): Listener = object : Listener {
+                    init { initialize() }
+                    override fun on() { work() }
+                }
+                val delegated by lazy {
+                    object : Listener {
+                        init { initialize() }
+                        override fun on() { work() }
+                    }
+                }
+                val custom: Int
+                    get() {
+                        class Local { constructor() { construct() } }
+                        fun local() { work() }
+                        local()
+                        return 1
+                    }
+                var customSetter: Int = 0
+                    set(value) {
+                        fun local() { work() }
+                        local()
+                        field = value
+                    }
+            }
+        "#;
+        let (mut db, file) = TestDb::single_kotlin(text);
+        let full = vlie_parser::queries::full_cst(db.db(), file);
+        let diet = vlie_parser::queries::diet_cst(db.db(), file);
+        assert_eq!(
+            hash_declarations(&full.cst()),
+            hash_declarations(&diet.cst())
+        );
+        let hash = file_declaration_hash(db.db(), file);
+        assert_eq!(hash, hash_declarations(&full.cst()));
+        assert_eq!(
+            hash,
+            declaration_hash_of_text(file.path(db.db()), text, file.language(db.db()))
+        );
+        for (old, new) in [
+            ("work()", "changedWork()"),
+            ("initialize()", "changedInitialization()"),
+            ("construct()", "changedConstruction()"),
+            ("/** @deprecated */ work()", "work()"),
+        ] {
+            let edited = text.replace(old, new);
+            db.set_file_text(file, &edited);
+            assert_eq!(file_declaration_hash(db.db(), file), hash, "{old}");
+            assert_eq!(
+                declaration_hash_of_text(file.path(db.db()), &edited, file.language(db.db())),
+                hash,
+                "{old}"
+            );
+        }
+        for (old, new) in [
+            ("1 + 2", "1 + 3"),
+            ("count = 1", "count = 2"),
+            ("@deprecated use next", "Old"),
+            ("override fun on()", "override fun other()"),
+        ] {
+            let edited = text.replace(old, new);
+            assert_ne!(
+                hash,
+                declaration_hash_of_text(file.path(db.db()), &edited, file.language(db.db()))
+            );
+        }
     }
 
     /// A Kotlin function whose type its expression body gives changes its

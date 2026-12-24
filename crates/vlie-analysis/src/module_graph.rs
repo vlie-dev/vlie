@@ -16,7 +16,7 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
 use vlie_def::DeclKind;
 use vlie_parser::SyntaxNode;
-use vlie_parser::queries::full_cst;
+use vlie_parser::queries::{diet_cst, full_cst};
 use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile};
 
 mod exports_leaks;
@@ -616,7 +616,7 @@ pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph> {
         }
         let path = sf.path(db).clone();
         // JLS §7.7: a module declaration lives in `module-info.java` and
-        // nowhere else. Filtering on the name first means the full parse below
+        // nowhere else. Filtering on the name first means the diet parse below
         // runs for the handful of module descriptors in a project rather than
         // for every Java file in it.
         // A descriptor on a source path names the module javac compiles
@@ -630,7 +630,7 @@ pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph> {
         {
             continue;
         }
-        let root = full_cst(db, sf).cst();
+        let root = diet_cst(db, sf).cst();
         for module_decl in root
             .children()
             .filter(|c| c.kind() == SyntaxKind::MODULE_DECL)
