@@ -1,19 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! K50001 `KUnusedImport` (SPC-1950, REQ-9930): a named import whose name the
-//! file spells nowhere and whose function no construct calls by convention.
+//! K50001 `KUnusedImport` (SPC-1950, REQ-9966): a named import that nothing
+//! in the file resolves to.
 //!
-//! Kotlin calls an imported `plus`, `getValue` or `componentN` without
-//! writing its name, so a name alone can't settle such an import. For an
-//! import of a convention name the check reads what inference resolved, and
-//! keeps the import unless every construct of the file that could call the
-//! name was decided: a zero false positive rule, so anything unknown keeps
-//! it.
+//! Each place that writes the imported name is judged by what it denotes: a
+//! declaration of its own, a local, a type parameter, a nested classifier or
+//! another function or property is no use of the import. Kotlin also calls an
+//! imported `plus`, `getValue` or `componentN` without writing its name, so
+//! for such a name the check reads what each construct resolved to. It is a
+//! zero false positive rule, so anything it can't decide keeps the import.
+
+use std::cell::OnceCell;
 
 use rowan::TextRange;
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, Severity, SyntaxKind};
 use vlie_hir::{
     ConventionSiteKind, DefId, DefKind, Expr, ExprId, FunctionLoc, InferenceResult,
@@ -21,10 +23,11 @@ use vlie_hir::{
 };
 use vlie_infer::inference;
 use vlie_parser::positioning::significant_range;
-use vlie_parser::{SyntaxNode, identifier_name, kotlin_string_ref_name};
+use vlie_parser::{SyntaxNode, SyntaxToken, identifier_name, kotlin_string_ref_name};
 use vlie_resolve::{
     ConventionName, ImportTarget, is_component_name, operator_functions, operator_tokens,
 };
+use vlie_salsa::TypeId;
 
 use crate::hir::HirFileCheck;
 use crate::semantic::SemanticContext;
@@ -48,7 +51,7 @@ impl HirFileCheck for UnusedImports {
             return;
         }
         vlie_common::counters::record_check(DiagnosticKind::KUnusedImport);
-        let spelled = spelled_names(&root);
+        let written = Written::of(&root);
         let map = cx.import_map();
         // A name an import reports an error for keeps every import of it:
         // which of two conflicting imports to drop is the author's choice.
@@ -63,45 +66,36 @@ impl HirFileCheck for UnusedImports {
             })
             .map(|import| &import.key)
             .collect();
-        let unspelled: Vec<&NamedImport> = imports
-            .iter()
-            .filter(|import| !spelled.contains(&import.key) && !reported.contains(&import.key))
-            // An unresolved import reports on its own, and removing it
-            // would hide that.
-            .filter(|import| {
-                map.explicit.get(&import.key).is_some_and(|targets| {
-                    targets
-                        .iter()
-                        .any(|t| !matches!(t, ImportTarget::Unresolved))
-                })
-            })
-            .collect();
-        if unspelled.is_empty() {
-            return;
-        }
-        // Inference runs only for a file with an unspelled import of a name a
-        // construct can call.
-        let conventions = unspelled
-            .iter()
-            .any(|import| is_convention(&import.key))
-            .then(|| Conventions::of(cx, &root));
-        for import in unspelled {
-            if is_convention(&import.key)
-                && conventions.as_ref().is_some_and(|uses| {
-                    uses.keep(
-                        cx,
-                        import,
-                        map.explicit.get(&import.key).map_or(&[], |t| t.as_slice()),
-                    )
-                })
+        // Inference is read once, and only for a name that a value position
+        // or a construct may use.
+        let bodies = OnceCell::new();
+        for import in &imports {
+            if written.commented.contains(&import.key) || reported.contains(&import.key) {
+                continue;
+            }
+            let targets = map.explicit.get(&import.key).map_or(&[][..], |t| t);
+            // An unresolved import reports on its own, and removing it would
+            // hide that.
+            if targets
+                .iter()
+                .all(|t| matches!(t, ImportTarget::Unresolved))
             {
                 continue;
             }
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::KUnusedImport,
-                import.range,
-                [import.path.clone()],
-            ));
+            let read = || bodies.get_or_init(|| Bodies::of(cx, &root));
+            let used = written.names.get(&import.key).is_some_and(|places| {
+                places
+                    .iter()
+                    .any(|p| may_use(cx, p, import, targets, &read))
+            }) || (is_convention(&import.key)
+                && read().keeps_convention(cx, import, targets));
+            if !used {
+                out.push(Diagnostic::with_args(
+                    DiagnosticKind::KUnusedImport,
+                    import.range,
+                    [import.path.clone()],
+                ));
+            }
         }
     }
 }
@@ -154,44 +148,178 @@ fn ident_of(node: &SyntaxNode) -> Option<SmolStr> {
         .map(|t| SmolStr::new(identifier_name(t.text())))
 }
 
-/// Every name the file spells outside its import and package directives:
-/// each identifier, each `$name` template entry, and each word of each
-/// comment, a KDoc link included.
-fn spelled_names(root: &SyntaxNode) -> FxHashSet<SmolStr> {
-    let mut names = FxHashSet::default();
-    let mut walk = root.preorder_with_tokens();
-    while let Some(event) = walk.next() {
-        let rowan::WalkEvent::Enter(element) = event else {
-            continue;
-        };
-        match element {
-            rowan::NodeOrToken::Node(node) => {
-                if matches!(
-                    node.kind(),
-                    SyntaxKind::KT_IMPORT_DIRECTIVE | SyntaxKind::KT_PACKAGE_DIRECTIVE
-                ) {
-                    walk.skip_subtree();
+/// What the file writes outside its import and package directives.
+#[derive(Default)]
+struct Written {
+    /// Each identifier and `$name` template entry that may refer to
+    /// something, by the name it spells; a declaration's own name refers to
+    /// nothing.
+    names: FxHashMap<SmolStr, Vec<SyntaxToken>>,
+    /// Each word of each comment, a KDoc link included.
+    commented: FxHashSet<SmolStr>,
+}
+
+impl Written {
+    fn of(root: &SyntaxNode) -> Self {
+        let mut written = Written::default();
+        let mut walk = root.preorder_with_tokens();
+        while let Some(event) = walk.next() {
+            let rowan::WalkEvent::Enter(element) = event else {
+                continue;
+            };
+            let token = match element {
+                rowan::NodeOrToken::Node(node) => {
+                    if matches!(
+                        node.kind(),
+                        SyntaxKind::KT_IMPORT_DIRECTIVE | SyntaxKind::KT_PACKAGE_DIRECTIVE
+                    ) {
+                        walk.skip_subtree();
+                    }
+                    continue;
                 }
-            }
-            rowan::NodeOrToken::Token(token) => match token.kind() {
-                SyntaxKind::IDENT => {
-                    names.insert(SmolStr::new(identifier_name(token.text())));
+                rowan::NodeOrToken::Token(token) => token,
+            };
+            let name = match token.kind() {
+                SyntaxKind::IDENT
+                    if token
+                        .parent()
+                        .is_some_and(|p| p.kind() == SyntaxKind::KT_NAME) =>
+                {
+                    continue;
                 }
-                SyntaxKind::STRING_REF => {
-                    names.insert(SmolStr::new(kotlin_string_ref_name(token.text())));
+                SyntaxKind::IDENT => identifier_name(token.text()),
+                SyntaxKind::STRING_REF => kotlin_string_ref_name(token.text()),
+                kind => {
+                    if kind.is_trivia() {
+                        written.commented.extend(
+                            token
+                                .text()
+                                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                                .filter(|w| !w.is_empty())
+                                .map(SmolStr::new),
+                        );
+                    }
+                    continue;
                 }
-                kind if kind.is_trivia() => names.extend(
-                    token
-                        .text()
-                        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-                        .filter(|w| !w.is_empty())
-                        .map(SmolStr::new),
-                ),
-                _ => {}
-            },
+            };
+            let name = SmolStr::new(name);
+            written.names.entry(name).or_default().push(token);
         }
+        written
     }
-    names
+}
+
+/// Whether the name `token` writes may refer to what `import` brings in.
+/// Only a place that evidently denotes something else does not.
+fn may_use<'a, 'db: 'a>(
+    cx: &SemanticContext<'db>,
+    token: &SyntaxToken,
+    import: &NamedImport,
+    targets: &[ImportTarget<'db>],
+    bodies: &dyn Fn() -> &'a Bodies<'db>,
+) -> bool {
+    let Some(parent) = token.parent() else {
+        return true;
+    };
+    if token.kind() == SyntaxKind::STRING_REF {
+        return !bodies().denotes_another(
+            cx,
+            &[(token.text_range(), token.kind())],
+            import,
+            targets,
+        );
+    }
+    let node = match parent.kind() {
+        SyntaxKind::KT_INFIX_EXPR => parent,
+        SyntaxKind::KT_NAME_REF => {
+            let Some(user) = parent.parent() else {
+                return true;
+            };
+            if user.kind() == SyntaxKind::KT_USER_TYPE {
+                // A later segment of a qualified type is a member of the
+                // segment before it.
+                let qualified = std::iter::successors(parent.prev_sibling_or_token(), |e| {
+                    e.prev_sibling_or_token()
+                })
+                .any(|e| e.kind() == SyntaxKind::DOT);
+                return !qualified && !declares_type_around(&parent, &import.key);
+            }
+            expression_of(&parent)
+        }
+        _ => return true,
+    };
+    // A call records its function on itself, not on its callee.
+    let mut places = vec![(node.text_range(), node.kind())];
+    if let Some(call) = node.parent().filter(|call| {
+        call.kind() == SyntaxKind::KT_CALL_EXPR && call.first_child().as_ref() == Some(&node)
+    }) {
+        places.push((call.text_range(), call.kind()));
+    }
+    !bodies().denotes_another(cx, &places, import, targets)
+}
+
+/// The expression the name `name_ref` closes: its name expression, or the
+/// selection or callable reference whose name it is.
+fn expression_of(name_ref: &SyntaxNode) -> SyntaxNode {
+    let mut node = name_ref.clone();
+    if let Some(expr) = node
+        .parent()
+        .filter(|p| p.kind() == SyntaxKind::KT_NAME_EXPR)
+    {
+        node = expr;
+    }
+    match node.parent() {
+        Some(owner)
+            if matches!(
+                owner.kind(),
+                SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
+            ) && owner.first_child().as_ref() != Some(&node) =>
+        {
+            owner
+        }
+        Some(owner) if owner.kind() == SyntaxKind::KT_CALLABLE_REF => owner,
+        _ => node,
+    }
+}
+
+/// Whether a declaration around `node` gives the type name `name` a meaning
+/// that shadows an import: a type parameter, a classifier a class body around
+/// it declares, or a local classifier declared before it.
+fn declares_type_around(node: &SyntaxNode, name: &str) -> bool {
+    let named = |decl: &SyntaxNode| {
+        decl.children()
+            .find(|c| c.kind() == SyntaxKind::KT_NAME)
+            .and_then(|c| ident_of(&c))
+            .is_some_and(|n| n == name)
+    };
+    let classifier = |kind: SyntaxKind| {
+        matches!(
+            kind,
+            SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL | SyntaxKind::KT_TYPEALIAS_DECL
+        )
+    };
+    let start = node.text_range().start();
+    // A nested classifier doesn't see the type parameters around it, so none
+    // beyond the nearest classifier is counted.
+    let mut parameters_in_scope = true;
+    node.ancestors().any(|scope| {
+        let parameter = parameters_in_scope
+            && scope
+                .children()
+                .filter(|c| c.kind() == SyntaxKind::KT_TYPE_PARAM_LIST)
+                .flat_map(|list| list.children())
+                .any(|param| named(&param));
+        parameters_in_scope &= !classifier(scope.kind());
+        let member = matches!(
+            scope.kind(),
+            SyntaxKind::KT_CLASS_BODY | SyntaxKind::KT_BLOCK
+        ) && scope.children().any(|decl| {
+            classifier(decl.kind())
+                && named(&decl)
+                && (scope.kind() == SyntaxKind::KT_CLASS_BODY || decl.text_range().start() < start)
+        });
+        parameter || member
+    })
 }
 
 /// Whether a construct can call a function of this name without writing it.
@@ -199,9 +327,12 @@ fn is_convention(name: &str) -> bool {
     ConventionName::from_name(name).is_some() || is_component_name(name)
 }
 
-/// What the file's bodies say its constructs call by convention.
+/// What the file's bodies say its names and constructs resolve to.
 #[derive(Default)]
-struct Conventions<'db> {
+struct Bodies<'db> {
+    /// What inference resolved each expression written at a place of the tree
+    /// to.
+    resolved: FxHashMap<(TextRange, SyntaxKind), Vec<DefKind<'db>>>,
     /// Every function a call or an operator of the file resolves to.
     called: Vec<DefId<'db>>,
     /// The names of which some construct's function isn't decided.
@@ -210,11 +341,11 @@ struct Conventions<'db> {
     broken: bool,
 }
 
-impl<'db> Conventions<'db> {
+impl<'db> Bodies<'db> {
     fn of(cx: &SemanticContext<'db>, root: &SyntaxNode) -> Self {
         let db = cx.db();
         let file = cx.file();
-        let mut uses = Conventions::default();
+        let mut uses = Bodies::default();
         // Whether each expression written at a place of the tree has a type.
         let mut typed: FxHashMap<(TextRange, SyntaxKind), bool> = FxHashMap::default();
         // The places a convention call that no name spells is resolved at.
@@ -242,6 +373,10 @@ impl<'db> Conventions<'db> {
             );
             for (ptr, &expr) in &body.source_map.expr_map {
                 *typed.entry((ptr.range, ptr.kind)).or_default() |= has_type(db, &infer, expr);
+                uses.resolved
+                    .entry((ptr.range, ptr.kind))
+                    .or_default()
+                    .extend(resolutions(&infer, expr));
             }
             for site in &body.source_map.convention_sites {
                 let resolved = infer.call_resolutions.get(site.expr).is_some()
@@ -265,6 +400,47 @@ impl<'db> Conventions<'db> {
         uses.broken |= root.descendants().any(|n| n.kind() == SyntaxKind::ERROR);
         uses.read_tree(root, &typed, &sites);
         uses
+    }
+
+    /// Whether everything resolved at `places`, the expressions that write
+    /// the name of `import`, is something other than what it brings in. A
+    /// place nothing is resolved at is undecided.
+    fn denotes_another(
+        &self,
+        cx: &SemanticContext<'db>,
+        places: &[(TextRange, SyntaxKind)],
+        import: &NamedImport,
+        targets: &[ImportTarget<'db>],
+    ) -> bool {
+        let found = || {
+            places
+                .iter()
+                .filter_map(|place| self.resolved.get(place))
+                .flatten()
+        };
+        // A call of the imported function is a use, whatever its callee is.
+        if found().any(|def| {
+            matches!(*def, DefKind::Function(member)
+                if is_imported(cx, member.owner, member.index, import, targets))
+        }) {
+            return false;
+        }
+        // A local is found by its scope, whatever else the file gets wrong.
+        if found().any(|def| matches!(def, DefKind::Local { .. })) {
+            return true;
+        }
+        let other = |def: &DefKind<'db>| {
+            let db = cx.db();
+            match *def {
+                DefKind::Function(member) | DefKind::Field(member) | DefKind::Property(member) => {
+                    member_elsewhere(cx, member.owner, member.index, import, targets)
+                }
+                DefKind::Constructor(member) => type_elsewhere(db, member.owner, import, targets),
+                DefKind::Type(owner) => type_elsewhere(db, owner, import, targets),
+                _ => false,
+            }
+        };
+        !self.broken && found().next().is_some() && found().all(other)
     }
 
     /// Mark undecided every name a construct of the tree can call that no
@@ -300,7 +476,7 @@ impl<'db> Conventions<'db> {
                         .position(|c| c == node);
                     if let Some(position) = position {
                         self.undecided
-                            .insert(SmolStr::new(format!("component{}", position + 1)));
+                            .insert(format_smolstr!("component{}", position + 1));
                     }
                 }
                 // A call of a value is an `invoke`.
@@ -336,50 +512,119 @@ impl<'db> Conventions<'db> {
         }
     }
 
-    /// Whether the import of a convention name may be used.
-    fn keep(
+    /// Whether a construct may call by convention what the import of the
+    /// convention name brings in.
+    fn keeps_convention(
         &self,
         cx: &SemanticContext<'db>,
         import: &NamedImport,
         targets: &[ImportTarget<'db>],
     ) -> bool {
-        if self.broken || self.undecided.contains(&import.key) {
-            return true;
-        }
-        let db = cx.db();
-        // A member an import takes from an object or a companion object, which
-        // a supertype of it may declare.
-        let from_class = targets.iter().any(|target| {
-            matches!(target, ImportTarget::Member { owner, .. }
-                if !cx.type_decl(*owner).is_kotlin_file_facade(db))
-        });
-        self.called.iter().any(|def| {
-            let DefKind::Function(function) = def.kind else {
-                return false;
-            };
-            let decl = cx.type_decl(function.owner);
-            let Some(member) = decl.member(db, function.index) else {
-                return false;
-            };
-            let name = member.name.as_str();
-            let facade = decl.is_kotlin_file_facade(db);
-            if from_class && !facade && name == import.key.as_str() {
-                return true;
-            }
-            // A top-level function is imported through its package, not the
-            // facade class that holds it.
-            let owner = function.owner.fqn(db);
-            let container = if facade {
-                owner.package.to_string()
-            } else {
-                owner.display()
-            };
-            import
-                .path
-                .strip_suffix(name)
-                .is_some_and(|rest| rest.strip_suffix('.').unwrap_or(rest) == container.as_str())
-        })
+        self.broken
+            || self.undecided.contains(&import.key)
+            || self.called.iter().any(|def| {
+                matches!(def.kind, DefKind::Function(function)
+                    if is_imported(cx, function.owner, function.index, import, targets))
+            })
     }
+}
+
+/// What inference resolved the expression `expr` to.
+fn resolutions<'db>(
+    infer: &InferenceResult<'db>,
+    expr: ExprId<'db>,
+) -> impl Iterator<Item = DefKind<'db>> {
+    let path = infer.path_resolutions.get(expr);
+    let named = infer
+        .type_name(expr)
+        .filter(|_| path.is_none())
+        .map(|name| DefKind::Type(name.type_id()));
+    [
+        path,
+        infer.field_resolutions.get(expr),
+        infer.method_ref_resolution(expr),
+        infer.call_resolutions.get(expr),
+        infer.constructor_resolution(expr),
+        infer.value_callee(expr),
+    ]
+    .into_iter()
+    .flatten()
+    .map(|def| def.kind)
+    .chain(named)
+}
+
+/// Whether the member `index` of `owner` is one `import` brings in.
+fn is_imported<'db>(
+    cx: &SemanticContext<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+    import: &NamedImport,
+    targets: &[ImportTarget<'db>],
+) -> bool {
+    let db = cx.db();
+    let decl = cx.type_decl(owner);
+    let Some(member) = decl.member(db, index) else {
+        return false;
+    };
+    let name = member.name.as_str();
+    let facade = decl.is_kotlin_file_facade(db);
+    // A member an import takes from an object or a companion object, which a
+    // supertype of it may declare.
+    let from_class = targets.iter().any(|target| {
+        matches!(target, ImportTarget::Member { owner, .. }
+            if !cx.type_decl(*owner).is_kotlin_file_facade(db))
+    });
+    if from_class && !facade && import.path.rsplit('.').next() == Some(name) {
+        return true;
+    }
+    // A top-level function is imported through its package, not the facade
+    // class that holds it.
+    let fqn = owner.fqn(db);
+    let container = if facade {
+        fqn.package.to_string()
+    } else {
+        fqn.display()
+    };
+    import
+        .path
+        .strip_suffix(name)
+        .is_some_and(|rest| rest.strip_suffix('.').unwrap_or(rest) == container.as_str())
+}
+
+/// Whether the member `index` of `owner`, resolved where the name of `import`
+/// is written, is another declaration of that name. One of another name, such
+/// as the `invoke` of an imported value, says nothing about the name.
+fn member_elsewhere<'db>(
+    cx: &SemanticContext<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+    import: &NamedImport,
+    targets: &[ImportTarget<'db>],
+) -> bool {
+    cx.type_decl(owner)
+        .member(cx.db(), index)
+        .is_some_and(|member| member.name.as_str() == import.key.as_str())
+        && !is_imported(cx, owner, index, import, targets)
+}
+
+/// Whether the classifier `owner`, resolved where the name of `import` is
+/// written, is another classifier of that name than the one it brings in.
+fn type_elsewhere<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    owner: TypeId<'db>,
+    import: &NamedImport,
+    targets: &[ImportTarget<'db>],
+) -> bool {
+    let mut imported = targets
+        .iter()
+        .filter_map(|target| match target {
+            ImportTarget::Type(id) => Some(*id),
+            _ => None,
+        })
+        .peekable();
+    imported.peek().is_some()
+        && imported.all(|id| id != owner)
+        && owner.fqn(db).display().rsplit('.').next() == Some(import.key.as_str())
 }
 
 /// Whether inference gave `expr` a type with no error in it.

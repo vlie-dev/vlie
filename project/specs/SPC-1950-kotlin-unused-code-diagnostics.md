@@ -41,18 +41,28 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
 
 - **Rule**: A named import (`import a.b.C`, `import a.b.f`,
   `import a.b.C as D`) fires when it resolves in the file's import map
-  and the file uses it in neither of two ways: by the name it brings
-  into scope (the alias, or else the last segment), and, for a name a
-  construct can call without writing it, by convention (`REQ-9966`).
-- **Spelled names**: A name is spelled by an identifier outside the
-  import and package directives (backticks removed), by a `$name` string
-  template entry, or by a word of a comment, KDoc links included. A name
-  spelled by an unrelated declaration or local keeps the import.
+  and nothing in the file uses it: no place that writes the name it
+  brings into scope (the alias, or else the last segment) may denote what
+  it imports, no comment holds that name, and, for a name a construct can
+  call without writing it, no construct calls it by convention
+  (`REQ-9966`).
+- **Written names**: An identifier or `$name` template entry outside the
+  import and package directives is judged by what it denotes. It is no
+  use when it is the name a declaration or binding gives itself; a later
+  segment of a qualified type name; a type name that a type parameter of
+  the nearest declarations, a classifier of an enclosing class body or an
+  earlier local classifier shadows; or an expression that inference resolved to a local, or to
+  another function, property, field or classifier of that name. Every
+  other place, an unresolved one included, keeps the import, and so does
+  every expression but a local in a file that reports a body error or
+  holds a syntax error node.
+- **Comments**: A word of a comment, KDoc links included, keeps the
+  import of that name.
 - **Convention names**: The names of `ConventionName` (operator
   functions, `invoke`, `iterator`, `hasNext`, `next`, `getValue`,
-  `setValue`, `provideDelegate`) and `componentN`. An unspelled import of
-  one is used when an operator or call of any body of the file resolves
-  to a function the import names: the top-level function of the imported
+  `setValue`, `provideDelegate`) and `componentN`. An import of one that
+  no written name uses is used when an operator or call of any body of the
+  file resolves to a function the import names: the top-level function of the imported
   package, the member of the imported class or object, or, for an import
   from an object, a member of that name its supertype declares.
 - **Undecided constructs**: The import is kept when the file leaves the
@@ -66,8 +76,8 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
   never fires, because `K03001` reports it. A name for which any import
   of the file reports a diagnostic, such as two conflicting imports
   (`K03005`), keeps every import of that name.
-- **Cost**: Inference is read only when the file has an unspelled import
-  of a convention name.
+- **Cost**: Inference is read only when an import's name is written in an
+  expression or is a convention name.
 - **Range**: The import directive from `import` to its last token.
 - **Message**: `"Import '{0}' is never used. Remove it."`, where `{0}`
   is the import's dotted path as written, without the alias.
@@ -80,6 +90,9 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
 | -------- | ------------------------ | --------------------------------------------------------------------------------------------------------- |
 | `K50001` | `named-import-unused`    | a class, property, aliased function and operator function nothing uses                                    |
 | `K50001` | `name-spelled`           | near miss: names used as a type, a call, a template entry, an extension call and a backticked name        |
+| `K50001` | `shadowed-name`          | imports whose name only locals, parameters, type parameters, nested classifiers and other members write   |
+| `K50001` | `shadowed-in-one-scope`  | near miss: imports shadowed in one scope and used in another                                              |
+| `K50001` | `use-positions`          | near miss: imports used only as types, supertypes, receivers, values, references, writes and infix calls  |
 | `K50001` | `import-used-in-comment` | near miss: a name only a KDoc link spells                                                                 |
 | `K50001` | `on-demand-import`       | near miss: a star import that brings nothing used                                                         |
 | `K50001` | `operator-convention`    | each operator a construct calls keeps its import, and an operator import nothing calls is reported        |
@@ -90,9 +103,10 @@ theme are in `SPC-1850`, the whole Kotlin catalog contract in
 
 ## Failure paths
 
-- **Unresolved names and unknown types**: A file whose inference cannot
-  decide a construct keeps every import that construct could use, and
-  still reports unused imports of other names.
+- **Unresolved names and unknown types**: A name or construct inference
+  cannot decide keeps the imports it could use, and unused imports of
+  other names are still reported.
 - **Parse errors**: The check reads the recovered tree, whose tokens keep
   every written name. A tree with an error node keeps every import of a
-  convention name.
+  convention name and every import an expression other than a local may
+  use.

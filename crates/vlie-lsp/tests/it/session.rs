@@ -4237,35 +4237,48 @@ async fn definition_reaches_generated_sources_in_an_unsynced_workspace() {
 /// project model declares generated, wherever the root lies.
 #[tokio::test]
 async fn definition_reaches_a_declared_generated_root_in_a_synced_workspace() {
-    let workspace = tempfile::tempdir().unwrap();
-    let model = json!({"version": 2, "modules": [{
-        "id": ":app", "path": ".",
-        "source_roots": [
-            {"path": "java", "kind": "source", "language": "java"},
-            {"path": "emitted", "kind": "source", "language": "java", "generated": true}
-        ]
-    }]});
-    std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
-    std::fs::write(
-        workspace.path().join(".vlie/project.json"),
-        model.to_string(),
-    )
-    .unwrap();
-    let a_text = "class A { Emitted e; }\n";
-    let files = [
-        ("java/A.java", a_text),
-        ("emitted/Emitted.java", "class Emitted {}\n"),
-    ];
-    let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
-    let (mut client, _workspace, uris) = session_in(workspace, &files, capabilities).await;
-    let found = client
-        .request(
-            2,
-            "textDocument/definition",
-            json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "Emitted")}),
+    for (language, a, a_text, emitted, emitted_text) in [
+        (
+            "java",
+            "java/A.java",
+            "class A { Emitted e; }\n",
+            "emitted/Emitted.java",
+            "class Emitted {}\n",
+        ),
+        (
+            "kotlin",
+            "kotlin/A.kt",
+            "class A(val e: Emitted)\n",
+            "emitted/Emitted.kt",
+            "class Emitted\n",
+        ),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let model = json!({"version": 2, "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [
+                {"path": language, "kind": "source", "language": language},
+                {"path": "emitted", "kind": "source", "language": language, "generated": true}
+            ]
+        }]});
+        std::fs::create_dir_all(workspace.path().join(".vlie")).unwrap();
+        std::fs::write(
+            workspace.path().join(".vlie/project.json"),
+            model.to_string(),
         )
-        .await;
-    assert_eq!(found["result"][0]["targetUri"], json!(uris[1]), "{found}");
+        .unwrap();
+        let files = [(a, a_text), (emitted, emitted_text)];
+        let capabilities = json!({"textDocument": {"definition": {"linkSupport": true}}});
+        let (mut client, _workspace, uris) = session_in(workspace, &files, capabilities).await;
+        let found = client
+            .request(
+                2,
+                "textDocument/definition",
+                json!({"textDocument": {"uri": uris[0]}, "position": position(a_text, "Emitted")}),
+            )
+            .await;
+        assert_eq!(found["result"][0]["targetUri"], json!(uris[1]), "{found}");
+    }
 }
 
 /// REQ-9928, ADR-0462: definition, workspace symbols and document symbols
@@ -8367,17 +8380,44 @@ async fn formatting_uses_project_settings_before_indexing_ends() {
 /// point of full-document formatting.
 #[tokio::test]
 async fn range_ranges_and_on_type_formatting_use_project_settings() {
-    let source = "class A {\n  void f() {\n    int   a=1;\n    int   b=2;\n\n  }\n}\n";
+    for (file, settings, source, lines, formatted) in [
+        (
+            "A.java",
+            "[format.java]\nindent_width = 2\n",
+            "class A {\n  void f() {\n    int   a=1;\n    int   b=2;\n\n  }\n}\n",
+            ["    int a = 1;", "    int b = 2;"],
+            "class A {\n  void f() {\n    int a = 1;\n    int b = 2;\n  }\n}\n",
+        ),
+        (
+            "A.kt",
+            "[format.kotlin]\nindent_width = 2\n",
+            "class A {\n  fun f() {\n    val   a=1\n    val   b=2\n\n  }\n}\n",
+            ["    val a = 1", "    val b = 2"],
+            "class A {\n  fun f() {\n    val a = 1\n    val b = 2\n  }\n}\n",
+        ),
+    ] {
+        project_settings_format(file, settings, source, lines, formatted).await;
+    }
+}
+
+async fn project_settings_format(
+    file: &str,
+    settings: &str,
+    source: &str,
+    lines: [&str; 2],
+    formatted: &str,
+) {
     let (mut client, _workspace, uris) = session_on(
         &[
-            ("A.java", source),
-            (".vlie.toml", "[format.java]\nindent_width = 2\n"),
+            (file, source),
+            (".vlie.toml", settings),
             (".editorconfig", "root = true\n[*]\nindent_size = 8\n"),
         ],
         json!({}),
     )
     .await;
     let options = json!({"tabSize": 8, "insertSpaces": true});
+    let end = |line: usize| source.lines().nth(line).unwrap().len();
     let first = json!({"start": {"line": 2, "character": 4}, "end": {"line": 2, "character": 10}});
     let second = json!({"start": {"line": 3, "character": 4}, "end": {"line": 3, "character": 10}});
     let single = client
@@ -8387,7 +8427,7 @@ async fn range_ranges_and_on_type_formatting_use_project_settings() {
             json!({"textDocument": {"uri": uris[0]}, "range": first, "options": options}),
         )
         .await;
-    assert_eq!(single["result"][0]["newText"], "    int a = 1;", "{single}");
+    assert_eq!(single["result"][0]["newText"], lines[0], "{single}");
     let multi = client
         .request(
             3,
@@ -8398,8 +8438,8 @@ async fn range_ranges_and_on_type_formatting_use_project_settings() {
     assert_eq!(
         multi["result"],
         json!([
-            {"newText": "    int a = 1;", "range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": 14}}},
-            {"newText": "    int b = 2;", "range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": 14}}},
+            {"newText": lines[0], "range": {"start": {"line": 2, "character": 0}, "end": {"line": 2, "character": end(2)}}},
+            {"newText": lines[1], "range": {"start": {"line": 3, "character": 0}, "end": {"line": 3, "character": end(3)}}},
         ]),
         "{multi}"
     );
@@ -8415,15 +8455,8 @@ async fn range_ranges_and_on_type_formatting_use_project_settings() {
     assert_eq!(typed["result"][0]["newText"], "    ", "{typed}");
 
     // The formatted document is a fixed point.
-    let formatted = "class A {\n  void f() {\n    int a = 1;\n    int b = 2;\n  }\n}\n";
-    let (mut client, _workspace, uris) = session_on(
-        &[
-            ("A.java", formatted),
-            (".vlie.toml", "[format.java]\nindent_width = 2\n"),
-        ],
-        json!({}),
-    )
-    .await;
+    let (mut client, _workspace, uris) =
+        session_on(&[(file, formatted), (".vlie.toml", settings)], json!({})).await;
     let again = client
         .request(
             2,
