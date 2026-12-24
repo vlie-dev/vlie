@@ -78,11 +78,11 @@ When a Kotlin call's callee is a value whose fully known type is neither a funct
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt, tests/it/kotlin_source_sets.rs]
+- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt, tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt, tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt, tests/it/kotlin_source_sets.rs]
 
-When two or more Kotlin overload candidates are applicable to a call's inferred argument types and none is more specific by subtyping, the type inference MUST report K06008 OverloadResolutionAmbiguity.
+When two or more Kotlin overload candidates are applicable to a call's inferred argument types and Kotlin's specificity rules yield no unique most specific candidate, the type inference MUST report K06008 OverloadResolutionAmbiguity.
 
 ## REQ-5860
 

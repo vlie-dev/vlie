@@ -31,10 +31,11 @@ Where a constructible class shares the callee's name, its constructors are candi
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceStringDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceCharDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceFirstDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceExplicitArgumentIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibSplitVarargDefaultsAreClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReorderedArgumentsAreClean.kt, tests/diagnostics/kotlin/11-call-application/SourceOverloadsWithDefaultsAreClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibDefaultWithWrongTypeIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/DefaultCallWithUnknownInitializer.kt, tests/diagnostics/kotlin/10-type-inference/GenericBoundFailureBesideOtherArity.kt, tests/pipeline/kotlin/01-expressions/expr_multiline_type_arguments.kt]
 
-When at least one candidate of a scope-resolved Kotlin call matches its arity and none passes loose applicability on the argument types, the type inference MUST report K11003 InapplicableCandidate.
+When no candidate of a scope-resolved Kotlin call passes applicability on the mapped argument types, type inference MUST report K11003 InapplicableCandidate if a non-generic candidate or multiple generic candidates match the arity. If just one generic candidate matches the arity, generic inference owns constraint diagnostics. A scope-resolved Kotlin candidate whose supplied arguments map to its value parameters MUST remain eligible when all unbound parameters are defaulted or empty varargs.
 
 ## REQ-6104
 

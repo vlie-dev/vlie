@@ -13,7 +13,7 @@ use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::InferenceContext;
 
-use super::candidate::{Candidate, Receiver, Site};
+use super::candidate::{Candidate, KotlinArgumentMapping, Receiver, Site};
 
 /// One method of a Kotlin call through a receiver, as a member of the
 /// receiver's type, with the enclosing type the supertype clause that
@@ -190,6 +190,117 @@ pub(super) fn type_receiver_call<'db>(
         }
         result => result,
     })
+}
+
+/// Put a scope-resolved Kotlin candidate's formals in argument order before
+/// applicability. Omitted defaults supply no formal at the call site. A
+/// vararg supplies its element to each positional argument or spread and its
+/// array to an unspread named argument.
+pub(super) fn apply_argument_mapping<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &mut Candidate<'db>,
+    call: vlie_hir::ExprId<'db>,
+    args: &[vlie_hir::ExprId<'db>],
+) {
+    if candidate.params.is_empty() {
+        return;
+    }
+    let source = super::overload::kt_candidate_params(ctx, &candidate.name);
+    let from_source = source.is_some();
+    let Some(params) = source.or_else(|| classpath_parameters(ctx, &candidate.name)) else {
+        return;
+    };
+    if params.len() != candidate.params.len() {
+        return;
+    }
+    let arg_names = super::call::call_arg_names(ctx, call);
+    let Some(mapping) = vlie_def::map_kotlin_call_args(
+        &params,
+        args.len(),
+        &arg_names,
+        super::call::trailing_lambda_of(ctx, call),
+    ) else {
+        return;
+    };
+    let vararg = params.iter().position(|param| param.is_vararg);
+    let fixed = vararg.unwrap_or(params.len());
+    // Ordered positional calls already fit the formals of a fixed-arity
+    // declaration or a declaration with a trailing vararg.
+    let ordered = mapping
+        .iter()
+        .enumerate()
+        .all(|(index, param)| *param == (index < fixed).then_some(index));
+    if ordered
+        && candidate.takes_arity(args.len())
+        && (vararg.is_none() || candidate.varargs && arg_names.iter().all(Option::is_none))
+    {
+        return;
+    }
+
+    let vararg_is_bound = mapping.contains(&None);
+    let omitted_defaults = params
+        .iter()
+        .enumerate()
+        .filter(|(index, param)| {
+            let bound = if param.is_vararg {
+                vararg_is_bound
+            } else {
+                mapping.contains(&Some(*index))
+            };
+            param.has_default && !bound
+        })
+        .count();
+    let Some(mapped_params) = mapping
+        .into_iter()
+        .enumerate()
+        .map(|(index, parameter)| {
+            let spread = matches!(ctx.bwsm.body.exprs[args[index]], vlie_hir::Expr::Spread(_));
+            if let Some(parameter) = parameter {
+                return (!spread).then_some(candidate.params[parameter]);
+            }
+            let formal = candidate.params[vararg?];
+            let element = if from_source {
+                formal
+            } else {
+                crate::kotlin_view::array_element(ctx.db, ctx.view, formal)?
+            };
+            let named = arg_names.get(index).is_some_and(Option::is_some);
+            Some(if named && !spread {
+                crate::kotlin_view::vararg_parameter(ctx.db, ctx.view, element)
+            } else {
+                element
+            })
+        })
+        .collect::<Option<Vec<_>>>()
+    else {
+        return;
+    };
+    candidate.params = mapped_params;
+    candidate.kotlin_mapping = Some(KotlinArgumentMapping {
+        omitted_defaults,
+        varargs: vararg.is_some(),
+    });
+    candidate.varargs = false;
+}
+
+/// The value parameters of a Kotlin library function, excluding its receiver.
+fn classpath_parameters<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<Vec<vlie_def::KotlinValueParam>> {
+    let (ResolvedName::Member {
+        owner,
+        member_index,
+    }
+    | ResolvedName::Extension {
+        receiver: owner,
+        member_index,
+    }) = *name
+    else {
+        return None;
+    };
+    ctx.type_decl(owner)
+        .member_kotlin_value_params(ctx.db, member_index)
 }
 
 /// The candidates of a Kotlin call with the explicit type arguments

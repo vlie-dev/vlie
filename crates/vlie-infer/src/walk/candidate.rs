@@ -155,7 +155,12 @@ pub(super) struct Candidate<'db> {
     /// receiver (JLS 15.12.2.1, 5.1.10), its own left as variables. A
     /// variable-arity method's last type is its array type, or a Kotlin
     /// `vararg`'s element type in a Kotlin call.
+    /// At a Kotlin library call with omitted defaults, only the supplied
+    /// arguments' formal types appear here, in argument order.
     pub(super) params: Vec<Type<'db>>,
+    /// The declared arity and defaults of a Kotlin candidate whose formals
+    /// in `params` are already projected into the call's argument order.
+    pub(super) kotlin_mapping: Option<KotlinArgumentMapping>,
     /// Its result type, the declaring class's type variables substituted
     /// with the receiver's arguments projected upward, its own left as
     /// variables; `void` as [`TypeKind::Unit`], and the error type when the
@@ -205,6 +210,15 @@ pub(super) enum TypeArgFit {
     /// They are another number than its type parameters, javac's
     /// `wrong.number.type.args`.
     WrongCount,
+}
+
+/// The declaration facts used to rank a projected Kotlin candidate.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct KotlinArgumentMapping {
+    /// The number of defaulted parameters the call leaves unbound.
+    pub(super) omitted_defaults: usize,
+    /// Whether the original declaration has a vararg parameter.
+    pub(super) varargs: bool,
 }
 
 impl<'db> Candidate<'db> {
@@ -383,6 +397,7 @@ impl<'db> Candidate<'db> {
                     .into_iter()
                     .map(|p| super::overload::erasure(ctx, p))
                     .collect(),
+                kotlin_mapping: None,
                 result: declared.result.map(|t| super::overload::erasure(ctx, t)),
                 varargs: declared.varargs,
                 polymorphic_signature: java && declared.polymorphic_signature,
@@ -481,6 +496,7 @@ impl<'db> Candidate<'db> {
             method_name: declared.method_name,
             type_params,
             params,
+            kotlin_mapping: None,
             result,
             varargs: declared.varargs,
             polymorphic_signature: java && declared.polymorphic_signature,
@@ -527,6 +543,7 @@ impl<'db> Candidate<'db> {
             type_params: None,
             varargs: vararg.is_some_and(|index| index + 1 == params.len()),
             params,
+            kotlin_mapping: None,
             result: CandidateResult::declared(*ret),
             polymorphic_signature: false,
             throws: Vec::new(),

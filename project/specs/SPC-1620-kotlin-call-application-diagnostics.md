@@ -2,7 +2,7 @@
 id: SPC-1620
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-6101,
@@ -72,7 +72,7 @@ Theme `11` covers applying a Kotlin call to its arguments: wrong argument count,
 
 ### K11003 InapplicableCandidate
 
-- Trigger: `diagnose_kt_inapplicable_candidate` requires at least one arity-matching candidate and runs the loose phase of `select_best_candidate`'s strict, loose, and varargs resolution; no candidate passes. Skipped for a callable-reference argument, any argument whose type is a function type or has one among its type arguments (a lambda, an anonymous function, a `Pair` of a callable reference), a static-type-reference argument, and any argument whose expression or sub-expression resolves to `Error`. (REQ-6103)
+- Trigger: `diagnose_kt_inapplicable_candidate` reads the same call selection as inference. At least one candidate matches the arity, and none is applicable. For a Kotlin candidate with known parameter shapes, `map_kotlin_call_args` maps the supplied positional and named arguments to their value parameters using source declarations or library metadata. A defaulted parameter can remain unbound. Applicability checks supplied arguments against their mapped types, with a Kotlin array type for an unspread named vararg argument. Skipped for a callable-reference argument, any argument whose type is a function type or has one among its type arguments (a lambda, an anonymous function, a `Pair` of a callable reference), a static-type-reference argument, and any argument whose type depends on an expression containing `Error`. This check includes initializers of referenced immutable locals with inferred types. When the only arity-compatible candidate is generic, inference handles contradictory constraints through K10004 or K10005. Candidates of other arities do not affect that decision. (REQ-6103)
 - Trigger, receiver form: a call through a receiver that no member and no extension in scope takes, where two or more extension functions of the name in scopes other than the default imports all take other receivers (`receiver_miss`, `SPC-1570`).
 - Message: `"None of the candidates for '{0}' is applicable to the given arguments. Adjust the argument types, or call a matching overload."`
 - Emission: inference (`crates/vlie-infer/src/walk/overload.rs`, and `crates/vlie-infer/src/walk/call.rs` for the receiver form); FIR `INAPPLICABLE_CANDIDATE`, `NONE_APPLICABLE`.
@@ -124,7 +124,7 @@ Theme `11` covers applying a Kotlin call to its arguments: wrong argument count,
 
 - Recovery keeps a resolved callee (even a least-bad or error callable) so argument expressions still type and the call's result flows.
 - `K11002`: the closest candidate stays resolved and surplus or missing argument slots pin to `TypeKind::Error`.
-- `K11003`: `select_best_candidate`'s fallback keeps the least-bad candidate.
+- `K11003`: `CallSelection::typed_candidate` supplies the recovery candidate.
 - `K11004` through `K11007`: the call stays bound and arguments type independently.
 - `K11008`: the slot types from the parameter type.
 - `K11009`: the slot types from the parameter's element type.

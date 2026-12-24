@@ -1,0 +1,9 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=1d57e8e423fc6040 NONE_APPLICABLE@4:25
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+fun wrongType() = "abc".split(1) //~ K11003
+
+## Diagnostics
+  (count: 1)
+K11003    KInapplicableCandidate               None of the candidates for 'split' is applicable to the given arguments. Adjust the argument types, or call a matching overload.  4:19..4:33    ""abc".split(1)"

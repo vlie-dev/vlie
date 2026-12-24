@@ -163,7 +163,16 @@ pub(super) fn type_extension_call<'db>(
     );
     let candidates = names
         .iter()
-        .filter_map(|name| candidate(ctx, name))
+        .filter_map(|name| {
+            let mut candidate = candidate(ctx, name)?;
+            super::kotlin_call::apply_argument_mapping(
+                ctx,
+                &mut candidate,
+                call.expr_id,
+                call.args,
+            );
+            Some(candidate)
+        })
         .collect();
     let selection =
         CallSelection::of_candidates(ctx, candidates, call.arg_tys, call.args, &type_args);

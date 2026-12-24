@@ -93,7 +93,8 @@ This specification owns the rules around a generic or overloaded call solved by 
 | 3 — variable arity (§15.12.2.4) | `k >= n - 1`, tail expanded to element type | Variable-arity candidates only           | Loose invocation conversion                                            |
 
 - An ordinary Java variable-arity method competes in phases 1 and 2 when a single array is passed in the varargs slot (`of(arr)` sees both `of(T)` and `of(T...)`), expanding its tail only in phase 3 (`REQ-2433`). No ad-hoc fixed-arity preference is imposed (`REQ-2434`).
-- A Kotlin `vararg` parameter stores its element type, cannot accept an array without a spread, and competes only in phase 3 (`REQ-2435`).
+- An unmapped Kotlin `vararg` parameter competes in phase 3 using its element type (`REQ-2435`).
+- For scope-resolved Kotlin candidates with known parameter shapes, the call maps supplied arguments to their value parameters before applicability checks (`SPC-0550`). If the declaration has a vararg, the mapped types account for its arguments individually and the candidate retains variable arity for specificity.
 
 ### Signature-polymorphic calls (JLS §15.12.3)
 
