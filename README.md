@@ -88,6 +88,9 @@ vlie sync --trust --project-dir /path/to/project
 vlie check --no-sync /path/to/project
 ```
 
+When the language server opens a Maven or Gradle folder that was never synced, it
+asks to sync it. With `vlie.sync` set to `"automatic"`, a trusted folder syncs at once.
+
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as JSON
 (node kinds and byte ranges) without running analysis.
 

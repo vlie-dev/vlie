@@ -132,15 +132,7 @@ fn folders_of(state: &ServerState, arguments: &[Value]) -> Vec<std::path::PathBu
 /// starting a build process (REQ-0756).
 fn sync(state: &mut ServerState, arguments: &[Value]) -> Ran {
     for root in folders_of(state, arguments) {
-        if !state.is_folder_trusted(&root) {
-            let refusal = vlie_project::untrusted_refusal(&root);
-            crate::window::log_error(
-                &state.client,
-                format!("project sync of {} refused: {refusal}", root.display()),
-            );
-            continue;
-        }
-        let _ = state.client.emit(crate::window::SyncAccepted(root));
+        crate::sync::request(state, root);
     }
     done(Ok(Value::Null))
 }

@@ -2,7 +2,7 @@
 id: SPC-0880
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-6951,
@@ -23,6 +23,7 @@ states:
     REQ-8831,
     REQ-8832,
     REQ-0756,
+    REQ-9953,
   ]
 ---
 
@@ -107,18 +108,20 @@ A plugin spawns `vlie lsp` over stdio (JSON-RPC on stdin/stdout; the log on stde
 
 The server reads six settings under the `vlie` section from `workspace/configuration` (per folder, first folder setting a key wins) or `workspace/didChangeConfiguration`, defined in one canonical table (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`):
 
-| Setting                          | Type                     | Default | Effect                                                                                                                                           |
-| -------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `vlie.telemetry`                 | boolean                  | `false` | Enables telemetry notifications (`TelemetryEvent`, counts/durations/version only).                                                               |
-| `vlie.sync`                      | `"ask"` or `"automatic"` | `"ask"` | In a trusted folder, `"ask"` prompts on build-file edits and `"automatic"` syncs immediately; an untrusted folder is refused under either value. |
-| `vlie.inlayHints.types`          | boolean                  | `true`  | Shows inferred-type inlay hints.                                                                                                                 |
-| `vlie.inlayHints.parameterNames` | boolean                  | `true`  | Shows parameter-name inlay hints for literal/null arguments.                                                                                     |
-| `vlie.formatOnSave`              | boolean                  | `false` | Formats documents automatically before saving via `textDocument/willSaveWaitUntil`.                                                              |
-| `vlie.captureBuildDiagnostics`   | boolean                  | `true`  | Whether a project sync captures the diagnostics the build's javac reports; `false` syncs the model with no capture (`REQ-6951`).                 |
+| Setting                          | Type                     | Default | Effect                                                                                                                                                                                     |
+| -------------------------------- | ------------------------ | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `vlie.telemetry`                 | boolean                  | `false` | Enables telemetry notifications (`TelemetryEvent`, counts/durations/version only).                                                                                                         |
+| `vlie.sync`                      | `"ask"` or `"automatic"` | `"ask"` | In a trusted folder, `"ask"` prompts and `"automatic"` syncs at once, on a build-file edit and when a never-synced folder opens or is added (`REQ-9953`). An untrusted folder never syncs. |
+| `vlie.inlayHints.types`          | boolean                  | `true`  | Shows inferred-type inlay hints.                                                                                                                                                           |
+| `vlie.inlayHints.parameterNames` | boolean                  | `true`  | Shows parameter-name inlay hints for literal/null arguments.                                                                                                                               |
+| `vlie.formatOnSave`              | boolean                  | `false` | Formats documents automatically before saving via `textDocument/willSaveWaitUntil`.                                                                                                        |
+| `vlie.captureBuildDiagnostics`   | boolean                  | `true`  | Whether a project sync captures the diagnostics the build's javac reports; `false` syncs the model with no capture (`REQ-6951`).                                                           |
 
 Wrong-typed values are ignored in favor of defaults. `vlie lsp --settings-schema` emits draft 2020-12 JSON Schema for this exact table (`REQ-9951`, `REQ-9952`).
 
 The server checks the folder's trust before it reads `vlie.sync` (`files_changed` in `crates/vlie-lsp/src/workspace.rs`). A build-file change in an untrusted folder sends no prompt and starts no sync under either setting: the server logs `project sync of <root> refused: <refusal>` through `window/logMessage` at `Error`, with the refusal text of `SPC-0160`, and goes on answering from the last synced model (`REQ-0756`, `REQ-0757`). In a trusted folder with `vlie.sync` set to `"ask"`, a build-file change sends `window/showMessageRequest` with message `<file name> changed. Sync the project model?` and action items `Sync` and `Not now` (`crates/vlie-lsp/src/window.rs`), and the server syncs only when the client replies with `Sync` (`REQ-9824`).
+
+A workspace folder that holds a Maven or Gradle descriptor and no `.vlie/project.json`, whether present at `initialized` or added later, is offered its first sync once per session (`REQ-9953`, `SPC-0264`). A trusted folder with `vlie.sync` set to `"automatic"` syncs at once. Every other such folder, an untrusted one included, gets `window/showMessageRequest` with message `<folder path> has not been synced; its dependencies are unknown.` and action items `Sync` and `Not now`; a reply of `Sync` behaves as `vlie.sync` does for that folder, so an untrusted folder is refused. Plugins need no code of their own beyond answering `window/showMessageRequest`.
 
 Changes to `.vlie.toml` (inside workspace folders or an active ancestor directory when the client supports relative watcher patterns) reload live without restarting the server (`SPC-0770`). Clients without dynamic file-watcher support invoke `vlie.restart`.
 

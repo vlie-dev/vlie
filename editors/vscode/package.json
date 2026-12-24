@@ -163,7 +163,7 @@
               "automatic"
             ],
             "default": "ask",
-            "description": "What a changed build file does: \"ask\" asks before running the build tool to sync the project model, and \"automatic\" syncs at once. Set \"automatic\" only for a workspace you trust, because a sync runs its build.",
+            "description": "When a build file changes, or a Maven or Gradle folder that was never synced opens or is added: \"ask\" asks before running the build tool to sync the project model, and \"automatic\" syncs at once. Set \"automatic\" only for a workspace you trust, because a sync runs its build.",
             "scope": "resource"
           },
           "vlie.telemetry": {
