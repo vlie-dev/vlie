@@ -99,18 +99,22 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
     });
 
     for (d, start_line, start_char, end_line, end_char, message) in located {
-        let key = (d.path.clone(), source_fingerprint(&d.source));
-        let root = cst_cache
-            .entry(key)
-            .or_insert_with(|| {
-                let file_name = d
-                    .path
-                    .file_name()
-                    .and_then(|n| n.to_str())
-                    .unwrap_or_default();
-                parse_root(file_name, &d.source, d.language)
-            })
-            .clone();
+        let root = if d.partial {
+            None
+        } else {
+            let key = (d.path.clone(), source_fingerprint(&d.source));
+            cst_cache
+                .entry(key)
+                .or_insert_with(|| {
+                    let file_name = d
+                        .path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or_default();
+                    parse_root(file_name, &d.source, d.language)
+                })
+                .clone()
+        };
 
         let range = d.diagnostic.range;
 
@@ -329,6 +333,7 @@ mod tests {
             related: Vec::new(),
             fixes: Vec::new(),
             compilations: Vec::new(),
+            partial: false,
             module: None,
             diagnostic: {
                 let mut d = diagnostic;

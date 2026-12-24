@@ -148,7 +148,7 @@ impl<'db> Plan<'db> {
                         (sized.exprs as u64, body)
                     }));
                 }
-                Err(Unwound::Cancelled) => return Err(DriverError::Cancelled),
+                Err(Unwound::Cancelled(_)) => return Err(DriverError::Cancelled),
                 Err(Unwound::Panicked(message)) => {
                     log_panic(db, file.unit, "costing", &message)?;
                     panicked[slot] = true;

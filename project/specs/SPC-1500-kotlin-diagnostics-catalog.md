@@ -122,7 +122,7 @@ Each card names the single stage that owns and emits it (`SPC-0230`):
 - **Type inference (`vlie-infer`)**: `type_diagnostics`, covering per-body `inference`, implicit-return checks, type-parameter misuse, and member delegate checks.
 - **Flow analysis (`vlie-cfg`)**: `file_flow_diagnostics` / `flow_diagnostics` over the CFG.
 - **Semantic and HIR analysis (`vlie-analysis`)**: `semantic_diagnostics` over resolved declarations and `hir_diagnostics` for lowering diagnostics (such as `K90002` from `BodySourceMap::diagnostics`) and the `K32001`–`K32003` body checks.
-- **Analysis driver (`vlie-analysis`)**: catches unit panics at the file boundary and reports `K90001`.
+- **Analysis driver (`vlie-analysis`)**: reports `K90001` for a panic caught at a diagnostic stage or unit boundary and marks the report partial.
 
 ## Failure paths
 

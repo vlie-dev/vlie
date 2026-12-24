@@ -236,7 +236,7 @@ Ownership invariants:
 - **Theme-cohesion exception**: Single-unit CST checks that belong to a cohesive semantic theme (such as `J24005` in `semantic/java/construction.rs`, `J25013` and single-unit JPMS checks in `semantic/java/modules.rs`, and `J20002` in `semantic/java/initializer.rs`) may live in `vlie-analysis::semantic` provided `vlie-parser` does not duplicate them (REQ-1252).
 - Semantic stages emit diagnostics paired with absorbing recovery values (`ResolvedName::Error`, `TypeKind::Error`) so sibling code continues analyzing (REQ-3408).
 - A semantic layer never re-emits a condition that syntax analysis already detects (REQ-1252).
-- When two stages can detect the same root cause, the analyzer reports it once (REQ-7713). For Java, `all_diagnostics` runs all stages without early stops (matching `javac --should-stop=ifError=FLOW`) and deduplicates to one `Error` per `reported_at` position (earliest stage wins). For Kotlin, `all_diagnostics` drops listed flow, resolution, and type codes whenever `syntax_diagnostics` is non-empty.
+- When two stages can detect the same root cause, the analyzer reports it once (REQ-7713). For Java, `all_diagnostics` runs all stages without early stops (matching `javac --should-stop=ifError=FLOW`) and deduplicates to one `Error` per `reported_at` position (earliest stage wins). For Kotlin, `all_diagnostics` drops listed flow, resolution, and type codes when `syntax_diagnostics` contains an error-severity finding.
 - `flow_diagnostics` tracks enclosing loop and lambda frames in Kotlin bodies and reports `K19010` (`KNonLocalBreakInNonInlineLambda`) or `K19011` (`KNonLocalContinueInNonInlineLambda`) when a jump crosses a non-inline-transparent lambda boundary.
 
 ### Gold format
@@ -271,5 +271,5 @@ J19001 JBreakOutsideSwitchOrLoop 'break' outside switch or loop 3:9..3:15 "break
 
 - **Semantic recovery**: A semantic failure emits a diagnostic and returns an absorbing error value rather than panicking (`SPC-0200`).
 - **Empty range guard**: `Diagnostic::new` and `Diagnostic::with_args` panic via `debug_assert!` on empty ranges (REQ-3405); point diagnostics and compilation-level diagnostics explicitly use `Diagnostic::at_point` and `Diagnostic::of_compilation`.
-- **Panics and recursion limits**: An analysis panic caught at the unit boundary becomes `J90001`/`K90001` (`Category::Internal`), and exceeding `vlie_common::depth::MAX_DEPTH` emits `J90002`/`K90002` (REQ-9888, REQ-9889).
+- **Panics and recursion limits**: An analysis panic caught at a diagnostic stage or unit boundary becomes `J90001`/`K90001` (`Category::Internal`), and exceeding `vlie_common::depth::MAX_DEPTH` emits `J90002`/`K90002` (REQ-9888, REQ-9889).
 - **HIR integrity**: `vlie_hir::validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index bounds and that every `Expr::SafeCall` targets an `Expr::Call` or `Expr::FieldAccess` on lowered bodies for testing and verification (`SPC-0610`).

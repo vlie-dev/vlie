@@ -152,7 +152,7 @@ One pretty-printed SARIF 2.1.0 JSON document (`format_sarif` in `src/output.rs`,
 
 ### `agent` (NDJSON, schema version 1)
 
-One compact JSON object per line (`format_agent` in `src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction runs strictly inside `format_agent` by re-parsing each file's `FileDiagnostic::source` once per call (cached by path and source fingerprint) with `ParseMode::Full`, imposing zero runtime or memory cost when other formats are requested (`REQ-8879`).
+One compact JSON object per line (`format_agent` in `src/agent.rs`, `REQ-3230`, `REQ-3218`). Context extraction runs strictly inside `format_agent` by re-parsing `FileDiagnostic::source` for files with complete reports once per call (cached by path and source fingerprint) with `ParseMode::Full`, imposing zero runtime or memory cost when other formats are requested (`REQ-8879`).
 
 When a Maven or Gradle build has no model and the workspace is untrusted,
 stderr carries one JSON record with `schema_version` (`1`), `kind`
@@ -170,4 +170,4 @@ Each diagnostic line includes `schema_version` (`1`), `file`, `range` (0-indexed
 
 ## Failure paths
 
-Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. Partial workspace or per-file failures isolate the failing unit and report diagnostics cleanly.
+Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. When any compilation view of a source file has a partial diagnostic report, every output format appends `[partial analysis]` to the file’s diagnostic messages. This applies to regular checks and watch batches. Partial files omit JSON quick fixes and use `null` for the agent format’s CST-derived fields. Those enrichments can revisit a failed dependency.

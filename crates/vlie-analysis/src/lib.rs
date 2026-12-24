@@ -3,9 +3,9 @@
 
 //! File-level diagnostic aggregation for the Vlie platform.
 //!
-//! [`all_diagnostics`] is the single query that combines every pipeline stage's
-//! diagnostics for one file. `vlie check` uses it at every availability level.
-//! The LSP calls [`compute_file_diagnostics`] to select the available stages.
+//! [`all_diagnostics`] combines the independently memoized diagnostic stages
+//! for one file. [`compute_file_diagnostics`] limits composition to the stages
+//! available during startup.
 //! It unifies the two emission backends described in the diagnostic reference:
 //!
 //! - **model by-products** — `lexer` / `parser` / `syntax-analysis`
@@ -22,6 +22,16 @@
 //! `DiagnosticsConfig::resolve_severity` on top. Whether a configurable check
 //! runs at all is decided earlier, by the stage that owns it, through
 //! [`vlie_salsa::check_enabled`].
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Successful diagnostic stages survive a stage panic. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_stage_panic_keeps_other_stages` |
+//! | Cancellation in a diagnostic stage aborts the unit. | concurrency or cancellation | REQ-1228 | `driver::unit::tests::diagnostic_stage_cancellation_abandons_the_unit` |
+//! | A preparatory panic permits diagnostic collection and marks the report partial. | an error path that no source file can reach | REQ-1228 | `driver::longest_first::tests::a_one_time_panic_is_reported_even_when_a_retry_would_succeed` |
+//! | Collected findings survive a panic in diagnostic post-processing. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_post_processing_panic_keeps_collected_findings` |
+//! | Every failed stage remains visible alongside a source error at the same position. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::multiple_stage_errors_survive_suppression_and_a_shared_source_error_position` |
 
 pub mod class_files;
 pub mod compilation;
@@ -57,25 +67,12 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, JavacStage};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
-/// Every diagnostic Vlie can emit for `file`, across all stages, ordered by
-/// source position.
-///
-/// The union of the syntax phases (lexer + parser + syntax analysis), name
-/// resolution, type inference, the flow analysis, and the semantic analysis.
-/// Sorted by range, with no limit on their number (REQ-1273).
-#[salsa::tracked(lru = 128, returns(clone))]
+pub use vlie_common::DiagnosticReport;
+
+/// The findings of all available stages, for consumers that only need the
+/// diagnostic list. Use [`compute_file_diagnostics`] for the report status.
 pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]> {
-    use vlie_common::counters::AnalysisPhase;
-    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Diagnostics, || {
-        // Each stage query it forces opens its own span, so this phase is
-        // charged only the merging, filtering and sorting done here.
-        vlie_common::phase_spans::phase_span(AnalysisPhase::Collection, || {
-            let out = all_diagnostics_inner(db, file, AvailabilityLevel::FullSemantic);
-            counters::FILES_COLLECTED.incr();
-            counters::DIAGNOSTICS_COLLECTED.add(out.len() as u64);
-            out
-        })
-    })
+    compute_file_diagnostics(db, file, AvailabilityLevel::FullSemantic).diagnostics
 }
 
 /// The diagnostics of `file`, before any filtering `all_diagnostics` does,
@@ -147,73 +144,135 @@ fn drop_syntax_errors_javac_drops(out: &mut Vec<Diagnostic>, syntax_len: usize) 
     syntax_len - removed
 }
 
-/// Collect the stages available to an editor request. Keep the untracked
-/// startup level outside the memoized full-pipeline query.
+/// Collect the available stages outside Salsa. Only stage results are
+/// memoized, so a panic never becomes part of a cached diagnostic result.
 pub fn compute_file_diagnostics(
     db: &dyn Db,
     file: SourceFile,
     level: AvailabilityLevel,
-) -> Arc<[Diagnostic]> {
-    match level {
-        AvailabilityLevel::Lexical => Arc::from([]),
-        AvailabilityLevel::OpenFilesParsed | AvailabilityLevel::FullyParsed => {
-            all_diagnostics_inner(db, file, level)
-        }
-        AvailabilityLevel::FullSemantic => all_diagnostics(db, file),
+) -> DiagnosticReport {
+    use vlie_common::counters::AnalysisPhase;
+    if level != AvailabilityLevel::FullSemantic {
+        return collect_diagnostics(db, file, level, &DIAGNOSTIC_STAGES);
     }
+    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Diagnostics, || {
+        vlie_common::phase_spans::phase_span(AnalysisPhase::Collection, || {
+            let report = collect_diagnostics(db, file, level, &DIAGNOSTIC_STAGES);
+            counters::FILES_COLLECTED.incr();
+            counters::DIAGNOSTICS_COLLECTED.add(report.diagnostics.len() as u64);
+            report
+        })
+    })
 }
 
-fn all_diagnostics_inner(
+type StageQuery = fn(&dyn Db, SourceFile) -> Arc<[Diagnostic]>;
+
+#[derive(Clone, Copy)]
+struct DiagnosticStage {
+    name: &'static str,
+    available_at: AvailabilityLevel,
+    query: StageQuery,
+}
+
+const DIAGNOSTIC_STAGES: [DiagnosticStage; 8] = {
+    use AvailabilityLevel::{FullSemantic, FullyParsed, OpenFilesParsed};
+    [
+        DiagnosticStage {
+            name: "syntax",
+            available_at: OpenFilesParsed,
+            query: vlie_parser::queries::syntax_diagnostics,
+        },
+        DiagnosticStage {
+            name: "resolution",
+            available_at: FullyParsed,
+            query: vlie_resolve::resolution_diagnostics,
+        },
+        DiagnosticStage {
+            name: "type",
+            available_at: FullSemantic,
+            query: vlie_infer::type_diagnostics,
+        },
+        DiagnosticStage {
+            name: "flow",
+            available_at: FullSemantic,
+            query: vlie_cfg::file_flow_diagnostics,
+        },
+        DiagnosticStage {
+            name: "semantic",
+            available_at: FullSemantic,
+            query: semantic_diagnostics,
+        },
+        DiagnosticStage {
+            name: "HIR",
+            available_at: FullSemantic,
+            query: hir_diagnostics,
+        },
+        DiagnosticStage {
+            name: "module",
+            available_at: FullSemantic,
+            query: module_diagnostics,
+        },
+        DiagnosticStage {
+            name: "external",
+            available_at: FullSemantic,
+            query: external::file_diagnostics,
+        },
+    ]
+};
+
+fn collect_diagnostics(
     db: &dyn Db,
     file: SourceFile,
     level: AvailabilityLevel,
-) -> Arc<[Diagnostic]> {
-    // ADR-0570: a file read from the source path alone is compiled by no
-    // compilation, and javac reports what reading it raises at the
-    // reference that made it read the file, not in the file.
-    if vlie_salsa::is_source_path_file(db, file.file_id(db)) {
-        return Arc::from([]);
+    stages: &[DiagnosticStage; DIAGNOSTIC_STAGES.len()],
+) -> DiagnosticReport {
+    // A source-path-only file reports through the reference that made javac
+    // read it. At Lexical, none of the file diagnostic stages are available.
+    if level == AvailabilityLevel::Lexical || vlie_salsa::is_source_path_file(db, file.file_id(db))
+    {
+        return DiagnosticReport::default();
     }
-    // Model by-products.
-    let syntax = vlie_parser::queries::syntax_diagnostics(db, file);
-    // Kotlin keeps the older, coarser rule below until its phase: any
-    // `Error`-severity syntax finding drops the reports error recovery makes
-    // unreliable; a warning (`K12012`, `K19008`) drops nothing.
+
+    let mut failures = driver::unit::StageFailures::new(db, file);
+    let collected = stages.map(|stage| {
+        if stage.available_at <= level {
+            failures.run(stage.name, || (stage.query)(db, file))
+        } else {
+            None
+        }
+    });
+    let syntax = collected[0].as_deref().unwrap_or_default();
+    let mut out = Vec::with_capacity(collected.iter().flatten().map(|stage| stage.len()).sum());
+    for stage in collected.iter().flatten() {
+        out.extend(stage.iter().cloned());
+    }
+
+    failures.run("diagnostic post-processing", || {
+        process_diagnostics(db, file, level, syntax, &mut out);
+    });
+    failures.finish(out)
+}
+
+fn process_diagnostics(
+    db: &dyn Db,
+    file: SourceFile,
+    level: AvailabilityLevel,
+    syntax: &[Diagnostic],
+    out: &mut Vec<Diagnostic>,
+) {
+    // Only error-severity Kotlin syntax findings make the affected recovery
+    // diagnostics unreliable. Java keeps findings across stages.
     let has_syntax_errors = file.language(db) != vlie_common::Language::Java
         && syntax
             .iter()
             .any(|d| d.kind.default_severity() == vlie_common::Severity::Error);
-    // ADR-0530: no stage hides another's findings in a Java file, as javac
-    // reports every stage's errors once it doesn't stop at its first.
-    let resolution = (level >= AvailabilityLevel::FullyParsed)
-        .then(|| vlie_resolve::resolution_diagnostics(db, file));
-    let semantic = (level == AvailabilityLevel::FullSemantic).then(|| {
-        [
-            vlie_infer::type_diagnostics(db, file),
-            vlie_cfg::file_flow_diagnostics(db, file),
-            semantic_diagnostics(db, file),
-            hir_diagnostics(db, file),
-            module_diagnostics(db, file),
-        ]
-    });
-    // Keep stage order for ties and allocate once even for large files.
-    let stages = std::iter::once(&syntax)
-        .chain(resolution.iter())
-        .chain(semantic.iter().flatten());
-    let mut out = Vec::with_capacity(stages.clone().map(|stage| stage.len()).sum());
-    for stage in stages {
-        out.extend(stage.iter().cloned());
-    }
-    if level == AvailabilityLevel::FullSemantic {
-        out.extend(external::file_diagnostics(db, file).iter().cloned());
-    }
-    trim_ranges(db, file, &mut out, syntax.len());
+    trim_ranges(db, file, out, syntax.len());
     if file.language(db) == vlie_common::Language::Java {
-        place_not_a_statement(db, file, &mut out, syntax.len());
-        let syntax_len = drop_syntax_errors_javac_drops(&mut out, syntax.len());
-        keep_first_use_of_each_feature(&mut out, syntax_len);
+        place_not_a_statement(db, file, out, syntax.len());
+        let syntax_len = drop_syntax_errors_javac_drops(out, syntax.len());
+        keep_first_use_of_each_feature(out, syntax_len);
         if level == AvailabilityLevel::FullSemantic {
-            keep_first_source_path_miss(db, file, &mut out);
+            keep_first_source_path_miss(db, file, out);
         }
     }
 
@@ -310,7 +369,7 @@ fn all_diagnostics_inner(
         out.retain(|d| d.kind.default_severity() != vlie_common::Severity::Error);
     }
 
-    finish(db, file, out)
+    finish(db, file, out);
 }
 
 /// Whether `kind` reports that an import's target, its owner type or its
@@ -546,9 +605,8 @@ fn trim_ranges(db: &dyn Db, file: SourceFile, out: &mut [Diagnostic], syntax_len
     out[..syntax_len].sort_by_key(|d| (d.range.start(), d.code()));
 }
 
-/// Apply suppressions and, in Java, javac's one Error per position, then
-/// sort `out`.
-fn finish(db: &dyn Db, file: SourceFile, mut out: Vec<Diagnostic>) -> Arc<[Diagnostic]> {
+/// Apply suppressions and, in Java, javac's one Error per position.
+fn finish(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
     // A diagnostic configuration turns off, or a javac warning the file's
     // compilation keeps off by its `-Xlint` options, is not reported,
     // whichever stage produced it (ADR-0394, ADR-0670).
@@ -594,12 +652,6 @@ fn finish(db: &dyn Db, file: SourceFile, mut out: Vec<Diagnostic>) -> Arc<[Diagn
                 || error_starts.insert(d.reported_at())
         });
     }
-
-    // A stable sort by range: the stages' fixed order decides ties, so the
-    // same file gives the same list whatever ran before it (REQ-9893), and
-    // the earlier stage's report stays first at a position.
-    out.sort_by_key(|d| (d.range.start(), d.range.end()));
-    Arc::from(out)
 }
 
 #[cfg(test)]
@@ -619,7 +671,9 @@ mod tests {
         for level in [Lexical, OpenFilesParsed, FullyParsed, FullSemantic] {
             db.set_availability(level);
             *logs.lock() = Some(Vec::new());
-            let diagnostics = compute_file_diagnostics(db.db(), file, level);
+            let report = compute_file_diagnostics(db.db(), file, level);
+            assert!(!report.partial);
+            let diagnostics = report.diagnostics;
             let queries = logs.lock().take().unwrap().join("\n");
             let ran = |name: &str| queries.contains(name);
             // Each stage runs once. Raising availability alone must leave
@@ -646,9 +700,7 @@ mod tests {
                 }
                 FullSemantic => {
                     assert!(
-                        ran("all_diagnostics")
-                            && ran("type_diagnostics")
-                            && ran("file_flow_diagnostics"),
+                        ran("type_diagnostics") && ran("file_flow_diagnostics"),
                         "{queries}"
                     );
                     assert_eq!(codes, ["J03001", "J01068", "J08001"]);
@@ -697,6 +749,7 @@ mod tests {
         db.seal_workspace();
         let codes = |db: &TestDb, file, level| -> Vec<_> {
             compute_file_diagnostics(db.db(), file, level)
+                .diagnostics
                 .iter()
                 .map(|d| d.code())
                 .collect()
@@ -1567,7 +1620,6 @@ mod bug_1027_conformance_tests {
 /// what the numbers mean and why the pool term is sized the way it is.
 pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(128, 8) {
-        all_diagnostics::set_lru_capacity(db, cap);
         suppression::set_memo_capacity(db, cap);
         class_files::set_memo_capacity(db, cap);
         module_graph::set_memo_capacity(db, cap);

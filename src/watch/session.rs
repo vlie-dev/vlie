@@ -124,35 +124,40 @@ impl WatchSession {
 
     /// Analyze `files` in waves, keep what each reports, and return their
     /// diagnostics merged across views, followed by every compilation's own
-    /// diagnostics over everything kept. Returns `None` once `interrupted`
-    /// answers `true` between two waves, so Ctrl+C during a long check ends
-    /// the watch without waiting for the rest.
+    /// diagnostics over everything kept. Returns `Ok(None)` when
+    /// `interrupted` answers `true` between waves. A canceled analysis wave
+    /// returns [`vlie_analysis::DriverError::Cancelled`].
     pub(super) fn check(
         &mut self,
         files: &[FileId],
         interrupted: &dyn Fn() -> bool,
     ) -> Result<Option<Vec<FileDiagnostic>>, vlie_analysis::DriverError> {
+        self.check_with(files, interrupted, |db, units, jobs| {
+            vlie_analysis::diagnostics_for(db, units, &vlie_analysis::Schedule::LongestFirst, jobs)
+        })
+    }
+
+    fn check_with(
+        &mut self,
+        files: &[FileId],
+        interrupted: &dyn Fn() -> bool,
+        analyze: impl Fn(
+            &VlieDatabase,
+            &[vlie_salsa::SourceFile],
+            vlie_analysis::Jobs,
+        ) -> vlie_analysis::BatchResult,
+    ) -> Result<Option<Vec<FileDiagnostic>>, vlie_analysis::DriverError> {
         for wave in files.chunks(CHECK_WAVE_SIZE) {
             if interrupted() {
                 return Ok(None);
             }
-            let ids: Vec<FileId> = wave
-                .iter()
-                .copied()
-                .filter(|&id| self.db.lookup_file(id).is_some())
-                .collect();
-            let units: Vec<vlie_salsa::SourceFile> = ids
+            let units: Vec<_> = wave
                 .iter()
                 .filter_map(|&id| self.db.lookup_file(id))
                 .collect();
-            // A canceled wave did not check its files, so the check fails
-            // rather than report a partial result.
-            let reports = vlie_analysis::diagnostics_for(
-                &self.db,
-                &units,
-                &vlie_analysis::Schedule::LongestFirst,
-                self.jobs,
-            )?;
+            // Cancellation fails the wave. Recovered stage panics are
+            // returned as partial file reports.
+            let reports = analyze(&self.db, &units, self.jobs)?;
             let reporter = Reporter {
                 fixes: false,
                 db: &self.db,
@@ -161,10 +166,15 @@ impl WatchSession {
                 config: self.config,
                 formats: &vlie_project::FormatConfigs::default(),
             };
-            for (report, id) in reports.iter().zip(ids) {
-                self.completed.record_file(&self.db, report.unit);
+            for report in &reports {
+                let id = report.unit.file_id(&self.db);
+                if report.partial {
+                    self.completed.forget_file(id);
+                } else {
+                    self.completed.record_file(&self.db, report.unit);
+                }
                 let mut reported = Vec::new();
-                reporter.append(id, report.unit, &report.diagnostics, &mut reported);
+                reporter.append(report, &mut reported);
                 self.findings
                     .insert(id, reported.into_iter().map(|(_, d)| d).collect());
             }
@@ -282,6 +292,57 @@ mod tests {
 
     fn check(session: &mut WatchSession, files: &[FileId]) -> Vec<FileDiagnostic> {
         session.check(files, &|| false).unwrap().unwrap()
+    }
+
+    #[test]
+    fn watch_batch_marks_partial_findings_in_json_until_analysis_recovers() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write(
+            tmp.path(),
+            "A.java",
+            "import java.util.List;\n\nclass A {}\n",
+        );
+        let (mut session, _, files) = start(tmp.path());
+        let findings = session
+            .check_with(&files, &|| false, |_, units, _| {
+                let [unit] = units else {
+                    panic!("expected one analysis unit")
+                };
+                let range = rowan::TextRange::up_to(22.into());
+                Ok(vec![vlie_analysis::UnitReport {
+                    unit: *unit,
+                    diagnostics: [
+                        vlie_common::Diagnostic::new(DiagnosticKind::UnusedImport, range),
+                        vlie_common::Diagnostic::new(DiagnosticKind::JInternalError, range),
+                    ]
+                    .into(),
+                    partial: true,
+                    elapsed: Duration::ZERO,
+                }])
+            })
+            .unwrap()
+            .unwrap();
+        assert_eq!(findings.len(), 2);
+        assert_eq!(findings[0].diagnostic.code(), "J50001");
+        assert_eq!(findings[1].diagnostic.code(), "J90001");
+        let json = crate::output::format_json(&findings);
+        for line in json.lines() {
+            let item: serde_json::Value = serde_json::from_str(line).unwrap();
+            assert!(
+                item["message"]
+                    .as_str()
+                    .unwrap()
+                    .ends_with("[partial analysis]")
+            );
+            assert_eq!(item["fixes"], serde_json::json!([]));
+        }
+        let recovered = check(&mut session, &files);
+        assert!(recovered.iter().all(|d| !d.partial));
+        assert!(
+            recovered
+                .iter()
+                .all(|d| d.diagnostic.kind != DiagnosticKind::JInternalError)
+        );
     }
 
     fn write(root: &Path, name: &str, text: &str) -> PathBuf {

@@ -23,6 +23,7 @@ fn diag_with_severity(
         severity,
         related: Vec::new(),
         compilations: Vec::new(),
+        partial: false,
         module: None,
         diagnostic: Diagnostic::new(kind, rowan::TextRange::new(range.0.into(), range.1.into())),
     }
@@ -41,6 +42,7 @@ fn compilation_diag(path: &str, module: &str, kind: DiagnosticKind) -> FileDiagn
         severity: kind.default_severity(),
         related: Vec::new(),
         compilations: Vec::new(),
+        partial: false,
         module: Some(module.to_string()),
         diagnostic: Diagnostic::of_compilation(kind, []),
     }
@@ -735,4 +737,25 @@ fn output_format_value_enum_parses_lowercase_names() {
         Ok(OutputFormat::Agent)
     );
     assert!(OutputFormat::from_str("bogus", false).is_err());
+}
+
+#[test]
+fn cli_formats_surface_partial_analysis() {
+    let source = "class A {}";
+    let mut diagnostic = diag("A.java", source, DiagnosticKind::JInternalError, (0, 10));
+    diagnostic.partial = true;
+    for format in [
+        OutputFormat::Text,
+        OutputFormat::Compact,
+        OutputFormat::Json,
+        OutputFormat::Sarif,
+        OutputFormat::Agent,
+    ] {
+        let rendered = format.render(std::slice::from_ref(&diagnostic), false, "0.0.0");
+        assert!(rendered.contains("[partial analysis]"), "{rendered}");
+        if matches!(format, OutputFormat::Agent) {
+            let item: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+            assert!(item["partial_ast"].is_null());
+        }
+    }
 }

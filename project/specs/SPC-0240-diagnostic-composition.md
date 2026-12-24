@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-20
 states:
   [
+    REQ-1228,
     REQ-1265,
     REQ-1267,
     REQ-1268,
@@ -46,9 +47,8 @@ Per-file diagnostic composition lives in `vlie-analysis`:
 
 ```rust
 // crates/vlie-analysis/src/lib.rs
-pub fn compute_file_diagnostics(db: &dyn Db, file: SourceFile, level: AvailabilityLevel) -> Arc<[Diagnostic]>;
+pub fn compute_file_diagnostics(db: &dyn Db, file: SourceFile, level: AvailabilityLevel) -> DiagnosticReport;
 
-#[salsa::tracked(lru = 128, returns(clone))]
 pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
 
 // crates/vlie-analysis/src/suppression.rs
@@ -56,7 +56,7 @@ pub fn all_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>;
 pub fn suppressions(db: &dyn Db, file: SourceFile) -> Arc<[Suppression]>;
 ```
 
-`vlie check` and `vlie lsp` use the analysis driver (`SPC-0130`) to collect `all_diagnostics` for each source view. Both consumers resolve each view's per-file base level via `vlie_salsa::diagnostic_level` and display severity via `DiagnosticsConfig::resolve_severity_in` with the view's `vlie_salsa::source_origin`, and merge the views of each physical file. During startup, the editor uses the stages available at the current level.
+`vlie check` and `vlie lsp` use the analysis driver (`SPC-0130`) to collect a report for each source view. `compute_file_diagnostics` returns the ordered diagnostics and a `partial` flag. `all_diagnostics` returns the full-stage report’s diagnostic list. Both consumers resolve each view's per-file base level via `vlie_salsa::diagnostic_level` and display severity via `DiagnosticsConfig::resolve_severity_in` with the view's `vlie_salsa::source_origin`, and merge the views of each physical file. During startup, the editor uses the stages available at the current level.
 
 ## Behaviour
 
@@ -73,15 +73,16 @@ flowchart TD
  LANG -- "Kotlin / .kts" --> KPASS["If any syntax diagnostic has Error severity: drop recovery-sensitive flow/resolution/type codes"]
  JPASS --> FILTER["Classpath-incomplete & default-build filters"]
  KPASS --> FILTER
- FILTER --> FINISH["finish: check_enabled, suppressions, Java 1-Error-per-position, stable sort by (start, end)"]
+ FILTER --> FINISH["finish: check_enabled, suppressions, Java 1-Error-per-position"]
+ FINISH --> REPORT["StageFailures::finish: append internal errors, stable sort by (start, end)"]
 ```
 
 The caller decides which files reach composition: only files a `DiagnosticScope` (`vlie_service::diagnostics`, `SPC-0220`) admits, as open, explicitly requested, or closed with a prior report, are composed, and `syntax_diagnostics` is never computed for any other file.
 
-`all_diagnostics(db, file)` runs as a pure tracked Salsa query over the per-file stage outputs:
+`compute_file_diagnostics` composes the memoized stage queries outside Salsa. It collects syntax at `OpenFilesParsed`, adds resolution at `FullyParsed`, and includes the remaining stages at `FullSemantic`.
 
-1. **Source-path guard**: A file read only from a build module's source path is compiled by no compilation and returns an empty slice.
-2. **Stage aggregation**: Concatenates `syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, and `external::file_diagnostics` in fixed order. No stage reads another stage's diagnostics.
+1. **Source-path guard**: A file read only from a build module's source path is compiled by no compilation and receives an empty, complete report.
+2. **Stage aggregation**: Concatenates the successful results from `syntax_diagnostics`, `resolution_diagnostics`, `type_diagnostics`, `file_flow_diagnostics`, `semantic_diagnostics`, `hir_diagnostics`, `module_diagnostics`, and `external::file_diagnostics` in fixed order. No stage reads another stage's diagnostics.
 3. **Range trimming (`trim_ranges`)**: Trims every diagnostic range and same-file related range to significant tokens (`vlie_parser::positioning::significant_range`), debug-asserts `is_significant`, and sorts the syntax prefix by `(range.start, code)` so lexer errors precede parser errors at the same offset.
 4. **Language-specific composition**:
 
@@ -103,8 +104,9 @@ The caller decides which files reach composition: only files a `DiagnosticScope`
 - **Configuration and option gating**: Retains diagnostics where `vlie_salsa::check_enabled(db, file_id, d.kind)` holds, respecting `.vlie.toml` `[lint.*]`, `--min-severity`, per-compilation `javac` options (`-Xlint`, `-XD*`, `-Xdoclint`, `-nowarn`), and per-compilation kotlinc arguments (`-Wextra`, which `-nowarn` silences). Configurable checks also gate themselves early in their owning stage to avoid wasted work.
 - **Source suppression**: Evaluates `suppressions(db, file)` and drops matching diagnostics using each diagnostic's per-file base level (`vlie_salsa::diagnostic_level(db, file_id, d.kind)`), so a feature-gated diagnostic is suppressible only in files where its base level is configurable.
 - **Java one-Error-per-position deduplication (REQ-1272)**: Retains at most one `Error`-severity diagnostic per `d.reported_at` offset, keeping the earliest stage's error (syntax first). Warnings are not collapsed.
-- **No per-file count cap (REQ-1273)**: Composition imposes no diagnostic count limit; the parser's own error budget (`REQ-1745`) is the sole bound. `javac`'s `-Xmaxerrs` and `-Xmaxwarns` count across a whole compilation in `javac`'s class-queue and stage order, which a per-file Salsa query cannot reproduce without coupling each file's cached diagnostics to unrelated files, while arbitrary per-file caps drop real findings on large files (for example, more than 1,000 warnings) and cause stage-order-dependent error eviction. The project model therefore ignores `-Xmaxerrs` and `-Xmaxwarns`, `DiagnosticsConfig` carries no per-file cap, and delivery bounding or pagination belongs in `vlie-lsp` rather than per-file composition.
-- **Deterministic order**: Performs a stable sort by `(d.range.start, d.range.end)`, preserving stage order on ties (`REQ-9893`).
+- **No per-file count cap (REQ-1273)**: Composition imposes no diagnostic count limit; the parser's own error budget (`REQ-1745`) is the sole bound. `javac`'s `-Xmaxerrs` and `-Xmaxwarns` count across a whole compilation in `javac`'s class-queue and stage order, which a per-file composition cannot reproduce without coupling each file's diagnostics to unrelated files, while arbitrary per-file caps drop real findings on large files (for example, more than 1,000 warnings) and cause stage-order-dependent error eviction. The project model therefore ignores `-Xmaxerrs` and `-Xmaxwarns`, `DiagnosticsConfig` carries no per-file cap, and delivery bounding or pagination belongs in `vlie-lsp` rather than per-file composition.
+
+1. **Report assembly (`StageFailures::finish`)**. Appends internal errors for recovered panics after the compiler filters. It stably sorts all findings by `(d.range.start, d.range.end)`, preserving stage order on ties (`REQ-9893`).
 
 ### Suppression
 
@@ -138,6 +140,7 @@ Only diagnostics configurable at the file's base level can be suppressed. Intern
 
 ## Failure paths
 
-- **Unit-level panic isolation (`REQ-9888`, `SPC-0130`)**. The driver wraps each unit's `all_diagnostics` call in `catch_unit`. On `salsa::Cancelled::PropagatedPanic`, it probes `db.unwind_if_revision_cancelled()` while holding the snapshot. A pending write means cancellation. Without a pending write, the driver handles the propagated panic like any other analysis panic. It reports `J90001` or `K90001` on the affected file's first line, with fixed text that leaves the panic's message to the log so the output doesn't depend on which worker ran a failing query, and preserves the other units' results.
+- **Stage panic isolation (`REQ-1228`, `REQ-9888`)**. The untracked composer runs each available stage under its own panic boundary. A panicking stage contributes one first-line `J90001` or `K90001` naming the failed stage, and the composer runs the usual merge passes on the surviving findings. A panic in post-processing preserves the findings accumulated so far and adds an internal error for diagnostic post-processing. The composer appends internal errors after compiler filtering, suppression, and deduplication, then sorts the combined list. A report with a recovered panic is partial.
+- **Unit fallback (`SPC-0130`)**. The driver also catches panics outside the stage boundaries and gives the affected unit a partial report. Both boundaries use the same cancellation probe on `salsa::Cancelled::PropagatedPanic`. A pending write cancels the work. An ordinary or propagated panic without cancellation uses fixed diagnostic text and sends the panic payload to the log.
 - **Cancellation**. A local cancellation or a pending write causes `diagnostics_for` and `diagnostics_for_streaming` to return `DriverError::Cancelled`. The streaming callback may already have received a prefix in schedule order. `diagnostics_resuming` lets the other units finish the round and retries the batch on the next available snapshot.
 - **Non-configurable compiler errors**: Hard compiler errors (`!kind.configurable_at(base)`) cannot be disabled or downgraded by `.vlie.toml` or source suppressions (`SPC-0100`).

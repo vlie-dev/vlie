@@ -9,6 +9,12 @@
 //! types (REQ-1225), so the LSP server, the MCP server and tests adapt the
 //! same answers (REQ-1229). A function reads queries and never changes the
 //! database (REQ-1230).
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Every full diagnostic demand preserves the report’s partial flag. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::open_requested_and_reported_files_get_full_cst_diagnostics` |
 
 mod access;
 mod add_override;

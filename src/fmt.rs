@@ -102,7 +102,19 @@ pub enum FmtError {
 /// failures (all of which map to CLI exit code `2`).
 pub fn run_fmt<R: std::io::Read>(
     options: &FmtOptions,
+    stdin_reader: R,
+) -> Result<FmtOutcome, FmtError> {
+    run_fmt_with(options, stdin_reader, organize::organized_text)
+}
+
+fn run_fmt_with<R: std::io::Read>(
+    options: &FmtOptions,
     mut stdin_reader: R,
+    organize_imports: impl Fn(
+        &VlieDatabase,
+        vlie_salsa::SourceFile,
+        &vlie_formatter::FormatOptions,
+    ) -> Result<Option<String>, organize::IncompleteAnalysis>,
 ) -> Result<FmtOutcome, FmtError> {
     if options.stdin {
         return run_stdin(options, &mut stdin_reader);
@@ -164,7 +176,10 @@ pub fn run_fmt<R: std::io::Read>(
             .unwrap_or_default();
         let organized = if options.organize_imports {
             let file = organize::analyzed_file(&mut db, &mut vfs, &path, language, &content.text);
-            organize::organized_text(&db, file, &fmt_opts)
+            let Ok(organized) = organize_imports(&db, file, &fmt_opts) else {
+                continue;
+            };
+            organized
         } else {
             None
         };

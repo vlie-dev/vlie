@@ -167,6 +167,8 @@ Each pipeline crate declares phase work counters using `vlie_common::work_counte
 | `semantic-checks` | `vlie-parser`, `vlie-analysis` | `syntax_check_files`, `syntax_check_visits`, `semantic_files`, `semantic_visits`, `hir_check_bodies`               |
 | `collection`      | `vlie-analysis`                | `files_collected`, `diagnostics_collected`                                                                         |
 
+The `collection` phase counts each full-stage diagnostic composition. The composer runs outside Salsa and reads the stage memos.
+
 `vlie-common::counters` maintains one `AtomicU64` execution counter per diagnostic descriptor in `CHECK_EXECUTIONS`, indexed by `DiagnosticKind` discriminant (`REQ-3916`). Stages increment non-configurable codes in bulk (`record_stage`) or per visited construct (`record_check` / `record_checks`):
 
 | Stage              | Construct counted              | Where raised                                   |

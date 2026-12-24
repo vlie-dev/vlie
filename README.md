@@ -91,6 +91,12 @@ vlie check --no-sync /path/to/project
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as JSON
 (node kinds and byte ranges) without running analysis.
 
+If a diagnostic stage panics, Vlie keeps the findings from stages that
+complete. `vlie check` labels the affected file’s findings
+`[partial analysis]`. The language server marks a partial file report
+on its diagnostic items and withholds actions that could remove imports
+until analysis completes.
+
 Use `vlie doctor --project /path/to/project` to investigate workspace setup.
 It reports the JDKs, Kotlin standard library, build launcher, workspace trust,
 model freshness, stores, and configuration without running a build or writing

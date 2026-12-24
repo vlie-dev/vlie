@@ -62,4 +62,4 @@ A reserved Kotlin diagnostic card ships only once its emitter produces no false 
 
 ## Failure paths
 
-Malformed inputs, unresolved symbols, and missing classpath entries degrade gracefully via error sentinel values and targeted diagnostics without panicking. Salsa cancellation unwinds cleanly across query boundaries, and isolated unit panics are caught at the analysis driver boundary.
+Malformed inputs, unresolved symbols, and missing classpath entries degrade gracefully via error sentinel values and targeted diagnostics without panicking. Salsa cancellation unwinds cleanly across query boundaries, and the analysis driver isolates panics at diagnostic stage and unit boundaries (`SPC-0240`).

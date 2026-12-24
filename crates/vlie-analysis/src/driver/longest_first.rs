@@ -30,10 +30,10 @@ use vlie_salsa::{Db, SourceFile};
 
 use self::plan::{Plan, Slot, Task, file_bodies};
 use super::costs::{CostKey, CostLedger};
-use super::unit::is_panicked;
+use super::unit::mark_unit_panicked;
 use super::{
     BatchResult, DriverError, Jobs, UnitReport, Unwound, analysis_pool, catch_unit, log_panic,
-    panicked_unit, report_phase, run_unit,
+    report_phase, run_unit,
 };
 
 /// Every report for `units` under the longest-first schedule, delivered to
@@ -128,7 +128,7 @@ impl Meter {
             };
             if plan.panicked[slot]
                 || self.unreliable[slot].load(Ordering::Relaxed)
-                || is_panicked(report)
+                || report.partial
                 || hash.is_unknown()
             {
                 continue;
@@ -148,11 +148,6 @@ struct Work<'p, 'db, F, C> {
     meter: &'p Meter,
     /// Atomic because the body that empties a slot can finish on any worker.
     outstanding: Box<[AtomicUsize]>,
-    /// Whether costing or forcing panicked for each slot. Which body of a
-    /// file panics first, and with which message, depends on which worker
-    /// ran a shared query, so the slot keeps only that one did: its report
-    /// is then the same at every job count.
-    panicked: Box<[AtomicBool]>,
     force: F,
     collect: C,
 }
@@ -166,7 +161,6 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
             plan,
             meter,
             outstanding: plan.counts.iter().map(|&n| AtomicUsize::new(n)).collect(),
-            panicked: plan.panicked.iter().map(|&p| AtomicBool::new(p)).collect(),
             force,
             collect,
         }
@@ -175,9 +169,8 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
     /// Run `task` and the collection it completes, if any.
     ///
     /// A body whose forcing panics still counts as forced, so the counter
-    /// never strands its file; its message is logged and its file marked. A
-    /// marked file is reported as one internal error for that file alone,
-    /// without collecting it: a retry that succeeded would hide the failure.
+    /// never strands its file. Collect the file even when costing or forcing
+    /// failed, so its independent diagnostic stages can still contribute.
     /// A cancellation returns at once and abandons the batch.
     fn run<D>(&self, db: &D, task: Task<'_>) -> Option<Completion>
     where
@@ -191,14 +184,13 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
                 let started = Instant::now();
                 match catch_unit(db, || (self.force)(db, unit, body.func)) {
                     Ok(()) => self.meter.forced(&body, started.elapsed()),
-                    Err(Unwound::Cancelled) => return Some(Err(DriverError::Cancelled)),
+                    Err(Unwound::Cancelled(_)) => return Some(Err(DriverError::Cancelled)),
                     Err(Unwound::Panicked(message)) => {
                         if let Err(cancelled) = log_panic(db, unit, "forcing", &message) {
                             return Some(Err(cancelled));
                         }
                         // Relaxed: the decrement below releases it to the
                         // worker that empties the slot.
-                        self.panicked[body.slot].store(true, Ordering::Relaxed);
                         self.meter.failed(body.slot);
                     }
                 }
@@ -213,12 +205,14 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
             Task::Collect(slot) => slot,
         };
         let unit = self.plan.slots[slot].unit;
-        let report = if self.panicked[slot].load(Ordering::Relaxed) {
-            panicked_unit(db, unit, Duration::ZERO)
-        } else {
-            (self.collect)(db, unit)
-        };
-        Some(report.map(|report| (slot, report)))
+        Some((self.collect)(db, unit).and_then(|mut report| {
+            let preparation_failed =
+                self.plan.panicked[slot] || self.meter.unreliable[slot].load(Ordering::Relaxed);
+            if preparation_failed && !report.partial {
+                mark_unit_panicked(db, &mut report)?;
+            }
+            Ok((slot, report))
+        }))
     }
 }
 
@@ -618,8 +612,8 @@ mod tests {
     #[test]
     fn a_one_time_panic_is_reported_even_when_a_retry_would_succeed() {
         let (db, units) = files(&[
-            "interface Bad { default int f() { return 1; } }",
-            "interface Uncosted { default int g() { return 2; } }",
+            "interface Bad { default int f() { return true; } }",
+            "interface Uncosted { default void g() { undefined(); } }",
             "interface Good { default void h() { undefined(); } }",
         ]);
         let (bad, uncosted) = (units[0], units[1]);
@@ -657,10 +651,14 @@ mod tests {
             .unwrap();
 
             assert!(reports.iter().map(|r| r.unit).eq(units.iter().copied()));
-            assert!(is_internal_error(&reports[0]));
-            assert!(is_internal_error(&reports[1]));
+            for (report, healthy_code) in reports.iter().zip(["J08001", "J06005"]) {
+                assert!(report.partial);
+                let mut codes: Vec<_> = report.diagnostics.iter().map(|d| d.code()).collect();
+                codes.sort_unstable();
+                assert_eq!(codes, [healthy_code, "J90001"]);
+            }
             assert!(!reports[2].diagnostics.is_empty());
-            assert!(!is_internal_error(&reports[2]));
+            assert!(!reports[2].partial);
         }
     }
 
@@ -696,7 +694,11 @@ mod tests {
                         if unit == collected {
                             panic!("collection broke");
                         }
-                        crate::all_diagnostics(db, unit)
+                        crate::compute_file_diagnostics(
+                            db,
+                            unit,
+                            vlie_salsa::AvailabilityLevel::FullSemantic,
+                        )
                     })
                 },
                 |_, _| {},
@@ -809,7 +811,11 @@ mod tests {
                         if unit == units[0] {
                             std::panic::resume_unwind(Box::new(salsa::Cancelled::Local));
                         }
-                        crate::all_diagnostics(db, unit)
+                        crate::compute_file_diagnostics(
+                            db,
+                            unit,
+                            vlie_salsa::AvailabilityLevel::FullSemantic,
+                        )
                     })
                 },
                 |index, _| delivered.push(index),

@@ -40,8 +40,9 @@ When semantic data is not ready, a service function MUST return its partial resu
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-analysis/src/driver/unit.rs, crates/vlie-analysis/src/driver/longest_first.rs, crates/vlie-service/src/diagnostics.rs, crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/delivery/push.rs, crates/vlie-lsp/src/diagnostics.rs, src/lib.rs, src/watch/session.rs, src/fmt/organize.rs, src/output/tests.rs]
 
 When one diagnostic category panics, the service layer MUST return the diagnostics of the categories that completed and mark the response partial.
 
