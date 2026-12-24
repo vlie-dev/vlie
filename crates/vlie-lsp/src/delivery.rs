@@ -779,6 +779,7 @@ mod tests {
         let mut view = UnitReport {
             unit: file,
             partial: false,
+            capped: false,
             diagnostics: [vlie_common::Diagnostic::new(
                 DiagnosticKind::JInternalError,
                 rowan::TextRange::up_to(5.into()),
@@ -1095,6 +1096,62 @@ mod tests {
         })
         .await
         .expect("background job snapshots settled");
+    }
+
+    #[tokio::test]
+    async fn pull_after_slow_warm_keeps_syntax_cap() {
+        for (path, language_id, text) in [
+            (
+                "/w/A.java",
+                gen_lsp_types::LanguageKind::Java,
+                "class A { int n = true; }",
+            ),
+            (
+                "/w/A.kt",
+                gen_lsp_types::LanguageKind::from("kotlin"),
+                "val n: Int = true",
+            ),
+        ] {
+            let mut state = ServerState::for_test();
+            state.delivery.mode = Mode::Pull;
+            state
+                .db
+                .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+            state
+                .db
+                .set_parse_observations(vlie_salsa::FullParseObservations::with_elapsed(|_| {
+                    Duration::from_secs(6)
+                }));
+            let doc_uri = uri::from_path(std::path::Path::new(path));
+            state.did_open(gen_lsp_types::DidOpenTextDocumentParams {
+                text_document: gen_lsp_types::TextDocumentItem {
+                    uri: doc_uri,
+                    language_id,
+                    version: 1,
+                    text: text.to_owned(),
+                },
+            });
+            wait_for_snapshots(&state).await;
+            let id = state.vfs.lookup(std::path::Path::new(path)).unwrap();
+            let views = sources(&state.db, &state.vfs.ids_of(id)).unwrap();
+            assert!(
+                state
+                    .db
+                    .full_parse_observations()
+                    .is_slow(id, views[0].content_hash(&state.db))
+            );
+            assert!(
+                file_diagnostics(
+                    &state.db,
+                    &views,
+                    state.delivery.config,
+                    state.delivery.rendering
+                )
+                .items
+                .is_empty(),
+                "{path}"
+            );
+        }
     }
 
     /// REQ-8797, REQ-9858: `didOpen` computes diagnostics immediately without

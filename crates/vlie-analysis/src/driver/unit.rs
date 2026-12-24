@@ -84,6 +84,7 @@ impl<'db> StageFailures<'db> {
         crate::DiagnosticReport {
             diagnostics: Arc::from(diagnostics),
             partial,
+            capped: false,
         }
     }
 }
@@ -173,6 +174,7 @@ where
         unit,
         diagnostics: report.diagnostics,
         partial: report.partial,
+        capped: report.capped,
         elapsed,
     })
 }
@@ -223,6 +225,7 @@ fn panicked_unit(
         unit,
         diagnostics: Arc::from([]),
         partial: false,
+        capped: false,
         elapsed,
     };
     mark_unit_panicked(db, &mut report)?;

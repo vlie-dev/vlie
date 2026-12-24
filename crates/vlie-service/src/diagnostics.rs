@@ -102,6 +102,7 @@ pub fn compute_file_diagnostics(
     DiagnosticReport {
         diagnostics: diagnostics.into(),
         partial: false,
+        capped: false,
     }
 }
 
@@ -152,6 +153,7 @@ mod tests {
             DiagnosticReport {
                 diagnostics: vlie_parser::queries::syntax_diagnostics(db.db(), file),
                 partial: true,
+                capped: false,
             }
         });
         assert!(!called.get());
@@ -178,6 +180,7 @@ mod tests {
                 DiagnosticReport {
                     diagnostics: vlie_parser::queries::syntax_diagnostics(db.db(), file),
                     partial: true,
+                    capped: false,
                 }
             });
             assert!(called.get());

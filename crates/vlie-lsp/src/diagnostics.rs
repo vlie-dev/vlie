@@ -439,12 +439,14 @@ mod tests {
                 unit: primary,
                 diagnostics: Arc::from([Diagnostic::new(DiagnosticKind::JInternalError, range)]),
                 partial: true,
+                capped: false,
                 elapsed: std::time::Duration::ZERO,
             },
             UnitReport {
                 unit: secondary,
                 diagnostics: Arc::from([Diagnostic::new(DiagnosticKind::TypeMismatch, range)]),
                 partial: false,
+                capped: false,
                 elapsed: std::time::Duration::ZERO,
             },
         ];

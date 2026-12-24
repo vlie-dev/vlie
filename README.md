@@ -102,6 +102,9 @@ asks to sync it. With `vlie.sync` set to `"automatic"`, a trusted folder syncs a
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as JSON
 (node kinds and byte ranges) without running analysis.
 
+Files whose parse reaches the 100-error budget or takes more than five seconds
+receive syntax diagnostics only for that file content, in both the CLI and editor.
+
 If a diagnostic stage panics, Vlie keeps the findings from stages that
 complete. `vlie check` labels the affected file’s findings
 `[partial analysis]`. The language server marks a partial file report

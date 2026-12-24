@@ -45,6 +45,8 @@ pub struct UnitReport {
     pub diagnostics: Arc<[Diagnostic]>,
     /// A panic interrupted some of the unit's diagnostic work.
     pub partial: bool,
+    /// Per-file availability was reduced by a parse cap.
+    pub capped: bool,
     /// Wall time for this unit alone.
     ///
     /// Salsa memoizes across units, so a shared dependency's cost lands on

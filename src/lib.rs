@@ -6,6 +6,7 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | One missing JDK reports once across modules and compilations. | configuration, project-model or command-line parsing | REQ-7514 | `tests::check_reports_one_missing_jdk_for_all_module_compilations` |
+//! | CLI collection and class-file diagnostics skip inference for capped files. | property over generated input | REQ-8742 | `tests::capped_file_collection_never_forces_inference` |
 //! | Every CLI output format identifies partial analysis. | an error path that no source file can reach | REQ-1228 | `output::tests::cli_formats_surface_partial_analysis` |
 //! | A partial view marks the merged CLI findings and removes their JSON fixes. | an error path that no source file can reach | REQ-1228 | `tests::one_partial_view_marks_cli_findings_and_clears_json_fixes` |
 //! | Watch batches mark partial findings until the file recovers. | an error path that no source file can reach | REQ-1228 | `watch::session::tests::watch_batch_marks_partial_findings_in_json_until_analysis_recovers` |
@@ -1305,7 +1306,7 @@ impl Reporter<'_> {
             out.push((file_id, reported));
         }
         let shown = &mut out[start..];
-        if self.fixes && !report.partial && !shown.is_empty() {
+        if self.fixes && !report.partial && !report.capped && !shown.is_empty() {
             let options =
                 fmt::options_or_default(self.formats, self.vfs.file_path(file_id), language);
             let fixes = output::quick_fixes(
@@ -1351,6 +1352,7 @@ fn collect_with(
                 unit: sf,
                 diagnostics: report.diagnostics,
                 partial: report.partial,
+                capped: report.capped,
                 elapsed: std::time::Duration::ZERO,
             },
             &mut diagnostics,
@@ -1551,13 +1553,11 @@ fn collect_with_timings_sweeping(
             formats: &formats,
         };
         for (report, &(at, file_id, sf)) in reports.iter().zip(&wave) {
-            if !report.partial {
-                completed.record_file(db, sf);
-            }
+            completed.record_report(db, report);
             timings_of[at] = Some(FileTiming {
                 path: vfs.file_path(file_id).to_path_buf(),
                 lines: sf.content(db).lines().count(),
-                bodies: if report.partial {
+                bodies: if report.partial || report.capped {
                     0
                 } else {
                     vlie_hir::file_functions(db, sf).len()
@@ -1650,7 +1650,7 @@ fn collect_with_timings(
             lines: sf.content(db).lines().count(),
             // Read after analysis, so the body list is already memoized and this
             // reads the memo rather than re-lowering.
-            bodies: if report.partial {
+            bodies: if report.partial || report.capped {
                 0
             } else {
                 vlie_hir::file_functions(db, sf).len()
@@ -1689,7 +1689,7 @@ fn compilation_reports<'a>(
     // set. Skip revisiting known failures while still checking those files.
     let partial: rustc_hash::FxHashSet<_> = reports
         .iter()
-        .filter(|report| report.partial)
+        .filter(|report| report.partial || report.capped)
         .map(|report| report.unit.file_id(db))
         .collect();
     let class_file_diags = if partial.is_empty() {
@@ -2997,6 +2997,59 @@ public class MyBundle {
         (tmp, loaded)
     }
 
+    #[test]
+    fn capped_file_collection_never_forces_inference() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let text = format!(
+            "class A {{ void f() {{ {} }} int bad = true; }}",
+            "int x = ; ".repeat(101)
+        );
+        std::fs::write(tmp.path().join("A.java"), text).unwrap();
+        let (loaded, _) = load(tmp.path(), None, Some(1), None, &mut |_| {}).unwrap();
+        let Loaded {
+            db,
+            vfs,
+            project_root,
+            files_indexed: files,
+            jobs,
+            memo_budget,
+            diet_trees,
+            ..
+        } = loaded;
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = db.rebuild_into(VlieDatabase::with_logs(logs.clone()));
+        let config = db.diagnostics_config().unwrap();
+        let waves = Waves {
+            fixes: false,
+            size: Waves::CHECK_SIZE,
+            store: None,
+            costs: None,
+            files: &files,
+            memo_budget,
+            diet_trees,
+            ceiling: RebuildCeiling::CHECK,
+        };
+        *logs.lock() = Some(Vec::new());
+        let (findings, timings) = collect_with_timings_sweeping(
+            &mut db,
+            &vfs,
+            &project_root,
+            &files,
+            config,
+            jobs,
+            &waves,
+        )
+        .unwrap();
+        assert!(!findings.is_empty());
+        assert!(timings.iter().all(|timing| timing.bodies == 0));
+        let (_, timings) =
+            collect_with_timings(&db, &vfs, &project_root, &files, config, jobs).unwrap();
+        assert!(timings.iter().all(|timing| timing.bodies == 0));
+        assert!(vlie_analysis::class_file_diagnostics(&db).is_empty());
+        let queries = logs.lock().take().unwrap().join("\n");
+        assert!(!queries.contains("inference("), "{queries}");
+    }
+
     /// A canceled batch checked nothing, so the collector `vlie check` runs
     /// fails with the cancellation instead of returning an empty, clean
     /// result (REQ-3227).
@@ -3130,6 +3183,7 @@ public class MyBundle {
                 unit: sources[0],
                 diagnostics: Arc::from([Diagnostic::new(DiagnosticKind::UnusedImport, range)]),
                 partial: false,
+                capped: false,
                 elapsed: std::time::Duration::ZERO,
             },
             &mut findings,
@@ -3147,6 +3201,7 @@ public class MyBundle {
                     Diagnostic::new(DiagnosticKind::JInternalError, range),
                 ]),
                 partial: true,
+                capped: false,
                 elapsed: std::time::Duration::ZERO,
             },
             &mut findings,
