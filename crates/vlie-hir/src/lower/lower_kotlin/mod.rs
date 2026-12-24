@@ -348,9 +348,6 @@ pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
             node,
         )
     });
-    let states_return_type = node
-        .children_with_tokens()
-        .any(|c| c.kind() == SyntaxKind::COLON);
     let result = ctx.alloc_expr_with_ptr(
         Expr::Lambda {
             params,
@@ -362,11 +359,35 @@ pub(super) fn lower_kt_fun_decl_as_lambda<'db>(
         },
         node,
     );
-    if has_expression_body && !states_return_type {
-        ctx.source_map.implicit_return_funs.insert(result);
+    if has_expression_body && !states_return_type(node) {
+        ctx.source_map
+            .implicit_return_funs
+            .insert(result, param_list_end(node));
     }
     ctx.pop_scope(); // Lambda scope
     result
+}
+
+/// Whether the function `node` writes a return type after a `:`.
+fn states_return_type(node: &SyntaxNode) -> bool {
+    node.children_with_tokens()
+        .any(|c| c.kind() == SyntaxKind::COLON)
+}
+
+/// The end of the parameter list of the function `node`.
+fn param_list_end(node: &SyntaxNode) -> Option<rowan::TextSize> {
+    child_node(node, SyntaxKind::KT_PARAM_LIST).map(|list| list.text_range().end())
+}
+
+/// [`crate::BodySourceMap::implicit_return_anchor`] of the declaration
+/// `node`, which has an expression body when `has_expression_body`.
+pub(crate) fn implicit_return_anchor(
+    node: &SyntaxNode,
+    has_expression_body: bool,
+) -> Option<rowan::TextSize> {
+    (node.kind() == SyntaxKind::KT_FUN_DECL && has_expression_body && !states_return_type(node))
+        .then(|| param_list_end(node))
+        .flatten()
 }
 
 /// The receiver type, type parameters, parameter defaults and `vararg` that

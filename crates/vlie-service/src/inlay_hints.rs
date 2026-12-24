@@ -7,10 +7,11 @@
 //!
 //! The hints read only what inference recorded for the bodies the requested
 //! range touches. A binding's type comes from `binding_types`, a property's
-//! from its value or getter, and an implicit `it`'s from its lambda's function
-//! type. Parameter hints read the call's resolution. Each label part that
-//! shows a class names it, so the editor can lead from `Helper` in
-//! `: Map<String, Helper>` to its declaration.
+//! from its value or getter, an expression-bodied function's from its body,
+//! and an implicit `it`'s from its lambda's function type. Parameter hints
+//! read the call's resolution. Each label part that shows a class names it,
+//! so the editor can lead from `Helper` in `: Map<String, Helper>` to its
+//! declaration.
 
 use std::sync::Arc;
 
@@ -230,6 +231,10 @@ fn touches(body: &BodyWithSourceMap<'_>, range: TextRange) -> bool {
     body.source_map.expr_map.keys().any(|ptr| near(ptr.range))
         || body.source_map.binding_names.values().any(|r| near(*r))
         || body.source_map.implicit_property_name.is_some_and(near)
+        || body
+            .source_map
+            .implicit_return_anchor
+            .is_some_and(|at| near(TextRange::empty(at)))
 }
 
 struct Hinter<'a, 'db> {
@@ -241,8 +246,8 @@ struct Hinter<'a, 'db> {
 }
 
 impl<'db> Hinter<'_, 'db> {
-    /// A hint after each binding whose declaration writes no type, and an
-    /// `it` hint in each Kotlin lambda that names no parameter.
+    /// A hint after each binding or parameter list whose declaration writes
+    /// no type, and an `it` hint in each Kotlin lambda that names no parameter.
     fn type_hints(&self, out: &mut Vec<InlayHint>) {
         let inference = vlie_infer::inference(self.db, self.func);
         let source = &self.body.source_map;
@@ -250,6 +255,19 @@ impl<'db> Hinter<'_, 'db> {
         for value in vlie_hir::class_init_property_values(self.db, self.func) {
             let body = vlie_hir::function_body(self.db, value);
             self.property_hint(value, body.source_map.implicit_property_name, out);
+        }
+        if let Some(at) = source.implicit_return_anchor
+            && let Some(ty) = vlie_infer::fn_inferred_return_type(self.db, self.func)
+        {
+            self.push_type_hint(out, at, ty);
+        }
+        for (lambda, at) in &source.implicit_return_funs {
+            if let Some(at) = at
+                && let Expr::Lambda { body, .. } = &self.body.body.exprs[*lambda]
+                && let Some(ty) = inference.expr_types.get(*body)
+            {
+                self.push_type_hint(out, *at, ty);
+            }
         }
         let mut untyped: Vec<BindingId<'db>> = Vec::new();
         for (_, stmt) in self.body.body.stmts.iter() {
@@ -552,4 +570,47 @@ fn shown(db: &dyn Db, ty: Type<'_>) -> bool {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use vlie_salsa::TestDb;
+
+    use super::*;
+
+    /// An `it` hint goes right after its lambda's `{`, past the trivia the
+    /// lambda node's range starts with.
+    #[test]
+    fn an_it_hint_goes_after_the_lambdas_brace() {
+        let text = "fun f() {\n    val h: (Int) -> Int = /* one */ { 2 }\n    listOf(1).map  {\n it }\n}\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let root = SyntaxNode::new_root(
+            vlie_parser::queries::full_cst(db.db(), file)
+                .green()
+                .clone(),
+        );
+        let braces: Vec<usize> = text
+            .match_indices('{')
+            .skip(1)
+            .map(|(at, _)| at + 1)
+            .collect();
+        let mut found = Vec::new();
+        for func in crate::navigation::file_bodies(db.db(), file) {
+            let body = vlie_hir::function_body(db.db(), func);
+            for (expr, data) in body.body.exprs.iter() {
+                if !matches!(data, Expr::Lambda { .. }) {
+                    continue;
+                }
+                let ptr = body
+                    .source_map
+                    .expr_map_back
+                    .get(expr)
+                    .unwrap()
+                    .as_ref()
+                    .unwrap();
+                found.push(lambda_brace_end(&root, ptr.range).map(usize::from));
+            }
+        }
+        found.sort();
+        assert_eq!(found, braces.iter().map(|&b| Some(b)).collect::<Vec<_>>());
+    }
+}

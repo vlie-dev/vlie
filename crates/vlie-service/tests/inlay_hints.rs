@@ -1,11 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Inlay hint tests.
+//! Inlay hints through the service API (SPC-0860).
 
-use vlie_salsa::TestDb;
-
-use super::*;
+use rowan::{TextRange, TextSize};
+use vlie_salsa::{SourceFile, TestDb};
+use vlie_service::inlay_hints::{HintKind, HintKinds, inlay_hints};
 
 /// Each hint as the five characters of the ASCII text before it and its
 /// label.
@@ -57,8 +57,9 @@ fn java_var_and_lambda_parameters_get_their_types() {
 }
 
 /// REQ-8481, REQ-8482: a Kotlin local, a destructuring entry and a
-/// lambda parameter get their types. An implicit `it` gets none until
-/// inference types it (BUG-0832), so its lambda shows no hint.
+/// lambda parameter get their types, as each expression-bodied
+/// `component` function does. An implicit `it` gets the parameter type
+/// of its lambda's expected function type.
 #[test]
 fn kotlin_locals_and_lambdas_get_their_types() {
     let text = "class Box\nclass Pair(val a: Box, val b: Box) {\n    operator fun component1() = a\n    operator fun component2() = b\n}\nfun f(p: Pair) {\n    val n = 1\n    val typed: Int = 2\n    val (x, y) = p\n    val g: (Box) -> Int = { s -> 1 }\n    val h: (Box) -> Int = { 2 }\n}\n";
@@ -68,49 +69,11 @@ fn kotlin_locals_and_lambdas_get_their_types() {
     let found = labels(&db, file);
     assert_eq!(
         found,
-        [": Int", ": Box", ": Box", ": Box", "it: Box"],
+        [
+            ": Box", ": Box", ": Int", ": Box", ": Box", ": Box", "it: Box"
+        ],
         "{found:?}"
     );
-}
-
-/// An `it` hint goes right after its lambda's `{`, past the trivia the
-/// lambda node's range starts with.
-#[test]
-fn an_it_hint_goes_after_the_lambdas_brace() {
-    let text =
-        "fun f() {\n    val h: (Int) -> Int = /* one */ { 2 }\n    listOf(1).map  {\n it }\n}\n";
-    let mut db = TestDb::new();
-    let file = db.add_kotlin(text).0;
-    db.seal_workspace();
-    let root = SyntaxNode::new_root(
-        vlie_parser::queries::full_cst(db.db(), file)
-            .green()
-            .clone(),
-    );
-    let braces: Vec<usize> = text
-        .match_indices('{')
-        .skip(1)
-        .map(|(at, _)| at + 1)
-        .collect();
-    let mut found = Vec::new();
-    for func in crate::navigation::file_bodies(db.db(), file) {
-        let body = vlie_hir::function_body(db.db(), func);
-        for (expr, data) in body.body.exprs.iter() {
-            if !matches!(data, Expr::Lambda { .. }) {
-                continue;
-            }
-            let ptr = body
-                .source_map
-                .expr_map_back
-                .get(expr)
-                .unwrap()
-                .as_ref()
-                .unwrap();
-            found.push(lambda_brace_end(&root, ptr.range).map(usize::from));
-        }
-    }
-    found.sort();
-    assert_eq!(found, braces.iter().map(|&b| Some(b)).collect::<Vec<_>>());
 }
 
 #[test]
