@@ -362,8 +362,8 @@ pub struct InferenceExtras<'db> {
     /// the call completes.
     pub lambdas_called_in_place: SparseSet<ExprId<'db>>,
     /// The receiver of each Kotlin function literal that has one, by the
-    /// scope of the literal's body, in a body that declares classes: a
-    /// member of such a class inside the literal has it for a receiver too.
+    /// scope of the literal's body. A member of a class declared inside the
+    /// literal has it for a receiver too, and completion offers its members.
     pub lambda_receivers: SparseMap<ScopeIdx<'db>, Type<'db>>,
     /// The Kotlin lambdas that give no value: their function type, or the
     /// method of the interface they convert to, returns `Unit` or `void`.

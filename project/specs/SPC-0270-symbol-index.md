@@ -93,6 +93,10 @@ pub fn index_builds() -> IndexBuilds;
 // crates/vlie-stubs/src/library_callables.rs
 impl LibraryCallables {
  pub fn named(&self, name: &str) -> impl Iterator<Item = LibraryCallable<'_>>;
+ pub fn without_receiver<F: Fn(&str) -> bool>(
+ &self,
+ keep: F,
+ ) -> impl Iterator<Item = LibraryCallable<'_>>;
  pub fn extensions_on(
  &self,
  receiver: &str,
@@ -109,6 +113,11 @@ pub fn unit_files<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<[FileId]>;
 
 // crates/vlie-def/src/source_callables.rs
 pub fn source_callables_named<'db>(db: &'db dyn Db, name: &str) -> Vec<SourceCallable<'db>>;
+
+pub fn source_callables_without_receiver<'db>(
+ db: &'db dyn Db,
+ keep: &dyn Fn(&str) -> bool,
+) -> Vec<(&'db str, SourceCallable<'db>)>;
 
 pub fn source_extensions_on<'db>(
  db: &'db dyn Db,
@@ -400,7 +409,12 @@ start from.
   one only where `can_read_internal` allows. A library declaration must
   be in the copy of its facade that the file's class view reads, and an
   internal one in a friend archive. A Java file gets nothing, because it
-  reads the facade classes.
+  reads the facade classes. Name completion also needs every name a
+  typed prefix matches, which `callables::kotlin_top_levels` reads under
+  the same rules: it takes a predicate on the name and walks every entry
+  that is no extension, in each workspace table
+  (`source_callables_without_receiver`) and each archive's
+  (`without_receiver`).
 - **Receiver lookup**: The query looks up the keys of the type's class,
   of each supertype, and of `kotlin.Any` last. A Java collection is
   looked up under its mutable Kotlin name and then its key, so an
@@ -415,9 +429,11 @@ start from.
   `vlie_infer::extension_overloads` does.
 - **Consumers**: Signature help (`SPC-0310`) finds the top-level
   functions and extensions in scope through it, completion (`SPC-0300`)
-  the extensions on a receiver and the functions and properties a bare
-  `::` can refer to, and go-to-definition on an import (`SPC-0280`)
-  finds the functions, properties and typealias the import names.
+  the extensions on a receiver (an implicit lambda receiver's among
+  them), the functions and properties a bare `::` can refer to, and the
+  top-level declarations a plain name can mean, and go-to-definition on
+  an import (`SPC-0280`) finds the functions, properties and typealias
+  the import names.
 
 ### Declaration fingerprint (`crates/vlie-service/src/declarations.rs`)
 

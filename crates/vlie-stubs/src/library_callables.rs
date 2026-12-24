@@ -195,6 +195,21 @@ impl LibraryCallables {
             .filter(move |found| keep(found.package))
     }
 
+    /// The declarations that are no extension and whose name `keep` accepts,
+    /// by name.
+    pub fn without_receiver<'a, F>(
+        &'a self,
+        keep: F,
+    ) -> impl Iterator<Item = LibraryCallable<'a>> + use<'a, F>
+    where
+        F: Fn(&str) -> bool,
+    {
+        self.entries
+            .iter()
+            .filter(move |entry| entry.receiver.is_none() && keep(&entry.name))
+            .filter_map(|entry| self.callable(entry))
+    }
+
     /// The extensions on the class whose [`receiver_key`] is `receiver`, by
     /// name: those named `name`, or all of them without one.
     pub fn extensions_on<'a>(

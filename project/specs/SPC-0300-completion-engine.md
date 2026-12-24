@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/registration.rs` |
-| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                            |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/registration.rs` |
+| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                        |
 
 ## Scope
 
@@ -310,17 +310,19 @@ Each `Context` gathers candidates from the database:
 - **`Import`**: offers the next package segment
   (`CompletionKind::Module`) or type under `qualifier` from workspace
   types and `classpath_types`.
-- **`Type`**: gathers workspace types (same-file `+40`, imported `+30`,
-  same-package `+20`, other top-level or accessible nested member types
-  as qualified imports `+5` per `REQ-9334`), classpath types from
-  `classpath_types` (excluding JDK internal packages and Kotlin `*Kt`
-  file facades; top-level types of the file's own package score `+20`
-  and of an implicit package `+30`, others `+5`; the implicit packages
-  are `java.lang` in Java and `TargetPlatform::kotlin_imports` in
-  Kotlin; a type whose simple name another named import holds scores
-  `+5` and carries its qualified name as the inserted text), and in both
-  languages the member types declared or inherited by enclosing classes
-  (`enclosing_member_types`, `REQ-9338`, JLS 8.5).
+- **`Type`**: in a Kotlin file, the typealiases that the callable index
+  finds (below) join the list. It gathers workspace types (same-file
+  `+40`, imported `+30`, same-package `+20`, other top-level or
+  accessible nested member types as qualified imports `+5` per
+  `REQ-9334`), classpath types from `classpath_types` (excluding JDK
+  internal packages and Kotlin `*Kt` file facades; top-level types of
+  the file's own package score `+20` and of an implicit package `+30`,
+  others `+5`; the implicit packages are `java.lang` in Java and
+  `TargetPlatform::kotlin_imports` in Kotlin; a type whose simple name
+  another named import holds scores `+5` and carries its qualified name
+  as the inserted text), and in both languages the member types declared
+  or inherited by enclosing classes (`enclosing_member_types`,
+  `REQ-9338`, JLS 8.5).
 - **`Name`**: combines:
 
 1. Locals and parameters (`+50`) come from the scope in force at the
@@ -358,21 +360,67 @@ Each `Context` gathers candidates from the database:
    initializers and `init` blocks, completes as a parameter. In a Kotlin
    extension function, the members of the extension receiver that a bare
    name reaches there are offered as members.
-2. Members of enclosing classes (innermost first, `-5` per nesting
+2. In Kotlin, the members of each implicit lambda receiver in force
+   (`completion::implicit`), innermost first, `-5` per level. The
+   receivers are those inference gave the function literals around the
+   cursor (`InferenceResult::lambda_receiver`), including the literals
+   around the class whose member the cursor's body is. A receiver whose
+   class shares a `@DslMarker` annotation with a nearer lambda receiver
+   is hidden, as are the members of an enclosing class that shares one.
+   A nullable receiver offers no member, since a bare name can't reach
+   one. A local hides a property or field of its name.
+3. Members of enclosing classes (innermost first, `-5` per nesting
    level).
-3. All `Type` candidates (including `enclosing_member_types` in both
+4. All `Type` candidates (including `enclosing_member_types` in both
    languages).
-4. `JAVA_KEYWORDS` or `KOTLIN_KEYWORDS` (base score `0`).
+5. In Kotlin, the top-level functions, properties and typealiases of the
+   callable index (`completion::top_level`, `SPC-0270`) whose name the
+   typed prefix matches, from the workspace and the classpath, as far as
+   the file's compilation reads and may refer to them. Extensions are
+   offered for the implicit lambda receivers only, under their own name
+   or an import alias: those on the receiver's class, a supertype or
+   `Any` that also take the receiver by its type arguments, bounds and
+   nullability (`vlie_infer::extensions_accepting`, the check member
+   completion uses). Every receiver in force is asked, so an outer one
+   can take an extension that an inner one of the same class can't. A
+   typealias has its own `CompletionKind::TypeAlias`, which the LSP
+   sends as a class: the classpath's nameability check and the
+   deduplication never take it for a class of the same qualified name.
+6. `JAVA_KEYWORDS` or `KOTLIN_KEYWORDS` (base score `0`).
+
+A top-level declaration of the file's own package (`+20`), or one that a
+named, star or default import brings in (`+30`), needs no import. Any
+other carries the import of its qualified name (`+5`), or, where another
+named import holds the simple name, inserts the qualified name, in the
+text and in the snippet alike, a segment that is no identifier in
+backticks. A declaration of the root package isn't offered to a file of
+another package, and an extension that only a qualified name could reach
+isn't offered. A declaration imported under an alias is offered by the
+alias. An extension that needs no import is a `Member` candidate
+(`+35`).
+
+The overloads of one top-level name in one package are one item. An item
+starts with the declaration's qualified name alone, and the ranking
+reads the signature, snippet, location and deprecation of the items it
+walks to fill the list, because reading them decodes class files. A
+function's detail is its signature and package, with the number of
+further overloads, and several overloads insert `name($0)`. The
+deprecation penalty and the usage points of these items apply once they
+are read, and the list is sorted again.
+
+Names in a Kotlin string template, `${…}` or `$name`, are expression
+positions like any other; only the literal text of a string offers
+nothing.
 
 Each `Name` candidate belongs to one locality group, which the ranking
 places before every candidate of a farther group (`REQ-8775`):
 
-| Group    | Members                                                                                                                                                                                                                                                        | Band    |
-| -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| `Scope`  | Locals and parameters in scope, and keywords the typed prefix starts                                                                                                                                                                                           | `+3000` |
-| `Member` | Members of enclosing classes, the extension receiver's members, the member types that enclosing classes declare or inherit, and every keyword while no prefix is typed                                                                                         | `+2000` |
-| `Near`   | Types the file names without an import: its own, its package's (workspace and classpath), the imported ones, and the implicit ones (`java.lang` in Java; `kotlin`, `kotlin.collections`, `kotlin.text` and the other Kotlin default-import packages in Kotlin) | `+1000` |
-| `Remote` | Types that carry an import, or that carry the qualified name because a named import holds the same simple name (an implicit or same-package type that import shadows included), and keywords that match only by scattered letters of a typed prefix            | `0`     |
+| Group    | Members                                                                                                                                                                                                                                                                                   | Band    |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| `Scope`  | Locals and parameters in scope, and keywords the typed prefix starts                                                                                                                                                                                                                      | `+3000` |
+| `Member` | Members of enclosing classes and of implicit lambda receivers, the extensions of those lambda receivers that need no import, the extension receiver's members, the member types that enclosing classes declare or inherit, and every keyword while no prefix is typed                     | `+2000` |
+| `Near`   | Types and top-level declarations the file names without an import: its own, its package's (workspace and classpath), the imported ones, and the implicit ones (`java.lang` in Java; `kotlin`, `kotlin.collections`, `kotlin.text` and the other Kotlin default-import packages in Kotlin) | `+1000` |
+| `Remote` | Types and top-level declarations that carry an import, or that carry the qualified name because a named import holds the same simple name (an implicit or same-package type that import shadows included), and keywords that match only by scattered letters of a typed prefix            | `0`     |
 
 The band is added to the candidate's score, so the group decides the
 order whatever the expected-type, usage, depth, deprecation and
@@ -509,9 +557,10 @@ sum of its locality band (`Name` context only, see above) and:
 | Local variable or parameter                            | `+50`                                      |
 | Member of receiver / own class / same-file type        | `+40`                                      |
 | Inherited member                                       | `+35`                                      |
-| Imported or implicit (`java.lang` / `kotlin`) type     | `+30`                                      |
-| Same-package type                                      | `+20`                                      |
-| Type requiring an import (or FQN on clash)             | `+5`                                       |
+| Imported or implicit (`java.lang` / `kotlin`) name     | `+30`                                      |
+| Same-package type or top-level declaration             | `+20`                                      |
+| Type or declaration requiring an import (or FQN)       | `+5`                                       |
+| Extension of a lambda receiver that needs no import    | `+35`                                      |
 | Extension in scope, or declared by the project         | `+30` less the name's length, at most `20` |
 | Library extension requiring an import                  | `+5`                                       |
 | Top-level function or property after a bare `::`       | `+30`                                      |

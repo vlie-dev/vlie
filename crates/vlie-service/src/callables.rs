@@ -128,6 +128,26 @@ pub fn kotlin_callables<'db>(
     out
 }
 
+/// The declarations [`kotlin_callables`] would find under any name `keep`
+/// accepts, leaving out the extensions, which only a receiver reaches.
+pub(crate) fn kotlin_top_levels<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    keep: &dyn Fn(&str) -> bool,
+) -> Vec<KotlinCallable<'db>> {
+    if !file.language(db).is_kotlin() {
+        return Vec::new();
+    }
+    let from = file.file_id(db);
+    let mut out: Vec<_> = vlie_def::source_callables_without_receiver(db, keep)
+        .into_iter()
+        .filter_map(|(name, found)| source_callable(db, from, name, found))
+        .collect();
+    Archives::of(db, view_of(db, file))
+        .read(&mut out, |index| index.callables().without_receiver(keep));
+    out
+}
+
 /// The declaration `found` as `from` refers to it, or `None` when `from`
 /// can't.
 fn source_callable<'db>(

@@ -78,8 +78,10 @@ engine (`TypeRefinementMap`) shared by Java and Kotlin. It is a child of
   so the expected `T. -> R` receiver is on `expected_stack` when
   `schedule_lambda` runs. `InferenceContext::fixup` keeps the solved
   receiver types of `lambda_receiver_scopes` as
-  `InferenceExtras::lambda_receivers` where the body declares a local or
-  anonymous class, whose members have those receivers too.
+  `InferenceExtras::lambda_receivers`, which the members of a local or
+  anonymous class read, since they have those receivers too, and which
+  name completion reads (`SPC-0300`). A receiver that still holds an
+  inference variable is left out.
 - The DSL-marker restriction covers every implicit receiver at a use,
   those of function literals included (`REQ-2525`). `check_dsl_scopes`
   (`walk/dsl_scope.rs`) runs after the walk over each bare name and

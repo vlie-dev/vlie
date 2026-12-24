@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# mise reads GitHub's release API to install some tools. `mise-action` keeps its
+# token to its own step, and unauthenticated calls from a shared runner get 403.
+env:
+  MISE_GITHUB_TOKEN: ${{ github.token }}
+
 jobs:
   clients:
     runs-on: ubuntu-24.04

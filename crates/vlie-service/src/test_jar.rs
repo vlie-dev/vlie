@@ -56,6 +56,41 @@ pub(crate) fn nameless_box_class(source_file: &str) -> Vec<u8> {
     out
 }
 
+/// A jar in `dir` holding the package-private class `binary`, such as
+/// `p/Hidden`, with no members.
+pub(crate) fn package_private_class(dir: &std::path::Path, binary: &str) -> std::path::PathBuf {
+    let utf8 = |s: &str| {
+        let mut e = vec![1];
+        e.extend((s.len() as u16).to_be_bytes());
+        e.extend(s.as_bytes());
+        e
+    };
+    let pool = [
+        utf8(binary),
+        vec![7, 0, 1],
+        utf8("java/lang/Object"),
+        vec![7, 0, 3],
+    ];
+    let mut class = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 69];
+    class.extend((pool.len() as u16 + 1).to_be_bytes());
+    for entry in &pool {
+        class.extend(entry);
+    }
+    // `ACC_SUPER` alone, then this class, its superclass and no interfaces,
+    // fields, methods or attributes.
+    class.extend([0, 0x20, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0]);
+    let jar = dir.join("hidden.jar");
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+    zip.start_file(
+        format!("{binary}.class"),
+        zip::write::SimpleFileOptions::default(),
+    )
+    .unwrap();
+    zip.write_all(&class).unwrap();
+    zip.finish().unwrap();
+    jar
+}
+
 /// A database holding a Java file `text`, with the nameless jar on its
 /// classpath beside a `-sources.jar` holding `source` when one is given. The
 /// directory holds the jars and must outlive the database's use of them.
