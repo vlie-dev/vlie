@@ -2,7 +2,7 @@
 id: SPC-1380
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-24
 states:
   [
     REQ-5723,
@@ -84,7 +84,7 @@ A local variable or parameter is effectively final exactly when JLS 4.12.4 makes
 
 ### J21001 VariableMightNotBeInitialized
 
-Forward definite-assignment dataflow (assigned-variable bitsets with intersection merge over predecessors, parameters and pattern bindings seeded assigned) is solved to a fixed point over the per-function CFG (including nested lambdas) and over class field-initialization bodies. Any read of a local variable or blank `final` field whose bit is clear in the in-state fires `J21001` (REQ-5000, REQ-9754), in unreachable code too, as javac reports: code after a `return` starts with every variable definitely assigned (JLS 16), so a read there fires only for a local declared in that code, and a method reference `local::m` reads its receiver (JLS 15.13.3). Also fires at a declared constructor's closing brace, at a plugin-added constructor's `origin` annotation (or cause declaration), or at a blank `static final` field's declarator when normal completion leaves a blank `final` field—including one made `final` by a processor plugin—unassigned (`REQ-1509`).
+Forward definite-assignment dataflow (assigned-variable bitsets with intersection merge over predecessors, parameters and pattern bindings seeded assigned) is solved to a fixed point over the per-function CFG (including nested lambdas) and over class field-initialization bodies. Any read of a local variable or blank `final` field whose bit is clear in the in-state fires `J21001` (REQ-5000, REQ-9754), in unreachable code too, as javac reports: code after a `return` starts with every variable definitely assigned (JLS 16), so a read there fires only for a local declared in that code, and a method reference `local::m` reads its receiver (JLS 15.13.3). Also fires at a declared constructor's closing brace, at a plugin-added constructor's `origin` annotation (or cause declaration), or at a blank `static final` field's declarator when normal completion leaves a blank `final` field—including one made `final` by a processor plugin—unassigned (`REQ-1509`). Each constructor return incorporates the effects of the `finally` blocks it leaves. A return inside an inner `finally` still runs an enclosing `finally`, so a blank `final` field assigned there is initialized on the resulting return path (JLS 14.20.2, SPC-0620).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.var.might.not.have.been.initialized`
@@ -92,7 +92,7 @@ Forward definite-assignment dataflow (assigned-variable bitsets with intersectio
 
 ### J21002 FinalVariableMightAlreadyBeAssigned
 
-A `PossiblyAssigned` union analysis (union merge, with declarations resetting their local) runs beside definite assignment. Unreachable code starts with every variable definitely unassigned, so a blank `final` declared there and assigned twice fires as javac reports, while a live join reads only its live predecessors. At a write to a blank `final` local or field, `final_write_violations` classifies the write as javac's flow analysis does: if the variable is possibly assigned before the write along forward edges on the first pass of every loop, it fires `J21002` (REQ-5001)—covering sequential double assignments (`x = 1; x = 2;`), loop-local `final`s assigned twice in one iteration, constructor prologues assigning a field before `this(...)` or before an initializer block, and plugin-added constructors (`FieldInit::PluginConstructor`, `REQ-1509`) assigning a field an initializer already assigned (reported at the constructor's `origin` annotation or cause declaration). If it is possibly assigned only through a loop back edge, `J21003` fires instead.
+A `PossiblyAssigned` union analysis (union merge, with declarations resetting their local) runs beside definite assignment. Unreachable code starts with every variable definitely unassigned, so a blank `final` declared there and assigned twice fires as javac reports, while a live join reads only its live predecessors. At a write to a blank `final` local or field, `final_write_violations` classifies the write as javac's flow analysis does: if the variable is possibly assigned before the write along forward edges on the first pass of every loop, it fires `J21002` (REQ-5001)—covering sequential double assignments (`x = 1; x = 2;`), loop-local `final`s assigned twice in one iteration, constructor prologues assigning a field before `this(...)` or before an initializer block, and plugin-added constructors (`FieldInit::PluginConstructor`, `REQ-1509`) assigning a field an initializer already assigned (reported at the constructor's `origin` annotation or cause declaration). If it is possibly assigned only through a loop back edge, `J21003` fires instead. A `break` or `continue` in a `finally` uses that block’s enclosing targets, so an assignment on the path into the copy does not flow back into a loop or switch inside the protected region (SPC-0620).
 
 - Level: `Error` | Stage: flow analysis (`vlie-cfg`)
 - javac ref: `compiler.err.var.might.already.be.assigned`

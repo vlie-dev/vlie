@@ -58,6 +58,348 @@ fn check_java_cfg(src: &str, name: &str, expect: Expect) {
 // ── CFG structure (snapshots) ──────────────────────────────────────────────
 
 #[test]
+fn labeled_break_can_leave_a_do_while() {
+    check_java_cfg(
+        "class C { void f(boolean a, boolean b) { outer: { do { if (a) break outer; \
+         continue; } while (b); } } }",
+        ".f",
+        expect![[r#"
+            entry=bb0 exit=bb1 locals=2
+            bb0:
+                goto bb3
+            bb1:
+                unreachable
+            bb2:
+                goto bb1
+            bb3:
+                read v0
+                branch -> bb6 | bb7
+            bb4:
+                read v1
+                branch -> bb10 | bb9
+            bb5:
+                goto bb2
+            bb6:
+                goto bb2
+            bb7:
+                goto bb8
+            bb8:
+                goto bb4
+            bb9:
+                goto bb5
+            bb10:
+                goto bb11
+            bb11:
+                goto bb3
+        "#]],
+    );
+}
+
+#[test]
+fn nested_catch_throws_to_the_enclosing_handler() {
+    check_java_cfg(
+        "class C { void f(RuntimeException e) { try { try { throw e; } \
+         catch (IllegalStateException inner) { throw inner; } } \
+         catch (RuntimeException outer) { outer.getMessage(); } } }",
+        ".f",
+        expect![[r#"
+            entry=bb0 exit=bb1 locals=3
+            bb0:
+                goto bb4
+            bb1:
+                unreachable
+            bb2:
+                declare v2
+                write v2
+                read v2
+                expr e9
+                goto bb10
+            bb3:
+                switch -> bb2
+            bb4:
+                goto bb5
+                exc -> bb3
+            bb5:
+                goto bb8
+                exc -> bb3
+            bb6:
+                declare v1
+                write v1
+                read v1
+                throw -> bb3
+                exc -> bb3
+            bb7:
+                switch -> bb6
+                exc -> bb3
+            bb8:
+                goto bb9
+                exc -> bb7
+            bb9:
+                read v0
+                throw -> bb7
+                exc -> bb7
+            bb10:
+                goto bb1
+        "#]],
+    );
+}
+
+#[test]
+fn diverging_finally_overrides_a_return_and_runs_the_outer_finally() {
+    check_java_cfg(
+        "class C { int f(RuntimeException e) { try { try { return 1; } \
+         finally { throw e; } } finally { e.getMessage(); } } }",
+        ".f",
+        expect![[r#"
+            entry=bb0 exit=bb1 locals=1
+            bb0:
+                goto bb4
+            bb1:
+                unreachable
+            bb2:
+                read v0
+                expr e9
+                goto bb11
+            bb3:
+                read v0
+                expr e9
+                throw -> bb1
+            bb4:
+                goto bb5
+                exc -> bb3
+            bb5:
+                goto bb8
+                exc -> bb3
+            bb6:
+                read v0
+                throw -> bb3
+                exc -> bb3
+            bb7:
+                read v0
+                throw -> bb3
+                exc -> bb3
+            bb8:
+                goto bb9
+                exc -> bb7
+            bb9:
+                expr e0
+                goto bb10
+                exc -> bb7
+            bb10:
+                read v0
+                throw -> bb3
+                exc -> bb3
+            bb11:
+                goto bb1
+        "#]],
+    );
+}
+
+#[test]
+fn kotlin_when_tests_alternatives_in_order() {
+    let (db, file) =
+        TestDb::single_kotlin("fun f(n: Int, x: Int, y: Int) = when (n) { x, y -> x; else -> y }");
+    let (_, func) = collect_kotlin_functions(&db, file)[0];
+    let flow = FlowBody::prepare(db.db(), func).unwrap();
+    expect![[r#"
+        entry=bb0 exit=bb1 locals=3
+        bb0:
+            read v0
+            goto bb2
+        bb1:
+            unreachable
+        bb2:
+            read v1
+            switch -> bb4, default bb6
+        bb3:
+            switch -> bb5
+        bb4:
+            read v1
+            goto bb7
+        bb5:
+            read v2
+            goto bb7
+        bb6:
+            read v2
+            switch -> bb4, default bb3
+        bb7:
+            goto bb1
+    "#]]
+    .assert_eq(&flow.graph().display());
+}
+
+#[test]
+fn kotlin_constant_loop_condition_keeps_a_dead_exit() {
+    let (db, file) = TestDb::single_kotlin("fun f() { while (true) { continue } }");
+    let (_, func) = collect_kotlin_functions(&db, file)[0];
+    let flow = FlowBody::prepare(db.db(), func).unwrap();
+    expect![[r#"
+        entry=bb0 exit=bb1 locals=0
+        bb0:
+            goto bb2
+        bb1:
+            unreachable
+        bb2:
+            expr e0
+            goto bb5
+            dead -> bb4
+        bb3:
+            goto bb1
+        bb4:
+            goto bb3
+            dead -> bb6
+        bb5:
+            goto bb7
+        bb6:
+            goto bb7
+        bb7:
+            goto bb2
+            dead -> bb8
+        bb8:
+            goto bb2
+    "#]]
+    .assert_eq(&flow.graph().display());
+}
+
+#[test]
+fn java_folded_short_circuit_evaluates_each_operand_once() {
+    let (db, file) =
+        TestDb::single_java("class C { int f() { while (true && true) { return 1; } } }");
+    let (_, func) = collect_java_functions(&db, file)
+        .into_iter()
+        .find(|(name, _)| name.ends_with(".f"))
+        .unwrap();
+    let body = vlie_hir::function_body(db.db(), func);
+    let operands = body
+        .body
+        .exprs
+        .iter()
+        .find_map(|(_, expr)| match *expr {
+            vlie_hir::Expr::BinaryOp {
+                op: vlie_hir::BinaryOp::And,
+                lhs,
+                rhs,
+            } => Some([lhs, rhs]),
+            _ => None,
+        })
+        .unwrap();
+    let graph = FlowBody::prepare(db.db(), func).unwrap().graph();
+    for operand in operands {
+        assert!(
+            graph.expr_block_map.contains_key(&operand),
+            "short circuit skipped an operand"
+        );
+    }
+    assert!(
+        graph.expr_copy_blocks.is_empty(),
+        "folding duplicated condition evaluation"
+    );
+}
+
+#[test]
+fn return_from_a_finally_copy_runs_the_enclosing_finally() {
+    with_java(
+        "class C { void f() { int x; try { try { return; } finally { return; } } \
+         finally { x = 1; } } }",
+        ".f",
+        |bwsm| {
+            let graph = cfg_of(bwsm);
+            let reachable = reachable_blocks(&graph);
+            let returns: Vec<_> = graph
+                .blocks
+                .iter()
+                .filter(|(id, block)| {
+                    reachable.contains(id) && matches!(block.terminator, Terminator::Return { .. })
+                })
+                .collect();
+            assert!(!returns.is_empty());
+            for (id, block) in returns {
+                assert!(
+                    block.ops.iter().any(|op| matches!(op, CfgOp::Write(..))),
+                    "return in {id:?} skipped the enclosing finally's write",
+                );
+            }
+        },
+    );
+}
+
+#[test]
+fn deeply_nested_hir_keeps_branches_and_writes_on_a_default_stack() {
+    use vlie_hir::{Expr, Stmt};
+
+    std::thread::spawn(|| {
+        // Extend a lowered body in its arenas so the parser and HIR lowering's
+        // depth budgets cannot hide truncation in the CFG builder.
+        with_java(
+            "class C { int f(boolean cond, int n) { return n; } }",
+            ".f",
+            |bwsm| {
+                let mut body = bwsm.body.clone();
+                let mut params = body.bindings.iter().map(|(id, _)| id);
+                let condition_binding = params.next().unwrap();
+                let binding = params.next().unwrap();
+                let target = body.exprs.alloc(Expr::LocalRef(binding));
+                let value = body.exprs.alloc(Expr::LocalRef(binding));
+                let write = body.exprs.alloc(Expr::Assign { target, value });
+                let mut inner = write;
+                let depth = vlie_common::depth::MAX_DEPTH as usize + 32;
+                for _ in 0..depth {
+                    let condition = body.exprs.alloc(Expr::LocalRef(condition_binding));
+                    inner = body.exprs.alloc(Expr::If {
+                        condition,
+                        then_branch: inner,
+                        else_branch: None,
+                    });
+                }
+                let after = body.exprs.alloc(Expr::LocalRef(binding));
+                let ret = body.exprs.alloc(Expr::Return {
+                    value: Some(after),
+                    target: None,
+                });
+                let nested = body.stmts.alloc(Stmt::Expr(inner));
+                let ret = body.stmts.alloc(Stmt::Expr(ret));
+                body.body_expr = Some(body.exprs.alloc(Expr::Block {
+                    stmts: Box::new([nested, ret]),
+                    tail: None,
+                    label: None,
+                }));
+
+                let graph = cfg(
+                    &body,
+                    &bwsm.scopes,
+                    &Default::default(),
+                    &Default::default(),
+                );
+                let reachable = reachable_blocks(&graph);
+                let branches = reachable.iter().filter(|&&id| {
+                    matches!(graph.blocks[id].terminator, Terminator::Branch { .. })
+                });
+                assert_eq!(branches.count(), depth, "a nested branch was skipped");
+                let block = graph
+                    .expr_block_map
+                    .get(&write)
+                    .expect("deep assignment was skipped");
+                assert!(reachable.contains(block));
+                assert!(
+                    graph.blocks[*block]
+                        .ops
+                        .contains(&CfgOp::Write(binding, write))
+                );
+                let block = graph.expr_block_map[&after];
+                assert!(reachable.contains(&block));
+                assert!(
+                    graph.blocks[block]
+                        .ops
+                        .contains(&CfgOp::Read(binding, after))
+                );
+            },
+        );
+    })
+    .join()
+    .unwrap();
+}
+
+#[test]
 fn if_else() {
     check_java_cfg(
         "class C { int f(int a) { int b; if (a > 0) b = 1; else b = 2; return b; } }",
@@ -744,6 +1086,54 @@ fn dead_edges<'db>(cfg: &Cfg<'db>) -> Vec<(BasicBlockId<'db>, BasicBlockId<'db>)
         .iter()
         .filter_map(|(id, block)| block.dead_successor.map(|dead| (id, dead)))
         .collect()
+}
+
+#[test]
+fn kotlin_return_from_finally_routes_live_and_dead_outer_copies() {
+    with_kotlin_graph(
+        "fun f(): Int { var x = 0; try { try { return 1 } finally { return 2 } } \
+         finally { x = 3 } }",
+        "f",
+        |_, cfg| {
+            let reachable = reachable_blocks(cfg);
+            let inner = cfg
+                .blocks
+                .iter()
+                .find_map(|(id, block)| {
+                    let Terminator::Goto(target) = block.terminator else {
+                        return None;
+                    };
+                    (reachable.contains(&id)
+                        && block.dead_successor.is_some()
+                        && cfg.blocks[target].dead_successor.is_some())
+                    .then_some(target)
+                })
+                .expect("the original return enters the inner finally copy");
+
+            let Terminator::Goto(live_outer) = cfg.blocks[inner].terminator else {
+                panic!("the overriding return must enter the outer finally");
+            };
+            let dead = cfg.blocks[inner].dead_successor.unwrap();
+            let Terminator::Goto(dead_outer) = cfg.blocks[dead].terminator else {
+                panic!("the original route must resume from the dead successor");
+            };
+            assert!(reachable.contains(&live_outer));
+            assert!(!reachable.contains(&dead));
+            assert!(!reachable.contains(&dead_outer));
+            for outer in [live_outer, dead_outer] {
+                assert!(matches!(
+                    cfg.blocks[outer].terminator,
+                    Terminator::Return { .. }
+                ));
+                assert!(
+                    cfg.blocks[outer]
+                        .ops
+                        .iter()
+                        .any(|op| matches!(op, CfgOp::Write(..)))
+                );
+            }
+        },
+    );
 }
 
 #[test]

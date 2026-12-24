@@ -12,7 +12,7 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java, crates/vlie-cfg/tests/reachability_agreement.rs]
+- tests: [tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement.java, tests/diagnostics/java/20-reachability-and-returns/UnreachableStatement_later_findings.java, crates/vlie-testsuite/tests/reachability_agreement/mod.rs]
 
 When a statement in a function body of a file without syntax errors lies in a block unreachable from the CFG entry, the flow analysis MUST report J20001 UnreachableStatement once, at the earliest such statement by source position.
 
@@ -32,7 +32,7 @@ When an instance or static initializer block provably cannot complete normally u
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement.java, tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_ok.java, crates/vlie-cfg/tests/reachability_agreement.rs]
+- tests: [tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement.java, tests/diagnostics/java/20-reachability-and-returns/MissingReturnStatement_ok.java, crates/vlie-testsuite/tests/reachability_agreement/mod.rs]
 
 When a value-returning method in a file that parses cleanly can complete its body normally, the flow analysis MUST report J20003 MissingReturnStatement.
 

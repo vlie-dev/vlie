@@ -369,8 +369,8 @@ A failure in one function's, variable's, or analysis's flow computation MUST NOT
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/java/21-definite-assignment-and-finality/AssignedAcrossFinallyJumpTargets.java]
 
 When a `break`, `continue`, or `return` leaves a `try... finally`, the CFG MUST route it through the `finally` block before its target.

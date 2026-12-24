@@ -115,9 +115,8 @@ pub(crate) fn run(args: FlowArgs) -> Result<()> {
     Ok(())
 }
 
-/// [`measure`] on a thread with the stack analysis threads get: lowering,
-/// inference and graph construction recurse to the depth budget, which
-/// assumes that stack and not the main thread's.
+/// Run [`measure`] with the analysis thread stack size, which the shared
+/// recursion budget for parsing and HIR lowering assumes.
 fn measure_on_analysis_stack(project: &Selected, args: &FlowArgs) -> Result<Vec<Figure>> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()

@@ -1,0 +1,332 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use super::{CfgBuilder, FinallyRoute, MatchState, TryState, WhenTest};
+use crate::{BasicBlockId, Cfg, CfgOp, NestedGraph};
+use smallvec::SmallVec;
+use vlie_hir::{BindingId, ExprId, LabelId, PatId, StmtId};
+
+/// A step of the depth-first walk. A task may schedule children and a
+/// continuation, in reverse execution order. Children with their own entry
+/// block set it explicitly; expression lists thread the previous result.
+pub(super) enum Task<'a, 'db> {
+    Expr(ExprId<'db>),
+    ExprAt(Option<ExprId<'db>>, BasicBlockId<'db>),
+    Exprs(&'a [ExprId<'db>]),
+    Block {
+        stmts: &'a [StmtId<'db>],
+        tail: Option<ExprId<'db>>,
+    },
+    Stmt(StmtId<'db>),
+    EnsureBlock,
+    SetCurrent(BasicBlockId<'db>),
+    Emit(CfgOp<'db>),
+    Goto(BasicBlockId<'db>),
+    ParamDefault(ExprId<'db>),
+    FinishLambda {
+        parent: Box<CfgBuilder<'a, 'db>>,
+        lambda: ExprId<'db>,
+        block: BasicBlockId<'db>,
+    },
+    TypeCheck {
+        expr: ExprId<'db>,
+        binding: Option<BindingId<'db>>,
+        pattern: Option<PatId<'db>>,
+    },
+    Declare {
+        pat: PatId<'db>,
+        value: Option<ExprId<'db>>,
+        loop_variable: bool,
+    },
+    CompoundWrite {
+        expr: ExprId<'db>,
+        target: ExprId<'db>,
+    },
+    Yield(ExprId<'db>),
+    Jump(Jump),
+    RouteFinally(Box<FinallyRoute<'db>>),
+    Condition {
+        current: BasicBlockId<'db>,
+        expr: ExprId<'db>,
+        targets: ConditionTargets<'db>,
+    },
+    Branch {
+        expr: ExprId<'db>,
+        targets: ConditionTargets<'db>,
+        constant: Option<bool>,
+    },
+    IfElse {
+        else_expr: Option<ExprId<'db>>,
+        else_block: BasicBlockId<'db>,
+    },
+    Join(Option<BasicBlockId<'db>>),
+    NullBranch {
+        tested: ExprId<'db>,
+        deferred: ExprId<'db>,
+        run_when_non_null: bool,
+    },
+    FinishLabel(BasicBlockId<'db>),
+    FinishLoop(BasicBlockId<'db>),
+    FinishAssert(BasicBlockId<'db>),
+    Match(ExprId<'db>),
+    Pattern(SmallVec<[PatId<'db>; 4]>),
+    StartWhenTest(WhenTest<'a, 'db>),
+    FinishWhenTest {
+        test: WhenTest<'a, 'db>,
+        part: PatId<'db>,
+    },
+    MatchPatternDone(Box<MatchState<'a, 'db>>),
+    MatchArmDone(Box<MatchState<'a, 'db>>),
+    TryBodyDone(Box<TryState<'a, 'db>>),
+    CatchDone(Box<TryState<'a, 'db>>),
+    NormalFinallyDone(Box<TryState<'a, 'db>>),
+    ExceptionalFinallyDone {
+        state: Box<TryState<'a, 'db>>,
+        raise: Option<BasicBlockId<'db>>,
+    },
+}
+
+const _: () = assert!(size_of::<Task<'static, 'static>>() <= 64);
+
+#[derive(Clone, Copy)]
+pub(super) enum Jump {
+    Return,
+    Throw,
+    Break(Option<LabelId>),
+    Continue(Option<LabelId>),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct ConditionTargets<'db> {
+    pub(super) then_block: BasicBlockId<'db>,
+    pub(super) else_block: BasicBlockId<'db>,
+    /// An entire loop test can fold to its taken edge (JLS 14.22).
+    /// A source `if` keeps both edges for conditional compilation.
+    pub(super) fold: bool,
+}
+
+impl<'a, 'db> CfgBuilder<'a, 'db> {
+    pub(super) fn build(mut self) -> Cfg<'db> {
+        self.schedule_root();
+        while let Some(task) = self.tasks.pop() {
+            self.run(task);
+        }
+        self.finish()
+    }
+
+    fn schedule_root(&mut self) {
+        let defaults = match self.enclosing_lambda.map(|lambda| &self.body.exprs[lambda]) {
+            Some(vlie_hir::Expr::Lambda {
+                signature: Some(signature),
+                ..
+            }) => &signature.param_defaults[..],
+            Some(_) => &[],
+            None => &self.body.param_defaults[..],
+        };
+        self.current = Some(self.entry);
+        self.tasks.push(Task::Goto(self.exit));
+        self.tasks.extend(self.root.map(Task::Expr));
+        self.tasks.extend(
+            defaults
+                .iter()
+                .rev()
+                .map(|&(_, default)| Task::ParamDefault(default)),
+        );
+    }
+
+    fn run(&mut self, task: Task<'a, 'db>) {
+        match task {
+            Task::Expr(expr) => {
+                if let Some(block) = self.current {
+                    self.lower_expr(expr, block);
+                }
+            }
+            Task::ExprAt(expr, block) => {
+                self.current = Some(block);
+                self.tasks.extend(expr.map(Task::Expr));
+            }
+            Task::Exprs(exprs) => {
+                if self.current.is_some()
+                    && let Some((&expr, rest)) = exprs.split_first()
+                {
+                    if !rest.is_empty() {
+                        self.tasks.push(Task::Exprs(rest));
+                    }
+                    self.tasks.push(Task::Expr(expr));
+                }
+            }
+            Task::Block { stmts, tail } => self.lower_block(stmts, tail),
+            Task::Stmt(stmt) => self.lower_stmt(stmt),
+            Task::EnsureBlock => {
+                if self.current.is_none() {
+                    self.current = Some(self.new_block());
+                }
+            }
+            Task::SetCurrent(block) => self.current = Some(block),
+            Task::Emit(op) => {
+                if let Some(block) = self.current {
+                    self.emit(block, op);
+                }
+            }
+            Task::Goto(target) => {
+                if let Some(block) = self.current {
+                    self.set_goto(block, target);
+                }
+            }
+            Task::ParamDefault(default) => self.lower_param_default(default),
+            Task::FinishLambda {
+                parent,
+                lambda,
+                block,
+            } => self.finish_lambda(*parent, lambda, block),
+            Task::TypeCheck {
+                expr,
+                binding,
+                pattern,
+            } => self.finish_type_check(expr, binding, pattern),
+            Task::Declare {
+                pat,
+                value,
+                loop_variable,
+            } => self.finish_declaration(pat, value, loop_variable),
+            Task::CompoundWrite { expr, target } => self.finish_compound_write(expr, target),
+            Task::Yield(expr) => self.finish_yield(expr),
+            Task::Jump(jump) => self.lower_jump(jump),
+            Task::RouteFinally(route) => self.route_through_finally(route),
+            Task::Condition {
+                current,
+                expr,
+                targets,
+            } => self.lower_condition(current, expr, targets),
+            Task::Branch {
+                expr,
+                targets,
+                constant,
+            } => self.finish_condition(expr, targets, constant),
+            Task::IfElse {
+                else_expr,
+                else_block,
+            } => {
+                self.tasks.push(Task::Join(self.current));
+                self.tasks.push(Task::ExprAt(else_expr, else_block));
+            }
+            Task::Join(first) => self.current = self.join(&[first, self.current]),
+            Task::NullBranch {
+                tested,
+                deferred,
+                run_when_non_null,
+            } => {
+                self.lower_null_branch(tested, deferred, run_when_non_null);
+            }
+            Task::FinishLabel(target) => {
+                self.labeled_block_stack.pop();
+                if let Some(end) = self.current {
+                    self.set_goto(end, target);
+                }
+                self.current = Some(target);
+            }
+            Task::FinishLoop(target) => {
+                self.loop_stack.pop();
+                self.current = Some(target);
+            }
+            Task::FinishAssert(after) => {
+                if let Some(end) = self.current {
+                    self.throw_to_handler(end);
+                }
+                self.current = Some(after);
+            }
+            Task::Match(expr) => {
+                if let Some(block) = self.current {
+                    self.lower_match(expr, block);
+                }
+            }
+            Task::Pattern(pending) => self.lower_pattern_exprs(pending),
+            Task::StartWhenTest(test) => self.start_when_test(test),
+            Task::FinishWhenTest { test, part } => self.finish_when_test(test, part),
+            Task::MatchPatternDone(state) => self.lower_match_arm_body(state),
+            Task::MatchArmDone(state) => self.finish_match_arm(state),
+            Task::TryBodyDone(state) => self.finish_try_body(state),
+            Task::CatchDone(state) => self.finish_catch(state),
+            Task::NormalFinallyDone(state) => self.finish_normal_finally(state),
+            Task::ExceptionalFinallyDone { state, raise } => {
+                self.finish_exceptional_finally(&state, raise);
+            }
+        }
+    }
+
+    /// The omitted-argument path evaluates the default, then rejoins the path
+    /// taken by a call that supplies the argument.
+    fn lower_param_default(&mut self, default: ExprId<'db>) {
+        let Some(from) = self.current else {
+            return;
+        };
+        let omitted = self.new_block();
+        let join = self.new_block();
+        self.set_terminator(
+            from,
+            crate::Terminator::Switch {
+                scrutinee: default,
+                arms: Box::new([(None, omitted)]),
+                default: Some(join),
+            },
+        );
+        self.tasks.push(Task::SetCurrent(join));
+        self.tasks.push(Task::Goto(join));
+        self.tasks.push(Task::ExprAt(Some(default), omitted));
+    }
+
+    pub(super) fn start_lambda(
+        &mut self,
+        lambda: ExprId<'db>,
+        body: ExprId<'db>,
+        params: &'a [PatId<'db>],
+        block: BasicBlockId<'db>,
+    ) {
+        self.emit(block, CfgOp::Expr(lambda));
+        let mut inner = CfgBuilder::new(
+            self.body,
+            self.scopes,
+            self.constants,
+            self.expected_exhaustive,
+        );
+        inner.root = Some(body);
+        inner.params = params;
+        inner.lambda_body = true;
+        inner.enclosing_lambda = Some(lambda);
+        inner.kotlin = self.kotlin.as_ref().map(|flow| super::KotlinFlow {
+            finallys: Vec::new(),
+            compound_assign_rebinds: flow.compound_assign_rebinds,
+        });
+        // A local declared outside the lambda keeps how its declaration
+        // assigned it, so assignment in the lambda can distinguish that case.
+        inner.declared_with_value = self.declared_with_value.clone();
+
+        // Suspend the enclosing graph on the same task stack. Its builder has
+        // an empty worklist while the lambda builds with fresh flow frames.
+        let mut parent = std::mem::replace(self, inner);
+        self.tasks = std::mem::take(&mut parent.tasks);
+        self.tasks.push(Task::FinishLambda {
+            parent: Box::new(parent),
+            lambda,
+            block,
+        });
+        self.schedule_root();
+    }
+
+    fn finish_lambda(
+        &mut self,
+        parent: CfgBuilder<'a, 'db>,
+        lambda: ExprId<'db>,
+        block: BasicBlockId<'db>,
+    ) {
+        let mut inner = std::mem::replace(self, parent);
+        self.tasks = std::mem::take(&mut inner.tasks);
+        let index = self.nested.len() as u32;
+        self.nested.push(NestedGraph {
+            lambda,
+            graph: inner.finish(),
+        });
+        self.emit(block, CfgOp::Nested(index));
+        self.current = Some(block);
+    }
+}

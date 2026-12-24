@@ -1,0 +1,389 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use smallvec::SmallVec;
+use vlie_hir::{BinaryOp, BindingId, ClassRefTarget, Expr, ExprId, Pat, PatId, Stmt, StmtId};
+
+use super::{CfgBuilder, Jump, Task};
+use crate::{BasicBlockId, CfgOp};
+
+impl<'a, 'db> CfgBuilder<'a, 'db> {
+    pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
+        match self.expr_block_map.entry(expr) {
+            std::collections::hash_map::Entry::Vacant(slot) => {
+                slot.insert(current);
+            }
+            std::collections::hash_map::Entry::Occupied(_) => {
+                self.expr_copy_blocks.entry(expr).or_default().push(current);
+            }
+        }
+
+        // Arena entries outlive the worklist, so a sequence can borrow its
+        // operands directly while the builder allocates blocks and edges.
+        match &self.body.exprs[expr] {
+            Expr::Missing
+            | Expr::Literal(_)
+            | Expr::This { .. }
+            | Expr::Super { .. }
+            | Expr::ClassLiteral(_)
+            | Expr::ClassRef(ClassRefTarget::Type(_))
+            | Expr::MethodRef { receiver: None, .. }
+            | Expr::Foreign(_) => self.emit(current, CfgOp::Expr(expr)),
+            // A method reference evaluates its receiver where it appears (JLS
+            // 15.13.3). WhenIn's subject has already been evaluated.
+            Expr::MethodRef {
+                receiver: Some(inner),
+                ..
+            }
+            | Expr::ClassRef(ClassRefTarget::Expr(inner))
+            | Expr::FieldAccess {
+                receiver: inner, ..
+            }
+            | Expr::Cast { expr: inner, .. }
+            | Expr::NotNullAssert(inner)
+            | Expr::SuspendPoint(inner)
+            | Expr::Dynamic(inner)
+            | Expr::Opaque { expr: inner, .. }
+            | Expr::Spread(inner)
+            | Expr::Annotated { expr: inner, .. }
+            | Expr::UnaryOp { expr: inner, .. }
+            | Expr::WhenIn {
+                container: inner, ..
+            }
+            | Expr::ForEach { source: inner, .. } => {
+                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+                self.tasks.push(Task::Expr(*inner));
+            }
+            Expr::LocalRef(_) | Expr::Path(_) => {
+                let op = self
+                    .local_of(expr)
+                    .map_or(CfgOp::Expr(expr), |b| CfgOp::Read(b, expr));
+                self.emit(current, op);
+            }
+
+            Expr::Call {
+                receiver,
+                args,
+                outer,
+                method_name,
+                ..
+            } => {
+                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+                self.schedule_exprs(args);
+                if let Some(receiver) = receiver {
+                    self.tasks.push(Task::Expr(*receiver));
+                } else if self.kotlin.is_some()
+                    && let Some(b) = self.scopes.local_named(expr, method_name)
+                {
+                    // Kotlin calls a local's invoke by reading it before its arguments.
+                    self.tasks.push(Task::Emit(CfgOp::Read(b, expr)));
+                }
+                self.tasks.extend(outer.map(Task::Expr));
+            }
+            // JLS 15.9.4: evaluate the outer instance before the arguments.
+            Expr::New { args, outer, .. } | Expr::NewAnonymous { args, outer, .. } => {
+                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+                self.schedule_exprs(args);
+                self.tasks.extend(outer.map(Task::Expr));
+            }
+            Expr::Index { base, index } => {
+                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+                self.tasks.push(Task::Expr(*index));
+                self.tasks.push(Task::Expr(*base));
+            }
+            Expr::TypeCheck {
+                expr: inner,
+                binding,
+                pattern,
+                ..
+            } => {
+                self.tasks.push(Task::TypeCheck {
+                    expr,
+                    binding: *binding,
+                    pattern: *pattern,
+                });
+                self.tasks.push(Task::Expr(*inner));
+            }
+            Expr::StringConcat(parts)
+            | Expr::ArrayInit {
+                elements: parts, ..
+            } => {
+                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+                self.schedule_exprs(parts);
+            }
+            Expr::ArrayNew {
+                dimensions,
+                initializer,
+                ..
+            } => {
+                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+                self.tasks.extend(initializer.map(Task::Expr));
+                self.schedule_exprs(dimensions);
+            }
+            Expr::Synchronized { lock, body } => {
+                self.tasks.push(Task::Expr(*body));
+                self.tasks.push(Task::Expr(*lock));
+            }
+            Expr::Yield { value } => {
+                self.tasks.push(Task::Yield(expr));
+                self.tasks.push(Task::Expr(*value));
+            }
+            Expr::Lambda { body, params, .. } => self.start_lambda(expr, *body, params, current),
+
+            // Write a local once its value is computed. A nonlocal target's
+            // operands run before the right-hand side (JLS 15.26.1).
+            Expr::Assign { target, value } => {
+                if let Some(binding) = self.local_of(*target) {
+                    self.tasks.push(Task::Emit(CfgOp::Write(binding, expr)));
+                    self.tasks.push(Task::Expr(*value));
+                } else {
+                    self.tasks.push(Task::Expr(*value));
+                    self.tasks.push(Task::Expr(*target));
+                }
+            }
+            Expr::CompoundAssign { target, value, .. } => {
+                self.tasks.push(Task::CompoundWrite {
+                    expr,
+                    target: *target,
+                });
+                self.tasks.push(Task::Expr(*value));
+                self.tasks.push(Task::Expr(*target));
+            }
+            Expr::PreIncrement { target }
+            | Expr::PreDecrement { target }
+            | Expr::PostIncrement { target }
+            | Expr::PostDecrement { target } => {
+                if let Some(b) = self.local_of(*target) {
+                    self.emit(current, CfgOp::Read(b, *target));
+                    self.emit(current, CfgOp::Write(b, expr));
+                } else {
+                    self.tasks.push(Task::Expr(*target));
+                }
+            }
+            Expr::BinaryOp {
+                op: BinaryOp::And | BinaryOp::Or,
+                ..
+            } => {
+                let merge = self.new_block();
+                self.tasks.push(Task::SetCurrent(merge));
+                // A folded condition can evaluate this expression as a value.
+                // Its short circuits run here before the caller wires the taken edge.
+                self.schedule_condition(current, expr, merge, merge, false);
+            }
+            Expr::BinaryOp { lhs, rhs, .. } => {
+                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+                self.tasks.push(Task::Expr(*rhs));
+                self.tasks.push(Task::Expr(*lhs));
+            }
+            Expr::SafeCall { receiver, call } => {
+                self.tasks.push(Task::NullBranch {
+                    tested: *receiver,
+                    deferred: *call,
+                    run_when_non_null: true,
+                });
+                self.tasks.push(Task::Expr(*receiver));
+            }
+            Expr::Elvis {
+                expr: tested,
+                fallback,
+            } => {
+                self.tasks.push(Task::NullBranch {
+                    tested: *tested,
+                    deferred: *fallback,
+                    run_when_non_null: false,
+                });
+                self.tasks.push(Task::Expr(*tested));
+            }
+
+            Expr::Block { stmts, tail, label } => {
+                self.schedule_block(stmts, *tail, *label);
+            }
+            Expr::If {
+                condition,
+                then_branch,
+                else_branch,
+            } => {
+                self.lower_if(expr, *condition, *then_branch, *else_branch, current);
+            }
+            Expr::Loop { body, step, label } => self.lower_loop(*body, *step, *label, current),
+            Expr::Assert { condition, message } => self.lower_assert(*condition, *message, current),
+            Expr::Match { scrutinee, .. } => {
+                self.tasks.push(Task::Match(expr));
+                self.tasks.push(Task::Expr(*scrutinee));
+            }
+            Expr::Try {
+                body,
+                catches,
+                finally,
+                resource,
+            } => {
+                self.lower_try(*body, catches, *finally, resource.is_some(), current);
+            }
+
+            Expr::Return { value, .. } => self.schedule_jump(Jump::Return, *value),
+            Expr::Throw(operand) => self.schedule_jump(Jump::Throw, Some(*operand)),
+            Expr::Break { label, value } => self.schedule_jump(Jump::Break(*label), *value),
+            Expr::Continue { label } => self.schedule_jump(Jump::Continue(*label), None),
+        }
+    }
+
+    fn schedule_exprs(&mut self, exprs: &'a [ExprId<'db>]) {
+        if !exprs.is_empty() {
+            self.tasks.push(Task::Exprs(exprs));
+        }
+    }
+
+    fn schedule_jump(&mut self, jump: Jump, value: Option<ExprId<'db>>) {
+        self.tasks.push(Task::Jump(jump));
+        self.tasks.extend(value.map(Task::Expr));
+    }
+
+    fn schedule_block(
+        &mut self,
+        stmts: &'a [StmtId<'db>],
+        tail: Option<ExprId<'db>>,
+        label: Option<vlie_hir::LabelId>,
+    ) {
+        if let Some(label) = label {
+            let break_target = self.new_block();
+            self.labeled_block_stack.push(super::LabeledBlockFrame {
+                label,
+                break_target,
+                finally_depth: self.finally_stack.len(),
+            });
+            // An unreferenced target can stay predecessor-less after divergence.
+            self.tasks.push(Task::FinishLabel(break_target));
+        }
+        self.tasks.push(Task::Block { stmts, tail });
+    }
+
+    pub(super) fn lower_block(&mut self, stmts: &'a [StmtId<'db>], tail: Option<ExprId<'db>>) {
+        if let Some((&stmt, stmts)) = stmts.split_first() {
+            if !stmts.is_empty() || tail.is_some() {
+                self.tasks.push(Task::Block { stmts, tail });
+            }
+            self.tasks.push(Task::Stmt(stmt));
+            self.tasks.push(Task::EnsureBlock);
+        } else if let Some(tail) = tail {
+            self.tasks.push(Task::Expr(tail));
+            // Allocate an unreachable block only when there is code to lower
+            // after a Java divergence. Kotlin jumps supply a dead successor.
+            self.tasks.push(Task::EnsureBlock);
+        }
+    }
+
+    pub(super) fn lower_stmt(&mut self, stmt: StmtId<'db>) {
+        match self.body.stmts[stmt] {
+            Stmt::Expr(expr) => self.tasks.push(Task::Expr(expr)),
+            Stmt::Let {
+                pat,
+                initializer,
+                delegate,
+                ..
+            } => {
+                // A delegated local receives its value after the delegate runs.
+                let value = initializer.or(delegate);
+                let loop_variable = initializer.is_some_and(|i| self.is_for_each_step(i));
+                self.tasks.push(Task::Declare {
+                    pat,
+                    value,
+                    loop_variable,
+                });
+                self.tasks.extend(value.map(Task::Expr));
+            }
+        }
+    }
+
+    pub(super) fn finish_declaration(
+        &mut self,
+        pat: PatId<'db>,
+        value: Option<ExprId<'db>>,
+        loop_variable: bool,
+    ) {
+        let Some(block) = self.current else {
+            return;
+        };
+        for binding in self.pat_bindings(pat) {
+            if loop_variable {
+                // The loop assigns an enhanced for variable. A `final` one
+                // is blank at its declaration (JLS 14.14.2, 16).
+                self.emit(block, CfgOp::Declare(binding));
+                if let Some(v) = value {
+                    self.emit(block, CfgOp::Write(binding, v));
+                }
+            } else {
+                self.declare(block, binding, value);
+            }
+        }
+    }
+
+    pub(super) fn finish_type_check(
+        &mut self,
+        expr: ExprId<'db>,
+        binding: Option<BindingId<'db>>,
+        pattern: Option<PatId<'db>>,
+    ) {
+        let Some(block) = self.current else {
+            return;
+        };
+        // A type test assigns its binding and the bindings of a record pattern.
+        if let Some(b) = binding {
+            self.declare(block, b, Some(expr));
+        }
+        if let Some(pat) = pattern {
+            for b in self.pat_bindings(pat) {
+                self.declare(block, b, Some(expr));
+            }
+        }
+        self.emit(block, CfgOp::Expr(expr));
+    }
+
+    pub(super) fn finish_compound_write(&mut self, expr: ExprId<'db>, target: ExprId<'db>) {
+        if let Some(block) = self.current
+            && let Some(b) = self.local_of(target)
+            && self
+                .kotlin
+                .as_ref()
+                .is_none_or(|flow| (flow.compound_assign_rebinds)(expr, b))
+        {
+            self.emit(block, CfgOp::Write(b, expr));
+        }
+    }
+
+    pub(super) fn finish_yield(&mut self, expr: ExprId<'db>) {
+        if let Some(block) = self.current {
+            self.emit(block, CfgOp::Expr(expr));
+            if let Some((join, yielded)) = self.switch_join_stack.last_mut() {
+                *yielded = true;
+                let target = *join;
+                self.set_goto(block, target);
+                self.current = None;
+            }
+        }
+    }
+
+    pub(super) fn lower_pattern_exprs(&mut self, mut pending: SmallVec<[PatId<'db>; 4]>) {
+        while let Some(pat) = pending.pop() {
+            match &self.body.pats[pat] {
+                Pat::Literal(expr) => {
+                    if !pending.is_empty() {
+                        self.tasks.push(Task::Pattern(pending));
+                    }
+                    // Pattern tests continue in a fresh dead block when a
+                    // Java operand diverges.
+                    self.tasks.push(Task::EnsureBlock);
+                    self.tasks.push(Task::Expr(*expr));
+                    return;
+                }
+                Pat::Or(parts) | Pat::Destructure { fields: parts, .. } => {
+                    pending.extend(parts.iter().rev().copied());
+                }
+                Pat::Bind {
+                    subpat: Some(inner),
+                    ..
+                } => pending.push(*inner),
+                _ => {}
+            }
+        }
+    }
+}

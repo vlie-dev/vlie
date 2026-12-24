@@ -3,13 +3,9 @@
 
 //! One recursion budget per thread, shared by every recursive analysis walk.
 //!
-//! The parser, HIR lowering and the control-flow builder each recurse once per
-//! level of source nesting, and they run nested inside each other on the same
-//! thread: a Salsa query that lowers a body may parse, and a CFG build may
-//! lower. A stack overflow kills the process, so no catch can contain it
-//! (REQ-9889). One counter for the thread bounds what all of them spend on the
-//! one stack they share; a counter per walk would let each stay under its own
-//! limit while together they overflow.
+//! Recursive walks in the parser and HIR lowering can nest on the same thread
+//! through Salsa queries. A stack overflow kills the process (REQ-9889). A
+//! shared counter bounds their combined depth on that thread's stack.
 //!
 //! A walk calls [`enter`] once per level. While the returned guard lives, the
 //! level counts; dropping it, by return or by unwinding, gives it back. When
