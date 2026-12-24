@@ -2,7 +2,7 @@
 id: SPC-0310
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1365,
@@ -136,6 +136,6 @@ Unrecognized block tags (such as `@sample`, `@property`, `@constructor`, `@suppr
 
 ## Failure paths
 
-- Target latency budgets are 100 ms for hover (`REQ-1365`) and 50 ms for signature help (`REQ-1366`).
+- Target latency budgets are 100 ms for hover (`REQ-1365`) and 50 ms for signature help (`REQ-1366`). `cargo xtask bench lsp` reports hover's p50 and p95 with a verdict against both the 100 ms limit (met at 100 ms or less) and the warm target (met under 50 ms, `REQ-1478`), and gates neither. Error replies are counted apart from the latencies.
 - Unresolvable offsets, unsupported `DefKind` variants, or non-call positions return `None` (`null` in LSP).
 - Missing doc comments omit the documentation section without error.
