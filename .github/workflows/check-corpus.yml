@@ -3,7 +3,8 @@ name: Corpus (Java)
 # Runs `vlie check` on the 100 pure-Java corpus projects (95 Maven/Gradle
 # projects + 5 OpenJDK LTS trees) via the shared reusable corpus workflow:
 # nightly on `main` when new commits have landed since the previous nightly
-# run, plus manual `workflow_dispatch`.
+# run, plus manual `workflow_dispatch`. A run of the whole corpus also tests
+# local IPC on Linux, macOS, and Windows.
 on:
   schedule:
     - cron: "0 3 * * *"
@@ -55,6 +56,25 @@ jobs:
 
           echo "New commits on main (${last_sha:-none} -> ${CURRENT_SHA}); running nightly Java corpus." | tee -a "$GITHUB_STEP_SUMMARY"
           echo "run=true" >> "$GITHUB_OUTPUT"
+
+  local-ipc:
+    name: Local IPC (${{ matrix.os }})
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true' && (inputs.projects || 'all') == 'all'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo test --locked -p vlie-ipc
+        env:
+          RUSTFLAGS: "-D warnings"
 
   corpus:
     needs: [gate]

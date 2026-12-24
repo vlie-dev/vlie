@@ -38,10 +38,10 @@ env:
   KOTLINX_SERIALIZATION_SHA256: "1f0afa172110e45a7231ef1b44ae8fd84c1ebaff96f3fc3ad68ef8c48120b59c"
 
 # Stable Rust comes from `rust-toolchain.toml`. This workflow pins the additional
-# fuzzing nightly and mise, which installs tools from `mise.toml`. Most jobs run
-# on Ubuntu 24.04. The local IPC job runs on Linux, macOS, and Windows. It skips
-# pull requests, because hosted macOS runners are scarce, and the merge group
-# runs it before anything lands.
+# fuzzing nightly and mise, which installs tools from `mise.toml`. Every job runs
+# on Ubuntu 24.04: a merge group that gets no macOS runner drops its PR and
+# restarts every group behind it. `check-corpus.yml` tests local IPC on Linux,
+# macOS, and Windows each night.
 # Only `main` saves the Rust cache, so manual runs on feature branches cannot
 # evict the shared `main` cache entries.
 #
@@ -271,21 +271,6 @@ jobs:
       - *toolchain
       - *cache
       - run: cargo clippy --workspace --all-targets -- -D warnings
-
-  local-ipc:
-    name: Local IPC (${{ matrix.os }})
-    needs: changes
-    if: needs.changes.outputs.quick == 'true' && github.event_name != 'pull_request'
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
-    steps:
-      - *checkout
-      - *toolchain
-      - run: cargo test --locked -p vlie-ipc
 
   fmt:
     name: Format
@@ -690,7 +675,6 @@ jobs:
       - workflow-tools
       - fuzz-extension-manifest
       - fmt
-      - local-ipc
       - codegen
       - check
       - clippy
@@ -728,7 +712,6 @@ jobs:
           expected=(changes)
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
           if [ "$QUICK" = true ]; then expected+=(fmt codegen lint-md workflow-tools fuzz-extension-manifest); fi
-          if [ "$QUICK" = true ] && [ "$EVENT" != pull_request ]; then expected+=(local-ipc); fi
           if [ "$RUST" = true ]; then expected+=(check clippy build test gold jobs-invariance docs memory); fi
           if [ "$DENY" = true ]; then expected+=(dependency-policy); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi

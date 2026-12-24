@@ -185,6 +185,8 @@ Three manual `workflow_dispatch` workflows — `check-corpus.yml` (`Corpus (Java
 2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per project):** installs `mise` tools (`java`, `gradle`, `maven`, plus `kotlin` via `install_kotlin: true` for Kotlin and Mixed), supports `free_android_sdk` (`true` intended for Java to reclaim ~10 GB of disk; `false` for Kotlin and Mixed to preserve the Android SDK, with all three caller workflows passing `free_android_sdk: false`), runs `vlie-corpus corpus toolchains`, runs `check-corpus --project <p> --vlie target/release/vlie --no-cache`, and uploads the run artifact and log.
 3. **`report` job:** runs `vlie-corpus check-corpus-report` (`crates/vlie-corpus/src/check_corpus/report.rs`), merging all per-project run artifacts (skipping `latest.json`) into `report.json`, `report.md`, and `summary.md` (truncated to `--summary-limit`, default `1_000_000` bytes for `$GITHUB_STEP_SUMMARY`). Projects rank worst-first: `no result`, `crashed`, `regressed`, `no baseline`, `not synced`, `partly synced`, `fixed errors`, `clean`, linking added/fixed entries directly to GitHub blob lines at the pinned commit.
 
+`check-corpus.yml` also has a `local-ipc` job, which runs `cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows when the run covers `all` projects. It is not in `ci.yml`, whose jobs run on Linux only.
+
 ### Closed disagreements
 
 Every corpus or oracle disagreement closed by a fix lands with a hand-written minimal gold fixture carrying a recorded javac verdict (for pure-Java fixtures) and a `//! from:` reference naming the upstream source (`REQ-9430`, `SPC-0790`).
