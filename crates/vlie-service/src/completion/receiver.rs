@@ -8,9 +8,10 @@
 
 use rowan::TextRange;
 use vlie_common::SyntaxKind;
+use vlie_hir::FunctionLoc;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
-use vlie_types::TypeKind;
+use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use super::unlowered;
 use crate::implementation::class_of;
@@ -167,10 +168,181 @@ pub(super) enum Receiver<'db> {
     Type(TypeId<'db>),
     /// A value of the class.
     Value(TypeId<'db>),
+    /// A Kotlin value whose type is no single class, such as a type
+    /// parameter or a function type.
+    Classless,
     /// A Java array, whose members are its own (JLS 10.7).
     Array,
     /// A package, whose types follow.
     Package,
+}
+
+/// The receiver as the value an extension is called on.
+#[derive(Copy, Clone)]
+pub(super) struct Value<'db> {
+    /// The body the receiver is in, which extensions are checked from.
+    pub(super) func: Option<FunctionLoc<'db>>,
+    /// The type at the cursor, a smart cast's where one is in force.
+    pub(super) ty: Type<'db>,
+    /// Whether it is `super`, which no extension is called on.
+    pub(super) is_super: bool,
+}
+
+impl<'db> Value<'db> {
+    /// A value of `class` whose type arguments nothing tells.
+    pub(super) fn of_class(
+        db: &'db dyn Db,
+        view: vlie_def::ClassViewKey<'db>,
+        func: Option<FunctionLoc<'db>>,
+        class: TypeId<'db>,
+    ) -> Self {
+        let args = vlie_hir::class_type_params(db, view, class)
+            .iter()
+            .map(|_| TypeArg::Star)
+            .collect();
+        let kind = TypeKind::Applied {
+            base: class,
+            args,
+            outer: None,
+        };
+        Value {
+            func,
+            ty: Type::new(db, kind, Nullability::NotNull),
+            is_super: false,
+        }
+    }
+}
+
+/// The value `receiver`, whose class is `owner` where it has one, stands for:
+/// with its inferred type, or without one a value of `owner`.
+pub(super) fn receiver_value<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    receiver: &SyntaxNode,
+    owner: Option<TypeId<'db>>,
+) -> Option<Value<'db>> {
+    let core = core_range(receiver);
+    let bodies = crate::cursor_scope::bodies_at(db, file, receiver);
+    let is_super = matches!(
+        receiver.kind(),
+        SyntaxKind::SUPER_EXPR | SyntaxKind::KT_SUPER_EXPR
+    );
+    let typed = bodies.iter().find_map(|&func| {
+        let expr = lowered_expr(db, func, core)?;
+        let inference = vlie_infer::inference(db, func);
+        if inference.named_type(expr).is_some() {
+            return None;
+        }
+        let ty = inference.expr_types.get(expr)?;
+        (!ty.has_error(db)).then_some(Value {
+            func: Some(func),
+            ty,
+            is_super,
+        })
+    });
+    typed.or_else(|| {
+        let view = crate::navigation::view_of(db, file);
+        Some(Value {
+            is_super,
+            ..Value::of_class(db, view, bodies.first().copied(), owner?)
+        })
+    })
+}
+
+/// The classes of the types a smart cast intersects in `ty`, none for any
+/// other type.
+fn intersected_classes<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<TypeId<'db>> {
+    match ty.kind(db) {
+        TypeKind::Intersection(parts) => parts
+            .iter()
+            .filter_map(|&part| class_of(db, part))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Whether a value of type `ty` has members and extensions though its type is
+/// no class.
+fn is_classless<'db>(db: &'db dyn Db, ty: Type<'db>) -> bool {
+    matches!(
+        ty.capture_upper_bound(db).kind(db),
+        TypeKind::TypeParam { .. }
+            | TypeKind::Primitive(_)
+            | TypeKind::IntegerLiteral(_)
+            | TypeKind::Unit
+            | TypeKind::Function { .. }
+            | TypeKind::Intersection(_)
+            | TypeKind::Flexible { .. }
+            | TypeKind::Alias { .. }
+    )
+}
+
+/// How many bounds, aliases and intersections [`member_classes`] follows, so
+/// a type parameter that names itself ends.
+const MAX_TYPE_DEPTH: usize = 8;
+
+/// The classes whose members a value of type `ty` has: its own class, each
+/// class a smart cast intersects, the classes that bound a type parameter,
+/// `Any` for an unbounded one, and the class Kotlin gives a type that names
+/// none.
+pub(super) fn member_classes<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Vec<TypeId<'db>> {
+    let mut classes = Vec::new();
+    let mut pending = vec![(ty, 0)];
+    while let Some((ty, depth)) = pending.pop() {
+        if depth > MAX_TYPE_DEPTH {
+            continue;
+        }
+        let builtin = |name: &str| vlie_def::kotlin_builtin_type_id_in_view(db, view, name);
+        let found = match ty.capture_upper_bound(db).kind(db) {
+            TypeKind::Applied { base, .. } => Some(*base),
+            TypeKind::Primitive(primitive) => builtin(primitive.kotlin_name()),
+            TypeKind::IntegerLiteral(constant) => {
+                builtin(if constant.unsigned { "UInt" } else { "Int" })
+            }
+            TypeKind::Unit => builtin("Unit"),
+            TypeKind::Function { .. } => builtin("Any"),
+            TypeKind::TypeParam { owner, index } => {
+                let bounds: Vec<_> =
+                    vlie_infer::declared_bounds_as_written(db, view, *owner, *index)
+                        .into_iter()
+                        .flatten()
+                        .collect();
+                if bounds.is_empty() {
+                    builtin("Any")
+                } else {
+                    pending.extend(bounds.into_iter().rev().map(|bound| (bound, depth + 1)));
+                    None
+                }
+            }
+            TypeKind::Intersection(parts) => {
+                pending.extend(parts.iter().rev().map(|&part| (part, depth + 1)));
+                None
+            }
+            TypeKind::Flexible { lower, .. } => {
+                pending.push((*lower, depth + 1));
+                None
+            }
+            TypeKind::Alias { expansion, .. } => {
+                pending.push((*expansion, depth + 1));
+                None
+            }
+            TypeKind::Array(_)
+            | TypeKind::Error
+            | TypeKind::Never
+            | TypeKind::InferVar { .. }
+            | TypeKind::Captured { .. } => None,
+        };
+        if let Some(class) = found
+            && !classes.contains(&class)
+        {
+            classes.push(class);
+        }
+    }
+    classes
 }
 
 /// What the receiver expression stands for: the type it names, the class
@@ -200,8 +372,12 @@ pub(super) fn receiver_class<'db>(
             if !kotlin && matches!(ty.capture_upper_bound(db).kind(db), TypeKind::Array(_)) {
                 return Some(Receiver::Array);
             }
-            if let Some(tid) = class_of(db, ty) {
+            let class = class_of(db, ty).or_else(|| intersected_classes(db, ty).first().copied());
+            if let Some(tid) = class {
                 return Some(Receiver::Value(tid));
+            }
+            if kotlin && is_classless(db, ty) {
+                return Some(Receiver::Classless);
             }
         }
         // An incomplete initializer can lower the receiver without giving

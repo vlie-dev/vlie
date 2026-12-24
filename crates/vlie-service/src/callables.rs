@@ -39,6 +39,8 @@ pub enum CallableLookup<'a, 'db> {
         /// The declared name.
         name: &'a str,
     },
+    /// The functions and properties of these packages.
+    Packages(&'a FxHashSet<SmolStr>),
 }
 
 /// What a top-level Kotlin name declares.
@@ -93,6 +95,22 @@ pub fn kotlin_callables<'db>(
                 out.extend(source_callable(db, from, name, found));
             }
             archives.read(&mut out, |index| index.callables().named(name));
+            return out;
+        }
+        CallableLookup::Packages(packages) => {
+            let mut sorted: Vec<&SmolStr> = packages.iter().collect();
+            sorted.sort_unstable();
+            for package in sorted {
+                for (name, member) in vlie_def::source_callables_in(db, package) {
+                    let found = SourceCallable::Member(member);
+                    out.extend(source_callable(db, from, name, found));
+                }
+            }
+            archives.read(&mut out, |index| {
+                index
+                    .callables()
+                    .in_packages(|package| packages.contains(package))
+            });
             return out;
         }
         CallableLookup::Receiver(ty) => (ty, None),

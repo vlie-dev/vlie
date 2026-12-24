@@ -36,6 +36,7 @@ use crate::importable::{
 use crate::navigation::{NavTarget, def_target, file_package, type_decl};
 use crate::symbol::SymbolId;
 
+mod callables;
 mod cursor;
 mod members;
 mod postfix;
@@ -45,7 +46,9 @@ mod unlowered;
 
 use self::cursor::CursorSyntax;
 use self::members::members as collect_members;
-use self::receiver::{Receiver, named_type, receiver_before, receiver_class, type_qualifier};
+use self::receiver::{
+    Receiver, Value, named_type, receiver_before, receiver_class, receiver_value, type_qualifier,
+};
 
 /// What a completion item inserts.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -181,7 +184,13 @@ impl Locality {
 enum Context<'db> {
     /// After `receiver.` or `receiver?.`, or after `Type.` for statics and
     /// member types.
-    Members { owner: TypeId<'db>, statics: bool },
+    Members {
+        /// The receiver's class, which a type parameter or a function type
+        /// has none of.
+        owner: Option<TypeId<'db>>,
+        statics: bool,
+        value: Option<Value<'db>>,
+    },
     /// After `Type.` where only a type can go: in a type, or after `new`.
     MemberTypes { owner: TypeId<'db> },
     /// After `array.`, in Java.
@@ -189,8 +198,13 @@ enum Context<'db> {
     /// After `value.` where the value's type is unknown, which nothing can
     /// follow that completion could name (REQ-9330).
     Untyped,
-    /// After `receiver::`.
-    MethodReference { owner: TypeId<'db> },
+    /// After `receiver::`, with the value extensions are read for.
+    MethodReference {
+        owner: Option<TypeId<'db>>,
+        value: Option<Value<'db>>,
+    },
+    /// After a Kotlin `::` with no qualifier.
+    CallableReference,
     /// After `@`.
     Annotation,
     /// In an import, after the qualifier written so far.
@@ -377,27 +391,32 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         offset: replace.start(),
     };
     let mut gathered: Vec<CompletionItem> = match &context {
-        Context::Members { owner, statics } => {
-            let mut found = members(&site, *owner, Some(*statics));
-            if *statics {
-                found.extend(member_types(&site.access, *owner));
-                if kotlin && let Some(companion) = vlie_def::companion_type_id(db, *owner) {
-                    found.extend(members(&site, companion, Some(false)));
-                }
+        Context::Members {
+            owner: Some(owner),
+            statics: true,
+            value,
+        } => {
+            let mut found = members(&site, *owner, Some(true));
+            found.extend(member_types(&site.access, *owner));
+            if kotlin {
+                let func = value.as_ref().and_then(|value| value.func);
+                found.extend(callables::object_members(&site, *owner, func, &prefix));
             }
             found
+        }
+        Context::Members { owner, value, .. } => {
+            callables::value_members(&site, *owner, value.as_ref(), Some(false), &prefix)
         }
         Context::MemberTypes { owner } => member_types(&site.access, *owner),
         Context::ArrayMembers => array_members(&site),
         Context::Untyped => Vec::new(),
-        Context::MethodReference { owner } => members(&site, *owner, None)
-            .into_iter()
-            .filter(|i| i.kind == CompletionKind::Method)
-            .map(|mut i| {
-                i.snippet = None;
-                i
-            })
-            .collect(),
+        Context::MethodReference { owner, value } => {
+            let found = callables::value_members(&site, *owner, value.as_ref(), None, &prefix);
+            callables::references_only(found, kotlin)
+        }
+        Context::CallableReference => {
+            callables::callable_references(&site, &root, replace.start(), &prefix)
+        }
         Context::Annotation => annotation_types(db, file, kotlin, &prefix),
         Context::Import { qualifier } => imports(db, qualifier),
         Context::Type => {
@@ -416,11 +435,11 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
     // the counts of this request's own revision (ADR-0452).
     let stats = db.completion_stats().map(|s| s.counts(db).clone());
     let receiver = match &context {
-        Context::Members { owner, .. }
-        | Context::MemberTypes { owner }
-        | Context::MethodReference { owner } => crate::symbol::type_index_key(db, *owner),
+        Context::Members { owner, .. } | Context::MethodReference { owner, .. } => *owner,
+        Context::MemberTypes { owner } => Some(*owner),
         _ => None,
-    };
+    }
+    .and_then(|owner| crate::symbol::type_index_key(db, owner));
     let expected_symbol = expected
         .and_then(|ty| class_of(db, ty))
         .and_then(|tid| SymbolId::of(db, &DefKind::Type(tid)));
@@ -452,6 +471,7 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         Context::Members {
             owner,
             statics: false,
+            value,
         },
         Some(dot),
     ) = (&context, before.as_ref())
@@ -459,9 +479,15 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         && dot.text() == "."
         && let Some(receiver) = receiver_before(dot)
         && receiver.kind() != SyntaxKind::KT_SUPER_EXPR
+        && let Some(owner) = owner.or_else(|| {
+            let ty = value.as_ref()?.ty;
+            receiver::member_classes(db, site.access.view, ty)
+                .first()
+                .copied()
+        })
     {
         let subject = postfix::Subject {
-            owner: *owner,
+            owner,
             // A receiver with no inferred type may be null, so `if` and
             // `for` wait for a known type.
             nullable: receiver::receiver_admits_null(db, file, &receiver).unwrap_or(true),
@@ -550,7 +576,7 @@ fn rank_candidates(
 ) -> (Vec<CompletionItem>, Vec<CompletionItem>) {
     let mut seen = FxHashSet::default();
     gathered.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.cmp(&b.label)));
-    gathered.retain(|i| seen.insert((i.label.clone(), i.kind, i.detail.clone())));
+    gathered.retain(|i| seen.insert((i.label.clone(), i.kind, i.detail.clone(), i.import.clone())));
     if !statement_start {
         gathered.truncate(GATHERED);
         return (Vec::new(), gathered);
@@ -955,29 +981,53 @@ fn context<'db>(
                 return named_type(db, file, &qualifier)
                     .map_or(Context::Type, |owner| Context::MemberTypes { owner });
             }
-            let Some(receiver) = receiver_before(before) else {
-                return Context::Untyped;
-            };
             let kotlin = file.language(db) != Language::Java;
+            let Some(receiver) = receiver_before(before) else {
+                return if kotlin && callables::unqualified_reference(before) {
+                    Context::CallableReference
+                } else {
+                    Context::Untyped
+                };
+            };
+            let value = |owner| receiver_value(db, file, &receiver, owner);
+            let of_value = |owner| {
+                if before.text() == "::" {
+                    Context::MethodReference {
+                        owner,
+                        value: value(owner),
+                    }
+                } else {
+                    Context::Members {
+                        owner,
+                        statics: false,
+                        value: value(owner),
+                    }
+                }
+            };
             match (receiver_class(db, file, &receiver, kotlin), before.text()) {
                 (None, _) => Context::Untyped,
                 (Some(Receiver::Package), _) => Context::Type,
                 (Some(Receiver::Array), "::") => {
-                    vlie_def::resolve_type_id(db, "java.lang", "Object")
-                        .map_or(Context::Untyped, |owner| Context::MethodReference { owner })
+                    vlie_def::resolve_type_id(db, "java.lang", "Object").map_or(
+                        Context::Untyped,
+                        |owner| Context::MethodReference {
+                            owner: Some(owner),
+                            value: None,
+                        },
+                    )
                 }
                 (Some(Receiver::Array), _) => Context::ArrayMembers,
-                (Some(Receiver::Type(owner) | Receiver::Value(owner)), "::") => {
-                    Context::MethodReference { owner }
-                }
+                (Some(Receiver::Type(owner)), "::") => Context::MethodReference {
+                    owner: Some(owner),
+                    value: value(Some(owner)),
+                },
                 (Some(Receiver::Type(owner)), _) => Context::Members {
-                    owner,
+                    owner: Some(owner),
                     statics: true,
+                    value: value(Some(owner)),
                 },
-                (Some(Receiver::Value(owner)), _) => Context::Members {
-                    owner,
-                    statics: false,
-                },
+                (Some(Receiver::Value(owner)), _) => of_value(Some(owner)),
+                (Some(Receiver::Classless), _) => of_value(None),
             }
         }
         "@" => Context::Annotation,
@@ -1786,6 +1836,8 @@ fn still_declaring(node: &SyntaxNode, last: &SyntaxToken, at: TextSize) -> bool 
 struct Imports {
     named: Vec<String>,
     stars: Vec<String>,
+    /// The names imports give under an alias, with the alias.
+    aliases: Vec<(String, SmolStr)>,
 }
 
 impl Imports {
@@ -1799,14 +1851,45 @@ impl Imports {
         };
         let mut named = Vec::new();
         let mut stars = Vec::new();
+        let mut aliases = Vec::new();
         for import in tree.imports.iter() {
             match import {
+                ImportItem::Named {
+                    path,
+                    alias: Some(alias),
+                    ..
+                } => {
+                    aliases.push((dotted(path), alias.as_str().into()));
+                    named.push(dotted(path));
+                }
                 ImportItem::Named { path, .. } => named.push(dotted(path)),
                 ImportItem::Star { path, .. } => stars.push(dotted(path)),
                 _ => {}
             }
         }
-        Imports { named, stars }
+        Imports {
+            named,
+            stars,
+            aliases,
+        }
+    }
+
+    /// The alias an import gives `fqn`, which the file then calls it by.
+    fn alias(&self, fqn: &str) -> Option<&SmolStr> {
+        self.aliases
+            .iter()
+            .find_map(|(name, alias)| (name == fqn).then_some(alias))
+    }
+
+    /// The packages the imports name something of.
+    fn packages(&self) -> impl Iterator<Item = SmolStr> + '_ {
+        let named = self
+            .named
+            .iter()
+            .map(|name| name.rsplit_once('.').map_or("", |(package, _)| package));
+        named
+            .chain(self.stars.iter().map(String::as_str))
+            .map(SmolStr::new)
     }
 
     /// Whether an import already brings `fqn` into scope.

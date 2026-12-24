@@ -183,6 +183,18 @@ impl LibraryCallables {
             .filter_map(|entry| self.callable(entry))
     }
 
+    /// The declarations of every package `keep` accepts, by name. This reads
+    /// the whole table.
+    pub fn in_packages<'a>(
+        &'a self,
+        keep: impl Fn(&str) -> bool + 'a,
+    ) -> impl Iterator<Item = LibraryCallable<'a>> {
+        self.entries
+            .iter()
+            .filter_map(|entry| self.callable(entry))
+            .filter(move |found| keep(found.package))
+    }
+
     /// The extensions on the class whose [`receiver_key`] is `receiver`, by
     /// name: those named `name`, or all of them without one.
     pub fn extensions_on<'a>(

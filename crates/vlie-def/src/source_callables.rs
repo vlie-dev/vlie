@@ -298,6 +298,21 @@ pub fn source_callables_named<'db>(db: &'db dyn Db, name: &str) -> Vec<SourceCal
     found
 }
 
+/// Every top-level function and property Kotlin source declares in
+/// `package`, extensions among them, each with its name. It asks nothing
+/// about who sees them.
+pub fn source_callables_in<'db>(
+    db: &'db dyn Db,
+    package: &str,
+) -> Vec<(&'db str, SourceTopLevel<'db>)> {
+    let name = Name::new(db, SmolStr::new(package));
+    package_tables(db, package)
+        .flat_map(|table| table.members.iter())
+        .filter(|(_, member)| member.package == name)
+        .map(|(declared, member)| (&**declared, *member))
+        .collect()
+}
+
 /// The top-level extensions Kotlin source declares on the class whose
 /// [`receiver_key`](vlie_stubs::receiver_key) is `receiver`, each with its
 /// name, module by module: those named `name`, or all of them without one.

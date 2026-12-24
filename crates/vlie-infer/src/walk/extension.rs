@@ -267,6 +267,49 @@ pub fn extension_overloads<'db>(
         .collect()
 }
 
+/// Which of the top-level `extensions` a value of type `receiver` can call
+/// from the body of `func`, one answer for each, in their order: each by its
+/// declared receiver type, type parameters, bounds and nullability, as a call
+/// solves them. A receiver that can be null fits only an extension whose
+/// receiver admits `null`.
+pub fn extensions_accepting<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    receiver: Type<'db>,
+    extensions: &[(MemberId<'db>, ExtensionKind)],
+) -> Vec<bool> {
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return vec![false; extensions.len()];
+    };
+    let body = vlie_hir::function_body(db, func);
+    let ctx = InferenceContext::new(db, func, body, vlie_resolve::file_import_map(db, file));
+    extensions
+        .iter()
+        .map(|&(member, kind)| {
+            let name = ResolvedName::Member {
+                owner: member.owner,
+                member_index: member.index,
+            };
+            let candidate = match kind {
+                ExtensionKind::Function => Candidate::extension_function(&ctx, &name),
+                ExtensionKind::Property => Candidate::extension_property(&ctx, &name),
+            };
+            candidate.is_some_and(|candidate| {
+                super::delegate::receiver_solution(&ctx, &candidate, receiver).is_some()
+            })
+        })
+        .collect()
+}
+
+/// What a top-level extension declares.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ExtensionKind {
+    /// `fun T.name()`.
+    Function,
+    /// `val T.name`.
+    Property,
+}
+
 /// `member` as an overload of a call on `receiver`, `None` when it is no
 /// extension that takes the receiver.
 fn overload<'db>(
