@@ -1055,9 +1055,14 @@ impl<'a, 'db> Walker<'a, 'db> {
                         self.report_escape(tid, expr);
                     }
                 }
-                Expr::New { args, .. } | Expr::NewAnonymous { args, .. } => {
+                Expr::New { args, outer, .. } | Expr::NewAnonymous { args, outer, .. } => {
+                    // Check the constructor between the qualifier of an
+                    // `outer.new Inner()` and the arguments.
                     tasks.extend(args.iter().rev().map(|&arg| Visit(HirNode::Expr(arg))));
                     tasks.push(CheckCreation(expr));
+                    if let Some(outer) = outer {
+                        tasks.push(Visit(HirNode::Expr(*outer)));
+                    }
                     return;
                 }
                 Expr::Call {
