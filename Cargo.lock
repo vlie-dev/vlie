@@ -4138,6 +4138,7 @@ dependencies = [
  "thiserror",
  "tracing",
  "vlie-analysis",
+ "vlie-cfg",
  "vlie-common",
  "vlie-def",
  "vlie-formatter",

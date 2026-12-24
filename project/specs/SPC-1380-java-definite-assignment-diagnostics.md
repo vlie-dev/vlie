@@ -122,6 +122,8 @@ A write (`CfgOp::Write`) to a `final` parameter (`is_mutable == false`, seeded a
 - javac ref: `compiler.err.final.parameter.may.not.be.assigned`
 - Message: `"Final parameter 'p' cannot be assigned. Remove 'final', or copy it into a local variable."`
 
+A single-type `catch` parameter declared `final` fires `J21005` too, as javac reports it. A multi-`catch` parameter is implicitly final and fires `J21006`, declared `final` or not.
+
 ### J21006 AssignmentToFinal
 
 Fires for assignments to `final` variables and fields that cannot be assigned regardless of control flow (REQ-6027, REQ-6028).
@@ -240,6 +242,7 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J21001` | `blank-field-in-class-with-attribution-error`                 | near miss for `J21001`: a never-assigned blank `static final` field in a class one of whose methods has a case label error                                                                                                |
 | `J21001` | `boolean-ternary-definite-assignment`                         | near miss: an `if` whose condition is a `boolean` conditional that assigns `ns` in both arms returns `ns`, because it is definitely assigned when the condition is true (JLS 16.1.5)                                      |
 | `J21005` | `assign-final-parameter`                                      | a `final` parameter is assigned                                                                                                                                                                                           |
+| `J21005` | `assign-final-catch-parameter`                                | a single-type `catch` parameter declared `final` is assigned                                                                                                                                                              |
 | `J21005` | `increment-final-parameter`                                   | a `final` parameter is incremented                                                                                                                                                                                        |
 | `J21006` | `assign-initialized-final`                                    | a `final` local with an initializer is assigned                                                                                                                                                                           |
 | `J21006` | `initialized-final-assigned-in-lambda`                        | a lambda assigns an enclosing `final` local that has an initializer                                                                                                                                                       |

@@ -255,7 +255,7 @@ fn every_request_answers_soundly_at_every_token() {
             }
         }
         if let Some(tokens) = findings.run(&format!("{path} tokens"), || {
-            vlie_service::semantic_tokens(db, &document)
+            vlie_service::semantic_tokens(db, &document, None)
         }) {
             let mut last_end = TextSize::from(0);
             for token in tokens {

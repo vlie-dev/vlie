@@ -23,6 +23,7 @@ serde = { version = "1", features = ["derive"] }
 smol_str = { workspace = true }
 thiserror = "2"
 tracing = { workspace = true }
+vlie-cfg = { path = "../vlie-cfg" }
 vlie-common = { path = "../vlie-common" }
 vlie-def = { path = "../vlie-def" }
 vlie-formatter = { path = "../vlie-formatter" }

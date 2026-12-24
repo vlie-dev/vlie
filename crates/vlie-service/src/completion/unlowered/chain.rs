@@ -318,11 +318,12 @@ fn binding_value<'db>(
     let body = vlie_hir::function_body(db, func);
     let node = match body.source_map.binding_map_back.get(binding) {
         Some(Some(ptr)) => ptr.to_node(&root),
-        _ => body
-            .source_map
-            .binding_names
-            .get(binding)
-            .and_then(|name| root.covering_element(*name).into_node()),
+        _ => body.source_map.binding_names.get(binding).and_then(|name| {
+            match root.covering_element(*name) {
+                rowan::NodeOrToken::Node(node) => Some(node),
+                rowan::NodeOrToken::Token(token) => token.parent(),
+            }
+        }),
     };
     let Some(node) = node else {
         return Lookup::UnknownType;

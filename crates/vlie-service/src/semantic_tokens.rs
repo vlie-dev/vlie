@@ -12,10 +12,10 @@
 
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
-use vlie_common::SyntaxKind;
+use vlie_common::Language;
 use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
 use vlie_hir::DefKind;
-use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_parser::SyntaxNode;
 use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin};
 
 use crate::document::SyntaxDocument;
@@ -23,6 +23,9 @@ use crate::navigation::type_decl;
 use crate::references::{ReferenceKind, file_references};
 use crate::structure::SymbolKind;
 use crate::workspace_symbols::file_symbols;
+
+mod lexical;
+mod locals;
 
 /// A token type, in the legend's order.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -109,7 +112,8 @@ pub const TOKEN_MODIFIERS: &[&str] = &[
 pub mod modifier {
     /// At the declaration.
     pub const DECLARATION: u32 = 1 << 0;
-    /// A `val`, a `final` field or a constant.
+    /// A `val`, a `final` field, a constant, or a Java local or parameter
+    /// that is final or effectively final.
     pub const READONLY: u32 = 1 << 2;
     /// A static member or a companion member.
     pub const STATIC: u32 = 1 << 3;
@@ -139,10 +143,15 @@ pub struct SemanticToken {
     pub modifiers: u32,
 }
 
-/// The semantic tokens of `document`, in source order and never
-/// overlapping. A library document's body isn't analyzed, so it gets the
+/// The semantic tokens of `document` that overlap `within`, or all of them,
+/// in source order and never overlapping. Whether a local is effectively
+/// final is worked out only for a local named there. A library document's body isn't analyzed, so it gets the
 /// lexical tokens and its outline's declarations (ADR-0458).
-pub fn semantic_tokens(db: &dyn Db, document: &SyntaxDocument) -> Vec<SemanticToken> {
+pub fn semantic_tokens(
+    db: &dyn Db,
+    document: &SyntaxDocument,
+    within: Option<TextRange>,
+) -> Vec<SemanticToken> {
     let level = db.availability();
     if level == AvailabilityLevel::Lexical {
         return Vec::new();
@@ -153,7 +162,7 @@ pub fn semantic_tokens(db: &dyn Db, document: &SyntaxDocument) -> Vec<SemanticTo
         .descendants_with_tokens()
         .filter_map(|e| e.into_token())
     {
-        if let Some((kind, modifiers)) = lexical(&token) {
+        if let Some((kind, modifiers)) = lexical::class(&token) {
             let range = token.text_range();
             tokens.insert(
                 range,
@@ -166,7 +175,7 @@ pub fn semantic_tokens(db: &dyn Db, document: &SyntaxDocument) -> Vec<SemanticTo
         }
     }
     if level == AvailabilityLevel::OpenFilesParsed {
-        return sorted(tokens);
+        return sorted(tokens, within);
     }
     let file = match document {
         SyntaxDocument::File(file) => *file,
@@ -187,7 +196,7 @@ pub fn semantic_tokens(db: &dyn Db, document: &SyntaxDocument) -> Vec<SemanticTo
                 );
                 outline.extend(symbol.children);
             }
-            return sorted(tokens);
+            return sorted(tokens, within);
         }
     };
     for symbol in file_symbols(db, file).iter() {
@@ -205,10 +214,18 @@ pub fn semantic_tokens(db: &dyn Db, document: &SyntaxDocument) -> Vec<SemanticTo
         );
     }
     if level == AvailabilityLevel::FullyParsed {
-        return sorted(tokens);
+        return sorted(tokens, within);
     }
     let index = file_references(db, file);
     for (symbol, references) in index.iter() {
+        let mut references = references
+            .iter()
+            .filter(|(range, _)| overlaps(within, *range))
+            .peekable();
+        // A symbol nothing names here isn't classified.
+        if references.peek().is_none() {
+            continue;
+        }
         let Some((kind, modifiers)) =
             def_class(db, crate::navigation::symbol_view(db, file), symbol, &root)
         else {
@@ -236,185 +253,30 @@ pub fn semantic_tokens(db: &dyn Db, document: &SyntaxDocument) -> Vec<SemanticTo
             }
         }
     }
-    sorted(tokens)
+    if file.language(db) == Language::Java {
+        locals::declarations(db, file, &root, within, &mut tokens);
+    }
+    sorted(tokens, within)
 }
 
-fn sorted(tokens: FxHashMap<TextRange, SemanticToken>) -> Vec<SemanticToken> {
-    let mut out: Vec<SemanticToken> = tokens.into_values().collect();
+/// Whether `range` overlaps `within`; everything does when there is none.
+fn overlaps(within: Option<TextRange>, range: TextRange) -> bool {
+    within.is_none_or(|w| w.intersect(range).is_some_and(|both| !both.is_empty()))
+}
+
+fn sorted(
+    tokens: FxHashMap<TextRange, SemanticToken>,
+    within: Option<TextRange>,
+) -> Vec<SemanticToken> {
+    let mut out: Vec<SemanticToken> = tokens
+        .into_values()
+        .filter(|t| overlaps(within, t.range))
+        .collect();
     out.sort_by_key(|t| (t.range.start(), t.range.end()));
     // Ranges come from tokens and names, so they never overlap; a token
     // whose range holds another's is a lexical token a name refined.
     out.dedup_by(|later, earlier| earlier.range.contains_range(later.range));
     out
-}
-
-/// The class the syntax tree alone gives `token`.
-fn lexical(token: &SyntaxToken) -> Option<(TokenType, u32)> {
-    let kind = token.kind();
-    match kind {
-        SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT => Some((TokenType::Comment, 0)),
-        SyntaxKind::DOC_COMMENT => Some((TokenType::Comment, modifier::DOCUMENTATION)),
-        SyntaxKind::INT_LITERAL
-        | SyntaxKind::LONG_LITERAL
-        | SyntaxKind::UINT_LITERAL
-        | SyntaxKind::ULONG_LITERAL
-        | SyntaxKind::FLOAT_LITERAL
-        | SyntaxKind::DOUBLE_LITERAL
-        | SyntaxKind::BIG_INT_LITERAL
-        | SyntaxKind::BIG_DEC_LITERAL => Some((TokenType::Number, 0)),
-        SyntaxKind::BOOL_LITERAL | SyntaxKind::NULL_LITERAL => Some((TokenType::Keyword, 0)),
-        SyntaxKind::STRING_LITERAL
-        | SyntaxKind::CHAR_LITERAL
-        | SyntaxKind::STRING_TEMPLATE_START
-        | SyntaxKind::STRING_TEMPLATE_PART
-        | SyntaxKind::STRING_TEMPLATE_END => Some((TokenType::String, 0)),
-        _ if kind.is_literal() => Some((TokenType::String, 0)),
-        _ if kind.is_keyword() => Some((TokenType::Keyword, 0)),
-        SyntaxKind::IDENT => identifier(token),
-        _ if token.text() == "@" && in_annotation(token) => Some((TokenType::Decorator, 0)),
-        // The `@` of a Kotlin label, `loop@` or `break@loop`.
-        _ if token.text() == "@"
-            && token.parent().is_some_and(|p| {
-                matches!(p.kind(), SyntaxKind::KT_LABEL | SyntaxKind::KT_LABELED_EXPR)
-            }) =>
-        {
-            Some((TokenType::Label, 0))
-        }
-        _ => None,
-    }
-}
-
-fn in_annotation(token: &SyntaxToken) -> bool {
-    token
-        .parent_ancestors()
-        .any(|n| matches!(n.kind(), SyntaxKind::ANNOTATION | SyntaxKind::KT_ANNOTATION))
-}
-
-/// The class an identifier's place in the tree gives it before any
-/// resolution.
-fn identifier(token: &SyntaxToken) -> Option<(TokenType, u32)> {
-    // A name sits in a `NAME` or `NAME_REF` node; what it names is the node
-    // above that.
-    let mut owner = token.parent()?;
-    if matches!(
-        owner.kind(),
-        SyntaxKind::NAME | SyntaxKind::NAME_REF | SyntaxKind::KT_NAME | SyntaxKind::KT_NAME_REF
-    ) {
-        owner = owner.parent()?;
-    }
-    match owner.kind() {
-        SyntaxKind::LABELED_STMT
-        | SyntaxKind::BREAK_STMT
-        | SyntaxKind::CONTINUE_STMT
-        | SyntaxKind::KT_LABEL
-        | SyntaxKind::KT_LABELED_EXPR => Some((TokenType::Label, 0)),
-        // A Kotlin modifier such as `suspend` or `data` is an identifier in
-        // the modifier list.
-        SyntaxKind::KT_MODIFIER_LIST => Some((TokenType::Keyword, 0)),
-        SyntaxKind::TYPE_PARAM | SyntaxKind::KT_TYPE_PARAM => {
-            Some((TokenType::TypeParameter, modifier::DECLARATION))
-        }
-        // A `for` loop's variable is a read-only local, not a parameter.
-        SyntaxKind::KT_PARAM
-            if owner
-                .parent()
-                .is_some_and(|p| p.kind() == SyntaxKind::KT_FOR_STMT) =>
-        {
-            Some((
-                TokenType::Variable,
-                modifier::DECLARATION | modifier::READONLY,
-            ))
-        }
-        SyntaxKind::PARAM | SyntaxKind::KT_PARAM | SyntaxKind::KT_LAMBDA_PARAM => {
-            Some((TokenType::Parameter, modifier::DECLARATION))
-        }
-        // A Kotlin local, alone or destructured, is a variable, and a `val`
-        // one is read-only (SPC-0320).
-        SyntaxKind::KT_PROPERTY_DECL if is_local(&owner) => {
-            Some((TokenType::Variable, modifier::DECLARATION | val_bit(&owner)))
-        }
-        SyntaxKind::KT_DESTRUCTURING_COMPONENT => {
-            // A local destructuring declaration, `val (a, b)` or
-            // `var (a, b)`, holds the list directly and says whether its
-            // names are read-only; in a `for` loop or a lambda they always
-            // are.
-            let readonly = match owner
-                .ancestors()
-                .skip(1)
-                .find(|n| n.kind() != SyntaxKind::KT_DESTRUCTURING_DECL)
-            {
-                Some(declaration) if declaration.kind() == SyntaxKind::KT_PROPERTY_DECL => {
-                    val_bit(&declaration)
-                }
-                _ => modifier::READONLY,
-            };
-            Some((TokenType::Variable, modifier::DECLARATION | readonly))
-        }
-        SyntaxKind::DECLARATOR => Some((TokenType::Variable, modifier::DECLARATION)),
-        _ if in_annotation(token) => Some((TokenType::Decorator, 0)),
-        _ if token.parent_ancestors().any(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
-            )
-        }) =>
-        {
-            Some((TokenType::Namespace, 0))
-        }
-        _ if names_type_parameter(token) => Some((TokenType::TypeParameter, 0)),
-        _ => None,
-    }
-}
-
-/// Whether a Kotlin property declaration is a local: one inside a block,
-/// not a class body or the file.
-fn is_local(declaration: &SyntaxNode) -> bool {
-    declaration
-        .ancestors()
-        .skip(1)
-        .find(|n| {
-            matches!(
-                n.kind(),
-                SyntaxKind::KT_BLOCK | SyntaxKind::KT_CLASS_BODY | SyntaxKind::KT_LAMBDA_EXPR
-            )
-        })
-        .is_some_and(|n| n.kind() != SyntaxKind::KT_CLASS_BODY)
-}
-
-/// The `readonly` bit for a declaration written with `val`.
-fn val_bit(declaration: &SyntaxNode) -> u32 {
-    // The declaration's own keyword comes before anything it nests.
-    let is_val = declaration
-        .descendants_with_tokens()
-        .find(|t| matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
-        .is_some_and(|t| t.kind() == SyntaxKind::KT_VAL_KW);
-    if is_val { modifier::READONLY } else { 0 }
-}
-
-/// Whether `token` is a one-segment type reference naming a type parameter
-/// of a declaration around it.
-fn names_type_parameter(token: &SyntaxToken) -> bool {
-    let Some(reference) = token
-        .parent_ancestors()
-        .find(|n| matches!(n.kind(), SyntaxKind::CLASS_TYPE | SyntaxKind::KT_USER_TYPE))
-    else {
-        return false;
-    };
-    let single = crate::navigation::name_segments(&reference).len() == 1;
-    single
-        && reference.ancestors().any(|declaration| {
-            declaration
-                .children()
-                .filter(|n| {
-                    matches!(
-                        n.kind(),
-                        SyntaxKind::TYPE_PARAM_LIST | SyntaxKind::KT_TYPE_PARAM_LIST
-                    )
-                })
-                .flat_map(|list| list.children())
-                .filter_map(|param| crate::navigation::header_name(&param))
-                .any(|name| crate::navigation::same_name(&name, token))
-        })
 }
 
 /// The class of a declaration from the outline.
@@ -522,29 +384,7 @@ fn def_class<'db>(
         DefKind::Local {
             body_owner,
             binding,
-        } => {
-            let body = vlie_hir::function_body(db, *body_owner);
-            let ptr = body.source_map.binding_map_back.get(*binding)?.clone()?;
-            // A binding in the declaring file's tree, which is `root` for
-            // every reference `file_references` holds.
-            let node = ptr.to_node(root)?;
-            let parameter = matches!(
-                node.kind(),
-                SyntaxKind::PARAM | SyntaxKind::KT_PARAM | SyntaxKind::KT_LAMBDA_PARAM
-            );
-            let mut bits = 0;
-            if !body.body.bindings[*binding].is_mutable {
-                bits |= modifier::READONLY;
-            }
-            Some((
-                if parameter {
-                    TokenType::Parameter
-                } else {
-                    TokenType::Variable
-                },
-                bits,
-            ))
-        }
+        } => locals::class(db, *body_owner, *binding, root),
         DefKind::TypeParam { .. } => Some((TokenType::TypeParameter, 0)),
         DefKind::Package(_) => Some((TokenType::Namespace, 0)),
     }
@@ -601,7 +441,7 @@ mod tests {
         let mut db = TestDb::at_availability(Lexical);
         let file = db.add_java(text).0;
         db.seal_workspace();
-        let tokens = |db: &TestDb| semantic_tokens(db.db(), &SyntaxDocument::File(file));
+        let tokens = |db: &TestDb| semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
         assert!(tokens(&db).is_empty());
         db.set_availability(OpenFilesParsed);
         let lexical = tokens(&db);
@@ -636,7 +476,7 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_java(text).0;
         db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file));
+        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
         assert!(
             tokens.iter().all(|t| !t
                 .range
@@ -657,7 +497,7 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_java(text).0;
         db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file));
+        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
         assert_eq!(class_at(text, &tokens, "p;", 0), (TokenType::Namespace, 0));
         assert_eq!(
             class_at(text, &tokens, "/**", 0),
@@ -686,7 +526,7 @@ mod tests {
         assert_eq!(class_at(text, &tokens, "item", 0).0, TokenType::Parameter);
         assert_eq!(
             class_at(text, &tokens, "local;", 0),
-            (TokenType::Variable, 0)
+            (TokenType::Variable, modifier::READONLY)
         );
         assert_eq!(class_at(text, &tokens, "outer:", 0), (TokenType::Label, 0));
         assert_eq!(class_at(text, &tokens, "outer;", 0), (TokenType::Label, 0));
@@ -708,7 +548,7 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file));
+        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
         assert_eq!(class_at(text, &tokens, "suspend", 0).0, TokenType::Keyword);
         assert_eq!(
             class_at(text, &tokens, "go", 0),
@@ -727,7 +567,7 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file));
+        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
         let val = modifier::DECLARATION | modifier::READONLY;
         assert_eq!(
             class_at(text, &tokens, "total", 0),
@@ -754,12 +594,70 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
-        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file));
+        let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
         let val = modifier::DECLARATION | modifier::READONLY;
         assert_eq!(class_at(text, &tokens, "k,", 0), (TokenType::Variable, val));
         assert_eq!(
             class_at(text, &tokens, "a,", 0),
             (TokenType::Variable, modifier::DECLARATION)
+        );
+    }
+
+    fn java_tokens(text: &str) -> Vec<SemanticToken> {
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        semantic_tokens(db.db(), &SyntaxDocument::File(file), None)
+    }
+
+    /// The `(type, modifiers)` of every token whose text is `name`.
+    fn every(text: &str, tokens: &[SemanticToken], name: &str) -> Vec<(TokenType, u32)> {
+        tokens
+            .iter()
+            .filter(|t| &text[t.range] == name)
+            .map(|t| (t.kind, t.modifiers))
+            .collect()
+    }
+
+    #[test]
+    fn an_effectively_final_java_local_is_readonly() {
+        use TokenType::{Parameter, Variable};
+        use modifier::{DECLARATION, MODIFICATION, READONLY};
+        let text = "class A {\n  void use(int v) {}\n  void run(int kept, int moved) {\n    \
+                    int n = 1; use(n);\n    for (int i = 0; i < 3; i++) use(i);\n    \
+                    final int f = 2; use(f);\n    int late; late = 3; use(late);\n    \
+                    int a = 1, b = 2; b = a;\n    moved = kept;\n  }\n}";
+        let tokens = java_tokens(text);
+        let readonly = |kind| vec![(kind, DECLARATION | READONLY), (kind, READONLY)];
+        assert_eq!(every(text, &tokens, "n"), readonly(Variable));
+        assert_eq!(every(text, &tokens, "f"), readonly(Variable));
+        assert_eq!(every(text, &tokens, "a"), readonly(Variable));
+        assert_eq!(every(text, &tokens, "kept"), readonly(Parameter));
+        assert_eq!(
+            every(text, &tokens, "i"),
+            [
+                (Variable, DECLARATION),
+                (Variable, 0),
+                (Variable, MODIFICATION),
+                (Variable, 0)
+            ]
+        );
+        assert_eq!(
+            every(text, &tokens, "b"),
+            [(Variable, DECLARATION), (Variable, MODIFICATION)]
+        );
+        assert_eq!(
+            every(text, &tokens, "moved"),
+            [(Parameter, DECLARATION), (Parameter, MODIFICATION)]
+        );
+        // Assigned once after a declaration with no value.
+        assert_eq!(
+            every(text, &tokens, "late"),
+            [
+                (Variable, DECLARATION | READONLY),
+                (Variable, MODIFICATION | READONLY),
+                (Variable, READONLY)
+            ]
         );
     }
 }

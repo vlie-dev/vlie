@@ -29,6 +29,8 @@ use vlie_hir::{
 use vlie_infer::inference;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, resolve_target_versions};
 
+use crate::effective_finality::{CapturedUse, Reassigned, inner_class_uses};
+
 /// A frame on the jump-resolution stack: an enclosing loop, or a lambda /
 /// anonymous-function boundary.
 enum Frame {
@@ -167,6 +169,16 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // (J21009), which type inference reports.
             // A local a processor plugin makes final, Lombok's `val`, is
             // final too (REQ-1496).
+            // javac reports a write to a `catch` parameter declared `final`
+            // as one to a final parameter. A multi-catch parameter is final
+            // by itself and keeps J21006.
+            let catch_parameter = |binding| {
+                bwsm.body.exprs.iter().any(|(_, e)| {
+                    matches!(e, Expr::Try { catches, .. } if catches
+                        .iter()
+                        .any(|c| c.binding == binding && c.exception_types.len() == 1))
+                })
+            };
             let violations = crate::graphs_with_lambdas(&cfg).into_iter().flat_map(|g| {
                 crate::final_write_violations(g, |b| {
                     (!bwsm.body.bindings[b].is_mutable || infer.is_final_binding(b))
@@ -178,6 +190,9 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                     let name = bwsm.body.bindings[err.binding].name.clone();
                     let kind = match err.violation {
                         crate::FinalViolation::Param => DiagnosticKind::FinalParameterAssignment,
+                        crate::FinalViolation::Initialized if catch_parameter(err.binding) => {
+                            DiagnosticKind::FinalParameterAssignment
+                        }
                         crate::FinalViolation::Initialized => DiagnosticKind::AssignmentToFinal,
                         crate::FinalViolation::MightAlreadyBeAssigned => {
                             DiagnosticKind::FinalVariableMightAlreadyBeAssigned
@@ -193,9 +208,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // J21007: a local captured by a lambda must be effectively final
             // (JLS 4.12.4). A capture is a read, inside a lambda body, of a
             // binding declared in the enclosing method.
-            collect_effectively_final_captures(&bwsm, scopes, &cfg, &mut out);
-            collect_inner_class_captures(db, func, &bwsm, &cfg, &mut out);
-            collect_resource_variables(&bwsm, &infer, &cfg, &mut out);
+            let uses = inner_class_uses(db, func, &bwsm);
+            let reassigned = Reassigned::new(&cfg, &uses);
+            collect_effectively_final_captures(&bwsm, scopes, &cfg, &reassigned.in_body, &mut out);
+            collect_inner_class_captures(&bwsm, &cfg, uses, &reassigned.anywhere, &mut out);
+            collect_resource_variables(&bwsm, &infer, &reassigned.in_body, &mut out);
             collect_unreferenced_resources(db, func, &bwsm, scopes, &infer, &mut out);
 
             // J19007, J22009 and J20008 read whether a switch group or a
@@ -1132,20 +1149,20 @@ fn base_type_id<'db>(db: &'db dyn Db, ty: vlie_types::Type<'db>) -> Option<TypeI
 /// declared outside it that is not effectively final, and an assignment inside
 /// a lambda body to such a local (JLS 6.3.2, 15.27.2).
 ///
-/// Effective finality (JLS 4.12.4) is decided by [`crate::not_effectively_final`]
-/// from the same possibly-assigned state the `final`-violation checks read,
-/// over the graph and every lambda body's graph. A lambda's own locals, read
+/// Effective finality (JLS 4.12.4) is `reassigned`, the body's
+/// [`Reassigned::in_body`], which reads the same possibly-assigned state the
+/// `final`-violation checks do. A lambda's own locals, read
 /// from its graph's declarations, are not captures. One diagnostic is
 /// emitted per captured binding read, and one per assignment.
 fn collect_effectively_final_captures<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     scopes: &vlie_hir::BodyScopes<'db>,
     cfg: &crate::Cfg<'db>,
+    reassigned: &rustc_hash::FxHashSet<BindingId<'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
     use rustc_hash::{FxHashMap, FxHashSet};
 
-    let not_effectively_final = crate::not_effectively_final(cfg);
     let mut lambda_locals: FxHashMap<ExprId<'db>, FxHashSet<BindingId<'db>>> = FxHashMap::default();
     for g in crate::graphs_with_lambdas(cfg) {
         for nested in g.nested.iter() {
@@ -1160,7 +1177,7 @@ fn collect_effectively_final_captures<'db>(
         body: &bwsm.body,
         scopes,
         source_map: &bwsm.source_map,
-        not_effectively_final,
+        reassigned,
         lambda_locals,
         frames: Vec::new(),
         reported: FxHashSet::default(),
@@ -1312,12 +1329,11 @@ fn collect_unreferenced_resources<'db>(
 fn collect_resource_variables<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &vlie_hir::InferenceResult<'db>,
-    cfg: &crate::Cfg<'db>,
+    reassigned: &rustc_hash::FxHashSet<BindingId<'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
     use vlie_hir::DefKind;
-    let not_effectively_final = crate::not_effectively_final(cfg);
-    if not_effectively_final.is_empty() {
+    if reassigned.is_empty() {
         return;
     }
     let mut resources: Vec<ExprId<'db>> = bwsm
@@ -1342,7 +1358,7 @@ fn collect_resource_variables<'db>(
             },
             _ => continue,
         };
-        if !not_effectively_final.contains(&binding) {
+        if !reassigned.contains(&binding) {
             continue;
         }
         if let Some(range) = expr_range(&bwsm.source_map, *expr) {
@@ -1500,105 +1516,15 @@ fn collect_completion_diagnostics<'db>(
 /// capture: a body inside one, a member's or that of a class nested in it at
 /// any depth, may read a local of `func` only when it is effectively final
 /// and definitely assigned where the class is created (JLS 8.1.3, 16), and may
-/// never assign one. Each such body's own inference resolves its names, a
-/// captured local resolving to a local of `func`.
+/// never assign one.
 fn collect_inner_class_captures<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
     cfg: &crate::Cfg<'db>,
+    uses: Vec<CapturedUse<'db>>,
+    reassigned: &rustc_hash::FxHashSet<BindingId<'db>>,
     out: &mut Vec<Diagnostic>,
 ) {
     use rustc_hash::FxHashSet;
-    use vlie_hir::DefKind;
-    if bwsm.body.anonymous_classes.is_empty() && bwsm.body.local_classes.is_empty() {
-        return;
-    }
-    let mut not_effectively_final = crate::not_effectively_final(cfg);
-    // Every class declared in the body, with the expression where it is
-    // created or declared.
-    let mut classes: Vec<(vlie_hir::InnerClass, Option<ExprId<'db>>)> = Vec::new();
-    for (i, anon) in bwsm.body.anonymous_classes.iter().enumerate() {
-        let creation = anon
-            .declaration_site
-            .as_ref()
-            .and_then(|ptr| bwsm.source_map.expr_map.get(ptr).copied());
-        classes.push((vlie_hir::InnerClass::Anonymous(i as u32), creation));
-    }
-    for (i, local) in bwsm.body.local_classes.iter().enumerate() {
-        let mut root = local;
-        while let Some(parent) = root
-            .parent_local_index
-            .and_then(|p| bwsm.body.local_classes.get(p as usize))
-        {
-            root = parent;
-        }
-        // A member type of an anonymous class is declared where that class is
-        // created.
-        let site = match root.parent_anonymous_index {
-            Some(a) => bwsm
-                .body
-                .anonymous_classes
-                .get(a as usize)
-                .and_then(|anon| anon.declaration_site.clone()),
-            None => Some(root.declaration_site.clone()),
-        };
-        let declaration = site.and_then(|s| bwsm.source_map.expr_map.get(&s).copied());
-        classes.push((vlie_hir::InnerClass::Local(i as u32), declaration));
-    }
-    // Every captured read and write, by method, first, because a write in one
-    // class makes the local not effectively final for all.
-    struct CapturedUse<'db> {
-        binding: BindingId<'db>,
-        is_write: bool,
-        range: Option<rowan::TextRange>,
-        /// The expression that creates the class, where the local must be
-        /// definitely assigned.
-        creation: Option<ExprId<'db>>,
-    }
-    let mut uses: Vec<CapturedUse<'db>> = Vec::new();
-    for (class, creation) in classes {
-        for method in vlie_hir::inner_class_bodies(db, func, class) {
-            let method_body = function_body(db, method);
-            let infer = inference(db, method);
-            let mut written: FxHashSet<ExprId<'db>> = FxHashSet::default();
-            for (_, expr) in method_body.body.exprs.iter() {
-                match expr {
-                    Expr::Assign { target, .. }
-                    | Expr::CompoundAssign { target, .. }
-                    | Expr::PreIncrement { target }
-                    | Expr::PreDecrement { target }
-                    | Expr::PostIncrement { target }
-                    | Expr::PostDecrement { target } => {
-                        written.insert(*target);
-                    }
-                    _ => {}
-                }
-            }
-            for (expr, def) in infer.path_resolutions.iter() {
-                let DefKind::Local {
-                    body_owner,
-                    binding,
-                } = &def.kind
-                else {
-                    continue;
-                };
-                if *body_owner != func {
-                    continue;
-                }
-                let is_write = written.contains(&expr);
-                if is_write {
-                    not_effectively_final.insert(*binding);
-                }
-                uses.push(CapturedUse {
-                    binding: *binding,
-                    is_write,
-                    range: expr_range(&method_body.source_map, expr),
-                    creation,
-                });
-            }
-        }
-    }
     let mut reported: FxHashSet<BindingId<'db>> = FxHashSet::default();
     for CapturedUse {
         binding,
@@ -1632,7 +1558,7 @@ fn collect_inner_class_captures<'db>(
             ));
             continue;
         }
-        if is_write || (not_effectively_final.contains(&binding) && reported.insert(binding)) {
+        if is_write || (reassigned.contains(&binding) && reported.insert(binding)) {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::NonEffectivelyFinalCapture,
                 range,
@@ -1656,7 +1582,7 @@ struct CaptureCollector<'a, 'db> {
     body: &'a Body<'db>,
     scopes: &'a vlie_hir::BodyScopes<'db>,
     source_map: &'a BodySourceMap<'db>,
-    not_effectively_final: rustc_hash::FxHashSet<BindingId<'db>>,
+    reassigned: &'a rustc_hash::FxHashSet<BindingId<'db>>,
     lambda_locals: rustc_hash::FxHashMap<ExprId<'db>, rustc_hash::FxHashSet<BindingId<'db>>>,
     frames: Vec<CaptureFrame<'db>>,
     reported: rustc_hash::FxHashSet<BindingId<'db>>,
@@ -1696,7 +1622,7 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
         let Some(frame) = self.capturing_frame(b) else {
             return;
         };
-        if self.reported.contains(&b) || !self.not_effectively_final.contains(&b) {
+        if self.reported.contains(&b) || !self.reassigned.contains(&b) {
             return;
         }
         let context = frame.context;
@@ -1848,4 +1774,5 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     };
     file_flow_diagnostics::set_lru_capacity(db, cap);
     flow_diagnostics::set_lru_capacity(db, cap);
+    crate::effective_finality::set_lru_capacity(db, cap);
 }

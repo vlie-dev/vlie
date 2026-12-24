@@ -409,17 +409,21 @@ pub(crate) fn lower_catch_clause<'db>(
         .collect::<Vec<_>>()
         .into_boxed_slice();
 
-    // JLS §11.2.3: only a *multi*-catch parameter (`catch (A | B e)`) is
-    // implicitly final. A single-type catch parameter is an ordinary local
-    // variable and may be reassigned in the catch block.
+    // JLS §14.20: a *multi*-catch parameter (`catch (A | B e)`) is implicitly
+    // final. A single-type one is an ordinary local variable, final only when
+    // declared so.
+    let is_final = child_node(node, SyntaxKind::MODIFIER_LIST)
+        .into_iter()
+        .flat_map(|modifiers| modifiers.children_with_tokens())
+        .any(|e| e.kind() == SyntaxKind::FINAL_KW);
     let binding = ctx.alloc_binding(
         Binding {
             name,
-            is_mutable: exception_types.len() <= 1,
+            is_mutable: !is_final && exception_types.len() <= 1,
             annotations: Box::new([]),
         },
         name_node.as_ref().map(ptr_of),
-        name_node.as_ref().map(|n| n.text_range()),
+        name_node.as_ref().and_then(node_ident_range),
     );
     if let Some(keyword) = node
         .children_with_tokens()

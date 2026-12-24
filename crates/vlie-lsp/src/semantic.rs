@@ -94,7 +94,7 @@ fn encode(
 ) -> Vec<u32> {
     let mut data = Vec::new();
     let (mut line, mut start) = (0u32, 0u32);
-    for token in vlie_service::semantic_tokens(db, &document.syntax()) {
+    for token in vlie_service::semantic_tokens(db, &document.syntax(), within) {
         let whole = within.is_none_or(|w| w.contains_range(token.range));
         let pieces = if multiline && whole {
             vec![token.range]

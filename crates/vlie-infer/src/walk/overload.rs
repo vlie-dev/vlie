@@ -967,7 +967,9 @@ fn erasure_within<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, depth: u8) ->
                 Some(bound) => erasure_within(ctx, bound, depth + 1),
                 None => super::entry::object_type(ctx.db, ctx.view),
             };
-            Type::new(ctx.db, erased.kind(ctx.db).clone(), ty.nullability(ctx.db))
+            // A bound that didn't resolve erases to `Error`, which stays
+            // not-null whatever the variable's own nullability.
+            erased.with_top_nullability(ctx.db, ty.nullability(ctx.db))
         }
         // A capture erases as the type variable it stands for, through its
         // upper bound, and an intersection to its leftmost component.
