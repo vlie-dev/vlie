@@ -16,6 +16,8 @@ pub(crate) struct TokenSource<'t> {
     source: &'t str,
     /// Indices into `raw` for meaningful (non-trivia) tokens.
     meaningful: Vec<u32>,
+    /// Effective end of the meaningful stream, including any recovery boundary.
+    end: usize,
     /// Cumulative byte offsets for each raw token start.
     offsets: Vec<u32>,
 }
@@ -37,6 +39,7 @@ impl<'t> TokenSource<'t> {
         TokenSource {
             raw,
             source,
+            end: meaningful.len(),
             meaningful,
             offsets,
         }
@@ -45,7 +48,7 @@ impl<'t> TokenSource<'t> {
     /// Kind of the meaningful token at `pos`. Returns EOF if past end.
     #[inline]
     pub fn kind_at(&self, pos: usize) -> SyntaxKind {
-        if pos >= self.meaningful.len() {
+        if pos >= self.end {
             return SyntaxKind::EOF;
         }
         self.raw[self.meaningful[pos] as usize].kind
@@ -53,13 +56,24 @@ impl<'t> TokenSource<'t> {
 
     /// Text of the meaningful token at `pos`.
     pub fn text_at(&self, pos: usize) -> &'t str {
-        if pos >= self.meaningful.len() {
+        if pos >= self.end {
             return "";
         }
         let raw_idx = self.meaningful[pos] as usize;
         let start = self.offsets[raw_idx] as usize;
         let end = start + self.raw[raw_idx].len as usize;
         &self.source[start..end]
+    }
+
+    /// Replace the end of the parser's view and return the previous end.
+    /// Raw token ranges stay available for diagnostics.
+    pub(super) fn set_end(&mut self, end: usize) -> usize {
+        std::mem::replace(&mut self.end, end)
+    }
+
+    /// Whether this position is hidden by a temporary recovery boundary.
+    pub(super) fn is_at_recovery_end(&self, pos: usize) -> bool {
+        pos >= self.end && self.end < self.meaningful.len()
     }
 
     /// Number of meaningful tokens.

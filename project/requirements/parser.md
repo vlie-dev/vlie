@@ -1113,9 +1113,9 @@ In Kotlin diet parse mode, the parser MUST keep the bodies of inline functions a
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs, crates/vlie-def/src/decl_queries.rs, tests/layers/items/kotlin/AnnotatedAccessor.kt, crates/vlie-def/src/collector/mod.rs]
+- tests: [crates/vlie-parser/src/parser/kotlin/mod.rs, crates/vlie-def/src/decl_queries.rs, tests/layers/items/kotlin/AnnotatedAccessor.kt, crates/vlie-def/src/collector/mod.rs, crates/vlie-parser/src/parser/java/mod.rs, tests/layers/items/java/OpenMethodBody.java, tests/layers/items/java/AnnotatedOpenMethodBody.java]
 
 A diet parse MUST produce the same declaration structure as a full parse of the same file. Each Kotlin property accessor MUST retain its own declaration even when the preceding accessor has an expression body.
 
@@ -1458,11 +1458,12 @@ Because `rowan::SyntaxKind` is a public tuple struct, safe code can supply any `
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-parser/src/parser/java/mod.rs, crates/vlie-parser/src/parser/reparse.rs, crates/vlie-service/src/structure.rs, tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_public.java, tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_protected.java, tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_private.java, tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_annotated_member.java, crates/vlie-def/src/collector/mod.rs, crates/vlie-service/src/hover.rs, tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier.java, tests/diagnostics/java/02-modifiers-and-declaration/CatchParameterWithIllegalModifier_002.java, tests/diagnostics/java/02-modifiers-and-declaration/ModifierNotAllowed_patterns.java]
 - imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
 
-When a method or constructor body is left open by a missing `}`, the parser MUST end the body at the next token that can start only a class member, report the missing closing brace at that point, and parse each subsequent member as a member of the enclosing class.
+In full and diet Java parses, when a method, constructor, or initializer body is left open by a missing `}`, the parser MUST recover at the next access modifier outside nested statement or class blocks, balanced parentheses, and the modifier prefix of an `instanceof` pattern. The parser MUST report the missing closing brace at the access modifier and parse each subsequent member in the enclosing class. Any contiguous prefix of complete annotations or modifiers belongs to the recovered member.
 
 Without this recovery, an unclosed brace while editing absorbs every following member into the method body, breaking outline, completion, and navigation for the rest of the class.
 

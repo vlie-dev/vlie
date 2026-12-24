@@ -1,0 +1,94 @@
+## Source
+//! verdict: javac 25.0.5 reject h=bf1d7b27562f594e compiler.err.illegal.start.of.expr@6:5
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+class A {
+    void a() { int x;
+    public void b() {}
+}
+
+## ItemTree
+ItemTree {
+    file: FileId(
+        0,
+    ),
+    items: [
+        Class(
+            ClassItem {
+                ast_id: FileAstId(
+                    0,
+                ),
+                name: Some(
+                    Name(
+                        "A",
+                    ),
+                ),
+                kind: Class,
+                visibility: PackagePrivate,
+                modifiers: Modifiers(
+                    0,
+                ),
+                type_params: [],
+                superclass: None,
+                interfaces: [],
+                permits: [],
+                delegates: [],
+                record_components: [],
+                members: [
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                1,
+                            ),
+                            name: Name(
+                                "a",
+                            ),
+                            visibility: PackagePrivate,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                    Method(
+                        FunctionItem {
+                            ast_id: FileAstId(
+                                2,
+                            ),
+                            name: Name(
+                                "b",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_params: [],
+                            params: [],
+                            return_type: None,
+                            receiver_type: None,
+                            context_params: [],
+                            annotations: [],
+                            has_body: true,
+                            has_expression_body: false,
+                            has_default_value: false,
+                            throws: [],
+                        },
+                    ),
+                ],
+                annotations: [],
+            },
+        ),
+    ],
+    imports: [],
+    package: None,
+    file_annotations: [],
+}

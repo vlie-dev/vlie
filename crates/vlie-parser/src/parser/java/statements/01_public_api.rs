@@ -12,45 +12,50 @@ pub(crate) fn parse_block(p: &mut Parser) -> CompletedMarker {
     parse_statements_in_braces(p, false)
 }
 
-/// Parse a method, constructor or initializer body: a block that a missing
-/// `}` leaves open ends at the next `public`, `protected` or `private`, which
-/// can start only a member, so the member after it parses as one (ADR-0765).
+/// Parse or stub a Java method, constructor, or initializer body.
 pub(crate) fn parse_body(p: &mut Parser) -> CompletedMarker {
-    parse_statements_in_braces(p, true)
+    if !p.at(SyntaxKind::L_BRACE) {
+        return parse_block(p);
+    }
+    let end = recovery::member_body_end(p);
+    let body = if p.is_diet() {
+        let marker = p.start();
+        while p.current_pos() < end.position {
+            p.bump();
+        }
+        marker.complete(p, SyntaxKind::BLOCK_STUB)
+    } else if end.access_modifier.is_some() {
+        p.with_token_limit(end.position, |p| parse_statements_in_braces(p, true))
+    } else {
+        parse_block(p)
+    };
+    if let Some((start, end)) = end.access_modifier {
+        p.error_over(DiagnosticKind::JExpectedRBrace, start, end);
+    }
+    body
 }
 
-/// Parse `{ stmt* }`, ending a member body at an access modifier when
-/// `member_body` holds.
-fn parse_statements_in_braces(p: &mut Parser, member_body: bool) -> CompletedMarker {
-    let m = p.start();
+/// Parse statements inside braces or up to the scanner's recovery boundary.
+fn parse_statements_in_braces(p: &mut Parser, recovering: bool) -> CompletedMarker {
+    let marker = p.start();
     p.expect_diagnostic(SyntaxKind::L_BRACE, DiagnosticKind::JExpectedLBrace);
-    while !p.at(SyntaxKind::R_BRACE) && !p.at_end() {
-        if member_body && starts_only_a_member(p.current()) {
-            break;
-        }
+    while !p.at_end() && (recovering || !p.at(SyntaxKind::R_BRACE)) {
         parse_statement(p);
         recovery::resync_after_fault(p, recovery::ResyncStops::STATEMENTS);
     }
-    if !p.eat(SyntaxKind::R_BRACE) {
-        if member_body && starts_only_a_member(p.current()) {
-            // javac rejects the modifier where it stands and returns to the
-            // class body, so the missing `}` is reported at the modifier.
-            p.error_at_token(DiagnosticKind::JExpectedRBrace);
-        } else {
-            p.missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
+    if recovering {
+        // Fuel exhaustion can leave input inside the fenced body.
+        if p.has_remaining_tokens() {
+            let tail = p.start();
+            while p.has_remaining_tokens() {
+                p.bump();
+            }
+            tail.complete(p, SyntaxKind::ERROR);
         }
+    } else if !p.eat(SyntaxKind::R_BRACE) {
+        p.missing_token_diagnostic(DiagnosticKind::JExpectedRBrace);
     }
-    m.complete(p, SyntaxKind::BLOCK)
-}
-
-/// Whether `kind` is an access modifier, which no block statement takes
-/// (JLS 14.4, 14.3), so it can start only a member. `final`, `abstract` and
-/// `static` start a local declaration or have a rule of their own.
-fn starts_only_a_member(kind: SyntaxKind) -> bool {
-    matches!(
-        kind,
-        SyntaxKind::PUBLIC_KW | SyntaxKind::PROTECTED_KW | SyntaxKind::PRIVATE_KW
-    )
+    marker.complete(p, SyntaxKind::BLOCK)
 }
 
 /// Parse a single statement, taking one level of the thread's recursion

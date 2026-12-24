@@ -134,3 +134,135 @@ pub(crate) fn resync_after_fault(p: &mut Parser, stops: ResyncStops) {
         false
     });
 }
+
+/// Where a Java member body ends in full and diet mode.
+pub(crate) struct MemberBodyEnd {
+    /// Absolute position of the first token outside the body.
+    pub(crate) position: usize,
+    /// Byte range of the access modifier that forced the body to end.
+    pub(crate) access_modifier: Option<(u32, u32)>,
+}
+
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Brace {
+    Block,
+    Array,
+}
+
+/// Find the end of a member body starting at the current opening brace.
+///
+/// An access modifier can recover through an unfinished expression, including
+/// an array initializer. Nested blocks, balanced parentheses, and the modifier
+/// prefix of an `instanceof` pattern keep their contents in the body. Complete
+/// annotations and modifiers ahead of a recovery boundary belong to the
+/// following member.
+pub(crate) fn member_body_end(p: &Parser) -> MemberBodyEnd {
+    use SyntaxKind as K;
+
+    let start = p.current_pos();
+    let mut index = 1;
+    let mut braces = Vec::new();
+    let mut block_depth = 0;
+    let mut paren_depth = 0usize;
+    let mut annotation_depth = None;
+    let mut pending = None;
+    let mut prefix = None;
+    let mut previous = K::L_BRACE;
+    loop {
+        let kind = p.nth(index);
+        if kind == K::EOF || kind == K::R_BRACE && braces.is_empty() {
+            if let Some((_, end)) = pending {
+                return end;
+            }
+            return MemberBodyEnd {
+                position: start + index + usize::from(kind == K::R_BRACE),
+                access_modifier: None,
+            };
+        }
+        if block_depth == 0 && matches!(kind, K::PUBLIC_KW | K::PROTECTED_KW | K::PRIVATE_KW) {
+            let beginning = if annotation_depth.is_none() {
+                prefix.unwrap_or(index)
+            } else {
+                index
+            };
+            if p.nth(beginning - 1) != K::INSTANCEOF_KW {
+                let end = MemberBodyEnd {
+                    position: start + beginning,
+                    access_modifier: Some((p.nth_token_start(index), p.nth_token_end(index))),
+                };
+                if paren_depth == 0 {
+                    return end;
+                }
+                // A later matching ')' proves this token was inside the body.
+                pending.get_or_insert((paren_depth, end));
+            }
+        }
+
+        if block_depth == 0 && annotation_depth.is_none() {
+            if kind == K::AT
+                && let Some(after_name) = super::declarations::annotation_name_end(p, index)
+            {
+                prefix.get_or_insert(index);
+                index = after_name;
+                if p.nth(index) == K::L_PAREN {
+                    paren_depth += 1;
+                    annotation_depth = Some(paren_depth);
+                    previous = K::L_PAREN;
+                    index += 1;
+                } else {
+                    previous = K::IDENT;
+                }
+                continue;
+            }
+            if super::declarations::is_modifier_keyword(kind) || p.nth_is_ident(index, "sealed") {
+                prefix.get_or_insert(index);
+            } else if p.nth_is_ident(index, "non")
+                && p.nth(index + 1) == K::MINUS
+                && p.nth_is_ident(index + 2, "sealed")
+            {
+                prefix.get_or_insert(index);
+                index += 3;
+                previous = K::IDENT;
+                continue;
+            } else {
+                prefix = None;
+            }
+        }
+
+        if block_depth == 0 {
+            match kind {
+                K::L_PAREN => paren_depth += 1,
+                K::R_PAREN => {
+                    if annotation_depth == Some(paren_depth) {
+                        annotation_depth = None;
+                    }
+                    paren_depth = paren_depth.saturating_sub(1);
+                    if pending
+                        .as_ref()
+                        .is_some_and(|(depth, _)| *depth > paren_depth)
+                    {
+                        pending = None;
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        if kind == K::L_BRACE {
+            let array = matches!(previous, K::EQ | K::R_BRACKET)
+                || annotation_depth.is_some() && previous == K::L_PAREN
+                || braces.last() == Some(&Brace::Array)
+                    && matches!(previous, K::L_BRACE | K::COMMA);
+            if array {
+                braces.push(Brace::Array);
+            } else {
+                braces.push(Brace::Block);
+                block_depth += 1;
+            }
+        } else if kind == K::R_BRACE && braces.pop() == Some(Brace::Block) {
+            block_depth -= 1;
+        }
+        previous = kind;
+        index += 1;
+    }
+}

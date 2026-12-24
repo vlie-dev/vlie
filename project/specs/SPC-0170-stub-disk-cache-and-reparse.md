@@ -2,7 +2,7 @@
 id: SPC-0170
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1155,
@@ -88,12 +88,12 @@ flowchart LR
 Every spliced tree and diagnostic list must be byte-for-byte and error-for-error identical to a fresh parse of the same text (REQ-8081). Subtree splicing exists because keystroke profiling measures it faster than a full reparse.
 
 1. **Base capture**: When an editor applies a single edit to an open document, `edit_open_document` snapshots the current `full_cst` and `diet_cst` trees and diagnostics into `SourceFile::reparse_base` (with `Durability::LOW`) before updating `content`. Disk reloads and multi-edit batches clear `reparse_base` so the next parse starts fresh.
-2. **Boundary selection (`find_reparse_boundary`)**: Walks upward from the token at `edit.range.start` to find the innermost reparse boundary whose `brace_interior` (strictly between its `{` and `}` tokens, excluding the braces themselves) contains `edit.range`:
+2. **Boundary selection (`find_reparse_boundary`)**: Walks upward from the token at `edit.range.start` to find the innermost reparse boundary whose `brace_interior` (strictly between its matched outer `{` and `}` tokens, excluding the braces themselves) contains `edit.range`. In a flat stub, a nested closing brace cannot serve as the outer closer.
 
 - `ParseMode::Full`: `BLOCK` whose parent is `METHOD_DECL` or `CONSTRUCTOR_DECL` (Java); `KT_BLOCK` whose parent is `KT_FUN_DECL` or `KT_SECONDARY_CONSTRUCTOR` (Kotlin).
 - `ParseMode::Diet`: `BLOCK_STUB` (elided bodies) or `KT_BLOCK` under `KT_FUN_DECL` (Kotlin `inline` functions whose bodies are parsed in diet mode).
 
-1. **Delimiter balance and isolated parse (`parse_body`)**: Re-lexes only the edited body slice, checks `delimiters_pair_within_body` (starts with `{`, every `{`, `(`, `[` pairs cleanly, and the opening `{` closes only at the final significant token), parses with the matching grammar entry (`parse_body`, `parse_block`, or `diet_skip_block`), and verifies `p.at_end`, expected root `SyntaxKind`, and exact byte length.
+1. **Delimiter balance and isolated parse (`parse_body`)**: Re-lexes only the edited body slice, checks `delimiters_pair_within_body` (starts with `{`, every `{`, `(`, `[` pairs cleanly, and the opening `{` closes only at the final significant token), parses with the matching grammar entry (Java `statements::parse_body` in either mode, Kotlin `parse_block` or `diet_skip_block`), and verifies `p.at_end`, expected root `SyntaxKind`, and exact byte length. A Java member-body parse that stops at the following member’s access modifier or its annotation and modifier prefix leaves input unconsumed and triggers a whole-file parse.
 2. **Splice and diagnostic merge**: Calls `boundary.replace_with(body_green)` so unchanged subtrees share their `Arc` allocations, verifies total tree byte length matches the edited text length, keeps prior diagnostics before the body, shifts prior diagnostics after the body by `delta`, and inserts the body's new diagnostics shifted by `body_start`.
 3. **Backdating**: `ParseResult` implements structural `PartialEq`/`Eq` over `GreenNode` and `errors`, so Salsa backdates whenever a reparse produces an identical tree and error list.
 

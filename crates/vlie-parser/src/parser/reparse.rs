@@ -81,9 +81,9 @@ pub fn apply_edits(content: &str, edits: &[TextEdit]) -> String {
 ///
 /// In a full parse, that is a block that is the body of a method, constructor
 /// or function, which the full parse built with the same grammar entry the
-/// reparser calls (REQ-9883). In a diet parse, it is a `BLOCK_STUB`: the diet
-/// parse keeps a skipped body's tokens in one, by brace matching alone, so an
-/// edit inside it re-lexes that body and nothing else (REQ-9912).
+/// reparser calls (REQ-9883). A diet parse also keeps skipped bodies in
+/// `BLOCK_STUB` nodes (REQ-9912). A Java stub can end before a member's
+/// access modifier with its own brace still open, which declines the splice.
 fn is_reparse_boundary(node: &SyntaxNode, mode: ParseMode) -> bool {
     // The root is the whole file, never a body.
     let Some(parent) = node.parent() else {
@@ -133,17 +133,28 @@ pub fn find_reparse_boundary(
 /// A body node's range can include trivia before its `{`, so the node's range
 /// alone would let an edit on the brace itself count as inside the body.
 fn brace_interior(node: &SyntaxNode) -> Option<TextRange> {
-    let mut tokens = node.children_with_tokens().filter_map(|c| c.into_token());
-    let open = tokens.find(|t| !t.kind().is_trivia())?;
-    let close = node
+    let mut tokens = node
         .children_with_tokens()
         .filter_map(|c| c.into_token())
-        .filter(|t| !t.kind().is_trivia())
-        .last()?;
-    let braces = open.kind() == SyntaxKind::L_BRACE
-        && close.kind() == SyntaxKind::R_BRACE
-        && open.text_range() != close.text_range();
-    braces.then(|| TextRange::new(open.text_range().end(), close.text_range().start()))
+        .filter(|t| !t.kind().is_trivia());
+    let open = tokens.next()?;
+    if open.kind() != SyntaxKind::L_BRACE {
+        return None;
+    }
+    // A flat stub can end in a nested closing brace while its own is missing.
+    let mut depth = 1u32;
+    let close = tokens.find(|token| {
+        match token.kind() {
+            SyntaxKind::L_BRACE => depth += 1,
+            SyntaxKind::R_BRACE => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    })?;
+    tokens
+        .next()
+        .is_none()
+        .then(|| TextRange::new(open.text_range().end(), close.text_range().start()))
 }
 
 /// Parse `text` as one body of `kind` in `mode`, and return its green tree and
@@ -169,16 +180,14 @@ fn parse_body(
         p.report_one_error_per_fault(lexer::java::lexer_faults(&lexed.diagnostics));
     }
     match (kind, mode) {
-        (SyntaxKind::BLOCK_STUB, ParseMode::Diet) => {
-            if !p.at(SyntaxKind::L_BRACE) {
-                return None;
-            }
-            p.diet_skip_block();
-        }
         (SyntaxKind::BLOCK, ParseMode::Full) => {
-            // A boundary is a method or constructor body, which ends where a
-            // fresh parse ends it (ADR-0765).
             crate::parser::java::statements::parse_body(&mut p);
+        }
+        (SyntaxKind::BLOCK_STUB, ParseMode::Diet) if language == Language::Java => {
+            crate::parser::java::statements::parse_body(&mut p);
+        }
+        (SyntaxKind::BLOCK_STUB, ParseMode::Diet) => {
+            p.diet_skip_block();
         }
         (SyntaxKind::KT_BLOCK, ParseMode::Full) => {
             crate::parser::kotlin::statements::parse_block(&mut p);
@@ -423,6 +432,39 @@ mod tests {
         let start = old.find("1").unwrap() as u32;
         let edit = TextEdit::new(TextRange::new(start.into(), (start + 1).into()), "{");
         let (green, errors) = fresh_in(old, Language::Java, ParseMode::Diet);
+        assert!(
+            incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Diet)
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn diet_edit_that_exposes_a_java_member_declines() {
+        let old = "class A { void a() { int x; } void c() {} }";
+        let start = old.find("int x;").unwrap() as u32;
+        // The stub's delimiters still pair, but the access modifier changes its boundary.
+        let (green, errors) = fresh_in(old, Language::Java, ParseMode::Diet);
+        for prefix in ["", "@Override final "] {
+            let edit = TextEdit::new(
+                TextRange::empty(start.into()),
+                format!("{prefix}public void b() {{}}"),
+            );
+            assert!(
+                incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Diet)
+                    .is_none(),
+                "{prefix}"
+            );
+        }
+    }
+
+    #[test]
+    fn diet_edit_that_closes_a_recovered_java_body_declines() {
+        let old = "class A { void a() { { call(); } public void b() {} }";
+        let start = old.find("{ call()").unwrap() as u32;
+        // Deleting the inner opener makes its closer end the method body.
+        let edit = TextEdit::new(TextRange::new(start.into(), (start + 1).into()), "");
+        let (green, errors) = fresh_in(old, Language::Java, ParseMode::Diet);
+        assert_eq!(errors.len(), 1);
         assert!(
             incremental_reparse(&green, &errors, old, &edit, Language::Java, ParseMode::Diet)
                 .is_none()

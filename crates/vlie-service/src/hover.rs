@@ -1297,6 +1297,30 @@ mod tests {
     }
 
     #[test]
+    fn java_hover_uses_the_bodies_after_an_annotated_recovery_boundary() {
+        let text = "class A { void a() { int x;\n\
+                    @Override public int hashCode() { return 1; }\n\
+                    public int foo(int pfoo) { return pfoo; }\n\
+                    public long bar(long pbar) { return pbar; }\n\
+                    public int baz(int pbaz) { return pbaz; } }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        for (name, expected) in [
+            ("pfoo", "int pfoo"),
+            ("pbar", "long pbar"),
+            ("pbaz", "int pbaz"),
+        ] {
+            let found = hover(db.db(), file, at(text, name, 1)).unwrap();
+            assert!(
+                found.markdown.contains(expected),
+                "{name}: {}",
+                found.markdown
+            );
+        }
+    }
+
+    #[test]
     fn early_hover_uses_only_written_declarations() {
         use vlie_salsa::AvailabilityLevel::*;
         for (language, text) in [

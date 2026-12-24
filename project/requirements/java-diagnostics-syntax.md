@@ -40,9 +40,9 @@ When an array dimension or index expression is not closed by `]`, the parser MUS
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java, tests/diagnostics/java/00-lexical/IllegalLineContinuation_end.java, tests/diagnostics/java/00-lexical/IllegalLineContinuation_multi.java]
+- tests: [tests/diagnostics/java/00-lexical/IllegalLineContinuation.java, tests/diagnostics/java/00-lexical/IllegalLineContinuation_end.java, tests/diagnostics/java/00-lexical/IllegalLineContinuation_multi.java, tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_public.java, tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_protected.java, tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_private.java, tests/diagnostics/java/01-syntax/ExpectedRBrace_open_body_before_annotated_member.java]
 
 When a block, class, enum, or record body's member or statement loop ends on a token other than `}` before end of file, the parser MUST report J01004 ExpectedRBrace.
 

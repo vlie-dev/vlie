@@ -2,7 +2,7 @@
 id: SPC-0470
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1830,
@@ -105,7 +105,7 @@ All five diagnostic queries are Salsa-tracked with default `lru = 128`, scaled b
 | `syntax_diagnostics`       | Aggregate  | `lexer_diagnostics`, `full_parser_diagnostics`, `syntax_check_diagnostics` | All Phase 0 diagnostics, sorted, never truncated   |
 
 - **`lexer_diagnostics`**: re-lexes source text independently of `diet_cst` and `full_cst` (`counters.rs:3-4`). For Java files with undecodable byte sequences (`file.undecodable`), it prepends `J00033` (`IllegalCharForEncoding`) at each `U+FFFD` offset (`REQ-4074`) and suppresses `Error`-severity lexer findings at those same offsets (`REQ-4076`).
-- **`parser_diagnostics`** returns `diet_cst(db, file).errors` and is safe for background indexing. It includes declaration errors such as a named Kotlin function missing its required body (`K02024`, `REQ-5674`). Syntax errors inside skipped bodies require `syntax_diagnostics`, which reads the full parse for open and explicitly requested files.
+- **`parser_diagnostics`** returns `diet_cst(db, file).errors` and is safe for background indexing. It includes declaration errors such as a named Kotlin function missing its required body (`K02024`, `REQ-5674`) and a Java member body missing its closing brace before an access modifier (`J01004`, `SPC-0440`). Syntax errors inside skipped bodies require `syntax_diagnostics`, which reads the full parse for open and explicitly requested files.
 - **`full_parser_diagnostics`** returns `full_cst(db, file).errors`, including body-level parser errors (`REQ-1839`, `REQ-9884`). It exists so the aggregate depends on the errors alone: an edit that changes the tree but yields equal errors backdates this query's value. It is for open and explicitly requested files only.
 - **`syntax_check_diagnostics`**: runs `builtin_syntax_checks(language)` over `full_cst` with `ParentMap`, resolved `TargetVersions`, and `vlie_salsa::check_enabled` gating (`REQ-3915`).
 - **`syntax_diagnostics`**: combines `lexer_diagnostics`, `full_parser_diagnostics` (ensuring body-level syntax errors surface for open files — `REQ-1839`, `REQ-9884`), and `syntax_check_diagnostics`. During aggregation it:

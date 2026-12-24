@@ -229,6 +229,9 @@ impl<'t> Parser<'t> {
     /// Whether an error anchored at `anchor` is reported, moving the frontier
     /// to it either way.
     fn passes_frontier(&mut self, anchor: u32) -> bool {
+        if self.source.is_at_recovery_end(self.pos) {
+            return false;
+        }
         self.cover_lexer_error(self.pos);
         let current = self.current_token_start();
         let Some(frontier) = &mut self.frontier else {
@@ -327,6 +330,18 @@ impl<'t> Parser<'t> {
     #[inline]
     pub(crate) fn context_kind_or(&self, fallback: DiagnosticKind) -> DiagnosticKind {
         self.context_error_code.unwrap_or(fallback)
+    }
+
+    /// Parse up to the absolute meaningful token position `end`.
+    ///
+    /// The boundary acts as EOF for grammar rules. Its caller reports the
+    /// recovery diagnostic after restoring the enclosing view.
+    pub(crate) fn with_token_limit<T>(&mut self, end: usize, f: impl FnOnce(&mut Self) -> T) -> T {
+        let previous = self.source.set_end(end);
+        let result = f(self);
+        self.source.set_end(previous);
+        self.refuel();
+        result
     }
 
     // === Navigation ===
@@ -448,6 +463,9 @@ impl<'t> Parser<'t> {
 
     /// Consume current token. Emits Token event. Resets fuel.
     pub fn bump(&mut self) {
+        if self.source.is_at_recovery_end(self.pos) {
+            return;
+        }
         if let Some(kind) = self.pending_split.take() {
             self.events.push(Event::Token {
                 kind,
@@ -478,11 +496,16 @@ impl<'t> Parser<'t> {
     /// a recovery skip stopped at its budget and the fault goes on.
     #[inline]
     fn errors_closed(&self) -> bool {
-        self.silent_recovery || self.error_count >= MAX_ERRORS_PER_FILE
+        self.silent_recovery
+            || self.error_count >= MAX_ERRORS_PER_FILE
+            || self.source.is_at_recovery_end(self.pos)
     }
 
     /// Consume current token, remapping its kind.
     pub fn bump_remap(&mut self, kind: SyntaxKind) {
+        if self.source.is_at_recovery_end(self.pos) {
+            return;
+        }
         if self.pending_split.is_some() {
             self.pending_split = None;
             self.events.push(Event::Token {
@@ -910,7 +933,7 @@ impl<'t> Parser<'t> {
         if self.eat(kind) {
             true
         } else if self.at_end() {
-            if !self.premature_eof_emitted {
+            if !self.premature_eof_emitted && !self.source.is_at_recovery_end(self.pos) {
                 self.missing_token_diagnostic(DiagnosticKind::JPrematureEOF);
                 self.premature_eof_emitted = true;
             }
@@ -1033,8 +1056,7 @@ impl<'t> Parser<'t> {
 
     /// Skip a brace-delimited block in diet mode, emitting a `BLOCK_STUB` node.
     ///
-    /// Precondition: current token is `{`.
-    /// Postcondition: parser is positioned after the matching `}`.
+    /// The current token must be `{`. The scan ends after its matching `}` or at EOF.
     pub(crate) fn diet_skip_block(&mut self) {
         debug_assert!(self.at(SyntaxKind::L_BRACE));
         let m = self.start();
