@@ -8,8 +8,8 @@
 //! whether a `break`/`continue` inside a lambda or anonymous-function argument
 //! is legal, because that depends on whether the *callee* is `inline` and the
 //! bound parameter lacks `noinline`/`crossinline` — resolved-call information.
-//! This phase walks the typed HIR, tracking enclosing loops and lambda
-//! boundaries, and flags a non-local jump only when it must cross a lambda
+//! This phase walks the typed HIR with a worklist, tracking enclosing loops
+//! and lambda boundaries, and flags a non-local jump only when it must cross a lambda
 //! boundary that is **not** inline-transparent. Kotlin-only: Java has no
 //! `inline` lambda concept, so a Java lambda boundary is always opaque and
 //! this check is gated off (`check_jump`) — Java's structural "outside
@@ -24,7 +24,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{Item, MemberItem, Modifiers, queries::item_tree};
 use vlie_hir::{
     BindingId, Body, BodySourceMap, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode,
-    InferenceResult, LabelId, each_child, each_pat_expr, file_functions, function_body,
+    InferenceResult, LabelId, StmtId, each_child, each_pat_expr, file_functions, function_body,
 };
 use vlie_infer::inference;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId, resolve_target_versions};
@@ -40,7 +40,7 @@ enum Frame {
     },
     /// A local named function (`fun a() { ... }` as a block statement) or an
     /// anonymous function-expression (`fun() { ... }`) boundary — both lower
-    /// to the same `Expr::Lambda` shape (see [`Walker::local_function_kind`]).
+    /// to the same `Expr::Lambda` shape (see [`Walker::is_local_function_literal`]).
     /// Kotlin never inlines either literal form regardless of the parameter
     /// or scope it sits in, so this frame is never transparent: an unlabeled
     /// `return` inside it always targets that function itself (see
@@ -100,8 +100,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
     vlie_common::counters::record_stage(codes, 1);
     let mut out = Vec::new();
     if bwsm.body.roots().next().is_some() {
-        let mut frames = Vec::new();
-        let mut walker = Walker {
+        Walker {
             db,
             func,
             body: &bwsm.body,
@@ -109,10 +108,8 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             infer: &infer,
             is_kotlin: is_kotlin_file(db, func),
             out: &mut out,
-        };
-        for root in bwsm.body.roots() {
-            walker.walk(root, &mut frames);
         }
+        .walk();
 
         // A broken parse leaves `Expr::Missing` nodes; error recovery around
         // them can make a diagnostic that depends on *which paths the CFG
@@ -629,6 +626,24 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
     Arc::from(out)
 }
 
+enum Task<'db> {
+    Visit(ExprId<'db>),
+    VisitStmt(StmtId<'db>),
+    VisitArgument {
+        expr: ExprId<'db>,
+        call: ExprId<'db>,
+        index: usize,
+    },
+    PushFrame(Frame),
+    PopFrame,
+    CheckJump {
+        expr: ExprId<'db>,
+        label: Option<LabelId>,
+        is_break: bool,
+    },
+    CheckReturn(ExprId<'db>),
+}
+
 struct Walker<'a, 'db> {
     db: &'db dyn Db,
     func: FunctionLoc<'db>,
@@ -636,53 +651,76 @@ struct Walker<'a, 'db> {
     source_map: &'a BodySourceMap<'db>,
     infer: &'a InferenceResult<'db>,
     /// Whether the body under analysis is Kotlin. [`DiagnosticKind::KReturnNotAllowed`]
-    /// is Kotlin-only (Java has no lambda/inline-return distinction); the
-    /// break/continue non-local-jump checks run for both languages.
+    /// and the non-local break/continue diagnostics apply only to Kotlin.
     is_kotlin: bool,
     out: &'a mut Vec<Diagnostic>,
 }
 
 impl<'a, 'db> Walker<'a, 'db> {
-    fn walk(&mut self, expr: ExprId<'db>, frames: &mut Vec<Frame>) {
+    fn walk(&mut self) {
+        let mut tasks: Vec<_> = self.body.roots().map(Task::Visit).collect();
+        tasks.reverse();
+        let mut frames = Vec::new();
+        while let Some(task) = tasks.pop() {
+            match task {
+                Task::Visit(expr) => self.schedule_expr(expr, &mut tasks),
+                Task::VisitStmt(stmt) => self.schedule_children(HirNode::Stmt(stmt), &mut tasks),
+                Task::VisitArgument { expr, call, index } => {
+                    let literal = unannotated(self.body, expr);
+                    if let Expr::Lambda { body, .. } = &self.body.exprs[literal] {
+                        tasks.push(Task::PopFrame);
+                        tasks.push(Task::Visit(*body));
+                        tasks.push(Task::PushFrame(self.lambda_frame(literal, call, index)));
+                    } else {
+                        tasks.push(Task::Visit(expr));
+                    }
+                }
+                Task::PushFrame(frame) => frames.push(frame),
+                Task::PopFrame => {
+                    frames.pop();
+                }
+                Task::CheckJump {
+                    expr,
+                    label,
+                    is_break,
+                } => self.check_jump(expr, label, &frames, is_break),
+                Task::CheckReturn(expr) => self.check_return(expr, &frames),
+            }
+        }
+    }
+
+    fn schedule_expr(&self, expr: ExprId<'db>, tasks: &mut Vec<Task<'db>>) {
+        // Push tasks in reverse execution order so a frame encloses exactly
+        // its own descendants and a jump's value is visited before its check.
         match &self.body.exprs[expr] {
             Expr::Loop { body, step, label } => {
-                frames.push(Frame::Loop(*label));
-                let (body, step) = (*body, *step);
-                self.walk(body, frames);
-                if let Some(step) = step {
-                    self.walk(step, frames);
-                }
-                frames.pop();
+                tasks.push(Task::PopFrame);
+                tasks.extend(step.map(Task::Visit));
+                tasks.push(Task::Visit(*body));
+                tasks.push(Task::PushFrame(Frame::Loop(*label)));
             }
             Expr::Break { label, value } => {
-                if let Some(v) = value {
-                    self.walk(*v, frames);
-                }
-                self.check_jump(expr, *label, frames, /* is_break */ true);
+                tasks.push(Task::CheckJump {
+                    expr,
+                    label: *label,
+                    is_break: true,
+                });
+                tasks.extend(value.map(Task::Visit));
             }
-            Expr::Continue { label } => {
-                self.check_jump(expr, *label, frames, /* is_break */ false);
-            }
+            Expr::Continue { label } => tasks.push(Task::CheckJump {
+                expr,
+                label: *label,
+                is_break: false,
+            }),
             Expr::Return { value, target } => {
-                if let Some(v) = value {
-                    let v = *v;
-                    self.walk(v, frames);
-                }
-                // A labeled return always names an explicit `label@` that
-                // lowering already bound to a lexically enclosing construct
-                // (`Body`'s labels arena). A label bound to a loop is the
-                // structural K19006 NotAFunctionLabel; a label bound to a
-                // lambda literal is always a *local* return relative to that
-                // lambda regardless of inline-ness, so it is never this
-                // card's concern. Only a genuinely unlabeled return can be
-                // non-local; a `return@name` that named no explicit label
-                // (`unresolved_jump_labels`) is left for the resolution layer
-                // — it may yet resolve to an enclosing inline call's implicit
-                // label, which this frame-only walk cannot verify without a
-                // symbol table (see K19006's `NotAFunctionLabel` note).
+                // A labeled return to a loop belongs to the structural
+                // K19006 check. A return to a lambda's label is local to it.
+                // Resolution handles other labels, including implicit call
+                // labels that this frame-only walk cannot resolve.
                 if target.is_none() && !self.source_map.unresolved_jump_labels.contains_key(&expr) {
-                    self.check_return(expr, frames);
+                    tasks.push(Task::CheckReturn(expr));
                 }
+                tasks.extend(value.map(Task::Visit));
             }
             Expr::Call {
                 receiver,
@@ -690,51 +728,40 @@ impl<'a, 'db> Walker<'a, 'db> {
                 outer,
                 ..
             } => {
-                if let Some(o) = outer {
-                    let o = *o;
-                    self.walk(o, frames);
-                }
-                if let Some(r) = receiver {
-                    let r = *r;
-                    self.walk(r, frames);
-                }
-                let args: Vec<ExprId<'db>> = args.to_vec();
-                for (i, arg) in args.iter().enumerate() {
-                    let literal = unannotated(self.body, *arg);
-                    if let Expr::Lambda { body, .. } = &self.body.exprs[literal] {
-                        let body = *body;
-                        frames.push(self.lambda_frame(literal, expr, i));
-                        self.walk(body, frames);
-                        frames.pop();
-                    } else {
-                        self.walk(*arg, frames);
+                tasks.extend(args.iter().enumerate().rev().map(|(index, &arg)| {
+                    Task::VisitArgument {
+                        expr: arg,
+                        call: expr,
+                        index,
                     }
-                }
+                }));
+                tasks.extend(receiver.map(Task::Visit));
+                tasks.extend(outer.map(Task::Visit));
             }
-            // A lambda *not* in call-argument position (e.g. stored in a
-            // variable, or a local function's own initializer) is never
-            // inline-transparent.
-            Expr::Lambda {
-                body, signature, ..
-            } => {
-                let body = *body;
-                let defaults: Vec<ExprId<'db>> = signature
-                    .iter()
-                    .flat_map(|s| s.param_defaults.iter().map(|&(_, default)| default))
-                    .collect();
-                frames.push(if self.is_local_function_literal(expr) {
+            Expr::Lambda { .. } => {
+                let frame = if self.is_local_function_literal(expr) {
                     Frame::LocalFunction
                 } else {
                     Frame::Lambda { transparent: false }
-                });
-                for default in defaults {
-                    self.walk(default, frames);
-                }
-                self.walk(body, frames);
-                frames.pop();
+                };
+                tasks.push(Task::PopFrame);
+                // Standalone literals visit parameter defaults before the body.
+                self.schedule_children(HirNode::Expr(expr), tasks);
+                tasks.push(Task::PushFrame(frame));
             }
-            _ => self.walk_children(expr, frames),
+            _ => self.schedule_children(HirNode::Expr(expr), tasks),
         }
+    }
+
+    fn schedule_children(&self, node: HirNode<'db>, tasks: &mut Vec<Task<'db>>) {
+        let start = tasks.len();
+        each_child(self.body, node, |child| {
+            tasks.push(match child {
+                HirNode::Expr(expr) => Task::Visit(expr),
+                HirNode::Stmt(stmt) => Task::VisitStmt(stmt),
+            });
+        });
+        tasks[start..].reverse();
     }
 
     /// The frame to push for a lambda-literal argument (`arg`) at position
@@ -770,13 +797,6 @@ impl<'a, 'db> Walker<'a, 'db> {
                     SyntaxKind::KT_ANONYMOUS_FUN_EXPR | SyntaxKind::KT_FUN_DECL
                 )
             })
-    }
-
-    /// Recurse into every child expression of a node with no jump-frame effect.
-    fn walk_children(&mut self, expr: ExprId<'db>, frames: &mut Vec<Frame>) {
-        for child in child_exprs(self.body, expr) {
-            self.walk(child, frames);
-        }
     }
 
     /// Flag a `break`/`continue` whose target loop can only be reached by

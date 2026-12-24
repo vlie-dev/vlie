@@ -23,14 +23,14 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                                                                         |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                                    |
-| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                  |
-| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                           |
-| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                             |
-| Gold fixtures     | `40` (`K19001`–`K19005`, `K19010`, `K19011`: 3 each; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 5; 7 clean fixtures with no diagnostic) |
-| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                                |
+| Metric            | Value                                                                                                                                            |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Theme             | `19` (`control-flow-jumps`, compiler rule)                                                                                                       |
+| Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                     |
+| Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                              |
+| Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                |
+| Gold fixtures     | `41` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 5; 7 clean fixtures with no diagnostic) |
+| Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/flow_diagnostics.rs`)                                   |
 
 ## Scope
 
@@ -39,7 +39,7 @@ Theme `19` covers Kotlin `break`, `continue`, and `return` jumps that cannot leg
 ## Boundary
 
 - Structural jump and label rules (`K19001`–`K19008`) run in syntax analysis (`crates/vlie-parser/src/analysis/kotlin/`): `ControlFlowCheck`, `LoopLabelTarget`, `ReturnLabelTarget`, `MultipleLabelsForbidden`, and `DuplicateLabel`.
-- Non-local jump rules (`K19009`–`K19011`) run in flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`) as a Kotlin-only built-in pass, walking each HIR body alongside `InferenceResult` with an explicit frame stack of loops, local/anonymous functions, and lambda frames. The pass lives in `vlie-cfg` rather than in `vlie-parser` syntax analysis (determining lambda transparency requires resolved callee `inline`, `noinline`, and `crossinline` modifiers, which would break the CST-only contract of syntax analysis), in `vlie-infer` (keeping call typing separate from control-flow frame tracking), or in a separate crate (a single flow-stage check does not justify a dedicated crate). Java is gated off because Java's structural syntax check treats every lambda body as an opaque scope.
+- Non-local jump rules (`K19009`–`K19011`) run in flow analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`) as a Kotlin-only built-in pass, walking each HIR body alongside `InferenceResult` using a task worklist and an explicit frame stack of loops, local/anonymous functions, and lambdas (SPC-0620). The pass lives in `vlie-cfg` rather than in `vlie-parser` syntax analysis (determining lambda transparency requires resolved callee `inline`, `noinline`, and `crossinline` modifiers, which would break the CST-only contract of syntax analysis), in `vlie-infer` (keeping call typing separate from control-flow frame tracking), or in a separate crate (a single flow-stage check does not justify a dedicated crate). Java is gated off because Java's structural syntax check treats every lambda body as an opaque scope.
 - When two stages can detect the same Kotlin condition, one canonical diagnostic (by default the earlier structural syntax-analysis check) owns it and later stages stay silent so one root cause produces one diagnostic, with no redundant later-stage twin diagnostics. In this theme, `ControlFlowCheck` keeps `loop_depth` across `KT_LAMBDA_EXPR` boundaries so a loop jump inside a lambda within a loop falls to flow analysis (`K19010`/`K19011`), while `check_jump` in `flow_diagnostics.rs` skips jumps with no enclosing loop so syntax analysis owns `K19001`/`K19002`. Ownership moves to a later stage only if a condition proves soundly detectable only at a later stage for some shapes (leaving the structural check missing real cases) or if cross-stage suppression cannot be kept consistent without one root cause firing two codes.
 - One function, `return_target` (`crates/vlie-parser/src/ast/kotlin/labels.rs`), decides what a `return@label` leaves. A label that names nothing is `K06002` UnresolvedLabel (theme `06`), one on an expression that is no function is `K19006`, and one that names a function outside another function or class is `K19009`, reported by semantic analysis. A label that names the function around the `return` lowers to a plain `return`, which the flow analysis checks. Nested same-name labels report only the warning `K19008` at the shadowing inner definition in this theme and never emit an error at label reference sites, because Kotlin accepts nested same-name labels and binds every reference deterministically to the innermost enclosing construct.
 
@@ -157,6 +157,7 @@ All ten error codes have default severity `Error` and `K19008` has default sever
 - **Stage and range**: flow analysis; anchored on the continue expression.
 - **Message template**: `"'continue' cannot jump across a function boundary out of a non-inline lambda. Restructure the loop, or make the called function 'inline'."`
 - **Counterpart**: `kotlinc["BREAK_OR_CONTINUE_JUMPS_ACROSS_FUNCTION_BOUNDARY"]` in `kind.rs` (continue form).
+- **Gold fixture**. `LoopAndLambdaFramesEndBeforeSiblings.kt` checks that the inner loop and the non-inline lambda each end before the walker checks the next jump.
 
 ## Failure paths
 
