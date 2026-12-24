@@ -14,6 +14,13 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Declaration targets uniquely round-trip or list every match | a pure data structure or algorithm | REQ-0723, REQ-0724, REQ-0725 | `target::tests::java_targets_round_trip_and_disambiguate` |
+//! | Kotlin top-level declarations resolve through package and facade names | a pure data structure or algorithm | REQ-0726 | `target::tests::kotlin_package_and_facade_targets_agree` |
+//! | Duplicate qualified declarations have distinct file targets | a pure data structure or algorithm | REQ-0723, REQ-0724 | `target::tests::duplicate_qualified_names_have_independent_file_targets` |
+//! | Fields and extension properties have independent targets | a pure data structure or algorithm | REQ-0723, REQ-0724 | `target::tests::library_field_and_record_accessor_targets_round_trip` |
+//! | Library Kotlin package names and multi-file facades agree | a pure data structure or algorithm | REQ-0726 | `target::tests::kotlin_library_package_and_multifile_facade_targets_agree` |
+//! | Records, escaped names, and extension properties resolve | a pure data structure or algorithm | REQ-0724, REQ-0725 | `target::tests::source_records_and_extension_properties_have_distinct_targets` |
+//! | Library overload targets round-trip | a pure data structure or algorithm | REQ-0724 | `target::tests::binary_library_targets_round_trip` |
 //! | Every full diagnostic demand preserves the report’s partial flag. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::open_requested_and_reported_files_get_full_cst_diagnostics` |
 //! | Every registered fix provider has a harness fixture in each language it serves. | a pure data structure or algorithm | REQ-9802 | `fixes::harness::every_registered_provider_has_its_fixtures` |
 //! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `fixes::harness::correspond::tests::a_range_moves_with_the_edits_around_and_inside_it` |
@@ -56,6 +63,7 @@ pub mod signature;
 pub mod spelling;
 pub mod structure;
 pub mod symbol;
+pub mod target;
 pub mod text_search;
 pub mod transaction;
 pub mod usages;
