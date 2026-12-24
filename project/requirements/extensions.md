@@ -274,12 +274,17 @@ round trips to every query.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-lsp/src/watch.rs,
+  crates/vlie-lsp/tests/it/lifecycle/extension_trust.rs,
+  tests/it/trust_cli.rs]
 
-A script or extension supplied by a workspace, including
-repository-local rules, MUST NOT execute from that workspace until the
-user has explicitly trusted that workspace's resolved root path.
+A script or extension supplied by a workspace, including processor
+extensions and repository-local rules, MUST NOT execute from that
+workspace until the user has explicitly trusted that workspace's
+resolved root path.
 
 A script from an untrusted cloned repository can emit diagnostics or
 edits that a caller then acts on, and editor-level trust checks do not
@@ -1437,21 +1442,22 @@ which one and why, instead of failing inside the plugin.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-salsa/src/inputs.rs,
-  crates/vlie-workspace/src/extensions.rs]
+  crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-lsp/tests/it/lifecycle/extension_trust.rs]
 
 `vlie check` and the language server MUST load the same set of
-extensions for a project, taken only from the extensions bundled in the
-binary, the project's `.vlie/extensions/` directory and the fetched
-extensions the project's `.vlie/extensions.lock` pins, as `.vlie.toml`
-enables and disables them.
+extensions for a project under the same trust decision, taken only from
+the extensions bundled in the binary, the project's `.vlie/extensions/`
+directory and the fetched extensions the project's
+`.vlie/extensions.lock` pins, as `.vlie.toml` enables and disables them.
 
-Every place an extension can come from is then in the repository or
-pinned by it, so a teammate, CI and the editor analyze one project the
-same way.
+Every place an extension can come from is in the repository or pinned by
+it, so a teammate, CI and the editor analyze one project the same way
+when their trust decisions agree.
 
 ## REQ-1458
 

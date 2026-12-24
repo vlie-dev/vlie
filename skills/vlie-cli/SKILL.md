@@ -15,11 +15,9 @@ project. Flags aren't listed here: run `vlie <command> --help`.
 
 ## When to use it
 
-- After an edit to Java or Kotlin source, run `vlie check` instead of a
-  full build. Still run the build and the tests when you need class
-  files or test results.
-- Before you hand over the change, run `vlie fmt` on the files you
-  changed.
+- After editing Java or Kotlin, use `vlie check` instead of a full
+  build. Run builds and tests when you need class files or test results.
+- Before handoff, run `vlie fmt` on the changed files.
 
 ## Setup
 
@@ -27,36 +25,34 @@ Run commands from the project root.
 
 **`vlie sync`** reads a Gradle or Maven build into `.vlie/project.json`.
 Run it when `check` or `fmt --organize-imports` needs the build's
-dependencies and source roots and there is no `.vlie/project.json`.
-Sources outside a build are checked without it, and `check` never makes
-the first sync itself.
+dependencies and source roots. Sources outside a build can be checked
+without a model.
 
-Once synced, `check` syncs again when build files change, in a trusted
-workspace only. In an untrusted one, changed build files make `check`
-exit `2`; `--no-sync` answers from the old model instead.
+`check` syncs a trusted build when the model is missing or build files
+change. An untrusted build without a model is checked with an incomplete
+classpath; if its model is stale, `check` exits `2`. `--no-sync` skips
+automatic sync.
 
 ```sh
 vlie sync
 ```
 
-**Trust.** Syncing runs the project's build, which executes code from
-the repository. In an untrusted workspace, `sync` exits `2` and names
-the option that grants trust. **Ask the user before you trust a
-workspace.** Only after they agree:
+**Trust.** Syncing executes the project's build code; workspace
+extensions, including processors, also require trust. An untrusted
+`sync` exits `2`. **Ask the user before granting trust.** After consent,
+trust and sync with:
 
 ```sh
 vlie sync --trust
 ```
 
-**`vlie trust`** lists the trusted workspaces; it doesn't grant trust.
+Use `vlie trust --grant [DIR]` to grant trust without a build, including
+for projects without build tools. `vlie trust` lists trusted workspaces
+and `vlie trust --revoke [DIR]` revokes trust. Skipped extensions make
+diagnostics about generated members unreliable.
 
-```sh
-vlie trust
-```
-
-**`vlie init`** writes a commented `.vlie.toml`. Run it only when the
-project needs to change a default and has no such file. `check` and
-`fmt` work without it.
+**`vlie init`** writes a commented `.vlie.toml`. Use it only to change a
+default when no such file exists. `check` and `fmt` work without it.
 
 ```sh
 vlie init
@@ -81,7 +77,9 @@ vlie check --format compact
   source file also exits `0`, so verify the spelling.
 - Choose the output with `--format`: `compact` to read one line per
   diagnostic, `json` or `agent` to process them with a program, `sarif`
-  for tools that take SARIF, `text` for people.
+  for tools that take SARIF, `text` for people. In JSON, handle a record
+  with `skipped_extensions` as a workspace notice separate from
+  diagnostics.
 - Diagnostics go to standard output; progress and warnings go to
   standard error. Read the warnings: a failed automatic sync means the
   answer comes from the old model.
@@ -94,10 +92,9 @@ and columns start at 1, and columns count UTF-16 code units:
 Bad.java:1:15:1:15: error: J01004: A closing brace '}' is required to close this block. Add '}'.
 ```
 
-Open the file at that line and column, and fix the cause the message
-states. Codes that start with `J` are Java diagnostics and codes that
-start with `K` are Kotlin ones. Fix the first syntax error before the
-errors that follow it, then run `check` again.
+Open the file at that line and column and fix the reported cause. Codes
+start with `J` for Java and `K` for Kotlin. Fix the first syntax error
+before subsequent errors, then run `check` again.
 
 ## Formatting
 

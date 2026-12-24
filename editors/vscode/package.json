@@ -269,7 +269,7 @@
     },
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "In Restricted Mode, Vlie analyzes the code but runs no build: it ignores the workspace's server path and environment, and doesn't sync.",
+      "description": "In Restricted Mode, Vlie analyzes the code without running workspace builds or extensions. It ignores the workspace's server path and environment, and doesn't sync.",
       "restrictedConfigurations": [
         "vlie.server.path",
         "vlie.server.env",

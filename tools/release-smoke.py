@@ -34,7 +34,7 @@ def check_project(binary, project):
                          f"{result.stderr.decode('utf-8', errors='replace')}")
     diagnostics = [json.loads(line) for line in result.stdout.splitlines()]
     errors = sorted((item["file"], item["code"]) for item in diagnostics
-                    if item["severity"] == "error")
+                    if "skipped_extensions" not in item and item["severity"] == "error")
     expected = [(name, code) for name, (_, code) in DOCUMENTS.items()]
     if errors != expected:
         raise ValueError(f"check returned {errors!r}, expected {expected!r}")

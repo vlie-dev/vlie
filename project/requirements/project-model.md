@@ -103,7 +103,7 @@ refusal; on the CLI, this refusal exits with code 2.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-common/src/path.rs,
   crates/vlie-project/src/trust.rs,
@@ -119,9 +119,10 @@ build inside that root, whether or not the outer build references it,
 that crosses no VCS root of its own; it never covers a build outside the
 root, whether reached through `..` or a symbolic link.
 
-Vlie MUST ignore a trust list inside the workspace and reject grants and
-revocations there, including when a symbolic link followed by a parent
-directory component resolves into the workspace.
+Vlie MUST support granting workspace trust without executing a build
+tool. Vlie MUST ignore a trust list inside the workspace and reject
+grants and revocations there, including when a symbolic link followed by
+a parent directory component resolves into the workspace.
 
 Recording consent per workspace—keyed by its canonical resolved root
 path—and sharing it across non-editor surfaces allows automated callers

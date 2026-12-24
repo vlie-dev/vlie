@@ -92,7 +92,9 @@ buffer-local `b:ale_linters` List, else its Dictionary, else
 - **`vlie`** runs `vlie check --format json --quiet` on the project root
   when ALE lints a saved file. It keeps the records of the current
   buffer and turns zero-based UTF-16 ranges into one-based lines and
-  byte columns. Output that is not a record, with no finding for the
+  byte columns. The JSON skipped-extension notice becomes a warning at
+  line 1, and its matching stderr warning is ignored to avoid
+  duplication. Other non-record output, with no diagnostic for the
   buffer, becomes one error at line 1. When `vlie_lsp` is selected for
   the filetype, this linter does not run.
 - **`vlie_lsp`** runs `vlie lsp` over stdio, only when selected.

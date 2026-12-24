@@ -103,6 +103,9 @@ function! s:Units() abort
     call s:Equal([], ale#vlie#Handle(l:buffer, []), 'clean output has no problems')
     call s:Equal([], ale#vlie#Handle(l:buffer, [json_encode(l:other)]), 'other files'' records have no problems')
 
+    let l:notice = {'skipped_extensions': ['own'], 'message': 'Workspace extensions skipped until trusted'}
+    let l:warning = ale#vlie#Handle(l:buffer, ['warning: ' . l:notice.message, json_encode(l:notice)])
+    call s:Equal([{'lnum': 1, 'col': 1, 'type': 'W', 'text': l:notice.message}], l:warning, 'extension notice is one warning')
     let l:failed = ale#vlie#Handle(l:buffer, ['error: sync refused: untrusted workspace'])
     call s:Equal(1, len(l:failed), 'operational error text becomes one problem')
     call s:Check(l:failed[0].text =~# 'untrusted workspace' && l:failed[0].lnum == 1, 'the problem names the failure at line 1')

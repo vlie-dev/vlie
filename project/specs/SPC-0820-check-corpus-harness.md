@@ -2,7 +2,7 @@
 id: SPC-0820
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-0312,
@@ -83,10 +83,11 @@ require.
 The harness builds (or receives) the real `vlie` CLI binary, downloads
 and models pinned upstream Java, Kotlin, and mixed repositories on
 demand, runs `vlie check --format json --min-severity error` against
-each project, compares the errors against committed baselines, and
-writes per-run JSON artifacts and merged CI reports. It does not own the
-in-process parser conformance corpus (`SPC-0800`), gold fixtures
-(`SPC-0790`), or the compiler conformance oracle (`SPC-0815`).
+each project, compares the errors against committed baselines, ignoring
+the JSON skipped-extension notice (SPC-0760), and writes per-run JSON
+artifacts and merged CI reports. It does not own the in-process parser
+conformance corpus (`SPC-0800`), gold fixtures (`SPC-0790`), or the
+compiler conformance oracle (`SPC-0815`).
 
 ## Boundary
 

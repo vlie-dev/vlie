@@ -30,8 +30,9 @@ pub use changes::{
 };
 pub use config::{apply_language_versions, diagnostics_config};
 pub use extensions::{
-    ConfigNames, ExtensionConfig, PROJECT_EXTENSIONS_DIR, RefusedExtension, apply_extensions,
-    collect_extensions, read_extension_config,
+    CollectedExtensions, ConfigNames, ExtensionConfig, ExtensionReport, ExtensionTrust,
+    PROJECT_EXTENSIONS_DIR, RefusedExtension, apply_extensions, collect_extensions,
+    read_extension_config, skipped_extensions_notice,
 };
 
 pub use placement::{Discovery, discover_sources, place_arrivals, reconcile_membership};

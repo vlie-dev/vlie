@@ -186,10 +186,12 @@ the same lookup and compares the build IDs when it starts the engine.
 
 - `telemetry` (boolean, default `false`): initial telemetry toggle.
 - `trusted` (optional boolean, `REQ-0756`): when `true`, the server
-  treats workspace folders as trusted for build sync; when `false`, the
-  server refuses sync for all folders; when omitted (for example in
-  editors without a built-in workspace-trust API), each folder falls
-  back to the per-user trust list (`trust.toml`).
+  treats workspace folders as trusted for build sync and workspace
+  extension loading; when `false`, the server refuses sync and workspace
+  extension loading; when omitted (for example in editors without a
+  built-in workspace-trust API), each folder falls back to the per-user
+  trust list (`trust.toml`). The server reloads extension inputs when
+  the per-user trust decision changes (REQ-0792, SPC-0330).
 
 ### Editor settings and live `.vlie.toml` reload
 

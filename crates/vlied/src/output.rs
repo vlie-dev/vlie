@@ -281,6 +281,28 @@ pub fn render(
     }
 }
 
+/// Render diagnostics and the workspace extension notice in JSON output.
+pub fn render_with_skipped_extensions(
+    format: OutputFormat,
+    diagnostics: &[FileDiagnostic],
+    color: bool,
+    tool_version: &str,
+    skipped: &[PathBuf],
+) -> String {
+    let mut rendered = render(format, diagnostics, color, tool_version);
+    if format == OutputFormat::Json && !skipped.is_empty() {
+        rendered.push_str(
+            &serde_json::json!({
+                "skipped_extensions": skipped.iter().map(|path| path.to_string_lossy()).collect::<Vec<_>>(),
+                "message": vlie_workspace::skipped_extensions_notice(skipped, vlie_project::TrustPolicy::UserList),
+            })
+            .to_string(),
+        );
+        rendered.push('\n');
+    }
+    rendered
+}
+
 /// Resolve the diagnostic actions together before the check releases its database.
 pub(crate) fn quick_fixes<'a>(
     db: &vlie_salsa::VlieDatabase,

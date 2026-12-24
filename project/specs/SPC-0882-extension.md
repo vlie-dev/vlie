@@ -226,11 +226,12 @@ actionable per-candidate diagnostics (REQ-0902, REQ-0927).
   `npm run settings -- --check` against the recorded schema (REQ-0911).
 - **Restricted Mode and `initializationOptions.trusted`:**
   `package.json` declares `untrustedWorkspaces.supported: "limited"`
-  rather than `false` because indexing only reads files, so keeping
-  analysis active lets users navigate untrusted repositories safely. On
-  startup, the extension forwards `trusted: vscode.workspace.isTrusted`
-  in `initializationOptions` beside `telemetry` so the server enforces
-  the same trust boundary directly (`REQ-0756`, `SPC-0880`).
+  rather than `false` because indexing reads files and the server skips
+  untrusted workspace extensions, so keeping analysis active lets users
+  navigate untrusted repositories safely (REQ-0792). On startup, the
+  extension forwards `trusted: vscode.workspace.isTrusted` in
+  `initializationOptions` beside `telemetry` so the server enforces the
+  same trust boundary directly (`REQ-0756`, `SPC-0880`).
   `restrictedConfigurations` restricts `vlie.server.path`,
   `vlie.server.env`, and `vlie.sync` so VS Code ignores workspace values
   while untrusted (REQ-0914). Client-side middleware remains active as
@@ -352,9 +353,10 @@ ranked threats:
    and with exit code `2` on the CLI (`REQ-0669`, `REQ-0756`,
    `REQ-0757`, `REQ-0913`).
 2. **Agent-driven self-trust or extension trust escalation:** Granting
-   and revoking trust (`vlie sync --trust`, `vlie trust --revoke`) exist
-   only as CLI verbs; the Starlark extension runtime (`vlie-starlark`)
-   exposes no trust-grant or trust-mutation capability (`REQ-0758`).
+   and revoking trust (`vlie sync --trust`, `vlie trust --grant`,
+   `vlie trust --revoke`) exist only as CLI verbs; the Starlark
+   extension runtime (`vlie-starlark`) exposes no trust-grant or
+   trust-mutation capability (`REQ-0758`).
 3. **Repository-controlled trust list location, nested clone, or symlink
    escape:** Any `trust.toml` path resolving inside the workspace (such
    as through a repository-supplied `XDG_CONFIG_HOME`) is ignored on

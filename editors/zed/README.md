@@ -91,8 +91,10 @@ The running server does not reload a model that a task wrote, so run
 folder and exits with an error. The task reads the user's trust list,
 not `initialization_options.trusted` (which affects only the language
 server), so trust the folder once with `vlie sync --trust` in a
-terminal, which trusts and syncs in one step. `vlie trust` lists and
-revokes trust.
+terminal, which trusts and syncs in one step. Workspace-supplied
+extensions also require trust. Use `vlie trust --grant` for a trust
+grant without a build, including projects without build tools.
+`vlie trust` lists trust and `vlie trust --revoke` revokes it.
 
 ## Library documents
 

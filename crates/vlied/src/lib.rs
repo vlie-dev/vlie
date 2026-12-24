@@ -226,6 +226,13 @@ fn record_model_warning(
     }
 }
 
+/// Configuration and extension discovery results from loading a workspace.
+struct CheckConfiguration {
+    diagnostics: DiagnosticsConfig,
+    analysis: AnalysisSettings,
+    skipped_extensions: Vec<PathBuf>,
+}
+
 /// Loads `.vlie.toml` — from `config_path` if given (`--config`), otherwise
 /// searching upward from `project_dir`; fully permissive if none is found —
 /// overrides `db`'s [`vlie_salsa::LanguageVersions`] default from its
@@ -247,15 +254,29 @@ fn load_diagnostics_config(
     min_severity: Option<Severity>,
     warnings: &mut Vec<String>,
     on_warning: &mut dyn FnMut(&str),
-) -> Result<(DiagnosticsConfig, AnalysisSettings), vlie_project::ConfigError> {
+) -> Result<CheckConfiguration, vlie_project::ConfigError> {
     let config = match config_path {
         Some(path) => vlie_project::load(path)?,
         None => vlie_project::load_from(project_dir)?,
     };
     vlie_workspace::apply_language_versions(db, &config);
-    // The extensions the language server loads too, with each one refused
-    // recorded for the check's output (REQ-1457, REQ-1459).
-    for refused in vlie_workspace::apply_extensions(db, &config, project_dir) {
+    // Apply the shared extension loading rules under per-user trust,
+    // recording refusals for the check's output (REQ-1457, REQ-1459).
+    let vlie_workspace::ExtensionReport { refused, skipped } = vlie_workspace::apply_extensions(
+        db,
+        &config,
+        project_dir,
+        vlie_project::is_workspace_trusted(project_dir).into(),
+    );
+    if !skipped.is_empty() {
+        let message = vlie_workspace::skipped_extensions_notice(
+            &skipped,
+            vlie_project::TrustPolicy::UserList,
+        );
+        on_warning(&message);
+        warnings.push(message);
+    }
+    for refused in refused {
         let message = refused.to_string();
         tracing::warn!("{message}");
         on_warning(&message);
@@ -271,7 +292,11 @@ fn load_diagnostics_config(
     };
     let diagnostics = vlie_workspace::diagnostics_config(db, &config, min_severity);
     db.set_diagnostics_config(diagnostics);
-    Ok((diagnostics, analysis))
+    Ok(CheckConfiguration {
+        diagnostics,
+        analysis,
+        skipped_extensions: skipped,
+    })
 }
 
 /// Why a check did not produce an answer.
@@ -457,6 +482,8 @@ pub struct CheckOutcome {
     /// Toolchain, dependency-archive and extension warnings recorded while
     /// loading the project.
     pub warnings: Vec<String>,
+    /// Workspace extension directories skipped because trust is absent.
+    pub skipped_extensions: Vec<PathBuf>,
 }
 
 /// What a caller wants measured beyond the diagnostics of a check.
@@ -530,6 +557,7 @@ struct Loaded {
     store: Option<Arc<vlie_store::Store>>,
     /// Toolchain and extension warnings collected during project load.
     warnings: Vec<String>,
+    skipped_extensions: Vec<PathBuf>,
     /// The memo caps the pool runs with, which a rebuilt database takes too.
     memo_budget: vlie_common::MemoBudget,
     /// The user's diet-tree cap (REQ-9897).
@@ -660,7 +688,11 @@ fn load(
     let classpath_bootstrap = started.elapsed();
     record_classpath_warnings(&scanned, &mut warnings, on_warning);
 
-    let (config, analysis_settings) = load_diagnostics_config(
+    let CheckConfiguration {
+        diagnostics: config,
+        analysis: analysis_settings,
+        skipped_extensions,
+    } = load_diagnostics_config(
         &mut db,
         project_dir,
         config_path,
@@ -746,6 +778,7 @@ fn load(
             jobs_source,
             store,
             warnings,
+            skipped_extensions,
             memo_budget,
             diet_trees: analysis_settings.diet_trees,
             prefetch,
@@ -920,6 +953,7 @@ pub fn run_check_for_output(
         jobs_source,
         store,
         warnings,
+        skipped_extensions,
         memo_budget,
         diet_trees,
         prefetch,
@@ -1046,6 +1080,7 @@ pub fn run_check_for_output(
         checks,
         memos,
         warnings,
+        skipped_extensions,
     })
 }
 
