@@ -1,0 +1,206 @@
+## Source
+val x0 = ) //~ K01022
+val x1 = ) //~ K01022
+val x2 = ) //~ K01022
+val x3 = ) //~ K01022
+val x4 = ) //~ K01022
+val x5 = ) //~ K01022
+val x6 = ) //~ K01022
+val x7 = ) //~ K01022
+val x8 = ) //~ K01022
+val x9 = ) //~ K01022
+val x10 = ) //~ K01022
+val x11 = ) //~ K01022
+val x12 = ) //~ K01022
+val x13 = ) //~ K01022
+val x14 = ) //~ K01022
+val x15 = ) //~ K01022
+val x16 = ) //~ K01022
+val x17 = ) //~ K01022
+val x18 = ) //~ K01022
+val x19 = ) //~ K01022
+val x20 = ) //~ K01022
+val x21 = ) //~ K01022
+val x22 = ) //~ K01022
+val x23 = ) //~ K01022
+val x24 = ) //~ K01022
+val x25 = ) //~ K01022
+val x26 = ) //~ K01022
+val x27 = ) //~ K01022
+val x28 = ) //~ K01022
+val x29 = ) //~ K01022
+val x30 = ) //~ K01022
+val x31 = ) //~ K01022
+val x32 = ) //~ K01022
+val x33 = ) //~ K01022
+val x34 = ) //~ K01022
+val x35 = ) //~ K01022
+val x36 = ) //~ K01022
+val x37 = ) //~ K01022
+val x38 = ) //~ K01022
+val x39 = ) //~ K01022
+val x40 = ) //~ K01022
+val x41 = ) //~ K01022
+val x42 = ) //~ K01022
+val x43 = ) //~ K01022
+val x44 = ) //~ K01022
+val x45 = ) //~ K01022
+val x46 = ) //~ K01022
+val x47 = ) //~ K01022
+val x48 = ) //~ K01022
+val x49 = ) //~ K01022
+val x50 = ) //~ K01022
+val x51 = ) //~ K01022
+val x52 = ) //~ K01022
+val x53 = ) //~ K01022
+val x54 = ) //~ K01022
+val x55 = ) //~ K01022
+val x56 = ) //~ K01022
+val x57 = ) //~ K01022
+val x58 = ) //~ K01022
+val x59 = ) //~ K01022
+val x60 = ) //~ K01022
+val x61 = ) //~ K01022
+val x62 = ) //~ K01022
+val x63 = ) //~ K01022
+val x64 = ) //~ K01022
+val x65 = ) //~ K01022
+val x66 = ) //~ K01022
+val x67 = ) //~ K01022
+val x68 = ) //~ K01022
+val x69 = ) //~ K01022
+val x70 = ) //~ K01022
+val x71 = ) //~ K01022
+val x72 = ) //~ K01022
+val x73 = ) //~ K01022
+val x74 = ) //~ K01022
+val x75 = ) //~ K01022
+val x76 = ) //~ K01022
+val x77 = ) //~ K01022
+val x78 = ) //~ K01022
+val x79 = ) //~ K01022
+val x80 = ) //~ K01022
+val x81 = ) //~ K01022
+val x82 = ) //~ K01022
+val x83 = ) //~ K01022
+val x84 = ) //~ K01022
+val x85 = ) //~ K01022
+val x86 = ) //~ K01022
+val x87 = ) //~ K01022
+val x88 = ) //~ K01022
+val x89 = ) //~ K01022
+val x90 = ) //~ K01022
+val x91 = ) //~ K01022
+val x92 = ) //~ K01022
+val x93 = ) //~ K01022
+val x94 = ) //~ K01022
+val x95 = ) //~ K01022
+val x96 = ) //~ K01022
+val x97 = ) //~ K01022
+val x98 = ) //~ K01022
+val x99 = ) //~ K01022
+val x100 = )
+val incompatible: Int = true
+
+## Diagnostics
+  (count: 100)
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  1:10..1:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  2:10..2:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  3:10..3:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  4:10..4:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  5:10..5:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  6:10..6:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  7:10..7:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  8:10..8:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  9:10..9:11    ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  10:10..10:11  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  11:11..11:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  12:11..12:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  13:11..13:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  14:11..14:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  15:11..15:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  16:11..16:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  17:11..17:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  18:11..18:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  19:11..19:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  20:11..20:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  21:11..21:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  22:11..22:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  23:11..23:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  24:11..24:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  25:11..25:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  26:11..26:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  27:11..27:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  28:11..28:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  29:11..29:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  30:11..30:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  31:11..31:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  32:11..32:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  33:11..33:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  34:11..34:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  35:11..35:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  36:11..36:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  37:11..37:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  38:11..38:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  39:11..39:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  40:11..40:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  41:11..41:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  42:11..42:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  43:11..43:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  44:11..44:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  45:11..45:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  46:11..46:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  47:11..47:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  48:11..48:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  49:11..49:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  50:11..50:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  51:11..51:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  52:11..52:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  53:11..53:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  54:11..54:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  55:11..55:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  56:11..56:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  57:11..57:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  58:11..58:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  59:11..59:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  60:11..60:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  61:11..61:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  62:11..62:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  63:11..63:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  64:11..64:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  65:11..65:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  66:11..66:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  67:11..67:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  68:11..68:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  69:11..69:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  70:11..70:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  71:11..71:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  72:11..72:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  73:11..73:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  74:11..74:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  75:11..75:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  76:11..76:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  77:11..77:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  78:11..78:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  79:11..79:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  80:11..80:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  81:11..81:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  82:11..82:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  83:11..83:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  84:11..84:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  85:11..85:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  86:11..86:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  87:11..87:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  88:11..88:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  89:11..89:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  90:11..90:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  91:11..91:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  92:11..92:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  93:11..93:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  94:11..94:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  95:11..95:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  96:11..96:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  97:11..97:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  98:11..98:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  99:11..99:12  ")"
+K01022    KUnexpectedInExpression              This token cannot start an expression. Use a literal, identifier, operator, or control-flow expression.  100:11..100:12  ")"

@@ -119,3 +119,5 @@ All five diagnostic queries are Salsa-tracked with default `lru = 128`, scaled b
 ## Failure paths
 
 Malformed or incomplete source tokens produce error nodes and recovery diagnostics without panicking; deeply nested syntax respects parser recursion limits and emits structured diagnostics rather than exhausting the stack. Salsa cancellation unwinds cleanly out of parse queries without corrupting cached syntax trees.
+
+Full CST execution records elapsed time as a database-owned observation outside Salsa state (`SPC-0240`). Tracked parse results depend only on source inputs; a memo hit keeps the existing observation and no tracked query consults it.

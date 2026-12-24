@@ -17,6 +17,8 @@ pub struct DiagnosticReport {
     pub diagnostics: Arc<[Diagnostic]>,
     /// An unexpected failure prevented some diagnostic work from completing.
     pub partial: bool,
+    /// Per-file availability was reduced by a parse cap.
+    pub capped: bool,
 }
 
 /// A diagnostic produced by any Vlie pipeline stage.

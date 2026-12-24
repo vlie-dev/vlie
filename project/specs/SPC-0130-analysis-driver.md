@@ -104,13 +104,15 @@ pub struct Resumed<D> {
 }
 ```
 
-- `BatchResult` is `Result<Vec<UnitReport>, DriverError>`, where `UnitReport` carries `{ unit: SourceFile, diagnostics: Arc<[Diagnostic]>, partial: bool, elapsed: Duration }`. The `partial` flag records a recovered panic that interrupted diagnostic work. `DriverError` has one variant, `Cancelled`. `Resumed` carries the last round's reports in caller order together with the snapshot that round ran on. `DriverEvent` names a unit by its index in the batch.
+- `BatchResult` is `Result<Vec<UnitReport>, DriverError>`, where `UnitReport` carries `{ unit: SourceFile, diagnostics: Arc<[Diagnostic]>, partial: bool, capped: bool, elapsed: Duration }`. The `partial` flag records a recovered panic that interrupted diagnostic work. The `capped` flag records a per-file availability reduction. `DriverError` has one variant, `Cancelled`. `Resumed` carries the last round's reports in caller order together with the snapshot that round ran on. `DriverEvent` names a unit by its index in the batch.
 - The batch, streaming, costed and resuming entry points are generic over `D: Db + Clone + Send` — never `&dyn Db` (a trait object cannot be cloned per worker) and never `+ Sync` (`REQ-1042`, `REQ-7391`) — keeping the concrete `VlieDatabase` out of `vlie-analysis` and honoring Salsa's thread-local `ZalsaLocal` model (`SPC-0110`). Parameterizing over `<D>` monomorphizes the scheduling code once per concrete database type, requires `vlie-analysis` to keep `D: Db + Clone + Send` satisfiable by every caller's database, and requires callers to hold a concrete clonable handle (preventing invocation from inside a tracked query holding only `&dyn Db`); this constraint would only reverse if Salsa made `dyn Db` clonable per worker or made its storage `Sync` so workers could share one `&dyn Db` safely.
 - `vlie check` calls `diagnostics_for_costed` when the workspace store is available and `diagnostics_for` otherwise; `Session::diagnostics` calls `diagnostics_for`. The LSP runs push publish, closed-file ticks and the streamed workspace pull on `diagnostics_resuming` with `Schedule::PriorityFirst` (the active document first, then the other open documents), with snapshots its executor grants (`SPC-0260`), and analyzes one document's views for a document pull or warm-up through `diagnostics_for_streaming_at` (`REQ-1076`, `SPC-0262`). No LSP code outside its tests calls `all_diagnostics` directly. The driver owns scheduling, worker count, cancellation detection, requeueing and per-unit panic isolation. Clients own snapshots, rendering and delivery.
 
 ## Behaviour
 
 ### Scheduling and ordering
+
+The driver applies the per-file diagnostic availability cap defined in `SPC-0240`. Longest-first planning checks full-parse observations before enumerating bodies and omits body forcing for capped files. The content-keyed observation retains a slow cap through collection and subsequent requests. CLI and watch class-file collection omit capped reports, forgetting previous entries for them; body timing counts also omit capped files.
 
 `Schedule` controls computation order without ever altering output order (`REQ-1075`, `REQ-1077`):
 

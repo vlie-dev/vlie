@@ -35,6 +35,7 @@ pub struct VlieDatabase {
     files: Arc<DashMap<FileId, FileSlot>>,
     availability: Arc<AtomicU8>,
     parse_cache: Arc<IncrementalParseCache>,
+    full_parse_observations: Arc<crate::FullParseObservations>,
     /// The handles of the singleton inputs, which every database built by
     /// [`VlieDatabase::from_storage`] has.
     handles: Option<Handles>,
@@ -102,6 +103,11 @@ impl VlieDatabase {
         }))))
     }
 
+    /// Install a deterministic parse-duration measurement before parsing, for tests.
+    pub fn set_parse_observations(&mut self, observations: crate::FullParseObservations) {
+        self.full_parse_observations = Arc::new(observations);
+    }
+
     /// A database that counts in `validated` each memo Salsa confirms
     /// through its inputs, which a memo whose inputs a revision's writes
     /// can't have touched, by durability, never needs.
@@ -126,6 +132,7 @@ impl VlieDatabase {
             files: Arc::new(DashMap::new()),
             availability: Arc::new(AtomicU8::new(AvailabilityLevel::Lexical as u8)),
             parse_cache: Arc::new(IncrementalParseCache::new()),
+            full_parse_observations: Arc::new(crate::FullParseObservations::default()),
             handles: None,
         };
         let handles = Handles::builder(
@@ -185,6 +192,7 @@ impl VlieDatabase {
 
     pub fn remove_file(&mut self, id: &FileId) {
         self.files.remove(id);
+        self.full_parse_observations.remove(*id);
     }
 
     /// Advance availability to `level`. Ignores the call if `level` is below the current value.
@@ -473,6 +481,10 @@ impl crate::Db for VlieDatabase {
         VlieDatabase::lookup_file(self, id)
     }
 
+    fn full_parse_observations(&self) -> &crate::FullParseObservations {
+        &self.full_parse_observations
+    }
+
     fn availability(&self) -> AvailabilityLevel {
         AvailabilityLevel::from_u8(self.availability.load(Ordering::Acquire))
     }
@@ -494,7 +506,7 @@ impl crate::Db for VlieDatabase {
     }
 
     fn remove_file(&mut self, id: &FileId) {
-        self.files.remove(id);
+        VlieDatabase::remove_file(self, id);
     }
 
     fn workspace(&self) -> Option<Workspace> {
@@ -625,6 +637,7 @@ impl Clone for VlieDatabase {
             files: Arc::clone(&self.files),
             availability: Arc::clone(&self.availability),
             parse_cache: Arc::clone(&self.parse_cache),
+            full_parse_observations: Arc::clone(&self.full_parse_observations),
             handles: self.handles,
         }
     }
