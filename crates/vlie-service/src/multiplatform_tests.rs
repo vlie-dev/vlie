@@ -15,6 +15,8 @@ use crate::document::SyntaxDocument;
 use crate::fixes::{ActionKind, code_actions, compute_fix};
 use crate::formatting::FormatOptions;
 use crate::hierarchy::declaration;
+use crate::implementation::implementation;
+use crate::lenses::{LensKind, code_lenses, lens_targets};
 use crate::moniker::{MonikerKind, moniker};
 use crate::navigation::{Destination, symbol_at};
 use crate::references::find_references;
@@ -25,6 +27,7 @@ use crate::structure::{document_link_destination, document_links, highlights};
 const COMMON: &str = "common";
 const THREADED: &str = "threaded";
 const JVM: &str = "jvm";
+const JS: &str = "js";
 
 fn id(name: &str) -> CompilationId {
     CompilationId {
@@ -33,23 +36,38 @@ fn id(name: &str) -> CompilationId {
     }
 }
 
-/// A workspace where `jvm` refines `threaded`, which refines `common`. Each
-/// of `files` is a path, its text and the source set that owns it, and has a
-/// view in that set and in each one that refines it.
+/// A workspace of source sets. Each of `files` is a path, its text and the
+/// source set that owns it, and has a view in that set and in each one that
+/// refines it.
 struct Views {
     fixture: TestDb,
     views: BTreeMap<(String, &'static str), (SourceFile, FileId)>,
 }
 
+/// A source set and every source set it refines, which come before it.
+type SourceSets = [(&'static str, &'static [&'static str])];
+
 impl Views {
+    /// A workspace where `jvm` refines `threaded`, which refines `common`.
     fn new(files: &[(&str, &str, &str)]) -> Self {
-        let sets = [COMMON, THREADED, JVM];
+        let sets: &SourceSets = &[
+            (COMMON, &[]),
+            (THREADED, &[COMMON]),
+            (JVM, &[COMMON, THREADED]),
+        ];
+        Self::with_sets(sets, files)
+    }
+
+    fn with_sets(sets: &SourceSets, files: &[(&str, &str, &str)]) -> Self {
         let mut fixture = TestDb::new();
         let mut views = BTreeMap::new();
         let mut by_file = BTreeMap::new();
         for (path, text, owner) in files {
-            let first = sets.iter().position(|set| set == owner).unwrap();
-            for set in &sets[first..] {
+            // The owner's view comes first, so it declares the file.
+            for (set, refined) in sets {
+                if set != owner && !refined.contains(owner) {
+                    continue;
+                }
                 let java = path.ends_with(".java");
                 let language = if java {
                     Language::Java
@@ -62,9 +80,9 @@ impl Views {
             }
         }
         fixture.seal_workspace();
-        let compilations = sets.iter().enumerate().map(|(i, set)| {
+        let compilations = sets.iter().map(|(set, refined)| {
             let compilation = Compilation {
-                kmp_depends_on: sets[..i].iter().map(|set| id(set)).collect(),
+                kmp_depends_on: refined.iter().map(|set| id(set)).collect(),
                 ..Compilation::default()
             };
             (id(set), compilation)
@@ -72,6 +90,25 @@ impl Views {
         let table = FileCompilations::new(fixture.db(), by_file, compilations.collect());
         fixture.db_mut().set_file_compilations(table);
         Self { fixture, views }
+    }
+
+    /// Where go to implementation leads from the first `marker` in `set`'s
+    /// view of `path`: each target's file and name, sorted.
+    fn implementations(&self, path: &str, set: &'static str, marker: &str) -> Vec<String> {
+        let db = self.fixture.db();
+        let file = self.view(path, set).0;
+        let at = TextSize::try_from(file.content(db).find(marker).unwrap()).unwrap();
+        let mut found: Vec<String> = implementation(db, file, at)
+            .into_iter()
+            .map(|target| {
+                let source = db.lookup_file(target.file).unwrap();
+                let name = &source.content(db)[target.focus_range];
+                let path = self.views.iter().find(|(_, view)| view.1 == target.file);
+                format!("{}:{name}", path.unwrap().0.0)
+            })
+            .collect();
+        found.sort();
+        found
     }
 
     fn view(&self, path: &str, set: &'static str) -> (SourceFile, FileId) {
@@ -231,6 +268,22 @@ fn an_actual_leads_to_its_expect_from_every_view() {
     }
 }
 
+/// Go to declaration on an `actual val` of a primary constructor finds the
+/// property of the `expect` class.
+#[test]
+fn an_actual_constructor_property_leads_to_its_expect() {
+    let views = clock();
+    let db = views.fixture.db();
+    let file = views.view("Clock.js.kt", JS).0;
+    let at = TextSize::try_from(file.content(db).find("zone").unwrap()).unwrap();
+    let [Destination::Workspace(target)] = &declaration(db, file, at)[..] else {
+        panic!("the property has one declaration");
+    };
+    let (common, common_id) = views.view("Clock.kt", COMMON);
+    assert_eq!(target.file, common_id);
+    assert_eq!(&common.content(db)[target.focus_range], "zone");
+}
+
 /// A KDoc link leads to a declaration its file's source set sees: from a common
 /// file the `expect`, not the `actual` of a target, though the file of the
 /// `actual` comes first by name.
@@ -327,4 +380,128 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
             "{set}: {fixed}"
         );
     }
+}
+
+/// `jvm` and `js` each refine `common`.
+const TARGETS: &SourceSets = &[(COMMON, &[]), (JVM, &[COMMON]), (JS, &[COMMON])];
+
+/// A common `expect` function, class, property and members, with their
+/// `actual`s on two targets.
+fn clock() -> Views {
+    let common = "package p\n\nexpect fun now(): Long\n\n\
+                  expect fun now(offset: Int): Long\n\n\
+                  expect val host: String\n\n\
+                  expect class Clock {\n    val zone: String\n    fun tick(): Long\n}\n\n\
+                  fun read(c: Clock): Long = now() + c.tick()\n";
+    let jvm = "package p\n\nactual fun now(): Long = 1L\n\n\
+               actual val host: String = \"jvm\"\n\n\
+               actual class Clock {\n    actual val zone: String = \"\"\n    \
+               actual fun tick(): Long = 1L\n}\n";
+    let js = "package p\n\nactual fun now(): Long = 2L\n\n\
+              actual val host: String = \"js\"\n\n\
+              actual class Clock(actual val zone: String) {\n    \
+              actual fun tick(): Long = 2L\n}\n";
+    Views::with_sets(
+        TARGETS,
+        &[
+            ("Clock.kt", common, COMMON),
+            ("Clock.jvm.kt", jvm, JVM),
+            ("Clock.js.kt", js, JS),
+        ],
+    )
+}
+
+/// Go to implementation on an `expect` function, class, property or member
+/// finds the `actual` of each target, from every view of the common file.
+#[test]
+fn an_expect_leads_to_its_actual_on_every_target() {
+    let views = clock();
+    for set in [COMMON, JVM, JS] {
+        for (marker, name) in [
+            ("now", "now"),
+            ("host", "host"),
+            ("Clock", "Clock"),
+            ("zone", "zone"),
+            ("tick", "tick"),
+        ] {
+            assert_eq!(
+                views.implementations("Clock.kt", set, marker),
+                [
+                    format!("Clock.js.kt:{name}"),
+                    format!("Clock.jvm.kt:{name}")
+                ],
+                "{set}: {marker}"
+            );
+        }
+    }
+}
+
+/// An `expect` overload no `actual` matches leads nowhere, as an `actual`
+/// does, and a reference in common code leads where the declaration does.
+#[test]
+fn only_a_matching_actual_implements_an_expect() {
+    let views = clock();
+    let none: [&str; 0] = [];
+    assert_eq!(
+        views.implementations("Clock.kt", COMMON, "now(offset"),
+        none
+    );
+    assert_eq!(views.implementations("Clock.jvm.kt", JVM, "now"), none);
+    for (marker, name) in [("now() +", "now"), ("tick()\n", "tick")] {
+        assert_eq!(
+            views.implementations("Clock.kt", COMMON, marker),
+            [
+                format!("Clock.js.kt:{name}"),
+                format!("Clock.jvm.kt:{name}")
+            ],
+        );
+    }
+}
+
+/// An `actual` of an intermediate source set and an `actual typealias`
+/// implement an `expect`, beside the subtypes of an `expect` interface.
+#[test]
+fn an_expect_type_leads_to_its_actuals_and_subtypes() {
+    let views = Views::new(&[
+        (
+            "Shape.kt",
+            "package p\n\nexpect interface Shape\n\nexpect class Text\n\n\
+             class Square : Shape\n",
+            COMMON,
+        ),
+        (
+            "Shape.threaded.kt",
+            "package p\n\nactual interface Shape\n\nactual typealias Text = String\n",
+            THREADED,
+        ),
+    ]);
+    assert_eq!(
+        views.implementations("Shape.kt", COMMON, "Shape"),
+        ["Shape.kt:Square", "Shape.threaded.kt:Shape"],
+    );
+    assert_eq!(
+        views.implementations("Shape.kt", COMMON, "Text"),
+        ["Shape.threaded.kt:Text"],
+    );
+}
+
+/// An `expect` that may be overridden shows an implementations lens that
+/// counts its `actual`s.
+#[test]
+fn an_open_expects_lens_counts_its_actuals() {
+    let views = Views::with_sets(
+        TARGETS,
+        &[
+            ("Base.kt", "package p\n\nexpect open class Base\n", COMMON),
+            ("Base.jvm.kt", "package p\n\nactual open class Base\n", JVM),
+            ("Base.js.kt", "package p\n\nactual open class Base\n", JS),
+        ],
+    );
+    let db = views.fixture.db();
+    let counts: Vec<usize> = code_lenses(db, views.view("Base.kt", COMMON).0)
+        .into_iter()
+        .filter(|lens| lens.kind == LensKind::Implementations)
+        .map(|lens| lens_targets(db, &lens.symbol, lens.kind).len())
+        .collect();
+    assert_eq!(counts, [2]);
 }
