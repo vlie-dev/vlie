@@ -30,7 +30,7 @@ use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
 
-use self::mapped_pages::release_open_store_pages;
+use self::mapped_pages::{FailedRelease, release_open_store_pages};
 
 /// How many `didChange` notifications pass between two sweeps.
 const EDITS_PER_SWEEP: u32 = 64;
@@ -63,8 +63,8 @@ pub(crate) struct Idle {
     diet_trees: Option<usize>,
     /// `[analysis] memory_limit`, in MiB of resident memory. Zero turns it off.
     memory_limit: usize,
-    /// Delay another attempt if mapped pages could not relieve pressure.
-    retry_page_release: Option<Instant>,
+    /// The latest page release, if it could not relieve pressure.
+    failed_page_release: Option<FailedRelease>,
     /// Resident memory left after the last rebuild that could not bring the
     /// server under its limit, across quiet periods.
     pressure_floor: Option<u64>,
@@ -84,7 +84,7 @@ impl Default for Idle {
             budget: budget(None),
             diet_trees: None,
             memory_limit: MEMORY_LIMIT_MIB,
-            retry_page_release: None,
+            failed_page_release: None,
             pressure_floor: None,
             parked: Arc::new(AtomicBool::new(false)),
             wake: Arc::new(Notify::new()),
@@ -213,7 +213,7 @@ pub(crate) fn size_memos(state: &mut ServerState) {
         .unwrap_or(MEMORY_LIMIT_MIB);
     if limit != state.idle.memory_limit {
         state.idle.memory_limit = limit;
-        state.idle.retry_page_release = None;
+        state.idle.failed_page_release = None;
         state.idle.pressure_floor = None;
     }
     state.idle.diet_trees = analysis.and_then(|a| a.diet_trees);

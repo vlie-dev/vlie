@@ -97,7 +97,9 @@ pub fn hover_linked(
             (signature, file.language(db), None, None)
         }
         _ => {
-            if level < AvailabilityLevel::FullSemantic && def_location(db, &symbol).is_none() {
+            if level < AvailabilityLevel::FullSemantic
+                && crate::navigation::def_target(db, &symbol).is_none()
+            {
                 return None;
             }
             return declaration_hover(
@@ -244,7 +246,9 @@ pub(crate) fn declaration_hover<'db>(
             // comes from the shared query.
             let doc = match &links {
                 Some(links) => documentation(&node, language, Some(links)),
-                None => source_documentation(db, symbol).map(|doc| doc.to_string()),
+                None => source_documentation(db, symbol)
+                    .map(|doc| doc.to_string())
+                    .or_else(|| documentation(&node, language, None)),
             };
             (header_text(&node), language, doc)
         }
@@ -331,6 +335,11 @@ pub(crate) fn source_declaration(
     db: &dyn Db,
     symbol: &DefKind<'_>,
 ) -> Option<(SyntaxNode, Language)> {
+    if let DefKind::Function(member) | DefKind::Property(member) = symbol
+        && let Some((file, node)) = crate::navigation::anonymous_member_node(db, *member)
+    {
+        return Some((node, db.lookup_file(file)?.language(db)));
+    }
     let location = def_location(db, symbol)?;
     let source = db.lookup_file(location.file)?;
     let parse = vlie_parser::queries::expanded_cst(db, source);

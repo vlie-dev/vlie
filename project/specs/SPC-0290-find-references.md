@@ -27,11 +27,11 @@ states:
 | Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Owning crates         | `crates/vlie-service/src/{references,word_filter,usages,spelling,symbol}.rs`, `crates/vlie-service/src/references/`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                                                                                                                                                                     |
-| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), fingerprint-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, `DefKind::Function` override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
+| Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), fingerprint-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
 
 ## Scope
 
-This specification owns workspace-wide reference search: locating every semantically confirmed usage of a Java or Kotlin symbol across workspace files while respecting visibility, cross-language JVM projections, and method override families.
+This specification owns workspace-wide reference search: locating every semantically confirmed usage of a Java or Kotlin symbol across workspace files while respecting visibility, cross-language JVM projections, and member override families.
 
 `vlie-service` implements the search pipeline, per-file Bloom word filter, persisted usage index, and unified spelling model; `vlie-lsp` exposes `textDocument/references` and runs background usage collection. Rename (`SPC-0360`), document highlights (`SPC-0260`), incoming call hierarchy (`SPC-0280`), code lenses (`SPC-0268`), and usage-weighted completion (`SPC-0300`) build directly on these queries.
 
@@ -73,7 +73,7 @@ For a Kotlin internal declaration the reference search restricts source candidat
 ```mermaid
 flowchart TD
  Pos["Cursor offset"] --> Sym["symbol_at / library_symbol_at"]
- Sym --> Fam["Expand override family (DefKind::Function)"]
+ Sym --> Fam["Expand method or property override family"]
  Fam --> Names["Spellings::of -> own + JVM + Kotlin property names"]
  Fam --> Cand["candidate_files (visibility filter)"]
  Cand --> Bloom["may_spell (archived WordIndex or file_word_filter)"]
@@ -92,7 +92,7 @@ flowchart TD
 
 1. **Validate spellability**: Returns `[]` if `Spellings::of(db, symbol)` is `None`.
 2. **Optional declaration**: When `include_declaration` is true, adds `def_target(db, symbol)` as `ReferenceKind::Declaration` (for workspace declarations).
-3. **Override family (`REQ-1337`, `REQ-8604`)** follows overridden methods and descends from their ancestors to include siblings, selecting library copies through compilation views.
+3. **Override family (`REQ-1337`, `REQ-8604`)** traverses the connected override relation in both directions for methods and Kotlin properties, including sibling overrides, anonymous Java classes and Kotlin object expressions, and matching Java getter/setter members, selecting library copies through compilation views. Each family member is searched using its own spellings and visibility. Properties with the same name in one class use the per-file semantic index to distinguish extension receivers when the persisted property key is ambiguous. The internal search retains the member each reference names, including short Kotlin template entries, for rename.
 4. **Visibility (`REQ-1335`)** combines the member's visibility with every enclosing class before selecting candidate files.
 
 | Visibility                                      | Candidate files searched                                                               |

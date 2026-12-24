@@ -303,12 +303,17 @@ pub fn resolutions<'db>(
 }
 
 /// Whether `owner` is declared in Kotlin, source or compiled.
-fn declared_in_kotlin(db: &dyn Db, owner: vlie_salsa::TypeId<'_>) -> bool {
+pub(crate) fn declared_in_kotlin(db: &dyn Db, owner: vlie_salsa::TypeId<'_>) -> bool {
     match owner.origin(db) {
-        DeclOrigin::Source(file) => db
+        DeclOrigin::Source(file)
+        | DeclOrigin::Anonymous { file, .. }
+        | DeclOrigin::Local { file, .. } => db
             .lookup_file(file)
             .is_some_and(|s| s.language(db) != vlie_salsa::Language::Java),
-        _ => vlie_def::type_decl(db, owner).is_kotlin_file_facade(db),
+        _ => {
+            let decl = vlie_def::type_decl(db, owner);
+            decl.is_kotlin_file_facade(db) || decl.is_kotlin_class(db)
+        }
     }
 }
 
@@ -339,6 +344,13 @@ fn jvm_spellings(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<JvmName> {
                     .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC)),
             );
         }
+    }
+    if declared_in_kotlin(db, owner)
+        && let DefKind::Property(member) = symbol
+        && let Some(vlie_def::MemberItem::Property(p)) =
+            crate::navigation::body_member_item(db, *member)
+    {
+        return vlie_def::jvm_names::property(&p, vlie_def::jvm_names::Container::Class);
     }
     let DeclOrigin::Source(file) = owner.origin(db) else {
         return Vec::new();

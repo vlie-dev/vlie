@@ -116,6 +116,7 @@ fn symbols_at<'db>(
     // the file's spans, come before the locals, whose search walks every
     // body of the file (BUG-0906).
     if let Some(symbol) = header_parameter_declared_here(db, file, &token)
+        .or_else(|| anonymous_member_declared_here(db, file, &token))
         .or_else(|| declared_here(db, file, &token))
         .or_else(|| local_declared_here(db, file, &token))
         .or_else(|| in_annotation(db, file, &token))
@@ -608,6 +609,44 @@ pub(crate) fn declaration_named(
     Some((location, declaration))
 }
 
+/// A member of an anonymous expression is absent from the file's item tree.
+fn anonymous_member_declared_here<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let declaration = token.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::METHOD_DECL | SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL
+        )
+    })?;
+    let body = declaration.parent()?;
+    if !matches!(
+        body.kind(),
+        SyntaxKind::CLASS_BODY | SyntaxKind::KT_CLASS_BODY
+    ) || !body.parent().is_some_and(|parent| {
+        matches!(
+            parent.kind(),
+            SyntaxKind::NEW_EXPR | SyntaxKind::KT_OBJECT_LITERAL
+        )
+    }) || header_name(&declaration)?.text_range() != token.text_range()
+    {
+        return None;
+    }
+    let owner = crate::hierarchy::anonymous_at(db, file, token.text_range().start())?;
+    let (_, members) = crate::hierarchy::anonymous_members(db, owner)?;
+    let (index, _) = members
+        .into_iter()
+        .find(|(_, node)| node.text_range() == declaration.text_range())?;
+    let member = vlie_hir::MemberId::new(owner, index);
+    Some(if declaration.kind() == SyntaxKind::KT_PROPERTY_DECL {
+        DefKind::Property(member)
+    } else {
+        DefKind::Function(member)
+    })
+}
+
 /// The type or member declaration whose own name `token` is. A Kotlin
 /// top-level function or property is a member of its file's facade class
 /// (SPC-0600).
@@ -925,6 +964,28 @@ fn in_body<'db>(
     Vec::new()
 }
 
+/// The syntax declaration of an anonymous method or property, in collector order.
+pub(crate) fn anonymous_member_node(
+    db: &dyn Db,
+    member: vlie_hir::MemberId<'_>,
+) -> Option<(FileId, SyntaxNode)> {
+    let (file, members) = crate::hierarchy::anonymous_members(db, member.owner)?;
+    let (_, node) = members
+        .into_iter()
+        .find(|(index, _)| *index == member.index)?;
+    Some((file, node))
+}
+
+/// The declaration of a member whose owner is inside a body.
+pub(crate) fn body_member_item(
+    db: &dyn Db,
+    member: vlie_hir::MemberId<'_>,
+) -> Option<vlie_def::MemberItem> {
+    vlie_hir::local_or_anon_members(db, member.owner)?
+        .get(member.index as usize)
+        .cloned()
+}
+
 /// The name source code spells `kind` with: a constructor is spelled with
 /// its class's name. A library member's index counts the members of the
 /// copy `view` reads.
@@ -938,6 +999,14 @@ pub(crate) fn def_name<'db>(
         DefKind::Type(tid) => tid.fqn(db).class_path.last().cloned(),
         DefKind::Constructor(member) => member.owner.fqn(db).class_path.last().cloned(),
         DefKind::Function(member) | DefKind::Field(member) | DefKind::Property(member) => {
+            if let Some(item) = body_member_item(db, *member) {
+                return match item {
+                    vlie_def::MemberItem::Method(m) => Some(m.name.as_str().into()),
+                    vlie_def::MemberItem::Property(p) => Some(p.name.as_str().into()),
+                    vlie_def::MemberItem::Field(f) => Some(f.name.as_str().into()),
+                    _ => None,
+                };
+            }
             let found = type_decl(db, view, member.owner).member(db, member.index)?;
             Some(found.name.as_str().into())
         }
@@ -983,14 +1052,13 @@ pub(crate) fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
         }
         // Nor do its members have an item: each is the child of its class
         // body at the member's index.
-        DefKind::Function(member)
+        DefKind::Function(member) | DefKind::Property(member)
             if matches!(
                 member.owner.origin(db),
                 vlie_salsa::DeclOrigin::Anonymous { .. }
             ) =>
         {
-            let (file, members) = crate::hierarchy::anonymous_members(db, member.owner)?;
-            let (_, node) = members.into_iter().find(|(i, _)| *i == member.index)?;
+            let (file, node) = anonymous_member_node(db, *member)?;
             Some(NavTarget {
                 file,
                 full_range: node.text_range(),
@@ -1144,8 +1212,12 @@ pub(crate) fn class_property<'db>(db: &'db dyn Db, symbol: DefKind<'db>) -> DefK
     else {
         return symbol;
     };
-    if body_owner.owner(db) != vlie_hir::BodyOwner::ClassInit || body_owner.inner_path(db).is_some()
-    {
+    let class_init = if let Some(step) = body_owner.inner_step(db) {
+        step.member == vlie_hir::InnerMember::ClassInit
+    } else {
+        body_owner.owner(db) == vlie_hir::BodyOwner::ClassInit
+    };
+    if !class_init {
         return symbol;
     }
     declared_property(db, body_owner, binding).unwrap_or(symbol)
@@ -1170,6 +1242,9 @@ fn declared_property<'db>(
     };
     if !declares {
         return None;
+    }
+    if body_owner.inner_step(db).is_some() {
+        return anonymous_member_declared_here(db, source, &header_name(&node)?);
     }
     let tree = vlie_def::queries::item_tree(db, source);
     let fqn = vlie_def::compute_fqn(body_owner.file(db), tree, body_owner.item_loc(db)?);

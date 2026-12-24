@@ -50,17 +50,16 @@ fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool {
 /// The references to `symbol` across the workspace, and its declaration
 /// when `include_declaration` asks for it, in file and then source order.
 ///
-/// A method's references include those to the methods it overrides and to
-/// the methods that override it (REQ-8604), because a call through any of
-/// them can run it.
+/// A method or property's references include those to its entire override
+/// family (REQ-8604), including the other members of the family.
 pub fn find_references(
     db: &dyn Db,
     symbol: &DefKind<'_>,
     include_declaration: bool,
 ) -> Vec<Reference> {
     let mut references = Vec::new();
-    find_references_by_file(db, symbol, include_declaration, &mut |batch| {
-        references.extend_from_slice(batch);
+    find_references_with_members(db, symbol, include_declaration, &mut |batch| {
+        references.extend(batch.iter().map(|(reference, _)| reference.clone()));
     });
     references
 }
@@ -74,6 +73,26 @@ pub fn find_references_by_file(
     symbol: &DefKind<'_>,
     include_declaration: bool,
     found: &mut dyn FnMut(&[Reference]),
+) {
+    let mut references = Vec::new();
+    find_references_with_members(db, symbol, include_declaration, &mut |batch| {
+        references.clear();
+        references.extend(batch.iter().map(|(reference, _)| reference.clone()));
+        found(&references);
+    });
+}
+
+/// A reference paired with the declaration it names.
+pub(crate) type ResolvedReference<'db> = (Reference, DefKind<'db>);
+
+/// The same streaming reference search, retaining the member each hit
+/// names so rename can use its declaration's spelling without resolving
+/// the source token a second time.
+pub(crate) fn find_references_with_members<'db>(
+    db: &'db dyn Db,
+    symbol: &DefKind<'db>,
+    include_declaration: bool,
+    found: &mut dyn FnMut(&[ResolvedReference<'db>]),
 ) {
     if !crate::semantic(db) {
         return;
@@ -97,7 +116,26 @@ pub fn find_references_by_file(
     let searches: Vec<_> = override_family(db, symbol)
         .into_iter()
         .map(|member| {
-            let key = crate::symbol::index_key(db, &member);
+            // The persisted property key has no extension receiver. When
+            // declarations share a name, use the semantic per-file identity.
+            let key = match member {
+                DefKind::Property(m)
+                    if crate::navigation::def_name(db, vlie_def::ClassViewKey::POOL, &member)
+                        .is_some_and(|name| {
+                            crate::navigation::type_decl(db, vlie_def::ClassViewKey::POOL, m.owner)
+                                .members_by_name(db, &vlie_def::Name::new(name.as_str()))
+                                .iter()
+                                .filter(|d| {
+                                    matches!(d.kind, vlie_def::MemberDeclKind::Property { .. })
+                                })
+                                .count()
+                                > 1
+                        }) =>
+                {
+                    None
+                }
+                _ => crate::symbol::index_key(db, &member),
+            };
             let names = Spellings::of(db, &member)
                 .map(|spellings| spellings.names())
                 .unwrap_or_default();
@@ -129,7 +167,12 @@ pub fn find_references_by_file(
             continue;
         };
         batch.clear();
-        batch.extend(declaration.clone().filter(|d| d.file == file));
+        batch.extend(
+            declaration
+                .clone()
+                .filter(|d| d.file == file)
+                .map(|d| (d, *symbol)),
+        );
         for &(_, at) in group {
             let Some((member, key, names)) = searches.get(at) else {
                 continue;
@@ -140,7 +183,7 @@ pub fn find_references_by_file(
             match key {
                 Some(key) => {
                     crate::usages::for_key(db, source, key, |range, kind| {
-                        batch.push(Reference { file, range, kind });
+                        batch.push((Reference { file, range, kind }, *member));
                     });
                 }
                 None => {
@@ -152,15 +195,14 @@ pub fn find_references_by_file(
                             .filter(|(_, kind)| {
                                 include_declaration || *kind != ReferenceKind::Declaration
                             })
-                            .map(|&(range, kind)| Reference { file, range, kind }),
+                            .map(|&(range, kind)| (Reference { file, range, kind }, *member)),
                     );
                 }
             }
         }
-        batch.sort_by_key(|r| r.range.start());
-        batch.dedup();
+        batch.sort_by_key(|(r, _)| r.range.start());
         let path = source.path(db);
-        batch.retain(|r| seen.insert((path.clone(), r.range, r.kind)));
+        batch.retain(|(r, _)| seen.insert((path.clone(), r.range, r.kind)));
         if !batch.is_empty() {
             found(&batch);
         }
@@ -183,29 +225,32 @@ fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
     views
 }
 
-/// `symbol` with every method a call through it can run, for a method: the
-/// methods it overrides, the ones that override it, and the siblings that
-/// override any method it overrides (REQ-8604, REQ-1337), read in every
-/// compilation's view. Any other symbol is its own family.
+/// The connected override family of an overridable member (REQ-8604,
+/// REQ-1337), including sibling overrides and Java/Kotlin accessors.
 pub(crate) fn override_family<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Vec<DefKind<'db>> {
-    let DefKind::Function(method) = symbol else {
+    if !matches!(symbol, DefKind::Function(_) | DefKind::Property(_)) {
         return vec![*symbol];
-    };
-    let mut family = vec![*method];
-    for view in family_views(db) {
-        let roots = crate::implementation::overridden(db, view, *method);
-        let below = crate::implementation::overriders(db, view, *method);
-        let siblings: Vec<_> = roots
-            .iter()
-            .flat_map(|&root| crate::implementation::overriders(db, view, root))
-            .collect();
-        for member in roots.into_iter().chain(below).chain(siblings) {
-            if !family.contains(&member) {
-                family.push(member);
+    }
+    let views = family_views(db);
+    let mut family = vec![*symbol];
+    let mut seen = FxHashSet::default();
+    seen.insert(*symbol);
+    let mut next = 0;
+    while next < family.len() {
+        let member = family[next];
+        next += 1;
+        for &view in &views {
+            for related in crate::implementation::overridden(db, view, member)
+                .into_iter()
+                .chain(crate::implementation::overriders(db, view, member))
+            {
+                if seen.insert(related) {
+                    family.push(related);
+                }
             }
         }
     }
-    family.into_iter().map(DefKind::Function).collect()
+    family
 }
 
 #[cfg(test)]
@@ -614,6 +659,48 @@ pub(crate) mod tests {
             refs(&db, file, text, "run", 1, false),
             [(id, at(text, "run", 3), ReferenceKind::Read)]
         );
+    }
+
+    #[test]
+    fn property_override_references_include_interface_and_child() {
+        let kt = "interface Named { val name: String }\nclass User(override val name: String) : Named\nfun show(n: Named) = n.name\nfun showUser(u: User) = u.name";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(kt);
+        db.seal_workspace();
+        let expected = [2, 3].map(|n| (id, at(kt, "name", n), ReferenceKind::Read));
+        for declaration in [0, 1] {
+            assert_eq!(refs(&db, file, kt, "name", declaration, false), expected);
+        }
+    }
+
+    #[test]
+    fn property_override_references_include_siblings_and_java_accessors() {
+        let java = "package p; public interface Named { String getName(); }";
+        let kt = "package p\ninterface Other { val name: String }\nclass User(override val name: String) : Named, Other\nclass Peer(override val name: String) : Other\nfun a(n: Named) = n.name\nfun b(n: Other) = n.name\nfun c(n: User) = n.name\nfun d(n: Peer) = n.name";
+        let mut db = TestDb::new();
+        let (java_file, _) = db.add_java(java);
+        let (file, id) = db.add_kotlin(kt);
+        db.seal_workspace();
+        let expected = [3, 4, 5, 6].map(|n| (id, at(kt, "name", n), ReferenceKind::Read));
+        assert_eq!(refs(&db, file, kt, "name", 1, false), expected);
+        assert_eq!(refs(&db, java_file, java, "getName", 0, false), expected);
+    }
+
+    #[test]
+    fn property_override_references_include_anonymous_members() {
+        let kt = "package p\ninterface Named { val name: String }\nfun make() = object : Named { override val name = \"x\"; fun read() = name }";
+        let java = "package p; class J { Named make() { return new Named() { public String getName() { return \"x\"; } String read() { return getName(); } }; } }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(kt);
+        let (java_file, java_id) = db.add_java(java);
+        db.seal_workspace();
+        let expected = [
+            (id, at(kt, "name", 2), ReferenceKind::Read),
+            (java_id, at(java, "getName", 1), ReferenceKind::Read),
+        ];
+        assert_eq!(refs(&db, file, kt, "name", 0, false), expected);
+        assert_eq!(refs(&db, file, kt, "name", 1, false), expected);
+        assert_eq!(refs(&db, java_file, java, "getName", 0, false), expected);
     }
 
     /// Two compilation views of one source file report a reference once.

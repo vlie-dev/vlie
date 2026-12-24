@@ -157,11 +157,7 @@ pub fn implementations<'db>(
             .into_iter()
             .map(DefKind::Type)
             .collect(),
-        DefKind::Function(member) => overriders(db, view, *member)
-            .into_iter()
-            .map(DefKind::Function)
-            .collect(),
-        DefKind::Property(member) => property_overriders(db, view, *member),
+        DefKind::Function(_) | DefKind::Property(_) => overriders(db, view, *symbol),
         _ => Vec::new(),
     };
     let mut targets = actuals(db, symbol);
@@ -248,12 +244,11 @@ pub fn is_implemented<'db>(
     }
     match symbol {
         DefKind::Type(tid) => !subtypes(db, *tid).is_empty(),
-        DefKind::Function(method) => for_each_subtype(db, method.owner, |sub| {
-            matching_methods(db, view, sub, *method)
-                .into_iter()
-                .any(|m| overrides(db, view, m, *method))
-        }),
-        DefKind::Property(member) => !property_overriders(db, view, *member).is_empty(),
+        DefKind::Function(member) | DefKind::Property(member) => {
+            for_each_subtype(db, member.owner, |sub| {
+                !related_members(db, view, sub, *symbol, Direction::Below).is_empty()
+            })
+        }
         _ => false,
     }
 }
@@ -278,80 +273,126 @@ pub(crate) fn all_supertypes<'db>(
     out
 }
 
-/// The methods in workspace subtypes that override `method`.
+/// The members in workspace subtypes that override `symbol`.
 pub fn overriders<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
-    method: MemberId<'db>,
-) -> Vec<MemberId<'db>> {
-    all_subtypes(db, method.owner)
+    symbol: DefKind<'db>,
+) -> Vec<DefKind<'db>> {
+    let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
+        return Vec::new();
+    };
+    all_subtypes(db, member.owner)
         .into_iter()
-        .flat_map(|sub| matching_methods(db, view, sub, method))
-        .filter(|&m| overrides(db, view, m, method))
+        .flat_map(|sub| related_members(db, view, sub, symbol, Direction::Below))
         .collect()
 }
 
-/// The declarations in workspace subtypes that override the Kotlin property
-/// `property`: a Kotlin property of the same name, which can only be an
-/// `override` there, and a Java getter, or for a `var` a Java setter, whose
-/// Kotlin property name is the property's, as a Java subclass overrides the
-/// property's accessors. A private or static Java method overrides nothing.
-pub fn property_overriders<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    property: MemberId<'db>,
-) -> Vec<DefKind<'db>> {
-    let Some(name) = member_name(db, view, property) else {
-        return Vec::new();
-    };
-    let mutable = type_decl(db, view, property.owner)
-        .member(db, property.index)
-        .is_some_and(|m| matches!(m.kind, MemberDeclKind::Property { is_var: true, .. }));
-    let mut found = Vec::new();
-    for sub in all_subtypes(db, property.owner) {
-        let decl = type_decl(db, view, sub);
-        found.extend(
-            decl.members_by_name(db, &vlie_def::Name::new(name.as_str()))
-                .iter()
-                .filter(|m| matches!(m.kind, MemberDeclKind::Property { .. }))
-                .map(|m| DefKind::Property(MemberId::new(sub, m.member_index))),
-        );
-        found.extend(
-            decl.members(db)
-                .iter()
-                .filter(|m| matches!(m.kind, MemberDeclKind::Method { .. }))
-                .filter(|m| {
-                    m.visibility != Visibility::Private && !m.modifiers.contains(Modifiers::STATIC)
-                })
-                .filter(|m| {
-                    let method = m.name.as_str();
-                    let params = decl.member_param_count(db, m.member_index);
-                    let getter = params == Some(0)
-                        && vlie_def::jvm_names::kotlin_property_of_java_getter(method)
-                            .is_some_and(|read| read == name.as_str());
-                    let setter = mutable
-                        && params == Some(1)
-                        && method == vlie_def::jvm_names::setter_name(name.as_str());
-                    getter || setter
-                })
-                .map(|m| DefKind::Function(MemberId::new(sub, m.member_index))),
-        );
-    }
-    found
-}
-
-/// The methods in supertypes that `method` overrides.
+/// The members in supertypes that `symbol` overrides.
 pub fn overridden<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
-    method: MemberId<'db>,
-) -> Vec<MemberId<'db>> {
-    all_supertypes(db, view, method.owner)
+    symbol: DefKind<'db>,
+) -> Vec<DefKind<'db>> {
+    let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
+        return Vec::new();
+    };
+    all_supertypes(db, view, member.owner)
         .into_iter()
-        .flat_map(|sup| matching_methods(db, view, sup, method))
-        .filter(|&m| overrides(db, view, method, m))
+        .flat_map(|sup| related_members(db, view, sup, symbol, Direction::Above))
         .collect()
 }
+
+#[derive(Clone, Copy)]
+enum Direction {
+    Above,
+    Below,
+}
+
+/// Members of a related class connected by the override relation.
+fn related_members<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    symbol: DefKind<'db>,
+    direction: Direction,
+) -> Vec<DefKind<'db>> {
+    let mut found = Vec::new();
+    if let DefKind::Function(method) = symbol {
+        found.extend(
+            matching_methods(db, view, owner, method)
+                .into_iter()
+                .filter(|&m| {
+                    let (sub, sup) = match direction {
+                        Direction::Below => (m, method),
+                        Direction::Above => (method, m),
+                    };
+                    overrides(db, view, sub, sup)
+                })
+                .map(DefKind::Function),
+        );
+        if crate::spelling::declared_in_kotlin(db, method.owner)
+            || !member_name(db, view, method).is_some_and(|name| {
+                vlie_def::jvm_names::kotlin_property_of_java_accessor(&name).is_some()
+            })
+        {
+            return found;
+        }
+    }
+    let candidates: Vec<_> = if let Some(items) = vlie_hir::local_or_anon_members(db, owner) {
+        items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                let member = MemberId::new(owner, u32::try_from(i).ok()?);
+                match item {
+                    MemberItem::Property(_) => Some(DefKind::Property(member)),
+                    MemberItem::Method(_) => Some(DefKind::Function(member)),
+                    _ => None,
+                }
+            })
+            .collect()
+    } else {
+        type_decl(db, view, owner)
+            .members(db)
+            .iter()
+            .map(|m| crate::symbol::member_symbol(owner, m))
+            .collect()
+    };
+    found.extend(
+        candidates
+            .into_iter()
+            .filter(|candidate| match (*candidate, symbol) {
+                (DefKind::Property(a), DefKind::Property(b)) => property_matches(db, view, a, b),
+                (DefKind::Property(property), DefKind::Function(method))
+                | (DefKind::Function(method), DefKind::Property(property)) => {
+                    accessor_matches(db, view, property, method)
+                }
+                _ => false,
+            }),
+    );
+    found
+}
+
+fn instance_member(db: &dyn Db, view: vlie_def::ClassViewKey<'_>, member: MemberId<'_>) -> bool {
+    let (visibility, modifiers) =
+        if let Some(item) = crate::navigation::body_member_item(db, member) {
+            match item {
+                MemberItem::Method(m) => (m.visibility, m.modifiers),
+                MemberItem::Property(p) => (p.visibility, p.modifiers),
+                _ => return false,
+            }
+        } else {
+            let Some(m) = type_decl(db, view, member.owner).member(db, member.index) else {
+                return false;
+            };
+            (m.visibility, m.modifiers)
+        };
+    visibility != Visibility::Private && !modifiers.contains(Modifiers::STATIC)
+}
+
+mod properties;
+use properties::{accessor_matches, property_matches};
 
 /// The methods `owner` declares with `method`'s name.
 fn matching_methods<'db>(
@@ -363,16 +404,16 @@ fn matching_methods<'db>(
     let Some(name) = member_name(db, view, method) else {
         return Vec::new();
     };
-    // An anonymous class's members have no item, only syntax.
-    if let Some((_, members)) = crate::hierarchy::anonymous_members(db, owner) {
-        return members
-            .into_iter()
-            .filter(|(_, node)| node.kind() == vlie_common::SyntaxKind::METHOD_DECL)
-            .filter(|(_, node)| {
-                crate::navigation::header_name(node)
-                    .is_some_and(|n| crate::navigation::names(&n, &name))
+    if let Some(items) = vlie_hir::local_or_anon_members(db, owner) {
+        return items
+            .iter()
+            .enumerate()
+            .filter_map(|(i, item)| {
+                let MemberItem::Method(m) = item else {
+                    return None;
+                };
+                (m.name.as_str() == name.as_str()).then(|| MemberId::new(owner, i as u32))
             })
-            .map(|(index, _)| MemberId::new(owner, index))
             .collect();
     }
     type_decl(db, view, owner)
@@ -388,8 +429,7 @@ fn member_name<'db>(
     view: vlie_def::ClassViewKey<'db>,
     member: MemberId<'db>,
 ) -> Option<smol_str::SmolStr> {
-    let found = type_decl(db, view, member.owner).member(db, member.index)?;
-    Some(found.name.as_str().into())
+    crate::navigation::def_name(db, view, &DefKind::Function(member))
 }
 
 /// Whether `sub` overrides `sup`, which the caller has already found in a
@@ -403,13 +443,7 @@ fn overrides<'db>(
     sub: MemberId<'db>,
     sup: MemberId<'db>,
 ) -> bool {
-    let instance = |m: MemberId<'db>| {
-        type_decl(db, view, m.owner)
-            .member(db, m.index)
-            .is_some_and(|d| {
-                d.visibility != Visibility::Private && !d.modifiers.contains(Modifiers::STATIC)
-            })
-    };
+    let instance = |m: MemberId<'db>| instance_member(db, view, m);
     if !instance(sup) {
         return false;
     }
@@ -666,6 +700,20 @@ mod tests {
                 "{needle}"
             );
         }
+    }
+
+    #[test]
+    fn property_override_implements_java_getter() {
+        let java = "package p; public interface Named { String getName(); }";
+        let kt = "package p\nclass User(override val name: String) : Named";
+        let mut db = TestDb::new();
+        let (java_file, _) = db.add_java(java);
+        let (_, kt_id) = db.add_kotlin(kt);
+        db.seal_workspace();
+        let targets = implementation(db.db(), java_file, at(java, "getName", 0));
+        assert_eq!(targets.len(), 1);
+        assert_eq!(targets[0].file, kt_id);
+        assert_eq!(targets[0].focus_range.start(), at(kt, "name", 0));
     }
 
     #[test]
