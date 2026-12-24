@@ -2,7 +2,7 @@
 id: SPC-0320
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1380,
@@ -73,7 +73,7 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 | --- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0   | `declaration`    | Declaration sites (outline symbols, parameters, locals, type parameters)                                                                           |
 | 1   | `definition`     | Declared in legend; not emitted                                                                                                                    |
-| 2   | `readonly`       | `final` / `const` fields, non-`var` properties, immutable locals/parameters, enum constants, Kotlin `val` / `for`-loop / destructured `val` locals |
+| 2   | `readonly`       | `final` / `const` fields, non-`var` properties, enum constants, Java `final` or effectively final locals/parameters, Kotlin `val` / `for`-loop / destructured `val` locals |
 | 3   | `static`         | `static` members, `object`/`companion object` types and their members, enum constants                                                              |
 | 4   | `deprecated`     | Declarations and member references annotated `@Deprecated`                                                                                         |
 | 5   | `abstract`       | `abstract` / `sealed` types and `abstract` members at reference sites                                                                              |
@@ -98,13 +98,14 @@ flowchart TD
  SORT --> ENC["vlie-lsp: encode 5-tuples / range split / SemanticCache delta"]
 ```
 
-`vlie_service::semantic_tokens(db, document)` is a plain (non-Salsa) function returning non-overlapping `Vec<SemanticToken>` in source order. Splitting lexical CST classification from the semantic overlay enables progressive highlighting as soon as `full_cst` exists while letting resolved semantic facts refine identifiers after indexing.
+`vlie_service::semantic_tokens(db, document, within)` is a plain (non-Salsa) function returning non-overlapping `Vec<SemanticToken>` in source order: those that overlap `within`, or all of them. It classifies a reference and runs the finality query only for names that overlap `within`, so a range request builds no control-flow graph for a body with no local named there. Splitting lexical CST classification from the semantic overlay enables progressive highlighting as soon as `full_cst` exists while letting resolved semantic facts refine identifiers after indexing.
 
 1. **Pass 1 — Lexical (`lexical`)**: walks every token in `document.root(db)` from the CST alone (`REQ-1384`). Classifies comments (doc comments with `DOCUMENTATION`), numeric literals, string/char/template literals, keywords (`bool`/`null` literals and `KT_MODIFIER_LIST` identifiers included), annotation `@` and names (`Decorator`), Java/Kotlin labels (`Label`, `REQ-9879`), package segments (`Namespace`), type parameter declarations and matching single-segment type references (`TypeParameter`), parameters (`Parameter`), Kotlin `for`-loop variables (`Variable` + `DECLARATION | READONLY`), Kotlin local `val`/`var` and destructured locals (`Variable` + `DECLARATION` + `READONLY` for `val`), and Java local `DECLARATOR` names (`Variable` + `DECLARATION`).
 2. **Library documents**: `SyntaxDocument::Library` skips body analysis, overlays outline declarations from `document_symbols(db, document)` with `DECLARATION` (and `DEPRECATED` when flagged), and returns the sorted tokens.
 3. **Pass 2 — Semantic (workspace files)**:
 
 - **Outline declarations**: at `FullyParsed` and above, overlays `file_symbols(db, file)` with `symbol_class(symbol.kind)`, `DECLARATION`, and `DEPRECATED`.
+- **Java local readonly (`REQ-9943`)**: a Java local or parameter is `readonly` when it is declared `final` (a multi-`catch` parameter is implicitly) or is effectively final (JLS 4.12.4). `vlie_cfg::not_effectively_final_locals(db, body_owner)` (`SPC-0620`) decides the latter: a write in the body, in a lambda or in a class declared in it counts. The capture diagnostics read the same judgement (`SPC-0620`). At `FullSemantic`, `locals::declarations` walks every body of the file and gives each named local's declaration (locals of a single or multiple declarator, parameters, lambda parameters, `for`-each, `catch`, resource and pattern variables) `DECLARATION`, plus `READONLY` when it qualifies, and `def_class` gives each use the same `READONLY`. A record component's name keeps its property class. Below `FullSemantic` a Java local or parameter carries no `readonly`. A Kotlin local is `readonly` when it is declared so, and a Kotlin use whose binding names no syntax node, such as a destructured lambda parameter's, gets no semantic class.
 - **Resolved references**: at `FullSemantic`, iterates `file_references(db, file)` (`SPC-0290`) and classifies each resolved `DefKind` via `def_class`, including `DefKind::Package` as `Namespace`. It applies `DEFAULT_LIBRARY`, `STATIC`, `ABSTRACT`, `DEPRECATED`, `ASYNC`, and `READONLY` where applicable and adds `MODIFICATION` on writes. A reference range without `DECLARATION` overwrites its lexical token (`REQ-1382`). Unresolved identifiers keep their lexical classification or emit no token (`REQ-8809`).
 
 1. **Ordering**: sorts by `(range.start, range.end)` and deduplicates any token contained inside an earlier range so emitted ranges never overlap.
@@ -113,7 +114,7 @@ flowchart TD
 
 - **Registration (`crates/vlie-lsp/src/registration.rs`)**: `textDocument/semanticTokens` registers dynamically at `OpenFilesParsed` with full, delta, and range support.
 - **Relative 5-tuple encoding (`crates/vlie-lsp/src/semantic.rs`)**: converts each token into `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]` in the negotiated position encoding. Multi-line tokens are split at line breaks (`text.line_pieces`) unless the client negotiates `multilineTokenSupport` and the token lies completely inside the requested range.
-- **Range requests (`textDocument/semanticTokens/range`)**: computes the file's semantic tokens, splits tokens that cross the requested range boundary into per-line pieces, and returns only pieces wholly inside the requested range (`REQ-8546`).
+- **Range requests (`textDocument/semanticTokens/range`)**: asks the service for the tokens that overlap the requested range, splits tokens that cross the requested range boundary into per-line pieces, and returns only pieces wholly inside the requested range (`REQ-8546`).
 - **Delta caching (`textDocument/semanticTokens/full/delta`, `REQ-8387`)**: `ServerState.semantic` (`SemanticCache`, kept outside Salsa) retains only the single last `full` or `full/delta` `(result_id, Vec<u32>)` entry per open document until replaced or evicted on `didClose` (`crates/vlie-lsp/src/document.rs:329`). `edit` computes an O(n) longest common prefix and suffix over whole 5-number groups and returns either no edits (when unchanged) or one middle `SemanticTokensEdit`. Vlie uses this single-span diff rather than a Myers/patience diff or resending full arrays because most edits modify a single contiguous region (such as one function body), for which one middle edit is optimal and simple, accepting larger single-edit payloads on scattered edits (such as a rename or type change reclassifying identifiers across a file). An unknown or stale `previous_result_id` returns a full `SemanticTokens` payload.
 - **Refresh (`crates/vlie-lsp/src/refresh.rs`)**: sends `workspace/semanticTokens/refresh` (coalesced over 50 ms) on `Cause::LevelReached`, `Indexed`, `ConfigurationChanged`, `FilesChanged`, and `DeclarationsChanged` when the client declares `workspace.semanticTokens.refreshSupport` (`REQ-1383`).
 

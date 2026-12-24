@@ -803,25 +803,7 @@ pub(crate) fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
                 .cloned()
                 .flatten()
             else {
-                // The name's range can take in the trivia before it.
-                let around = *body.source_map.binding_names.get(*binding)?;
-                let source = db.lookup_file(body_owner.file(db))?;
-                let root = SyntaxNode::new_root(
-                    vlie_parser::queries::full_cst(db, source).green().clone(),
-                );
-                let name = root
-                    .covering_element(around)
-                    .into_node()
-                    .and_then(|node| {
-                        node.descendants_with_tokens()
-                            .filter_map(rowan::NodeOrToken::into_token)
-                            .find(|t| {
-                                t.kind() == SyntaxKind::IDENT
-                                    && around.contains_range(t.text_range())
-                                    && names(t, &body.body.bindings[*binding].name)
-                            })
-                    })
-                    .map_or(around, |t| t.text_range());
+                let name = *body.source_map.binding_names.get(*binding)?;
                 return Some(NavTarget {
                     file: body_owner.file(db),
                     full_range: name,

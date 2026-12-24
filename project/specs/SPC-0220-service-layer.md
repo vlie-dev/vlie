@@ -2,7 +2,7 @@
 id: SPC-0220
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1225,
@@ -43,7 +43,7 @@ flowchart LR
  LSP --> ANA["vlie-analysis (diagnostics)"]
  CLI["vlie check (CLI)"] --> ANA
  CLI --> SVC
- SVC --> CORE["vlie-parser, vlie-formatter, vlie-def, vlie-hir, vlie-resolve, vlie-infer, vlie-stubs"]
+ SVC --> CORE["vlie-parser, vlie-formatter, vlie-def, vlie-hir, vlie-resolve, vlie-infer, vlie-cfg, vlie-stubs"]
  SVC --> STORE["vlie-store (LMDB) & vlie-salsa"]
 ```
 
@@ -54,7 +54,7 @@ flowchart LR
 - `SymbolId` (`symbol.rs`) gives types and members a serializable, cross-revision identity keyed by JVM binary name, erased descriptor, and optional library archive hash.
 - `Spellings` (`spelling.rs`) centralizes Java/Kotlin cross-language symbol spelling (JVM projections, `@JvmName`, Java getter/setter properties) across navigation, references, usages, and rename.
 - **Per-compilation class views**: Document-scoped requests (`hover`, `completion`, `signature_help`, `rename`, `implementation`, `moniker`, `semantic_tokens`) pass the requesting file's `ClassViewKey` (`view_of` / `symbol_view`) because library member indices count one copy's members. Non-document requests (type and call hierarchies, library documents, and `SymbolId::of`/`resolve`) read `ClassViewKey::POOL`; `SymbolId` names library members by the pool's first copy, and find references, code lenses, and call hierarchy match by `(owner, member_index)`.
-- **Diagnostics outside `vlie-service`**: The `vlie-service` library does not depend on `vlie-analysis` or `vlie-cfg`; only its tests use `vlie-analysis`. `vlie check` and `vlie-lsp` use `vlie_analysis::diagnostics_for` for source diagnostics and `vlie_analysis::compilation_diagnostics` for compilation reports. Workspace diagnostic pulls use `vlie_analysis::diagnostics_for_streaming` to deliver results in schedule order (`SPC-0130`). `vlie_service::fixes::code_actions` receives already-computed diagnostics from the caller rather than running analysis itself. The driver selects the diagnostics available at the editor's current level. `vlie_service::diagnostics` holds the protocol-agnostic gate over those requests (`REQ-1837`, `REQ-1838`): a `DiagnosticScope` admits a file as `Demand::Open`, `Demand::Requested` (a pull or `vlie check`), or `Demand::PriorReport` (a closed file that still holds a report, `REQ-8804`), `vlie-lsp` builds every diagnostic target through it, and `compute_file_diagnostics` passes through the caller’s `DiagnosticReport` for an admitted file. For a file outside the scope it returns a complete report for the indexing-safe lexer and diet-parser stages.
+- **Diagnostics outside `vlie-service`**: The `vlie-service` library does not depend on `vlie-analysis`; only its tests use it. It reads one flow fact from `vlie-cfg`, which it sits above in the crate graph: which Java locals are effectively final, for semantic tokens (`SPC-0320`). `vlie check` and `vlie-lsp` use `vlie_analysis::diagnostics_for` for source diagnostics and `vlie_analysis::compilation_diagnostics` for compilation reports. Workspace diagnostic pulls use `vlie_analysis::diagnostics_for_streaming` to deliver results in schedule order (`SPC-0130`). `vlie_service::fixes::code_actions` receives already-computed diagnostics from the caller rather than running analysis itself. The driver selects the diagnostics available at the editor's current level. `vlie_service::diagnostics` holds the protocol-agnostic gate over those requests (`REQ-1837`, `REQ-1838`): a `DiagnosticScope` admits a file as `Demand::Open`, `Demand::Requested` (a pull or `vlie check`), or `Demand::PriorReport` (a closed file that still holds a report, `REQ-8804`), `vlie-lsp` builds every diagnostic target through it, and `compute_file_diagnostics` passes through the caller’s `DiagnosticReport` for an admitted file. For a file outside the scope it returns a complete report for the indexing-safe lexer and diet-parser stages.
 
 ## Behavior
 

@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-9460,
@@ -118,6 +118,7 @@ graph TD
  LSP --> SVC
  LSP --> WSP
  LSP --> ANA
+ SVC --> CFG
  SVC --> INF
  SVC --> RES
  SVC --> HIR
