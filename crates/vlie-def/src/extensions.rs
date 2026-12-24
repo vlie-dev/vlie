@@ -621,6 +621,7 @@ impl<'a> WrittenNames<'a> {
 /// What a plugin's view of a class needs from its file: the package, the
 /// imports, and a way to tell which class a written annotation name means.
 struct FileContext<'a> {
+    language: vlie_salsa::Language,
     db: &'a dyn Db,
     key: ClassViewKey<'a>,
     package: SmolStr,
@@ -668,6 +669,7 @@ impl<'a> FileContext<'a> {
             })
             .collect();
         FileContext {
+            language: file.language(db),
             db,
             key: ClassViewKey::of_file(db, file.file_id(db)),
             package,
@@ -734,7 +736,8 @@ fn access(visibility: Visibility) -> api::Access {
     match visibility {
         Visibility::Public => api::Access::Public,
         Visibility::Protected => api::Access::Protected,
-        Visibility::PackagePrivate | Visibility::Internal => api::Access::Package,
+        Visibility::PackagePrivate => api::Access::Package,
+        Visibility::Internal => api::Access::Internal,
         Visibility::Private => api::Access::Private,
     }
 }
@@ -744,13 +747,35 @@ fn visibility(access: api::Access) -> Visibility {
         api::Access::Public => Visibility::Public,
         api::Access::Protected => Visibility::Protected,
         api::Access::Package => Visibility::PackagePrivate,
+        api::Access::Internal => Visibility::Internal,
         api::Access::Private => Visibility::Private,
     }
+}
+
+fn java_output_visibility(access: api::Access, output: &str) -> Result<Visibility, String> {
+    if access == api::Access::Internal {
+        return Err(format!(
+            "{output} output with internal visibility is unsupported"
+        ));
+    }
+    Ok(visibility(access))
 }
 
 fn modifier_names(modifiers: Modifiers) -> Vec<SmolStr> {
     [
         (Modifiers::STATIC, "static"),
+        (Modifiers::OPEN, "open"),
+        (Modifiers::DATA, "data"),
+        (Modifiers::INLINE, "inline"),
+        (Modifiers::VALUE, "value"),
+        (Modifiers::INNER, "inner"),
+        (Modifiers::LATEINIT, "lateinit"),
+        (Modifiers::CONST, "const"),
+        (Modifiers::OPERATOR, "operator"),
+        (Modifiers::INFIX, "infix"),
+        (Modifiers::SUSPEND, "suspend"),
+        (Modifiers::EXPECT, "expect"),
+        (Modifiers::ACTUAL, "actual"),
         (Modifiers::FINAL, "final"),
         (Modifiers::ABSTRACT, "abstract"),
         (Modifiers::DEFAULT, "default"),
@@ -857,13 +882,28 @@ fn api_type(ty: &TypeRef) -> api::Type {
         TypeRef::Intersection(types) => {
             api::Type::Intersection(types.iter().map(api_type).collect())
         }
+        TypeRef::Function {
+            receiver,
+            params,
+            ret,
+            suspend,
+            nullable,
+            context,
+        } if context.is_empty() => api::Type::Function {
+            receiver: receiver.as_ref().map(|t| Box::new(api_type(t))),
+            params: params.iter().map(api_type).collect(),
+            ret: Box::new(api_type(ret)),
+            suspend: *suspend,
+            kind: api::FunctionKind::Function,
+            nullable: nullness(*nullable),
+        },
         TypeRef::Function { .. } | TypeRef::Error => api::Type::Other,
     }
 }
 
 /// The item tree's form of a type a plugin returned.
-fn type_ref(ty: &api::Type) -> TypeRef {
-    match ty {
+fn type_ref(ty: &api::Type) -> Result<TypeRef, String> {
+    Ok(match ty {
         api::Type::Class {
             name,
             args,
@@ -874,7 +914,7 @@ fn type_ref(ty: &api::Type) -> TypeRef {
             TypeRef::Named {
                 qualifier: segments.into_boxed_slice(),
                 name: last,
-                type_args: args.iter().map(type_ref).collect(),
+                type_args: args.iter().map(type_ref).collect::<Result<_, _>>()?,
                 qualifier_args: Box::default(),
                 nullable: nullability(*nullable),
             }
@@ -882,22 +922,26 @@ fn type_ref(ty: &api::Type) -> TypeRef {
         api::Type::Primitive(name) => primitive_of(name).map_or(TypeRef::Error, TypeRef::Primitive),
         api::Type::Array { element, nullable } => TypeRef::Array {
             nullable: nullability(*nullable),
-            element: Box::new(type_ref(element)),
+            element: Box::new(type_ref(element)?),
         },
         api::Type::Wildcard { bound } => TypeRef::Wildcard {
-            bound: bound.as_ref().map(|(direction, t)| {
-                let direction = match direction {
-                    api::WildcardBound::Extends => WildcardBound::Extends,
-                    api::WildcardBound::Super => WildcardBound::Super,
-                };
-                (direction, Box::new(type_ref(t)))
-            }),
+            bound: bound
+                .as_ref()
+                .map(|(direction, t)| {
+                    let direction = match direction {
+                        api::WildcardBound::Extends => WildcardBound::Extends,
+                        api::WildcardBound::Super => WildcardBound::Super,
+                    };
+                    Ok::<_, String>((direction, Box::new(type_ref(t)?)))
+                })
+                .transpose()?,
         },
         api::Type::Intersection(types) => {
-            TypeRef::Intersection(types.iter().map(type_ref).collect())
+            TypeRef::Intersection(types.iter().map(type_ref).collect::<Result<_, _>>()?)
         }
+        api::Type::Function { .. } => return Err("function_type output is unsupported".into()),
         api::Type::Other => TypeRef::Error,
-    }
+    })
 }
 
 /// The value a plugin reads for one annotation argument.
@@ -969,13 +1013,86 @@ fn type_param_decl(tp: &TypeParam) -> api::TypeParamDecl {
     }
 }
 
-fn class_kind(kind: ClassKind) -> api::ClassKind {
+fn modality(modifiers: Modifiers, default: api::Modality) -> api::Modality {
+    if modifiers.contains(Modifiers::SEALED) {
+        api::Modality::Sealed
+    } else if modifiers.contains(Modifiers::ABSTRACT) {
+        api::Modality::Abstract
+    } else if modifiers.contains(Modifiers::FINAL) {
+        api::Modality::Final
+    } else if modifiers.contains(Modifiers::OPEN) || modifiers.contains(Modifiers::OVERRIDE) {
+        api::Modality::Open
+    } else {
+        default
+    }
+}
+
+fn class_modality(class: &ClassItem, language: vlie_salsa::Language) -> api::Modality {
+    let default = match class.kind {
+        ClassKind::AnnotationDecl if language == vlie_salsa::Language::Kotlin => {
+            api::Modality::Final
+        }
+        ClassKind::Interface | ClassKind::AnnotationDecl => api::Modality::Abstract,
+        ClassKind::Record | ClassKind::Object | ClassKind::CompanionObject => api::Modality::Final,
+        ClassKind::Enum
+            if language == vlie_salsa::Language::Java && class.is_implicitly_sealed_enum() =>
+        {
+            api::Modality::Sealed
+        }
+        ClassKind::Enum => api::Modality::Final,
+        _ if language == vlie_salsa::Language::Java => api::Modality::Open,
+        _ => api::Modality::Final,
+    };
+    modality(class.modifiers, default)
+}
+
+fn method_modality(
+    method: &FunctionItem,
+    owner: ClassKind,
+    language: vlie_salsa::Language,
+) -> api::Modality {
+    let default = if method.visibility == Visibility::Private {
+        api::Modality::Final
+    } else if matches!(owner, ClassKind::Interface | ClassKind::AnnotationDecl) {
+        if method.has_body {
+            api::Modality::Open
+        } else {
+            api::Modality::Abstract
+        }
+    } else if language == vlie_salsa::Language::Java {
+        api::Modality::Open
+    } else {
+        api::Modality::Final
+    };
+    modality(method.modifiers, default)
+}
+
+fn property_modality(property: &crate::PropertyItem, owner: ClassKind) -> api::Modality {
+    let default = if property.visibility == Visibility::Private {
+        api::Modality::Final
+    } else if owner == ClassKind::Interface {
+        if property.accessors.iter().any(|a| a.has_body) {
+            api::Modality::Open
+        } else {
+            api::Modality::Abstract
+        }
+    } else {
+        api::Modality::Final
+    };
+    modality(property.modifiers, default)
+}
+
+fn class_kind(kind: ClassKind, modifiers: Modifiers) -> api::ClassKind {
     match kind {
+        ClassKind::Interface if modifiers.contains(Modifiers::FUN) => api::ClassKind::FunInterface,
         ClassKind::Interface => api::ClassKind::Interface,
         ClassKind::Enum => api::ClassKind::Enum,
         ClassKind::Record => api::ClassKind::Record,
         ClassKind::AnnotationDecl => api::ClassKind::Annotation,
-        ClassKind::Class | ClassKind::Object | ClassKind::CompanionObject => api::ClassKind::Class,
+        ClassKind::Class if modifiers.contains(Modifiers::VALUE) => api::ClassKind::ValueClass,
+        ClassKind::Class => api::ClassKind::Class,
+        ClassKind::Object => api::ClassKind::Object,
+        ClassKind::CompanionObject => api::ClassKind::CompanionObject,
     }
 }
 
@@ -988,7 +1105,9 @@ fn class_decl(
 ) -> api::ClassDecl {
     let mut decl = api::ClassDecl {
         name: name.into(),
-        kind: class_kind(class.kind),
+        kind: class_kind(class.kind, class.modifiers),
+        modality: class_modality(class, file.language),
+        properties: Vec::new(),
         access: access(class.visibility),
         modifiers: modifier_names(class.modifiers),
         annotations: annotations(&class.annotations, file),
@@ -1021,14 +1140,28 @@ fn class_decl(
                 annotations: annotations(&f.annotations, file),
                 has_initializer: f.has_initializer,
             }),
+            MemberItem::Property(p) => decl.properties.push(api::PropertyDecl {
+                slot,
+                name: p.name.as_str().into(),
+                ty: p.type_ref.as_ref().map(api_type),
+                receiver: p.receiver_type.as_ref().map(api_type),
+                access: access(p.visibility),
+                modality: property_modality(p, class.kind),
+                modifiers: modifier_names(p.modifiers),
+                annotations: annotations(&p.annotations, file),
+                is_var: p.is_var,
+                has_initializer: p.has_initializer,
+            }),
             MemberItem::Method(m) => decl.methods.push(api::MethodDecl {
+                modality: method_modality(m, class.kind, file.language),
+                receiver: m.receiver_type.as_ref().map(api_type),
                 slot,
                 name: m.name.as_str().into(),
                 params: m.params.iter().map(|p| param_decl(p, file)).collect(),
-                returns: m
-                    .return_type
-                    .as_ref()
-                    .map_or(api::Type::Primitive("void".into()), api_type),
+                returns: m.return_type.as_ref().map(api_type).or_else(|| {
+                    (file.language == vlie_salsa::Language::Java)
+                        .then(|| api::Type::Primitive("void".into()))
+                }),
                 access: access(m.visibility),
                 modifiers: modifier_names(m.modifiers),
                 annotations: annotations(&m.annotations, file),
@@ -1043,12 +1176,22 @@ fn class_decl(
                 type_params: c.type_params.iter().map(type_param_decl).collect(),
                 throws: c.throws.iter().map(api_type).collect(),
             }),
+            MemberItem::TypeAlias(alias) => decl.nested.push(api::NestedDecl {
+                slot,
+                name: alias.name.as_str().into(),
+                kind: api::ClassKind::TypeAlias,
+            }),
             MemberItem::Nested(n) => {
-                if let Some(name) = &n.name {
+                let name = n
+                    .name
+                    .as_ref()
+                    .map(Name::as_str)
+                    .or_else(|| (n.kind == ClassKind::CompanionObject).then_some("Companion"));
+                if let Some(name) = name {
                     decl.nested.push(api::NestedDecl {
                         slot,
-                        name: name.as_str().into(),
-                        kind: class_kind(n.kind),
+                        name: name.into(),
+                        kind: class_kind(n.kind, n.modifiers),
                     });
                 }
             }
@@ -1074,14 +1217,16 @@ fn cause_id(class: &ClassItem, cause: Option<&SmolStr>) -> Result<FileAstId, Str
         .ok_or_else(|| format!("cause `{cause}` names no field of the class"))
 }
 
-fn params(ps: &[api::ParamOut]) -> Box<[ParamItem]> {
+fn params(ps: &[api::ParamOut]) -> Result<Box<[ParamItem]>, String> {
     ps.iter()
-        .map(|p| ParamItem {
-            name: Name::new(p.name.as_str()),
-            type_ref: type_ref(&p.ty),
-            has_default: false,
-            annotations: item_annotations(&p.annotations),
-            modifiers: Modifiers::EMPTY,
+        .map(|p| {
+            Ok(ParamItem {
+                name: Name::new(p.name.as_str()),
+                type_ref: type_ref(&p.ty)?,
+                has_default: false,
+                annotations: item_annotations(&p.annotations),
+                modifiers: Modifiers::EMPTY,
+            })
         })
         .collect()
 }
@@ -1141,14 +1286,16 @@ fn flag(set: bool, flag: Modifiers) -> Modifiers {
     if set { flag } else { Modifiers::EMPTY }
 }
 
-fn type_params(tps: &[api::TypeParamDecl]) -> Box<[TypeParam]> {
+fn type_params(tps: &[api::TypeParamDecl]) -> Result<Box<[TypeParam]>, String> {
     tps.iter()
-        .map(|tp| TypeParam {
-            name: Name::new(tp.name.as_str()),
-            bounds: tp.bounds.iter().map(type_ref).collect(),
-            variance: Variance::Invariant,
-            is_reified: false,
-            annotations: Box::default(),
+        .map(|tp| {
+            Ok(TypeParam {
+                name: Name::new(tp.name.as_str()),
+                bounds: tp.bounds.iter().map(type_ref).collect::<Result<_, _>>()?,
+                variance: Variance::Invariant,
+                is_reified: false,
+                annotations: Box::default(),
+            })
         })
         .collect()
 }
@@ -1163,6 +1310,7 @@ fn member_item(
     in_kind: ClassKind,
 ) -> Result<(MemberItem, MemberExtras), String> {
     let item = match member {
+        Member::Property(_) => return Err("property output is unsupported".into()),
         Member::Method(m) => {
             if m.is_abstract && (m.is_final || m.is_static) {
                 return Err(format!(
@@ -1173,13 +1321,13 @@ fn member_item(
             MemberItem::Method(FunctionItem {
                 ast_id: cause_id(owner, m.cause.as_ref())?,
                 name: Name::new(m.name.as_str()),
-                visibility: visibility(m.access),
+                visibility: java_output_visibility(m.access, "method")?,
                 modifiers: flag(m.is_static, Modifiers::STATIC)
                     | flag(m.is_final, Modifiers::FINAL)
                     | flag(m.is_abstract, Modifiers::ABSTRACT),
-                type_params: type_params(&m.type_params),
-                params: params(&m.params),
-                return_type: Some(type_ref(&m.returns)),
+                type_params: type_params(&m.type_params)?,
+                params: params(&m.params)?,
+                return_type: Some(type_ref(&m.returns)?),
                 receiver_type: None,
                 context_params: Box::default(),
                 annotations: item_annotations(&m.annotations),
@@ -1191,10 +1339,10 @@ fn member_item(
         }
         Member::Constructor(c) => MemberItem::Constructor(ConstructorItem {
             ast_id: cause_id(owner, c.cause.as_ref())?,
-            visibility: visibility(c.access),
+            visibility: java_output_visibility(c.access, "constructor")?,
             modifiers: Modifiers::EMPTY,
             type_params: Box::default(),
-            params: params(&c.params),
+            params: params(&c.params)?,
             annotations: item_annotations(&c.annotations),
             throws: Box::default(),
         }),
@@ -1202,10 +1350,10 @@ fn member_item(
             let field = MemberItem::Field(FieldItem {
                 ast_id: cause_id(owner, f.cause.as_ref())?,
                 name: Name::new(f.name.as_str()),
-                visibility: visibility(f.access),
+                visibility: java_output_visibility(f.access, "field")?,
                 modifiers: flag(f.is_static, Modifiers::STATIC)
                     | flag(f.is_final, Modifiers::FINAL),
-                type_ref: type_ref(&f.ty),
+                type_ref: type_ref(&f.ty)?,
                 annotations: item_annotations(&f.annotations),
                 // A constant is the field's initializer, as a later plugin
                 // reads it.
@@ -1245,7 +1393,7 @@ fn member_item(
             if kind != ClassKind::Class && (n.superclass.is_some() || n.is_abstract || n.is_final) {
                 return Err(format!(
                     "nested {} `{}` can't have a superclass, `abstract` or `final`",
-                    class_kind(kind).as_str(),
+                    class_kind(kind, Modifiers::EMPTY).as_str(),
                     n.name
                 ));
             }
@@ -1253,13 +1401,17 @@ fn member_item(
                 ast_id: cause_id(owner, n.cause.as_ref())?,
                 name: Some(Name::new(n.name.as_str())),
                 kind,
-                visibility: visibility(n.access),
+                visibility: java_output_visibility(n.access, "nested_class")?,
                 modifiers: flag(n.is_static, Modifiers::STATIC)
                     | flag(n.is_final, Modifiers::FINAL)
                     | flag(n.is_abstract, Modifiers::ABSTRACT),
-                type_params: type_params(&n.type_params),
-                superclass: n.superclass.as_ref().map(type_ref),
-                interfaces: n.interfaces.iter().map(type_ref).collect(),
+                type_params: type_params(&n.type_params)?,
+                superclass: n.superclass.as_ref().map(type_ref).transpose()?,
+                interfaces: n
+                    .interfaces
+                    .iter()
+                    .map(type_ref)
+                    .collect::<Result<_, _>>()?,
                 delegates: Box::default(),
                 permits: Box::default(),
                 record_components: Box::default(),
@@ -1523,7 +1675,20 @@ impl Checked {
         };
         for fact in output.facts {
             match fact {
+                api::Fact::AddSupertype(_) => {
+                    return Err("add_supertype output is unsupported".into());
+                }
+                api::Fact::SynthesizeCompanion(_) => {
+                    return Err("synthesize_companion output is unsupported".into());
+                }
+                api::Fact::SynthesizeObject { .. } => {
+                    return Err("synthesize_object output is unsupported".into());
+                }
+                api::Fact::SynthesizeTopLevel(_) => {
+                    return Err("synthesize_top_level output is unsupported".into());
+                }
                 api::Fact::Modify {
+                    modality,
                     slot,
                     access,
                     is_static,
@@ -1531,6 +1696,11 @@ impl Checked {
                     ty,
                     annotations,
                 } => {
+                    if modality.is_some() || access == Some(api::Access::Internal) {
+                        return Err(
+                            "modify output with Kotlin modality or access is unsupported".into(),
+                        );
+                    }
                     let slot = slot.map(|s| s as usize);
                     let target = slot.map(|at| (at, class.members.get(at)));
                     match target {
@@ -1555,7 +1725,7 @@ impl Checked {
                         (Some(ty), Some((at, Some(MemberItem::Field(field))))) => {
                             // A `modify` restating the field's own type
                             // leaves its initializer where it is.
-                            if type_ref(ty) != field.type_ref {
+                            if type_ref(ty)? != field.type_ref {
                                 checked.facts.push(ClassFact::RetypedField {
                                     field_slot: at as u32,
                                 });
@@ -1573,7 +1743,7 @@ impl Checked {
                         visibility: access.map(visibility),
                         is_static,
                         is_final,
-                        ty: ty.as_ref().map(type_ref),
+                        ty: ty.as_ref().map(type_ref).transpose()?,
                         annotations: item_annotations(&annotations).into_vec(),
                     });
                 }
@@ -1588,7 +1758,7 @@ impl Checked {
                     }
                     checked.facts.push(ClassFact::SneakyThrows {
                         slot,
-                        types: types.iter().map(type_ref).collect(),
+                        types: types.iter().map(type_ref).collect::<Result<_, _>>()?,
                     });
                 }
                 api::Fact::ExtensionMethods {
@@ -1596,7 +1766,7 @@ impl Checked {
                     suppress_base_methods,
                 } => {
                     checked.facts.push(ClassFact::ExtensionMethods {
-                        types: types.iter().map(type_ref).collect(),
+                        types: types.iter().map(type_ref).collect::<Result<_, _>>()?,
                         suppress_base_methods,
                     });
                 }
@@ -1625,8 +1795,8 @@ impl Checked {
                     };
                     checked.facts.push(ClassFact::Delegate {
                         field_slot: slot as u32,
-                        types: types.iter().map(type_ref).collect(),
-                        excludes: excludes.iter().map(type_ref).collect(),
+                        types: types.iter().map(type_ref).collect::<Result<_, _>>()?,
+                        excludes: excludes.iter().map(type_ref).collect::<Result<_, _>>()?,
                     });
                 }
                 api::Fact::Report {

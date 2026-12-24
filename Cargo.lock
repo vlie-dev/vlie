@@ -4175,6 +4175,7 @@ dependencies = [
  "thiserror",
  "toml",
  "tracing",
+ "unicode-ident",
  "vlie-ext-abi",
 ]
 

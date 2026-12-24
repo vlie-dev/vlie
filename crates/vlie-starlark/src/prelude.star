@@ -10,8 +10,8 @@ def plugin(annotations, members, local_types = {}, helpers = [], stripped_elemen
 
 # The facts of API 1.1 (ADR-0687) and 1.2 (ADR-0688), each tagged by `fact`.
 
-def modify(slot = None, access = None, static = None, final = None, type = None, annotations = []):
-    return struct(fact = "modify", slot = slot, access = access, static = static, final = final, type = type, annotations = annotations)
+def modify(slot = None, access = None, static = None, final = None, type = None, annotations = [], modality = None):
+    return struct(fact = "modify", modality = modality, slot = slot, access = access, static = static, final = final, type = type, annotations = annotations)
 
 def sneaky_throws(slot, types = []):
     return struct(fact = "sneaky_throws", slot = slot, types = types)
@@ -110,3 +110,21 @@ def nested_class(name, members = [], access = "public", static = True, type_para
 
 def wildcard_type(bound = None, type = None):
     return struct(kind = "wildcard", bound = bound, type = type)
+
+def function_type(params, ret, receiver = None, suspend = False, kind = "function", nullable = "unknown"):
+    return struct(kind = "function", params = params, ret = ret, receiver = receiver, suspend = suspend, function_kind = kind, nullable = nullable)
+
+def property(name, type, access = "public", modality = "final", modifiers = [], annotations = [], mutable = False, receiver = None):
+    return struct(member = "property", name = name, type = type, access = access, modality = modality, modifiers = modifiers, annotations = annotations, mutable = mutable, receiver = receiver)
+
+def add_supertype(type):
+    return struct(fact = "add_supertype", type = type)
+
+def synthesize_companion(members = []):
+    return struct(fact = "synthesize_companion", members = members)
+
+def synthesize_object(name, members = []):
+    return struct(fact = "synthesize_object", name = name, members = members)
+
+def synthesize_top_level(declaration):
+    return struct(fact = "synthesize_top_level", declaration = declaration)
