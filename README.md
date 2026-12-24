@@ -205,6 +205,13 @@ until they publish a model or leave the workspace.
 
 ## Contributing
 
+The installed-client CI checks open the same Maven and Gradle fixtures in a
+bundled local VS Code extension and in headless Neovim. They resolve a pinned
+dependency from a local repository, sync the project, check dependency
+navigation, and wait for the deliberate type error. The workflows
+[`vscode.yml`](.github/workflows/vscode.yml) and
+[`clients.yml`](.github/workflows/clients.yml) contain the reproduction commands.
+
 After preparing the corpus with `mise run corpus-prepare` and building an
 optimized Vlie binary, run
 `cargo xtask bench workspace --files 50000 --out tests/.cache/startup-bench`

@@ -311,7 +311,7 @@ Undocumented server behavior—such as the exact timing of analysis availability
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/integration/lifecycle.test.ts]
+- tests: [editors/vscode/test/integration/lifecycle.test.ts, editors/vscode/test/e2e/scenario.ts]
 
 The Visual Studio Code extension MUST serve both Java and Kotlin within a window through a single `vlie` language server process and a single language client.
 
@@ -323,7 +323,7 @@ Cross-language navigation, diagnostics, and refactoring rely on holding Java and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/integration/lifecycle.test.ts]
+- tests: [editors/vscode/test/integration/lifecycle.test.ts, editors/vscode/test/e2e/scenario.ts]
 
 The Visual Studio Code extension MUST launch the language server as `vlie lsp` with no additional command-line arguments and MUST communicate with it using the Language Server Protocol over the process's standard input and standard output streams.
 
@@ -347,7 +347,7 @@ The server reads these values exclusively from its process environment at startu
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/vscode/test/integration/lifecycle.test.ts, editors/vscode/test/manifest.test.ts]
+- tests: [editors/vscode/test/integration/lifecycle.test.ts, editors/vscode/test/manifest.test.ts, editors/vscode/test/e2e/scenario.ts]
 
 The Visual Studio Code extension MUST speak Language Server Protocol version 3.18 with the `vlie lsp` server.
 

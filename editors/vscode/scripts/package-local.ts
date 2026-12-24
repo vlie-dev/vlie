@@ -83,8 +83,14 @@ if (import.meta.main) {
   const serverDir = join(root, "server");
   const vsce = (args: string[]) =>
     execFileSync(
-      "npm",
-      ["exec", "--", "vsce", "package", "--no-dependencies", ...versionArgs, ...args],
+      process.execPath,
+      [
+        join(root, "node_modules/@vscode/vsce/vsce"),
+        "package",
+        "--no-dependencies",
+        ...versionArgs,
+        ...args,
+      ],
       {
         cwd: root,
         stdio: ["ignore", "inherit", "inherit"],
@@ -118,7 +124,7 @@ if (import.meta.main) {
               "github:EmbarkStudios/cargo-about",
               "python",
               "--",
-              "python3",
+              process.platform === "win32" ? "python" : "python3",
               "tools/server-notices.py",
               "--offline",
               "--target",

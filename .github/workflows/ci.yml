@@ -66,7 +66,7 @@ jobs:
       pr-base: ${{ steps.filter.outputs.pr-base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'merge_group' || github.event.pull_request.user.login == 'dependabot[bot]'
+        if: github.event_name == 'merge_group' || github.event_name == 'pull_request'
         with:
           fetch-depth: 0
           persist-credentials: false
@@ -119,6 +119,20 @@ jobs:
               fi
               ;;
           esac
+          # Every editor or LSP change exercises both real-client jobs on the
+          # PR merge commit, and the same paths are checked in the merge queue.
+          if [ "$EVENT" = pull_request ]; then
+            pr_base=$(git rev-parse --verify "$CURRENT_SHA^1")
+            if editor_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" --); then
+              if grep -Eq '^(editors/|crates/vlie-lsp/|\.github/workflows/(vscode|clients)\.yml$)' <<< "$editor_paths"; then
+                vscode=true
+                clients=true
+              fi
+            else
+              vscode=true
+              clients=true
+            fi
+          fi
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; then
             # The first parent of GitHub's test merge commit is the base used
             # for this run. The PR's recorded base SHA can lag behind main.
@@ -127,6 +141,7 @@ jobs:
           fi
           if [ "$EVENT" = merge_group ] || { [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; }; then
             if paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE_SHA" "$CURRENT_SHA" --); then
+              if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
               if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|deny)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
               if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|vscode|release)\.yml)$' <<< "$paths"; then vscode=true; fi
