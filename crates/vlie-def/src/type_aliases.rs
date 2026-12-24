@@ -19,9 +19,11 @@ use crate::decl_queries::{
     declared_nested_type_id_in, enclosing_class_type_id, type_decl_in,
 };
 use crate::item_tree::{
-    FileHeader, ImportItem, Item, MemberItem, Name, Nullability, TypeAliasItem, TypeRef, Visibility,
+    FileHeader, ImportItem, Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility,
 };
 use crate::queries::{file_header, item_tree};
+
+mod type_ref;
 
 /// The declaration of one typealias.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
@@ -679,90 +681,97 @@ impl<'db> AliasScope<'_, 'db> {
     }
 }
 
-impl TypeRef {
-    /// This type made nullable when `use_site` is, as `Alias?` makes the
-    /// type `Alias` stands for.
-    fn or_nullable(mut self, use_site: Nullability) -> Self {
-        if use_site == Nullability::Nullable {
-            match &mut self {
-                TypeRef::Named { nullable, .. } | TypeRef::Function { nullable, .. } => {
-                    *nullable = Nullability::Nullable;
-                }
-                TypeRef::Annotated { inner, .. } => {
-                    **inner = std::mem::replace(&mut **inner, TypeRef::Error).or_nullable(use_site);
-                }
-                _ => {}
-            }
-        }
-        self
-    }
-
-    /// This type with each `Named` type in it that `f` maps replaced. The
-    /// arguments of one `f` leaves alone are mapped in turn, and those of a
-    /// replacement aren't.
-    fn map_named(&self, f: &mut dyn FnMut(&TypeRef) -> Option<TypeRef>) -> TypeRef {
-        fn list(
-            types: &[TypeRef],
-            f: &mut dyn FnMut(&TypeRef) -> Option<TypeRef>,
-        ) -> Box<[TypeRef]> {
-            types.iter().map(|ty| ty.map_named(f)).collect()
-        }
-        match self {
-            TypeRef::Named {
-                qualifier,
-                name,
-                type_args,
-                qualifier_args,
-                nullable,
-            } => f(self).unwrap_or_else(|| TypeRef::Named {
-                qualifier: qualifier.clone(),
-                name: name.clone(),
-                type_args: list(type_args, f),
-                qualifier_args: qualifier_args.iter().map(|args| list(args, f)).collect(),
-                nullable: *nullable,
-            }),
-            TypeRef::Array { element } => TypeRef::Array {
-                element: Box::new(element.map_named(f)),
-            },
-            TypeRef::Function {
-                context,
-                receiver,
-                params,
-                ret,
-                suspend,
-                nullable,
-            } => TypeRef::Function {
-                context: list(context, f),
-                receiver: receiver.as_deref().map(|r| Box::new(r.map_named(f))),
-                params: list(params, f),
-                ret: Box::new(ret.map_named(f)),
-                suspend: *suspend,
-                nullable: *nullable,
-            },
-            TypeRef::Wildcard { bound } => TypeRef::Wildcard {
-                bound: bound
-                    .as_ref()
-                    .map(|(kind, ty)| (*kind, Box::new(ty.map_named(f)))),
-            },
-            TypeRef::DefinitelyNonNull(inner) => {
-                TypeRef::DefinitelyNonNull(Box::new(inner.map_named(f)))
-            }
-            TypeRef::Annotated {
-                annotations,
-                outward,
-                inner,
-            } => TypeRef::Annotated {
-                annotations: annotations.clone(),
-                outward: *outward,
-                inner: Box::new(inner.map_named(f)),
-            },
-            TypeRef::Intersection(parts) => TypeRef::Intersection(list(parts, f)),
-            TypeRef::Primitive(_) | TypeRef::TypeVariable { .. } | TypeRef::Error => self.clone(),
-        }
-    }
-}
-
 fn dotted(path: &[Name]) -> SmolStr {
     let segments: Vec<&str> = path.iter().map(Name::as_str).collect();
     SmolStr::from(segments.join("."))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::item_tree::Nullability;
+    use std::sync::Arc;
+    use vlie_salsa::TestDb;
+
+    /// A database whose classpath is the Kotlin standard library, `None` when
+    /// none is installed.
+    fn with_stdlib(source: &str) -> Option<(TestDb, FileId)> {
+        let Some(path) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return None;
+        };
+        let mut db = TestDb::new();
+        let jars: Arc<[vlie_salsa::JarEntry]> =
+            Arc::from([vlie_salsa::JarEntry::new(path, [0; 16])].as_slice());
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
+        db.db_mut().set_classpath(classpath);
+        let file = db.add_kotlin(source).1;
+        db.seal_workspace();
+        Some((db, file))
+    }
+
+    /// A library's alias reads from its file facade's metadata: its type
+    /// parameters, and the type it stands for with every name qualified.
+    #[test]
+    fn a_library_alias_reads_from_kotlin_metadata() {
+        let Some((db, file)) = with_stdlib("package p\n") else {
+            return;
+        };
+        let loc = package_type_alias(db.db(), file, "kotlin.collections", "ArrayList")
+            .expect("`kotlin.collections.ArrayList` is a typealias of the stdlib");
+        assert!(matches!(loc, TypeAliasLoc::Library { .. }));
+        let decl = type_alias_decl(db.db(), file, loc).expect("the alias has a declaration");
+        assert_eq!(&*decl.type_params, [Name::new("E")]);
+        let TypeRef::Named {
+            qualifier,
+            name,
+            type_args,
+            ..
+        } = &decl.aliased
+        else {
+            panic!("a named type: {:?}", decl.aliased);
+        };
+        assert_eq!(qualifier.as_ref(), [Name::new("java"), Name::new("util")]);
+        assert_eq!(name.as_str(), "ArrayList");
+        assert_eq!(type_args.len(), 1);
+        assert!(package_type_alias(db.db(), file, "kotlin.collections", "NoSuchAlias").is_none());
+    }
+
+    /// A simple name the default imports bring in, and a qualified one,
+    /// expand a library alias with the argument substituted and the
+    /// nullability kept.
+    #[test]
+    fn a_library_alias_expands_with_its_arguments() {
+        let Some((db, file)) = with_stdlib("package p\n") else {
+            return;
+        };
+        let use_site = |qualifier: &[&str], nullable: Nullability| TypeRef::Named {
+            qualifier: qualifier.iter().map(|s| Name::new(*s)).collect(),
+            name: Name::new("ArrayList"),
+            type_args: Box::new([TypeRef::named(Vec::new(), Name::new("String"))]),
+            qualifier_args: Box::default(),
+            nullable,
+        };
+        for qualifier in [&[][..], &["kotlin", "collections"][..]] {
+            let expanded =
+                expand_type_alias(db.db(), file, &use_site(qualifier, Nullability::Nullable))
+                    .expect("a library alias expands");
+            let TypeRef::Named {
+                qualifier,
+                name,
+                type_args,
+                nullable,
+                ..
+            } = &expanded
+            else {
+                panic!("a named type: {expanded:?}");
+            };
+            assert_eq!(qualifier.as_ref(), [Name::new("java"), Name::new("util")]);
+            assert_eq!(name.as_str(), "ArrayList");
+            assert!(
+                matches!(&type_args[..], [TypeRef::Named { name, .. }] if name.as_str() == "String")
+            );
+            assert_eq!(*nullable, Nullability::Nullable);
+        }
+    }
 }

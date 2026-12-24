@@ -1,0 +1,13 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=e244aaac19a90de4 UNRESOLVED_REFERENCE@7:30
+package p
+
+interface Callback { fun call(): Int }
+typealias Handler = Callback
+
+fun use(h: Handler): Int = h.missing()
+//                         ^^^^^^^ K06004 unresolved-member
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  7:28..7:39    "h.missing()"

@@ -1,0 +1,23 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=f59cfbbedbdb1b28 INITIALIZER_TYPE_MISMATCH@10:16 UNSAFE_CALL@13:40 UNSAFE_CALL@15:47
+package p
+
+interface Callback { fun call(): Int }
+interface Source<T> { fun next(): T }
+typealias Handler = Callback
+typealias Feed<T> = Source<T>
+
+fun argument(f: Feed<String>) {
+    val x: Int = f.next()
+//               ^^^^^^^^ K08001 type-mismatch
+}
+fun nullableAlias(h: Handler?): Int = h.call()
+//                                    ^ K12004 unsafe-call
+fun nullableFeed(f: Feed<String>?): String = f.next()
+//                                           ^ K12004 unsafe-call
+
+## Diagnostics
+  (count: 3)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Int', actual 'String'. Convert the value, or change the declared type.  10:18..10:26  "f.next()"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Callback?'. Use '?.', assert non-null with '!!', or guard with a null check.  13:39..13:40  "h"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Source<String>?'. Use '?.', assert non-null with '!!', or guard with a null check.  15:46..15:47  "f"
