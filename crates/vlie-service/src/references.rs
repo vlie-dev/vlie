@@ -81,18 +81,15 @@ pub struct UsageContext<'db> {
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct FileReferences<'db> {
     refs: FxHashMap<DefKind<'db>, Vec<(TextRange, ReferenceKind)>>,
-    contexts: FxHashMap<TextRange, UsageContext<'db>>,
 }
+
+/// The context of each use that has one, by the range of its name.
+pub(crate) type UsageContexts<'db> = FxHashMap<TextRange, UsageContext<'db>>;
 
 impl<'db> FileReferences<'db> {
     /// The references to `symbol`, in source order.
     pub fn of(&self, symbol: &DefKind<'db>) -> &[(TextRange, ReferenceKind)] {
         self.refs.get(symbol).map_or(&[], Vec::as_slice)
-    }
-
-    /// The context of the use whose name spans `range`.
-    pub fn context(&self, range: TextRange) -> UsageContext<'db> {
-        self.contexts.get(&range).copied().unwrap_or_default()
     }
 
     /// Every symbol the file names, with its references, in no fixed order.
@@ -121,19 +118,41 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 // Salsa does not implement the trait for, which the orphan rule keeps this
 // crate from doing: the `BindingId` of a `DefKind::Local` key of
 // `FileReferences::refs`, a `la_arena::Idx<T>`, so `DefKind` cannot derive the
-// trait, and the `text_size::TextRange` the maps of `FileReferences` hold
+// trait, and the `text_size::TextRange` the map of `FileReferences` holds
 // beside `'db` data. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
 // with no borrow and a `TextRange` is two `u32` offsets; every other key part
 // is an interned handle (`TypeId`, `FunctionLoc`, `Name`) or an index, every
-// other value a `ReferenceKind` or a `UsageContext` of interned `TypeId`s, and
-// the index holds no `rowan` node, token or other value tied to a tree.
+// other value a `ReferenceKind`, and the index holds no `rowan` node, token or
+// other value tied to a tree.
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
 pub fn file_references<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileReferences<'db>> {
+    Arc::new(index_file(db, file, None))
+}
+
+/// The references of `file` with the context of each use, which only the
+/// usage index ranks by (SPC-0300). It isn't memoized: the index keeps its
+/// own list, and a request that reads [`file_references`], such as semantic
+/// tokens, doesn't pay for the contexts.
+pub(crate) fn file_references_with_contexts<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+) -> (FileReferences<'db>, UsageContexts<'db>) {
+    let mut contexts = UsageContexts::default();
+    let references = index_file(db, file, Some(&mut contexts));
+    (references, contexts)
+}
+
+/// Index `file`'s references, adding each use's context to `contexts` when
+/// the caller asks for them.
+fn index_file<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    contexts: Option<&mut UsageContexts<'db>>,
+) -> FileReferences<'db> {
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let mut found: FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)> = FxHashSet::default();
-    let mut contexts: FxHashMap<TextRange, UsageContext<'db>> = FxHashMap::default();
-    body_references(db, file, &root, &mut found, &mut contexts);
+    body_references(db, file, &root, &mut found, contexts);
     qualified_references(db, file, &root, &mut found);
     let mut refs: FxHashMap<DefKind<'db>, Vec<(TextRange, ReferenceKind)>> = FxHashMap::default();
     for (symbol, range, kind) in found {
@@ -142,7 +161,7 @@ pub fn file_references<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileRefere
     for list in refs.values_mut() {
         list.sort_by_key(|(range, _)| range.start());
     }
-    Arc::new(FileReferences { refs, contexts })
+    FileReferences { refs }
 }
 
 /// The class `func` is declared in, for a use with no receiver.
@@ -240,20 +259,27 @@ fn receiver_class<'db>(
 }
 
 /// The references inference resolved in the bodies of `file`, with the
-/// context of each.
+/// context of each when `contexts` collects them.
 fn body_references<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     root: &SyntaxNode,
     found: &mut FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)>,
-    contexts: &mut FxHashMap<TextRange, UsageContext<'db>>,
+    mut contexts: Option<&mut UsageContexts<'db>>,
 ) {
+    // A file names one symbol many times, and listing its spellings reads
+    // its declaration, so each symbol's are listed once.
+    let mut spellings: FxHashMap<DefKind<'db>, Option<Spellings>> = FxHashMap::default();
     let view = crate::navigation::view_of(db, file);
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
         let inference = vlie_infer::inference(db, func);
-        let enclosing = enclosing_class(db, file, func);
-        let expected = expected_classes(db, file, &body, &inference);
+        let of_uses = contexts.is_some().then(|| {
+            (
+                enclosing_class(db, file, func),
+                expected_classes(db, file, &body, &inference),
+            )
+        });
         for (ptr, &expr) in body.source_map.expr_map.iter() {
             // Lowering maps a short Kotlin template entry to the name
             // inside a token. The range already excludes its dollar prefix.
@@ -266,40 +292,65 @@ fn body_references<'db>(
                 };
                 let name = vlie_parser::identifier_name(name);
                 for symbol in resolutions(db, view, &inference, expr) {
-                    if Spellings::of(db, &symbol).is_some_and(|spellings| spellings.spells(name)) {
+                    if spellings_of(db, &mut spellings, symbol)
+                        .is_some_and(|spellings| spellings.spells(name))
+                    {
                         found.insert((symbol, ptr.range, ReferenceKind::Read));
                     }
                 }
                 continue;
             }
+            let symbols = resolutions(db, view, &inference, expr);
+            // Most expressions resolve to nothing and need no node.
+            if symbols.is_empty() {
+                continue;
+            }
             let Some(node) = ptr.to_node(root) else {
                 continue;
             };
-            for symbol in resolutions(db, view, &inference, expr) {
+            for symbol in symbols {
                 // A Java call names a Kotlin property by its accessor, and a
                 // `new` expression its constructor by its class's name.
-                let Some(token) = Spellings::of(db, &symbol)
-                    .and_then(|spellings| name_token(&node, &spellings, NameRole::Use))
+                let Some(token) = spellings_of(db, &mut spellings, symbol)
+                    .and_then(|spellings| name_token(&node, spellings, NameRole::Use))
                 else {
                     continue;
                 };
-                let is_member = matches!(
-                    symbol,
-                    DefKind::Function(_) | DefKind::Field(_) | DefKind::Property(_)
-                );
-                let context = UsageContext {
-                    receiver: is_member
-                        .then(|| receiver_class(db, &body.body.exprs[expr], &inference, enclosing))
-                        .flatten(),
-                    expected: expected.get(&expr).copied(),
-                };
-                if context != UsageContext::default() {
-                    contexts.insert(token.text_range(), context);
+                if let Some(contexts) = contexts.as_deref_mut()
+                    && let Some((enclosing, expected)) = &of_uses
+                {
+                    let is_member = matches!(
+                        symbol,
+                        DefKind::Function(_) | DefKind::Field(_) | DefKind::Property(_)
+                    );
+                    let context = UsageContext {
+                        receiver: is_member
+                            .then(|| {
+                                receiver_class(db, &body.body.exprs[expr], &inference, *enclosing)
+                            })
+                            .flatten(),
+                        expected: expected.get(&expr).copied(),
+                    };
+                    if context != UsageContext::default() {
+                        contexts.insert(token.text_range(), context);
+                    }
                 }
                 found.insert((symbol, token.text_range(), access(&node)));
             }
         }
     }
+}
+
+/// The spellings of `symbol`, listed on its first use and kept in `known`.
+fn spellings_of<'a, 'db>(
+    db: &'db dyn Db,
+    known: &'a mut FxHashMap<DefKind<'db>, Option<Spellings>>,
+    symbol: DefKind<'db>,
+) -> Option<&'a Spellings> {
+    known
+        .entry(symbol)
+        .or_insert_with(|| Spellings::of(db, &symbol))
+        .as_ref()
 }
 
 /// Whether `expr` is written to: the target of an assignment, or the

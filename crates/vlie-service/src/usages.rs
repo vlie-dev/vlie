@@ -22,7 +22,7 @@ use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
 use crate::declarations::workspace_declaration_fingerprint;
-use crate::references::{ReferenceKind, file_references};
+use crate::references::{ReferenceKind, file_references_with_contexts};
 use crate::symbol::{index_key, type_index_key};
 use crate::workspace_symbols::stored_range;
 
@@ -99,7 +99,7 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
     {
         return Arc::new(stored);
     }
-    let references = file_references(db, file);
+    let (references, contexts) = file_references_with_contexts(db, file);
     let mut usages: Vec<Usage> = Vec::new();
     for (symbol, uses) in references.iter() {
         if matches!(symbol, DefKind::Local { .. }) {
@@ -109,7 +109,7 @@ pub fn file_usages(db: &dyn Db, file: SourceFile) -> Arc<FileUsages> {
             continue;
         };
         for &(range, kind) in uses {
-            let context = references.context(range);
+            let context = contexts.get(&range).copied().unwrap_or_default();
             usages.push(Usage {
                 key: key.clone(),
                 range,
@@ -325,6 +325,39 @@ mod tests {
         let stats = vlie_salsa::CompletionStats::new(&db, Arc::new(counts));
         db.set_completion_stats(stats);
         assert_eq!(labels(&db), ["beta", "alpha"]);
+    }
+
+    /// REQ-1380: the reference index a request reads holds no usage context,
+    /// which only the usage list computes, and both walks find the same uses
+    /// of a symbol named more than once.
+    #[test]
+    fn only_the_usage_list_computes_contexts() {
+        let user = "package q;\nclass User { void f() { int n = p.Lib.twice(p.Lib.twice(1)); } }";
+        let mut db = VlieDatabase::new();
+        let files = open(&mut db, &[("p/Lib.java", LIB), ("q/User.java", user)]);
+
+        let index = crate::references::file_references(&db, files[1]);
+        let (walked, contexts) = file_references_with_contexts(&db, files[1]);
+        assert!(*index == walked);
+        let uses: Vec<TextRange> = index
+            .iter()
+            .filter(|(symbol, _)| matches!(symbol, DefKind::Function(_)))
+            .flat_map(|(_, uses)| uses.iter().map(|&(range, _)| range))
+            .collect();
+        assert_eq!(uses.len(), 2);
+        assert!(
+            uses.iter()
+                .all(|range| contexts.get(range).is_some_and(|c| c.receiver.is_some()))
+        );
+        let listed = file_usages(&db, files[1]);
+        assert_eq!(
+            listed
+                .usages
+                .iter()
+                .filter(|u| u.receiver.as_deref() == Some("p/Lib"))
+                .count(),
+            2
+        );
     }
 
     /// ADR-0452: a warm find references reads stored usages and runs no

@@ -403,8 +403,9 @@ Hover MUST render a signature in the language of the file being hovered, Kotlin 
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/lsp/tokens.rs]
 
 A cold full-semantic token request for a 1,000-line file MUST complete within 30 ms at p95.
 
