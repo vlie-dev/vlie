@@ -46,13 +46,15 @@ states:
 | Dimension            | Current state                                                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `doctor`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`) and 26 member crates under `crates/vlie-*`                                                                                                                               |
+| Owning crates        | Workspace root `vlie` (`src/`) and 27 member crates under `crates/vlie-*`                                                                                                                               |
 
 ## Scope
 
 This is the parent specification for Vlie as a whole: its architecture layers, the crates that implement them, the permitted dependency directions between layers, the end-to-end path from a file change to a diagnostic or editor response, and the platform invariants every child specification inherits. Detailed contracts for individual subsystems live in their respective child specifications.
 
 Child specification areas:
+
+- **Daemon transport**: Per-user local endpoints and wire protocol ([SPC-0755](SPC-0755-daemon.md)).
 
 - **Core infrastructure**: Salsa query database (`SPC-0110`), invalidation firewall and cache policy (`SPC-0120`), multi-file analysis driver (`SPC-0130`), VFS and change pipeline (`SPC-0140`), workspace bootstrap (`SPC-0150`), project model and `vlie sync` (`SPC-0160`), library stub disk cache and incremental reparse (`SPC-0170`), persistent LMDB store (`SPC-0175`), and target language versions (`SPC-0180`).
 - **Frontend and analysis**: Parsing pipeline contract (`SPC-0190`), semantic error recovery and diagnostic emission (`SPC-0200`), Kotlin semantic front-end layers (`SPC-0210`), Kotlin scripts (`SPC-0215`), diagnostic model and phase ownership (`SPC-0230`), diagnostic composition (`SPC-0240`), and linting (`SPC-0250`).
@@ -83,6 +85,7 @@ The current workspace dependency graph across runtime crates (omitting test/gold
 ```mermaid
 graph TD
  BIN["Binary CLI: vlie"]
+ IPC["Local IPC: vlie-ipc"]
  LSP["LSP server: vlie-lsp"]
  MCP["MCP adapter: vlie-mcp"]
  SVC["Service & indexes: vlie-service"]
@@ -104,6 +107,7 @@ graph TD
  STA["Starlark engine: vlie-starlark"]
  CMN["Common: vlie-common"]
 
+ BIN --> IPC
  BIN --> LSP
  BIN --> MCP
  MCP --> CMN
@@ -154,6 +158,7 @@ graph TD
 Key structural properties of the workspace graph:
 
 - `vlie-vfs` and `vlie-project` depend only on `vlie-common`, not `vlie-salsa`; `vlie-workspace` bridges them into `vlie-salsa` (`SPC-0150`).
+- `vlie-ipc` has no workspace crate dependencies.
 - `vlie-store` depends on `vlie-common` for the `FileId` archive adapter. `vlie-starlark` has no workspace crate dependencies.
 - `vlie-formatter` depends only on `vlie-parser` and `vlie-common` (never `vlie-salsa`) and runs per-file formatting outside Salsa (`SPC-0110`, `SPC-0340`).
 - Per-file symbol, word-filter, trigram, declaration-hash, and usage indexes live in `vlie-service` as Salsa queries backed by `vlie-store` (`SPC-0270`).
@@ -161,11 +166,12 @@ Key structural properties of the workspace graph:
 
 ### Workspace crates
 
-The workspace comprises the root `vlie` crate plus 26 member crates declared in `Cargo.toml`:
+The workspace comprises the root `vlie` crate plus 27 member crates declared in `Cargo.toml`:
 
 | Crate            | Owns                                                                                                                                                                                                             |
 | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `vlie` (root)    | CLI binary (`src/main.rs`), `vlie check` orchestration (`src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`), and `vlie bench workspace`                                                      |
+| `vlie-ipc`       | Per-user local endpoints, peer verification, and the daemon wire protocol ([SPC-0755](SPC-0755-daemon.md))                                                                                                       |
 | `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                                                     |
 | `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`) |
 | `vlie-starlark`  | Sandboxed Starlark runtime, deterministic step/heap budget (`SPC-0330`), and processor plugin data model; depends on neither Salsa nor `vlie-def`                                                                |
@@ -268,7 +274,7 @@ CI enforces the server RSS target on a reference workspace. The local benchmarks
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package and all 26 member crates under `crates/`) inherits `[lints] workspace = true` from root `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`, verified by `crates/vlie-testsuite/tests/it/workspace_lints.rs`):
+Every workspace crate (the root `vlie` package and all 27 member crates under `crates/`) inherits `[lints] workspace = true` from root `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml` enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`, verified by `crates/vlie-testsuite/tests/it/workspace_lints.rs`):
 
 - **Denied Clippy lints (`[workspace.lints.clippy]`):** All 22 workspace lints declared in root `Cargo.toml`, enforcing suppression hygiene (`allow_attributes`, `allow_attributes_without_reason`), `unsafe` documentation (`undocumented_unsafe_blocks`, `missing_safety_doc`), debugging and unimplemented placeholder macros (`dbg_macro`, `unimplemented`, and placeholder-macro denial), non-test `.unwrap()` denial (`unwrap_used`), banned standard collections and locks (`disallowed_types`), banned methods (`disallowed_methods`), library stdout/stderr isolation (`print_stdout`, `print_stderr`), safe teardown (`exit`, `mem_forget`), compact enums and errors (`large_enum_variant`, `result_large_err`), allocation and ownership hygiene (`redundant_clone`, `cloned_instead_of_copied`, `inefficient_to_string`, `needless_pass_by_value`), and uniform control flow (`manual_let_else`, `semicolon_if_nothing_returned`). Blanket `panic` and `expect_used` denial is deliberately absent, because a proven invariant may `.expect("invariant: ...")` and an `assert!` may guard one.
 - **Workspace thresholds, banned methods and banned types (`clippy.toml`):** `allow-unwrap-in-tests = true`, `allow-print-in-tests = true`, `enum-variant-size-threshold = 128` (the byte difference between an enum's largest variant and its second largest above which `large_enum_variant` fires, not a bound on a variant's own size), `disallowed-methods` forbidding `vlie_types::kind::Type::new_raw`, `vlie_salsa::interned::TypeId::new_raw` and the unchecked slice and string accessors (`slice::get_unchecked`, `slice::get_unchecked_mut`, `str::get_unchecked`, `str::get_unchecked_mut`, `core::str::from_utf8_unchecked`, `core::str::from_utf8_unchecked_mut`, the inherent `str::from_utf8_unchecked` and `str::from_utf8_unchecked_mut`, and `String::from_utf8_unchecked`), and `disallowed-types` forbidding `std::collections::HashMap`, `std::collections::HashSet`, `std::sync::Mutex`, and `std::sync::RwLock`. `result_large_err` fires on an error type of 128 bytes or more, its default threshold.

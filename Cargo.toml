@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/vlie-common", "crates/vlie-parser", "crates/vlie-formatter", "crates/vlie-xtask", "crates/vlie-corpus", "crates/vlie-bench", "crates/vlie-oracle", "crates/vlie-vfs", "crates/vlie-salsa", "crates/vlie-def", "crates/vlie-project", "crates/vlie-stubs", "crates/vlie-hir", "crates/vlie-resolve", "crates/vlie-types", "crates/vlie-infer", "crates/vlie-cfg", "crates/vlie-workspace", "crates/vlie-gold", "crates/vlie-analysis", "crates/vlie-testsuite", "crates/vlie-store", "crates/vlie-lsp", "crates/vlie-service", "crates/vlie-starlark", "crates/vlie-mcp"]
+members = ["crates/vlie-common", "crates/vlie-parser", "crates/vlie-formatter", "crates/vlie-xtask", "crates/vlie-corpus", "crates/vlie-bench", "crates/vlie-oracle", "crates/vlie-vfs", "crates/vlie-salsa", "crates/vlie-def", "crates/vlie-project", "crates/vlie-stubs", "crates/vlie-hir", "crates/vlie-resolve", "crates/vlie-types", "crates/vlie-infer", "crates/vlie-cfg", "crates/vlie-workspace", "crates/vlie-gold", "crates/vlie-analysis", "crates/vlie-testsuite", "crates/vlie-store", "crates/vlie-lsp", "crates/vlie-service", "crates/vlie-ipc", "crates/vlie-starlark", "crates/vlie-mcp"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -165,6 +165,7 @@ vlie-def = { path = "crates/vlie-def" }
 vlie-formatter = { path = "crates/vlie-formatter" }
 vlie-hir = { path = "crates/vlie-hir" }
 vlie-infer = { path = "crates/vlie-infer" }
+vlie-ipc = { path = "crates/vlie-ipc" }
 vlie-lsp = { path = "crates/vlie-lsp" }
 vlie-mcp = { path = "crates/vlie-mcp" }
 vlie-parser = { path = "crates/vlie-parser" }
