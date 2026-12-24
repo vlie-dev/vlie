@@ -67,6 +67,41 @@ fn an_invalid_value_names_its_reason_once() {
     );
 }
 
+/// A project path that holds no directory fails the run instead of passing
+/// as a clean project with nothing in it.
+#[test]
+fn check_of_a_path_that_is_not_a_directory_exits_2() {
+    let temp = tempfile::TempDir::new().expect("temp dir");
+    let source = temp.path().join("Main.java");
+    std::fs::write(&source, "class Main {}\n").expect("source written");
+    let missing = temp.path().join("missing");
+    for path in [&source, &missing] {
+        let path = path.to_str().expect("UTF-8 temp path");
+        for args in [&["check", path][..], &["check", path, "--watch"]] {
+            let (code, stderr) = run(args);
+            assert_eq!(code, 2, "{args:?}: {stderr}");
+            assert!(stderr.contains("is not a directory"), "{args:?}: {stderr}");
+        }
+    }
+}
+
+/// `--dump-cst` reads only `--file`, so the project path isn't checked.
+#[test]
+fn dump_cst_ignores_an_invalid_project_directory() {
+    let temp = tempfile::TempDir::new().expect("temp dir");
+    let source = temp.path().join("Main.java");
+    std::fs::write(&source, "class Main {}\n").expect("source written");
+    let missing = temp.path().join("missing");
+    let (code, stderr) = run(&[
+        "check",
+        missing.to_str().expect("UTF-8 temp path"),
+        "--dump-cst",
+        "--file",
+        source.to_str().expect("UTF-8 temp path"),
+    ]);
+    assert_eq!(code, 0, "{stderr}");
+}
+
 /// A panic no boundary catches, on any thread, exits 2, never Rust's 101.
 #[test]
 fn a_panic_on_any_thread_exits_2() {

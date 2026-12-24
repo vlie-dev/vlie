@@ -843,6 +843,13 @@ fn run() -> i32 {
             } else {
                 project_dir
             };
+            // A missing or mistyped root would index nothing and pass as clean.
+            if !project_dir.is_dir() {
+                return project_cli::report_failure(format_args!(
+                    "project directory {} is not a directory",
+                    project_dir.display()
+                ));
+            }
             let color =
                 color && (output.is_none() || color_choice == vlie::terminal::ColorChoice::Always);
             let sync_outcome = match project_cli::ensure_model_current(&project_dir, no_sync, quiet)

@@ -136,6 +136,13 @@ indent_width = 4
 alias_imports = "last"
 ```
 
+## Agent skill
+
+The [`vlie-cli` skill](skills/vlie-cli/SKILL.md) tells a terminal coding agent when
+to run `vlie sync`, `check` and `fmt`, and what to do after each exit code. To
+install it, copy the `skills/vlie-cli` directory into your agent's skills
+directory.
+
 ## Editor integrations
 
 - [VS Code](editors/vscode/README.md) has a platform-specific VSIX with the matching
