@@ -58,7 +58,7 @@ pub(crate) fn trust(revoke: Option<PathBuf>) -> i32 {
 }
 
 /// Check, before `vlie check` answers, that the model of `project_dir`
-/// matches its build files, syncing a trusted workspace whose files changed
+/// matches its build files, syncing a trusted build without a model or with edits
 /// unless `no_sync` (REQ-0678). A sync that ran, failed or was answered from
 /// the record of a failure is stated on standard error, as is what an
 /// incomplete model lacks, even under `quiet` (REQ-8661); a refusal exits 2
@@ -67,35 +67,67 @@ pub(crate) fn ensure_model_current(
     project_dir: &Path,
     no_sync: bool,
     quiet: bool,
+    format: vlie::output::OutputFormat,
 ) -> Result<vlie_project::ModelSyncOutcome, vlie_project::SyncError> {
     use vlie_project::ModelSyncOutcome;
 
     let mode = if no_sync {
         vlie_project::SyncCheckMode::NoSync
     } else {
-        vlie_project::SyncCheckMode::AutoSync
+        vlie_project::SyncCheckMode::AutoSyncIncludingFirst
     };
     // The sync `vlie check` starts keeps the capture choice of the last one.
     let options = vlie_project::SyncOptions::new(project_dir.to_path_buf())
         .capture_mode(vlie_project::sync::last_capture_mode(project_dir));
     let outcome = vlie_project::ensure_model_current(project_dir, &options, mode)?;
+    let fallback = || {
+        if project_dir.join(".vlie/project.json").is_file() {
+            "the last synced model"
+        } else {
+            "an incomplete classpath"
+        }
+    };
     match &outcome {
         ModelSyncOutcome::Current | ModelSyncOutcome::NotSynced | ModelSyncOutcome::Skipped => {}
-        ModelSyncOutcome::Synced { .. } if quiet => {}
+        ModelSyncOutcome::UntrustedUnsynced { build_tool } => {
+            let message = format!(
+                "vlie: {build_tool} project has no synced model; run 'vlie sync --trust' \
+                 to resolve its dependencies"
+            );
+            if format == vlie::output::OutputFormat::Agent {
+                eprintln!(
+                    "{}",
+                    serde_json::json!({
+                        "schema_version": 1,
+                        "kind": "unsynced_build",
+                        "build_tool": build_tool,
+                        "message": message,
+                    })
+                );
+            } else {
+                eprintln!("{message}");
+            }
+        }
+        ModelSyncOutcome::Synced { .. } | ModelSyncOutcome::FirstSynced { .. } if quiet => {}
+        ModelSyncOutcome::FirstSynced { modules } => {
+            eprintln!("Synced {modules} module(s) to .vlie/project.json.");
+        }
         ModelSyncOutcome::Synced { modules } => {
             eprintln!("Build files changed; synced {modules} module(s) to .vlie/project.json.");
         }
         ModelSyncOutcome::SyncFailed { error } => {
             eprintln!(
-                "Warning: automatic sync failed ({}); answering from the last synced model.",
-                plain(error)
+                "Warning: automatic sync failed ({}); answering from {}.",
+                plain(error),
+                fallback()
             );
         }
         ModelSyncOutcome::FailedSyncCached { error } => {
             eprintln!(
                 "Warning: previous sync failed for the current build files ({}); \
-                 answering from the last synced model.",
-                plain(error)
+                 answering from {}.",
+                plain(error),
+                fallback()
             );
         }
     }
@@ -115,9 +147,11 @@ pub(crate) fn sync_timing_note(outcome: &vlie_project::ModelSyncOutcome) -> &'st
     match outcome {
         vlie_project::ModelSyncOutcome::Skipped
         | vlie_project::ModelSyncOutcome::NotSynced
+        | vlie_project::ModelSyncOutcome::UntrustedUnsynced { .. }
         | vlie_project::ModelSyncOutcome::Current
         | vlie_project::ModelSyncOutcome::FailedSyncCached { .. } => "No build-system invocation.",
-        vlie_project::ModelSyncOutcome::Synced { .. } => "Synced build model before check.",
+        vlie_project::ModelSyncOutcome::Synced { .. }
+        | vlie_project::ModelSyncOutcome::FirstSynced { .. } => "Synced build model before check.",
         vlie_project::ModelSyncOutcome::SyncFailed { .. } => {
             "Build-model sync attempted and failed before check."
         }
@@ -171,6 +205,16 @@ mod tests {
         assert_eq!(
             sync_timing_note(&ModelSyncOutcome::NotSynced),
             "No build-system invocation."
+        );
+        assert_eq!(
+            sync_timing_note(&ModelSyncOutcome::UntrustedUnsynced {
+                build_tool: "Maven",
+            }),
+            "No build-system invocation."
+        );
+        assert_eq!(
+            sync_timing_note(&ModelSyncOutcome::FirstSynced { modules: 2 }),
+            "Synced build model before check."
         );
         assert_eq!(
             sync_timing_note(&ModelSyncOutcome::Current),

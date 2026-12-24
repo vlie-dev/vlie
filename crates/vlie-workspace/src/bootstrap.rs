@@ -37,6 +37,8 @@ struct ModuleRoots {
     /// `None` for the workspace-root catch-all, which is not a real module.
     id: Option<smol_str::SmolStr>,
     roots: Vec<ModuleRoot>,
+    /// Whether this module lacks a build-resolved classpath.
+    classpath_incomplete: bool,
     versions: TargetVersions,
     /// The modules this one is compiled against, when the project model
     /// states every edge (ADR-0387); `None` leaves the module seeing every
@@ -242,7 +244,7 @@ pub struct WorkspaceScan {
     /// Where the module system places each file of a module compiled with a
     /// module source path or a patch.
     pub(crate) path_placements: BTreeMap<PathBuf, vlie_salsa::ModulePlacement>,
-    pub(crate) catch_all_only: FxHashSet<PathBuf>,
+    pub(crate) classpath_incomplete: FxHashSet<PathBuf>,
     module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
     /// Whether a synced project model claims the root's modules.
     pub(crate) synced: bool,
@@ -393,11 +395,6 @@ pub fn discover_workspace(
         .filter(|(path, _)| encoded.insert(path.clone()))
         .collect();
 
-    // `resolve_modules` always appends exactly one catch-all module last (see
-    // its own doc comment) — a file only *this* module discovers (no synced
-    // or convention module claimed it first) has no resolved classpath beyond
-    // the JDK/Kotlin stdlib, and is tracked separately below so classpath-
-    // dependent diagnostics can be suppressed for it.
     let catch_all_index = modules.len() - 1;
 
     // Walk each module's roots separately (rather than flattening first) so every
@@ -419,7 +416,7 @@ pub fn discover_workspace(
     // the same module or another synced module sharing a physical source root),
     // each with that compilation's own metadata, in discovery order.
     let mut views: Vec<FileView> = Vec::new();
-    let mut catch_all_only: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut classpath_incomplete: FxHashSet<PathBuf> = FxHashSet::default();
     // A path discovered under an explicitly synced module's own source root
     // (`.vlie/project.json`, `idx < resolved.synced_root_count`) is
     // authoritative — the real build tool named this exact directory as
@@ -670,8 +667,8 @@ pub fn discover_workspace(
                 {
                     path_placements.insert(path.clone(), placement);
                 }
-                if idx == catch_all_index {
-                    catch_all_only.insert(path.clone());
+                if module.classpath_incomplete {
+                    classpath_incomplete.insert(path.clone());
                 }
                 if idx < resolved.synced_root_count {
                     trusted.insert(path.clone());
@@ -740,7 +737,7 @@ pub fn discover_workspace(
             path_modules,
             path_compilations,
             path_placements,
-            catch_all_only,
+            classpath_incomplete,
             module_dependencies,
             trusted,
             trusted_roots,
@@ -859,7 +856,7 @@ pub fn apply_workspace_scan<D: Db>(
         path_modules,
         path_compilations,
         path_placements,
-        catch_all_only,
+        classpath_incomplete,
         module_dependencies,
         synced,
         trusted,
@@ -1159,7 +1156,7 @@ pub fn apply_workspace_scan<D: Db>(
     incomplete.retain(|id| !scanned.contains(id));
     for &file_id in &file_ids {
         let canonical = vfs.file_path(file_id);
-        if catch_all_only.contains(canonical) {
+        if classpath_incomplete.contains(canonical) {
             incomplete.insert(file_id);
         }
     }
@@ -2477,6 +2474,7 @@ fn synced_modules(
                 }
             }
             Some(ModuleRoots {
+                classpath_incomplete: false,
                 id: Some(smol_str::SmolStr::new(&m.id)),
                 source_path,
                 roots,
@@ -2638,7 +2636,7 @@ fn patch_archives(
 /// still finds a module a partial or failed sync missed. Empty when no
 /// Gradle/Maven build system is found, or detection found one but named no
 /// source roots anywhere.
-fn resolve_convention_modules(workspace_root: &Path) -> Vec<ModuleRoots> {
+fn resolve_convention_modules(workspace_root: &Path, unsynced: bool) -> Vec<ModuleRoots> {
     match vlie_project::detect_project(workspace_root) {
         Some(model) => model
             .modules
@@ -2674,6 +2672,7 @@ fn resolve_convention_modules(workspace_root: &Path) -> Vec<ModuleRoots> {
                 // and unique across the workspace.
                 let id = smol_str::SmolStr::new(m.path.to_string_lossy());
                 Some(ModuleRoots {
+                    classpath_incomplete: unsynced,
                     compilations: convention_compilations(&id),
                     tests: BTreeSet::from([smol_str::SmolStr::new_static("test")]),
                     id: Some(id),
@@ -2750,12 +2749,14 @@ struct ResolvedModules {
 
 fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
     let SyncedModel { config, warning } = synced_model(workspace_root);
+    let unsynced = config.is_none();
     let mut modules = config
         .and_then(|config| synced_modules(workspace_root, &config))
         .unwrap_or_default();
     let synced_root_count = modules.len();
-    modules.extend(resolve_convention_modules(workspace_root));
+    modules.extend(resolve_convention_modules(workspace_root, unsynced));
     modules.push(ModuleRoots {
+        classpath_incomplete: true,
         id: None,
         roots: vec![ModuleRoot::new(workspace_root.to_path_buf(), None)],
         versions: TargetVersions::default(),
@@ -3420,7 +3421,7 @@ mod tests {
     }
 
     #[test]
-    fn bootstrap_marks_catch_all_only_files_classpath_incomplete() {
+    fn bootstrap_marks_unsynced_build_sources_and_catch_all_incomplete() {
         let tmp = tempfile::TempDir::new().unwrap();
         std::fs::write(tmp.path().join("build.gradle"), "").unwrap();
         let src_main_java = tmp.path().join("src/main/java");
@@ -3433,28 +3434,24 @@ mod tests {
 
         let mut db = VlieDatabase::new();
         let mut vfs = Vfs::new();
-        let report = bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+        let main = vfs.lookup(&src_main_java.join("Main.java")).unwrap();
+        let scratch = vfs.lookup(&tmp.path().join("Scratch.java")).unwrap();
+        let completeness = db.classpath_completeness().unwrap();
+        assert!(completeness.is_incomplete(&db, main));
+        assert!(completeness.is_incomplete(&db, scratch));
 
-        let completeness = db
-            .classpath_completeness()
-            .expect("classpath completeness should be set");
-        let mut checked = 0;
-        for &file_id in &report.files_indexed {
-            let sf = db.lookup_file(file_id).unwrap();
-            let incomplete = completeness.is_incomplete(&db, file_id);
-            match sf.content(&db).as_ref() {
-                "class Main {}" => {
-                    assert!(!incomplete, "convention-covered file must stay complete");
-                    checked += 1;
-                }
-                "class Scratch {}" => {
-                    assert!(incomplete, "catch-all-only file must be marked incomplete");
-                    checked += 1;
-                }
-                _ => {}
-            }
-        }
-        assert_eq!(checked, 2, "both files should have been checked");
+        let model = project(vec![module_with_roots(
+            "app",
+            &[("src/main/java", false)],
+            &[],
+        )]);
+        vlie_project::write_project_config(tmp.path(), &model).unwrap();
+        bootstrap_workspace(&mut db, &mut vfs, tmp.path());
+
+        let completeness = db.classpath_completeness().unwrap();
+        assert!(!completeness.is_incomplete(&db, main));
+        assert!(completeness.is_incomplete(&db, scratch));
     }
 
     /// Regression test: an already-synced project model (`.vlie/project.json`,

@@ -206,21 +206,17 @@ pub fn workspace_type_index(db: &dyn Db) -> Arc<TypeIndex<'_>> {
     let files = workspace.files(db).clone();
     let mut index = TypeIndex::empty();
 
-    // Two passes, not one: a file discovered only via `bootstrap_workspace`'s
-    // workspace-root catch-all (see `ClasspathCompleteness`) can be test
-    // fixture data rather than real source — javaparser's own corpus ships a
-    // `src/test/test_sourcecode/` fixture tree containing a full copy of a
-    // real production class (`PrettyPrintVisitor`) as literal parser-test
-    // input, sharing the exact same package+class name as the real one.
-    // `Workspace.files` is in discovery order, but a later bootstrap appends
-    // its files after the ones already listed, so that order alone doesn't
-    // put every real module ahead of the catch-all. Indexing every
-    // non-catch-all file first, then only adding a catch-all file's class
-    // when no real module has already claimed that slot, makes a real
-    // module's declaration always win.
-    let completeness = db.classpath_completeness();
+    // A catch-all root can contain fixture copies of real classes. Workspace
+    // order spans multiple scans, so index module declarations first, then
+    // let the catch-all fill vacant slots. Module assignments from a disk
+    // scan identify catch-all files. Gold fixtures can also assign modules,
+    // but their assignments have no scanned workspace roots.
+    let workspace_modules = db
+        .module_assignments()
+        .filter(|assignments| !assignments.workspace_roots(db).is_empty())
+        .map(|assignments| assignments.by_file(db));
     let is_catch_all_only =
-        |file_id: FileId| completeness.is_some_and(|cc| cc.is_incomplete(db, file_id));
+        |file_id: FileId| workspace_modules.is_some_and(|modules| !modules.contains_key(&file_id));
 
     for pass_catch_all_only in [false, true] {
         for &file_id in files.iter() {
@@ -251,8 +247,7 @@ pub fn workspace_type_index(db: &dyn Db) -> Arc<TypeIndex<'_>> {
                 });
             for name in classes {
                 if pass_catch_all_only && !index.lookup(&package_str, name.as_str()).is_empty() {
-                    // A non-catch-all file already claimed this slot in the
-                    // first pass — keep it.
+                    // A module or an earlier catch-all file owns this slot.
                     continue;
                 }
                 let fqn = FqName::new(package_str.clone(), Box::new([name.clone()]));
@@ -3258,27 +3253,27 @@ mod tests {
         assert_eq!(hits.len(), 1);
     }
 
-    /// Regression test: a file discovered only via `bootstrap_workspace`'s
-    /// workspace-root catch-all can be test-fixture data rather than real
-    /// source — javaparser's own corpus ships a `src/test/test_sourcecode/`
-    /// fixture tree containing a full copy of a real production class
-    /// (`PrettyPrintVisitor`) as literal parser-test input, sharing the exact
-    /// same package+class name as the real one. `Workspace.files`'s
-    /// iteration order is not guaranteed stable, so indexing both in one pass
-    /// let whichever file happened to come first non-deterministically
-    /// shadow the real class's declaration for every caller resolving it —
-    /// this pins the real (non-catch-all) file's `TypeId` as the one and
-    /// only entry, regardless of which file the index visits first.
+    /// A convention module wins a collision with an earlier catch-all file
+    /// even when both files have incomplete classpaths.
     #[test]
     fn workspace_type_index_prefers_non_catch_all_file_on_fqn_collision() {
+        use std::collections::{BTreeMap, BTreeSet};
+
         let mut db = TestDb::new();
-        let (_, real_id) = db.add_java("package com.example; public class Foo { void real() {} }");
         let (_, fixture_id) =
             db.add_java("package com.example; public class Foo { void fixture() {} }");
+        let (_, real_id) = db.add_java("package com.example; public class Foo { void real() {} }");
         db.seal_workspace();
 
-        let incomplete = std::collections::BTreeSet::from([fixture_id]);
         let inner = db.db_mut();
+        let assignments = vlie_salsa::ModuleAssignments::builder(
+            BTreeMap::from([(real_id, "module".into())]),
+            BTreeMap::new(),
+        )
+        .workspace_roots(BTreeSet::from(["/workspace".into()]))
+        .new(inner);
+        inner.set_module_assignments(assignments);
+        let incomplete = BTreeSet::from([fixture_id, real_id]);
         let completeness = vlie_salsa::ClasspathCompleteness::new(inner, incomplete);
         inner.set_classpath_completeness(completeness);
 

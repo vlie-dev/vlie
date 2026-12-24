@@ -100,6 +100,8 @@ pub enum SyncCheckMode {
     /// Compare build-file hashes and automatically sync trusted workspaces when
     /// build files changed since the last sync.
     AutoSync,
+    /// Also initialize the model of a trusted Maven or Gradle project.
+    AutoSyncIncludingFirst,
     /// Skip checking build-file hashes and answer from the last synced model
     /// (`--no-sync`).
     NoSync,
@@ -110,8 +112,18 @@ pub enum SyncCheckMode {
 pub enum ModelSyncOutcome {
     /// The check was skipped because `--no-sync` was requested.
     Skipped,
-    /// The workspace has never been synced (`.vlie/project.json` does not exist).
+    /// No usable model was found and this check did not start a first sync.
     NotSynced,
+    /// A build descriptor exists, but its first sync needs workspace trust.
+    UntrustedUnsynced {
+        /// Display name of the detected build tool.
+        build_tool: &'static str,
+    },
+    /// The first automatic sync published a model.
+    FirstSynced {
+        /// Number of modules written to `.vlie/project.json`.
+        modules: usize,
+    },
     /// The existing `.vlie/project.json` matches the current build files (or
     /// predates build-file hash recording).
     Current,
@@ -120,15 +132,15 @@ pub enum ModelSyncOutcome {
         /// Number of modules written to `.vlie/project.json`.
         modules: usize,
     },
-    /// Build files changed and the automatic sync failed; the failure has been
-    /// cached for these hashes and callers answer from the last synced model.
+    /// An automatic sync failed. The failure is cached for these hashes
+    /// when possible, and callers can answer with the available classpath.
     SyncFailed {
         /// Reason the sync failed, and why the failure couldn't be recorded
         /// when it couldn't.
         error: String,
     },
     /// Build files still match the hashes of a previously failed sync; no new
-    /// sync ran and callers answer from the last synced model.
+    /// sync ran and callers can answer with the available classpath.
     FailedSyncCached {
         /// Reason recorded from the failed sync.
         error: String,
@@ -187,11 +199,13 @@ pub(crate) fn ensure_workspace_trusted(
 }
 
 /// Check whether `.vlie/project.json` matches the workspace's current build
-/// files, automatically running a locked sync in a trusted workspace when
-/// hashes differ (REQ-0678, REQ-0756, REQ-0757).
+/// files and run a locked sync in a trusted workspace when hashes differ
+/// or first-sync mode is enabled (REQ-0678, REQ-0756, REQ-0757).
 ///
-/// - Never-synced workspaces (no `.vlie/project.json`) return
-///   [`ModelSyncOutcome::NotSynced`] and refuse nothing.
+/// - In [`SyncCheckMode::AutoSyncIncludingFirst`], a build descriptor with
+///   no model triggers a first sync if trusted, or returns
+///   [`ModelSyncOutcome::UntrustedUnsynced`] without running the build.
+/// - Other workspaces without a usable model return [`ModelSyncOutcome::NotSynced`].
 /// - Legacy `.vlie/project.json` files without recorded `build_files` hashes
 ///   return [`ModelSyncOutcome::Current`] until the next explicit `vlie sync`.
 /// - When hashes differ in an untrusted workspace, returns
@@ -201,9 +215,8 @@ pub(crate) fn ensure_workspace_trusted(
 ///   after acquiring the lock so two callers never run two syncs.
 /// - Syncs with the tool the published model was synced with, so a root that
 ///   holds both tools' files keeps the one the user chose.
-/// - Answers from the failure `.vlie/sync-run.json` records while the build
-///   files it failed on are unchanged, so repeated calls against an unchanged
-///   broken build run only one sync.
+/// - Reuses the failure recorded in `.vlie/sync-run.json` while the build
+///   files it failed on are unchanged.
 ///
 /// # Errors
 ///
@@ -217,24 +230,38 @@ pub fn ensure_model_current(
     if mode == SyncCheckMode::NoSync {
         return Ok(ModelSyncOutcome::Skipped);
     }
-    let Ok(Some(config)) = load_project_config(root) else {
+    let Ok(config) = load_project_config(root) else {
         return Ok(ModelSyncOutcome::NotSynced);
     };
-    if !inspection::model_freshness(root, &config).is_stale() {
-        return Ok(ModelSyncOutcome::Current);
+    if let Some(config) = &config {
+        if !inspection::model_freshness(root, config).is_stale() {
+            return Ok(ModelSyncOutcome::Current);
+        }
+    } else if mode != SyncCheckMode::AutoSyncIncludingFirst
+        || detect_build_system(root) == BuildSystem::Unknown
+    {
+        return Ok(ModelSyncOutcome::NotSynced);
     }
 
     let build_tool = build_tool_display(
-        selected_build_system(root, options.build_system, Some(&config)),
-        config.build_system.as_deref(),
+        selected_build_system(root, options.build_system, config.as_ref()),
+        config.as_ref().and_then(|c| c.build_system.as_deref()),
     );
-    ensure_workspace_trusted(root, options, build_tool)?;
+    if let Err(error) = ensure_workspace_trusted(root, options, build_tool) {
+        if config.is_none() && error.is_untrusted() {
+            return Ok(ModelSyncOutcome::UntrustedUnsynced { build_tool });
+        }
+        return Err(error);
+    }
 
     let sync_lock = acquire_sync_lock(root)?;
     let published = load_project_config(root)?;
     let current = hashes::collect_build_file_hashes(root, published.as_ref());
     if let Some(latest) = published.as_ref()
-        && latest.build_files.as_ref() == Some(&current)
+        && latest
+            .build_files
+            .as_ref()
+            .is_none_or(|hashes| hashes == &current)
     {
         return Ok(ModelSyncOutcome::Current);
     }
@@ -249,7 +276,11 @@ pub fn ensure_model_current(
     }
 
     let build_system = selected_build_system(root, options.build_system, published.as_ref());
+    let first_sync = config.is_none();
     match run_sync(&sync_lock, root, options, build_system, published) {
+        Ok(new_config) if first_sync => Ok(ModelSyncOutcome::FirstSynced {
+            modules: new_config.modules.len(),
+        }),
         Ok(new_config) => Ok(ModelSyncOutcome::Synced {
             modules: new_config.modules.len(),
         }),

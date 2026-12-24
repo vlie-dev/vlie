@@ -134,7 +134,7 @@ enum Commands {
         #[arg(long, short = 'o', value_name = "FILE")]
         output: Option<PathBuf>,
 
-        /// Skip automatic sync when build files changed; use the last synced model.
+        /// Skip automatic sync and the missing-model hint.
         #[arg(long)]
         no_sync: bool,
 
@@ -860,11 +860,11 @@ fn run() -> i32 {
             }
             let color =
                 color && (output.is_none() || color_choice == vlie::terminal::ColorChoice::Always);
-            let sync_outcome = match project_cli::ensure_model_current(&project_dir, no_sync, quiet)
-            {
-                Ok(outcome) => outcome,
-                Err(e) => return project_cli::report_sync_failure(&e),
-            };
+            let sync_outcome =
+                match project_cli::ensure_model_current(&project_dir, no_sync, quiet, format) {
+                    Ok(outcome) => outcome,
+                    Err(e) => return project_cli::report_sync_failure(&e),
+                };
 
             let phases = install_check_log();
             if watch {

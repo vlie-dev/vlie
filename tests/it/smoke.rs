@@ -2442,3 +2442,267 @@ fn sync_without_a_build() {
     );
     assert!(!tmp.path().join(".vlie/project.json").exists(), "{stderr}");
 }
+
+/// REQ-1113 and REQ-0678: conventional sources are checked with incomplete
+/// classpaths until the first model is published for either supported tool.
+#[cfg(unix)]
+#[test]
+fn check_unsynced_builds_hint_or_sync_according_to_trust() {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    for (tool, descriptor, wrapper) in [
+        ("Maven", "pom.xml", "mvnw"),
+        ("Gradle", "build.gradle", "gradlew"),
+    ] {
+        let config = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        write_unsynced_build_sources(root);
+        let dependency = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("crates/vlie-stubs/tests/fixtures/java-fixtures.jar");
+        fs::copy(dependency, root.join("dependency.jar")).unwrap();
+        let script = first_sync_test_wrapper(root, tool, descriptor);
+        let wrapper = root.join(wrapper);
+        fs::write(&wrapper, script).unwrap();
+        fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let check = |args: &[&str]| {
+            Command::new(crate::vlie_bin())
+                .arg("check")
+                .args(args)
+                .arg(root)
+                .env("XDG_CONFIG_HOME", config.path())
+                .env("VLIE_STORE", "0")
+                .output()
+                .unwrap()
+        };
+        let assert_clean = |output: &std::process::Output| {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            for code in ["J03001", "J03002", "J03006", "J11001", "J13008", "K03001"] {
+                assert!(!stdout.contains(code), "{tool}: {stdout}");
+            }
+            assert!(
+                output.status.success(),
+                "{tool}: {stdout}\n{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        };
+
+        let hint = format!(
+            "vlie: {tool} project has no synced model; run 'vlie sync --trust' \
+             to resolve its dependencies"
+        );
+        let output = check(&[]);
+        assert_clean(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains("Analyzed 7 file(s)"), "{tool}: {stderr}");
+        assert_eq!(
+            stderr.lines().filter(|line| *line == hint).count(),
+            1,
+            "{stderr}"
+        );
+
+        let output = check(&["--format", "agent"]);
+        assert_clean(&output);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let record = stderr
+            .lines()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|record| record["kind"] == "unsynced_build")
+            .unwrap_or_else(|| panic!("{stderr}"));
+        assert_eq!(record["schema_version"], 1);
+        assert_eq!(record["build_tool"], tool);
+        assert_eq!(record["message"], hint);
+        assert!(!root.join(".vlie/sync.lock").exists());
+        assert!(!root.join("runs.log").exists());
+
+        vlie_project::trust_workspace_in(root, Some(&config.path().join("vlie"))).unwrap();
+        let output = check(&["--no-sync"]);
+        assert_clean(&output);
+        assert!(!String::from_utf8_lossy(&output.stderr).contains(&hint));
+        assert!(!root.join("runs.log").exists());
+
+        let output = check(&[]);
+        assert_clean(&output);
+        let model = vlie_project::load_project_config(root).unwrap().unwrap();
+        assert_eq!(
+            model.build_system.as_deref(),
+            Some(tool.to_lowercase().as_str())
+        );
+        assert!(model.build_files.is_some());
+        assert!(root.join("runs.log").exists());
+    }
+}
+
+/// REQ-1114: classpath gating preserves declarations needed to detect a
+/// duplicate class within one unsynced module.
+#[test]
+fn check_reports_duplicate_classes_in_an_unsynced_module() {
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    let sources = root.join("src/main/java/p");
+    std::fs::create_dir_all(&sources).unwrap();
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    std::fs::write(sources.join("One.java"), "package p; class X {}").unwrap();
+    std::fs::write(
+        sources.join("Two.java"),
+        "package p; class X { int field; }",
+    )
+    .unwrap();
+
+    let output = Command::new(crate::vlie_bin())
+        .args(["check", "--no-sync"])
+        .arg(root)
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(stdout.contains("J05001"), "{stdout}");
+}
+
+#[cfg(unix)]
+fn write_unsynced_build_sources(root: &std::path::Path) {
+    for (path, source) in [
+        (
+            "a/src/main/java/p/X.java",
+            "package p; public class X { X() {} }",
+        ),
+        (
+            "a/src/main/java/p/Y.java",
+            "package p; public interface Y { void required(); }",
+        ),
+        (
+            "a/src/main/java/p/ExampleA.java",
+            "package p; class ExampleA { X local = new X(); }",
+        ),
+        (
+            "b/src/main/java/p/X.java",
+            "package p; public class X { X(String name) {} }",
+        ),
+        (
+            "b/src/main/java/p/Y.java",
+            "package p; public interface Y {}",
+        ),
+        (
+            "b/src/main/java/p/Example.java",
+            "package p;\n\
+             import com.example.Dog;\n\
+             import com.example.*;\n\
+             import static com.example.Consts.I;\n\
+             class Example implements Y {\n\
+               Dog dog; Animal animal; X local = new X(\"b\"); int i = I;\n\
+             }",
+        ),
+        (
+            "b/src/main/kotlin/p/KotlinUse.kt",
+            "package p\nimport com.example.Dog\nclass KotlinUse(val dog: Dog)\n",
+        ),
+    ] {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, source).unwrap();
+    }
+}
+
+#[cfg(unix)]
+fn first_sync_test_wrapper(root: &std::path::Path, tool: &str, descriptor: &str) -> String {
+    use std::fs;
+
+    if tool == "Maven" {
+        fs::write(
+            root.join(descriptor),
+            "<project><modelVersion>4.0.0</modelVersion><groupId>fixture</groupId>\
+             <artifactId>example</artifactId><version>1</version><packaging>pom</packaging>\
+             <modules><module>a</module><module>b</module></modules></project>",
+        )
+        .unwrap();
+        for module in ["a", "b"] {
+            fs::write(
+                root.join(module).join(descriptor),
+                format!(
+                    "<project><modelVersion>4.0.0</modelVersion><groupId>fixture</groupId>\
+                     <artifactId>{module}</artifactId><version>1</version><dependencies>\
+                     <dependency><groupId>fixture</groupId><artifactId>dependency</artifactId>\
+                     <version>1</version></dependency></dependencies></project>"
+                ),
+            )
+            .unwrap();
+        }
+        r#"#!/bin/sh
+echo run >> runs.log
+case "$*" in *dependency:list*)
+  for dir in . a b; do
+    mkdir -p "$dir/.vlie"
+    printf '   fixture:dependency:jar:1:compile:%s/dependency.jar\n' \
+      "$PWD" > "$dir/.vlie/dependencies.txt"
+  done
+;; esac
+case "$1" in
+  help:effective-pom)
+    for arg in "$@"; do case "$arg" in -Doutput=*) out="${arg#-Doutput=}";; esac; done
+    cat > "$out" <<EOF
+<projects>
+<project><groupId>fixture</groupId><artifactId>example</artifactId><version>1</version>
+<packaging>pom</packaging><modules><module>a</module><module>b</module></modules>
+<build><directory>$PWD/target</directory></build></project>
+EOF
+    for dir in a b; do
+      cat >> "$out" <<EOF
+<project><groupId>fixture</groupId><artifactId>$dir</artifactId><version>1</version>
+<build><directory>$PWD/$dir/target</directory>
+<sourceDirectory>$PWD/$dir/src/main/java</sourceDirectory></build>
+<dependencies><dependency><groupId>fixture</groupId><artifactId>dependency</artifactId>
+<version>1</version></dependency></dependencies></project>
+EOF
+    done
+    echo '</projects>' >> "$out"
+    ;;
+esac
+"#
+        .to_owned()
+    } else {
+        fs::write(root.join(descriptor), "").unwrap();
+        fs::write(root.join("settings.gradle"), "include 'a', 'b'").unwrap();
+        for module in ["a", "b"] {
+            fs::write(
+                root.join(module).join(descriptor),
+                "plugins { id 'java' }; dependencies { implementation files('../dependency.jar') }",
+            )
+            .unwrap();
+        }
+        let modules = ["a", "b"].map(|module| {
+            let mut source_roots = vec![serde_json::json!({
+                "path": format!("{module}/src/main/java"),
+                "kind": "source",
+                "language": "java",
+            })];
+            if module == "b" {
+                source_roots.push(serde_json::json!({
+                    "path": "b/src/main/kotlin", "kind": "source", "language": "kotlin",
+                }));
+            }
+            serde_json::json!({
+                "id": format!(":{module}"), "path": module,
+                "source_roots": source_roots,
+                "dependencies": [{
+                    "id": "fixture:dependency:1", "group": "fixture", "artifact": "dependency",
+                    "version": "1", "path": root.join("dependency.jar"), "scope": "compile",
+                }]
+            })
+        });
+        let model = serde_json::json!({
+            "version": 2, "build_system": "gradle", "modules": modules,
+        });
+        format!(
+            "#!/bin/sh\necho run >> runs.log\ncase \"$*\" in *vlieProjectModel*)\n\
+             cat > .vlie/sync-output.json <<'EOF'\n{model}\nEOF\n;; esac\n"
+        )
+    }
+}

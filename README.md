@@ -68,7 +68,14 @@ verification with the signer named in the notes (`Windows signer`):
 It fails unless the checksum matches and `vlie.exe` carries a valid Authenticode
 signature, a trusted timestamp, and that signer.
 
-For a Maven or Gradle project you trust:
+For a Maven or Gradle project with no synced model, `vlie check` prints a hint
+to run `vlie sync --trust` if the workspace is untrusted.
+Until a model is available, Vlie suppresses unresolved dependency errors and
+continues to check syntax and other source errors. In a trusted workspace,
+`vlie check` syncs automatically on the first check and after build-file
+changes. Use `--no-sync` to skip automatic sync and the missing-model hint.
+
+To sync a project you trust and then analyze the resulting model:
 
 ```sh
 vlie sync --trust --project-dir /path/to/project

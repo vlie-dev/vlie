@@ -625,15 +625,12 @@ pub struct ClasspathInput {
     pub jars: Arc<[JarEntry]>,
 }
 
-/// Per-file marker: a file in this set was discovered only by
-/// `bootstrap_workspace`'s unconditional workspace-root catch-all — no synced
-/// or convention-detected module named its source root, so it has no
-/// resolved classpath beyond the JDK/Kotlin stdlib wired in unconditionally.
+/// Files whose classpath is incomplete because the workspace-root catch-all
+/// owns them or their Maven or Gradle module was detected by convention
+/// without a loadable synced model.
 ///
-/// A file not in this set is either covered by a real module, or the
-/// workspace was never bootstrapped from a project root at all (gold/unit
-/// tests) — both cases keep every diagnostic. See
-/// `project/specs/SPC-0150-workspace-bootstrap.md`.
+/// A workspace that does not install this input keeps its unresolved-symbol
+/// diagnostics. See `project/specs/SPC-0150-workspace-bootstrap.md`.
 #[salsa::input]
 pub struct ClasspathCompleteness {
     #[returns(ref)]
@@ -641,8 +638,7 @@ pub struct ClasspathCompleteness {
 }
 
 impl ClasspathCompleteness {
-    /// Returns `true` if `file` was discovered only via the catch-all and
-    /// classpath-dependent diagnostics should be suppressed for it.
+    /// Returns whether unresolved-symbol diagnostics should be suppressed for `file`.
     pub fn is_incomplete(self, db: &dyn crate::Db, file: FileId) -> bool {
         self.incomplete(db).contains(&file)
     }

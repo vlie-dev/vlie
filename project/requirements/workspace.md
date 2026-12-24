@@ -42,9 +42,9 @@ When either file a module-dependent check compares has an unknown module, the ch
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/lib.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlie-workspace/src/bootstrap/layout.rs, tests/it/smoke.rs]
 
-When a file's owning module was discovered only by the workspace-root catch-all and contributed zero resolved dependencies, the analyzer MUST NOT report unresolved method, type, or import diagnostics in the file.
+When a file's owning module was discovered only by the workspace-root catch-all or was detected by convention for a Maven or Gradle workspace with no loadable synced model, the analyzer MUST NOT report unresolved method, type, or import diagnostics in the file.
 
 ## REQ-1114
 
@@ -52,7 +52,7 @@ When a file's owning module was discovered only by the workspace-root catch-all 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/lib.rs, crates/vlie-def/src/decl_queries.rs, tests/it/smoke.rs]
 
 For a file marked classpath-incomplete, the analyzer MUST still report syntax, structural, and non-classpath semantic diagnostics.
 
@@ -62,7 +62,7 @@ For a file marked classpath-incomplete, the analyzer MUST still report syntax, s
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/lib.rs, tests/it/smoke.rs]
 
 The classpath-incomplete suppression MUST apply identically to `vlie check` and to the LSP, not only to `check-corpus`.
 

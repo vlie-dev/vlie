@@ -178,6 +178,37 @@ fn ensure_model_current_handles_unsynced_legacy_stale_failed_and_no_sync() {
     assert_eq!(line_count(&runs), 4);
 }
 
+/// REQ-0678: a failed first sync is reused until a build input changes.
+#[test]
+fn first_sync_reuses_failure_until_build_files_change() {
+    let workspace = Workspace::trusted();
+    let root = &workspace.root;
+    let runs = root.join("runs.txt");
+    workspace.write("build.gradle.kts", "BROKEN\n");
+    gradle_wrapper(
+        root,
+        &runs,
+        "if grep -q BROKEN build.gradle.kts; then echo 'broken script' >&2; exit 1; fi",
+        EMPTY_GRADLE_MODEL,
+    );
+    let options = workspace.options();
+    let check =
+        || ensure_model_current(root, &options, SyncCheckMode::AutoSyncIncludingFirst).unwrap();
+
+    let ModelSyncOutcome::SyncFailed { error } = check() else {
+        panic!("the first sync must report the build failure");
+    };
+    assert!(error.contains("broken script"), "{error}");
+    assert!(load_project_config(root).unwrap().is_none());
+    assert_eq!(check(), ModelSyncOutcome::FailedSyncCached { error });
+    assert_eq!(line_count(&runs), 1);
+
+    workspace.write("build.gradle.kts", "plugins { java }\n");
+    assert_eq!(check(), ModelSyncOutcome::FirstSynced { modules: 0 });
+    assert_eq!(check(), ModelSyncOutcome::Current);
+    assert_eq!(line_count(&runs), 2);
+}
+
 /// REQ-1142, REQ-0678: a `pom.xml` Maven can't read fails the sync with
 /// Maven's own reason, leaves the last model as it was, and is answered
 /// from the record by the second check, which runs no Maven.

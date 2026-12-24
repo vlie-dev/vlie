@@ -94,7 +94,7 @@ The caller decides which files reach composition: only files a `DiagnosticScope`
 
 1. **Project-context filters**:
 
-- **Incomplete classpath**: For catch-all workspace files marked in `db.classpath_completeness`, drops classpath-dependent unresolved-symbol codes (`UnresolvedImport`, `UnresolvedName`, `KUnresolvedReference`, etc.) while keeping syntax and structural diagnostics.
+- **Incomplete classpath**: For files marked in `db.classpath_completeness`, drops unresolved-symbol and missing-import-target diagnostics, including missing on-demand packages and missing static-import owners. The input marks catch-all files and convention-detected sources in Maven or Gradle workspaces with no loadable synced model. Syntax and structural diagnostics remain active.
 - **Unbuilt files (`REQ-9760`)**: For files excluded by `db.default_build`, drops `Error`-severity diagnostics and keeps warnings.
 
 1. **Finalization (`finish`)**:
