@@ -32,6 +32,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("vlie-analysis", 8),
     ("vlie-workspace", 9),
     ("vlie-lsp", 10),
+    ("vlie-mcp", 10),
     ("vlie-corpus", 10),
     ("vlie-oracle", 10),
     ("vlie-bench", 11),

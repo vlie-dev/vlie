@@ -147,6 +147,13 @@ to run `vlie sync`, `check` and `fmt`, and what to do after each exit code. To
 install it, copy the `skills/vlie-cli` directory into your agent's skills
 directory.
 
+## MCP protocol preview
+
+Launch `vlie mcp` as a stdio subprocess from the target workspace, or pass
+`--root <DIR>`. The hidden command serves MCP revisions `2026-07-28` and
+`2025-11-25` and exposes `vlie_eval` and `vlie://api`. This build returns an
+unavailable error for script evaluation.
+
 ## Editor integrations
 
 - [VS Code](editors/vscode/README.md) has a platform-specific VSIX with the matching

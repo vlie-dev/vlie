@@ -8,6 +8,7 @@ mod init_cli;
 mod kmp_metadata;
 mod kotlin_source_sets;
 mod lsp_process;
+mod mcp_process;
 mod multiplatform;
 mod smoke;
 mod sync_cli;

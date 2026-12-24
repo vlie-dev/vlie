@@ -3681,6 +3681,7 @@ dependencies = [
  "vlie-hir",
  "vlie-infer",
  "vlie-lsp",
+ "vlie-mcp",
  "vlie-parser",
  "vlie-project",
  "vlie-salsa",
@@ -3957,6 +3958,15 @@ dependencies = [
  "vlie-workspace",
  "xxhash-rust",
  "zip",
+]
+
+[[package]]
+name = "vlie-mcp"
+version = "0.0.1"
+dependencies = [
+ "parking_lot 0.13.0",
+ "serde_json",
+ "vlie-common",
 ]
 
 [[package]]

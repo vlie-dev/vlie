@@ -12,6 +12,7 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 The MCP server MUST NOT send a log message notification for a request that carries no log level.
 
@@ -23,6 +24,7 @@ Under MCP protocol revision 2026-07-28, unsolicited log notifications are forbid
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 Every custom JSON-RPC error code defined by the MCP server MUST lie in the inclusive range `-32000` to `-32019`.
 
@@ -34,6 +36,7 @@ MCP protocol revision 2026-07-28 reserves `-32020` through `-32099` for protocol
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 When a tool call fails for a reason the model can correct, such as a target that matches no declaration or an invalid script argument, the MCP server MUST return a tool result marked as an error (`isError: true`) rather than a JSON-RPC protocol error.
 
@@ -45,6 +48,7 @@ A model sees tool results and can retry with corrected input, whereas a JSON-RPC
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/mcp_process.rs]
 
 `vlie mcp` MUST serve the Model Context Protocol over standard input and standard output (`stdio`).
 
@@ -56,6 +60,7 @@ Local agent hosts launch MCP servers as child processes communicating over stdio
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 Every discovery, listing, and resource-read result returned by the MCP server MUST state its cache lifetime and scope (`ttlMs` and `cacheScope`).
 
@@ -89,6 +94,7 @@ Omitting diagnostics to keep output bounded must never mask errors or turn a fai
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 When an MCP request is invalid, the MCP server MUST answer it with a JSON-RPC error response.
 
@@ -229,6 +235,7 @@ Callers and automated agents retry after a failed run, fix source code after dia
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When a result limit or size bound omits results, the CLI command or MCP tool MUST report how many results were omitted and across how many files on a channel separate from the results themselves (such as standard error for CLI commands or a dedicated summary field or block for MCP).
@@ -314,6 +321,7 @@ Decorative terminal sequences add noise and consume tokens when output is piped 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 The MCP server MUST serve clients speaking MCP protocol revision `2026-07-28` and clients speaking revision `2025-11-25`.
 
@@ -325,6 +333,7 @@ Protocol revision `2026-07-28` removes the mandatory `initialize` handshake requ
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/mcp_process.rs]
 
 When running over the stdio transport, the MCP server MUST write nothing to standard output other than valid MCP protocol messages, directing all logs and diagnostics to standard error.
 
@@ -336,6 +345,7 @@ The MCP stdio transport uses standard output exclusively for framed protocol mes
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 The result of an MCP tool call MUST NOT depend on implicit per-connection state; it MUST depend solely on the target workspace state and the call's own arguments.
 
@@ -347,6 +357,7 @@ MCP protocol revision `2026-07-28` has no protocol-level session, so any state t
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs, tests/it/mcp_process.rs]
 
 The MCP server MUST determine its target workspace from its launch configuration or from an explicit tool argument, and MUST NOT derive its workspace from MCP client roots.
 
@@ -358,6 +369,7 @@ MCP protocol revision `2026-07-28` deprecates client roots in favor of explicit 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 An MCP tool that returns diagnostics MUST include in its structured content the same diagnostic objects produced by the CLI's JSON output format, accompanied by a text rendering of the same results.
 
@@ -380,6 +392,7 @@ Because MCP clients treat tool annotations as untrusted hints rather than enforc
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 An MCP tool that can change files MUST declare itself destructive (`destructiveHint: true`) and not read-only (`readOnlyHint: false`).
 
@@ -391,6 +404,7 @@ MCP tool annotations are client-facing hints rather than an enforcement boundary
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 When a client cancels an MCP request, the server MUST stop that request's work and send no response to it.
 
@@ -402,6 +416,7 @@ Stopping the in-flight work promptly releases workspace analysis resources that 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 A long-running MCP tool MUST send progress notifications only for a request that carries a progress token, and MUST NOT send progress notifications after delivering the request's result.
 
@@ -413,6 +428,7 @@ Clients that do not provide a progress token have no channel to associate or dis
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 Every MCP tool result MUST fit within a server-enforced output size bound.
 
@@ -424,6 +440,7 @@ MCP pagination does not cover tool-call responses and clients impose their own h
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 The MCP server MUST list its tools in the same deterministic order on every `tools/list` call for the same set of tools.
 
@@ -435,6 +452,7 @@ Deterministic tool ordering satisfies the MCP protocol specification and avoids 
 - status: approved
 - revised: 2026-12-19
 - verification: static
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 Every MCP tool name MUST be 1 to 128 characters drawn exclusively from `A-Z`, `a-z`, `0-9`, `_`, `-`, and `.`, and MUST be unique within the server.
 
@@ -738,6 +756,7 @@ The `sarif` output format MUST emit a SARIF 2.1.0 document with one rule per dis
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-mcp/tests/it/conformance.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic batch fix, refactor, and rename) and a single-tool Starlark MCP server (`vlie_eval` paired with an API reference resource) backed by an atomic transactional edit engine supporting `read_only`, `dry_run`, and `commit` modes with in-memory Salsa overlay verification and compare-and-swap rollback. The direct subcommands MUST include `vlie fmt --organize-imports`, which organizes the imports of each selected Java and Kotlin file before formatting it and reports both changes under `--check` and `--diff`.
 
