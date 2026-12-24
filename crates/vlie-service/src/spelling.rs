@@ -16,7 +16,7 @@
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::jvm_names::{JvmName, JvmNameKind};
-use vlie_hir::{DefId, DefKind, ExprId, InferenceResult};
+use vlie_hir::{ConventionSite, ConventionSiteKind, DefId, DefKind, ExprId, InferenceResult};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_resolve::ConventionName;
 use vlie_salsa::{Db, DeclOrigin};
@@ -188,7 +188,8 @@ pub enum NameRole {
     /// `Foo`. A Kotlin operator spells the function it calls nowhere, so
     /// `a + h.plus` names no `plus` it resolves to, an infix call names it
     /// between its operands, and a call of a value, `h.v()`, not at all when
-    /// it resolves to the value's `invoke`.
+    /// it resolves to the value's `invoke`, which
+    /// [`convention_resolutions`] finds at the callee.
     Use,
     /// A declarator that declares it: the name is the first spelling
     /// outside its type, modifiers and annotations, so `Foo foo = foo()`
@@ -298,15 +299,17 @@ impl UseToken {
 pub fn use_token(node: &SyntaxNode, spellings: &Spellings) -> Option<UseToken> {
     name_token(node, spellings, NameRole::Use)
         .map(UseToken::Name)
-        .or_else(|| {
-            operator_tokens(node)
-                .find(|token| {
-                    operator_functions(token.kind())
-                        .iter()
-                        .any(|function| spellings.spells(function.as_str()))
-                })
-                .map(UseToken::Operator)
-        })
+        .or_else(|| operator_use(node, spellings).map(UseToken::Operator))
+}
+
+/// The operator of the expression `node` that calls the function `spellings`
+/// lists.
+pub fn operator_use(node: &SyntaxNode, spellings: &Spellings) -> Option<SyntaxToken> {
+    operator_tokens(node).find(|token| {
+        operator_functions(token.kind())
+            .iter()
+            .any(|function| spellings.spells(function.as_str()))
+    })
 }
 
 /// The operator at `token` when it can call a function by convention: a
@@ -405,7 +408,6 @@ pub(crate) fn raw_resolutions<'db>(
         inference.field_resolutions.get(expr),
         inference.method_ref_resolution(expr),
         inference.call_resolutions.get(expr),
-        inference.operator_resolution(expr),
         inference.constructor_resolution(expr),
         inference.value_callee(expr),
     ]
@@ -415,6 +417,51 @@ pub(crate) fn raw_resolutions<'db>(
     .chain(named)
     .map(|def| def.kind)
     .collect()
+}
+
+/// The functions that the Kotlin operator expression `expr` calls beside its
+/// [`resolutions`]. No name spells one: only [`operator_use`] finds it.
+pub fn operator_resolutions<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    inference: &InferenceResult<'db>,
+    expr: ExprId<'db>,
+) -> impl Iterator<Item = DefKind<'db>> {
+    inference.operator_resolutions_of(expr).map(move |def| {
+        let symbol = crate::symbol::declared_symbol(db, view, &def.kind);
+        crate::navigation::class_property(db, symbol)
+    })
+}
+
+/// The functions that the source at `site` calls by convention without
+/// writing their names, as [`resolutions`] gives them.
+pub fn convention_resolutions<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    inference: &InferenceResult<'db>,
+    site: &ConventionSite<'db>,
+) -> Vec<DefKind<'db>> {
+    use ConventionName as C;
+    let delegate = [C::GetValue, C::SetValue, C::ProvideDelegate];
+    let called = (site.kind == ConventionSiteKind::Unnamed)
+        .then(|| inference.call_resolutions.get(site.expr))
+        .flatten();
+    inference
+        .operator_resolutions_of(site.expr)
+        .chain(called)
+        .map(|def| crate::symbol::declared_symbol(db, view, &def.kind))
+        .filter(|symbol| {
+            let name = def_name(db, vlie_def::ClassViewKey::POOL, symbol);
+            let convention = name.as_deref().and_then(ConventionName::from_name);
+            // One expression can be a delegate and a call of a value.
+            match site.kind {
+                ConventionSiteKind::Delegate => convention.is_some_and(|c| delegate.contains(&c)),
+                ConventionSiteKind::ValueCall => convention == Some(C::Invoke),
+                ConventionSiteKind::Unnamed => !convention.is_some_and(|c| delegate.contains(&c)),
+            }
+        })
+        .map(|symbol| crate::navigation::class_property(db, symbol))
+        .collect()
 }
 
 /// Whether `owner` is declared in Kotlin, source or compiled.

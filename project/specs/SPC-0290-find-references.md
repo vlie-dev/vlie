@@ -135,7 +135,7 @@ flowchart TD
 
 1. **Bloom word-filter pre-screening (`REQ-7431`)**: For each candidate
    file, `word_filter::may_spell` probes the archived Bloom bits in
-   `Table::WordIndex` (format version 4) for the target spellings. On a
+   `Table::WordIndex` (format version 5) for the target spellings. On a
    miss it uses the tracked `file_word_filter` query. `WordFilter` is a
    Bloom filter (`MIN_BITS = 2048`, 4 hash positions via `xxh3_64`
    double hashing, sized at 10 bits per distinct word rounded up to a
@@ -147,7 +147,9 @@ flowchart TD
    operator token can call by convention
    (`spelling::operator_functions`: `plus` and `unaryPlus` for `+`,
    `get` and `set` for `[`, `contains` for `in`), because a file that
-   writes `a + b` never spells `plus`.
+   writes `a + b` never spells `plus`. For the same reason it adds the
+   functions that a `for` loop, a `by` delegate, a destructuring
+   declaration and a call of a value can call (`SPC-0270`).
 2. **Semantic confirmation (`REQ-7433`)**:
 
 - For types and members, `usages::for_key` scans the validated archive
@@ -184,23 +186,32 @@ current archive or a fresh semantic query.
 - **Body references**: Walks every body in
   `navigation::file_bodies(db, file)` (including Java annotation
   element-value bodies per `REQ-1334`), reading `spelling::resolutions`
-  (path, field, method-ref, call, operator, constructor, and type-name
-  and value-callee resolutions from `vlie_infer::inference`). Each
-  reference records `ReferenceKind::Write` if the CST expression is the
-  LHS of an assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the
-  operand of `++`/`--`, and `ReferenceKind::Read` otherwise. An operator
-  that calls a function by convention records `ReferenceKind::Operator`
-  at the operator token. A property a Kotlin class's `ClassInit` body
-  declares as a binding, in the class body or by a `val`/`var`
-  primary-constructor parameter, is mapped by
-  `navigation::class_property` to the class's `DefKind::Property`, so
-  its uses in other properties' initializers and `init` blocks are
-  references of the property. A Kotlin assignment target is inferred
-  like any other operand, so it is a `Write` reference. A Kotlin short
-  template entry such as `"$size"` contributes a read at the identifier
-  range after the template prefix, using the symbol inferred for that
-  entry. A package-qualified Kotlin source property is indexed by the
-  member of the declaring file facade that inference resolves.
+  (path, field, method-ref, call, constructor, type-name, and
+  value-callee resolutions from `vlie_infer::inference`) and
+  `spelling::operator_resolutions`. Each reference records
+  `ReferenceKind::Write` if the CST expression is the LHS of an
+  assignment (`ASSIGN_EXPR`, `KT_ASSIGNMENT_STMT`) or the operand of
+  `++`/`--`, and `ReferenceKind::Read` otherwise. An operator that calls
+  a function by convention records `ReferenceKind::Operator` at the
+  operator token. A construct that calls one without naming it records
+  the same kind at the source `BodySourceMap::convention_sites` gives:
+  the `by` of a delegated property for `provideDelegate`, `getValue` and
+  `setValue`; the iterable of a `for` loop for `iterator`, `hasNext` and
+  `next`; the entry of a destructuring declaration for its `componentN`;
+  and the callee of a call of a value for `invoke`, which is the value's
+  name where the callee has one and the whole callee where it has none.
+  `spelling::convention_resolutions` reads what each site calls. A
+  property a Kotlin class's `ClassInit` body declares as a binding, in
+  the class body or by a `val`/`var` primary-constructor parameter, is
+  mapped by `navigation::class_property` to the class's
+  `DefKind::Property`, so its uses in other properties' initializers and
+  `init` blocks are references of the property. A Kotlin assignment
+  target is inferred like any other operand, so it is a `Write`
+  reference. A Kotlin short template entry such as `"$size"` contributes
+  a read at the identifier range after the template prefix, using the
+  symbol inferred for that entry. A package-qualified Kotlin source
+  property is indexed by the member of the declaring file facade that
+  inference resolves.
 - **Smart-cast ranges**: `FileReferences::smart_casts` yields the name
   ranges a smart cast narrows, for semantic tokens (`SPC-0320`).
   `body_references` derives them body by body: for each expression in
@@ -220,7 +231,7 @@ current archive or a fresh semantic query.
   non-local references into `FileUsages { stamp, usages }` keyed by
   `SymbolId::index_key` (`p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`,
   plus `@<archive-hex>` for library owners). `UsageIndex` stores the
-  list in LMDB `Table::Usage` (format version 12), with separate keys
+  list in LMDB `Table::Usage` (format version 13), with separate keys
   for compilation views of a shared source.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
@@ -293,25 +304,34 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   condition, `..` and `..<`, the `[` of an index expression, and the
   operator of a compound assignment, for the assignment or the value
   function inference selects. The `[` of `a[i] += v` and `a[i]++` is a
-  use of `get` and `set`, and go to definition takes `get`. `==`, `!=`,
-  destructuring, `for` loops and property delegates record no use of the
-  functions they call.
+  use of `get` and `set`, and go to definition takes `get`. `==` and
+  `!=` record no use of the functions they call. Destructuring, `for`
+  loops, property delegates and calls of values write no operator, and
+  record their uses at their convention sites (**Body references**). A
+  function that `operator_resolutions` holds is matched only against an
+  operator token (`spelling::operator_use`), never a name, so a variable
+  spelled `invoke` isn't a use of the `invoke` it reaches by that name.
 - **Shared resolution invariant (`REQ-9929`)**: For ordinary identifier
   tokens, both `navigation::symbol_at` (`in_body`) and
   `references::file_references` (`body_references`) share the inference
-  resolution list in `spelling.rs` (including `constructor_resolution`
-  on `new` expressions and `operator_resolution` on Kotlin operators),
-  normalize its symbols to the declared view, and match the token via
-  `Spellings::of` and `use_token` so definition, find references,
+  resolution lists in `spelling.rs`: `raw_resolutions` (including
+  `constructor_resolution` on `new` expressions) and
+  `operator_resolutions_of` on Kotlin operators. Both normalize the
+  symbols to the declared view and match the token via `Spellings::of`
+  and `use_token` or `operator_use`, so definition, find references,
   highlights, and rename agree on what those expression names denote. A
   Kotlin operator, an index expression and an `in` condition name their
   function with no identifier, so the operator token is the use and an
   operand spelled like the function isn't one. Rename refuses a function
   an operator calls (`SPC-0360`). An infix call's name is its middle
-  identifier, and the call `v()` of a value names the value: a member
+  identifier. The call `v()` of a value names the value: a member
   through `call_resolutions`, a local through
   `InferenceResult::value_callee`, as lowering gives the callee no
-  expression of its own.
+  expression of its own. Find references on the value's `invoke` answers
+  the same range from the call's convention site. Of the convention
+  sites, only the `by` of a delegated property selects its function for
+  definition and highlights, `getValue` first; at any other site the
+  source names something else, which the cursor selects.
 - **Document highlights**: `vlie_service::highlights` marks the
   same-file uses from `file_references` together with the same-file
   declaration focus range (`def_target`), falling back to lexical

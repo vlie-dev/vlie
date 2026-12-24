@@ -13,6 +13,7 @@
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_hir::ExprId;
+use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
@@ -21,6 +22,7 @@ use crate::kotlin_view::holds_null;
 use crate::subtype_checker::SubtypeChecker;
 
 use super::candidate::{Candidate, OwnTypeParams};
+use super::kotlin_call::{KotlinChoice, KotlinSelection};
 
 /// Outcome of resolving one delegate-operator convention by name over a
 /// receiver type. Also reused by [`super::convention`] for the `for`-loop
@@ -32,55 +34,66 @@ pub(super) enum OperatorLookup<'db> {
     /// Candidates exist by name, but none has the convention's required arity
     /// or takes null, which the receiver can be.
     NoneApplicable,
-    /// An applicable candidate was found; carries its resolved return type.
-    Found(InferTy<'db>),
+    /// An applicable candidate was found: its resolved return type, and the
+    /// class members an operator can call that it may be. Overloads that the
+    /// arity can't tell apart are all of them, so that none is renamed away
+    /// from the call.
+    Found(InferTy<'db>, Vec<(TypeId<'db>, u32)>),
     /// Two or more members of the receiver, or extensions in one scope, have
     /// the convention's required arity, with no way to prefer one.
     Ambiguous,
 }
 
 /// Resolve the operator convention `name` over `receiver`, called with
-/// `arity` arguments: the methods of the receiver's type first, its own and
-/// inherited ones, then the extension functions in scope at the expression
-/// `at` whose receiver type takes it.
+/// arguments of the types `args`: the methods of the receiver's type first,
+/// its own and inherited ones, then the extension functions in scope at the
+/// expression `at` whose receiver type takes it.
 ///
-/// A candidate applies by its arity alone. One of the right arity whose
-/// parameter types don't take the arguments still answers, so such a call
-/// goes unreported rather than misreported. Two of the receiver's methods
-/// that apply are ambiguous only when different types declare them, as
-/// overloads one class declares are told apart by their parameter types.
+/// A function without the `operator` modifier answers only where no operator
+/// takes the arity, so it hides none. The argument types choose among
+/// overloads. A lone candidate of the right arity whose parameter types don't
+/// take the arguments still answers, so such a call goes unreported rather
+/// than misreported. Two of the receiver's methods that apply are ambiguous
+/// only when different types declare them.
 pub(super) fn lookup_operator<'db>(
     ctx: &InferenceContext<'db>,
     at: ExprId<'db>,
     receiver: Type<'db>,
     name: &str,
-    arity: usize,
+    args: &[Type<'db>],
 ) -> OperatorLookup<'db> {
-    let TypeKind::Applied { base, args, .. } = receiver.kind(ctx.db) else {
+    let TypeKind::Applied {
+        base,
+        args: type_args,
+        ..
+    } = receiver.kind(ctx.db)
+    else {
         return OperatorLookup::Missing;
     };
+    let arity = args.len();
     let supers = crate::parameterized_supertypes(ctx.db, ctx.view, receiver);
     let members =
-        super::kotlin_call::receiver_members(ctx, *base, args, Some(receiver), &supers, name);
-    let mut applicable = members
+        super::kotlin_call::receiver_members(ctx, *base, type_args, Some(receiver), &supers, name);
+    let applicable: Vec<&Candidate<'db>> = members
         .iter()
         .map(|member| &member.candidate)
-        .filter(|candidate| candidate.takes_arity(arity));
-    if let Some(first) = applicable.next() {
-        let declaring = declaring_type(first);
-        if applicable.any(|other| declaring_type(other) != declaring) {
-            return OperatorLookup::Ambiguous;
-        }
-        return OperatorLookup::Found(InferTy::Resolved(first.result.read(ctx)));
+        .filter(|candidate| candidate.takes_arity(arity))
+        .collect();
+    let operators: Vec<&Candidate<'db>> = applicable
+        .iter()
+        .copied()
+        .filter(|candidate| super::operator_selection::is_operator(ctx, &candidate.name))
+        .collect();
+    if !operators.is_empty() {
+        return member_outcome(ctx, &operators, args);
     }
 
     // Of several extensions of other types that source declares, kotlinc says
     // that none applies, and a lone one is no function of the delegate.
     let mut none_applicable = !members.is_empty() || extensions_named(ctx, at, name) > 1;
-    // Each extension that applies: the receiver type it declares, its result.
-    let mut extensions: Vec<(Type<'db>, Type<'db>)> = Vec::new();
+    let mut extensions: Vec<Extension<'db>> = Vec::new();
     for name in super::call::extensions_in_scope(ctx, at, name, receiver) {
-        if let vlie_resolve::ResolvedName::Local(binding) = name {
+        if let ResolvedName::Local(binding) = name {
             if let Some(InferTy::Resolved(ty)) = ctx.binding_types.get(&binding)
                 && let TypeKind::Function {
                     receiver: Some(formal),
@@ -90,7 +103,12 @@ pub(super) fn lookup_operator<'db>(
                 } = ty.kind(ctx.db)
             {
                 if params.len() == arity {
-                    extensions.push((*formal, *ret));
+                    extensions.push(Extension {
+                        formal: *formal,
+                        result: *ret,
+                        candidate: None,
+                        operator: true,
+                    });
                 } else {
                     none_applicable = true;
                 }
@@ -113,24 +131,199 @@ pub(super) fn lookup_operator<'db>(
             continue;
         };
         if extension.takes_arity(arity + 1) {
-            extensions.push((formal, result));
+            let operator = super::operator_selection::is_operator(ctx, &name);
+            extensions.push(Extension {
+                formal,
+                result,
+                candidate: Some(extension),
+                operator,
+            });
         } else {
             none_applicable = true;
         }
     }
-    let most_specific = |&&(formal, _): &&(Type<'db>, Type<'db>)| {
-        extensions
-            .iter()
-            .all(|&(other, _)| receiver_is_as_specific(ctx, formal, other))
-    };
-    match (extensions.as_slice(), none_applicable) {
-        ([], true) => OperatorLookup::NoneApplicable,
-        ([], false) => OperatorLookup::Missing,
-        _ => match extensions.iter().find(most_specific) {
-            Some(&(_, result)) => OperatorLookup::Found(InferTy::Resolved(result)),
-            None => OperatorLookup::Ambiguous,
-        },
+    if extensions.iter().any(|extension| extension.operator) {
+        extensions.retain(|extension| extension.operator);
+    } else if !applicable.is_empty() {
+        return member_outcome(ctx, &applicable, args);
     }
+    if extensions.is_empty() {
+        return if none_applicable {
+            OperatorLookup::NoneApplicable
+        } else {
+            OperatorLookup::Missing
+        };
+    }
+    extension_outcome(ctx, receiver, &extensions, args)
+}
+
+/// What the methods `candidates`, which take the arity, answer a convention
+/// call with arguments of the types `args`.
+fn member_outcome<'db>(
+    ctx: &InferenceContext<'db>,
+    candidates: &[&Candidate<'db>],
+    args: &[Type<'db>],
+) -> OperatorLookup<'db> {
+    let selected = select_overloads(ctx, candidates, args);
+    // kotlinc takes none of them; one still gives the call its type.
+    let pool = if selected.is_empty() {
+        candidates
+    } else {
+        &selected
+    };
+    let Some(first) = pool.first() else {
+        return OperatorLookup::Missing;
+    };
+    let declaring = declaring_type(first);
+    if pool.iter().any(|other| declaring_type(other) != declaring) {
+        return OperatorLookup::Ambiguous;
+    }
+    let functions = selected
+        .iter()
+        .filter_map(|candidate| operator_member(ctx, &candidate.name))
+        .collect();
+    OperatorLookup::Found(InferTy::Resolved(first.result.read(ctx)), functions)
+}
+
+/// What the extensions `extensions`, which take the arity, answer a
+/// convention call on `receiver` with arguments of the types `args`.
+fn extension_outcome<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: Type<'db>,
+    extensions: &[Extension<'db>],
+    args: &[Type<'db>],
+) -> OperatorLookup<'db> {
+    let full_args: Vec<Type<'db>> = std::iter::once(receiver)
+        .chain(args.iter().copied())
+        .collect();
+    // A lone extension answers whatever its parameters, as a lone method does.
+    let mut pool: Vec<&Extension<'db>> = extensions.iter().collect();
+    let mut none_takes = false;
+    if pool.len() > 1 {
+        let applicable: Vec<&Extension<'db>> = extensions
+            .iter()
+            .filter(|extension| {
+                extension
+                    .candidate
+                    .as_ref()
+                    .is_none_or(|candidate| applies(ctx, candidate, &full_args))
+            })
+            .collect();
+        none_takes = applicable.is_empty();
+        if !none_takes {
+            pool = applicable;
+        }
+    }
+    let best: Vec<&Extension<'db>> = pool
+        .iter()
+        .copied()
+        .filter(|one| {
+            pool.iter()
+                .all(|other| receiver_is_as_specific(ctx, one.formal, other.formal))
+        })
+        .collect();
+    let candidates: Vec<&Candidate<'db>> = best
+        .iter()
+        .filter_map(|extension| extension.candidate.as_ref())
+        .collect();
+    let selected = if none_takes {
+        Vec::new()
+    } else {
+        select_overloads(ctx, &candidates, &full_args)
+    };
+    let chosen = best.iter().find(|extension| {
+        extension.candidate.as_ref().is_some_and(|candidate| {
+            selected
+                .first()
+                .is_some_and(|first| first.name == candidate.name)
+        })
+    });
+    let Some(first) = chosen.or_else(|| best.first()) else {
+        return OperatorLookup::Ambiguous;
+    };
+    let functions = selected
+        .iter()
+        .filter_map(|candidate| operator_member(ctx, &candidate.name))
+        .collect();
+    OperatorLookup::Found(InferTy::Resolved(first.result), functions)
+}
+
+/// Whether `candidate` takes arguments of the types `args`.
+fn applies<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &Candidate<'db>,
+    args: &[Type<'db>],
+) -> bool {
+    KotlinSelection::among(ctx, vec![candidate.clone()], args, &[])
+        .applicable_candidate()
+        .is_some()
+}
+
+/// The candidates of `candidates` that a call with arguments of the types
+/// `args` may call: the most specific one that takes them, each that does
+/// where inference can't prefer one, or none. A lone candidate is that of
+/// the call whatever it takes.
+fn select_overloads<'a, 'db>(
+    ctx: &InferenceContext<'db>,
+    candidates: &[&'a Candidate<'db>],
+    args: &[Type<'db>],
+) -> Vec<&'a Candidate<'db>> {
+    if candidates.len() < 2 {
+        return candidates.to_vec();
+    }
+    let applicable: Vec<&Candidate<'db>> = candidates
+        .iter()
+        .copied()
+        .filter(|candidate| applies(ctx, candidate, args))
+        .collect();
+    let lists = applicable
+        .iter()
+        .map(|&candidate| candidate.clone())
+        .collect();
+    let selection = KotlinSelection::among(ctx, lists, args, &[]);
+    let arg_tys: Vec<InferTy<'db>> = args.iter().copied().map(InferTy::Resolved).collect();
+    match super::kotlin_call::kotlin_choice(ctx, &selection, &arg_tys, None) {
+        KotlinChoice::One(one) => applicable
+            .iter()
+            .copied()
+            .filter(|candidate| candidate.name == one.name)
+            .collect(),
+        KotlinChoice::None | KotlinChoice::Several | KotlinChoice::Undecided => applicable,
+    }
+}
+
+/// An extension that takes the arity of a convention call.
+struct Extension<'db> {
+    /// The receiver type it declares.
+    formal: Type<'db>,
+    /// Its result on the call's receiver.
+    result: Type<'db>,
+    /// The function, `None` for a local value of a function type.
+    candidate: Option<Candidate<'db>>,
+    /// Whether an operator can call it.
+    operator: bool,
+}
+
+/// The class member `name` is, when an operator can call it.
+fn operator_member<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<(TypeId<'db>, u32)> {
+    super::operator_selection::is_operator(ctx, name)
+        .then(|| super::call::called_member(ctx, name))
+        .flatten()
+}
+
+/// Record `functions` as ones the delegated property of `delegate` calls.
+fn record_delegate_operators<'db>(
+    ctx: &mut InferenceContext<'db>,
+    delegate: ExprId<'db>,
+    functions: Vec<(TypeId<'db>, u32)>,
+) {
+    ctx.delegate_operators
+        .entry(delegate)
+        .or_default()
+        .extend(functions);
 }
 
 /// How many extension functions of source files `name` means at the expression
@@ -315,6 +508,16 @@ pub(super) fn push_ambiguity_error<'db>(
     ));
 }
 
+/// The type of the instance the property under inference is read through:
+/// the receiver of an extension property, or the class of a member one.
+fn this_ref_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
+    super::receivers::extension_type(ctx, None).or_else(|| {
+        vlie_hir::inner_class_type_id(ctx.db, ctx.func)
+            .or_else(|| super::resolve::enclosing_owner_type_id(ctx))
+            .map(|owner| super::resolve::identity_class_type(ctx, owner))
+    })
+}
+
 /// Validate a delegated property's `by <expr>` against the delegate operator
 /// contract and return the type to bind the property to. `kinds` selects which
 /// cards the contract violations are reported under — the local or
@@ -336,6 +539,7 @@ pub(super) fn check_delegate_contract<'db>(
     is_mutable: bool,
     declared: Option<&InferTy<'db>>,
     kinds: DelegateContractKinds,
+    is_property: bool,
 ) -> Option<InferTy<'db>> {
     let delegate_ty = ctx.expr_ty(delegate_expr);
     let InferTy::Resolved(delegate_type) = delegate_ty else {
@@ -345,21 +549,48 @@ pub(super) fn check_delegate_contract<'db>(
         return None;
     }
     let range = ctx.expr_diagnostic_range(delegate_expr);
+    // A body typed again keeps only its last selection.
+    ctx.delegate_operators.remove(&delegate_expr);
+    // `thisRef` and `property`: the instance a property is read through, or
+    // `null` for one with none, and the property itself. `Nothing` stands for
+    // the latter, so that it rules out no overload.
+    let this_ref = is_property
+        .then(|| this_ref_type(ctx))
+        .flatten()
+        .unwrap_or_else(|| Type::new_never(ctx.db, Nullability::Nullable));
+    let property = Type::new_never(ctx.db, Nullability::NotNull);
     // `provideDelegate(thisRef, property): OperatorDelegate`, if present and
     // applicable, redirects `getValue`/`setValue` resolution to its return
     // type instead of the delegate expression's own type.
-    let accessors = match lookup_operator(ctx, delegate_expr, delegate_type, "provideDelegate", 2) {
-        OperatorLookup::Found(InferTy::Resolved(provided)) => match provided.kind(ctx.db) {
-            TypeKind::Applied { .. } => provided,
-            TypeKind::Error => return None,
-            _ => delegate_type,
-        },
+    let provide_args = [this_ref, property];
+    let provided = lookup_operator(
+        ctx,
+        delegate_expr,
+        delegate_type,
+        "provideDelegate",
+        &provide_args,
+    );
+    let accessors = match provided {
+        OperatorLookup::Found(InferTy::Resolved(provided), functions) => {
+            record_delegate_operators(ctx, delegate_expr, functions);
+            match provided.kind(ctx.db) {
+                TypeKind::Applied { .. } => provided,
+                TypeKind::Error => return None,
+                _ => delegate_type,
+            }
+        }
         // kotlinc takes the delegate itself where `provideDelegate` doesn't
         // resolve, an ambiguous one included.
         _ => delegate_type,
     };
 
-    let get_ty = match lookup_operator(ctx, delegate_expr, accessors, "getValue", 2) {
+    let get_ty = match lookup_operator(
+        ctx,
+        delegate_expr,
+        accessors,
+        "getValue",
+        &[this_ref, property],
+    ) {
         OperatorLookup::Missing => {
             push_contract_error(ctx, kinds.missing, range, &["getValue"]);
             None
@@ -372,7 +603,10 @@ pub(super) fn check_delegate_contract<'db>(
             push_ambiguity_error(ctx, range, "getValue");
             None
         }
-        OperatorLookup::Found(ty) => Some(ty),
+        OperatorLookup::Found(ty, functions) => {
+            record_delegate_operators(ctx, delegate_expr, functions);
+            Some(ty)
+        }
     };
 
     let monomorphic = |ty: &Type<'db>| {
@@ -395,7 +629,12 @@ pub(super) fn check_delegate_contract<'db>(
     }
 
     if is_mutable {
-        match lookup_operator(ctx, delegate_expr, accessors, "setValue", 3) {
+        let value = declared.or(get_ty.as_ref()).map_or_else(
+            || Type::new_error(ctx.db),
+            |ty| super::overload::arg_type(ctx, ty),
+        );
+        let set_args = [this_ref, property, value];
+        match lookup_operator(ctx, delegate_expr, accessors, "setValue", &set_args) {
             OperatorLookup::Missing => {
                 push_contract_error(ctx, kinds.missing, range, &["setValue"]);
             }
@@ -405,7 +644,9 @@ pub(super) fn check_delegate_contract<'db>(
             OperatorLookup::Ambiguous => {
                 push_ambiguity_error(ctx, range, "setValue");
             }
-            OperatorLookup::Found(_) => {}
+            OperatorLookup::Found(_, functions) => {
+                record_delegate_operators(ctx, delegate_expr, functions);
+            }
         }
     }
 

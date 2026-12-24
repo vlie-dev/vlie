@@ -289,8 +289,10 @@ fn renamable<'db>(
     }
     // `a + b` calls a function of the name `plus` and no other. Only a
     // function of such a name is searched for the operators that call it.
-    let is_convention = def_name(db, view, &symbol)
-        .is_some_and(|name| vlie_resolve::ConventionName::from_name(&name).is_some());
+    let is_convention = def_name(db, view, &symbol).is_some_and(|name| {
+        vlie_resolve::ConventionName::from_name(&name).is_some()
+            || vlie_resolve::is_component_name(&name)
+    });
     if is_convention
         && renamed_references(db, view, symbol).any(|(r, _)| r.kind == ReferenceKind::Operator)
     {

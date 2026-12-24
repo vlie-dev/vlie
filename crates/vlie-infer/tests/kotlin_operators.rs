@@ -6,7 +6,7 @@
 //! the function it resolved to, so the selection is checked here.
 
 use vlie_hir::DefKind;
-use vlie_salsa::TestDb;
+use vlie_salsa::{Db, SourceFile, TestDb};
 
 /// What inference says of the last expression spelled `text` in `source`: the
 /// function it calls, as the simple name of the class that declares it, the
@@ -35,7 +35,8 @@ fn operator(source: &str, text: &str) -> (Option<String>, Option<String>) {
     let result = vlie_infer::inference(db, func);
     // The target of `a[i] += v` calls `get`, whose type it has, and `set`.
     let function = result
-        .operator_resolution(expr)
+        .operator_resolutions_of(expr)
+        .next()
         .or_else(|| result.call_resolutions.get(expr))
         .map(|def| {
             let DefKind::Function(called) = def.kind else {
@@ -45,10 +46,7 @@ fn operator(source: &str, text: &str) -> (Option<String>, Option<String>) {
                 .member(db, called.index)
                 .expect("a member");
             let location = member.source_location.expect("a declaration in the source");
-            let parse = vlie_parser::queries::expanded_cst(db, file);
-            let root = vlie_parser::SyntaxNode::new_root(parse.green().clone());
-            let nodes = vlie_def::declaration_nodes(&root, vlie_common::Language::Kotlin);
-            let declaration = nodes[location.ast_id.0 as usize].to_string();
+            let declaration = declaration(db, file, location.ast_id.0);
             let owner = called.owner.fqn(db);
             let owner = owner.class_path.last().expect("a class name");
             format!("{owner}: {}", declaration.trim())
@@ -58,6 +56,14 @@ fn operator(source: &str, text: &str) -> (Option<String>, Option<String>) {
         printer.display_type(ty)
     });
     (function, ty)
+}
+
+/// The source of the declaration `ast_id` of `file`.
+fn declaration(db: &dyn Db, file: SourceFile, ast_id: u32) -> String {
+    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let root = vlie_parser::SyntaxNode::new_root(parse.green().clone());
+    let nodes = vlie_def::declaration_nodes(&root, vlie_common::Language::Kotlin);
+    nodes[ast_id as usize].to_string().trim().to_string()
 }
 
 /// The operators of `V`, each with a result of its own type, declared by
@@ -420,4 +426,121 @@ fn an_operator_reads_the_type_an_assignment_gives_its_operand() {
         let function = operator(&source, text).0;
         assert!(function.is_some_and(|f| f.starts_with("V: ")), "`{body}`");
     }
+}
+
+/// The declarations of the functions recorded for the delegate expression
+/// `text`.
+fn delegate_calls(source: &str, text: &str) -> Vec<String> {
+    let mut db = TestDb::new();
+    let (file, _) = db.add_kotlin(source);
+    db.seal_workspace();
+    let db = db.db();
+    let offset = source
+        .find(text)
+        .unwrap_or_else(|| panic!("no `{text}` in the source"));
+    for func in vlie_hir::file_functions(db, file) {
+        let body = vlie_hir::function_body(db, func);
+        let Some(site) = body.source_map.convention_sites.iter().find(|site| {
+            site.kind == vlie_hir::ConventionSiteKind::Delegate
+                && usize::from(site.range.start()) == offset
+        }) else {
+            continue;
+        };
+        return vlie_infer::inference(db, func)
+            .operator_resolutions_of(site.expr)
+            .map(|def| {
+                let DefKind::Function(called) = def.kind else {
+                    panic!("`{text}` calls no function");
+                };
+                let member = vlie_def::type_decl(db, called.owner)
+                    .member(db, called.index)
+                    .unwrap_or_else(|| panic!("`{text}` calls a missing member"));
+                let location = member.source_location.expect("a declaration in the source");
+                declaration(db, file, location.ast_id.0)
+            })
+            .collect();
+    }
+    panic!("no delegate at `{text}`");
+}
+
+/// REQ-9930: a delegated property records each accessor operator it calls,
+/// and no function that lacks the modifier.
+#[test]
+fn a_delegated_property_records_its_accessor_operators() {
+    let source = "class D {\n  \
+        operator fun provideDelegate(t: Any?, p: Any) = this\n  \
+        operator fun getValue(t: Any?, p: Any) = 1\n  \
+        operator fun setValue(t: Any?, p: Any, v: Int) {}\n\
+        }\n\
+        class Plain { fun getValue(t: Any?, p: Any) = 1 }\n\
+        fun f() {\n  var x by D()\n  val y by Plain()\n}\n";
+    assert_eq!(
+        delegate_calls(source, "by D"),
+        [
+            "operator fun provideDelegate(t: Any?, p: Any) = this",
+            "operator fun getValue(t: Any?, p: Any) = 1",
+            "operator fun setValue(t: Any?, p: Any, v: Int) {}",
+        ]
+    );
+    assert_eq!(delegate_calls(source, "by Plain"), [] as [&str; 0]);
+}
+
+/// REQ-9930: the argument types choose the accessor among overloads, and one
+/// that can't take them isn't called.
+#[test]
+fn a_delegated_property_selects_its_accessor_overload() {
+    let source = "class Owner\n\
+        class D {\n  \
+        operator fun getValue(t: Any?, p: Any) = 1\n  \
+        operator fun getValue(t: Owner, p: Any) = 2\n  \
+        operator fun setValue(t: Any?, p: Any, v: Int) {}\n  \
+        operator fun setValue(t: Any?, p: Any, v: String) {}\n\
+        }\n\
+        class Holder { val a by D() }\n\
+        fun f() {\n  var b by D()\n}\n\
+        class Other { var c: Int by D() }\n";
+    assert_eq!(
+        delegate_calls(source, "by D() }"),
+        ["operator fun getValue(t: Any?, p: Any) = 1"]
+    );
+    assert_eq!(
+        delegate_calls(source, "by D()\n}"),
+        [
+            "operator fun getValue(t: Any?, p: Any) = 1",
+            "operator fun setValue(t: Any?, p: Any, v: Int) {}",
+        ]
+    );
+    let owner = source
+        .replace("class Holder", "class Owner2")
+        .replace("class Owner\n", "open class Owner\n")
+        .replace("class Owner2 {", "class Holder : Owner() {");
+    assert_eq!(
+        delegate_calls(&owner, "by D() }"),
+        ["operator fun getValue(t: Owner, p: Any) = 2"]
+    );
+}
+
+/// REQ-9930: a method without the modifier hides no extension operator.
+#[test]
+fn a_plain_method_hides_no_extension_accessor() {
+    let source = "class D { fun getValue(t: Any?, p: Any) = 1 }\n\
+        operator fun D.getValue(t: Any?, p: Any) = 2\n\
+        fun f() {\n  val x by D()\n}\n";
+    assert_eq!(
+        delegate_calls(source, "by D()"),
+        ["operator fun D.getValue(t: Any?, p: Any) = 2"]
+    );
+}
+
+/// REQ-9930: the argument types choose among extension accessors too.
+#[test]
+fn a_delegated_property_selects_its_extension_accessor() {
+    let source = "class Owner\nclass D\n\
+        operator fun D.getValue(t: Any?, p: Any) = 1\n\
+        operator fun D.getValue(t: Owner, p: Any) = 2\n\
+        fun f() {\n  val x by D()\n}\n";
+    assert_eq!(
+        delegate_calls(source, "by D()"),
+        ["operator fun D.getValue(t: Any?, p: Any) = 1"]
+    );
 }

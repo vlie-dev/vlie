@@ -20,10 +20,11 @@ use super::kind::{is_kt_type, kt_compound_assign_op, kt_type_ref};
 use super::{
     Destructured, lower_kt_block, lower_kt_block_contents_then, lower_kt_destructuring_component,
     lower_kt_property_decl, lower_kt_property_decl_destructuring, lower_param, lower_stmt_or_expr,
+    significant_range,
 };
 use crate::{
-    Binding, CatchClause, Expr, ExprId, Literal, LiteralKind, MatchArm, Pat, PatId, Stmt, StmtId,
-    UnaryOp,
+    Binding, CatchClause, ConventionSiteKind, Expr, ExprId, Literal, LiteralKind, MatchArm, Pat,
+    PatId, Stmt, StmtId, UnaryOp,
 };
 
 /// Allocate an empty `Expr::Block` with no source pointer, used as the HIR body for
@@ -106,6 +107,13 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
         },
         None,
     );
+    let iterable_range = iterable_node.as_ref().and_then(significant_range);
+    let call_site = |ctx: &mut LoweringCtx<'db>, call: ExprId<'db>| {
+        if let Some(range) = iterable_range {
+            ctx.record_convention_site(call, range, ConventionSiteKind::Unnamed);
+        }
+    };
+    call_site(ctx, iter_call);
     // The iterator is bound once, before the loop, to a binding no name
     // lookup finds, so a source `` `$iter` `` still names its own local; each
     // step reads the binding and reports at the iterable, the source text it
@@ -121,10 +129,12 @@ pub(super) fn lower_kt_for_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
             type_args: Box::new([]),
             outer: None,
         };
-        match iterable_node.as_ref() {
+        let call = match iterable_node.as_ref() {
             Some(site) => ctx.alloc_expr_reported_at(call, site),
             None => ctx.alloc_expr(call, None),
-        }
+        };
+        call_site(ctx, call);
+        call
     };
     let has_next_call = step_call(ctx, "hasNext");
     let test = break_unless(ctx, has_next_call);

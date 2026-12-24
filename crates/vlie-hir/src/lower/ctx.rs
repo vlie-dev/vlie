@@ -8,7 +8,7 @@ use text_size::TextRange;
 use vlie_parser::SyntaxNode;
 
 use crate::scopes::{BodyScopes, PatternIntroduction, ScopeData, ScopeKind};
-use crate::source_map::CstPtr;
+use crate::source_map::{ConventionSite, ConventionSiteKind, CstPtr};
 use crate::{
     AnonMethodInfo, AnonymousClassInfo, Binding, BindingId, Body, BodySourceMap, BodyWithSourceMap,
     Expr, ExprId, FunctionLoc, Label, LabelId, LocalClassInfo, Pat, PatId, Stmt, StmtId, TypeRef,
@@ -403,6 +403,19 @@ impl<'db> LoweringCtx<'db> {
         }
         self.record_expr_scope(id);
         id
+    }
+
+    /// Record that the source at `range` calls a Kotlin convention function
+    /// through `expr` without writing the function's name.
+    pub(crate) fn record_convention_site(
+        &mut self,
+        expr: ExprId<'db>,
+        range: rowan::TextRange,
+        kind: ConventionSiteKind,
+    ) {
+        self.source_map
+            .convention_sites
+            .push(ConventionSite { expr, range, kind });
     }
 
     /// A synthetic expression lowering adds for source text another

@@ -361,9 +361,12 @@ pub struct InferenceExtras<'db> {
     /// expression's type: the `compareTo` of a comparison, the `inc` or `dec`
     /// of an increment or a decrement, the function a compound assignment
     /// selects, and the `set` of an indexed assignment, keyed by the indexed
-    /// target. An operator typed as the call it stands for is in
-    /// [`InferenceResult::call_resolutions`].
-    pub operator_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+    /// target. It also holds the `provideDelegate`, `getValue` and `setValue`
+    /// of a delegated property, keyed by the delegate expression, and the
+    /// `invoke` that a call naming a value reaches. An operator typed as the
+    /// call it stands for is in [`InferenceResult::call_resolutions`].
+    /// Sorted by expression, which can call several functions.
+    pub operator_resolutions: Box<[(ExprId<'db>, DefId<'db>)]>,
     /// The Kotlin lambda arguments a `callsInPlace` contract of the chosen
     /// callee runs at least once, `EXACTLY_ONCE` or `AT_LEAST_ONCE`, before
     /// the call completes.
@@ -785,21 +788,26 @@ impl<'db> InferenceResult<'db> {
         extras.converted_lambda_params.get(lambda).copied()
     }
 
-    /// Returns the function the Kotlin operator `expr` calls when the
-    /// expression doesn't take its type from it (see
-    /// [`InferenceExtras::operator_resolutions`]), if any.
-    #[inline]
-    pub fn operator_resolution(&self, expr: ExprId<'db>) -> Option<&DefId<'db>> {
-        self.extras.as_deref()?.operator_resolutions.get(expr)
+    /// Returns the functions the Kotlin expression `expr` calls by convention
+    /// without taking its type from them (see
+    /// [`InferenceExtras::operator_resolutions`]).
+    pub fn operator_resolutions_of(&self, expr: ExprId<'db>) -> impl Iterator<Item = &DefId<'db>> {
+        let all = self.operator_resolutions();
+        let key = expr.key_u32();
+        let start = all.partition_point(|(id, _)| id.key_u32() < key);
+        all[start..]
+            .iter()
+            .take_while(move |(id, _)| *id == expr)
+            .map(|(_, def)| def)
     }
 
-    /// Returns every `(ExprId, DefId)` pair [`Self::operator_resolution`]
+    /// Returns every `(ExprId, DefId)` pair [`Self::operator_resolutions_of`]
     /// answers from, in ascending expression order.
     #[inline]
     pub fn operator_resolutions(&self) -> &[(ExprId<'db>, DefId<'db>)] {
         self.extras
             .as_deref()
-            .map_or(&[], |e| e.operator_resolutions.as_slice())
+            .map_or(&[], |e| &e.operator_resolutions)
     }
 
     /// The receiver of the function literal whose body's scope is `scope`

@@ -344,17 +344,10 @@ fn conventions(token: &str) -> &'static [ConventionName] {
     }
 }
 
-/// Whether `name` is one of the `componentN` functions a destructuring
-/// declaration calls.
-fn is_component(name: &str) -> bool {
-    name.strip_prefix("component")
-        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-}
-
 /// Whether a language construct can call a function named `name` by
 /// convention, without spelling the name.
 fn is_convention(name: &str) -> bool {
-    ConventionName::from_name(name).is_some() || is_component(name)
+    ConventionName::from_name(name).is_some() || vlie_resolve::is_component_name(name)
 }
 
 fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
@@ -379,7 +372,7 @@ fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
             Item::Class(_) | Item::TypeAlias(_) => {}
             Item::Function(function) => {
                 callables.push(NameKey::of(function.name.as_str()));
-                if is_component(function.name.as_str()) {
+                if vlie_resolve::is_component_name(function.name.as_str()) {
                     callables.push(NameKey::component());
                 }
             }

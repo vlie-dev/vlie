@@ -458,6 +458,11 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
   the body as the function's type.
 - `block_braces`: the offset of the `{` of each `Expr::Block` written
   with braces (a lambda literal's body records none).
+- `convention_sites`: each `ConventionSite` pairs an expression with the
+  source that calls its convention function and a `ConventionSiteKind`
+  (`Delegate`, `ValueCall` or `Unnamed`). Every call that writes a
+  callee name has a `ValueCall` site at it, and inference decides
+  whether the name is a value's.
 - Diagnostic positioning and semantic metadata maps: `report_sites`
   (where a synthetic node such as enhanced-`for` `next`, implicit
   `super`, or TWR `close` reports diagnostics), `catch_keywords`,
@@ -742,12 +747,15 @@ uses the entry's original index, including skipped underscore entries.
   `$destructured` binding, as `$iter` is one, and each component is a
   `Stmt::Let` of a `componentN` call (or field access for name-based
   destructuring) on its own `Expr::LocalRef` to it, reported at the
-  value through `report_sites`; `_` emits nothing. Local `fun` lowers to
-  `Stmt::Let` of `Expr::Lambda` (`REQ-8138`), whose name is in scope in
-  its own body. A local or anonymous function keeps its written return
-  type in `return_type` and its receiver type, its type parameters with
-  their `where` bounds, its parameters' default values and its `vararg`
-  parameter in `Lambda::signature` (`REQ-6885`).
+  value through `report_sites`; `_` emits nothing. Lowering records in
+  `BodySourceMap::convention_sites` where source calls a convention
+  function without naming it: a `by`, a `for` loop's iterable, a
+  destructuring entry and the callee of a call of a value (`SPC-0290`).
+  Local `fun` lowers to `Stmt::Let` of `Expr::Lambda` (`REQ-8138`),
+  whose name is in scope in its own body. A local or anonymous function
+  keeps its written return type in `return_type` and its receiver type,
+  its type parameters with their `where` bounds, its parameters' default
+  values and its `vararg` parameter in `Lambda::signature` (`REQ-6885`).
   `BodySourceMap::implicit_return_funs` holds each local `fun` and `fun`
   expression with an expression body and no declared return type, with
   the end of its parameter list, or `None` when it has no parameter

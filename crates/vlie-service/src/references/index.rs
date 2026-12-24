@@ -16,7 +16,10 @@ use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use crate::navigation::{
     enclosing_class_path, is_qualified_name, is_type_arguments, name_segments, qualified_symbol,
 };
-use crate::spelling::{Spellings, UseToken, resolutions, use_token};
+use crate::spelling::{
+    Spellings, UseToken, convention_resolutions, operator_resolutions, operator_use, resolutions,
+    use_token,
+};
 
 /// How a reference uses its symbol.
 #[derive(
@@ -274,6 +277,11 @@ fn body_references<'db>(
                 expected_classes(db, file, &body, &inference),
             )
         });
+        for site in &body.source_map.convention_sites {
+            for symbol in convention_resolutions(db, view, &inference, site) {
+                found.insert((symbol, site.range, ReferenceKind::Operator));
+            }
+        }
         let narrowed: FxHashSet<_> = inference.smart_casts().iter().copied().collect();
         for (ptr, &expr) in body.source_map.expr_map.iter() {
             // Lowering maps a short Kotlin template entry to the name
@@ -300,14 +308,22 @@ fn body_references<'db>(
                 continue;
             }
             let symbols = resolutions(db, view, &inference, expr);
+            let mut operators = operator_resolutions(db, view, &inference, expr).peekable();
             let smart_cast = narrowed.contains(&expr);
             // Most expressions resolve to nothing and need no node.
-            if symbols.is_empty() && !smart_cast {
+            if symbols.is_empty() && operators.peek().is_none() && !smart_cast {
                 continue;
             }
             let Some(node) = ptr.to_node(root) else {
                 continue;
             };
+            for symbol in operators {
+                if let Some(token) = spellings_of(db, &mut spellings, symbol)
+                    .and_then(|spellings| operator_use(&node, spellings))
+                {
+                    found.insert((symbol, token.text_range(), ReferenceKind::Operator));
+                }
+            }
             let mut named = false;
             for symbol in symbols {
                 // A Java call names a Kotlin property by its accessor, and a
@@ -521,8 +537,9 @@ pub(crate) mod tests {
         );
     }
 
-    /// REQ-9905: an infix call spells its function between its operands,
-    /// and a call of a value spells the value and not its `invoke`.
+    /// REQ-9905, REQ-9930: an infix call spells its function between its
+    /// operands, and a call of a value spells the value, whose name is also
+    /// where it calls the value's `invoke`.
     #[test]
     fn an_infix_call_names_its_function_and_a_value_call_its_value() {
         let text = "class Money { infix fun of(o: Money): Money = o\n\
@@ -536,7 +553,10 @@ pub(crate) mod tests {
             refs(&db, file, text, "of(", 0, false),
             [(id, at(text, "of h", 0), ReferenceKind::Read)]
         );
-        assert_eq!(refs(&db, file, text, "invoke()", 0, false), []);
+        assert_eq!(
+            refs(&db, file, text, "invoke()", 0, false),
+            [(id, at(text, "v() }", 0), ReferenceKind::Operator)]
+        );
     }
 
     /// A short template contributes a read at its name, excluding the dollar.

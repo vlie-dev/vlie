@@ -137,6 +137,13 @@ fn symbols_with<'db>(
     let Some(token) = find(&root) else {
         return Vec::new();
     };
+    if is_delegate_by(&token) {
+        return if level == AvailabilityLevel::FullSemantic {
+            delegate_in_body(db, file, &token).into_iter().collect()
+        } else {
+            Vec::new()
+        };
+    }
     let lookup = if overloads {
         BodyLookup::Overloads
     } else {
@@ -483,7 +490,45 @@ pub fn name_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<TextRa
 /// every range that find references reports selects its own token.
 pub(crate) fn use_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
     token_that(root, offset, |token| {
-        token.kind() == SyntaxKind::IDENT || crate::spelling::is_operator_use(token)
+        token.kind() == SyntaxKind::IDENT
+            || crate::spelling::is_operator_use(token)
+            || is_delegate_by(token)
+    })
+}
+
+/// Whether `token` is the `by` of a delegated property, which calls the
+/// delegate's accessor operators.
+fn is_delegate_by(token: &SyntaxToken) -> bool {
+    token.parent().is_some_and(|node| {
+        node.kind() == SyntaxKind::KT_PROPERTY_DELEGATE
+            && node
+                .children_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .find(|child| !child.kind().is_trivia())
+                .as_ref()
+                == Some(token)
+    })
+}
+
+/// The function that the `by` at `token` reads the property with, `getValue`,
+/// or else the first other one it calls.
+fn delegate_in_body<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let view = view_of(db, file);
+    file_bodies(db, file).into_iter().find_map(|func| {
+        let body = vlie_hir::function_body(db, func);
+        let site = body.source_map.convention_sites.iter().find(|site| {
+            site.kind == vlie_hir::ConventionSiteKind::Delegate && site.range == token.text_range()
+        })?;
+        let inference = vlie_infer::inference(db, func);
+        let mut called = crate::spelling::convention_resolutions(db, view, &inference, site);
+        let get_value = called
+            .iter()
+            .position(|symbol| def_name(db, view, symbol).as_deref() == Some("getValue"));
+        (!called.is_empty()).then(|| called.swap_remove(get_value.unwrap_or(0)))
     })
 }
 
@@ -1045,6 +1090,19 @@ fn in_body<'db>(
             if names_token(&symbol) {
                 return vec![if matches!(lookup, BodyLookup::Projected) {
                     raw
+                } else {
+                    symbol
+                }];
+            }
+        }
+        for def in inference.operator_resolutions_of(expr) {
+            let symbol = class_property(db, crate::symbol::declared_symbol(db, view, &def.kind));
+            let calls_it = crate::spelling::Spellings::of(db, &symbol)
+                .and_then(|spellings| crate::spelling::operator_use(&node, &spellings))
+                .is_some_and(|operator| operator == *token);
+            if calls_it {
+                return vec![if matches!(lookup, BodyLookup::Projected) {
+                    def.kind
                 } else {
                     symbol
                 }];
