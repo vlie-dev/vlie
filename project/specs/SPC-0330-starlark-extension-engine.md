@@ -90,10 +90,10 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning crates        | `crates/vlie-ext-abi` (versioned data model), `crates/vlie-starlark` (runtime, manifest, Starlark conversion), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-salsa/src/inputs.rs` (`ExtensionSet`, `ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Owning crates        | `crates/vlie-ext-abi` (versioned data model, host contract), `crates/vlie-starlark` (host implementation, runtime, manifest, Starlark conversion), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `inputs.rs` (`ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
@@ -130,10 +130,12 @@ flowchart LR
  Disk[".vlie/extensions/ + bundled extensions/"] --> Ws["vlie-workspace::extensions"]
  Cfg["Extension config files + imports"] --> Ws
  Toml[".vlie.toml [extensions]"] --> Ws
- Ws --> Inputs["Salsa inputs: ExtensionSet, ExtensionConfigFiles"]
+ Ws --> Inputs["Salsa inputs: ActiveExtensions, ExtensionConfigFiles"]
  Inputs --> Def["vlie-def::extensions (java_declarations, extension_config)"]
- Def <--> Star["vlie-starlark (Manifest, Extension, prelude.star)"]
- Abi["vlie-ext-abi (ClassDecl, PluginOutput, API_VERSION)"] -.->|"data model"| Def
+ Ws --> Star["vlie-starlark (StarlarkHost, Manifest, Extension, prelude.star)"]
+ Def -->|"Db::extension_host"| Host["ExtensionHost"]
+ Star -->|"implements"| Host
+ Abi["vlie-ext-abi (ClassDecl, PluginOutput, PluginFailure, API_VERSION)"] -.->|"data model"| Def
  Abi -.->|"data model"| Star
  Def --> HirCfg["vlie-hir / vlie-cfg (field_init, default ctor)"]
  Def --> Res["vlie-resolve (field constants, WrittenNames)"]
@@ -142,13 +144,15 @@ flowchart LR
  Lsp["vlie-lsp::workspace (file watchers)"] --> Inputs
 ```
 
-`vlie-ext-abi` owns the data model every extension runtime shares: the
-declaration view a plugin reads (`ClassDecl` and its member
-declarations), the member outputs (`Member` and the `*Out` types), the
-facts (`Fact`), the plugin output (`PluginOutput`), and the interface
-version (`API_VERSION`). It depends on no Vlie crate and on no runtime,
-Salsa, or `rowan`, so code that reads a plugin's output needs no
-Starlark.
+`vlie-ext-abi` owns the `ExtensionHost: Send + Sync` interface,
+structural `ActiveExtensions` and `ExtensionInfo` descriptors, and the
+data model every extension runtime shares: the declaration view a plugin
+reads (`ClassDecl` and its member declarations), the member outputs
+(`Member` and the `*Out` types), the facts (`Fact`), the plugin output
+(`PluginOutput`), typed evaluation failure (`PluginFailure`) and call
+outcome (`CallError`), and the interface version (`API_VERSION`). It
+depends on no Vlie crate and on no runtime, Salsa, or `rowan`, so code
+that reads a plugin's output needs no Starlark.
 
 `vlie-starlark` depends on `vlie-ext-abi` and no other Vlie crate; it
 owns the manifest parser (`manifest.rs`), the Starlark prelude
@@ -157,8 +161,8 @@ owns the manifest parser (`manifest.rs`), the Starlark prelude
 `vlie-def/src/extensions.rs` adapts `ItemTree` declarations to and from
 the `vlie_ext_abi` types inside tracked Salsa queries, and
 `vlie-workspace/src/extensions.rs` loads extension sources and
-configuration files identically for `vlie check` and `vlie lsp`
-(`REQ-1457`).
+configuration files and installs the immutable `StarlarkHost`
+identically for `vlie check` and `vlie lsp` (`REQ-1457`).
 
 ### Packaging, manifest, and API versioning
 
@@ -223,21 +227,23 @@ seeded by the bundled manifest (see `SPC-0790`).
 ### Discovery and activation
 
 `vlie_workspace::extensions::collect_extensions` and `apply_extensions`
-build the `ExtensionSet` Salsa input for both `vlie check`
-(`crates/vlied/src/lib.rs`) and `vlie lsp`
-(`crates/vlie-lsp/src/server.rs`):
+load the Starlark host and install its structural `ActiveExtensions`
+Salsa input for both `vlie check` (`crates/vlied/src/lib.rs`) and
+`vlie lsp` (`crates/vlie-lsp/src/server.rs`):
 
 | Source         | Location                                         | Loading                                                                    |
 | -------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
-| Bundled        | `extensions/<id>/` compiled into `vlie-starlark` | Compiled into `vlie_starlark::BUNDLED` (`extensions/lombok/`)              |
+| Bundled        | `extensions/<id>/` compiled into `vlie-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)           |
 | In the project | `.vlie/extensions/<dir>/vlie-extension.toml`     | Read at startup, `vlie check`, and config reload; sorted by directory path |
 
 No user-level directory is read. An in-project extension with the same
 `id` as a bundled extension replaces the bundled one; two in-project
-extensions declaring the same `id` are both refused. Refused manifests
-and duplicate IDs are logged and returned as `RefusedExtension`s, which
-`vlie check` prints as warnings on stderr and `vlie lsp` logs
-(`REQ-1459`).
+extensions declaring the same `id` are both refused.
+`StarlarkHost::load_source` also refuses an id already installed on the
+host and retains the first extension and its descriptor. Refused
+manifests and duplicate IDs are logged and returned as
+`RefusedExtension`s, which `vlie check` prints as warnings on stderr and
+`vlie lsp` logs (`REQ-1459`).
 
 `vlie_def::extensions::enabled_extensions(db, file)` determines which
 loaded plugins run on a `SourceFile` (`REQ-1446`):
@@ -298,12 +304,12 @@ runs, and only the heap limit bounds it.
 Only a `members(cls)` call can be cancelled; loading is bounded by its
 budget alone. `Extension::members_within` asks its cancellation probe at
 the same checks and returns `CallError::Cancelled`, never a
-`PluginFailure`, once it answers `true`. The `java_declarations`
-adapter's probe calls `unwind_if_revision_cancelled` inside
-`salsa::Cancelled::catch`, so no unwind crosses a plugin's frames; after
-the evaluator is dropped the adapter calls it again to unwind the query,
-so a cancelled run is not memoized and the next run calls the plugin
-again.
+`PluginFailure`, once it answers `true`. The `plugin_outputs` adapter
+passes its probe through `ExtensionHost` to `StarlarkHost`. The probe
+calls `unwind_if_revision_cancelled` inside `salsa::Cancelled::catch`,
+so no unwind crosses a plugin's frames; after the evaluator is dropped
+the adapter calls it again to unwind the query, so a cancelled run is
+not memoized and the next run calls the plugin again.
 
 #### Budget calibration
 
@@ -456,12 +462,12 @@ Key invariants and validation rules on plugin outputs:
   `extension_methods`, `delegate`, `report`, `local_types`) are pure
   data computed from one file with unresolved written types, never
   Starlark callbacks invoked during inference. `vlie-def` performs no
-  name or type resolution on facts; `java_declarations` remains one
-  Salsa memo per file unaffected by body edits, and each downstream
-  Java-only stage resolves written types in the class's scope. The fact
-  constructors are a fixed set, and body effects are limited to
-  `helpers`, `local_types`, and `report_uses`; no Starlark hook runs per
-  body.
+  name or type resolution on facts; `plugin_outputs` and
+  `java_declarations` are Salsa memos unaffected by body-only edits, and
+  each downstream Java-only stage resolves written types in the class's
+  scope. The fact constructors are a fixed set, and body effects are
+  limited to `helpers`, `local_types`, and `report_uses`; no Starlark
+  hook runs per body.
 - **`cause` attribution and plugin annotations**: `cause` names a field
   of the class (or `None` for the class itself) and sets the synthetic
   member's `FileAstId` to that declaration so go-to-definition lands on
@@ -533,11 +539,32 @@ their original manifests.
 `crates/vlie-def/src/extensions.rs` exposes the tracked queries that
 feed every downstream Java stage:
 
-- `loaded_extensions(db)`: compiles `ExtensionSet` sources once per
-  revision (comparing sources structurally for backdating) or falls back
-  to `vlie_starlark::bundled` when no `ExtensionSet` input is set.
-- `enabled_extensions(db, file)`: per-file active extension indices
-  (always empty for non-Java files).
+- `loaded_extension(db, id)`: reads one extension's structural
+  descriptor from `ActiveExtensions`. Its derived equality backdates
+  changes to unrelated extension descriptors. `StarlarkHost` compiles
+  validated sources at workspace loading time; the database holds the
+  compiled host outside Salsa and tracks a BLAKE3 hash of each manifest
+  and entry file with the descriptor's options (`SPC-0110`). The host
+  also extracts sorted, deduplicated qualified-name candidates from the
+  two texts into `ExtensionInfo::referenced_names`, which the usage
+  index reads for implicit declaration dependencies (`SPC-0270`).
+- `enabled_extensions(db, file)`: per-file ordered active extension ids
+  (always empty for non-Java files). The list depends on compilation
+  options and activation metadata, and stays equal across a content-only
+  reload.
+- `plugin_outputs(db, file, id)`: evaluates one enabled extension
+  through `Db::extension_host` on the file's raw class declarations and
+  matching configuration files. It tracks only that extension's
+  descriptor, so changing another extension's content preserves its
+  memo. It returns owned outputs or typed per-class `PluginFailure`
+  values for an unloaded id, runtime error, exceeded tick or heap
+  budget, or invalid output. `java_declarations` formats host failures
+  when building `ExtensionFailure::message` and validates successful
+  output against the class before applying it. Equal outputs backdate,
+  preserving `java_declarations` results for files whose declarations
+  are unchanged. Cancellation propagates through the host boundary via
+  the cancellation probe, with Salsa unwinding after the evaluator
+  returns.
 - `java_declarations(db, file)`: clones the file's `ItemTree` (persisted
   at `ItemTreeIndex::FORMAT_VERSION = 20`), applies `modify` facts in
   place, appends synthetic members after source members (preserving
@@ -614,7 +641,9 @@ In `crates/vlie-lsp/src/watch.rs`, the language server watches both the
 declared configuration file names under every workspace folder and any
 imported configuration files located outside workspace folders (through
 either dynamic `workspace/didChangeWatchedFiles` or the native watcher).
-On any change, `reload_extension_config` re-reads the configuration,
+Startup watchers cover bundled manifest configuration names before
+indexing installs the host, then use the installed host descriptors. On
+any change, `reload_extension_config` re-reads the configuration,
 updates `ExtensionConfigFiles` in place only when files or imports
 changed, re-registers watchers if the imported path set changed, and
 triggers a configuration refresh (`REQ-1497`). A change to any one
@@ -632,9 +661,9 @@ checked-exception diagnostics.
 
 ## Failure paths
 
-- **Invalid manifest or duplicate project ID**: excluded from
-  `ExtensionSet`, logged via `tracing::warn!`, and reported to stderr by
-  `vlie check` (`REQ-1459`).
+- **Invalid manifest or duplicate project ID**: excluded from the
+  installed extension host, logged via `tracing::warn!`, and reported to
+  stderr by `vlie check` (`REQ-1459`).
 - **Starlark error, unbound name, `load`, budget overrun, or no `PLUGIN`
   value while an entry file loads**: `collect_extensions` refuses the
   extension and returns a `RefusedExtension` that `vlie check` prints as

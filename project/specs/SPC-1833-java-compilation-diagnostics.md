@@ -743,20 +743,21 @@ once in binary-name order.
 ### J33058 ExtensionFailed
 
 When a processor plugin (such as Lombok, `SPC-0331`) fails on a class
-due to a Starlark error, an exceeded tick or heap budget, an invalid
+due to a runtime error, an exceeded tick or heap budget, an invalid
 synthesized member or fact, or a well-formed output the declaration
 engine cannot apply (such as `add_supertype`), the class receives none
 of that plugin's members and reports `J33058` at the class's name
 (`REQ-1448`). Emitted by
 `crates/vlie-analysis/src/semantic/java/extensions.rs` from
-`vlie_def::java_declarations`'s failure table. It carries
+`vlie_def::extensions::java_declarations`'s failure table. It carries
 `Counterpart::VlieOnly` (the one processor-extension failure warning in
 compilation theme `33` without a `javac` counterpart). The fixture
 `ExtensionFailed_lombok_tick_budget.java` reports it from the bundled
 Lombok plugin passing its tick budget on a class javac accepts; unit
 tests in `vlie-analysis` pin the tick and heap budget messages and the
 attribution of unsupported outputs, and tests in `vlie-starlark` and
-`vlie-def` cover the failure causes. Level: Warning. Message:
+`crates/vlie-workspace/tests/extensions.rs` cover the failure causes.
+Level: Warning. Message:
 `"The extension '{0}' failed on class '{1}', so Vlie shows none of the members it adds there: {2}"`
 
 ### J33059 ExtensionError
@@ -769,8 +770,8 @@ Lombok plugin emits `J33059` when `lombok.config` sets
 `flagUsage = ERROR` or when `@Getter(lazy = true)` is applied to a
 non-`private final` field (`SPC-0331`). Emitted by
 `crates/vlie-analysis/src/semantic/java/extensions.rs` from
-`vlie_def::java_declarations`'s side table. Level: Error. javac ref:
-`compiler.err.proc.messager`. Message:
+`vlie_def::extensions::java_declarations`'s side table. Level: Error.
+javac ref: `compiler.err.proc.messager`. Message:
 `"{1} (reported by the extension '{0}')"`
 
 ### J33060 ExtensionWarning
@@ -783,9 +784,10 @@ Lombok plugin emits `J33060` for `flagUsage = WARNING`,
 `@Accessors(prefix)` mismatches, `callSuper`/`@With` warnings, and
 `@Jacksonized` version warnings (`SPC-0331`). Emitted by
 `crates/vlie-analysis/src/semantic/java/extensions.rs` from
-`vlie_def::java_declarations`'s side table. Level: Warning. Lint:
-`always` (on by default). javac ref: `compiler.warn.proc.messager`.
-Message: `"{1} (reported by the extension '{0}')"`
+`vlie_def::extensions::java_declarations`'s side table. Level: Warning.
+Lint: `always` (on by default). javac ref:
+`compiler.warn.proc.messager`. Message:
+`"{1} (reported by the extension '{0}')"`
 
 | Code     | Condition                             | Fixture                                                                                                 | javac 25         |
 | -------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------- | ---------------- |

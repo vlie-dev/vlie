@@ -17,7 +17,7 @@ use vlie_common::FileId;
 use super::{Handles, VlieDatabase};
 use crate::{
     ClasspathCompleteness, ClasspathInput, CompilerOptions, CompletionStats, DefaultBuild,
-    DiagnosticsConfig, ExtensionConfigFiles, ExtensionSet, ExternalDiagnostics, FileCompilations,
+    DiagnosticsConfig, ExtensionConfigFiles, ExternalDiagnostics, FileCompilations,
     LanguageVersions, ModuleAssignments, ModulePlacements, ProjectConfig, SourceFile, SourcePaths,
     Workspace,
 };
@@ -67,6 +67,7 @@ impl VlieDatabase {
             fresh.set_file_durability(id, durability);
         }
         self.copy_singletons(&mut fresh);
+        fresh.extension_host = Arc::clone(&self.extension_host);
         fresh
     }
 
@@ -160,14 +161,7 @@ impl VlieDatabase {
                     (root.clone(), config)
                 })
                 .collect(),
-            self.extension_set().map(|old| {
-                ExtensionSet::new(
-                    db,
-                    old.sources(self).clone(),
-                    old.enable(self).clone(),
-                    old.disable(self).clone(),
-                )
-            }),
+            self.active_extensions().clone(),
             None,
         )
         .durability(Durability::HIGH)
@@ -393,12 +387,11 @@ mod tests {
             .lint_generated(true)
             .new(&db),
         );
-        db.set_extension_set(ExtensionSet::new(
-            &db,
-            Arc::from([]),
+        db.set_extension_host(
+            Arc::new(vlie_ext_abi::NoExtensions),
             BTreeSet::from([module.clone()]),
             BTreeSet::new(),
-        ));
+        );
         db.set_extension_config_files(ExtensionConfigFiles::new(
             &db,
             module.clone(),
@@ -440,7 +433,7 @@ mod tests {
         assert!(config.disabled_rules(n).contains("J03001"));
         assert!(!config.lint_enabled(n));
         assert!(config.lint_generated(n));
-        assert!(n.extension_set().unwrap().enable(n).contains(&module));
+        assert!(n.active_extensions().enable.contains(&module));
         assert_eq!(n.extension_config_files().unwrap().root(n), &module);
     }
 

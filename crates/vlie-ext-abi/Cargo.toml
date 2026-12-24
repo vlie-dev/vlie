@@ -12,3 +12,4 @@ workspace = true
 
 [dependencies]
 smol_str = { workspace = true }
+thiserror = "2"

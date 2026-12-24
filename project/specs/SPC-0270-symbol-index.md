@@ -463,7 +463,8 @@ start from.
 - **`environment_fingerprint`**: Joins the compilation definitions and
   their archive releases, the build modules' dependency edges, declared
   names and generated roots, every classpath archive's content hash, and
-  the extension set with its configuration files.
+  structural `ActiveExtensions` (including content hashes and activation
+  overrides) with the extension configuration files.
 - **`workspace_declaration_fingerprint`**: Joins every `SymbolUnit`'s
   declaration hash with `environment_fingerprint`.
 
@@ -522,8 +523,12 @@ the graph can hold an edge resolution does not follow.
     library call selects can follow from its supertypes although the
     caller spells no parameter type
   - the classpath declares a class of the same binary name
-  - an extension's manifest, script or configuration file names it by
-    its qualified name
+  - a loaded extension's `ExtensionInfo::referenced_names` or a
+    configuration file (including imports) names it by its qualified
+    name. The host supplies the candidates; Starlark collects them from
+    manifest and script text at load time. The graph checks each dotted
+    candidate and its qualified prefixes, so `p.Log.of` includes
+    `p.Log`.
 
   A type becomes implicit when a file declares it, so a class a library
   names and nothing declares is covered too. A klib's declarations are

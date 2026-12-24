@@ -293,10 +293,7 @@ pub(crate) fn environment_fingerprint(db: &dyn Db) -> u64 {
             hasher.update(&jar.hash);
         }
     }
-    if let Some(set) = db.extension_set() {
-        let switches = (set.sources(db), set.enable(db), set.disable(db));
-        hasher.update(format!("{switches:?}").as_bytes());
-    }
+    hasher.update(format!("{:?}", db.active_extensions()).as_bytes());
     if let Some(files) = db.extension_config_files() {
         let files = (files.root(db), files.files(db), files.imported(db));
         hasher.update(format!("{files:?}").as_bytes());
@@ -310,6 +307,7 @@ mod tests {
 
     use smol_str::SmolStr;
     use vlie_salsa::TestDb;
+    use vlie_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 
     use super::*;
 
@@ -492,23 +490,96 @@ mod tests {
         JOINED.with(|j| assert_eq!(*j.borrow(), [SmolStr::new(":a")]));
     }
 
-    /// An extension adds members to the declarations it reads, so switching
-    /// one on makes what was resolved without it stale.
+    fn test_host(comment: &str) -> Arc<StarlarkHost> {
+        let manifest = r#"
+[extension]
+id = "test"
+version = "0.1.0"
+api = ">=1.0, <2.0"
+kinds = ["plugin"]
+
+[plugin]
+entry = "test.star"
+
+[enable]
+processor = "p.ManifestType"
+"#;
+        let entry = format!(
+            "# {comment}\nPLUGIN = plugin(annotations = [\"p.Gen\"], members = lambda cls: [])"
+        );
+        Arc::new(
+            StarlarkHost::from_sources(&[ExtensionSource {
+                origin: ExtensionOrigin::Bundled,
+                manifest: manifest.into(),
+                entry: entry.into(),
+            }])
+            .unwrap(),
+        )
+    }
+
+    /// Loading, changing, enabling or disabling an extension makes usages
+    /// resolved against the previous declarations stale.
     #[test]
     fn an_extension_changes_the_fingerprint() {
         let (mut db, _) = TestDb::single_java("class A {}");
         let before = workspace_declaration_fingerprint(db.db());
-        let mut switch = |enabled: &[&str]| {
+        let mut switch = |comment: &str, enabled: &[&str], disabled: &[&str]| {
             let enable = enabled.iter().copied().map(SmolStr::new).collect();
-            let sources = Arc::from([]);
-            let set = vlie_salsa::ExtensionSet::new(db.db(), sources, enable, Default::default());
-            db.db_mut().set_extension_set(set);
+            let disable = disabled.iter().copied().map(SmolStr::new).collect();
+            db.db_mut()
+                .set_extension_host(test_host(comment), enable, disable);
             workspace_declaration_fingerprint(db.db())
         };
-        let off = switch(&[]);
-        let on = switch(&["lombok"]);
+        let off = switch("one", &[], &[]);
+        assert_ne!(off, before);
+        let on = switch("one", &["test"], &[]);
         assert_ne!(on, off);
-        assert_ne!(on, before);
-        assert_eq!(switch(&[]), off);
+        assert_eq!(switch("one", &["test"], &[]), on);
+        assert_ne!(switch("two", &["test"], &[]), on);
+        assert_ne!(switch("one", &["test"], &["test"]), on);
+        assert_eq!(switch("one", &[], &[]), off);
+    }
+
+    /// Extension sources and configuration can name types without the user
+    /// spelling them, so their declaration changes reach every usage stamp.
+    #[test]
+    fn extension_named_declarations_are_implicit_dependencies() {
+        let mut db = TestDb::new();
+        let (reader, _) = db.add_java("package reader; class Reader {}");
+        let names = ["ManifestType", "ScriptType", "ConfigType", "ImportedType"];
+        let named: Vec<_> = names
+            .iter()
+            .map(|name| db.add_java(&format!("package p; class {name} {{}}")).0)
+            .collect();
+        let (unrelated, _) = db.add_java("package p; class Unrelated {}");
+        db.seal_workspace();
+        db.db_mut().set_extension_host(
+            test_host("p.ScriptType.member"),
+            Default::default(),
+            Default::default(),
+        );
+        let config_file = |name: &str, text: &str| vlie_salsa::ExtensionConfigFile {
+            dir: "".into(),
+            name: name.into(),
+            text: Arc::from(text),
+            imports: Box::default(),
+        };
+        let config = vlie_salsa::ExtensionConfigFiles::new(
+            db.db(),
+            "".into(),
+            Arc::from([config_file("test.config", "p.ConfigType")]),
+            Arc::from([config_file("imported.config", "p.ImportedType")]),
+        );
+        db.db_mut().set_extension_config_files(config);
+        let fingerprint = |db: &TestDb| crate::dependencies::closure_fingerprint(db.db(), reader);
+        let mut before = fingerprint(&db);
+        for (file, name) in named.into_iter().zip(names) {
+            db.set_file_text(file, &format!("package p; class {name} {{ int field; }}"));
+            let after = fingerprint(&db);
+            assert_ne!(after, before, "{name}");
+            before = after;
+        }
+        db.set_file_text(unrelated, "package p; class Unrelated { int field; }");
+        assert_eq!(fingerprint(&db), before);
     }
 }

@@ -61,13 +61,14 @@ Starlark processor plugins are the only extension kind the host runs.
 The host loads no Starlark rule or script entry point, WebAssembly
 (WASI) component, or downloaded package, and it keeps no extension
 download, `.cwasm`, or remote-source cache. It has no daemon process:
-one `vlie check` or `vlie lsp` process owns one Salsa database, and its
-extension inputs (`ExtensionSet`, `ExtensionConfigFiles`) are fields of
-that database. `vlie lsp` serves several workspace folders from one
-database and takes extension selection from the first folder, so an
-`always = true` plugin of that folder also runs on the other folders'
-Java classes and reads the configuration files found for them. The
-extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
+one `vlie check` or `vlie lsp` process owns one Salsa database, and the
+immutable extension host belongs to that database, alongside structural
+extension inputs (`ActiveExtensions`, `ExtensionConfigFiles`).
+`vlie lsp` serves several workspace folders from one database and takes
+extension selection from the first folder, so an `always = true` plugin
+of that folder also runs on the other folders' Java classes and reads
+the configuration files found for them. The extension requirements
+(`REQ-8810` to `REQ-8817`) apply to every kind.
 
 ## Rules for a Starlark processor plugin
 

@@ -10,10 +10,10 @@ states: [REQ-1443, REQ-1446, REQ-1449, REQ-5869, REQ-6218]
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — Bundled in `vlie-starlark::BUNDLED` at version `1.5.0` (extension API `>=1.5, <2.0`), running on Java compilations where Lombok's annotation processor is active. |
-| Owning files   | `extensions/lombok/vlie-extension.toml`, `extensions/lombok/lombok.star`; loaded by `crates/vlie-starlark/src/lib.rs` and evaluated via `crates/vlie-def/src/extensions.rs`         |
+| Aspect         | Current state                                                                                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — Bundled in `vlie-starlark::BUNDLED` at version `1.5.0` (extension API `>=1.5, <2.0`), running on Java compilations where Lombok's annotation processor is active.                      |
+| Owning files   | `extensions/lombok/vlie-extension.toml`, `extensions/lombok/lombok.star`; listed by `StarlarkHost`, installed by `vlie-workspace`, and evaluated through `ExtensionHost` by `vlie-def/src/extensions.rs` |
 
 ## Scope
 
