@@ -24,16 +24,20 @@ pub enum Table {
     TypeIndex,
     /// Library class stubs, keyed by archive hash and class path.
     Stubs,
-    /// Each file’s resolved usages and their workspace declaration fingerprint.
+    /// Each file’s resolved usages and the declaration stamp they were
+    /// resolved under.
     Usage,
     /// The measured inference wall time of each function body and file,
     /// keyed by content hash, which orders the next batch's work.
     BodyCost,
+    /// The direct supertypes of each type a workspace file declares, and the
+    /// names that link the file's declarations to other files.
+    SubtypeEdges,
 }
 
 impl Table {
     /// Every table, in the order the store opens them.
-    pub const ALL: [Table; 10] = [
+    pub const ALL: [Table; 11] = [
         Table::ItemTree,
         Table::DeclIndex,
         Table::WordIndex,
@@ -44,6 +48,7 @@ impl Table {
         Table::Stubs,
         Table::Usage,
         Table::BodyCost,
+        Table::SubtypeEdges,
     ];
 
     /// The LMDB database name.
@@ -59,6 +64,7 @@ impl Table {
             Table::Stubs => "stubs",
             Table::Usage => "usage",
             Table::BodyCost => "body_cost",
+            Table::SubtypeEdges => "subtype_edges",
         }
     }
 
@@ -75,6 +81,7 @@ impl Table {
             "stubs" => Some(Table::Stubs),
             "usage" => Some(Table::Usage),
             "body_cost" => Some(Table::BodyCost),
+            "subtype_edges" => Some(Table::SubtypeEdges),
             _ => None,
         }
     }

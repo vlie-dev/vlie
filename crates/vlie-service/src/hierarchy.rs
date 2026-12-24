@@ -5,12 +5,8 @@
 //! from results the core already has: the multiplatform index, the types'
 //! own supertypes and their reverse edges, and find references.
 
-use std::sync::Arc;
-
 use rowan::{TextRange, TextSize};
-use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_common::FileId;
 use vlie_def::{DeclKind, MemberDeclKind};
 use vlie_hir::{DefKind, Expr};
 use vlie_parser::SyntaxNode;
@@ -22,6 +18,10 @@ use crate::navigation::{
 };
 use crate::references::{ReferenceKind, file_references, find_references};
 use crate::structure::SymbolKind;
+
+mod subtype_search;
+
+pub use subtype_search::{subtypes, warm_subtypes};
 
 /// The declaration of the name at `offset`: the `expect` declaration for a
 /// Kotlin `actual`, and the definition otherwise (REQ-9834).
@@ -286,197 +286,6 @@ pub fn supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     vlie_infer::direct_supertypes(db, vlie_def::ClassViewKey::POOL, tid)
 }
 
-/// The workspace types that name `tid` as a direct supertype, anonymous
-/// classes included (REQ-9850). The named ones come from the item trees,
-/// which indexing already holds, so no body is lowered for them; an
-/// anonymous class lives in a body, so only the bodies of a file whose
-/// word filter holds `tid`'s name are lowered to find one, as find
-/// references narrows its search.
-pub fn subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
-    let mut found = workspace_named_subtypes(db)
-        .get(&tid)
-        .cloned()
-        .unwrap_or_default();
-    found.extend(anonymous_subtypes(db, tid).iter().copied());
-    found
-}
-
-/// The anonymous classes that extend or implement `tid`, from the bodies
-/// of the files whose word filter holds its name.
-#[salsa::tracked(returns(clone))]
-fn anonymous_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<[TypeId<'db>]> {
-    let Some(name) = tid.fqn(db).class_path.last().cloned() else {
-        return Arc::from([]);
-    };
-    // An object expression can name the supertype through a Kotlin
-    // typealias declared in another file, so a file that spells an alias of
-    // the name is read too.
-    let names = spellings_through_aliases(db, name);
-    let files = db
-        .workspace()
-        .map(|w| w.files(db).to_vec())
-        .unwrap_or_default();
-    let mut found = Vec::new();
-    for file in files {
-        let Some(source) = db.lookup_file(file) else {
-            continue;
-        };
-        if !crate::word_filter::may_spell(db, source, &names) {
-            continue;
-        }
-        found.extend(
-            file_anonymous_edges(db, source)
-                .iter()
-                .filter(|(sup, _)| *sup == tid)
-                .map(|(_, sub)| *sub),
-        );
-    }
-    found.into()
-}
-
-/// `name` and every Kotlin typealias that names it, directly or through
-/// another alias, by the simple name the alias's type spells. The match is
-/// by name, so it can take in an alias of another type of that name; the
-/// edges read from the files it selects still compare resolved types.
-fn spellings_through_aliases(db: &dyn Db, name: SmolStr) -> Vec<SmolStr> {
-    let aliases = workspace_typealiases(db);
-    let mut names = vec![name];
-    let mut grew = true;
-    while grew {
-        grew = false;
-        for (alias, target) in aliases.iter() {
-            if names.contains(target) && !names.contains(alias) {
-                names.push(alias.clone());
-                grew = true;
-            }
-        }
-    }
-    names
-}
-
-/// Every top-level Kotlin typealias the workspace declares, as its name and
-/// the simple name of the type it aliases. A typealias nested in a class,
-/// which Kotlin allows from 2.3, isn't listed.
-#[salsa::tracked(returns(clone))]
-fn workspace_typealiases(db: &dyn Db) -> Arc<[(SmolStr, SmolStr)]> {
-    let files = db
-        .workspace()
-        .map(|w| w.files(db).to_vec())
-        .unwrap_or_default();
-    let mut aliases = Vec::new();
-    for file in files {
-        let Some(source) = db.lookup_file(file) else {
-            continue;
-        };
-        for item in vlie_def::queries::item_tree(db, source).items.iter() {
-            if let vlie_def::Item::TypeAlias(alias) = item
-                && let vlie_def::TypeRef::Named { name, .. } = alias.aliased_type.unannotated()
-            {
-                aliases.push((
-                    SmolStr::new(alias.name.as_str()),
-                    SmolStr::new(name.as_str()),
-                ));
-            }
-        }
-    }
-    aliases.into()
-}
-
-/// Build the index of the workspace's named subtypes, which
-/// implementations, the type hierarchy and the implementations lens read.
-pub fn warm_subtypes(db: &dyn Db) {
-    workspace_named_subtypes(db);
-}
-
-/// The `(supertype, subtype)` edges of the named types `file` declares,
-/// nested ones included, from its item tree.
-#[salsa::tracked(returns(clone))]
-fn file_named_edges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
-    let tree = vlie_def::queries::item_tree(db, file);
-    let file_id = file.file_id(db);
-    let package = crate::navigation::file_package(db, file);
-    let mut types = Vec::new();
-    fn walk<'db>(
-        db: &'db dyn Db,
-        file: FileId,
-        package: &SmolStr,
-        class: &vlie_def::ClassItem,
-        path: &mut Vec<SmolStr>,
-        out: &mut Vec<TypeId<'db>>,
-    ) {
-        let Some(name) = &class.name else { return };
-        path.push(SmolStr::new(name.as_str()));
-        let fqn = FqName::new(package.clone(), path.clone().into_boxed_slice());
-        out.push(TypeId::new(db, DeclOrigin::Source(file), fqn));
-        for member in class.members.iter() {
-            if let vlie_def::MemberItem::Nested(nested) = member {
-                walk(db, file, package, nested, path, out);
-            }
-        }
-        path.pop();
-    }
-    for item in tree.items.iter() {
-        if let vlie_def::Item::Class(class) = item {
-            walk(db, file_id, &package, class, &mut Vec::new(), &mut types);
-        }
-    }
-    edges_of(db, types)
-}
-
-/// The `(supertype, subtype)` edges of the anonymous classes in `file`'s
-/// bodies, Java field initializers included, which lowering every body
-/// finds, a Kotlin property initializer's, accessor's, `init` block's and
-/// default value's included.
-#[salsa::tracked(returns(clone))]
-fn file_anonymous_edges<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
-    let mut types = Vec::new();
-    // Every body: a method's, and a Java field's initializer, which can hold
-    // an anonymous class too.
-    for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        for (_, expr) in body.body.exprs.iter() {
-            if let Expr::NewAnonymous {
-                anonymous_type_id, ..
-            } = expr
-            {
-                types.push(*anonymous_type_id);
-            }
-        }
-    }
-    edges_of(db, types)
-}
-
-fn edges_of<'db>(db: &'db dyn Db, types: Vec<TypeId<'db>>) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
-    types
-        .into_iter()
-        .flat_map(|sub| supertypes(db, sub).into_iter().map(move |sup| (sup, sub)))
-        .collect()
-}
-
-/// Every named workspace type's direct subtypes, by supertype: the reverse
-/// of the item trees' supertype edges. An edit recomputes the edited file's
-/// edges and this join.
-#[salsa::tracked(returns(clone))]
-fn workspace_named_subtypes<'db>(db: &'db dyn Db) -> Arc<FxHashMap<TypeId<'db>, Vec<TypeId<'db>>>> {
-    let mut index: FxHashMap<TypeId<'db>, Vec<TypeId<'db>>> = FxHashMap::default();
-    let files = db
-        .workspace()
-        .map(|w| w.files(db).to_vec())
-        .unwrap_or_default();
-    for file in files {
-        let Some(source) = db.lookup_file(file) else {
-            continue;
-        };
-        for &(sup, sub) in file_named_edges(db, source).iter() {
-            index.entry(sup).or_default().push(sub);
-        }
-    }
-    Arc::new(index)
-}
-
 /// The method, constructor or Kotlin property the name at `offset`
 /// declares or names: a property's accessors are calls, which run its
 /// getter's and setter's bodies.
@@ -650,6 +459,8 @@ pub fn outgoing_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use vlie_salsa::TestDb;
 
     use super::*;
@@ -743,9 +554,138 @@ mod tests {
             ]
         );
         assert_eq!(
-            spellings_through_aliases(db.db(), "Callback".into()),
+            subtype_search::spellings_of(db.db(), "Callback".into()),
             ["Callback", "Handler"]
         );
+    }
+
+    /// A warm start finds a type's subtypes from the stored edges, and reads
+    /// the item tree of no file whose types spell another supertype.
+    #[test]
+    fn warm_subtypes_read_only_the_files_the_edges_select() {
+        use parking_lot::Mutex;
+        use vlie_salsa::AvailabilityLevel;
+
+        let texts = [
+            ("p/Base.java", "package p; public class Base {}"),
+            ("p/Sub.java", "package p; class Sub extends Base {}"),
+            (
+                "p/Anon.java",
+                "package p; class Anon { Object o() { return new Base() {}; } }",
+            ),
+            (
+                "p/Far.java",
+                "package p; class Far extends Other { Base b; }",
+            ),
+        ];
+        let open = |db: &mut TestDb| -> Vec<SourceFile> {
+            let files = texts
+                .iter()
+                .map(|(path, text)| db.add_file_at(path, text, vlie_salsa::Language::Java).0)
+                .collect();
+            db.seal_workspace();
+            files
+        };
+        let found = |db: &TestDb, base: SourceFile| {
+            let base = type_at(db.db(), base, at(texts[0].1, "Base", 0)).unwrap();
+            names(
+                subtypes(db.db(), base)
+                    .into_iter()
+                    .filter_map(|t| type_item(db.db(), t)),
+            )
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let indexes = crate::content_indexes();
+        let mut cold = TestDb::new();
+        let files = open(&mut cold);
+        let expected = found(&cold, files[0]);
+        assert_eq!(expected, ["Sub", "<anonymous Base>"]);
+        vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+
+        let logs = Arc::new(Mutex::new(None));
+        let mut warm = TestDb::with_logs_at(logs.clone(), AvailabilityLevel::FullSemantic);
+        let files = open(&mut warm);
+        vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(found(&warm, files[0]), expected);
+        let ran = logs.lock().take().unwrap();
+        let resolved = ran
+            .iter()
+            .filter(|e| e.contains("file_named_edges("))
+            .count();
+        assert_eq!(resolved, 1, "only `Sub.java` is resolved: {ran:#?}");
+    }
+
+    /// A class library's sources declare what types extend without naming it.
+    #[test]
+    fn an_implicit_supertype_in_the_workspace_has_its_subtypes() {
+        use vlie_salsa::Language::{Java, Kotlin};
+        let texts = [
+            (
+                "java/lang/Object.java",
+                "package java.lang; public class Object {}",
+                Java,
+            ),
+            (
+                "java/lang/Enum.java",
+                "package java.lang; public class Enum {}",
+                Java,
+            ),
+            (
+                "java/lang/Record.java",
+                "package java.lang; public class Record {}",
+                Java,
+            ),
+            (
+                "java/lang/annotation/Annotation.java",
+                "package java.lang.annotation; public interface Annotation {}",
+                Java,
+            ),
+            ("p/Plain.java", "package p; class Plain {}", Java),
+            ("p/Kind.java", "package p; enum Kind {}", Java),
+            ("p/Pair.java", "package p; record Pair() {}", Java),
+            ("p/Mark.java", "package p; @interface Mark {}", Java),
+            ("kotlin/Any.kt", "package kotlin\nopen class Any", Kotlin),
+            ("p/K.kt", "package p\nclass K", Kotlin),
+        ];
+        let open = |db: &mut TestDb| -> Vec<SourceFile> {
+            let files = texts
+                .iter()
+                .map(|&(path, text, language)| db.add_file_at(path, text, language).0)
+                .collect();
+            db.seal_workspace();
+            files
+        };
+        let assert_found = |db: &TestDb, files: &[SourceFile]| {
+            for (at_file, name, subtype) in [
+                (0, "Object", "Plain"),
+                (1, "Enum", "Kind"),
+                (2, "Record", "Pair"),
+                (3, "Annotation {", "Mark"),
+                (8, "Any", "K"),
+            ] {
+                let offset = at(texts[at_file].1, name, 0);
+                let root = type_at(db.db(), files[at_file], offset).unwrap();
+                let found = names(
+                    subtypes(db.db(), root)
+                        .into_iter()
+                        .filter_map(|t| type_item(db.db(), t)),
+                );
+                assert!(found.iter().any(|n| n == subtype), "{name}: {found:?}");
+            }
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let indexes = crate::content_indexes();
+        let mut cold = TestDb::new();
+        let files = open(&mut cold);
+        assert_found(&cold, &files);
+        vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+        let mut warm = TestDb::new();
+        let files = open(&mut warm);
+        vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+        assert_found(&warm, &files);
     }
 
     /// REQ-9847: a method reference calls its target, in Java and Kotlin.

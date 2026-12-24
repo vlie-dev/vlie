@@ -30,6 +30,16 @@
 //! | A fix that repairs one parse error and makes another fails the harness. | an error path that no source file can reach | REQ-9802 | `fixes::harness::a_fix_that_exchanges_parse_errors_fails` |
 //! | A fix that introduces a feature-gated error fails the harness. | an error path that no source file can reach | REQ-9802 | `fixes::harness::a_fix_that_introduces_a_feature_gated_error_fails` |
 //! | A fix that leaves its diagnostic fails the harness. | an error path that no source file can reach | REQ-9806 | `fixes::harness::a_fix_that_leaves_its_diagnostic_fails` |
+//! | A component's fingerprint changes with exactly the nodes it reaches, in one pass with no sort. | a pure data structure or algorithm | REQ-8305 | `dependencies::graph::tests::a_fingerprint_follows_exactly_what_a_node_reaches` |
+//! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `dependencies::graph::tests::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
+//! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
+//! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
+//! | A restart resolves again only the usage lists a change can reach, and answers as a cold start. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::every_change_answers_as_a_cold_start` |
+//! | An overload a class file declares over workspace types follows their hierarchy. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::an_overload_over_types_only_a_library_names_follows_them` |
+//! | A module-only reassignment makes the lists it changes stale. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::moving_a_file_to_another_module_reaches_its_users` |
+//! | In one database, a remote declaration edit reaches a two-level subtype, and a body edit no other file. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::an_edit_in_one_database_answers_as_a_cold_start` |
+//! | Validating a workspace's stored usage lists stays within its time budget. | incremental recomputation | REQ-8305 | `tests/scale.rs::stored_usages_are_validated_without_a_walk_per_file` |
+//! | A type with an implicit workspace supertype is its subtype, cold and warm. | incremental recomputation | REQ-9850 | `hierarchy::tests::an_implicit_supertype_in_the_workspace_has_its_subtypes` |
 
 mod access;
 mod add_override;
@@ -38,6 +48,7 @@ pub mod colors;
 pub mod completion;
 mod cursor_scope;
 pub mod declarations;
+mod dependencies;
 pub mod diagnostics;
 pub mod document;
 pub mod file_moves;
@@ -64,6 +75,7 @@ pub mod semantic_tokens;
 pub mod signature;
 pub mod spelling;
 pub mod structure;
+pub mod subtype_edges;
 pub mod symbol;
 pub mod target;
 pub mod text_search;
@@ -85,8 +97,8 @@ pub(crate) fn semantic(db: &dyn vlie_salsa::Db) -> bool {
 /// Every per-file index the workspace store holds (ADR-0452), which `vlie
 /// check` and the language server both load on start and write back, so a
 /// warm start of either reads what the other wrote.
-pub fn workspace_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
-    let [a, b, c, d, e, f] = content_indexes();
+pub fn workspace_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 8] {
+    let [a, b, c, d, e, f, g] = content_indexes();
     [
         a,
         b,
@@ -94,6 +106,7 @@ pub fn workspace_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
         d,
         e,
         f,
+        g,
         vlie_def::persist::erased::<usages::UsageIndex>(),
     ]
 }
@@ -116,7 +129,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
 /// The per-file indexes that depend on a file's content alone, which any
 /// front end that has parsed the workspace writes cheaply. The language
 /// server collects semantic usage lists for open files separately.
-pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 6] {
+pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
     [
         vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
         vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
@@ -124,6 +137,7 @@ pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 6] {
         vlie_def::persist::erased::<text_search::TrigramIndex>(),
         vlie_def::persist::erased::<workspace_symbols::OutlineIndex>(),
         vlie_def::persist::erased::<declarations::DeclarationHashIndex>(),
+        vlie_def::persist::erased::<subtype_edges::SubtypeEdgesIndex>(),
     ]
 }
 
@@ -171,6 +185,9 @@ pub use structure::{
     folding_ranges, highlights, linked_label_ranges, selection_ranges,
 };
 
+#[cfg(test)]
+#[path = "../tests/support/library_jar.rs"]
+mod library_jar;
 #[cfg(test)]
 mod multiplatform_tests;
 #[cfg(test)]
