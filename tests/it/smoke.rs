@@ -7,7 +7,7 @@ use std::process::Command;
 fn every_version_command_prints_one_line() {
     let expected = format!("vlie {}\n", env!("CARGO_PKG_VERSION"));
     for args in [&[][..], &["version"], &["--version"]] {
-        let output = Command::new(crate::vlie_bin())
+        let output = crate::vlie_command()
             .args(args)
             .output()
             .expect("failed to run vlie binary");
@@ -29,7 +29,7 @@ fn an_out_of_range_stack_size_is_ignored_with_a_warning() {
         let config = tempfile::tempdir().unwrap();
         // A command the engine runs: `vlie` answers `version` itself, with no
         // analysis thread to size.
-        let output = Command::new(crate::vlie_bin())
+        let output = crate::vlie_command()
             .arg("trust")
             .env("XDG_CONFIG_HOME", config.path())
             .env("VLIE_STACK_SIZE", value)
@@ -63,7 +63,7 @@ fn check_reports_incomplete_classpath_once() {
     let tmp = tempfile::tempdir().unwrap();
     std::fs::write(tmp.path().join("A.java"), "class A { Dependency a; }").unwrap();
     std::fs::write(tmp.path().join("B.java"), "class B { Dependency b; }").unwrap();
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--no-sync", "--format", "json"])
         .arg(tmp.path())
         .output()
@@ -89,7 +89,7 @@ fn check_exits_0_and_prints_nothing_on_stdout_for_a_clean_project() {
     let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -108,7 +108,7 @@ fn check_exits_1_and_reports_text_diagnostics_by_default() {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -139,7 +139,7 @@ fn warning_only_project() -> tempfile::TempDir {
 fn check_exits_0_when_only_warnings_are_reported() {
     let tmp = warning_only_project();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -155,7 +155,7 @@ fn check_exits_0_when_only_warnings_are_reported() {
 fn check_fail_on_warning_exits_1_for_a_warning() {
     let tmp = warning_only_project();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args([
             "check",
             "--fail-on",
@@ -175,7 +175,7 @@ fn check_fail_on_error_exits_1_for_an_error() {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--fail-on", "error", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -194,7 +194,7 @@ fn check_exit_status_follows_generated_source_reporting() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, source).unwrap();
         std::fs::write(tmp.path().join(".vlie.toml"), toml).unwrap();
-        Command::new(crate::vlie_bin())
+        crate::vlie_command()
             .args(["check", tmp.path().to_str().unwrap()])
             .output()
             .expect("failed to run vlie binary")
@@ -249,7 +249,7 @@ fn check_reports_only_the_working_set_and_resolves_past_it() {
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "json", root.to_str().unwrap()])
         .env("VLIE_STORE", "0")
         .output()
@@ -305,7 +305,7 @@ fn check_warns_of_a_missing_archive_on_stderr_apart_from_json() {
     std::fs::create_dir_all(root.join(".vlie")).unwrap();
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "json", root.to_str().unwrap()])
         .env("VLIE_STORE", "0")
         .output()
@@ -340,7 +340,7 @@ fn check_reports_the_forcing_pass_under_vlie_phases() {
     )
     .unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--jobs", "1", tmp.path().to_str().unwrap()])
         .env("VLIE_PHASES", "1")
         .env("VLIE_STORE", "0")
@@ -412,7 +412,7 @@ fn check_reports_whether_it_joined_the_classpath_prefetch() {
         ("source over the classpath", &large, None, true),
         ("--file of that source", &large, Some(&big), false),
     ] {
-        let mut command = Command::new(crate::vlie_bin());
+        let mut command = crate::vlie_command();
         command.args(["check", "--jobs", "1"]).arg(root);
         if let Some(file) = file {
             command.arg("--file").arg(file);
@@ -455,7 +455,7 @@ fn check_format_json_emits_one_valid_ndjson_object_per_diagnostic() {
     let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -474,7 +474,7 @@ fn check_format_json_emits_one_valid_ndjson_object_per_diagnostic() {
 fn json_diagnostic(file: &str, source: &str, code: &str) -> serde_json::Value {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join(file), source).unwrap();
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -512,7 +512,7 @@ fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {
 /// The `edit` of the fix titled `title` on the first `A.java` diagnostic of
 /// `vlie check --format json` over `root`.
 fn fix_edit(root: &std::path::Path, title: &str) -> serde_json::Value {
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "json", root.to_str().unwrap()])
         .env("VLIE_STORE", "0")
         .output()
@@ -814,7 +814,7 @@ fn check_json_import_fix_follows_the_static_import_placement() {
 #[test]
 fn check_stops_on_an_invalid_format_setting() {
     let tmp = import_fix_project("[format]\nindent_width = 99\n");
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -859,7 +859,7 @@ fn check_format_sarif_emits_a_valid_sarif_log() {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "sarif", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -878,7 +878,7 @@ fn check_format_agent_emits_one_valid_object_per_diagnostic() {
     let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "agent", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -900,7 +900,7 @@ fn check_rejects_an_unknown_format_value() {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "bogus", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -915,7 +915,7 @@ fn check_config_flag_loads_an_explicit_vlie_toml_path() {
     let config_path = tmp.path().join("custom-config.toml");
     std::fs::write(&config_path, "[project]\njava_version = 21\n").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args([
             "check",
             "--config",
@@ -934,7 +934,7 @@ fn check_halts_with_exit_2_on_malformed_vlie_toml() {
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
     std::fs::write(tmp.path().join(".vlie.toml"), "this is not valid toml [[[").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -950,7 +950,7 @@ fn check_halts_with_exit_2_on_a_newer_schema_version() {
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
     std::fs::write(tmp.path().join(".vlie.toml"), "schema_version = 2\n").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -965,7 +965,7 @@ fn check_config_flag_reports_exit_2_for_a_missing_file() {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args([
             "check",
             "--config",
@@ -982,7 +982,7 @@ fn check_config_flag_reports_exit_2_for_a_missing_file() {
 /// JSON Schema document and exits 0, without waiting for a client.
 #[test]
 fn lsp_prints_its_settings_schema_and_exits() {
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["lsp", "--settings-schema"])
         .stdin(std::process::Stdio::null())
         .output()
@@ -1019,7 +1019,7 @@ fn fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff() {
     std::fs::write(sub.join("Ignored.java"), "class Ignored{int y=1;}\n").unwrap();
 
     // --check finds unformatted files and exits 1 without modifying disk.
-    let check_unformatted = Command::new(crate::vlie_bin())
+    let check_unformatted = crate::vlie_command()
         .args(["fmt", "--check", "--no-cache", root.to_str().unwrap()])
         .output()
         .expect("failed to run vlie fmt --check");
@@ -1030,7 +1030,7 @@ fn fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff() {
     );
 
     // --diff prints unified diffs without modifying files.
-    let diff = Command::new(crate::vlie_bin())
+    let diff = crate::vlie_command()
         .args(["fmt", "--diff", root.to_str().unwrap()])
         .output()
         .expect("failed to run vlie fmt --diff");
@@ -1041,7 +1041,7 @@ fn fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff() {
     assert!(!diff_out.contains("Ignored.java"), "{diff_out}");
 
     // Default mode formats files in place and leaves ignored files untouched.
-    let write = Command::new(crate::vlie_bin())
+    let write = crate::vlie_command()
         .args(["fmt", root.to_str().unwrap()])
         .output()
         .expect("failed to run vlie fmt");
@@ -1064,7 +1064,7 @@ fn fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff() {
         "val x = 1 + 2\nprintln(x)\n"
     );
     // Second --check run is clean and exits 0.
-    let check_clean = Command::new(crate::vlie_bin())
+    let check_clean = crate::vlie_command()
         .args(["fmt", "--check", root.to_str().unwrap()])
         .output()
         .expect("failed to run vlie fmt --check");
@@ -1102,7 +1102,7 @@ fn fmt_organize_imports_organizes_then_formats_java_and_kotlin() {
         "package k\n\nimport b.B\nimport a.A\nimport b.B\n\nclass Use(val a: A, val b: B)\n",
     );
     let run = |args: &[&str]| {
-        Command::new(crate::vlie_bin())
+        crate::vlie_command()
             .arg("fmt")
             .args(args)
             .arg(root)
@@ -1148,7 +1148,7 @@ fn write_source(root: &std::path::Path, name: &str, text: &str) -> std::path::Pa
 
 /// Runs `vlie fmt <args> <root>`.
 fn run_fmt(root: &std::path::Path, args: &[&str]) -> std::process::Output {
-    Command::new(crate::vlie_bin())
+    crate::vlie_command()
         .arg("fmt")
         .args(args)
         .arg(root)
@@ -1274,7 +1274,7 @@ fn fmt_organize_imports_ignores_lint_rules_and_refuses_stdin() {
         std::fs::read_to_string(&user).unwrap(),
         "package q;\n\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n}\n"
     );
-    let stdin = Command::new(crate::vlie_bin())
+    let stdin = crate::vlie_command()
         .args(["fmt", "--stdin", "--language", "java", "--organize-imports"])
         .output()
         .expect("failed to run vlie fmt --stdin");
@@ -1288,7 +1288,7 @@ fn fmt_stdin_formats_java_and_kotlin_and_exits_2_on_usage_error() {
     use std::io::Write as _;
     use std::process::Stdio;
 
-    let mut child = Command::new(crate::vlie_bin())
+    let mut child = crate::vlie_command()
         .args(["fmt", "--stdin", "--language", "java"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1308,14 +1308,14 @@ fn fmt_stdin_formats_java_and_kotlin_and_exits_2_on_usage_error() {
         "class S {\n    int a = 1;\n}\n"
     );
 
-    let missing_lang = Command::new(crate::vlie_bin())
+    let missing_lang = crate::vlie_command()
         .args(["fmt", "--stdin"])
         .stdin(Stdio::null())
         .output()
         .expect("failed to run vlie fmt --stdin");
     assert_eq!(missing_lang.status.code(), Some(2));
 
-    let missing_path = Command::new(crate::vlie_bin())
+    let missing_path = crate::vlie_command()
         .args(["fmt", "/nonexistent/path/DoesNotExist.java"])
         .output()
         .expect("failed to run vlie fmt on missing path");
@@ -1358,7 +1358,7 @@ fn fmt_changed_since_only_formats_files_changed_since_ref() {
     git(&["add", "New.kt"]);
     git(&["commit", "--no-gpg-sign", "-m", "add kotlin"]);
 
-    let out = Command::new(crate::vlie_bin())
+    let out = crate::vlie_command()
         .args(["fmt", "--changed-since", "main", root.to_str().unwrap()])
         .output()
         .expect("failed to run vlie fmt --changed-since");
@@ -1383,7 +1383,7 @@ fn fmt_changed_since_only_formats_files_changed_since_ref() {
         std::fs::read_to_string(root.join("Été.java")).unwrap(),
         "class Été {\n    int x = 1;\n}\n"
     );
-    let bad_ref = Command::new(crate::vlie_bin())
+    let bad_ref = crate::vlie_command()
         .args([
             "fmt",
             "--changed-since",
@@ -1402,7 +1402,7 @@ fn check_format_compact_emits_one_indexed_plain_lines() {
     let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--format", "compact", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
@@ -1436,7 +1436,7 @@ fn global_flags_work_before_and_after_subcommand() {
     let config_path = tmp.path().join("custom.toml");
     std::fs::write(&config_path, "[project]\njava_version = 21\n").unwrap();
 
-    let before = Command::new(crate::vlie_bin())
+    let before = crate::vlie_command()
         .args([
             "--format",
             "json",
@@ -1448,7 +1448,7 @@ fn global_flags_work_before_and_after_subcommand() {
         ])
         .output()
         .expect("failed to run vlie binary");
-    let after = Command::new(crate::vlie_bin())
+    let after = crate::vlie_command()
         .args([
             "check",
             "--format",
@@ -1485,7 +1485,7 @@ fn global_flags_work_before_and_after_subcommand() {
     );
 
     // Global `--config` before the subcommand rejects a missing file with exit 2.
-    let missing_cfg = Command::new(crate::vlie_bin())
+    let missing_cfg = crate::vlie_command()
         .args([
             "--config",
             tmp.path().join("nope.toml").to_str().unwrap(),
@@ -1510,7 +1510,7 @@ fn global_flags_work_before_and_after_subcommand() {
         vec!["-q", "sync", "-v"],
         vec!["-v", "sync", "-q"],
     ] {
-        let conflict = Command::new(crate::vlie_bin())
+        let conflict = crate::vlie_command()
             .args(&args)
             .output()
             .expect("failed to run vlie binary");
@@ -1541,7 +1541,7 @@ fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
     let report_path = tmp.path().join("report.compact");
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args([
             "check",
             "--format",
@@ -1565,7 +1565,7 @@ fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
     );
 
     let bad_path = tmp.path().join("missing-dir/report.compact");
-    let failed = Command::new(crate::vlie_bin())
+    let failed = crate::vlie_command()
         .args([
             "check",
             "--output",
@@ -1591,7 +1591,7 @@ fn check_watch_exits_2_when_output_path_is_unwritable() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
     let bad_path = tmp.path().join("missing-dir/watch.compact");
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args([
             "check",
             "--watch",
@@ -1639,7 +1639,7 @@ impl Watch {
         use std::sync::mpsc;
         use std::time::Duration;
 
-        let mut child = Command::new(crate::vlie_bin())
+        let mut child = crate::vlie_command()
             .args(["check", "--watch", "--format", "json"])
             .args(args)
             .arg(root)
@@ -1773,7 +1773,7 @@ fn check_watch_honors_file() {
 #[test]
 fn check_watch_rejects_fail_on() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--watch", "--fail-on", "warning"])
         .arg(tmp.path())
         .output()
@@ -1792,7 +1792,7 @@ fn version_json_emits_machine_readable_version() {
         &["--format", "json", "version"],
         &["version", "--format", "json"],
     ] {
-        let output = Command::new(crate::vlie_bin())
+        let output = crate::vlie_command()
             .args(args)
             .output()
             .expect("failed to run vlie binary");
@@ -1809,7 +1809,7 @@ fn version_json_emits_machine_readable_version() {
 /// REQ-0721: `vlie --help` must print at most 1,200 characters.
 #[test]
 fn top_level_help_fits_within_1200_characters() {
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .arg("--help")
         .output()
         .expect("failed to run vlie binary");
@@ -1826,7 +1826,7 @@ fn top_level_help_fits_within_1200_characters() {
 /// Runs `vlie` with a closed stdin and piped output, so a prompt would fail
 /// the run rather than wait.
 fn run_piped(args: &[&str], envs: &[(&str, &str)]) -> std::process::Output {
-    let mut cmd = Command::new(crate::vlie_bin());
+    let mut cmd = crate::vlie_command();
     cmd.args(args)
         .env("VLIE_STORE", "0")
         .stdin(std::process::Stdio::null());
@@ -1922,7 +1922,7 @@ fn check_output_file_is_colored_only_on_request() {
 /// command that waits for an answer cannot pass.
 fn run_with_silent_stdin(args: &[&str], xdg: &std::path::Path) -> std::process::Output {
     use std::time::{Duration, Instant};
-    let mut child = Command::new(crate::vlie_bin())
+    let mut child = crate::vlie_command()
         .args(args)
         .env("VLIE_STORE", "0")
         .env("XDG_CONFIG_HOME", xdg)
@@ -1990,12 +1990,12 @@ fn check_two_runs_are_byte_identical_across_all_formats() {
     .unwrap();
 
     for fmt in ["text", "compact", "json", "sarif", "agent"] {
-        let run1 = Command::new(crate::vlie_bin())
+        let run1 = crate::vlie_command()
             .args(["check", "--format", fmt, tmp.path().to_str().unwrap()])
             .env("VLIE_STORE", "0")
             .output()
             .expect("failed to run vlie binary");
-        let run2 = Command::new(crate::vlie_bin())
+        let run2 = crate::vlie_command()
             .args(["check", "--format", fmt, tmp.path().to_str().unwrap()])
             .env("VLIE_STORE", "0")
             .output()
@@ -2069,7 +2069,7 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
     let format = format!("format-{}", vlie_store::STORE_FORMAT_VERSION);
     let workspace_store = tmp.path().join(".vlie/cache/index").join(&format);
     let library_cache = tmp.path().join(".vlie/cache/workspace-bench");
-    let store_marker = workspace_store.join("previous-run");
+    let store_marker = workspace_store.join("data.mdb");
     let library_marker = library_cache.join("previous-run");
     for (cache, marker) in [
         (&workspace_store, &store_marker),
@@ -2079,8 +2079,11 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
         std::fs::write(marker, "").unwrap();
     }
 
+    std::fs::write(workspace_store.join("lock.mdb"), "").unwrap();
+    std::fs::write(workspace_store.join("recovery.lock"), "").unwrap();
+
     let bench_command = || {
-        let mut command = Command::new(crate::vlie_bin());
+        let mut command = crate::vlie_command();
         command
             .args(["bench", "workspace"])
             .arg(tmp.path())
@@ -2132,7 +2135,7 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
         &["check", tmp.path().to_str().unwrap()][..],
         &["check", "--watch", tmp.path().to_str().unwrap()][..],
     ] {
-        let out = Command::new(crate::vlie_bin())
+        let out = crate::vlie_command()
             .args(args)
             .env("VLIE_STORE", "0")
             .output()
@@ -2162,7 +2165,7 @@ fn check_watch_exits_2_when_stdout_or_stderr_write_fails() {
             .expect("/dev/full must open for writing on Linux")
     };
 
-    let stdout_status = Command::new(crate::vlie_bin())
+    let stdout_status = crate::vlie_command()
         .args(["check", "--watch", tmp.path().to_str().unwrap()])
         .stdout(std::process::Stdio::from(open_dev_full()))
         .stderr(std::process::Stdio::null())
@@ -2174,7 +2177,7 @@ fn check_watch_exits_2_when_stdout_or_stderr_write_fails() {
         "stdout -> /dev/full must exit 2, got {stdout_status}"
     );
 
-    let stderr_status = Command::new(crate::vlie_bin())
+    let stderr_status = crate::vlie_command()
         .args(["check", "--watch", tmp.path().to_str().unwrap()])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::from(open_dev_full()))
@@ -2190,15 +2193,19 @@ fn check_watch_exits_2_when_stdout_or_stderr_write_fails() {
 #[test]
 fn stored_and_uncached_checks_agree_across_an_edit() {
     let root = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
     let a = root.path().join("A.java");
+    let kotlin = root.path().join("C.kt");
     std::fs::write(&a, "class A {").unwrap();
     std::fs::write(root.path().join("B.java"), "class B {}").unwrap();
+    std::fs::write(&kotlin, "class C {").unwrap();
     let check = |enabled: bool| {
-        let out = Command::new(crate::vlie_bin())
+        let out = crate::vlie_command()
             .arg("check")
             .arg(root.path())
             .args(["--format", "json"])
             .env("VLIE_STORE", if enabled { "1" } else { "0" })
+            .env("XDG_CACHE_HOME", cache.path())
             .output()
             .unwrap();
         assert!(
@@ -2212,13 +2219,27 @@ fn stored_and_uncached_checks_agree_across_an_edit() {
     assert_eq!(cold.0, Some(1));
     assert!(!cold.1.is_empty());
     assert_eq!(check(true), cold);
-    assert!(
-        root.path()
-            .join(".vlie/cache/index/format-1/data.mdb")
-            .exists()
-    );
+    let stores: Vec<_> = std::fs::read_dir(cache.path().join("vlie/index"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+        .collect();
+    assert_eq!(stores.len(), 1, "{stores:?}");
+    let name = stores[0].file_name().unwrap().to_str().unwrap();
+    let (project_key, salt) = name.split_once('-').unwrap();
+    for digest in [project_key, salt] {
+        assert_eq!(digest.len(), 16, "{name}");
+        assert!(
+            digest.bytes().all(|byte| byte.is_ascii_hexdigit()),
+            "{name}"
+        );
+    }
+    let format = format!("format-{}", vlie_store::STORE_FORMAT_VERSION);
+    assert!(stores[0].join(format).join("data.mdb").is_file());
+    assert!(!root.path().join(".vlie/cache/index").exists());
     assert_eq!(check(true), cold);
     std::fs::write(&a, "class A extends B {}").unwrap();
+    std::fs::write(&kotlin, "class C").unwrap();
     let edited = check(false);
     assert_eq!(edited.0, Some(0));
     assert_eq!(check(true), edited);
@@ -2257,7 +2278,7 @@ fn check_watch_reports_full_and_dependent_diagnostics_and_exits_on_interrupt() {
     )
     .unwrap();
 
-    let mut command = Command::new(crate::vlie_bin());
+    let mut command = crate::vlie_command();
     // A process group of its own, so the console's Ctrl+Break reaches the
     // watch alone.
     #[cfg(windows)]
@@ -2479,12 +2500,12 @@ fn fmt_applies_language_tables_and_editorconfig_per_file() {
     write_mixed_format_project(root);
 
     let run = |flag: &str| {
-        Command::new(crate::vlie_bin())
+        crate::vlie_command()
             .args(["fmt", flag, root.to_str().unwrap()])
             .output()
             .expect("failed to run vlie fmt")
     };
-    let formatted = Command::new(crate::vlie_bin())
+    let formatted = crate::vlie_command()
         .args(["fmt", root.to_str().unwrap()])
         .output()
         .expect("failed to run vlie fmt");
@@ -2529,7 +2550,7 @@ fn fmt_reports_invalid_format_settings_and_falls_back_to_defaults() {
         "[format.kotlin]\nuse_editorconfig = false\n",
     )
     .unwrap();
-    let rejected = Command::new(crate::vlie_bin())
+    let rejected = crate::vlie_command()
         .args(["fmt", root.to_str().unwrap()])
         .output()
         .unwrap();
@@ -2541,7 +2562,7 @@ fn fmt_reports_invalid_format_settings_and_falls_back_to_defaults() {
     );
 
     std::fs::write(root.join(".vlie.toml"), "[format]\nindent_width = 99\n").unwrap();
-    let invalid = Command::new(crate::vlie_bin())
+    let invalid = crate::vlie_command()
         .args(["fmt", root.to_str().unwrap()])
         .output()
         .unwrap();
@@ -2553,7 +2574,7 @@ fn fmt_reports_invalid_format_settings_and_falls_back_to_defaults() {
     );
 
     std::fs::write(root.join(".vlie.toml"), "[format\n").unwrap();
-    let malformed = Command::new(crate::vlie_bin())
+    let malformed = crate::vlie_command()
         .args(["fmt", root.to_str().unwrap()])
         .output()
         .unwrap();
@@ -2562,7 +2583,7 @@ fn fmt_reports_invalid_format_settings_and_falls_back_to_defaults() {
     assert_eq!(stderr.matches("TOML parse error").count(), 1, "{stderr}");
 
     std::fs::remove_file(root.join(".vlie.toml")).unwrap();
-    let defaults = Command::new(crate::vlie_bin())
+    let defaults = crate::vlie_command()
         .args(["fmt", root.to_str().unwrap()])
         .output()
         .unwrap();
@@ -2576,7 +2597,7 @@ fn fmt_reports_invalid_format_settings_and_falls_back_to_defaults() {
 fn vlie_fmt(dir: &std::path::Path, args: &[&str], stdin: Option<&str>) -> std::process::Output {
     use std::io::Write;
     use std::process::Stdio;
-    let mut child = Command::new(crate::vlie_bin())
+    let mut child = crate::vlie_command()
         .arg("fmt")
         .args(args)
         .current_dir(dir)
@@ -2772,7 +2793,7 @@ fn fmt_stdin_filepath_resolves_settings_for_the_logical_path() {
 fn sync_without_a_build() {
     let tmp = tempfile::TempDir::new().unwrap();
     let config = tempfile::TempDir::new().unwrap();
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .env("XDG_CONFIG_HOME", config.path())
         .args(["sync", "--trust", "--project-dir"])
         .arg(tmp.path())
@@ -2813,7 +2834,7 @@ fn check_unsynced_builds_hint_or_sync_according_to_trust() {
         fs::set_permissions(&wrapper, fs::Permissions::from_mode(0o755)).unwrap();
 
         let check = |args: &[&str]| {
-            Command::new(crate::vlie_bin())
+            crate::vlie_command()
                 .arg("check")
                 .args(args)
                 .arg(root)
@@ -2896,7 +2917,7 @@ fn check_reports_duplicate_classes_in_an_unsynced_module() {
     )
     .unwrap();
 
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args(["check", "--no-sync"])
         .arg(root)
         .env("VLIE_STORE", "0")

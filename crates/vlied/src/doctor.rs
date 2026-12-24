@@ -101,15 +101,28 @@ impl Report {
         let launcher = vlie_project::sync::inspect_launcher(root, published);
         let (analysis_jdk, origin) = (discovery.analysis)(root);
         let jvm = (discovery.launcher)(root, launcher.system);
+        let conventions = vlie_project::detect_project(root);
+        let fingerprint =
+            vlie_project::workspace_model_fingerprint(root, published, conventions.as_ref());
+        let stdlib = vlie_stubs::detect_kotlin_stdlib();
+        let workspace_cache = vlie_def::persist::workspace_store_dir_for_toolchain(
+            root,
+            fingerprint,
+            analysis_jdk.path(),
+            stdlib.as_deref(),
+        );
         Self {
             workspace: path_text(root),
             analysis_jdk: analysis_platform(&analysis_jdk, origin),
             sync_jdk: sync_platform(jvm),
-            kotlin_stdlib: kotlin_stdlib(published),
+            kotlin_stdlib: kotlin_stdlib(published, stdlib.as_deref()),
             build_tool: build_tool(launcher),
             trust: trust(root),
             model: model_section(&model),
-            workspace_store: store(&vlie_def::persist::workspace_store_dir(root)),
+            workspace_store: workspace_store(
+                &workspace_cache,
+                platform_default_unconfirmed(origin),
+            ),
             library_store: store(&vlie_stubs::default_cache_dir(None)),
             configuration: configuration(root, config),
         }
@@ -181,9 +194,13 @@ fn path_text(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
+fn platform_default_unconfirmed(origin: Option<&str>) -> bool {
+    cfg!(target_os = "macos") && origin != Some("JAVA_HOME")
+}
+
 fn analysis_platform(jdk: &JdkSource, origin: Option<&str>) -> Section {
     let path = jdk.path().map(path_text);
-    let platform_default_unconfirmed = cfg!(target_os = "macos") && origin != Some("JAVA_HOME");
+    let platform_default_unconfirmed = platform_default_unconfirmed(origin);
     let details = json!({
         "path": path, "origin": origin,
         "platform_default_unconfirmed": platform_default_unconfirmed,
@@ -239,11 +256,10 @@ fn sync_platform(jvm: LauncherJvm) -> Section {
     )
 }
 
-fn kotlin_stdlib(model: Option<&ProjectConfig>) -> Section {
+fn kotlin_stdlib(model: Option<&ProjectConfig>, fallback: Option<&Path>) -> Section {
     use vlie_stubs::{StdlibAvailability, inspect_kotlin_stdlib};
 
-    let fallback = vlie_stubs::detect_kotlin_stdlib();
-    let fallback_status = fallback.as_deref().map(inspect_kotlin_stdlib);
+    let fallback_status = fallback.map(inspect_kotlin_stdlib);
     let mut model_paths: Vec<_> = model
         .into_iter()
         .flat_map(|model| {
@@ -267,7 +283,7 @@ fn kotlin_stdlib(model: Option<&ProjectConfig>) -> Section {
         StdlibAvailability::Unusable => "unusable",
     };
     let details = json!({
-        "fallback_path": fallback.as_deref().map(path_text),
+        "fallback_path": fallback.map(path_text),
         "fallback_availability": fallback_status.map(label),
         "model_jars": model_jars.iter().map(|(path, availability)| json!({
             "path": path, "availability": label(*availability),
@@ -488,6 +504,12 @@ fn model_section(inspection: &ModelInspection) -> Section {
     )
 }
 
+fn workspace_store(base: &Path, unconfirmed: bool) -> Section {
+    let mut section = store(base);
+    section.details["platform_default_unconfirmed"] = json!(unconfirmed);
+    section
+}
+
 fn store(base: &Path) -> Section {
     let path = base.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
     let path_label = path_text(&path);
@@ -571,6 +593,20 @@ fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn workspace_store_report_marks_an_unconfirmed_jdk_path() {
+        let cache = tempfile::tempdir().unwrap();
+        let path = cache.path().join("index");
+        let report = workspace_store(&path, true);
+        assert_eq!(report.details["platform_default_unconfirmed"], true);
+        assert_eq!(report.details["size_bytes"], 0);
+        assert!(!path.exists());
+        assert_eq!(
+            workspace_store(&path, false).details["platform_default_unconfirmed"],
+            false
+        );
+    }
 
     #[test]
     fn cli_report_finds_no_jdk_in_an_empty_search_environment() {

@@ -5,7 +5,6 @@
 //! library's composite metadata archive that its platform compilations see.
 
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 /// The archives of the library the Kotlin Gradle plugin 2.4.20 published
 /// from Vlie's own sources, as `crates/vlie-stubs/tests/it/jar_integration.rs`
@@ -85,7 +84,7 @@ fn project(variants: Option<serde_json::Value>) -> tempfile::TempDir {
 /// The `(file, code)` of each diagnostic `vlie check` reports on `root`,
 /// sorted.
 fn diagnostics(root: &Path) -> Vec<(String, String)> {
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args([
             "check",
             "--no-sync",

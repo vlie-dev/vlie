@@ -1406,7 +1406,12 @@ mod tests {
 
         let dir = tempfile::tempdir().unwrap();
         let indexes = [vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>()];
-        let store = vlie_def::persist::open_workspace_store(dir.path(), &indexes).unwrap();
+        let store = vlie_def::persist::open_workspace_store_in(
+            dir.path(),
+            &dir.path().join("cache"),
+            &indexes,
+        )
+        .unwrap();
         let mut cold = TestDb::new();
         let files = open(&mut cold);
         vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
