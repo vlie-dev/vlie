@@ -1533,7 +1533,7 @@ fn global_flags_work_before_and_after_subcommand() {
 /// written.
 #[test]
 fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
     let report_path = tmp.path().join("report.compact");
 
