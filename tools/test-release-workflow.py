@@ -228,6 +228,14 @@ import sys
 
 mode = os.environ.get("SMOKE_FAILURE")
 codes = {"JavaSmoke.java": "J08001", "KotlinSmoke.kt": "K08001"}
+assert "VLIE_NO_DAEMON" not in os.environ and "VLIE_DAEMON_ADDR" not in os.environ
+if mode != f"no-daemon-{sys.argv[1]}":
+    method = "lsp" if sys.argv[1] == "lsp" else "command"
+    log = Path(os.environ["VLIE_DAEMON_DIR"]) / "vlie" / "vlied.log"
+    log.parent.mkdir(exist_ok=True)
+    with log.open("a") as daemon:
+        daemon.write(f"vlied: started process=1\nvlied: a worker runs a {method} call\n"
+                     "vlied: stopped, as no client is connected\n")
 if sys.argv[1] == "check":
     assert sys.argv[2:5] == ["--no-sync", "--format", "json"]
     assert Path(sys.argv[5]).resolve() == Path.cwd()
@@ -301,7 +309,8 @@ sys.exit(3 if mode == "lsp-exit" else 0)
             binary.chmod(0o755)
             return subprocess.run(
                 ["bash", TOOLS / "release-smoke.sh", binary],
-                env={**os.environ, "SMOKE_FAILURE": failure},
+                env={**os.environ, "SMOKE_FAILURE": failure,
+                     "VLIE_NO_DAEMON": "1", "VLIE_DAEMON_ADDR": "elsewhere"},
                 capture_output=True, text=True, timeout=10,
             )
 
@@ -313,6 +322,13 @@ sys.exit(3 if mode == "lsp-exit" else 0)
     def test_skipped_extension_notice_is_not_a_diagnostic(self):
         result = self.smoke("skipped-extensions")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_fails_when_the_daemon_did_not_run_a_call(self):
+        for call, counts in (("check", "'command': 0, 'lsp': 1"), ("lsp", "'command': 1, 'lsp': 0")):
+            with self.subTest(call=call):
+                result = self.smoke(f"no-daemon-{call}")
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(counts, result.stderr)
 
     def test_fails_when_the_binary_panics_during_initialize(self):
         result = self.smoke("initialize-crash")

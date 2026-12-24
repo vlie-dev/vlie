@@ -2,17 +2,20 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! What the `vlie` client and the `vlied` engine share: the command line, the
-//! color decision, usage errors, the build identity and the handoff between
-//! the two (`SPC-0750`). It
-//! depends on no engine crate, so the client stays thin (`REQ-6222`).
+//! color decision, usage errors, the build identity, the handoff between the
+//! two (`SPC-0750`) and the calls a daemon takes (`SPC-0755`). It depends on
+//! no engine crate, so the client stays thin (`REQ-6222`).
 //!
 //! # Testing
 //!
 //! | Category | Requirement | Invariant | Test |
 //! | --- | --- | --- | --- |
 //! | command line | `REQ-0731` | `--quiet` and `--verbose` conflict across subcommands | `cli::tests::quiet_and_verbose_conflict_across_subcommand_boundaries` |
+//! | a pure data structure or algorithm | `REQ-0762` | A call keeps paths and variables that aren't Unicode | `daemon::tests::a_call_keeps_bytes_that_are_not_unicode` |
+//! | concurrency or cancellation | `REQ-0761` | One process at a time holds the startup lock | `daemon::tests::the_startup_lock_admits_one_holder` |
 
 pub mod cli;
+pub mod daemon;
 pub mod handoff;
 #[cfg(test)]
 mod skills_check;

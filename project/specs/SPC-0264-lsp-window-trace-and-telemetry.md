@@ -27,10 +27,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                         |
-| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `sync.rs`, and `crates/vlied/src/main.rs` (`install_lsp_log`) |
+| Field          | Value                                                                                                                                                                                    |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                              |
+| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logs.rs` (`install_lsp_log`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
 `window/showMessageRequest`, `window/showDocument`, work-done progress,
@@ -81,39 +81,56 @@ any memory-triggered rebuild finish (`SPC-0260`).
 
 ### Logging and client trace pipeline
 
-- **Stderr log (`crates/vlied/src/main.rs::install_lsp_log`,
+- **Sessions of one process (`logging.rs::Scope`)**: The daemon serves
+  several sessions in one process (`SPC-0755`). Each session has a
+  `Scope`, which carries the session's stderr and is the context
+  (`vlie_common::context`) of the threads that work for it. Work that a
+  session hands to another thread takes the context along: its runtime's
+  threads, executor jobs, the analysis pool's workers, the classpath
+  prefetch, the workspace scanner, and the disk batcher. An event raised
+  in a scope reaches the session of that scope alone. An event raised
+  outside every scope belongs to no session's work, as one of the stub
+  cache writer the sessions share, so it goes to the process's stderr,
+  which is the daemon's log, and to no scoped session. A fault found
+  once for all sessions, an archive that can't be read, is reported once
+  to each session whose classpath names it. A process that serves one
+  session uses no scope, so every event is that session's. The daemon's
+  own events (target `vlied::daemon`) go to its log and to no session.
+- **Stderr log (`crates/vlied/src/logs.rs::install_lsp_log`,
   `REQ-9955`)**: `vlie lsp` installs a `tracing_subscriber` writing
   plain, non-ANSI text to stderr so stdout remains reserved for
   JSON-RPC. The stderr layer uses a dynamic filter that omits an event
-  for which `logging::sent_typed` holds: while a session is attached,
-  any `warn` or `error` event except a panic's or the transport's, and
-  any event of target `window::CLIENT_LOG_TARGET`, which the window
-  functions (`log_error`, `log_warning`, `show_warning`, `show_error`)
-  emit. Without an attached session such an event stays on stderr, and
-  `window::send_log` writes it to stderr itself when the client can't
-  take it. `EnvFilter` reads `VLIE_LOG`, then `RUST_LOG`, falling back
-  to `warn` when neither is set or when parsing fails (printing one
-  stderr notice on an unparseable directive).
+  for which `logging::sent_typed` holds: while the session the event
+  belongs to is attached, any `warn` or `error` event except a panic's
+  or the transport's, and any event of target
+  `window::CLIENT_LOG_TARGET`, which the window functions (`log_error`,
+  `log_warning`, `show_warning`, `show_error`) emit. Without that
+  session such an event stays on stderr, and `window::send_log` writes
+  it to stderr itself when the client can't take it. `EnvFilter` reads
+  `VLIE_LOG`, then `RUST_LOG`, falling back to `warn` when neither is
+  set or when parsing fails (printing one stderr notice on an
+  unparseable directive, which in the daemon goes to each session it
+  serves).
 - **Typed delivery (`logging.rs::ClientLog`, `REQ-0932`)**: `ClientLog`
-  sends each `warn` and `error` event admitted by the filter to every
-  attached session as `window/logMessage` of type `Warning` or `Error`,
-  whatever the trace level, with the event's fields after its message. A
-  panic's event (target `vlie_lsp::panic`) and the transport's events
-  are not sent this way, and `window::show_warning` also sends a
-  `Warning` log message beside its `window/showMessage`. A typed event
-  is not forwarded as `$/logTrace`. If every send fails, `ClientLog`
-  writes the event to stderr.
+  sends each `warn` and `error` event admitted by the filter to the
+  session it belongs to as `window/logMessage` of type `Warning` or
+  `Error`, whatever the trace level, with the event's fields after its
+  message. A panic's event (target `vlie_lsp::panic`), the transport's,
+  and the daemon's are not sent this way, and `window::show_warning`
+  also sends a `Warning` log message beside its `window/showMessage`. A
+  typed event is not forwarded as `$/logTrace`. If the send fails,
+  `ClientLog` writes the event to that session's stderr.
 - **Trace forwarding (`logging.rs::ClientLog`, `REQ-9956`)**: Every
   other tracing event admitted by the filter — except targets starting
-  with `async_lsp`, which would infinitely re-log `$/logTrace` itself —
-  is forwarded to attached sessions whose `SharedTrace` is `Messages` or
-  `Verbose`. Logs forward to `$/logTrace` rather than
-  `window/logMessage` because debug logs would bury `REQ-9822`
-  recovered-failure messages and could not be silenced by the client's
-  trace level. A thread-local `SENDING` guard prevents recursive
-  logging.
-- `ClientLog` skips event formatting entirely when all attached sessions
-  trace at `Off`, and detaches closed sessions via `Attached` drop
+  with `async_lsp`, which would infinitely re-log `$/logTrace` itself,
+  and the daemon's — is forwarded to the session it belongs to when that
+  session's `SharedTrace` is `Messages` or `Verbose`. Logs forward to
+  `$/logTrace` rather than `window/logMessage` because debug logs would
+  bury `REQ-9822` recovered-failure messages and could not be silenced
+  by the client's trace level. A thread-local `SENDING` guard prevents
+  recursive logging.
+- `ClientLog` skips event formatting entirely when the event's session
+  traces at `Off`, and detaches closed sessions via `Attached` drop
   because `Off` sessions never attempt or fail a send.
 - `message` formats as `<LEVEL> <message>`.
 - At `Verbose`, `verbose` carries `<target>` followed by `name=value`
@@ -198,9 +215,9 @@ any memory-triggered rebuild finish (`SPC-0260`).
   (`cancellable: true`), and hands `Progress` to the work handler via
   `ProgressReady`. Receiving `window/workDoneProgress/cancel` flips the
   token's `AtomicBool`, which long-running loops (such as workspace
-  indexing in `server.rs`) poll between phases. If the client lacks
-  work-done progress support or refuses token creation, the work runs
-  with a silent `Progress`.
+  indexing in `server/indexing.rs`) poll between phases. If the client
+  lacks work-done progress support or refuses token creation, the work
+  runs with a silent `Progress`.
 - **Telemetry privacy by type (`window.rs::TelemetryEvent`, `REQ-9828`,
   `REQ-9829`)**: `TelemetryEvent` contains only four fields —
   `event: &'static str`, `version: &'static str`,

@@ -145,9 +145,10 @@ on stderr, except warnings and errors sent typed through
 `window/logMessage` while the client is attached). The working directory
 is irrelevant because roots arrive in `initialize`.
 
-`vlie` runs the server as the `vlied` in its own directory, so a binary
-a plugin launches, bundled, downloaded or on `PATH`, serves only with
-that sibling from the same build. A lone `vlie` exits `2` with a
+`vlie` runs the server with the `vlied` in its own directory, in the
+user's background daemon unless the caller opts out (`SPC-0755`), so a
+binary a plugin launches, bundled, downloaded or on `PATH`, serves only
+with that sibling from the same build. A lone `vlie` exits `2` with a
 broken-installation error on stderr (`SPC-0750`).
 
 VS Code and coc-vlie check for a sibling engine file before accepting a

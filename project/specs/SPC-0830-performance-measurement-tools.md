@@ -157,20 +157,22 @@ check each get a fresh directory, workspace store, and user cache. The
 server's background analysis is capped at two workers, and batch
 analysis uses two workers.
 
-The driver starts `vlie`, which runs the `vlied` beside it in the same
-process, so each reading is the engine's. It runs the real LSP server
-over stdio. It waits for the full file count, completed usage
-collection, and the first closed-document idle flush. It samples RSS,
-opens one document of each language, and makes 50 body edits in each
-with a completed diagnostic pull after each edit. It samples RSS again
-with both documents open. The last sample follows both closes and the
-next idle flush. Each checkpoint reports total resident bytes and the
-ten largest query memo families ranked by Salsa's inline value and
-metadata bytes. No query currently supplies a heap size. The driver
-reports the lower-bound attribution summed across all query families and
-the unattributed remainder of RSS, which includes query heap
-allocations, inputs, allocator overhead, and mapped pages. The server
-high-water mark through each checkpoint is included for context.
+The driver starts `vlie` without the daemon (`VLIE_NO_DAEMON=1`), so
+`vlie` runs the `vlied` beside it in the same process and each reading
+is the engine's. The other benchmarks and `check-corpus` opt out the
+same way. It runs the real LSP server over stdio. It waits for the full
+file count, completed usage collection, and the first closed-document
+idle flush. It samples RSS, opens one document of each language, and
+makes 50 body edits in each with a completed diagnostic pull after each
+edit. It samples RSS again with both documents open. The last sample
+follows both closes and the next idle flush. Each checkpoint reports
+total resident bytes and the ten largest query memo families ranked by
+Salsa's inline value and metadata bytes. No query currently supplies a
+heap size. The driver reports the lower-bound attribution summed across
+all query families and the unattributed remainder of RSS, which includes
+query heap allocations, inputs, allocator overhead, and mapped pages.
+The server high-water mark through each checkpoint is included for
+context.
 
 The separate batch budget applies to the kernel-reported peak RSS in a
 fresh `vlie check --no-sync --jobs 2` process that analyzes all 50,000
@@ -607,7 +609,7 @@ Under `VLIE_PHASES=1`:
 ### Allocation statistics (`alloc-stats`)
 
 `vlie` uses `mimalloc::MiMalloc` as its global allocator wrapped in
-`CountingAlloc` (`crates/vlied/src/main.rs`). `mimalloc` is chosen
+`CountingAlloc` (`crates/vlied/src/allocator.rs`). `mimalloc` is chosen
 because parsing, HIR lowering, and inference are dominated by small
 short-lived allocations where the system allocator suffers cross-thread
 contention, whereas `mimalloc`'s per-thread heaps avoid contention

@@ -15,7 +15,7 @@ use vlie::handoff::{self, Handoff};
 const FAILED_RUN: i32 = 2;
 
 /// Why the sibling engine can't run the command.
-enum Broken {
+pub(crate) enum Broken {
     /// The client's own path is unknown, so there is nowhere to look.
     Unlocated(std::io::Error),
     Missing(PathBuf),
@@ -50,7 +50,11 @@ impl fmt::Display for Broken {
 /// Returns the run's exit code. On Unix the engine replaces this process, so
 /// the call returns only when it can't start.
 pub(crate) fn run(args: &[OsString], watch: bool) -> i32 {
-    match locate().and_then(|engine| hand_over(&engine, args, watch)) {
+    let ran = sibling().map_err(Broken::Unlocated).and_then(|engine| {
+        check_build(&engine)?;
+        hand_over(&engine, args, watch)
+    });
+    match ran {
         Ok(code) => code,
         Err(broken) => {
             // A broken stderr must not turn the exit code into a panic.
@@ -60,33 +64,39 @@ pub(crate) fn run(args: &[OsString], watch: bool) -> i32 {
     }
 }
 
-/// The `vlied` beside this executable, once it has reported this build's
-/// `build_id` (`REQ-0768`).
-fn locate() -> Result<PathBuf, Broken> {
-    let client = std::env::current_exe().map_err(Broken::Unlocated)?;
+/// The path of the `vlied` beside this executable.
+pub(crate) fn sibling() -> std::io::Result<PathBuf> {
+    let client = std::env::current_exe()?;
     // Linux reports the file a symlink points at and macOS the link, so
     // resolve it: the pair is installed together, a link to `vlie` may not be.
     #[cfg(unix)]
-    let client = client.canonicalize().map_err(Broken::Unlocated)?;
-    let engine = client.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX));
+    let client = client.canonicalize()?;
+    Ok(client.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX)))
+}
+
+/// Checks that `engine` runs and reports this build's `build_id`
+/// (`REQ-0768`).
+pub(crate) fn check_build(engine: &Path) -> Result<(), Broken> {
     // Standard input stays closed to the probe: it belongs to the command.
-    let probe = Command::new(&engine)
+    let probe = Command::new(engine)
         .arg("--build-id")
         .stdin(Stdio::null())
         .output();
     let probe = match probe {
         Ok(probe) => probe,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Err(Broken::Missing(engine)),
-        Err(e) => return Err(Broken::Unrunnable(engine, e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return Err(Broken::Missing(engine.to_owned()));
+        }
+        Err(e) => return Err(Broken::Unrunnable(engine.to_owned(), e)),
     };
     let theirs = String::from_utf8_lossy(&probe.stdout).trim().to_owned();
     if probe.status.success() && theirs == vlie::BUILD_ID {
-        Ok(engine)
+        Ok(())
     } else if theirs.is_empty() {
         let e = std::io::Error::other(format!("it reported no build ({})", probe.status));
-        Err(Broken::Unrunnable(engine, e))
+        Err(Broken::Unrunnable(engine.to_owned(), e))
     } else {
-        Err(Broken::Mismatched(engine, theirs))
+        Err(Broken::Mismatched(engine.to_owned(), theirs))
     }
 }
 

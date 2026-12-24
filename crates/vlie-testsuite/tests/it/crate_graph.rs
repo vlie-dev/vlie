@@ -11,11 +11,11 @@ use std::path::{Path, PathBuf};
 /// Each crate's layer, lowest first. A crate's `[dependencies]` and
 /// `[build-dependencies]` name only crates of a lower layer.
 const LAYERS: &[(&str, u8)] = &[
-    ("vlie", 0),
     ("vlie-common", 0),
     ("vlie-ext-abi", 0),
     ("vlie-ipc", 0),
     ("vlie-xtask", 0),
+    ("vlie", 1),
     ("vlie-salsa", 1),
     ("vlie-vfs", 1),
     ("vlie-project", 1),
@@ -120,11 +120,13 @@ fn dependencies_flow_to_lower_layers_only() {
     }
 }
 
-/// REQ-0762: the client links no other crate of the workspace.
+/// REQ-0762: the client links no crate of the workspace but its transport to
+/// the daemon, so none of the engine.
 #[test]
-fn the_client_depends_on_no_workspace_crate() {
+fn the_client_depends_on_the_transport_alone() {
     let graph = dependencies(&["dependencies", "build-dependencies"]);
-    assert_eq!(graph["vlie"], Vec::<String>::new());
+    assert_eq!(graph["vlie"], ["vlie-ipc"]);
+    assert_eq!(graph["vlie-ipc"], Vec::<String>::new());
 }
 
 /// REQ-1000: the VFS and the Salsa database stay independent of each other,

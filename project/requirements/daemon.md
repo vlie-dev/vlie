@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: daemon
-revised: 2026-12-19
+revised: 2026-12-24
 ---
 
 # Daemon requirements
@@ -59,6 +59,8 @@ resolve every candidate file from scratch.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [tests/it/daemon.rs, tests/it/lsp_process.rs, src/daemon.rs,
+  crates/vlie-ipc/tests/local.rs, crates/vlied/tests/it/main.rs]
 
 When no daemon serves a workspace, the first call that can use one MUST
 start it with no action from the user.
@@ -72,7 +74,9 @@ The owner wants an agent never to think about the daemon's lifecycle
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/engine.rs, crates/vlied/tests/it/main.rs]
+- tests: [tests/it/daemon.rs, src/client.rs,
+  crates/vlie-testsuite/tests/it/crate_graph.rs, tests/it/engine.rs,
+  crates/vlied/tests/it/main.rs]
 
 A caller MUST be able to run any command without connecting to a daemon
 and without spawning one.
@@ -87,6 +91,8 @@ that leave no background daemon process running after the command exits.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [tests/it/daemon.rs, crates/vlied/src/daemon.rs,
+  crates/vlie-project/src/user_config.rs]
 
 A daemon (`vlied`) that has served no call for its configured idle
 timeout MUST exit, with ten minutes as the default idle timeout unless
@@ -165,7 +171,9 @@ text version produced the answer.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/it/engine.rs, tests/it/build_id.rs,
+- tests: [tests/it/daemon/parity.rs, tests/it/daemon/ends.rs,
+  tests/it/lsp_process.rs, crates/vlied/src/daemon/host.rs,
+  tests/it/engine.rs, tests/it/build_id.rs,
   crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs]
 
 A client whose binary version, store format, or launch options differ
@@ -177,8 +185,10 @@ installed separately and can differ in version, build, or launch flags,
 so answering from a mismatched daemon would apply the wrong rules or
 schema. Changes to workspace configuration files such as `.vlie.toml`
 are not a mismatch, because the daemon reloads those files live. The
-linked tests cover the `vlie` and `vlied` build ID check and the local
-transport’s refusal of a different build ID.
+linked tests cover the build ID check between `vlie`, `vlied` and a
+running daemon, the check of the engine beside a client whose daemon
+already runs, and calls whose environment, working directory, umask or
+engine file differ from the daemon's.
 
 ## REQ-0769
 
@@ -186,7 +196,8 @@ transport’s refusal of a different build ID.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-ipc/tests/local.rs]
+- tests: [crates/vlie-ipc/tests/local.rs,
+  crates/vlie-ipc/src/sys/unix.rs]
 
 The channel between a client and its daemon MUST work on macOS, Linux,
 and Windows for a workspace at any path depth.
@@ -204,7 +215,7 @@ named pipes on Windows.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-ipc/src/sys/unix.rs,
-  crates/vlie-ipc/src/sys/windows.rs]
+  crates/vlie-ipc/src/sys/windows.rs, tests/it/daemon/ends.rs]
 
 A daemon MUST accept calls only from processes running as the user who
 started it.
@@ -221,7 +232,7 @@ descriptor with peer-SID verification on Windows named pipes.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-ipc/tests/local.rs]
+- tests: [tests/it/daemon.rs, crates/vlie-ipc/tests/local.rs]
 
 A client MUST NOT treat a channel left behind by a terminated daemon as
 a live daemon.

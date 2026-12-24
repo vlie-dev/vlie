@@ -596,6 +596,15 @@ fn single_flight<K: Eq + std::hash::Hash, T: Clone>(
 struct BuiltIndex {
     index: Arc<JarClassIndex>,
     current: bool,
+    /// Why the archive couldn't be read, when the index is empty for that.
+    failure: Option<Arc<IndexFailure>>,
+}
+
+/// An archive that couldn't be read. Everyone whose classpath names it is to
+/// hear of it, not only whoever read it first for all of them.
+struct IndexFailure {
+    reason: String,
+    told: vlie_common::context::OncePerContext,
 }
 
 fn cached_jar_class_index_inner(
@@ -630,6 +639,11 @@ fn cached_jar_class_index_inner(
             memo.remove(&fingerprint);
         }
     }
+    if let Some(failure) = &built.failure
+        && failure.told.is_first()
+    {
+        tracing::warn!("failed to index {}: {}", archive.display(), failure.reason);
+    }
     built.index
 }
 
@@ -643,6 +657,7 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
         return BuiltIndex {
             index: Arc::new(idx),
             current: true,
+            failure: None,
         };
     }
 
@@ -650,13 +665,15 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     // entry is opened first, which costs no `stat`; only a path that fails
     // to open is asked whether it is a class directory, whatever its name.
     CLASS_INDEX_BUILDS.fetch_add(1, Ordering::Relaxed);
-    let mut read = true;
+    let mut failure = None;
     let index = match build_file_index(archive, release) {
         Ok(index) => index,
         Err(_) if archive.is_dir() => build_directory_index(archive),
         Err(e) => {
-            tracing::warn!("failed to index {}: {e}", archive.display());
-            read = false;
+            failure = Some(Arc::new(IndexFailure {
+                reason: e.to_string(),
+                told: vlie_common::context::OncePerContext::default(),
+            }));
             JarClassIndex::default()
         }
     };
@@ -670,10 +687,14 @@ fn build_archive_index(archive: &Path, hash: [u8; 16], release: Option<u16>) -> 
     // An archive read without a class, a manifest-only jar, is stored as the
     // empty index it is, so a restart does not read it again; only an
     // archive that could not be read stays out of the store.
-    if current && read && hash != [0; 16] {
+    if current && failure.is_none() && hash != [0; 16] {
         crate::cache_writer::queue_index(hash, release, index.clone());
     }
-    BuiltIndex { index, current }
+    BuiltIndex {
+        index,
+        current,
+        failure,
+    }
 }
 
 /// The index of the file at `archive`, read as its name says: a `ct.sym` at

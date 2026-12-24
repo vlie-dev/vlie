@@ -1223,6 +1223,7 @@ fn run_vlie(
     }
     let output = command
         .arg(project)
+        .env("VLIE_NO_DAEMON", "1")
         .output()
         .with_context(|| format!("running {}", vlie.display()))?;
     Ok(String::from_utf8_lossy(&output.stdout)

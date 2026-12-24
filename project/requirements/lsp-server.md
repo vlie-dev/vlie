@@ -2410,8 +2410,7 @@ that have no effect.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, crates/vlied/src/main.rs,
-  crates/vlie-lsp/src/logging.rs]
+- tests: [tests/it/lsp_process.rs, crates/vlie-lsp/src/logging.rs]
 
 The `vlie lsp` process MUST write its log to stderr and nothing but
 protocol messages to stdout, keeping the events the `tracing` filter
@@ -2432,8 +2431,8 @@ would corrupt the protocol stream.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/logging.rs, crates/vlied/src/main.rs,
-  tests/it/lsp_process.rs]
+  crates/vlie-lsp/src/logging.rs, crates/vlie-analysis/src/driver.rs,
+  crates/vlie-common/src/context.rs, tests/it/lsp_process.rs]
 
 While the client's active trace level (as last set through `initialize`
 or `$/setTrace`) is `messages` or `verbose`, the LSP server MUST forward

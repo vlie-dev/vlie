@@ -2981,6 +2981,26 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
+name = "signal-hook"
+version = "0.4.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "49f7447afd772ca79ad17ae0a3972a6b0df0cb4b80990fd82707593e9e012a74"
+dependencies = [
+ "libc",
+ "signal-hook-registry",
+]
+
+[[package]]
+name = "signal-hook-registry"
+version = "1.4.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e8688983a5d291cd2220e0f2823aa7b29a2c221ae7066b5815408ea3a3808a34"
+dependencies = [
+ "errno",
+ "libc",
+]
+
+[[package]]
 name = "simd-adler32"
 version = "0.3.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3396,6 +3416,7 @@ dependencies = [
  "libc",
  "mio",
  "pin-project-lite",
+ "signal-hook-registry",
  "socket2",
  "tokio-macros",
  "windows-sys 0.61.2",
@@ -3728,13 +3749,20 @@ name = "vlie"
 version = "0.0.1"
 dependencies = [
  "clap",
+ "fd-lock",
  "libc",
  "parking_lot 0.13.0",
+ "postcard",
  "pulldown-cmark",
+ "rustix",
+ "serde",
  "serde_json",
  "shlex",
+ "signal-hook",
  "tempfile",
+ "tokio",
  "toml",
+ "vlie-ipc",
  "vlie-project",
  "vlie-store",
  "windows-sys 0.61.2",
@@ -3827,6 +3855,7 @@ name = "vlie-common"
 version = "0.0.1"
 dependencies = [
  "libc",
+ "parking_lot 0.13.0",
  "rowan",
  "serde",
  "smol_str",
@@ -3996,6 +4025,7 @@ dependencies = [
  "tokio-util",
  "widestring",
  "windows-sys 0.61.2",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -4344,12 +4374,14 @@ dependencies = [
  "parking_lot 0.13.0",
  "rowan",
  "rustc-hash 2.1.4",
+ "rustix",
  "salsa",
  "serde",
  "serde_json",
  "similar",
  "tempfile",
  "thiserror",
+ "tokio",
  "toml",
  "tracing",
  "tracing-subscriber",

@@ -291,7 +291,8 @@ fn open_figures(
         command
             .args(["check", "--file"])
             .arg(file)
-            .arg(&project.dir);
+            .arg(&project.dir)
+            .env("VLIE_NO_DAEMON", "1");
         if let Some(jobs) = args.jobs {
             command.arg("--jobs").arg(jobs.to_string());
         }

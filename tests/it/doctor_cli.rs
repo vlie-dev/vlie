@@ -61,7 +61,7 @@ fn contents(root: &Path) -> BTreeMap<PathBuf, Entry> {
 }
 
 fn doctor(directory: &Path, fixture: &Path) -> Command {
-    let mut command = Command::new(super::vlie_bin());
+    let mut command = super::vlie_command();
     command
         .current_dir(directory)
         .arg("doctor")

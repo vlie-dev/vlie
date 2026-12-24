@@ -65,6 +65,49 @@ async fn deep_workspace_round_trips_all_messages() {
     assert!(status.success());
 }
 
+/// REQ-0761: a service, a remote shell and a terminal of one user differ in the variables that
+/// name runtime, temporary and home directories, and still meet at one address.
+#[test]
+fn callers_with_other_environments_reach_one_endpoint() {
+    let build = format!("test-environments-{}", std::process::id());
+    let here = Endpoint::for_build(&build).unwrap().lock_path();
+    let elsewhere = tempfile::tempdir().unwrap();
+    for name in [
+        "XDG_RUNTIME_DIR",
+        "TMPDIR",
+        "TEMP",
+        "TMP",
+        "HOME",
+        "LOCALAPPDATA",
+    ] {
+        for value in [None, Some(elsewhere.path())] {
+            let mut caller = Command::new(std::env::current_exe().unwrap());
+            caller
+                .args(["--exact", "print_lock_path", "--nocapture"])
+                .env("VLIE_IPC_TEST_LOCK_OF", &build)
+                .env_remove(name);
+            if let Some(value) = value {
+                caller.env(name, value);
+            }
+            let output = caller.output().unwrap();
+            let stdout = String::from_utf8(output.stdout).unwrap();
+            assert!(
+                stdout.contains(&format!("lock={}\n", here.display())),
+                "{name}={value:?}: {stdout}"
+            );
+        }
+    }
+}
+
+/// The caller of the test above.
+#[test]
+fn print_lock_path() {
+    if let Ok(build) = std::env::var("VLIE_IPC_TEST_LOCK_OF") {
+        let endpoint = Endpoint::for_build(&build).unwrap();
+        println!("\nlock={}", endpoint.lock_path().display());
+    }
+}
+
 #[cfg(windows)]
 fn working_directory_units(path: &OsStr) -> usize {
     use std::os::windows::ffi::OsStrExt as _;

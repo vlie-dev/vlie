@@ -13,10 +13,13 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Every compiler-input header line is part of a verdict's hash | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_covers_the_compiler_input_header_lines` |
 //! | Editing a compiler input changes the hash, and editing an origin does not | pure algorithm | REQ-9425 | `verdict::tests::editing_a_compiler_input_line_changes_the_source_hash` |
+//! | Work handed to another thread keeps the context it was handed over in | concurrency or cancellation | REQ-9956 | `context::tests::carried_work_runs_in_the_context_it_was_handed_over_in` |
+//! | What is done once per context is done for each | concurrency or cancellation | REQ-9956 | `context::tests::each_context_is_first_once` |
 //! | A header key is hashed however it is spaced | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_reads_a_key_however_it_is_spaced` |
 
 pub mod alloc_stats;
 pub mod config_defaults;
+pub mod context;
 pub mod counters;
 pub mod depth;
 mod diagnostics;
