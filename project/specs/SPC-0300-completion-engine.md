@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                     |
-| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/registration.rs` |
-| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                         |
+| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                            |
 
 ## Scope
 
@@ -108,18 +108,18 @@ The full pipeline below and dynamic completion registration require `FullSemanti
 
 1. **Prefix and preceding-token classification**: outside strings and comments, `completion` extracts `typed_prefix` (producing the `replace` range) from any word token whose start lies before `offset` — `IDENT`, alphabetic/underscore keywords (excluding operator-punctuated tokens such as `as?` and `non-sealed`), and boolean/null literals (`true`, `false`, `null`). Because a trailing space moves `offset` past the keyword, `new ` routes to `Context::Type` while mid-word member prefixes such as `this.new` or `this.for` see `.` as the preceding token and stay in member completion. `completion` inspects the significant token immediately before `replace.start()` to select an internal `Context`. It skips trivia and zero-width recovery nodes, so the `=` before an empty initializer still supplies context for expected-type ranking and local visibility.
 
-| Context variant              | Trigger in the existing CST                                                                                                                                                                                                                                                                                                                                                                         |
-| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Context variant                     | Trigger in the existing CST                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `Members { owner, statics, value }` | After `.` or `?.` when the receiver resolves to a class/interface/enum/record type (including Kotlin primitive types such as `Int` resolving to `kotlin.Int`, `REQ-8773`). `statics` is `Some(true)` after a type name and `Some(false)` after a value expression. `value` is the receiver with its type at the cursor, which extensions are checked against. A Kotlin value whose type is no single class has no `owner`. |
-| `MemberTypes { owner }`      | Triggered by `type_qualifier` in any `CLASS_TYPE` or `KT_USER_TYPE` position after `.` (such as `void g(Outer.\| p)` or `new Outer.\|`) when the qualifier resolves to a type (`REQ-9322`).                                                                                                                                                                                                         |
-| `ArrayMembers`               | After `.` on an array receiver (`REQ-9326`).                                                                                                                                                                                                                                                                                                                                                        |
-| `Untyped`                    | After `.`, `?.`, or `::` whenever `receiver_before` finds no receiver expression or `receiver_class` yields `None` (unknown value type, or array `::` with no `java.lang.Object`); returns an empty list (`REQ-9330`) rather than falling back to `Context::Name`, `Context::Type`, or `java.lang.Object` members, while a valid package qualifier (`Receiver::Package`) routes to `Context::Type`. |
-| `MethodReference { owner, value }` | After `::` when the qualifier is a type or a value. |
-| `CallableReference` | After a Kotlin `::` with no qualifier. |
-| `Annotation`                 | After `@` outside doc comments (`REQ-9320`, `REQ-9332`).                                                                                                                                                                                                                                                                                                                                            |
-| `Import { qualifier }`       | Inside an `IMPORT_DECL` or `KT_IMPORT_DIRECTIVE`.                                                                                                                                                                                                                                                                                                                                                   |
-| `Type`                       | After `new`, `extends`, `implements`, `throws`, `instanceof`, `is`, `as`, `as?`, or a Kotlin type annotation `:`.                                                                                                                                                                                                                                                                                   |
-| `Name`                       | Any other code position.                                                                                                                                                                                                                                                                                                                                                                            |
+| `MemberTypes { owner }`             | Triggered by `type_qualifier` in any `CLASS_TYPE` or `KT_USER_TYPE` position after `.` (such as `void g(Outer.\| p)` or `new Outer.\|`) when the qualifier resolves to a type (`REQ-9322`).                                                                                                                                                                                                                                |
+| `ArrayMembers`                      | After `.` on an array receiver (`REQ-9326`).                                                                                                                                                                                                                                                                                                                                                                               |
+| `Untyped`                           | After `.`, `?.`, or `::` whenever `receiver_before` finds no receiver expression or `receiver_class` yields `None` (unknown value type, or array `::` with no `java.lang.Object`); returns an empty list (`REQ-9330`) rather than falling back to `Context::Name`, `Context::Type`, or `java.lang.Object` members, while a valid package qualifier (`Receiver::Package`) routes to `Context::Type`.                        |
+| `MethodReference { owner, value }`  | After `::` when the qualifier is a type or a value.                                                                                                                                                                                                                                                                                                                                                                        |
+| `CallableReference`                 | After a Kotlin `::` with no qualifier.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `Annotation`                        | After `@` outside doc comments (`REQ-9320`, `REQ-9332`).                                                                                                                                                                                                                                                                                                                                                                   |
+| `Import { qualifier }`              | Inside an `IMPORT_DECL` or `KT_IMPORT_DIRECTIVE`.                                                                                                                                                                                                                                                                                                                                                                          |
+| `Type`                              | After `new`, `extends`, `implements`, `throws`, `instanceof`, `is`, `as`, `as?`, or a Kotlin type annotation `:`.                                                                                                                                                                                                                                                                                                          |
+| `Name`                              | Any other code position.                                                                                                                                                                                                                                                                                                                                                                                                   |
 
 **Receiver lookup (`receiver_before` and `receiver_class`, `REQ-8758`, `REQ-8773`)**:
 
@@ -212,27 +212,27 @@ Gathering never excludes candidates by expected type; within a locality group wr
 
 Every gathered candidate is filtered by `name_score` and scored as the sum of its locality band (`Name` context only, see above) and:
 
-| Factor                                                 | Points                          |
-| ------------------------------------------------------ | ------------------------------- |
-| Exact prefix match                                     | `+30`                           |
-| Case-sensitive prefix match                            | `+22`                           |
-| Case-insensitive prefix match                          | `+20`                           |
-| Camel-case match                                       | `+10`                           |
-| Fuzzy subsequence match                                | `+5`                            |
-| Local variable or parameter                            | `+50`                           |
-| Member of receiver / own class / same-file type        | `+40`                           |
-| Inherited member                                       | `+35`                           |
-| Imported or implicit (`java.lang` / `kotlin`) type     | `+30`                           |
-| Same-package type                                      | `+20`                           |
-| Type requiring an import (or FQN on clash)             | `+5`                            |
-| Extension in scope, or declared by the project          | `+30` less the name's length, at most `20` |
-| Library extension requiring an import                  | `+5`                            |
-| Top-level function or property after a bare `::`       | `+30`                           |
-| Keyword                                                | `0`                             |
-| Expected-type match (class, primitive, or `Throwable`) | `+100`                          |
-| Project usage count `n`                                | `min(25, round(8 * ln(1 + n)))` |
-| `java.lang.Object` member                              | `-30`                           |
-| `@Deprecated` / `@kotlin.Deprecated`                   | `-50`                           |
+| Factor                                                 | Points                                     |
+| ------------------------------------------------------ | ------------------------------------------ |
+| Exact prefix match                                     | `+30`                                      |
+| Case-sensitive prefix match                            | `+22`                                      |
+| Case-insensitive prefix match                          | `+20`                                      |
+| Camel-case match                                       | `+10`                                      |
+| Fuzzy subsequence match                                | `+5`                                       |
+| Local variable or parameter                            | `+50`                                      |
+| Member of receiver / own class / same-file type        | `+40`                                      |
+| Inherited member                                       | `+35`                                      |
+| Imported or implicit (`java.lang` / `kotlin`) type     | `+30`                                      |
+| Same-package type                                      | `+20`                                      |
+| Type requiring an import (or FQN on clash)             | `+5`                                       |
+| Extension in scope, or declared by the project         | `+30` less the name's length, at most `20` |
+| Library extension requiring an import                  | `+5`                                       |
+| Top-level function or property after a bare `::`       | `+30`                                      |
+| Keyword                                                | `0`                                        |
+| Expected-type match (class, primitive, or `Throwable`) | `+100`                                     |
+| Project usage count `n`                                | `min(25, round(8 * ln(1 + n)))`            |
+| `java.lang.Object` member                              | `-30`                                      |
+| `@Deprecated` / `@kotlin.Deprecated`                   | `-50`                                      |
 
 Results sort by score descending with alphabetical tie-breaking on `label`. A receiver can have more extensions than a list holds, so the name's length puts a base operation such as `map` ahead of its longer variants, and the project's own extensions ahead of library ones that need an import. Candidates are distinct by label, kind, detail and import. The list keeps the best `GATHERED = 1,000` distinct candidates by that order, whatever order they were gathered in, and truncates to `LIMIT = 100` (`REQ-1347`). Matching statement keywords stay in both cuts. `is_incomplete` is `true` whenever truncation occurs or an annotation scan exhausts its drop budget.
 
