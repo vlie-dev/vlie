@@ -1,8 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { languageConfiguration, licencePaths } from "../scripts/assets.ts";
+import { PLATFORMS, binaryName, engineName } from "../scripts/release-assets.ts";
 
 const java = {
   comments: { line: "//", block: ["/*", "*/"] as [string, string] },
@@ -47,5 +50,19 @@ describe("the grammar licences", () => {
       "third-party/language-kotlin/NOTICE",
       "third-party/language-kotlin/LICENSE",
     ]);
+  });
+});
+
+describe("bundled release executables (REQ-9967)", () => {
+  it("includes both release executables in the VSIX asset list", () => {
+    const rules = readFileSync(join(import.meta.dirname, "../.vscodeignore"), "utf8");
+    expect(rules.split(/\r?\n/)).toContain("!server/**");
+    for (const platform of PLATFORMS) {
+      const suffix = platform.startsWith("win32") ? ".exe" : "";
+      expect([binaryName(platform), engineName(platform)]).toEqual([
+        `vlie${suffix}`,
+        `vlied${suffix}`,
+      ]);
+    }
   });
 });

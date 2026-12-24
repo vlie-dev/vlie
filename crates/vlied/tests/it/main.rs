@@ -39,7 +39,7 @@ fn commit() -> String {
     }
     let output = Command::new("git")
         .args(["rev-parse", "HEAD"])
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
         .output()
         .expect("git runs");
     assert!(output.status.success(), "{output:?}");
@@ -54,8 +54,10 @@ fn build_id_names_the_version_commit_profile_and_store_format() {
     let path = vlied_path();
     let profile = path.parent().and_then(Path::file_name).unwrap();
 
+    let actual = build_id();
+    assert_eq!(actual, vlie::BUILD_ID);
     assert_eq!(
-        build_id(),
+        actual,
         format!(
             "{}+{}.{}.store{}",
             env!("CARGO_PKG_VERSION"),

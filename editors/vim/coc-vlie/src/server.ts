@@ -3,8 +3,18 @@
 
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
-import { join, posix, win32 } from "node:path";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  realpath,
+  rename,
+  rm,
+  stat,
+  writeFile,
+} from "node:fs/promises";
+import { dirname, join, posix, win32 } from "node:path";
 import { promisify } from "node:util";
 
 const execFileAsync = promisify(execFile);
@@ -70,6 +80,19 @@ export function binaryName(platform: string): string {
   return platform.startsWith("win32-") ? "vlie.exe" : "vlie";
 }
 
+function engineName(windows: boolean): string {
+  return windows ? "vlied.exe" : "vlied";
+}
+
+async function hasSibling(client: string, windows: boolean): Promise<boolean> {
+  try {
+    const path = windows ? client : await realpath(client);
+    return (await stat(join(dirname(path), engineName(windows)))).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /** The cached binary for a version and an archive platform. */
 export function cachedBinary(storage: string, version: string, platform: string): string {
   const path = platform.startsWith("win32-") ? win32 : posix;
@@ -120,24 +143,29 @@ export function parseVersion(output: string | undefined): string | undefined {
   return output === undefined ? undefined : VERSION_LINE.exec(output.trim())?.[1];
 }
 
-/** Unpacks the one named file from an archive into a directory. */
-export async function extractBinary(archive: string, file: string, into: string): Promise<void> {
+/** Unpacks the named files from an archive into a directory. */
+export async function extractBinaries(
+  archive: string,
+  files: string[],
+  into: string,
+): Promise<void> {
   if (archive.endsWith(".zip")) {
     if (process.platform === "win32") {
-      await execFileAsync("tar", ["-xf", archive, "-C", into, file]);
+      await execFileAsync("tar", ["-xf", archive, "-C", into, ...files]);
     } else {
-      await execFileAsync("unzip", ["-o", "-q", archive, file, "-d", into]);
+      await execFileAsync("unzip", ["-o", "-q", archive, ...files, "-d", into]);
     }
   } else {
-    await execFileAsync("tar", ["-xzf", archive, "-C", into, file]);
+    await execFileAsync("tar", ["-xzf", archive, "-C", into, ...files]);
   }
 }
 
 /** What the lookup does to the machine; tests replace it. */
 export interface Effects {
   probe(path: string): Promise<string | undefined>;
+  hasEngine(path: string, windows: boolean): Promise<boolean>;
   download(url: string): Promise<Uint8Array>;
-  extract(archive: string, file: string, into: string): Promise<void>;
+  extract(archive: string, files: string[], into: string): Promise<void>;
 }
 
 export const realEffects: Effects = {
@@ -149,47 +177,78 @@ export const realEffects: Effects = {
     }
     return new Uint8Array(await response.arrayBuffer());
   },
-  extract: extractBinary,
+  extract: extractBinaries,
+  hasEngine: hasSibling,
 };
 
+async function bundledArchive(directory: string, archive: string) {
+  try {
+    const bytes = await readFile(join(directory, archive));
+    const sidecar = await readFile(join(directory, `${archive}.sha256`), "utf8");
+    return { bytes, sidecar };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+    return undefined;
+  }
+}
+
 /**
- * Downloads the archive for `version` and its `.sha256` sidecar, checks the
- * digest, unpacks only the binary into a scratch directory, checks that it
- * prints `vlie <version>`, and moves the directory into the cache in one
- * rename, so a failure or a second window never leaves a half-written binary.
- * A cached copy that no longer prints that line is replaced. Returns the cached binary's path.
+ * Checks the bundled or downloaded archive, then installs the pair with one
+ * directory rename. A cached copy missing either binary is replaced.
  */
 export async function installRelease(
   storage: string,
   version: string,
   platform: string,
   effects: Effects,
+  source: { bundle?: string; download: boolean } = { download: true },
 ): Promise<string> {
   const target = cachedBinary(storage, version, platform);
   const parent = join(storage, "server", version);
-  await mkdir(parent, { recursive: true });
   const archive = archiveName(version, platform);
-  const bytes = await effects.download(releaseUrl(version, archive));
-  const sidecar = new TextDecoder().decode(
-    await effects.download(releaseUrl(version, `${archive}.sha256`)),
-  );
-  verifyChecksum(bytes, sidecar, archive);
+  let asset: { bytes: Uint8Array; sidecar: string } | undefined = source.bundle
+    ? await bundledArchive(source.bundle, archive)
+    : undefined;
+  if (!asset) {
+    if (!source.download) {
+      throw new Error("has no working cached or bundled copy, and downloads are off");
+    }
+    const bytes = await effects.download(releaseUrl(version, archive));
+    const sidecar = new TextDecoder().decode(
+      await effects.download(releaseUrl(version, `${archive}.sha256`)),
+    );
+    asset = { bytes, sidecar };
+  }
+  await mkdir(parent, { recursive: true });
+  verifyChecksum(asset.bytes, asset.sidecar, archive);
   const scratch = await mkdtemp(join(parent, ".install-"));
   try {
-    const file = binaryName(platform);
+    const windows = platform.startsWith("win32-");
+    const client = binaryName(platform);
+    const files = [client, engineName(windows)];
     const staged = join(scratch, "unpacked");
     await mkdir(staged);
-    await writeFile(join(scratch, archive), bytes);
-    await effects.extract(join(scratch, archive), file, staged);
-    const binary = join(staged, file);
-    if (!platform.startsWith("win32-")) {
-      await chmod(binary, 0o755);
+    const archivePath = join(scratch, archive);
+    await writeFile(archivePath, asset.bytes);
+    await effects.extract(archivePath, files, staged);
+    const binary = join(staged, client);
+    if (!(await hasSibling(binary, windows))) {
+      throw new Error(`${archive} has no sibling engine.`);
+    }
+    if (!windows) {
+      for (const file of files) {
+        await chmod(join(staged, file), 0o755);
+      }
     }
     if (parseVersion(await effects.probe(binary)) !== version) {
       throw new Error(`The binary in ${archive} doesn't print \`vlie ${version}\`.`);
     }
     const destination = join(parent, platform);
-    const installed = async () => parseVersion(await effects.probe(target)) === version;
+    const installed = async () =>
+      (await effects.hasEngine(target, windows)) &&
+      parseVersion(await effects.probe(target)) === version;
     try {
       await rename(staged, destination);
     } catch {
@@ -220,6 +279,8 @@ export interface LookupInput {
   version: string;
   /** Whether a missing matching release may be downloaded. */
   download: boolean;
+  /** The directory containing the release archives shipped in the npm package. */
+  bundle?: string;
   /** A directory the extension owns, where releases are cached. */
   storage: string;
   platform: NodeJS.Platform;
@@ -237,8 +298,8 @@ export interface Lookup {
 
 /**
  * Looks for `vlie` in the order SPC-0880 states: the user's path, the
- * `v<version>` release (cached, else downloaded and verified), then `PATH`.
- * The first candidate that prints `vlie <version>` wins; each one skipped
+ * `v<version>` release (cached, bundled, or downloaded), then `PATH`.
+ * The first pair whose client prints `vlie <version>` wins; each one skipped
  * before it is listed, so a refusal names every place searched.
  */
 export async function locateServer(
@@ -246,6 +307,7 @@ export async function locateServer(
   effects: Effects = realEffects,
 ): Promise<Lookup> {
   const tried: Tried[] = [];
+  const windows = input.platform === "win32";
   const attempt = async (source: Source, path: string): Promise<Found | undefined> => {
     const output = await effects.probe(path);
     if (output === undefined) {
@@ -255,6 +317,10 @@ export async function locateServer(
     const version = parseVersion(output);
     if (!version) {
       tried.push({ source, path, reason: "doesn't print `vlie <version>`" });
+      return undefined;
+    }
+    if (!(await effects.hasEngine(path, windows))) {
+      tried.push({ source, path, reason: "has no sibling engine" });
       return undefined;
     }
     return { source, path, version };
@@ -280,10 +346,15 @@ export async function locateServer(
     // A missing or broken copy is no news: it's installed again below.
     const version = parseVersion(await effects.probe(cached));
     let found: Found | undefined =
-      version === input.version ? { source: "release", path: cached, version } : undefined;
-    if (!found && input.download) {
+      version === input.version && (await effects.hasEngine(cached, windows))
+        ? { source: "release", path: cached, version }
+        : undefined;
+    if (!found) {
       try {
-        const path = await installRelease(input.storage, input.version, platform, effects);
+        const path = await installRelease(input.storage, input.version, platform, effects, {
+          ...(input.bundle ? { bundle: input.bundle } : {}),
+          download: input.download,
+        });
         found = await attempt("release", path);
       } catch (error) {
         tried.push({
@@ -292,19 +363,12 @@ export async function locateServer(
           reason: error instanceof Error ? error.message : String(error),
         });
       }
-    } else if (!found) {
-      tried.push({
-        source: "release",
-        path: cached,
-        reason: "has no working cached copy, and downloads are off",
-      });
     }
     if (found) {
       return { found, tried };
     }
   }
 
-  const windows = input.platform === "win32";
   const path = windows ? win32 : posix;
   const exe = windows ? "vlie.exe" : "vlie";
   for (const dir of (input.envPath ?? "").split(path.delimiter)) {

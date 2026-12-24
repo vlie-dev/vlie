@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseShowReferences, syncArguments } from "../src/commands.ts";
-import { workspaceVersion } from "../scripts/check-package.mts";
+import { releaseFiles, workspaceVersion } from "../scripts/check-package.mts";
 
 interface Middleware {
   executeCommand(
@@ -155,8 +155,12 @@ beforeEach(() => {
   coc.serverVersion = "0.0.1";
 });
 
-function context(): { storagePath: string; subscriptions: { dispose(): void }[] } {
-  return { storagePath: "/nonexistent-storage", subscriptions: [] };
+function context(): {
+  storagePath: string;
+  extensionPath: string;
+  subscriptions: { dispose(): void }[];
+} {
+  return { storagePath: "/nonexistent-storage", extensionPath: "/no-extension", subscriptions: [] };
 }
 
 describe("activation", () => {
@@ -372,9 +376,9 @@ describe("the manifest", () => {
     expect(manifest.version).toBe(workspaceVersion(cargo));
   });
 
-  it("ships only the bundle, the license and the readme", () => {
+  it("ships the bundled entry point, server archives, license, and readme", () => {
     expect(manifest.main).toBe("lib/index.js");
-    expect(manifest.files).toEqual(["lib/index.js", "LICENSE", "README.md"]);
+    expect(manifest.files).toEqual(["lib/index.js", "server", "LICENSE", "README.md"]);
   });
 
   it("roots Java and Kotlin workspaces at the project, not at Vim's directory", () => {
@@ -396,4 +400,11 @@ describe("the manifest", () => {
       ]),
     );
   });
+});
+
+it("includes the archive and checksum sidecars for all eight release platforms", () => {
+  const files = releaseFiles("0.0.2-pre-alpha");
+  expect(new Set(files).size).toBe(16);
+  expect(files).toContain("server/vlie-0.0.2-pre-alpha-win32-arm64.zip");
+  expect(files).toContain("server/vlie-0.0.2-pre-alpha-linux-arm64-musl.tar.gz.sha256");
 });

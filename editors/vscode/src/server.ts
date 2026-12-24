@@ -2,13 +2,15 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { execFile } from "node:child_process";
-import { candidates, type Candidate, type LookupInput } from "./lookup.ts";
+import { realpath, stat } from "node:fs/promises";
+import { dirname, join } from "node:path";
+import { candidates, engineName, type Candidate, type LookupInput } from "./lookup.ts";
 
 /** A candidate that was skipped, and why. */
 export interface Tried {
   source: Candidate["source"];
   path: string;
-  reason: "doesn't run" | "doesn't print `vlie <version>`";
+  reason: "doesn't run" | "doesn't print `vlie <version>`" | "has no sibling engine";
 }
 
 /** A binary that printed the version line, with the version it printed. */
@@ -29,13 +31,23 @@ export function probe(path: string): Promise<string | undefined> {
   });
 }
 
+async function hasSibling(path: string, platform: NodeJS.Platform): Promise<boolean> {
+  try {
+    const client = platform === "win32" ? path : await realpath(path);
+    return (await stat(join(dirname(client), engineName(platform)))).isFile();
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Takes the first candidate whose `vlie version` prints `vlie <version>`, in
+ * Takes the first candidate with a sibling engine and a valid version line, in
  * the lookup order, and lists each one skipped before it (REQ-0927).
  */
 export async function locateServer(
   input: LookupInput,
   run: (path: string) => Promise<string | undefined> = probe,
+  hasEngine = hasSibling,
 ): Promise<{ found?: Found; tried: Tried[] }> {
   const tried: Tried[] = [];
   for (const candidate of candidates(input)) {
@@ -51,6 +63,10 @@ export async function locateServer(
         path: candidate.path,
         reason: "doesn't print `vlie <version>`",
       });
+      continue;
+    }
+    if (!(await hasEngine(candidate.path, input.platform))) {
+      tried.push({ ...candidate, reason: "has no sibling engine" });
       continue;
     }
     return { found: { ...candidate, version }, tried };

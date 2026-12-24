@@ -10,7 +10,6 @@ import { describe, expect, it } from "vitest";
 import {
   PLATFORMS,
   archiveName,
-  binaryName,
   extractServer,
   parseChecksums,
   verifyArchive,
@@ -38,11 +37,6 @@ describe("the server's release assets (REQ-0902)", () => {
     expect(archiveName("0.2.0", "alpine-arm64")).toBe("vlie-0.2.0-linux-arm64-musl.tar.gz");
   });
 
-  it("names the binary vlie.exe on Windows and vlie elsewhere", () => {
-    expect(binaryName("win32-x64")).toBe("vlie.exe");
-    expect(binaryName("darwin-arm64")).toBe("vlie");
-  });
-
   it("reads SHA256SUMS in sha256sum's format", () => {
     const sums = parseChecksums(
       "abc123  vlie-0.2.0-linux-x64.tar.gz\ndef456 *vlie-0.2.0-win32-x64.zip\n\n",
@@ -52,7 +46,7 @@ describe("the server's release assets (REQ-0902)", () => {
   });
 });
 
-function fixture(withNotices = true): { dir: string; archive: string } {
+function fixture(withNotices = true, withEngine = true): { dir: string; archive: string } {
   const dir = mkdtempSync(join(tmpdir(), "vlie-assets-"));
   const stage = join(dir, "stage");
   mkdirSync(stage);
@@ -60,6 +54,10 @@ function fixture(withNotices = true): { dir: string; archive: string } {
   writeFileSync(join(stage, "LICENSE"), "licence\n");
   const archive = join(dir, archiveName("0.2.0", "linux-x64"));
   const entries = ["vlie", "LICENSE"];
+  if (withEngine) {
+    writeFileSync(join(stage, "vlied"), "engine\n");
+    entries.push("vlied");
+  }
   if (withNotices) {
     writeFileSync(join(stage, "THIRD-PARTY-NOTICES.txt"), "notices\n");
     entries.push("THIRD-PARTY-NOTICES.txt");
@@ -90,14 +88,20 @@ describe("checking and unpacking an archive (REQ-0902)", () => {
     await expect(verifyArchive(archive, new Map())).rejects.toThrow(/SHA256SUMS/);
   });
 
-  it("unpacks the binary and notices, keeping the binary executable", async () => {
+  it("unpacks the pair and notices and makes both binaries executable", async () => {
     const { dir, archive } = fixture();
     const out = join(dir, "ext", "server");
     const binary = await extractServer(archive, "linux-x64", out);
     expect(binary).toBe(join(out, "vlie"));
     expect(statSync(binary).mode & 0o111).not.toBe(0);
+    expect(statSync(join(out, "vlied")).mode & 0o111).not.toBe(0);
     expect(() => statSync(join(out, "LICENSE"))).toThrow();
     expect(readFileSync(join(out, "THIRD-PARTY-NOTICES.txt"), "utf8")).toBe("notices\n");
+  });
+
+  it("rejects an archive that contains only the client", async () => {
+    const { dir, archive } = fixture(true, false);
+    await expect(extractServer(archive, "linux-x64", join(dir, "server"))).rejects.toThrow("vlied");
   });
 
   it("rejects archives without server notices", async () => {

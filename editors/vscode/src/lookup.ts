@@ -12,6 +12,11 @@ export interface Candidate {
   path: string;
 }
 
+/** The sibling engine's name on the workspace host. */
+export function engineName(platform: NodeJS.Platform): string {
+  return platform === "win32" ? "vlied.exe" : "vlied";
+}
+
 /** What the lookup reads from the editor and the process. */
 export interface LookupInput {
   /** The `vlie.server.path` setting. */
