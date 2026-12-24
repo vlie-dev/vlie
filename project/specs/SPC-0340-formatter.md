@@ -51,8 +51,8 @@ states:
 Salsa using a Biome-style `FormatElement` IR, lossless CST comment
 attachment, and a language-agnostic greedy Wadler-Lindig printer. It
 drives `vlie fmt`, `vlie-service` formatting and on-type indentation
-wrappers, `vlie-lsp` formatting endpoints, and generated code-action
-edit normalization.
+wrappers, `vlie-lsp` formatting endpoints, and the normalization of
+generated code-action edits and override stubs.
 
 ## Scope
 
@@ -328,9 +328,10 @@ keep `vlie-service` free of configuration reads.
   `SyntaxDocument` (`REQ-8751`), backs `on_type::indent_edit` with
   `vlie_formatter::line_indentation` (`REQ-9860`, keeping `REQ-9972`
   guards inside literals/comments and non-leading `}`), and normalizes
-  generated code-action edits through `vlie-formatter` (`SPC-0370`).
-  On-type and full formatting use the same `FormatOptions`, including
-  the client's `tabSize` when measuring lines indented with tabs.
+  generated code-action edits (`SPC-0370`) and completion's override
+  stubs (`SPC-0300`) through `vlie-formatter`. On-type and full
+  formatting use the same `FormatOptions`, including the client's
+  `tabSize` when measuring lines indented with tabs.
 - **LSP server (`crates/vlie-lsp/src/formatting.rs`, `registration.rs`,
   `server.rs`, `workspace.rs`)**:
 

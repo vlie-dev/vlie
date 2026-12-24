@@ -3463,6 +3463,136 @@ async fn a_completion_import_comes_on_resolve_when_the_client_resolves_it() {
     }
 }
 
+/// `text` after a client accepts the completion `item`: its edits applied,
+/// continuation lines indented as `insertTextMode` asks, and a snippet's
+/// tab stop reduced to its placeholder.
+fn accepted(text: &str, item: &Value) -> String {
+    let offset = |at: &Value| {
+        let line = at["line"].as_u64().unwrap() as usize;
+        let start: usize = text.split_inclusive('\n').take(line).map(str::len).sum();
+        start + at["character"].as_u64().unwrap() as usize
+    };
+    let range = |edit: &Value| {
+        (
+            offset(&edit["range"]["start"]),
+            offset(&edit["range"]["end"]),
+        )
+    };
+    let main = &item["textEdit"];
+    let (start, end) = range(main);
+    let mut new_text = main["newText"].as_str().unwrap().to_owned();
+    if item["insertTextFormat"] == 2 {
+        // The placeholder ends at its first unescaped `}`.
+        if let Some((before, rest)) = new_text.split_once("${0:") {
+            let close = rest
+                .char_indices()
+                .find(|&(at, c)| c == '}' && !rest[..at].ends_with('\\'))
+                .map(|(at, _)| at)
+                .unwrap();
+            let after = &rest[close + 1..];
+            new_text = format!("{before}{}{after}", &rest[..close]);
+        }
+        new_text = new_text.replace("\\}", "}");
+    }
+    if item["insertTextMode"] == 2 {
+        let line = &text[text[..start].rfind('\n').map_or(0, |at| at + 1)..start];
+        let indent = &line[..line.len() - line.trim_start().len()];
+        new_text = new_text.replace('\n', &format!("\n{indent}"));
+    }
+    let mut edits = vec![(start, end, new_text)];
+    for edit in item["additionalTextEdits"].as_array().into_iter().flatten() {
+        let (start, end) = range(edit);
+        edits.push((start, end, edit["newText"].as_str().unwrap().to_owned()));
+    }
+    edits.sort_by_key(|(start, end, _)| std::cmp::Reverse((*start, *end)));
+    let mut out = text.to_owned();
+    for (start, end, new_text) in edits {
+        out.replace_range(start..end, &new_text);
+    }
+    out
+}
+
+/// REQ-8774, REQ-9930: the edits an override stub and a named argument send
+/// produce the declaration or argument, in Java and Kotlin, for plain and
+/// snippet clients, under `[format]` settings.
+#[tokio::test]
+async fn completion_stubs_and_named_arguments_apply_as_written() {
+    // Each file writes `|` where the completion is asked for.
+    let cases = [
+        (
+            "A.java",
+            "interface Job { void start(); }\nclass A implements Job {\n    public sta|\n}\n",
+            "start",
+            None,
+            "interface Job { void start(); }\nclass A implements Job {\n    @Override\n    \
+             public void start() {\n        throw new UnsupportedOperationException();\n    }\n}\n",
+        ),
+        (
+            "A.java",
+            "interface Job { void start(); }\nclass A implements Job {\n  sta|\n}\n",
+            "start",
+            Some(TWO_SPACES),
+            "interface Job { void start(); }\nclass A implements Job {\n  @Override\n  \
+             public void start() {\n    throw new UnsupportedOperationException();\n  }\n}\n",
+        ),
+        (
+            "A.kt",
+            "interface Job { fun start() }\nclass A : Job {\n    override sta|\n}\n",
+            "start",
+            None,
+            "interface Job { fun start() }\nclass A : Job {\n    override fun start() {\n        \
+             TODO(\"Not yet implemented\")\n    }\n}\n",
+        ),
+        (
+            "A.kt",
+            "fun move(x: Int, y: Int) {}\nfun f() { move(1, |) }\n",
+            "y =",
+            None,
+            "fun move(x: Int, y: Int) {}\nfun f() { move(1, y = ) }\n",
+        ),
+    ];
+    for (name, marked, label, format, expected) in cases {
+        for snippets in [false, true] {
+            let cursor = marked.find('|').unwrap();
+            let text = marked.replace('|', "");
+            let line = text[..cursor].matches('\n').count();
+            let character = cursor - text[..cursor].rfind('\n').map_or(0, |at| at + 1);
+            let mut files = vec![(name, text.as_str())];
+            files.extend(format.map(|toml| (".vlie.toml", toml)));
+            let capabilities = json!({"textDocument": {"completion": {"completionItem": {
+                "snippetSupport": snippets
+            }}}});
+            let (mut client, _workspace, uris) = session_on(&files, capabilities).await;
+            let mut item = Value::Null;
+            for id in 2..60 {
+                let found = client
+                    .request(
+                        id,
+                        "textDocument/completion",
+                        json!({
+                            "textDocument": {"uri": uris[0]},
+                            "position": {"line": line, "character": character},
+                        }),
+                    )
+                    .await;
+                if let Some(found) = found["result"]["items"]
+                    .as_array()
+                    .and_then(|items| items.iter().find(|i| i["label"] == label))
+                {
+                    item = found.clone();
+                    break;
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+            }
+            assert_eq!(
+                accepted(&text, &item),
+                expected,
+                "{name} {snippets}: {item}"
+            );
+        }
+    }
+}
+
 /// A range whose end comes before its start answers as the same range the
 /// right way round, never with an internal error, in Java and Kotlin.
 #[tokio::test]

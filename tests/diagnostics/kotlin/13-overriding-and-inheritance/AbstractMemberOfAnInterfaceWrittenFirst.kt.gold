@@ -1,0 +1,15 @@
+## Source
+interface Shape {
+    fun area(): Int
+}
+open class Base
+class Square : Shape, Base() //~ K13005 interface-first
+class Circle : Base(), Shape //~ K13005 interface-last
+class Done : Shape, Base() {
+    override fun area() = 1
+}
+
+## Diagnostics
+  (count: 2)
+K13005    KAbstractMemberNotImplemented        Class 'Square' is not abstract and does not implement abstract member 'area'. Implement it, or mark 'Square' abstract.  5:7..5:13     "Square"
+K13005    KAbstractMemberNotImplemented        Class 'Circle' is not abstract and does not implement abstract member 'area'. Implement it, or mark 'Circle' abstract.  6:7..6:13     "Circle"

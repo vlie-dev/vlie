@@ -254,6 +254,7 @@ fn item<'db>(
         target: def_target(db, &symbol),
         symbol: SymbolId::of(db, &symbol),
         remove: None,
+        stub: None,
         score: 0,
     };
     Some((item, parameters))

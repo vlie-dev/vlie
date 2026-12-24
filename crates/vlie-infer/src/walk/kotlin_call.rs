@@ -352,7 +352,7 @@ pub(super) fn map_arguments<'db>(
 }
 
 /// The value parameters of a Kotlin library function, excluding its receiver.
-fn classpath_parameters<'db>(
+pub(super) fn classpath_parameters<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<Vec<vlie_def::KotlinValueParam>> {

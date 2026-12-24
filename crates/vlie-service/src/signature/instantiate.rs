@@ -129,6 +129,39 @@ fn class_arguments<'db>(
     }
 }
 
+/// The arguments `class` gives the type parameters of `owner`, a type it
+/// is or extends, as a declaration in `class` writes them.
+pub(crate) fn class_arguments_of<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+    owner: TypeId<'db>,
+    kotlin: bool,
+) -> TypeArguments {
+    let own = (0..vlie_hir::class_type_params(db, view, class).len())
+        .filter_map(|index| u16::try_from(index).ok())
+        .map(|index| {
+            let kind = TypeKind::TypeParam {
+                owner: class,
+                index,
+            };
+            TypeArg::Invariant(Type::new(db, kind, Nullability::NotNull))
+        })
+        .collect();
+    let receiver = Type::new(
+        db,
+        TypeKind::Applied {
+            base: class,
+            args: own,
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let mut out = TypeArguments::default();
+    class_arguments(db, view, receiver, owner, kotlin, &mut out);
+    out
+}
+
 /// `ty` as signature help writes a type, or `None` for one inference doesn't
 /// know.
 fn argument<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> Option<TypeArgument> {

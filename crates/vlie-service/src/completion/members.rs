@@ -439,6 +439,7 @@ fn local_or_anon_member_item<'db>(
             target: def_target(db, &symbol),
             symbol: SymbolId::of(db, &symbol),
             remove: None,
+            stub: None,
             score: 0,
         },
         visibility,

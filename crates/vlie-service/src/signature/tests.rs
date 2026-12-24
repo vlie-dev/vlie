@@ -592,3 +592,14 @@ fn documented_overloads_carry_their_commonmark_documentation() {
         }
     }
 }
+
+/// REQ-8777: a Kotlin lambda after the parentheses is part of the call.
+#[test]
+fn a_trailing_lambda_keeps_signature_help() {
+    let text = "fun run(a: Int = 0, block: () -> Unit) {}\nfun f() { run() {} }\n";
+    let mut db = TestDb::new();
+    let file = db.add_file_lang(text, Language::Kotlin).0;
+    db.seal_workspace();
+    let help = signature_help(db.db(), file, at(text, "{ run(")).unwrap();
+    assert_eq!(help.signatures[0].label, "run(a: Int, block: () -> Unit)");
+}

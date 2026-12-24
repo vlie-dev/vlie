@@ -901,3 +901,15 @@ fn an_annotated_module_descriptor_keeps_its_annotation_lines() {
     .expect("formatting a descriptor succeeds");
     assert_eq!(printed.code, source);
 }
+
+/// A variable-arity parameter keeps its `...` apart from its name.
+#[test]
+fn a_varargs_parameter_keeps_the_space_before_its_name() {
+    assert_eq!(
+        fmt(
+            "class A {\n    void f(int... a, String ... b) {}\n}\n",
+            Language::Java
+        ),
+        "class A {\n    void f(int... a, String... b) {}\n}\n"
+    );
+}
