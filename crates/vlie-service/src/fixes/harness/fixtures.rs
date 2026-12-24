@@ -1,0 +1,300 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The fixtures of the registered providers.
+
+use std::any::type_name;
+
+use super::{Fixture, Trigger};
+use crate::add_override::AddOverride;
+use crate::fixes::{AddImport, FixAll, OrganizeImports, RemoveImport};
+use crate::replace_text::ReplaceText;
+
+const fn quick(
+    provider: fn() -> &'static str,
+    name: &'static str,
+    source: &'static str,
+) -> Fixture {
+    Fixture {
+        provider,
+        name,
+        source,
+        trigger: Trigger::Diagnostics,
+    }
+}
+
+const fn file(provider: fn() -> &'static str, name: &'static str, source: &'static str) -> Fixture {
+    Fixture {
+        provider,
+        name,
+        source,
+        trigger: Trigger::File,
+    }
+}
+
+const ADD_IMPORT: fn() -> &'static str = type_name::<AddImport>;
+const REMOVE_IMPORT: fn() -> &'static str = type_name::<RemoveImport>;
+const ORGANIZE: fn() -> &'static str = type_name::<OrganizeImports>;
+const FIX_ALL: fn() -> &'static str = type_name::<FixAll>;
+const ADD_OVERRIDE: fn() -> &'static str = type_name::<AddOverride>;
+const REPLACE_TEXT: fn() -> &'static str = type_name::<ReplaceText>;
+
+pub(super) const FIXTURES: &[Fixture] = &[
+    quick(
+        ADD_IMPORT,
+        "User.java",
+        "// ===== file: q/User.java =====
+package q;
+class User { Helper make() { return new Helper(); } int size() { return Tools.size(); } }
+// ===== file: p/Helper.java =====
+package p;
+public class Helper {}
+// ===== file: p/Tools.java =====
+package p;
+public class Tools { public static int size() { return 0; } }
+",
+    ),
+    // An import that names no type keeps its simple name, so the use is
+    // qualified instead.
+    quick(
+        ADD_IMPORT,
+        "User.java",
+        "// ===== file: q/User.java =====
+package q;
+import missing.Helper;
+class User { Helper helper; }
+// ===== file: p/Helper.java =====
+package p;
+public class Helper {}
+",
+    ),
+    quick(
+        ADD_IMPORT,
+        "User.kt",
+        "// ===== file: q/User.kt =====
+package q
+
+import missing.Helper
+
+class User(val helper: Helper)
+// ===== file: p/Helper.kt =====
+package p
+
+class Helper
+",
+    ),
+    quick(
+        ADD_IMPORT,
+        "User.kt",
+        "// ===== file: q/User.kt =====
+package q
+
+class User(val helper: Helper) {
+    fun make() = Helper()
+}
+// ===== file: p/Helper.kt =====
+package p
+
+class Helper
+",
+    ),
+    quick(
+        ADD_IMPORT,
+        "User.kts",
+        "// ===== file: q/User.kts =====
+val helper: Helper? = null
+// ===== file: p/Helper.kt =====
+package p
+
+class Helper
+",
+    ),
+    quick(
+        REMOVE_IMPORT,
+        "User.java",
+        "package q;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+class User { Set<String> names; }
+",
+    ),
+    file(
+        ORGANIZE,
+        "User.java",
+        "package q;
+import java.util.Set;
+import java.util.List;
+import java.util.Map;
+
+class User { Set<String> names; List<String> order; }
+",
+    ),
+    file(
+        ORGANIZE,
+        "User.kt",
+        "// ===== file: q/User.kt =====
+package q
+
+import p.Second
+import p.First
+import p.First
+
+class User(val first: First, val second: Second)
+// ===== file: p/Types.kt =====
+package p
+
+class First
+class Second
+",
+    ),
+    file(
+        ORGANIZE,
+        "User.kts",
+        "// ===== file: q/User.kts =====
+import p.Second
+import p.First
+
+val pair: Pair<First, Second>? = null
+// ===== file: p/Types.kt =====
+package p
+
+class First
+class Second
+",
+    ),
+    file(
+        FIX_ALL,
+        "User.java",
+        "// ===== file: q/User.java =====
+package q;
+import java.util.List;
+
+class User { Helper first; Other second; }
+// ===== file: p/Helper.java =====
+package p;
+public class Helper {}
+// ===== file: p/Other.java =====
+package p;
+public class Other {}
+",
+    ),
+    file(
+        FIX_ALL,
+        "User.kt",
+        "// ===== file: q/User.kt =====
+package q
+
+class User(val helper: Helper, val other: Other)
+// ===== file: p/Types.kt =====
+package p
+
+class Helper
+class Other
+",
+    ),
+    file(
+        FIX_ALL,
+        "User.kts",
+        "// ===== file: q/User.kts =====
+val helper: Helper? = null
+val other: Other? = null
+// ===== file: p/Types.kt =====
+package p
+
+class Helper
+class Other
+",
+    ),
+    Fixture {
+        provider: ADD_OVERRIDE,
+        name: "Child.java",
+        source: "class Parent { void run() {} }
+class Child extends Parent {
+    /** Runs. */
+    void run() {}
+}
+",
+        trigger: Trigger::Cursor("run() {}\n}"),
+    },
+    Fixture {
+        provider: ADD_OVERRIDE,
+        name: "Child.java",
+        source: "interface Task { void run(); }
+class Override {}
+class Child implements Task {
+    public void run() {}
+}
+",
+        trigger: Trigger::Cursor("public void"),
+    },
+    quick(
+        REPLACE_TEXT,
+        "Parse.java",
+        "//! enable: J54001
+class Parse {
+    int f(String s) { return Integer.valueOf(s).intValue(); }
+    boolean g(String s) { return Boolean.valueOf(s).booleanValue(); }
+}
+",
+    ),
+    quick(
+        REPLACE_TEXT,
+        "Text.java",
+        "//! enable: J54002
+class Text {
+    String f(int i) { return Integer.valueOf(i).toString(); }
+    int g(int a, int b) { return Integer.valueOf(a).compareTo(b); }
+}
+",
+    ),
+    quick(
+        REPLACE_TEXT,
+        "Hash.java",
+        "//! enable: J54003
+class Hash {
+    int f(long v) { return(int) (v ^ (v >>> 32)); }
+}
+",
+    ),
+    quick(
+        REPLACE_TEXT,
+        "HashOfHash.java",
+        "//! enable: J54004
+import java.util.Objects;
+
+class HashOfHash {
+    String name;
+    int field() { return Objects.hash(name.hashCode()); }
+}
+",
+    ),
+    quick(
+        REPLACE_TEXT,
+        "Dates.java",
+        "//! enable: J54005
+import java.util.Date;
+
+class Dates {
+    boolean f(Date a, Date b) { return a.before(b) || a.equals(b); }
+}
+",
+    ),
+    quick(
+        REPLACE_TEXT,
+        "Combine.java",
+        "//! enable: J54006
+class Combine {
+    String name;
+    String other;
+    @Override
+    public int hashCode() {
+        int result = name != null ? name.hashCode() : 0;
+        result = 31 * result + (other != null ? other.hashCode() : 0);
+        return result;
+    }
+}
+",
+    ),
+];

@@ -2,7 +2,7 @@
 id: SPC-0370
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1460,
@@ -224,6 +224,17 @@ flowchart LR
 - If the document's `ContentHash` still matches `ResolveData`, actions that can proceed with partial diagnostics call `compute_fix` directly, with the file's settings resolved on the request worker from the nearest `.vlie.toml` and `.editorconfig` as formatting does (`SPC-0340`, `REQ-3313`). `Delivery::Eager` resolves them once per request and only when an action's edit is computed.
 - For a quick fix, `ActionAnchor { code: SmolStr, args: Vec<SmolStr>, ordinal: u32, count: u32 }` records the zero-based occurrence and total count among **all** shown diagnostics with that code and arguments. On changed text or for an import-removal quick fix, both resolve and command delivery require the same count and re-offer quick fixes for that occurrence alone. The title must still match (`REQ-9921`).
 - Source actions use the current whole-file report and match kind and title. A rewrite revalidates the method symbol. Neither carries a diagnostic anchor.
+
+### Verification contract
+
+The apply-and-reanalyze harness in the `vlie-service` tests (`crates/vlie-service/src/fixes/harness.rs`) checks every registered provider. For each fixture it offers the provider's actions, computes each transaction with `compute_fix`, applies it to a fresh in-memory copy of the fixture, and runs the full diagnostic pipeline over every file before and after. A fixture fails when:
+
+- the provider offers no action, or an action fails to compute or changes nothing;
+- the edit adds a parse error;
+- the result has an error-level diagnostic, identified by file, code and arguments, that the original lacked (`REQ-9802`), for every action kind;
+- a quick fix leaves its offering diagnostic's code at the edited position, which is the edited text or where the diagnostic's range moved to (`REQ-9806`, `REQ-9410`).
+
+Every provider in `PROVIDERS` has a fixture for each language it serves, and a meta test fails when one is missing. The harness applies text edits only, and fails on a transaction that creates, deletes or moves a file.
 
 ## Failure paths
 

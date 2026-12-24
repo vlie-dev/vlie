@@ -379,6 +379,7 @@ Rendering the post-edit source in the gold file ensures that a malformed or misa
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/fixes/harness.rs]
 
 When a fixture applies a quickfix CodeAction's WorkspaceEdit, Vlie MUST NOT report the diagnostic code that offered the CodeAction at the edited position in the resulting source.
 

@@ -465,6 +465,7 @@ A diagnostic whose problem has an edit that removes it without a choice the user
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/fixes/harness.rs]
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the edited file with no error-level diagnostic it didn't have before.
 
@@ -508,6 +509,7 @@ These actions represent the universal Java editing baseline relied on across maj
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/fixes/harness.rs]
 
 Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was offered for.
 
