@@ -153,6 +153,7 @@ Because callers cannot observe which process served a request, daemon-backed and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/target/tests.rs]
 
 When a caller-supplied target matches more than one declaration, the command MUST NOT answer for any single match and MUST instead list every matching candidate, each paired with an unambiguous target that uniquely identifies it.
 
@@ -164,6 +165,7 @@ Returning disambiguated candidates instead of guessing among overloads or duplic
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/target/tests.rs]
 
 Every declaration target printed by the CLI or MCP MUST resolve back to the exact same declaration when passed unchanged against the same file text.
 
@@ -176,6 +178,7 @@ Because callers chain operations by copying printed targets from one response in
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [crates/vlie-service/src/target/tests.rs]
 
 Callers MUST be able to address a declaration without a line number using its qualified name, its simple name where unique, or its file path together with its simple name.
 
@@ -187,6 +190,7 @@ Supporting line-independent target forms ensures that references to a declaratio
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/target/tests.rs]
 
 A Kotlin top-level function or property MUST be addressable both through its Kotlin package path and through the JVM file facade class visible to Java callers (including custom names declared with `@file:JvmName`).
 

@@ -1,0 +1,464 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Protocol-independent declaration targets.
+
+mod library;
+
+#[cfg(test)]
+mod tests;
+
+use rowan::TextSize;
+use rustc_hash::FxHashSet;
+use vlie_def::ClassViewKey;
+use vlie_hir::DefKind;
+use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+
+use crate::navigation::{def_name, def_target, symbol_at};
+use crate::symbol::owner_of;
+
+/// The declaration selected in the current database revision.
+pub type Resolved<'db> = DefKind<'db>;
+
+/// A matching declaration and a target that selects it independently.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Candidate<'db> {
+    /// The matching declaration.
+    pub declaration: Resolved<'db>,
+    /// Its canonical target.
+    pub target: String,
+}
+
+impl std::fmt::Debug for Candidate<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Candidate")
+            .field("target", &self.target)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why a target could not select one declaration.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum TargetError<'db> {
+    /// The target is malformed.
+    #[error("invalid declaration target")]
+    Invalid,
+    /// No declaration matches.
+    #[error("declaration target not found")]
+    NotFound,
+    /// More than one declaration matches.
+    #[error("ambiguous declaration target")]
+    Ambiguous(Vec<Candidate<'db>>),
+    /// A declaration has no unique spelling in the current snapshot.
+    #[error("declaration has no unambiguous target")]
+    Unnameable,
+}
+
+/// Resolve a position (one-based line and Unicode scalar column), file name,
+/// qualified declaration name, or unique simple name.
+///
+/// # Errors
+///
+/// Returns `Invalid` for malformed targets, `NotFound` when no supported
+/// declaration matches, `Ambiguous` with independently named candidates for
+/// multiple matches, or `Unnameable` if a declaration cannot be printed uniquely.
+pub fn resolve_target<'db>(
+    db: &'db dyn Db,
+    target: &str,
+) -> Result<Resolved<'db>, TargetError<'db>> {
+    let matches = matching(db, target)?;
+    match matches.as_slice() {
+        [] => Err(TargetError::NotFound),
+        [decl] => {
+            canonical_target(db, *decl)?;
+            Ok(*decl)
+        }
+        _ => {
+            let mut candidates: Vec<_> = matches
+                .into_iter()
+                .map(|declaration| {
+                    Ok(Candidate {
+                        target: canonical_target(db, declaration)?,
+                        declaration,
+                    })
+                })
+                .collect::<Result<Vec<_>, TargetError<'db>>>()?;
+            candidates.sort_by(|a, b| a.target.cmp(&b.target));
+            Err(TargetError::Ambiguous(candidates))
+        }
+    }
+}
+
+fn qualify(package: &str, name: &str) -> String {
+    if package.is_empty() {
+        name.to_owned()
+    } else {
+        format!("{package}.{name}")
+    }
+}
+
+fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
+    let Some(owner) = owner_of(&decl) else {
+        return Vec::new();
+    };
+    let fqn = owner.fqn(db);
+    let source = match owner.origin(db) {
+        DeclOrigin::Source(file) => db.lookup_file(file),
+        _ => None,
+    };
+    let dotted = qualify(&fqn.package, &fqn.class_path.join("."));
+    let binary = qualify(&fqn.package, &fqn.class_path.join("$"));
+    let internal = format!(
+        "{}/{}",
+        fqn.package.replace('.', "/"),
+        fqn.class_path.join("$")
+    );
+    if matches!(decl, DefKind::Type(_)) {
+        return if source.is_some() {
+            vec![dotted, binary]
+        } else {
+            vec![binary, dotted, internal]
+        };
+    }
+    let Some(name) = target_name(db, decl) else {
+        return Vec::new();
+    };
+    let name = name.as_str();
+    let mut names = if source.is_some() {
+        vec![format!("{dotted}#{name}"), format!("{binary}#{name}")]
+    } else {
+        vec![
+            format!("{binary}#{name}"),
+            format!("{dotted}#{name}"),
+            format!("{internal}#{name}"),
+        ]
+    };
+    if source.is_some_and(|file| vlie_def::source_facade(db, file) == Some(owner)) {
+        names.insert(0, qualify(&fqn.package, name));
+    }
+    if source.is_none() {
+        names.extend(library::aliases(db, decl, name));
+    }
+    let kotlin = source.is_some_and(|file| {
+        matches!(
+            file.language(db),
+            vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript
+        )
+    }) || source.is_none()
+        && vlie_def::type_decl_in(db, ClassViewKey::POOL, owner).is_kotlin_class(db);
+    if let DefKind::Field(_) = decl {
+        names.extend(
+            names
+                .iter()
+                .map(|name| format!("{name}@field"))
+                .collect::<Vec<_>>(),
+        );
+    }
+    if let DefKind::Property(member) = decl {
+        let properties: Vec<_> = names
+            .iter()
+            .map(|name| format!("{name}@property"))
+            .collect();
+        names.extend(properties.iter().cloned());
+        if let Some(receiver) = property_receiver(db, member) {
+            let short = compact(&crate::hover::type_ref_text(&receiver, true));
+            let qualified = compact(&qualified_type(db, owner, &receiver, true));
+            names.extend(
+                properties
+                    .iter()
+                    .flat_map(|name| [format!("{name}({short})"), format!("{name}({qualified})")]),
+            );
+        }
+    }
+    if let DefKind::Function(m) | DefKind::Constructor(m) = decl {
+        let params = crate::moniker::param_type_refs(db, ClassViewKey::POOL, owner, m.index);
+        let types = params
+            .iter()
+            .map(|ty| crate::hover::type_ref_text(ty, kotlin))
+            .collect::<Vec<_>>()
+            .join(",");
+        let qualified = params
+            .iter()
+            .map(|ty| qualified_type(db, owner, ty, kotlin))
+            .collect::<Vec<_>>()
+            .join(",");
+        let signatures: Vec<_> = [compact(&types), compact(&qualified)]
+            .iter()
+            .flat_map(|types| names.iter().map(move |name| format!("{name}({types})")))
+            .collect();
+        names.extend(signatures);
+        if let Some((key, _)) = crate::moniker::identity(db, ClassViewKey::POOL, &decl)
+            && let Some((_, descriptor)) = key.split_once('(')
+        {
+            let signatures: Vec<_> = names
+                .iter()
+                .filter(|name| !name.contains('('))
+                .map(|name| format!("{name}({descriptor}"))
+                .collect();
+            names.extend(signatures);
+        }
+    }
+    names
+}
+
+fn target_name<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<smol_str::SmolStr> {
+    if matches!(decl, DefKind::Constructor(_)) {
+        return Some(vlie_def::CONSTRUCTOR_NAME.into());
+    }
+    def_name(db, ClassViewKey::POOL, &decl)
+}
+
+fn property_receiver<'db>(
+    db: &'db dyn Db,
+    member: vlie_hir::MemberId<'db>,
+) -> Option<vlie_def::TypeRef> {
+    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+        return vlie_def::type_decl_in(db, ClassViewKey::POOL, member.owner)
+            .kotlin_receiver_type(member.index);
+    };
+    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
+    let property = match vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+        Some(class) => match class.members.get(member.index as usize)? {
+            vlie_def::MemberItem::Property(property) => property,
+            _ => return None,
+        },
+        None => match tree.items.get(member.index as usize)? {
+            vlie_def::Item::Property(property) => property,
+            _ => return None,
+        },
+    };
+    property.receiver_type.clone()
+}
+
+fn qualified_type<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    ty: &vlie_def::TypeRef,
+    kotlin: bool,
+) -> String {
+    match ty.unannotated() {
+        vlie_def::TypeRef::Named { qualifier, .. } => {
+            let short = crate::hover::type_ref_text(ty, kotlin);
+            let prefix = crate::moniker::resolve_in(db, owner, ty)
+                .map(|id| {
+                    let fqn = id.fqn(db);
+                    qualify(
+                        &fqn.package,
+                        &fqn.class_path[..fqn.class_path.len().saturating_sub(1)].join("."),
+                    )
+                    .trim_end_matches('.')
+                    .to_owned()
+                })
+                .unwrap_or_else(|| {
+                    qualifier
+                        .iter()
+                        .map(|name| name.as_str())
+                        .collect::<Vec<_>>()
+                        .join(".")
+                });
+            qualify(&prefix, &short)
+        }
+        vlie_def::TypeRef::Array { element, .. } if !kotlin => {
+            format!("{}[]", qualified_type(db, owner, element, kotlin))
+        }
+        _ => crate::hover::type_ref_text(ty, kotlin),
+    }
+}
+
+fn compact(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+fn files(db: &dyn Db) -> impl Iterator<Item = SourceFile> + '_ {
+    db.workspace()
+        .into_iter()
+        .flat_map(move |workspace| workspace.files(db).iter().copied())
+        .filter(move |&file| vlie_salsa::declaring_file(db, file) == file)
+        .filter_map(move |file| db.lookup_file(file))
+}
+
+fn position_offset(text: &str, line: usize, column: usize) -> Option<TextSize> {
+    let line = line.checked_sub(1)?;
+    let column = column.checked_sub(1)?;
+    let mut lines = text.split_inclusive('\n');
+    let start: usize = lines.by_ref().take(line).map(str::len).sum();
+    let content = lines.next()?.trim_end_matches(['\r', '\n']);
+    let (offset, _) = content.char_indices().nth(column)?;
+    Some(TextSize::from(u32::try_from(start + offset).ok()?))
+}
+
+fn position_target<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<String> {
+    let target = def_target(db, &decl)?;
+    let file = db.lookup_file(target.file)?;
+    let prefix = file
+        .content(db)
+        .get(..usize::from(target.focus_range.start()))?;
+    let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
+    let column = prefix.rsplit('\n').next()?.chars().count() + 1;
+    Some(format!("{}:{line}:{column}", file.path(db)))
+}
+
+fn matches_name<'db>(db: &'db dyn Db, decl: Resolved<'db>, query: &str, simple: bool) -> bool {
+    (simple && target_name(db, decl).is_some_and(|name| name == query))
+        || forms(db, decl).iter().any(|name| name == query)
+}
+
+fn source_matches<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    query: &str,
+    simple: bool,
+    out: &mut FxHashSet<Resolved<'db>>,
+) {
+    let base = name_base(query);
+    let leaf = base.rsplit(['.', '#', '$']).next().unwrap_or(base);
+    for symbol in crate::file_symbols(db, file).iter() {
+        let constructor = leaf == vlie_def::CONSTRUCTOR_NAME;
+        if !constructor
+            && symbol.name != leaf
+            && !base.ends_with(symbol.name.as_str())
+            && !matches!(
+                symbol.kind,
+                crate::SymbolKind::Class
+                    | crate::SymbolKind::Interface
+                    | crate::SymbolKind::Enum
+                    | crate::SymbolKind::Record
+                    | crate::SymbolKind::Annotation
+                    | crate::SymbolKind::Object
+            )
+        {
+            continue;
+        }
+        let Some(decl) = symbol_at(db, file, symbol.selection_range.start()) else {
+            continue;
+        };
+        if matches_name(db, decl, query, simple) {
+            out.insert(decl);
+        }
+        if let DefKind::Type(owner) = decl {
+            for member in vlie_def::type_decl_in(db, ClassViewKey::POOL, owner)
+                .members(db)
+                .iter()
+            {
+                if member.source_location.is_some() {
+                    let member = crate::symbol::member_symbol(owner, member);
+                    if matches_name(db, member, query, simple) {
+                        out.insert(member);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The declaration spelling precedes the optional member-kind selector and
+// parameter list. Spaces in names are significant (Kotlin escaped identifiers).
+fn name_base(query: &str) -> &str {
+    let base = query.split('(').next().unwrap_or(query);
+    base.strip_suffix("@field")
+        .or_else(|| base.strip_suffix("@property"))
+        .unwrap_or(base)
+}
+
+fn normalize_query(input: &str) -> String {
+    input.split_once('(').map_or_else(
+        || input.to_owned(),
+        |(name, params)| format!("{name}({}", compact(params)),
+    )
+}
+
+fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, TargetError<'db>> {
+    let input = input.trim();
+    if input.is_empty() {
+        return Err(TargetError::Invalid);
+    }
+    let mut out = FxHashSet::default();
+    if let Some((path, name)) = input.rsplit_once("::") {
+        if path.is_empty() || name.is_empty() {
+            return Err(TargetError::Invalid);
+        }
+        for file in files(db).filter(|file| file.path(db) == path) {
+            source_matches(db, file, name, true, &mut out);
+        }
+    } else if let Some((rest, column)) = input.rsplit_once(':') {
+        let (path, line) = rest.rsplit_once(':').ok_or(TargetError::Invalid)?;
+        let line = line.parse().map_err(|_| TargetError::Invalid)?;
+        let column = column.parse().map_err(|_| TargetError::Invalid)?;
+        if path.is_empty() || line == 0 || column == 0 {
+            return Err(TargetError::Invalid);
+        }
+        for file in files(db).filter(|file| file.path(db) == path) {
+            if let Some(offset) = position_offset(file.content(db), line, column)
+                && let Some(decl) = symbol_at(db, file, offset)
+                && !matches!(decl, DefKind::Package(_))
+            {
+                out.insert(library::declared_part(db, decl));
+            }
+        }
+    } else {
+        let query = normalize_query(input);
+        if query.contains('(') != query.ends_with(')') || query.ends_with('#') {
+            return Err(TargetError::Invalid);
+        }
+        let simple = !query.contains(['.', '#', '/', '$', '(']);
+        let base = name_base(&query);
+        let mut candidate_files = FxHashSet::default();
+        // The outline deliberately omits constructors. A bare `<init>`
+        // selects constructors from every declared class.
+        if simple && base == vlie_def::CONSTRUCTOR_NAME {
+            candidate_files
+                .extend(crate::workspace_symbols::workspace_types(db).map(|symbol| symbol.file));
+        }
+        for part in base.rsplit('#').take(2) {
+            let name = part.rsplit('.').next().unwrap_or(part);
+            candidate_files.extend(crate::workspace_symbols::declaring_files(db, name));
+            if let Some((_, nested)) = name.rsplit_once('$') {
+                candidate_files.extend(crate::workspace_symbols::declaring_files(db, nested));
+            }
+        }
+        for file in candidate_files
+            .into_iter()
+            .filter_map(|file| db.lookup_file(file))
+        {
+            source_matches(db, file, &query, simple, &mut out);
+        }
+        library::matches(db, &query, simple, &mut out);
+    }
+    Ok(out.into_iter().collect())
+}
+
+/// Print a qualified source or binary library target, adding parameters or a
+/// file position when required to distinguish declarations.
+///
+/// # Errors
+///
+/// Returns `Unnameable` if no supported form resolves uniquely to `decl`.
+pub fn canonical_target<'db>(
+    db: &'db dyn Db,
+    decl: Resolved<'db>,
+) -> Result<String, TargetError<'db>> {
+    let decl = library::declared_part(db, decl);
+    let mut names = forms(db, decl);
+    // Prefer the qualified source or binary library spelling, then add a
+    // written parameter list or JVM descriptor if necessary.
+    names.dedup();
+    let unique = |target: &str| matching(db, target).is_ok_and(|found| found.as_slice() == [decl]);
+    if let Some(name) = names.iter().find(|name| unique(name)) {
+        return Ok(name.clone());
+    }
+    if let Some(target) = def_target(db, &decl)
+        && let Some(file) = db.lookup_file(target.file)
+        && let Some(name) = target_name(db, decl)
+    {
+        let path = format!("{}::{name}", file.path(db));
+        if unique(&path) {
+            return Ok(path);
+        }
+    }
+    if let Some(position) = position_target(db, decl)
+        && unique(&position)
+    {
+        return Ok(position);
+    }
+    Err(TargetError::Unnameable)
+}

@@ -1,0 +1,213 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Library targets use binary owners and the Kotlin declarations held by file facades.
+
+use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
+use vlie_def::ClassViewKey;
+use vlie_hir::DefKind;
+use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_stubs::{ClassStub, MergedClassIndex};
+
+use super::{Resolved, matches_name, name_base, qualify};
+use crate::symbol::{member_symbol, owner_of};
+
+fn stub<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Arc<ClassStub>> {
+    if owner.origin(db) != DeclOrigin::Bytecode {
+        return None;
+    }
+    let copy = vlie_def::class_copy_in(db, ClassViewKey::POOL, owner)?;
+    let entry = db.classpath()?.jars(db).get(copy.jar_index as usize)?;
+    let path = vlie_salsa::InternedPath::new(db, copy.class_path);
+    vlie_stubs::lookup_class_stub(db, entry.jar_id(db), path)
+}
+
+fn binary_owner<'db>(db: &'db dyn Db, binary: &str) -> TypeId<'db> {
+    let (package, classes) = binary.rsplit_once('.').unwrap_or(("", binary));
+    TypeId::new(
+        db,
+        DeclOrigin::Bytecode,
+        vlie_salsa::FqName::from_segments(package, &classes.split('$').collect::<Vec<_>>()),
+    )
+}
+
+fn member_index(decl: Resolved<'_>) -> Option<u32> {
+    match decl {
+        DefKind::Function(m)
+        | DefKind::Field(m)
+        | DefKind::Property(m)
+        | DefKind::Constructor(m) => Some(m.index),
+        _ => None,
+    }
+}
+
+/// The package and public facade aliases of a metadata declaration.
+pub(super) fn aliases<'db>(db: &'db dyn Db, decl: Resolved<'db>, name: &str) -> Vec<String> {
+    let Some(owner) = owner_of(&decl) else {
+        return Vec::new();
+    };
+    let Some(stub) = stub(db, owner) else {
+        return Vec::new();
+    };
+    let Some(info) = stub
+        .kotlin_info
+        .as_ref()
+        .filter(|info| info.is_file_facade && info.container != 4)
+    else {
+        return Vec::new();
+    };
+    let Some(member) = member_index(decl).and_then(|i| stub.members.get(i as usize)) else {
+        return Vec::new();
+    };
+    let kotlin_name = match &member.kotlin_info {
+        Some(vlie_stubs::KotlinMemberInfo::Function(function)) => function.name.as_str(),
+        Some(vlie_stubs::KotlinMemberInfo::Property(property)) => property.name.as_str(),
+        _ => return Vec::new(),
+    };
+    let fqn = owner.fqn(db);
+    let package = info.package_name.as_deref().unwrap_or(fqn.package.as_str());
+    let facade = info
+        .multifile_facade
+        .as_ref()
+        .map(ToString::to_string)
+        .unwrap_or_else(|| qualify(&fqn.package, &fqn.class_path.join("$")));
+    vec![
+        qualify(package, kotlin_name),
+        format!("{facade}#{kotlin_name}"),
+        format!("{facade}#{name}"),
+    ]
+}
+
+/// Find the actual declaration for a JVM method forwarded by a multi-file
+/// facade. A part's metadata and member slot identify the Kotlin declaration.
+pub(super) fn declared_part<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Resolved<'db> {
+    let Some(owner) = owner_of(&decl) else {
+        return decl;
+    };
+    let Some(stub) = stub(db, owner) else {
+        return decl;
+    };
+    let Some(info) = stub.kotlin_info.as_ref().filter(|info| info.container == 4) else {
+        return decl;
+    };
+    let Some(member) = member_index(decl).and_then(|i| stub.members.get(i as usize)) else {
+        return decl;
+    };
+    if member.jvm_descriptor.is_empty() {
+        return decl;
+    }
+    for binary in &info.multifile_parts {
+        let part = binary_owner(db, binary);
+        let Some(part_stub) = self::stub(db, part) else {
+            continue;
+        };
+        let Some(index) = part_stub.members.iter().position(|candidate| {
+            candidate.name == member.name && candidate.jvm_descriptor == member.jvm_descriptor
+        }) else {
+            continue;
+        };
+        if let Some(found) =
+            vlie_def::type_decl_in(db, ClassViewKey::POOL, part).member(db, index as u32)
+        {
+            return member_symbol(part, &found);
+        }
+    }
+    decl
+}
+
+/// All binary spellings of a qualified type name present in the class index.
+fn qualified_owners(index: &MergedClassIndex, query: &str, owners: &mut FxHashSet<String>) {
+    let mut binary = query.trim_start_matches('/').replace('/', ".");
+    loop {
+        if index.location(&binary).is_some() {
+            owners.insert(binary.clone());
+        }
+        let Some(dot) = binary.rfind('.') else {
+            break;
+        };
+        binary.replace_range(dot..dot + 1, "$");
+    }
+}
+
+pub(super) fn matches<'db>(
+    db: &'db dyn Db,
+    query: &str,
+    simple: bool,
+    out: &mut FxHashSet<Resolved<'db>>,
+) {
+    let Some(classpath) = db.classpath() else {
+        return;
+    };
+    let base = name_base(query);
+    let (owner_query, member_query) = base
+        .split_once('#')
+        .map_or((base, None), |(owner, member)| (owner, Some(member)));
+    let index = vlie_stubs::classpath_class_index(db, classpath);
+    let mut owners = FxHashSet::default();
+    qualified_owners(&index, owner_query, &mut owners);
+    if simple && base == vlie_def::CONSTRUCTOR_NAME {
+        owners.extend(index.classes().map(str::to_owned));
+    } else if simple {
+        for binary in index.classes() {
+            if binary.rsplit(['.', '$']).next() == Some(base) {
+                owners.insert(binary.to_owned());
+            }
+        }
+        let lowered = base.to_lowercase();
+        for jar in classpath.jars(db).iter() {
+            let symbols = vlie_stubs::jar_symbol_index(db, jar.jar_id(db));
+            for entry in symbols.search(fst::automaton::Str::new(&lowered)) {
+                if entry.name == base && !entry.kind.is_type() {
+                    qualified_owners(&index, &entry.container, &mut owners);
+                }
+            }
+        }
+    }
+    if member_query.is_none() && !base.contains('/') {
+        let package = base.rsplit_once('.').map_or("", |(package, _)| package);
+        owners.extend(
+            index
+                .kotlin_facade_candidates(package)
+                .into_iter()
+                .map(str::to_owned),
+        );
+    }
+    // A public multi-file facade may inherit all its declarations from its
+    // part classes, so looking at the facade's own member array is insufficient.
+    let parts: Vec<_> = owners
+        .iter()
+        .filter_map(|binary| stub(db, binary_owner(db, binary)))
+        .flat_map(|stub| {
+            stub.kotlin_info
+                .as_ref()
+                .map(|info| info.multifile_parts.clone())
+                .unwrap_or_default()
+        })
+        .collect();
+    owners.extend(parts.into_iter().map(|part| part.to_string()));
+    for binary in owners {
+        let owner = binary_owner(db, &binary);
+        let decl = DefKind::Type(owner);
+        if matches_name(db, decl, query, simple) {
+            out.insert(decl);
+        }
+        let ty = vlie_def::type_decl_in(db, ClassViewKey::POOL, owner);
+        for member in ty.members(db).iter() {
+            let kotlin_name = ty
+                .kotlin_member(member.member_index)
+                .and_then(|member| member.function())
+                .map(|function| function.name.as_str());
+            if !base.ends_with(member.name.as_str())
+                && !kotlin_name.is_some_and(|name| base.ends_with(name))
+            {
+                continue;
+            }
+            let decl = member_symbol(owner, member);
+            if matches_name(db, decl, query, simple) {
+                out.insert(declared_part(db, decl));
+            }
+        }
+    }
+}
