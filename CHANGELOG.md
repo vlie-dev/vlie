@@ -21,6 +21,11 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ### Fixed
 
+- Formatting keeps the space between a Java varargs `...` and the
+  parameter name.
+- A Kotlin interface written first in a supertype list counts among the
+  inherited members, so its unimplemented members are reported.
+- Signature help works in a Kotlin call that has a trailing lambda.
 - The language server no longer publishes type errors for unresolved
   names while it is still indexing and loading the classpath.
 - `vlie check` exits `2` for a project path that is missing or is not a
@@ -28,6 +33,8 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ### Added
 
+- Completion offers override stubs in Java and Kotlin class bodies, and
+  named arguments in Kotlin calls.
 - Vim integration: the `coc-vlie` extension for coc.nvim, published to
   npm with each release, and ALE linters for `vlie check` and
   `vlie lsp`.

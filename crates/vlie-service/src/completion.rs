@@ -39,12 +39,16 @@ mod callables;
 mod cursor;
 mod implicit;
 mod members;
+mod named_arguments;
 mod names;
+mod overrides;
 mod postfix;
 mod receiver;
 mod syntax;
 mod top_level;
 mod unlowered;
+
+pub use self::overrides::{OverrideInsertion, override_insertion};
 
 use self::cursor::CursorSyntax;
 use self::members::members as collect_members;
@@ -118,6 +122,9 @@ pub struct CompletionItem {
     /// a postfix template that rewrites the expression and the dot it
     /// follows (REQ-9340). It ends where `Completions::replace` starts.
     pub remove: Option<TextRange>,
+    /// The declaration an override stub inserts, which [`override_insertion`]
+    /// lays out; `insert` and `snippet` hold it under the default settings.
+    pub stub: Option<Box<crate::member_stub::MemberStub>>,
     /// The rank, higher first.
     pub score: i32,
 }
@@ -267,7 +274,11 @@ pub fn inline_suggestion(found: Completions) -> Option<InlineSuggestion> {
     }
     // A template rewrites more than the typed prefix, which inline text
     // can't.
-    let mut ranked = found.items.into_iter().filter(|i| i.remove.is_none());
+    // Nor can it lay out a declaration.
+    let mut ranked = found
+        .items
+        .into_iter()
+        .filter(|i| i.remove.is_none() && i.stub.is_none());
     let first = ranked.next()?;
     if ranked
         .next()
@@ -408,7 +419,21 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
     // to read, and the cursor their receivers are judged at.
     let mut pending = top_level::Pending::default();
     let mut cursor_at = None;
+    let overridable = matches!(context, Context::Name | Context::Type | Context::Untyped)
+        .then(|| overrides::override_position(&root, replace.start(), kotlin))
+        .flatten();
     let mut gathered: Vec<CompletionItem> = match &context {
+        // Only a declaration goes after `override`.
+        _ if kotlin && let Some(position) = &overridable => {
+            let mut found = overrides::items(&site, position, replace);
+            if !position.declares() {
+                found.extend(
+                    ["fun", "val", "var"]
+                        .map(|k| simple_item(k.to_owned(), CompletionKind::Keyword)),
+                );
+            }
+            found
+        }
         Context::Members {
             owner: Some(owner),
             statics: true,
@@ -453,6 +478,21 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
             found.items
         }
     };
+    if !kotlin && let Some(position) = &overridable {
+        let stubs = overrides::items(&site, position, replace);
+        // A member start takes no expression, so the stub stands for the
+        // member of its name.
+        let names: FxHashSet<SmolStr> = stubs.iter().map(|i| i.label.clone()).collect();
+        gathered.retain(|i| i.kind != CompletionKind::Method || !names.contains(&i.label));
+        gathered.extend(stubs.into_iter().map(|item| Locality::Member.place(item)));
+    }
+    if kotlin && matches!(context, Context::Name | Context::Type) {
+        gathered.extend(
+            named_arguments::items(&site.access, &root, replace)
+                .into_iter()
+                .map(|item| Locality::Scope.place(item)),
+        );
+    }
     gathered.retain(|item| matches_prefix(&item.label));
     // Unset until the server's first background collection ends, and then
     // the counts of this request's own revision (ADR-0452).
@@ -1289,6 +1329,7 @@ fn member_item<'db>(
         target,
         symbol: id,
         remove: None,
+        stub: None,
         score: 0,
     })
 }
@@ -1437,6 +1478,7 @@ fn types(
                 archive: None,
             }),
             remove: None,
+            stub: None,
             score,
         });
     }
@@ -1465,6 +1507,7 @@ fn types(
             target: None,
             symbol: SymbolId::of_classpath_name(db, fqn),
             remove: None,
+            stub: None,
             score,
         });
     }
@@ -1612,6 +1655,7 @@ fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {
         target: None,
         symbol: None,
         remove: None,
+        stub: None,
         score: 0,
     }
 }

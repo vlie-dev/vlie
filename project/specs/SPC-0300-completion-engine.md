@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/registration.rs` |
-| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                        |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/member_stub.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/registration.rs` |
+| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                  |
 
 ## Scope
 
@@ -86,19 +86,19 @@ flowchart TD
 - `completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions`
 - `inline_completion(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<InlineSuggestion>`
 - `inline_suggestion(found: Completions) -> Option<InlineSuggestion>`
+- `override_insertion(db: &dyn Db, file: SourceFile, replace: TextRange, item: &CompletionItem, options: &FormatOptions) -> Option<OverrideInsertion>`
 - `item_file(item: &CompletionItem) -> Option<FileId>`
 
 Its public data types are `Completions`, `CompletionItem`,
-`CompletionKind`, and `InlineSuggestion`. Context filtering, candidate
-gathering, and ranking live in protocol-agnostic `vlie-service` rather
-than `vlie-lsp` (`REQ-8751`), so CLI and agent callers receive the same
-service ranking; the language server adds session recency on top (see
-Session recency). Salsa memoization happens at the underlying inputs and
-indexes (`full_cst`, `item_tree`, `owner_ranges`, `function_body`,
-`visible_names_in_scope`, `workspace_types`, `classpath_types`,
-`classpath_member_types`, and `CompletionStats`). Revisit the
-context-filtering and gathering pipeline if p95 completion latency
-exceeds `REQ-1345`'s 50 ms budget on the five-project probe set.
+`CompletionKind`, `InlineSuggestion`, `OverrideInsertion`, and
+`MemberStub`. Context filtering, candidate gathering, and ranking live
+in protocol-agnostic `vlie-service` rather than `vlie-lsp` (`REQ-8751`),
+so CLI and agent callers receive the same service ranking; the language
+server adds session recency on top (see Session recency). Salsa
+memoization happens at the underlying inputs and indexes (`full_cst`,
+`item_tree`, `owner_ranges`, `function_body`, `visible_names_in_scope`,
+`workspace_types`, `classpath_types`, `classpath_member_types`, and
+`CompletionStats`).
 
 ## Behaviour
 
@@ -483,6 +483,99 @@ takes none. A Java file is offered none.
 - **Item**: the Kotlin signature without the receiver as detail, a
   snippet for a function's value parameters, and
   `CompletionKind::Function` or `Property`.
+
+### Override stubs
+
+In a class body, completion offers each inherited member the class can
+override and doesn't declare yet (`REQ-8774`). The class is a declared,
+local or anonymous class, an enum constant's body or a Kotlin object
+expression. The position is read from the body's tokens since its last
+member, so a half-written declaration that parses as something else
+still counts.
+
+- **Kotlin**: the cursor follows `override`, with any other modifiers
+  around it, and optionally `fun`, `val` or `var`, which limit the list
+  to functions, `val` properties, or properties of either mutability.
+  `var` may override an inherited `val` as well as a `var`, and the stub
+  declares a `var`; `val` overrides only a `val`. The list holds the
+  stubs alone, plus the keywords `fun`, `val` and `var` while none is
+  written.
+- **Java**: the cursor starts a member, after only annotations and
+  modifiers. `static`, `private`, `abstract` and `native` rule an
+  override out, and an enum body takes one only after the `;` that ends
+  its constants. The stubs join the other candidates in the `Member`
+  locality group and stand in for a method candidate of the same name.
+
+Methods come from `vlie_infer::inherited_method_closure`, so private
+members, static interface methods and package-private members of another
+package are absent, and Kotlin properties from the closure's types. Two
+methods are one when their names and parameter erasures as members of
+the class agree; the most derived declaration wins. A `final` or
+`static` member is left out, and so are `equals`, `hashCode` and
+`toString` in an interface of either language, which may not implement
+them. A Kotlin declaration also needs `open`, `abstract`, `override` or
+an interface owner when a Kotlin file reads it, and of
+`java.lang.Object` a Kotlin file takes only `equals`, `hashCode` and
+`toString`.
+
+An item's label is the member's name, its `detail` the signature it
+declares and its `symbol` the overridden member. An abstract member
+scores `+45`, any other `+40`.
+
+`member_stub` renders every generated member declaration:
+
+- The declaring type's parameters take the arguments the class gives
+  them. A class name the file doesn't read by its simple name is written
+  qualified, so accepting adds no import. A Kotlin override of a Java
+  signature writes `Any`, `Int?` and the other Kotlin classes, and
+  `IntArray` for `int[]`. An unwritten Kotlin result type is the
+  inferred one.
+- Java writes `@Override` unless it is already there
+  (`@java.lang.Override` when another type binds the name), keeps a
+  written wider visibility, writes `default` in an interface and repeats
+  the `throws` clause.
+- Kotlin writes `override`, keeps `protected`, `internal` and `suspend`,
+  writes member extension receivers, and moves the bounds of a multiply
+  bounded type parameter to a `where` clause.
+- A qualified generic type keeps the type arguments of its enclosing
+  classes. Types are rewritten down to 32 levels of nesting; deeper ones
+  stand as declared.
+- The body calls `super` where there is a class implementation to call,
+  and otherwise throws: `UnsupportedOperationException` in Java, and in
+  Kotlin the standard library's not-implemented error.
+
+The stub replaces the typed prefix, and `CompletionItem::remove` deletes
+the written modifiers and `fun`, `val` or `var`, which the stub repeats
+as needed; annotations stay, and comments among the deleted modifiers
+move above the declaration. `override_insertion` lays the stub out with
+the file's indentation settings and normalizes its text through the
+generated-edit path (`normalize_generated_edit`). Continuation lines are
+relative to the first, and the server sends
+`insertTextMode: adjustIndentation`. A snippet-capable client gets the
+same normalized text with the body's statement as the selected tab stop.
+Inline completion never suggests a stub.
+
+### Named arguments
+
+At the start of an argument of a Kotlin call, after `(` or `,`,
+completion offers `name =` for each parameter the argument can name,
+inserting `name = `, or the name alone before an existing `=`. The
+overloads are those signature help lists (`SPC-0310`); only Kotlin
+declarations qualify, since Java parameters can't be named.
+`vlie_infer::kotlin_nameable_parameters` decides for each overload:
+
+- The other arguments, those after the cursor and a trailing lambda
+  included, bind to parameters as `vlie_def::map_kotlin_call_args` binds
+  them, without requiring the parameters still missing. A name is left
+  out when its parameter is already bound, `vararg` elements included,
+  or when naming it would leave a later positional argument nowhere to
+  go.
+- The bound arguments must be applicable to their parameters, as the
+  shared call selection decides. A parameter whose type mentions a type
+  variable accepts any argument.
+
+The items are `CompletionKind::Parameter` items in the `Scope` locality
+group with base score `+70`.
 
 ### Postfix templates
 

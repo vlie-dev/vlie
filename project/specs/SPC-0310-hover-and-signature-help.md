@@ -297,12 +297,15 @@ documentation.
   `active_parameter.max(commas.len)` as `last_argument` to include
   arguments after the cursor.
 - **Overload lookup and active signature**:
-- Resolves the enclosing call expression, the one a `?.` wraps included,
-  via `inference.call_resolutions` or
-  `inference.constructor_resolution`. A creation that resolves to no
-  constructor lists the constructors of the created class, or of an
-  anonymous class's supertype. The candidates are collected in
-  `signature/candidates.rs`.
+- Resolves the enclosing call expression, the one a `?.` wraps and a
+  Kotlin lambda written after the parentheses included, via
+  `inference.call_resolutions` or `inference.constructor_resolution`. A
+  creation that resolves to no constructor lists the constructors of the
+  created class, or of an anonymous class's supertype. A Kotlin call
+  without a receiver that resolves to nothing and names no method or
+  function, such as a constructor call still missing arguments, lists
+  the constructors of the class it names. The candidates are collected
+  in `signature/candidates.rs`.
 - The receiver class and its supertypes supply accessible methods of the
   same name. An array receiver has the methods of the array class, not
   of its element, and a Java type name before the dot takes static

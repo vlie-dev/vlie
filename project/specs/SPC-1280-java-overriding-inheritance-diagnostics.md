@@ -308,8 +308,10 @@ last declared first, visiting only abstract classes and interfaces):
   searches nothing above them, so a concrete superclass from another JVM
   language such as Groovy with synthetic `GroovyObject` methods leaves
   its Java subclass clean).
-- Supertypes named in the wrong clause (`extends` versus `implements`)
-  are dropped from the closure after `J14009`.
+- Supertypes a Java declaration names in the wrong clause (`extends`
+  versus `implements`) are dropped from the closure after `J14009`. A
+  Kotlin declaration lists its superclass and interfaces together, so
+  each counts wherever it is written.
 - A method is implemented by the first override along the superclass
   chain or by a subinterface of its owner, comparing parameter erasures
   as members of both the checked class and the overriding method's own

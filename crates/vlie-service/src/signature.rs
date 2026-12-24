@@ -15,14 +15,14 @@ use crate::access::Access;
 use crate::navigation::type_decl;
 use crate::render::{TypeArguments, declaration_text, instantiated_text, parameters};
 
-use candidates::{Call, call_resolution};
-
-pub(crate) use candidates::call_member;
+pub(crate) use candidates::{Call, call_member, call_resolution};
 
 mod candidates;
 mod instantiate;
 mod source;
 mod top_level;
+
+pub(crate) use instantiate::class_arguments_of;
 
 /// One overload as signature help shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,7 +70,7 @@ pub fn signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option
             && n.last_token()
                 .is_none_or(|close| close.text() != ")" || offset <= close.text_range().start())
     })?;
-    let call = arguments.parent()?;
+    let call = call_of(&arguments)?;
     let arguments = Arguments::of(arguments, offset);
     if level < AvailabilityLevel::FullSemantic {
         return source::source_help(db, file, &arguments, level);
@@ -81,6 +81,7 @@ pub fn signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option
         resolved,
         overloads,
         instantiation,
+        ..
     } = call_resolution(&access, call.text_range())?;
     if overloads.is_empty() {
         return None;
@@ -117,6 +118,20 @@ pub fn signature_help(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option
         active_signature,
         active_parameter,
     })
+}
+
+/// The call `arguments` belongs to. A Kotlin lambda written after the
+/// parentheses belongs to the node around the list's own.
+pub(crate) fn call_of(arguments: &SyntaxNode) -> Option<SyntaxNode> {
+    let call = arguments.parent()?;
+    let outer = call.parent().filter(|outer| {
+        outer.kind() == SyntaxKind::KT_CALL_EXPR
+            && outer.first_child().as_ref() == Some(&call)
+            && outer
+                .children()
+                .any(|child| child.kind() == SyntaxKind::KT_LAMBDA_EXPR)
+    });
+    Some(outer.unwrap_or(call))
 }
 
 /// A call's argument list, with where the cursor is in it.
