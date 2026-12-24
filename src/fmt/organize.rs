@@ -156,6 +156,7 @@ mod tests {
                 rowan::TextRange::up_to(21.into()),
             )]),
             partial: true,
+            capped: false,
         };
         let outcome =
             super::super::run_fmt_with(&options, std::io::empty(), |db, file, options| {

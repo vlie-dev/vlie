@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 use vlie_hir::FunctionLoc;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 use self::plan::{Plan, Slot, Task, file_bodies};
 use super::costs::{CostKey, CostLedger};
@@ -51,7 +51,19 @@ pub(super) fn diagnostics<D>(
 where
     D: Db + Clone + Send,
 {
-    let plan = Plan::estimate(db, units, |unit| file_bodies(db, unit), ledger)?;
+    let plan = Plan::estimate(
+        db,
+        units,
+        |unit| {
+            let level = crate::file_availability(db, unit, AvailabilityLevel::FullSemantic);
+            if level == AvailabilityLevel::FullSemantic {
+                file_bodies(db, unit)
+            } else {
+                Vec::new()
+            }
+        },
+        ledger,
+    )?;
     let meter = Meter::new(&plan);
     let started = Instant::now();
     let reports = run(

@@ -273,6 +273,7 @@ mod tests {
                 )]
                 .into(),
                 partial: true,
+                capped: false,
                 elapsed: Duration::ZERO,
             }],
             None,

@@ -91,6 +91,8 @@ Position-less compilation-level diagnostics (`compilation_diagnostics`, `class_f
 
 ### Parse-failure gating (Java vs. Kotlin)
 
+The per-file availability caps in `SPC-0240` select syntax-only composition for saturated parse errors or a slow parse. The following rules apply to the stages that remain available.
+
 - **Regions with syntax errors**: Unparsed expression regions lower to `Expr::Missing`, whose `TypeKind::Error` absorbs downstream type checks (`REQ-8409`). In `vlie-cfg/src/flow_diagnostics.rs`, a body containing `Expr::Missing` (`!clean_parse`) skips reachability, completion and liveness diagnostics (`REQ-2723`) while running definite assignment and finality checks (`REQ-2722`).
 - **Java files**: No pipeline stage hides another stage's findings; `process_diagnostics` does **not** apply a file-wide parse-failure filter to Java files (`has_syntax_errors` is always `false` for Java), matching `javac --should-stop=ifError=FLOW`, so Java's `REQ-2722` per-binding flow diagnostics survive end-to-end through `all_diagnostics`. Cascading syntax errors are pruned by `drop_syntax_errors_javac_drops` (`REQ-9787`), and `finish` keeps at most one `Error` per `Diagnostic::reported_at` offset, earliest stage winning (`REQ-1272`).
 - **Kotlin files**: `process_diagnostics` (`crates/vlie-analysis/src/lib.rs`) sets `has_syntax_errors` when a syntax diagnostic's default severity is `Error` (a warning such as `K12012` or `K19008` does not) and drops control-flow diagnostics (`KNoReturnInFunctionWithBlockBody`, `KReturnNotAllowed`, `KUninitializedVariable`, `KValReassignment`, `K29001`–`K29004`) plus recovery-sensitive resolution and receiver diagnostics (`KUnresolvedTypeRef`, `KInvisibleReference`, `KInvisibleSetter`, `KNoThis`, `KSuperNotAvailable`, `KAmbiguousSuper`, `KInaccessibleOuterClassReceiver`, and shared codes) whenever an error-severity syntax diagnostic is present in the file (`REQ-1209`), which also drops `KUninitializedVariable` and `KValReassignment` despite per-body `REQ-2722` emission.
@@ -111,7 +113,7 @@ Position-less compilation-level diagnostics (`compilation_diagnostics`, `class_f
 
 1. Returns empty immediately for source-path-only files.
 2. Concatenates all eight file-level streams and trims primary and same-file related ranges to significant tokens.
-3. For Java: adjusts `JNotAStatement` `reported_at`, runs `drop_syntax_errors_javac_drops`, deduplicates first-use-per-file version-gate diagnostics, and deduplicates `J06010` source-path misses across earlier files of the compilation.
+3. For Java: adjusts `JNotAStatement` `reported_at`, runs `drop_syntax_errors_javac_drops`, deduplicates first-use-per-file version-gate diagnostics, and deduplicates `J06010` source-path misses across earlier files of the compilation eligible for full semantic analysis (`SPC-0240`).
 4. For Kotlin: applies the `has_syntax_errors` filter.
 5. When `ClasspathCompleteness` marks a file incomplete, suppresses unresolved-symbol and missing-import-target diagnostics. This applies to catch-all files and convention-detected Maven or Gradle sources in workspaces with no loadable synced model. Compilation-level configuration advisories explain classpath incompleteness and absent platform libraries (SPC-1833, REQ-7514).
 6. When `DefaultBuild` marks a file outside the default build, retains warnings and drops `Error` diagnostics (`REQ-9760`).

@@ -168,11 +168,7 @@ impl WatchSession {
             };
             for report in &reports {
                 let id = report.unit.file_id(&self.db);
-                if report.partial {
-                    self.completed.forget_file(id);
-                } else {
-                    self.completed.record_file(&self.db, report.unit);
-                }
+                self.completed.record_report(&self.db, report);
                 let mut reported = Vec::new();
                 reporter.append(report, &mut reported);
                 self.findings
@@ -323,6 +319,7 @@ mod tests {
                     ]
                     .into(),
                     partial: true,
+                    capped: false,
                     elapsed: Duration::ZERO,
                 }])
             })

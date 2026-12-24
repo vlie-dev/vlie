@@ -41,6 +41,7 @@ impl VlieDatabase {
     pub fn rebuild_into(&self, mut fresh: VlieDatabase) -> VlieDatabase {
         debug_assert!(fresh.files.is_empty(), "rebuild into an empty database");
         fresh.availability = Arc::new(AtomicU8::new(self.availability.load(Ordering::Acquire)));
+        fresh.full_parse_observations = Arc::new((*self.full_parse_observations).clone());
         let mut files: Vec<(FileId, SourceFile, Durability)> = self
             .files
             .iter()

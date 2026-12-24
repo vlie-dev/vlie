@@ -14,7 +14,7 @@ revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/counts.rs]
 
-In a Java file, Vlie MUST report every Error and warning that javac 25 reports when it runs with `--should-stop=ifError=FLOW` and that has a Vlie code, whatever another stage reported first in the file, its body or its compilation.
+In a Java file, Vlie MUST report every Error and warning that javac 25 reports when it runs with `--should-stop=ifError=FLOW` and that has a Vlie code, whatever another stage reported first in the file, its body or its compilation, subject to the per-file availability cap in REQ-8742.
 
 javac's default stop hides errors that stay real once the first one is fixed, and which ones it hides depends on the order of files and on the first mistake, so `int f() { int x = undefinedName; }` gets both its unresolved name and its missing return.
 

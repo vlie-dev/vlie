@@ -5,7 +5,7 @@
 //!
 //! [`all_diagnostics`] combines the independently memoized diagnostic stages
 //! for one file. [`compute_file_diagnostics`] limits composition to the stages
-//! available during startup.
+//! available during startup and under per-file parse caps.
 //! It unifies the two emission backends described in the diagnostic reference:
 //!
 //! - **model by-products** — `lexer` / `parser` / `syntax-analysis`
@@ -29,6 +29,10 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Platform advisories follow archive and workspace membership changes. | incremental recomputation | REQ-7514 | `configuration::tests::platform_faults_follow_archives_and_workspace_membership` |
 //! | Root advisory counts follow changes to classpath completeness. | incremental recomputation | REQ-7514 | `configuration::tests::root_counts_follow_membership_and_completeness` |
+//! | A saturated parse limits composition to syntax diagnostics. | property over generated input | REQ-8742 | `tests::saturated_parse_caps_diagnostics` |
+//! | A slow parse caps composition across memo hits and rebuilds until the text changes. | incremental recomputation | REQ-8742 | `tests::slow_parse_caps_only_untracked_composition` |
+//! | A slow parse during planning prevents body forcing and caps collection. | pure data structure or algorithm | REQ-8742 | `tests::slow_parse_in_planning_stays_capped_in_collection` |
+//! | A capped first file cannot suppress a later source-path miss. | property over generated input | REQ-5624 | `tests::a_capped_first_file_does_not_hide_a_source_path_miss` |
 //! | Successful diagnostic stages survive a stage panic. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_stage_panic_keeps_other_stages` |
 //! | Cancellation in a diagnostic stage aborts the unit. | concurrency or cancellation | REQ-1228 | `driver::unit::tests::diagnostic_stage_cancellation_abandons_the_unit` |
 //! | A preparatory panic permits diagnostic collection and marks the report partial. | an error path that no source file can reach | REQ-1228 | `driver::longest_first::tests::a_one_time_panic_is_reported_even_when_a_retry_would_succeed` |
@@ -169,6 +173,28 @@ pub fn compute_file_diagnostics(
     })
 }
 
+/// Select the file's effective availability outside Salsa. Full-parse execution
+/// records slow observations even if another feature forced the query first.
+fn file_availability(db: &dyn Db, file: SourceFile, level: AvailabilityLevel) -> AvailabilityLevel {
+    if level <= AvailabilityLevel::OpenFilesParsed
+        || vlie_salsa::is_source_path_file(db, file.file_id(db))
+    {
+        return level;
+    }
+    let parse = vlie_parser::queries::full_cst(db, file);
+    // The parser suppresses errors past 100 (REQ-1745). A saturated error
+    // list may represent any number of additional faults.
+    if parse.errors.len() >= 100
+        || db
+            .full_parse_observations()
+            .is_slow(file.file_id(db), file.content_hash(db))
+    {
+        AvailabilityLevel::OpenFilesParsed
+    } else {
+        level
+    }
+}
+
 type StageQuery = fn(&dyn Db, SourceFile) -> Arc<[Diagnostic]>;
 
 #[derive(Clone, Copy)]
@@ -238,8 +264,11 @@ fn collect_diagnostics(
     }
 
     let mut failures = driver::unit::StageFailures::new(db, file);
+    let effective = failures
+        .run("parse", || file_availability(db, file, level))
+        .unwrap_or(level);
     let collected = stages.map(|stage| {
-        if stage.available_at <= level {
+        if stage.available_at <= effective {
             failures.run(stage.name, || (stage.query)(db, file))
         } else {
             None
@@ -252,9 +281,11 @@ fn collect_diagnostics(
     }
 
     failures.run("diagnostic post-processing", || {
-        process_diagnostics(db, file, level, syntax, &mut out);
+        process_diagnostics(db, file, effective, syntax, &mut out);
     });
-    failures.finish(out)
+    let mut report = failures.finish(out);
+    report.capped = effective < level;
+    report
 }
 
 fn process_diagnostics(
@@ -497,7 +528,10 @@ fn keep_first_source_path_miss(db: &dyn Db, file: SourceFile, out: &mut Vec<Diag
     first.retain(|class, _| {
         let simple = class.rsplit('.').next().unwrap_or(class);
         !earlier.iter().any(|&other| {
-            other.content(db).contains(simple) && source_path_misses(db, other).contains(class)
+            other.content(db).contains(simple)
+                && file_availability(db, other, AvailabilityLevel::FullSemantic)
+                    == AvailabilityLevel::FullSemantic
+                && source_path_misses(db, other).contains(class)
         })
     });
     let mut index = 0;
@@ -662,6 +696,135 @@ fn finish(db: &dyn Db, file: SourceFile, out: &mut Vec<Diagnostic>) {
 mod tests {
     use super::*;
     use vlie_salsa::TestDb;
+
+    #[test]
+    fn slow_parse_caps_only_untracked_composition() {
+        use std::time::Duration;
+        use vlie_salsa::AvailabilityLevel::*;
+        let mut db = TestDb::new();
+        let file = db.add_java("class A { int n = true; }").0;
+        db.seal_workspace();
+        let semantic = compute_file_diagnostics(db.db(), file, FullSemantic);
+        assert!(!semantic.diagnostics.is_empty());
+        let parse = vlie_parser::queries::full_cst(db.db(), file);
+        let hash = file.content_hash(db.db());
+        let id = file.file_id(db.db());
+        let observations = db.db().full_parse_observations();
+        observations.record(id, hash, Duration::from_secs(5));
+        assert!(!compute_file_diagnostics(db.db(), file, FullSemantic).capped);
+        observations.record(id, hash, Duration::from_secs(6));
+        for _ in 0..2 {
+            let slow = compute_file_diagnostics(db.db(), file, FullSemantic);
+            assert!(slow.capped);
+            assert!(slow.diagnostics.is_empty());
+            assert!(!slow.partial);
+        }
+        observations.record(id, hash, Duration::ZERO);
+        assert!(compute_file_diagnostics(db.db(), file, FullSemantic).capped);
+        assert_eq!(vlie_parser::queries::full_cst(db.db(), file), parse);
+        assert!(!vlie_infer::type_diagnostics(db.db(), file).is_empty());
+        let rebuilt = db.db().rebuild_into(vlie_salsa::VlieDatabase::new());
+        let rebuilt_file = rebuilt.lookup_file(id).unwrap();
+        assert!(compute_file_diagnostics(&rebuilt, rebuilt_file, FullSemantic).capped);
+        assert_eq!(
+            vlie_parser::queries::full_cst(&rebuilt, rebuilt_file),
+            parse
+        );
+        drop(rebuilt);
+        db.set_file_text(file, "class A { int n = false; }");
+        assert!(!compute_file_diagnostics(db.db(), file, FullSemantic).capped);
+        assert_eq!(file_availability(db.db(), file, Lexical), Lexical);
+    }
+
+    #[test]
+    fn slow_parse_in_planning_stays_capped_in_collection() {
+        use std::time::Duration;
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let file = db.add_java("class A { int f() { return true; } }").0;
+        db.seal_workspace();
+        db.db_mut()
+            .set_parse_observations(vlie_salsa::FullParseObservations::with_elapsed(|_| {
+                Duration::from_secs(6)
+            }));
+        *logs.lock() = Some(Vec::new());
+        let report =
+            diagnostics_for(db.db(), &[file], &Schedule::LongestFirst, Jobs::Serial).unwrap();
+        assert!(report[0].capped);
+        assert!(report[0].diagnostics.is_empty());
+        let queries = logs.lock().take().unwrap().join("\n");
+        assert!(!queries.contains("inference("), "{queries}");
+        assert_eq!(queries.matches("full_cst(").count(), 1, "{queries}");
+        assert!(compute_file_diagnostics(db.db(), file, AvailabilityLevel::FullSemantic).capped);
+    }
+
+    #[test]
+    fn a_capped_first_file_does_not_hide_a_source_path_miss() {
+        let mut db = TestDb::new();
+        let first = db
+            .add_java(&format!(
+                "class First {{ p.A a; {} }}",
+                "int x = ; ".repeat(101)
+            ))
+            .0;
+        let second = db.add_java("class Second { p.A a; }").0;
+        let (_, source) = db.add_file_at(
+            "sourcepath/p/A.java",
+            "package q; class A {}",
+            vlie_common::Language::Java,
+        );
+        db.seal_workspace();
+        let paths = vlie_salsa::SourcePaths::new(
+            db.db(),
+            Default::default(),
+            Some(vec!["sourcepath".into()]),
+            [source].into_iter().collect(),
+        );
+        db.db_mut().set_source_paths(paths);
+        assert!(compute_file_diagnostics(db.db(), first, AvailabilityLevel::FullSemantic).capped);
+        let report = compute_file_diagnostics(db.db(), second, AvailabilityLevel::FullSemantic);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.kind == vlie_common::DiagnosticKind::SourceFileWithoutClass),
+            "{:?}",
+            report.diagnostics
+        );
+    }
+
+    #[test]
+    fn saturated_parse_caps_diagnostics() {
+        use vlie_salsa::AvailabilityLevel::*;
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let java = format!(
+            "class A {{ void f() {{ {} }} int n = true; }}",
+            "int x = ) ; ".repeat(200)
+        );
+        let kotlin = format!("{}\nval n: Int = true\n", "val x = )\n".repeat(200));
+        let files = [db.add_java(&java).0, db.add_kotlin(&kotlin).0];
+        db.seal_workspace();
+        *logs.lock() = Some(Vec::new());
+        let reports =
+            diagnostics_for(db.db(), &files, &Schedule::LongestFirst, Jobs::Serial).unwrap();
+        let queries = logs.lock().take().unwrap().join("\n");
+        assert!(!queries.contains("inference("), "{queries}");
+        for (file, report) in files.into_iter().zip(reports) {
+            assert_eq!(
+                vlie_parser::queries::full_cst(db.db(), file).errors.len(),
+                100
+            );
+            let syntax = compute_file_diagnostics(db.db(), file, OpenFilesParsed);
+            assert!(!syntax.diagnostics.is_empty());
+            assert!(report.capped);
+            assert_eq!(report.diagnostics, syntax.diagnostics);
+            assert_eq!(
+                compute_file_diagnostics(db.db(), file, FullSemantic).diagnostics,
+                syntax.diagnostics
+            );
+        }
+    }
 
     #[test]
     fn diagnostic_stages_follow_availability() {

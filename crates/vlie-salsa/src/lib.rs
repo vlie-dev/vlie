@@ -21,6 +21,7 @@ mod inputs;
 mod interned;
 mod javac_options;
 mod kotlinc_options;
+mod parse_observations;
 mod refinement;
 pub use kotlinc_options::{
     KotlinPluginConfig, KotlincOptions, can_read_internal, can_read_internal_from,
@@ -52,6 +53,7 @@ pub use javac_options::{
     AddExports, DiagsForm, HiddenOptions, JavacOptions, JavacPlugin, LintOptions, Profile,
     is_java_name,
 };
+pub use parse_observations::FullParseObservations;
 pub use refinement::Refinement;
 pub use salsa::Cancelled;
 pub use test_db::TestDb;
@@ -72,6 +74,8 @@ pub use well_known::{WellKnownAnnotation, WellKnownType};
 pub trait Db: salsa::Database {
     /// Look up the Salsa input for the given file ID.
     fn lookup_file(&self, id: FileId) -> Option<SourceFile>;
+    /// Observational full-parse timings, shared outside Salsa across snapshots.
+    fn full_parse_observations(&self) -> &FullParseObservations;
     /// Current availability level of the database.
     fn availability(&self) -> AvailabilityLevel;
     /// Advance availability to `level`. Monotonic — ignored if `level` is below the

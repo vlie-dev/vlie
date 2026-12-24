@@ -357,7 +357,10 @@ impl CompletedClassFiles {
     /// one record each.
     pub fn record_file(&mut self, db: &dyn Db, file: SourceFile) {
         let file_id = file.file_id(db);
-        if file.language(db) != Language::Java {
+        if file.language(db) != Language::Java
+            || crate::file_availability(db, file, vlie_salsa::AvailabilityLevel::FullSemantic)
+                < vlie_salsa::AvailabilityLevel::FullSemantic
+        {
             self.forget_file(file_id);
             return;
         }
@@ -378,6 +381,15 @@ impl CompletedClassFiles {
             })
             .by_file
             .insert(file_id, classes);
+    }
+
+    /// Record a complete, uncapped driver report, forgetting any stale record otherwise.
+    pub fn record_report(&mut self, db: &dyn Db, report: &crate::UnitReport) {
+        if report.partial || report.capped {
+            self.forget_file(report.unit.file_id(db));
+        } else {
+            self.record_file(db, report.unit);
+        }
     }
 
     /// Drop what `file` was recorded with, as for a file deleted from the
@@ -442,7 +454,6 @@ impl CompletedClassFiles {
 /// `preview.feature.disabled.classfile` or `preview.feature.use.classfile`
 /// for a class file that uses preview features, by whether the compilation
 /// enables them.
-#[salsa::tracked(returns(clone))]
 pub fn class_file_diagnostics(db: &dyn Db) -> Arc<[CompilationDiagnostic]> {
     let Some(workspace) = db.workspace() else {
         return Arc::from([]);
