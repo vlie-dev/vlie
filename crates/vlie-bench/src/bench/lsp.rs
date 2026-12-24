@@ -14,10 +14,9 @@
 //! every method's p50 and p95; the report gives the minimum of the runs with
 //! their spread. A method with a hard limit of its own, as hover has
 //! (REQ-1365) beside the warm target (REQ-1478), gets a verdict against
-//! each. The numbers are reported, never gated, until they are
+//! each, and its error replies are counted and never timed. The numbers are reported, never gated, until they are
 //! stable (ADR-0303).
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -27,8 +26,13 @@ use clap::Args;
 use serde_json::{Value, json};
 
 use super::probe;
-use super::record::{Conditions, Figure, ProjectRecord, Record, Stats, Unit};
+use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 use crate::lsp_client::Client;
+
+mod report;
+mod sample;
+
+use sample::Sampled;
 
 /// How long one request may take before the session fails.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
@@ -97,88 +101,6 @@ const COLD_START_BUDGET: f64 = 1.0;
 /// the syntax answer that needs the new tree (ADR-0431).
 pub(crate) const KEYSTROKE_BUDGET: f64 = 0.005;
 
-/// How one method's request is built.
-#[derive(Copy, Clone)]
-enum Shape {
-    /// The document alone.
-    Document,
-    /// The document and a position.
-    Position,
-    /// The document and the whole text's range.
-    WholeRange,
-    /// The document and the range of one position.
-    Range,
-}
-
-/// The methods with a hard limit in seconds beside their class's budget:
-/// hover's 100 ms (REQ-1365) beside the warm 50 ms (REQ-1478).
-const HARD_LIMITS: &[(&str, f64)] = &[("textDocument/hover", 0.100)];
-
-/// Every method measured, with its class and request shape.
-const METHODS: &[(&str, Class, Shape)] = &[
-    (
-        "textDocument/documentSymbol",
-        Class::Syntax,
-        Shape::Document,
-    ),
-    ("textDocument/foldingRange", Class::Syntax, Shape::Document),
-    (
-        "textDocument/selectionRange",
-        Class::Syntax,
-        Shape::Position,
-    ),
-    ("textDocument/documentLink", Class::Syntax, Shape::Document),
-    (
-        "textDocument/linkedEditingRange",
-        Class::Syntax,
-        Shape::Position,
-    ),
-    ("textDocument/hover", Class::Semantics, Shape::Position),
-    ("textDocument/definition", Class::Semantics, Shape::Position),
-    (
-        "textDocument/typeDefinition",
-        Class::Semantics,
-        Shape::Position,
-    ),
-    (
-        "textDocument/declaration",
-        Class::Semantics,
-        Shape::Position,
-    ),
-    (
-        "textDocument/implementation",
-        Class::Semantics,
-        Shape::Position,
-    ),
-    (
-        "textDocument/documentHighlight",
-        Class::Semantics,
-        Shape::Position,
-    ),
-    (
-        "textDocument/inlayHint",
-        Class::Semantics,
-        Shape::WholeRange,
-    ),
-    ("textDocument/codeAction", Class::Semantics, Shape::Range),
-    (
-        "textDocument/prepareRename",
-        Class::Semantics,
-        Shape::Position,
-    ),
-    (
-        "textDocument/inlineValue",
-        Class::Semantics,
-        Shape::WholeRange,
-    ),
-    ("textDocument/codeLens", Class::Semantics, Shape::Document),
-    ("textDocument/diagnostic", Class::Semantics, Shape::Document),
-    ("textDocument/completion", Class::Typing, Shape::Position),
-    ("textDocument/signatureHelp", Class::Typing, Shape::Position),
-    ("textDocument/references", Class::Workspace, Shape::Position),
-    ("workspace/symbol", Class::Workspace, Shape::Position),
-];
-
 pub(crate) fn run(args: LspArgs) -> Result<()> {
     let root = probe::workspace_root()?;
     let (binary, profile) = probe::benchmark_binary(&root)?;
@@ -242,7 +164,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
         conditions,
         projects,
     };
-    report(&record);
+    report::print(&record);
     let path = record.save(&root)?;
     println!();
     println!("saved {}", path.display());
@@ -271,10 +193,9 @@ pub(crate) fn measured_file(dir: &Path, language: &str) -> Option<PathBuf> {
     found.pop().map(|(_, path)| path)
 }
 
-/// One run's latencies: each method's samples, in seconds, and the cold
-/// start's.
+/// One run's latencies: each method's samples and the cold start's.
 struct Run {
-    samples: BTreeMap<&'static str, Vec<f64>>,
+    sampled: Sampled,
     cold_start: f64,
     warm_up: f64,
     /// From `initialized` to the index: the first run indexes cold and
@@ -350,56 +271,11 @@ fn session(binary: &Path, dir: &Path, file: &Path, positions: usize) -> Result<R
         m["method"] == "$/logTrace" && m["params"]["message"] == "usage collection finished"
     })?;
     let warm_up = seconds(collected.first, collecting);
-    let at = identifiers(&text, positions);
-    let whole = json!({"start": {"line": 0, "character": 0}, "end": position(&text, text.len())});
-    let mut samples: BTreeMap<&'static str, Vec<f64>> = BTreeMap::new();
-    for &(method, class, shape) in METHODS {
-        let points: Vec<usize> = match shape {
-            Shape::Document | Shape::WholeRange => vec![0; positions.clamp(1, 5)],
-            Shape::Position | Shape::Range => at.clone(),
-        };
-        for offset in points {
-            let here = position(&text, offset);
-            let document = json!({"uri": uri});
-            let params = match (method, shape) {
-                ("workspace/symbol", _) => {
-                    json!({"query": word_at(&text, offset)})
-                }
-                ("textDocument/references", _) => json!({
-                    "textDocument": document, "position": here,
-                    "context": {"includeDeclaration": false}
-                }),
-                ("textDocument/inlineValue", _) => json!({
-                    "textDocument": document, "range": whole,
-                    "context": {"frameId": 0, "stoppedLocation": whole}
-                }),
-                ("textDocument/codeAction", _) => json!({
-                    "textDocument": document, "range": {"start": here, "end": here},
-                    "context": {"diagnostics": []}
-                }),
-                ("textDocument/selectionRange", _) => {
-                    json!({"textDocument": document, "positions": [here]})
-                }
-                (_, Shape::Document) => json!({"textDocument": document}),
-                (_, Shape::WholeRange) => json!({"textDocument": document, "range": whole}),
-                (_, Shape::Position | Shape::Range) => {
-                    json!({"textDocument": document, "position": here})
-                }
-            };
-            let response = client.request(method, params, REQUEST_TIMEOUT)?;
-            // A workspace answer is a list a user waits on whole, so it's
-            // timed to its last byte (REQ-3932).
-            let took = match class {
-                Class::Workspace => response.to_last_byte(),
-                _ => response.latency(),
-            };
-            samples.entry(method).or_default().push(took.as_secs_f64());
-        }
-    }
+    let sampled = sample::sample(&mut client, &uri, &text, positions)?;
     let keystrokes = keystrokes(&mut client, &uri, &text)?;
     client.finish();
     Ok(Run {
-        samples,
+        sampled,
         cold_start,
         warm_up,
         index,
@@ -460,11 +336,11 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
         Unit::Seconds,
         runs.iter().map(|r| r.warm_up).collect(),
     ));
-    for &(method, _, _) in METHODS {
+    for &(method, _, _) in sample::METHODS {
         for (label, quantile) in [("p50", 0.50), ("p95", 0.95)] {
             let per_run: Vec<f64> = runs
                 .iter()
-                .filter_map(|r| r.samples.get(method))
+                .filter_map(|r| r.sampled.samples.get(method))
                 .map(|samples| percentile(samples, quantile))
                 .collect();
             figures.push(Figure::new(
@@ -473,6 +349,15 @@ fn figures(runs: &[Run]) -> Vec<Figure> {
                 per_run,
             ));
         }
+    }
+    for &(method, _) in report::HARD_LIMITS {
+        figures.push(Figure::new(
+            report::errors_figure(method),
+            Unit::Count,
+            runs.iter()
+                .map(|r| r.sampled.errors.get(method).copied().unwrap_or(0) as f64)
+                .collect(),
+        ));
     }
     figures
 }
@@ -485,192 +370,6 @@ pub(crate) fn percentile(samples: &[f64], quantile: f64) -> f64 {
     }
     let index = ((sorted.len() as f64 * quantile).ceil() as usize).clamp(1, sorted.len()) - 1;
     sorted[index]
-}
-
-/// What a method's row says about its p95: `OVER` its class's budget, or,
-/// for a method with a hard limit, a verdict against each of the two.
-fn verdict(p95: f64, budget: Option<f64>, limit: Option<f64>) -> String {
-    let over = budget.is_some_and(|b| p95 > b);
-    let Some(limit) = limit else {
-        return if over { "  OVER" } else { "" }.to_string();
-    };
-    let against = |bound: f64| {
-        let word = if p95 > bound { "OVER" } else { "within" };
-        format!("{word} {:.0}ms", bound * 1000.0)
-    };
-    let budget = budget.map_or(String::new(), |b| format!("{}, ", against(b)));
-    format!("  {budget}{}", against(limit))
-}
-
-/// The report: each method's p50 and p95 against its class's budget.
-fn report(record: &Record) {
-    println!("{}", record.conditions.describe());
-    for project in &record.projects {
-        println!();
-        println!("{}", project.name);
-        if let Some(stats) = project
-            .figure("cold start: syntax answer")
-            .and_then(Figure::stats)
-        {
-            let verdict = if stats.min <= COLD_START_BUDGET {
-                "within"
-            } else {
-                "OVER"
-            };
-            println!(
-                "  cold start, syntax answer: {:.0} ms (spread {:.0}%), \
-                 {verdict} the {:.0} ms budget",
-                stats.min * 1000.0,
-                stats.spread() * 100.0,
-                COLD_START_BUDGET * 1000.0
-            );
-        }
-        if let Some(index) = project.figure("index: time to indexed") {
-            let first = index.samples.first().copied().unwrap_or(f64::NAN);
-            let warm = Stats::of(index.samples.get(1..).unwrap_or(&[]));
-            println!(
-                "  index: {:.0} ms on the first run{}",
-                first * 1000.0,
-                warm.map_or(String::new(), |w| format!(
-                    ", {:.0} ms warm from the store (spread {:.0}%)",
-                    w.min * 1000.0,
-                    w.spread() * 100.0
-                ))
-            );
-        }
-        if let Some(stats) = project
-            .figure("keystroke: p95 reparse and syntax answer")
-            .and_then(Figure::stats)
-        {
-            println!(
-                "  keystroke, p95 of reparse and syntax answer: {:.1} ms (spread {:.0}%), \
-                 budget {:.0} ms",
-                stats.min * 1000.0,
-                stats.spread() * 100.0,
-                KEYSTROKE_BUDGET * 1000.0
-            );
-        }
-        if let Some(stats) = project
-            .figure("warm-up: background collection")
-            .and_then(Figure::stats)
-        {
-            println!(
-                "  warm-up after diagnostics: {:.0} ms (spread {:.0}%), before the figures below",
-                stats.min * 1000.0,
-                stats.spread() * 100.0
-            );
-        }
-        println!(
-            "  {:<34} {:<26} {:>8} {:>8} {:>8} {:>7}",
-            "method", "class", "budget", "p50", "p95", "spread"
-        );
-        for row in method_rows(project) {
-            println!("{row}");
-        }
-    }
-}
-
-/// The report's row for each method `project` has figures for.
-fn method_rows(project: &ProjectRecord) -> Vec<String> {
-    let mut rows = Vec::new();
-    for &(method, class, _) in METHODS {
-        let limit = HARD_LIMITS
-            .iter()
-            .find_map(|&(limited, limit)| (limited == method).then_some(limit));
-        let stats = |label: &str| {
-            project
-                .figure(&format!("{label} {method}"))
-                .and_then(Figure::stats)
-        };
-        let (Some(p50), Some(p95)) = (stats("p50"), stats("p95")) else {
-            continue;
-        };
-        let budget = class.budget();
-        rows.push(format!(
-            "  {:<34} {:<26} {:>8} {:>6.1}ms {:>6.1}ms {:>6.0}%{}",
-            method,
-            class.name(),
-            budget.map_or("streamed".to_string(), |b| format!("{:.0}ms", b * 1000.0)),
-            p50.min * 1000.0,
-            p95.min * 1000.0,
-            p95.spread() * 100.0,
-            verdict(p95.min, budget, limit)
-        ));
-    }
-    rows
-}
-
-/// Up to `count` offsets of identifiers spread evenly through `text`.
-fn identifiers(text: &str, count: usize) -> Vec<usize> {
-    const SKIP: &[&str] = &[
-        "import",
-        "package",
-        "public",
-        "private",
-        "protected",
-        "static",
-        "final",
-        "class",
-        "return",
-        "void",
-        "new",
-        "this",
-        "val",
-        "var",
-        "fun",
-        "override",
-        "if",
-        "else",
-        "for",
-        "while",
-        "int",
-        "boolean",
-        "true",
-        "false",
-        "null",
-    ];
-    let bytes = text.as_bytes();
-    let mut found = Vec::new();
-    let mut i = 0;
-    while i < bytes.len() {
-        let starts = (bytes[i].is_ascii_alphabetic() || bytes[i] == b'_')
-            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'_'));
-        if starts {
-            let end = (i..bytes.len())
-                .find(|&j| !(bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_'))
-                .unwrap_or(bytes.len());
-            let word = &text[i..end];
-            if word.len() > 2 && !SKIP.contains(&word) {
-                found.push(i);
-            }
-            i = end;
-        } else {
-            i += 1;
-        }
-    }
-    if found.len() <= count {
-        return found;
-    }
-    let step = found.len() as f64 / count as f64;
-    (0..count)
-        .map(|k| found[(k as f64 * step) as usize])
-        .collect()
-}
-
-fn word_at(text: &str, offset: usize) -> String {
-    text[offset..]
-        .chars()
-        .take_while(|c| c.is_alphanumeric() || *c == '_')
-        .collect()
-}
-
-/// The protocol position of byte `offset`, in UTF-16 code units.
-fn position(text: &str, offset: usize) -> Value {
-    let before = &text[..offset.min(text.len())];
-    let line = before.matches('\n').count();
-    let start = before.rfind('\n').map_or(0, |n| n + 1);
-    let character: usize = before[start..].chars().map(char::len_utf16).sum();
-    json!({"line": line, "character": character})
 }
 
 /// The `file:` URI of `path` canonicalized, as the server spells one, so a
@@ -745,56 +444,5 @@ mod tests {
         let samples = [5.0, 1.0, 3.0, 2.0, 4.0];
         assert_eq!(percentile(&samples, 0.5), 3.0);
         assert_eq!(percentile(&samples, 0.95), 5.0);
-    }
-
-    /// Hover's p95 between the warm target and the hard limit meets one and
-    /// misses the other; a method with no hard limit keeps one verdict.
-    #[test]
-    fn a_hover_row_gives_a_verdict_against_each_limit() {
-        let row = |p95: f64| {
-            let figures = ["textDocument/hover", "textDocument/definition"]
-                .iter()
-                .flat_map(|method| {
-                    [("p50", 0.010), ("p95", p95)].map(|(label, value)| {
-                        Figure::new(format!("{label} {method}"), Unit::Seconds, vec![value])
-                    })
-                })
-                .collect();
-            method_rows(&ProjectRecord {
-                name: "probe (java)".to_string(),
-                figures,
-            })
-        };
-
-        let between = row(0.070);
-        assert!(
-            between[0].ends_with("  OVER 50ms, within 100ms"),
-            "{between:?}"
-        );
-        assert!(between[1].ends_with("  OVER"), "{between:?}");
-        let fast = row(0.040);
-        assert!(fast[0].ends_with("  within 50ms, within 100ms"), "{fast:?}");
-        assert!(fast[1].ends_with('%'), "{fast:?}");
-        let slow = row(0.120);
-        assert!(slow[0].ends_with("  OVER 50ms, OVER 100ms"), "{slow:?}");
-    }
-
-    #[test]
-    fn identifiers_skip_keywords_and_short_names() {
-        let text = "class Box { int size; void put(int n) { size = n; } }";
-        let words: Vec<String> = identifiers(text, 10)
-            .into_iter()
-            .map(|at| word_at(text, at))
-            .collect();
-        assert_eq!(words, ["Box", "size", "put", "size"]);
-    }
-
-    #[test]
-    fn a_position_counts_utf16_units() {
-        let text = "a\nxé𝄞b";
-        assert_eq!(
-            position(text, text.find('b').unwrap()),
-            json!({"line": 1, "character": 4})
-        );
     }
 }
