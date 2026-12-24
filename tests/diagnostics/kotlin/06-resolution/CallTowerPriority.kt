@@ -1,4 +1,3 @@
-//! expect: none
 //! verdict: kotlinc 2.4.20 accept h=3d27e68cbaaf6d16
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
@@ -23,6 +22,7 @@ package use
 
 import explicit.pick
 import explicit.route
+//~^ K50001
 import explicit.Build
 import wildcard.*
 

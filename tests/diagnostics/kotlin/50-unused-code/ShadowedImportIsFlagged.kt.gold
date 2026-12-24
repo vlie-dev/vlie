@@ -1,0 +1,91 @@
+## Source
+//! tests: K50001 shadowed-name
+// ===== file: lib/Lib.kt =====
+package lib
+
+class Nested
+
+class Box
+
+class Given
+
+fun plus() {}
+
+fun helper() {}
+
+fun shout() {}
+
+val answer: Int = 42
+
+val given: Int = 1
+
+fun String.twice(): String = this + this
+
+// ===== file: app/Use.kt =====
+package app
+
+import lib.Box
+//~^ K50001
+import lib.Given
+//~^ K50001
+import lib.Nested
+//~^ K50001
+import lib.answer
+//~^ K50001
+import lib.given
+//~^ K50001
+import lib.helper
+//~^ K50001
+import lib.plus
+//~^ K50001
+import lib.shout
+//~^ K50001
+import lib.twice
+//~^ K50001
+
+class Holder<Box>(val value: Box)
+
+class Outer {
+    class Nested
+
+    val first: Nested? = null
+
+    val answer = 1
+
+    fun helper() {}
+
+    fun use(): Int {
+        helper()
+        return answer
+    }
+}
+
+class Speaker {
+    fun shout() {}
+
+    fun twice() {}
+}
+
+fun <Given> same(value: Given): Given = value
+
+fun shadow(given: Int): Int {
+    val plus = 1
+    return plus + given
+}
+
+fun members(speaker: Speaker) {
+    speaker.shout()
+    speaker.twice()
+}
+
+## Diagnostics
+  (count: 9)
+K50001    KUnusedImport                        Import 'lib.Box' is never used. Remove it.          26:1..26:15   "import lib.Box"
+K50001    KUnusedImport                        Import 'lib.Given' is never used. Remove it.        28:1..28:17   "import lib.Given"
+K50001    KUnusedImport                        Import 'lib.Nested' is never used. Remove it.       30:1..30:18   "import lib.Nested"
+K50001    KUnusedImport                        Import 'lib.answer' is never used. Remove it.       32:1..32:18   "import lib.answer"
+K50001    KUnusedImport                        Import 'lib.given' is never used. Remove it.        34:1..34:17   "import lib.given"
+K50001    KUnusedImport                        Import 'lib.helper' is never used. Remove it.       36:1..36:18   "import lib.helper"
+K50001    KUnusedImport                        Import 'lib.plus' is never used. Remove it.         38:1..38:16   "import lib.plus"
+K50001    KUnusedImport                        Import 'lib.shout' is never used. Remove it.        40:1..40:17   "import lib.shout"
+K50001    KUnusedImport                        Import 'lib.twice' is never used. Remove it.        42:1..42:17   "import lib.twice"

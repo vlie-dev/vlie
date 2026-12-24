@@ -11,19 +11,19 @@ states:
 
 ## Status
 
-| Field                      | Value                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Declared codes (`kind.rs`) | **359** total (**342** `Error`, **17** `Warning`, **0** `Information`, **0** `Hint`): 356 in compiler-rule themes `00`–`24`, `27`, `29`, and `32` (including 3 declared kinds without emitters (`K00018`, `K00019`, and `K06005`) and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), and 2 in internal band `90` (`K90001`, `K90002`) |
-| Populated themes           | 28 compiler-rule themes (`00`–`24`, `27`, `29`, `32`), advisory theme `46` (`K46001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26` and `30` and advisory themes `40`–`45`, `47`–`48`, `50`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                                                        |
-| Emitting crates            | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                             |
+| Field                      | Value                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Declared codes (`kind.rs`) | **361** total (**343** `Error`, **17** `Warning`, **1** `Information`, **0** `Hint`): 357 in compiler-rule themes `00`–`24`, `27`, `29`, and `32` (including 3 declared kinds without emitters (`K00018`, `K00019`, and `K06005`) and 1 feature-gated `Warning => Error` descriptor `K01066`), 1 in advisory theme `46` (`K46001`), 1 in advisory theme `50` (`K50001`), and 2 in internal band `90` (`K90001`, `K90002`) |
+| Populated themes           | 28 compiler-rule themes (`00`–`24`, `27`, `29`, `32`), advisory themes `46` (`K46001`) and `50` (`K50001`), and internal band `90` (`K90001`, `K90002`); compiler-rule themes `26` and `30` and advisory themes `40`–`45`, `47`–`48`, `51`–`54`, `60`–`61`, `63`–`64`, `70`–`73`, `80`, and `82`–`83` hold 0 built-in Kotlin codes                                                                                        |
+| Emitting crates            | `vlie-common` (descriptor table and theme map), `vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`                                                                                                                                                                                                                                                                                                  |
 
-All 360 Kotlin descriptors are declared in `diagnostics!` in
+All 361 Kotlin descriptors are declared in `diagnostics!` in
 `crates/vlie-common/src/diagnostics/kind.rs`. All 357 compiler-rule
-descriptors carry `Counterpart::Kotlinc`, and 3 carry
-`Counterpart::VlieOnly` (`K46001`, `K90001`, `K90002`). One descriptor
-(`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated`
+descriptors carry `Counterpart::Kotlinc`, and 4 carry
+`Counterpart::VlieOnly` (`K46001`, `K50001`, `K90001`, `K90002`). One
+descriptor (`K01066` `KWrappedLhsInAssignment`) uses `LevelRule::Gated`
 (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`), and the
-other 359 use `LevelRule::Fixed`.
+other 360 use `LevelRule::Fixed`.
 
 ## Scope
 
@@ -132,7 +132,7 @@ internal failure codes (`K90001`, `K90002`).
 | `15`      | `annotations`                          | Annotations                          | compiler rule | `SPC-1660` | 1           | 1       | 0       |
 | `16`      | `delegation`                           | Delegation                           | compiler rule | `SPC-1670` | 17          | 17      | 0       |
 | `17`      | `smart-casts`                          | Smart casts                          | compiler rule | `SPC-1680` | 7           | 7       | 0       |
-| `18`      | `operators-and-conventions`            | Operators and conventions            | compiler rule | `SPC-1690` | 4           | 4       | 0       |
+| `18`      | `operators-and-conventions`            | Operators and conventions            | compiler rule | `SPC-1690` | 5           | 5       | 0       |
 | `19`      | `control-flow-jumps`                   | Control-flow jumps                   | compiler rule | `SPC-1700` | 11          | 10      | 1       |
 | `20`      | `reachability-and-returns`             | Reachability and returns             | compiler rule | `SPC-1710` | 3           | 2       | 1       |
 | `21`      | `definite-assignment-and-finality`     | Definite assignment and finality     | compiler rule | `SPC-1720` | 3           | 3       | 0       |
@@ -153,7 +153,7 @@ internal failure codes (`K90001`, `K90002`).
 | `46`      | `nullness`                             | Nullness                             | advisory      | `SPC-1946` | 1           | 0       | 1       |
 | `47`      | `shadowing-and-hiding`                 | Shadowing and hiding                 | advisory      | —          | 0           | 0       | 0       |
 | `48`      | `inheritance-and-initialization-order` | Inheritance and initialization order | advisory      | —          | 0           | 0       | 0       |
-| `50`      | `unused-code`                          | Unused code                          | advisory      | —          | 0           | 0       | 0       |
+| `50`      | `unused-code`                          | Unused code                          | advisory      | `SPC-1950` | 1           | 0       | 0       |
 | `51`      | `redundant-declarations`               | Redundant declarations               | advisory      | —          | 0           | 0       | 0       |
 | `52`      | `redundant-syntax-and-qualifiers`      | Redundant syntax and qualifiers      | advisory      | —          | 0           | 0       | 0       |
 | `53`      | `simplifiable-expressions`             | Simplifiable expressions             | advisory      | —          | 0           | 0       | 0       |
@@ -185,9 +185,11 @@ The ten default-on Kotlin warnings are `K01066`
 (`KUnreachableCode`, `UNREACHABLE_CODE`, `tag = Unnecessary`), `K32001`
 (`KDivisionByZero`, `DIVISION_BY_ZERO`), `K32003`
 (`KTrimMarginBlankPrefix`, `TRIM_MARGIN_BLANK_PREFIX`), and `K46001`
-(`KPlatformTypeCoercion`, `vlie_only`). The six default-off theme-29
-warnings (matching `kotlinc -Wextra`, each `tag = Unnecessary`) are
-`K29001` (`KUnusedVariable`, `UNUSED_VARIABLE`), `K29002`
+(`KPlatformTypeCoercion`, `vlie_only`). The one Kotlin `Information`
+diagnostic is `K50001` (`KUnusedImport`, `vlie_only`,
+`tag = Unnecessary`, `SPC-1950`), on by default. The six default-off
+theme-29 warnings (matching `kotlinc -Wextra`, each `tag = Unnecessary`)
+are `K29001` (`KUnusedVariable`, `UNUSED_VARIABLE`), `K29002`
 (`KVariableNeverRead`, `VARIABLE_NEVER_READ`), `K29003`
 (`KAssignedValueIsNeverRead`, `ASSIGNED_VALUE_IS_NEVER_READ`), `K29004`
 (`KVariableInitializerIsRedundant`,

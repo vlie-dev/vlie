@@ -35,7 +35,7 @@ pub mod queries;
 pub mod token_cache;
 
 pub use lexer::java::token_stream;
-pub use lexer::kotlin_literal::identifier_name;
+pub use lexer::kotlin_literal::{identifier_name, kotlin_string_ref_name};
 pub use lexer::{LexOutput, Token};
 pub use line_index::LineIndex;
 pub use parser::reparse::{

@@ -1,0 +1,20 @@
+## Source
+//! tests: K50001 undecided-construct
+// ===== file: lib/Ops.kt =====
+package lib
+
+class V
+
+operator fun V.plus(o: V): V = o
+
+// ===== file: app/Use.kt =====
+package app
+
+import lib.plus
+
+fun use() = missing() + 1
+//~^ K06004
+
+## Diagnostics
+  (count: 1)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  14:13..14:22  "missing()"

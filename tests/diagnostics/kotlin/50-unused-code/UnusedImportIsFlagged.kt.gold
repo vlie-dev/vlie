@@ -1,0 +1,39 @@
+## Source
+//! tests: K50001 named-import-unused
+// ===== file: lib/Lib.kt =====
+package lib
+
+class Helper
+
+class V(val x: Int)
+
+fun helper() {}
+
+val answer: Int = 42
+
+operator fun V.plus(o: V): V = V(x + o.x)
+
+// ===== file: app/Use.kt =====
+package app
+
+import kotlin.text.Regex
+//~^ K50001
+import lib.Helper
+//~^ K50001
+import lib.answer
+//~^ K50001
+import lib.helper as unused
+//~^ K50001
+import lib.plus
+//~^ K50001
+
+// The sum is the built-in one of `Int`, which no import provides.
+fun sum(a: Int): Int = a + 1
+
+## Diagnostics
+  (count: 5)
+K50001    KUnusedImport                        Import 'kotlin.text.Regex' is never used. Remove it.  18:1..18:25   "import kotlin.text.Regex"
+K50001    KUnusedImport                        Import 'lib.Helper' is never used. Remove it.       20:1..20:18   "import lib.Helper"
+K50001    KUnusedImport                        Import 'lib.answer' is never used. Remove it.       22:1..22:18   "import lib.answer"
+K50001    KUnusedImport                        Import 'lib.helper' is never used. Remove it.       24:1..24:28   "import lib.helper as unused"
+K50001    KUnusedImport                        Import 'lib.plus' is never used. Remove it.         26:1..26:16   "import lib.plus"

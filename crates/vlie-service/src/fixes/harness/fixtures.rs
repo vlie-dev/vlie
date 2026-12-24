@@ -120,6 +120,41 @@ import java.util.Set;
 class User { Set<String> names; }
 ",
     ),
+    quick(
+        REMOVE_IMPORT,
+        "User.kt",
+        "// ===== file: q/User.kt =====
+package q
+
+import p.First
+import p.Second
+import p.first as unused
+
+class User(val second: Second)
+// ===== file: p/Types.kt =====
+package p
+
+class First
+class Second
+
+fun first() {}
+",
+    ),
+    quick(
+        REMOVE_IMPORT,
+        "User.kts",
+        "// ===== file: q/User.kts =====
+import p.First
+import p.Second
+
+val second: Second? = null
+// ===== file: p/Types.kt =====
+package p
+
+class First
+class Second
+",
+    ),
     file(
         ORGANIZE,
         "User.java",

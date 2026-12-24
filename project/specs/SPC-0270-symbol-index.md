@@ -572,15 +572,15 @@ changes.
   identifiers are included). A short Kotlin string-template token
   contributes its identifier without the dollar prefix or backticks. A
   Kotlin operator token contributes the name of every function it can
-  call by convention (`spelling::operator_functions`): `+` contributes
-  `plus` and `unaryPlus`, `+=` contributes `plusAssign` and `plus`, `[`
-  contributes `get` and `set`, and `in` contributes `contains`. A Kotlin
-  construct that calls functions without an operator contributes them
-  too: `for` contributes `iterator`, `hasNext` and `next`, the word `by`
-  contributes `getValue`, `setValue` and `provideDelegate`, and `(` or
-  `{` contributes `invoke`. A `(` or `[` after `val`, `var`, `{`, `(` or
-  `,` may open a destructuring declaration, and stands for every
-  `componentN`.
+  call by convention (`vlie_resolve::operator_functions`): `+`
+  contributes `plus` and `unaryPlus`, `+=` contributes `plusAssign` and
+  `plus`, `[` contributes `get` and `set`, and `in` contributes
+  `contains`. A Kotlin construct that calls functions without an
+  operator contributes them too: `for` contributes `iterator`, `hasNext`
+  and `next`, the word `by` contributes `getValue`, `setValue` and
+  `provideDelegate`, and `(` or `{` contributes `invoke`. A `(` or `[`
+  after `val`, `var`, `{`, `(` or `,` may open a destructuring
+  declaration, and stands for every `componentN`.
 - **Sizing and probing**: Minimum `2048` bits, scaled at `10` bits per
   distinct identifier rounded up to a power of two, probed with `4`
   double-hashed bit positions derived from one 64-bit `xxh3_64` hash

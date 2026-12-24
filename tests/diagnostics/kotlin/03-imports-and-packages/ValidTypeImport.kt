@@ -4,3 +4,5 @@ package a.b
 class C
 // ===== file: main.kt =====
 import a.b.C
+
+fun g(c: C) = c

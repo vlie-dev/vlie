@@ -1071,9 +1071,9 @@ fn fmt_formats_recursively_respects_gitignore_and_supports_check_and_diff() {
     assert_eq!(check_clean.status.code(), Some(0));
 }
 
-/// REQ-6221, REQ-9931: `vlie fmt --organize-imports` removes an unused
-/// import and orders the rest in Java files, and orders and deduplicates a
-/// Kotlin file's imports. `--check` exits 1 and `--diff` shows the change,
+/// REQ-6221, REQ-9930, REQ-9931: `vlie fmt --organize-imports` removes an
+/// unused import and orders and deduplicates the rest, in Java and Kotlin
+/// files. `--check` exits 1 and `--diff` shows the change,
 /// and a second run changes nothing.
 #[test]
 fn fmt_organize_imports_organizes_then_formats_java_and_kotlin() {
@@ -1093,13 +1093,14 @@ fn fmt_organize_imports_organizes_then_formats_java_and_kotlin() {
     }
     write("a/A.kt", "package a\n\nclass A\n");
     write("b/B.kt", "package b\n\nclass B\n");
+    write("c/Dead.kt", "package c\n\nclass Gone\n");
     let java = write(
         "q/User.java",
         "package q;\n\nimport p.Beta;\nimport p.Dead;\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n    Beta b;\n}\n",
     );
     let kotlin = write(
         "k/Use.kt",
-        "package k\n\nimport b.B\nimport a.A\nimport b.B\n\nclass Use(val a: A, val b: B)\n",
+        "package k\n\nimport b.B\nimport c.Gone\nimport a.A\nimport b.B\n\nclass Use(val a: A, val b: B)\n",
     );
     let run = |args: &[&str]| {
         crate::vlie_command()

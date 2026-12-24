@@ -233,9 +233,9 @@ rules apply to the stages that remain available.
   file-level `HirFileCheck`s that read inference results (type-dependent
   version gates, synthetic names, `this` escape, anonymous-class
   constructors, early construction-context uses, and local annotation
-  values), and `hir_diagnostics` also forwards lowering diagnostics from
-  `BodySourceMap::diagnostics` (such as `JInternalLimit` /
-  `KInternalLimit`). Structural HIR validation
+  values, and Kotlin unused imports), and `hir_diagnostics` also
+  forwards lowering diagnostics from `BodySourceMap::diagnostics` (such
+  as `JInternalLimit` / `KInternalLimit`). Structural HIR validation
   (`vlie_hir::validate_body`) runs in `vlie-corpus`.
 - **Post-processing in `all_diagnostics`**:
 
