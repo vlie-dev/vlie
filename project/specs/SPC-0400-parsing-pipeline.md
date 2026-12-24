@@ -2,7 +2,7 @@
 id: SPC-0400
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-24
 states: [REQ-1525, REQ-9000, REQ-6215]
 ---
 
@@ -21,17 +21,17 @@ This is the parent specification for the syntax layer of `vlie-parser`: how Java
 
 ### Child specifications
 
-| Spec       | Subsystem                                       | Owning modules                                                               |
-| ---------- | ----------------------------------------------- | ---------------------------------------------------------------------------- |
-| `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics       | `crates/vlie-parser/src/lexer/`, `src/line_index.rs`                         |
-| `SPC-0420` | Token cache (incremental re-lexing)             | `crates/vlie-parser/src/token_cache/mod.rs` (standalone)                     |
-| `SPC-0430` | Event-based parser, grammar, diet mode, reparse | `crates/vlie-parser/src/parser/`                                             |
-| `SPC-0440` | Parser error recovery and budgets               | `crates/vlie-parser/src/parser/core.rs`, `parser/java/recovery.rs`           |
-| `SPC-0450` | `TreeSink` and lossless Rowan CST               | `crates/vlie-parser/src/parser/tree_sink.rs`, `vlie-common/src/syntax_kind/` |
-| `SPC-0460` | Typed AST wrappers and Kotlin CST construction  | `crates/vlie-parser/src/ast/`                                                |
-| `SPC-0470` | Salsa parse and syntax-diagnostic queries       | `crates/vlie-parser/src/queries.rs`                                          |
-| `SPC-0480` | CST validator (syntax analysis)                 | `crates/vlie-parser/src/analysis/`                                           |
-| `SPC-0490` | Language-version gates in the CST validator     | `crates/vlie-parser/src/analysis/{java,kotlin}/version_gates.rs`             |
+| Spec       | Subsystem                                           | Owning modules                                                               |
+| ---------- | --------------------------------------------------- | ---------------------------------------------------------------------------- |
+| `SPC-0410` | Lexer, `LineIndex`, and lexer diagnostics           | `crates/vlie-parser/src/lexer/`, `src/line_index.rs`                         |
+| `SPC-0420` | Token cache (incremental re-lexing)                 | `crates/vlie-parser/src/token_cache/mod.rs` (standalone)                     |
+| `SPC-0430` | Event-based parser, grammar, diet mode, reparse     | `crates/vlie-parser/src/parser/`                                             |
+| `SPC-0440` | Parser error recovery and budgets                   | `crates/vlie-parser/src/parser/core.rs`, `parser/java/recovery.rs`           |
+| `SPC-0450` | `TreeSink` and lossless Rowan CST                   | `crates/vlie-parser/src/parser/tree_sink.rs`, `vlie-common/src/syntax_kind/` |
+| `SPC-0460` | Typed AST wrappers and Java/Kotlin CST construction | `crates/vlie-parser/src/ast/`                                                |
+| `SPC-0470` | Salsa parse and syntax-diagnostic queries           | `crates/vlie-parser/src/queries.rs`                                          |
+| `SPC-0480` | CST validator (syntax analysis)                     | `crates/vlie-parser/src/analysis/`                                           |
+| `SPC-0490` | Language-version gates in the CST validator         | `crates/vlie-parser/src/analysis/{java,kotlin}/version_gates.rs`             |
 
 ## Boundary
 

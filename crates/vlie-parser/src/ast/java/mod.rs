@@ -4,6 +4,7 @@
 //! Typed AST wrappers for Java CST nodes.
 
 pub mod generated;
+pub mod make;
 
 pub use generated::*;
 
