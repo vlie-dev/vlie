@@ -305,6 +305,73 @@ After `mise install`, `mise run gate` passes on a clean checkout, and so
 does `mise run test`, the full test verb that CI runs on every pull
 request.
 
+## What a diagnostic and a quick fix ship with
+
+Every diagnostic follows one strategy, whichever issue adds it, so an
+issue names its rule and leaves the rest to this section. The tests of a
+code are its condition list: no fixture without a condition, and no
+condition without a fixture (REQ-9433). What the list must hold isn't
+the author's choice. It follows from the kind of diagnostic (REQ-3435).
+
+| Kind of diagnostic | What it is                                                         | Source of truth                          |
+| ------------------ | ------------------------------------------------------------------ | ---------------------------------------- |
+| Compiler error     | An error javac or kotlinc reports                                  | The recorded compiler verdict            |
+| Compiler warning   | A warning javac or kotlinc reports                                 | The recorded verdict, with its option on |
+| Advisory           | A check of the language, the JDK or a library, with no counterpart | The condition in its theme specification |
+
+Each row of a `### Conditions` table has one kind of condition:
+
+| Kind of condition | What its fixture shows                                                            | Error | Warning | Advisory |
+| ----------------- | --------------------------------------------------------------------------------- | ----- | ------- | -------- |
+| `fires`           | One shape of code the rule reports, one row per branch of the rule                | owed  | owed    | owed     |
+| `near-miss`       | The closest code that is correct, one row per exception the rule makes            | owed  | owed    | owed     |
+| `unknown`         | A type, symbol or constant the rule reads doesn't resolve, and the rule is silent | owed  | owed    | owed     |
+| `gate`            | Each side of a language level or feature that changes the result                  | owed  | owed    | owed     |
+| `binary`          | The declaration the rule reads comes from a class file, not from source           | owed  | owed    | owed     |
+| `recovery`        | The code after the report is still analyzed, and the fault is reported once       | owed  | -       | -        |
+| `configured`      | The code is off, or a setting has another value, and the result changes           | -     | owed    | owed     |
+| `suppressed`      | A suppression in the source silences the report, and only there                   | -     | owed    | owed     |
+
+A kind that can't apply gets a row too, with `-` for the condition and
+the reason: a rule that reads only tokens has no `unknown` and no
+`binary` row to test. An empty place in a list is then a decision and
+not an oversight.
+
+Write the list before the code. Take the `fires` and `near-miss` rows
+from the compiler's own checker and tests for a compiler diagnostic, and
+from the definition of the rule for an advisory. Name the fixture after
+the descriptor and the condition, as in
+`TypeMismatch_incompatible_initializer.java`. A second fixture for a
+condition says what it varies.
+
+Then show the evidence that no fixture gives:
+
+- For a compiler diagnostic, run the oracle on the compiler's own tests
+  for its key or name, and classify each difference as "Recorded
+  verdicts" says. A name in the counterpart doesn't show that the code
+  fires on the compiler's cases.
+- For an advisory, run the corpus and give the number of reports and how
+  many are defects. It stays off by default unless almost every report
+  is a defect (REQ-3429).
+- For both, keep the corpus at zero known false positives. When a fact
+  is missing, stay silent.
+
+Offer a quick fix when one edit repairs the code in an evident way, and
+record in the theme specification that a code has no evident repair when
+it has none. A quick fix has a list of its own:
+
+- `repairs`: for each shape the fix handles and each language, the
+  source after the edit (REQ-9409). The diagnostic is gone (REQ-9806),
+  and no new error appears (REQ-9802).
+- `not-offered`: the diagnostic is reported and the edit would be wrong,
+  so the fix isn't offered (REQ-3436).
+- `keeps`: comments, side effects and evaluation order in the replaced
+  code survive, and the edit adds the imports it needs.
+- `gate`: the fix writes nothing that the file's language level rejects.
+
+A code action with no diagnostic behind it owes the same list, and its
+`repairs` rows name the selection that offers it.
+
 ## Gold files and baselines
 
 A diagnostics gold holds `## Source` and `## Diagnostics` only, each
