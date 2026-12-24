@@ -3,11 +3,9 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashSet;
-use smol_str::SmolStr;
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::queries::item_tree;
-use vlie_def::{FileAstId, Item, MemberItem};
+use vlie_def::{DeclarationNodeTable, FileAstId, Item, MemberItem, declaration_node};
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::full_cst;
 
@@ -18,7 +16,6 @@ use crate::{Body, BodySites, BodySourceMap, BodyWithSourceMap, FunctionLoc, PatI
 use super::ctx::LoweringCtx;
 use super::inner::lower_inner_member;
 use super::{annotations, lower_java, lower_kotlin};
-use vlie_def::declaration_node as find_cst_node_by_ast_id;
 
 /// Called from the `function_body` Salsa tracked query in `lib.rs`.
 pub fn lower_function_body<'db>(
@@ -87,7 +84,7 @@ fn lower_impl<'db>(
         crate::BodyOwner::Member(index) => index as usize,
         crate::BodyOwner::Accessor { setter, .. } => {
             let property = func.property_item(db, &tree)?;
-            let decl = find_cst_node_by_ast_id(&cst_root, property.ast_id, language)?;
+            let decl = declaration_node(&cst_root, property.ast_id, language)?;
             return lower_accessor(db, func, &decl, setter);
         }
         // An annotation body outside an inner class went to
@@ -120,7 +117,8 @@ fn lower_impl<'db>(
         (None, _) => return None,
     };
 
-    let func_node = find_cst_node_by_ast_id(&cst_root, func_ast_id, language)?;
+    let declarations = DeclarationNodeTable::new(&cst_root, language);
+    let func_node = declarations.get(func_ast_id)?;
 
     let mut ctx = LoweringCtx::new(db, func);
 
@@ -143,23 +141,23 @@ fn lower_impl<'db>(
                 .and_then(|class| class.name.as_ref())
                 .map(|name| name.as_str())
                 .unwrap_or_default();
-            let b = lower_java::lower_enum_constant(&mut ctx, &func_node, enum_name);
+            let b = lower_java::lower_enum_constant(&mut ctx, func_node, enum_name);
             (Box::new([]) as Box<[PatId<'db>]>, Some(b))
         }
         Language::Java if java_field.is_some() => {
             let name = java_field.map(|f| f.name.as_str()).unwrap_or_default();
-            let b = lower_java::lower_field_initializer(&mut ctx, &func_node, name);
+            let b = lower_java::lower_field_initializer(&mut ctx, func_node, name);
             (Box::new([]) as Box<[PatId<'db>]>, b)
         }
         Language::Java => {
-            let p = lower_java::lower_params(&mut ctx, &func_node);
-            let b = lower_java::lower_function_body(&mut ctx, &func_node);
+            let p = lower_java::lower_params(&mut ctx, func_node);
+            let b = lower_java::lower_function_body(&mut ctx, func_node);
             (p, b)
         }
         Language::Kotlin | Language::KotlinScript => {
             let class = vlie_def::navigate_class_item(&tree, item_loc);
-            lower_kotlin_member(&mut ctx, &func_node, has_expression_body, class, || {
-                find_cst_node_by_ast_id(&cst_root, class?.ast_id, language)
+            lower_kotlin_member(&mut ctx, func_node, has_expression_body, class, || {
+                declarations.get(class?.ast_id).cloned()
             })
         }
         _ => (Box::new([]) as Box<[PatId<'db>]>, None),
@@ -249,7 +247,7 @@ fn lower_default_constructor<'db>(
         return None;
     }
     let class = vlie_def::navigate_class_item(tree, item_loc)?;
-    let class_node = find_cst_node_by_ast_id(cst_root, class.ast_id, language)?;
+    let class_node = declaration_node(cst_root, class.ast_id, language)?;
     let mut ctx = LoweringCtx::new(db, func);
     let body_expr = lower_java::lower_default_constructor(&mut ctx, &class_node);
     Some(Arc::new(ctx.finish(Box::new([]), body_expr)))
@@ -283,7 +281,7 @@ fn lower_annotation_body<'db>(
     }
     let cst_root = full_cst(db, source_file).cst();
     let tree = item_tree(db, source_file);
-    let node_of = |ast_id| find_cst_node_by_ast_id(&cst_root, ast_id, Language::Java);
+    let node_of = |ast_id| declaration_node(&cst_root, ast_id, Language::Java);
     let mut written: Vec<SyntaxNode> = Vec::new();
     let mut defaults: Vec<SyntaxNode> = Vec::new();
     match annotated {
@@ -375,244 +373,12 @@ fn lower_class_init<'db>(
         vlie_def::navigate_class_item(tree, item_loc)?
     };
 
-    let class_node = find_cst_node_by_ast_id(cst_root, class_item.ast_id, language)?;
+    let class_node = declaration_node(cst_root, class_item.ast_id, language)?;
 
     let mut ctx = LoweringCtx::new(db, func);
     let params = lower_kotlin::members::lower_primary_constructor_params(&mut ctx, &class_node);
     let body_expr = lower_kotlin::members::lower_class_init(&mut ctx, &class_node);
     Some(Arc::new(ctx.finish(params, body_expr)))
-}
-
-/// A Java class's field-initialization body (JLS 16.9) and the facts its
-/// checks read. See `lower_java::field_init`.
-pub struct FieldInitBody<'db> {
-    pub body: BodyWithSourceMap<'db>,
-    /// Each blank `final` field the body tracks, with the range of its name.
-    pub fields: Box<[(crate::BindingId<'db>, rowan::TextRange)]>,
-    /// Whether the constructor invokes `this(...)`, after any prologue, so
-    /// that another constructor initializes the fields.
-    pub delegates: bool,
-    /// The closing brace of the constructor's body.
-    pub end: Option<rowan::TextRange>,
-    /// The constructor's early construction context (JLS 8.8.7.1): its body
-    /// from the opening brace to the end of its explicit invocation, where
-    /// reading a field is an error whatever it holds.
-    pub early: Option<rowan::TextRange>,
-    /// The ranges of the initializer blocks the body runs.
-    pub initializers: Box<[rowan::TextRange]>,
-}
-
-/// Lower the field initialization `kind` of the Java class `class`, whose
-/// `item_loc` names the class. `None` when the file isn't Java, the class or
-/// constructor can't be found, or the class has no blank `final` field of
-/// that kind.
-pub fn java_field_init_body<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    class: FunctionLoc<'db>,
-    kind: lower_java::FieldInit,
-) -> Option<FieldInitBody<'db>> {
-    let source_file = db.lookup_file(class.file(db))?;
-    if source_file.language(db) != Language::Java {
-        return None;
-    }
-    let cst_root = full_cst(db, source_file).cst();
-    let tree = item_tree(db, source_file).clone();
-    let item_loc = class.item_loc(db)?;
-    let class_item = if item_loc.nesting.is_empty() {
-        match tree.items.get(item_loc.top_level as usize)? {
-            Item::Class(c) => c,
-            _ => return None,
-        }
-    } else {
-        vlie_def::navigate_class_item(&tree, item_loc)?
-    };
-    let class_node = find_cst_node_by_ast_id(&cst_root, class_item.ast_id, Language::Java)?;
-    let class_body = class_node
-        .children()
-        .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY))?;
-    let ctor = match kind {
-        lower_java::FieldInit::Constructor(index) => {
-            match class_item.members.get(index as usize)? {
-                MemberItem::Constructor(c) => Some(find_cst_node_by_ast_id(
-                    &cst_root,
-                    c.ast_id,
-                    Language::Java,
-                )?),
-                _ => return None,
-            }
-        }
-        _ => None,
-    };
-    let plugin = match kind {
-        lower_java::FieldInit::PluginConstructor(index) => {
-            let added = vlie_def::extensions::java_declarations(db, source_file)
-                .synthetic(item_loc, index)?;
-            let init = added.constructor_init.as_ref()?;
-            let cause = find_cst_node_by_ast_id(&cst_root, added.cause, Language::Java)?;
-            let site = match init.origin {
-                Some(origin) => annotations_of(&cause).nth(origin as usize)?,
-                None => cause,
-            };
-            Some(lower_java::PluginConstructorBody {
-                assigns: &init.assigns,
-                site,
-            })
-        }
-        _ => None,
-    };
-    // The fields a plugin makes final (`@Value`, `@FieldDefaults`), and the
-    // fields whose type a plugin rewrote (`@Getter(lazy = true)`, which moves
-    // the field's written initializer out of the constructor into the lazy
-    // getter method).
-    let extended_class = vlie_def::navigate_class_item(
-        vlie_def::extensions::source_declarations(db, source_file),
-        item_loc,
-    );
-    let made_final: FxHashSet<SmolStr> = extended_class
-        .into_iter()
-        .flat_map(|declared| declared.members.iter())
-        .filter_map(|m| match m {
-            MemberItem::Field(f) if f.modifiers.contains(vlie_def::Modifiers::FINAL) => {
-                Some(SmolStr::new(f.name.as_str()))
-            }
-            _ => None,
-        })
-        .collect();
-    let skipped_initializers: FxHashSet<SmolStr> =
-        vlie_def::extensions::java_declarations(db, source_file)
-            .facts_of(item_loc)
-            .filter_map(|fact| match fact {
-                vlie_def::extensions::ClassFact::RetypedField { field_slot } => {
-                    match class_item.members.get(*field_slot as usize) {
-                        Some(MemberItem::Field(field)) => Some(SmolStr::new(field.name.as_str())),
-                        _ => None,
-                    }
-                }
-                _ => None,
-            })
-            .collect();
-
-    let overrides = lower_java::FieldInitOverrides {
-        made_final: &made_final,
-        skipped_initializers: &skipped_initializers,
-    };
-    lower_field_init_body(
-        db,
-        class,
-        &class_body,
-        kind,
-        ctor.as_ref(),
-        plugin.as_ref(),
-        &overrides,
-    )
-}
-
-/// The annotations of the declaration `node`, in source order.
-fn annotations_of(node: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::MODIFIER_LIST)
-        .flat_map(|m| m.children())
-        .filter(|c| c.kind() == SyntaxKind::ANNOTATION)
-}
-
-/// The field initializations of every local and anonymous class of the Java
-/// `file`, at any depth, each with the top-level class whose scope lowers it
-/// and the kind of initialization: the static one, and each constructor's or
-/// the default constructor's. A class with no blank `final` field of a kind
-/// has no entry for it.
-pub fn java_local_class_field_inits<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    file: vlie_salsa::SourceFile,
-) -> Vec<(FunctionLoc<'db>, lower_java::FieldInit, FieldInitBody<'db>)> {
-    if file.language(db) != Language::Java {
-        return Vec::new();
-    }
-    let cst_root = full_cst(db, file).cst();
-    let tree = item_tree(db, file).clone();
-    // No plugin extends a local or anonymous class.
-    let no_plugin = FxHashSet::default();
-    let mut out = Vec::new();
-    for (index, item) in tree.items.iter().enumerate() {
-        let Item::Class(class_item) = item else {
-            continue;
-        };
-        let Some(class_node) =
-            find_cst_node_by_ast_id(&cst_root, class_item.ast_id, Language::Java)
-        else {
-            continue;
-        };
-        let scope = FunctionLoc::of_member(
-            db,
-            file.file_id(db),
-            vlie_def::ItemLoc::top_level(index as u32),
-            0,
-        );
-        for body in class_node.descendants().filter(|n| {
-            matches!(n.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY)
-                && n.parent().is_some_and(|p| {
-                    p.kind() == SyntaxKind::NEW_EXPR
-                        || p.parent().is_some_and(|b| b.kind() == SyntaxKind::BLOCK)
-                })
-        }) {
-            let ctors: Vec<SyntaxNode> = body
-                .children()
-                .filter(|c| c.kind() == SyntaxKind::CONSTRUCTOR_DECL)
-                .collect();
-            let mut kinds = vec![(lower_java::FieldInit::Static, None)];
-            if ctors.is_empty() {
-                kinds.push((lower_java::FieldInit::DefaultConstructor, None));
-            } else {
-                kinds.extend(
-                    ctors
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, c)| (lower_java::FieldInit::Constructor(i as u32), Some(c))),
-                );
-            }
-            let no_overrides = lower_java::FieldInitOverrides {
-                made_final: &no_plugin,
-                skipped_initializers: &no_plugin,
-            };
-            for (kind, ctor) in kinds {
-                if let Some(init) = lower_field_init_body(
-                    db,
-                    scope,
-                    &body,
-                    kind,
-                    ctor.as_ref(),
-                    None,
-                    &no_overrides,
-                ) {
-                    out.push((scope, kind, init));
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Lower the field initialization `kind` of the class body `class_body` in
-/// `scope`, `ctor` being the constructor for [`lower_java::FieldInit::Constructor`].
-fn lower_field_init_body<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    scope: FunctionLoc<'db>,
-    class_body: &SyntaxNode,
-    kind: lower_java::FieldInit,
-    ctor: Option<&SyntaxNode>,
-    plugin: Option<&lower_java::PluginConstructorBody<'_>>,
-    overrides: &lower_java::FieldInitOverrides<'_>,
-) -> Option<FieldInitBody<'db>> {
-    let mut ctx = LoweringCtx::new(db, scope);
-    let lowered = lower_java::lower_field_init(&mut ctx, class_body, kind, ctor, plugin, overrides);
-    let body_expr = lowered.body?;
-    Some(FieldInitBody {
-        body: ctx.finish(Box::new([]), Some(body_expr)),
-        fields: lowered.fields.into_boxed_slice(),
-        delegates: lowered.delegates,
-        end: lowered.end,
-        early: lowered.early,
-        initializers: lowered.initializers.into_boxed_slice(),
-    })
 }
 
 fn empty_body_with_source_map<'db>() -> Arc<BodyWithSourceMap<'db>> {

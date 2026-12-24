@@ -7,7 +7,7 @@
 //! its default constructor when it declares none, and each constructor a
 //! plugin adds that names the fields it assigns, is lowered as one body in
 //! which every blank `final` field of that kind is a local declared without a
-//! value (`vlie_hir::java_field_init_body`). The ordinary engine then decides
+//! value (`vlie_hir::JavaFieldInitLowering`). The ordinary engine then decides
 //! every rule a field shares with a local: a read before it is assigned, a
 //! second assignment, and whether it is assigned when the initialization
 //! completes. Only the field bindings are reported here; the locals of a
@@ -16,7 +16,7 @@
 use rustc_hash::FxHashSet;
 use vlie_common::{Diagnostic, DiagnosticKind};
 use vlie_def::{Item, MemberItem, queries::item_tree};
-use vlie_hir::{FieldInit, FieldInitBody, FunctionLoc, java_field_init_body};
+use vlie_hir::{FieldInit, FieldInitBody, FunctionLoc, JavaFieldInitLowering};
 use vlie_salsa::{Db, SourceFile};
 
 use crate::{FinalViolation, definite_assignment, final_write_violations};
@@ -25,6 +25,9 @@ use crate::{FinalViolation, definite_assignment, final_write_violations};
 /// member classes at any depth included, without repeats: a read in an
 /// initializer block is checked once for each constructor, and reported once.
 pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
+    let Some(lowering) = JavaFieldInitLowering::new(db, file) else {
+        return Vec::new();
+    };
     let tree = item_tree(db, file);
     let declarations = vlie_def::extensions::java_declarations(db, file);
     let mut classes: Vec<(vlie_def::ItemLoc, &vlie_def::ClassItem)> = tree
@@ -68,7 +71,7 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
         );
         let loc = FunctionLoc::of_member(db, file.file_id(db), item_loc, 0);
         for kind in kinds {
-            let Some(init) = java_field_init_body(db, loc, kind) else {
+            let Some(init) = lowering.lower(loc, kind) else {
                 continue;
             };
             for d in check(db, loc, &init, kind) {
@@ -80,7 +83,7 @@ pub(crate) fn java_field_init_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<
     }
     // Local and anonymous classes initialize their blank `final` fields by
     // the same rules (JLS 8.3.1.2, 15.9.5).
-    for (scope, kind, init) in vlie_hir::java_local_class_field_inits(db, file) {
+    for (scope, kind, init) in lowering.local_class_inits() {
         for d in check(db, scope, &init, kind) {
             if !out.iter().any(|o| o.kind == d.kind && o.range == d.range) {
                 out.push(d);

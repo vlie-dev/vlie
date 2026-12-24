@@ -185,7 +185,7 @@ When the process recorded in the cache lock file is no longer alive, the lock MU
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/persist.rs, crates/vlie-resolve/src/import_map.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-def/src/persist.rs, crates/vlie-resolve/src/import_map.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns/tests.rs]
 
 When the server or `vlie check` starts on a workspace it has indexed before, it MUST NOT parse or lower again any source file whose content hash matches the persisted state.
 

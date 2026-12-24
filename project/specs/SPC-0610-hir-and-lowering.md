@@ -131,6 +131,8 @@ pub struct FunctionLoc {
 
 No HIR structure retains a Rowan `SyntaxNode` (`REQ-2600`), and lowered `Body` values are immutable across revisions (`REQ-2622`).
 
+Lowering reuses one local `DeclarationNodeTable` (SPC-0710) when resolving several item-tree IDs in the same full CST. Kotlin property lowering uses it for the property and the enclosing class that supplies its primary constructor parameters. `JavaFieldInitLowering` (`lower/java_field_init.rs`) owns one table for the file-level flow pass and uses it for every class, written constructor, and plugin cause. Its local and anonymous class pass uses the same table to find the file's top-level classes. The context stays local to the consuming query.
+
 ### `Body`, arenas, and IDs
 
 ```rust
@@ -254,7 +256,9 @@ Defined in `crates/vlie-hir/src/expr.rs`:
 2. `func.annotated(db)` -> `lower_annotation_body` (annotation element-value bodies).
 3. `BodyOwner::DefaultConstructor` -> `lower_java::lower_default_constructor`.
 4. `BodyOwner::ClassInit` -> the Kotlin class initialization lowering, over `class_init_parts` with the primary constructor's parameters. `BodyOwner::Accessor` -> the accessor's own lowering.
-5. Otherwise resolves the `ItemTree` member/top-level function via `vlie_def::declaration_node`, creates `LoweringCtx`, and dispatches to `lower_java` (methods, constructors, initializers, field initializers, enum constants) or `lower_kotlin` (both `Language::Kotlin` and `Language::KotlinScript`). If the CST node is missing, returns `empty_body_with_source_map` (`body_expr: None`).
+5. Otherwise resolves the `ItemTree` member/top-level function via `DeclarationNodeTable::get`, creates `LoweringCtx`, and dispatches to `lower_java` (methods, constructors, initializers, field initializers, enum constants) or `lower_kotlin` (both `Language::Kotlin` and `Language::KotlinScript`). If the CST node is missing, returns `empty_body_with_source_map` (`body_expr: None`).
+
+The accessor, default-constructor, class-init, and Java annotation declaration paths resolve single IDs with `vlie_def::declaration_node`.
 
 Lowering records lexical scopes in `BodyScopes` (`crates/vlie-hir/src/scopes.rs`, re-exported by `vlie-resolve::scopes`) for functions, blocks, Java post-declaration regions (`ScopeKind::Declaration`), `for` loops, lambdas, `when` subjects, `catch` clauses, try-with-resources headers, and Java pattern scopes (`REQ-8366`). Because `vlie-hir` has no access to name resolution or resolved types, `ScopeData` stores unresolved `PatternIntroduction` rules evaluated downstream by `vlie-resolve`.
 

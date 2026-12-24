@@ -14,6 +14,28 @@ use vlie_parser::SyntaxNode;
 
 use crate::FileAstId;
 
+/// Resolves declaration IDs in one CST after a single walk in collector order.
+///
+/// Build this in the consumer of the CST and keep its syntax handles local to
+/// that consumer.
+pub struct DeclarationNodeTable {
+    nodes: Vec<SyntaxNode>,
+}
+
+impl DeclarationNodeTable {
+    /// Indexes the declarations of `root` for `language`, skipping bodies.
+    pub fn new(root: &SyntaxNode, language: Language) -> Self {
+        Self {
+            nodes: declaration_nodes(root, language),
+        }
+    }
+
+    /// Borrows the node named by `id`, if it exists in this table.
+    pub fn get(&self, id: FileAstId) -> Option<&SyntaxNode> {
+        self.nodes.get(id.0 as usize)
+    }
+}
+
 /// Every declaration node of `root` in collector order, so the node of id
 /// `n` is at index `n`. A Java field declaration with several names, such as
 /// `int a, b;`, takes one index per name, as the collector does.
@@ -228,6 +250,40 @@ mod tests {
                 .tree()
                 .syntax()
                 .clone(),
+        }
+    }
+
+    #[test]
+    fn declaration_table_resolves_each_id_to_its_walk_node() {
+        for (language, source) in [
+            (
+                Language::Java,
+                "class C { int first = 1, second = 2; enum E { A { void f() {} } } }",
+            ),
+            (
+                Language::Kotlin,
+                "class C(val x: Int) { val y = x; fun f() = y }\nfun top() = C(1)",
+            ),
+        ] {
+            let root =
+                vlie_parser::queries::parse_text("fixture", source, language, ParseMode::Full)
+                    .cst();
+            let nodes = declaration_nodes(&root, language);
+            let table = DeclarationNodeTable::new(&root, language);
+            assert!(!nodes.is_empty());
+            for (index, node) in nodes.iter().enumerate() {
+                assert_eq!(
+                    table.get(FileAstId(index as u32)),
+                    Some(node),
+                    "{language:?} declaration {index}"
+                );
+            }
+            assert_eq!(table.get(FileAstId(nodes.len() as u32)), None);
+            if language == Language::Java {
+                let first = table.get(FileAstId(1)).expect("first field");
+                assert_eq!(first.kind(), SyntaxKind::FIELD_DECL);
+                assert_eq!(table.get(FileAstId(2)), Some(first));
+            }
         }
     }
 

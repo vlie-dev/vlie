@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: conformance
-revised: 2026-12-20
+revised: 2026-12-24
 ---
 
 # Conformance requirements
@@ -667,7 +667,7 @@ When preview features are enabled for a Java 25 project, Vlie MUST accept and ty
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-hir/src/lower/java_field_init.rs, tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_second_top_level_class.java]
 
 When a Java blank final instance field isn't definitely assigned at the end of a constructor that doesn't invoke another constructor of its class, Vlie MUST report an error, as JLS 8.3.1.2 and 16.9 require, whether the class declares that constructor or gets a default one.
 

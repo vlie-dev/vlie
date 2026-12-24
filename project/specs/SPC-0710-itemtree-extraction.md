@@ -99,7 +99,9 @@ Extraction walks declaration nodes only to produce identical `ItemTree` values f
 
 `ItemTreeCollector::alloc_id` assigns a sequential `FileAstId(u32)` in pre-order to each declaration node (skipping bodies). A Java multi-declarator field (`int a, b;`) allocates one ID per declared variable.
 
-To map a `FileAstId` back to its `SyntaxNode` in a full CST during HIR lowering or navigation without drifting from collector order (`REQ-3004`), `crates/vlie-def/src/ast_ids.rs` implements the single authoritative replay walk (`declaration_nodes` and `declaration_node`) directly beside the collector, guarded by `every_collected_id_names_its_own_node`. `vlie-hir` (`crates/vlie-hir/src/lower/entry.rs`) imports `vlie_def::declaration_node` directly rather than maintaining a separate walker; each `declaration_node` call rebuilds the `Vec<SyntaxNode>` via `declaration_nodes`.
+`vlie_def::declaration_nodes` replays the collector's order over the current CST (`REQ-3004`). `declaration_node` runs this walk for a single ID. A consumer that resolves several IDs in the same root builds one `DeclarationNodeTable` from the walk and borrows each node by its `FileAstId` index. Each variable in a Java multi-declarator field maps to the same field node. An ID outside the table returns no node.
+
+The table and its syntax nodes stay local to the consuming query. The item tree records declaration locations as IDs, so syntax offsets do not affect its backdating.
 
 ### Source locations outside the tree
 
@@ -126,16 +128,15 @@ Declarations with their own syntax receive a `FileAstId`. Compiler-generated mem
 - A Java record declares a canonical constructor with the component types in header order (JLS 8.10.4). A compact constructor takes its implicit parameters from the header, including the array type and `Modifiers::VARARG` of a variadic component. It retains its own `FileAstId`, visibility, modifiers and annotations. A written parameter list, even `()`, supplies its own parameters.
 - `synthesize_record_members` supplies the canonical constructor only when no declared constructor has the canonical signature. It also supplies `private final` component fields and any missing `public` zero-argument component accessors. Each synthesized member uses the record's `FileAstId`.
 - **Java enums (`synthesize_enum_members`):** `public static E[] values` and `public static E valueOf(String)` (unless explicitly declared with matching signature) reuse the enum's `FileAstId`.
-- **Kotlin primary constructors (`collect_primary_constructor_properties`):** `val` and `var` primary-constructor parameters are synthesized as `MemberItem::Property` members reusing the class's `FileAstId`. Their default accessors leave `has_getter` and `has_setter` false. These flags describe explicit accessors.
+- **Kotlin primary constructors (`collect_primary_constructor_properties`):** Each `val` or `var` primary-constructor parameter is represented as a `MemberItem::Property` with its own `FileAstId` pointing to the parameter node. Its default accessors leave `has_getter` and `has_setter` false. These flags describe explicit accessors.
 - Type-use annotations wrap the type they annotate in `TypeRef::Annotated`, in Java and Kotlin signatures alike: a type argument, bound, supertype, wildcard bound, thrown type, receiver, and each array dimension. An annotation inside a qualified Java name wraps the whole class type, and `outward` says how many classes out of the named one it stands on: 1 for `@A` in `@A Outer.@B Inner`, 0 for `@B`. An annotation among a Java declaration's modifiers stays on the declaration, as its `@Target` decides what it applies to (JLS 9.7.4). Readers of a type's shape go through `TypeRef::unannotated`. Object and primitive array factories in annotation arguments contribute their elements.
 
 Additional invariants and boundaries for synthesized members:
 
 - **Consumer invariant**. A synthesized member's borrowed `FileAstId` identifies its owner. Navigation and diagnostics use the originating declaration. `source_class_notes` reads Java record component annotations directly on the record and Kotlin constructor property annotations on the primary constructor parameters. It skips synthesized members. Compiler plugins identify their synthesized members with synthetic `DefId`s and origin markers.
-- **Reversal conditions:** Revisit owner-ID reuse if `vlie-hir` stops re-deriving `FileAstId`-to-CST mappings by re-walking the CST in collector order (for example, by storing an `AstPtr` per item so distinct IDs cannot shift later IDs), or if a consumer needs to resolve a synthesized member's own CST node via its `FileAstId`.
 
 ## Failure paths
 
-- Any declaration kind that `ast_ids::declaration_nodes` visits while the collector skips (or vice versa) shifts every later `FileAstId` in the file, causing `declaration_node` to return the wrong syntax node during HIR lowering (`REQ-3004`). Keeping both walks in `vlie-def` with parity tests prevents drift.
+- A mismatch in which declarations the collector and `declaration_nodes` visit shifts the IDs that follow it (`REQ-3004`). The parity tests in `ast_ids.rs` check collector IDs and table lookups against the CST declaration sequence.
 - Malformed Java imports that break before a complete qualified name (such as `import foo.;`) are skipped by `import_name` so resolution does not cascade past the syntax error; `import_spans` skips them too, so the two stay index for index. Unparseable type positions lower to `TypeRef::Error`.
 - `LazyImportSpans::get` panics on an index `ItemTree::imports` doesn't hold, which only a tree and spans extracted by different collectors could produce; a change to `ItemTree`'s serialized layout bumps `ItemTreeIndex::FORMAT_VERSION` (`SPC-0175`), so a stored tree is always one the running collector extracts.
