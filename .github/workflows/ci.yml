@@ -39,7 +39,9 @@ env:
 
 # Stable Rust comes from `rust-toolchain.toml`. This workflow pins the additional
 # fuzzing nightly and mise, which installs tools from `mise.toml`. Most jobs run
-# on Ubuntu 24.04. The local IPC job runs on Linux, macOS, and Windows.
+# on Ubuntu 24.04. The local IPC job runs on Linux, macOS, and Windows. It skips
+# pull requests, because hosted macOS runners are scarce, and the merge group
+# runs it before anything lands.
 # Only `main` saves the Rust cache, so manual runs on feature branches cannot
 # evict the shared `main` cache entries.
 #
@@ -273,7 +275,7 @@ jobs:
   local-ipc:
     name: Local IPC (${{ matrix.os }})
     needs: changes
-    if: needs.changes.outputs.quick == 'true'
+    if: needs.changes.outputs.quick == 'true' && github.event_name != 'pull_request'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     strategy:
@@ -725,7 +727,8 @@ jobs:
         run: |
           expected=(changes)
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
-          if [ "$QUICK" = true ]; then expected+=(fmt codegen lint-md workflow-tools fuzz-extension-manifest local-ipc); fi
+          if [ "$QUICK" = true ]; then expected+=(fmt codegen lint-md workflow-tools fuzz-extension-manifest); fi
+          if [ "$QUICK" = true ] && [ "$EVENT" != pull_request ]; then expected+=(local-ipc); fi
           if [ "$RUST" = true ]; then expected+=(check clippy build test gold jobs-invariance docs memory); fi
           if [ "$DENY" = true ]; then expected+=(dependency-policy); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
