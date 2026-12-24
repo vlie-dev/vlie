@@ -36,9 +36,9 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
   });
 
   it("attaches the assembled packages to the GitHub release", () => {
-    expect(job("release")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
-    expect(job("release")).toContain("name: ${{ needs.bundle.outputs.artifact }}");
-    expect(job("release")).toContain('gh release create "$TAG" dist/*');
+    expect(job("draft")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
+    expect(job("draft")).toContain("name: ${{ needs.bundle.outputs.artifact }}");
+    expect(job("draft")).toContain('gh release create "$TAG" dist/*');
   });
 
   it("publishes only after each macOS architecture verifies the download (REQ-9961)", () => {
@@ -48,8 +48,8 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
     expect(verify).toContain("runner: macos-15\n");
     expect(verify).toContain("name: ${{ needs.bundle.outputs.artifact }}");
     expect(verify).toContain("tools/verify-macos-release.sh");
-    expect(job("release")).toContain("pattern: verification-*");
-    expect(job("release")).toContain("macOS verification after download");
+    expect(job("draft")).toContain("pattern: verification-*");
+    expect(job("draft")).toContain("macOS verification after download");
   });
 });
 
@@ -134,12 +134,12 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     expect(verify).toContain("'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe,vlied.exe'");
     expect(verify).toContain("tools/verify-server-pair.sh");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
-    expect(job("release")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
+    expect(job("draft")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
   });
 
   it("links the run and the verification result from the release notes", () => {
-    expect(job("release")).toContain("actions/runs/$GITHUB_RUN_ID");
-    expect(job("release")).toContain("needs.verify-windows.result");
+    expect(job("draft")).toContain("actions/runs/$GITHUB_RUN_ID");
+    expect(job("draft")).toContain("needs.verify-windows.result");
   });
 });
 
@@ -245,7 +245,7 @@ describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
     expect(job("sbom")).toContain("actions/attest@");
     expect(job("verify")).toContain("needs: [meta, bundle, provenance, sbom]");
     expect(job("verify")).toContain('tools/verify-release.sh "$GITHUB_REF" dist');
-    expect(job("release")).toContain("if: needs.meta.outputs.publish == 'true'");
+    expect(job("draft")).toContain("if: needs.meta.outputs.publish == 'true'");
   });
 
   it("attests each target's VSIX and the archive it bundles", () => {
@@ -275,12 +275,15 @@ describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
 
   it("verifies the draft before it is made public and the download after", () => {
     const release = job("release");
-    expect(release).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
-    const gate = release.indexOf('tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/draft"');
+    const draft = job("draft");
+    expect(draft).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
+    expect(job("verify-installers")).toContain("needs: [meta, draft]");
+    expect(release).toContain("needs: [meta, draft, verify-installers]");
+    const gate = draft.indexOf('tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/draft"');
     const publish = release.indexOf("--draft=false");
     expect(gate).toBeGreaterThan(-1);
-    expect(gate).toBeLessThan(publish);
+    expect(publish).toBeGreaterThan(-1);
     expect(release.indexOf('"$RUNNER_TEMP/published"')).toBeGreaterThan(publish);
-    expect(release).toContain("tools/release-notes.py verification");
+    expect(draft).toContain("tools/release-notes.py verification");
   });
 });
