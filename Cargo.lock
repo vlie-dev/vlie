@@ -3864,6 +3864,7 @@ dependencies = [
  "text-size",
  "tracing",
  "vlie-common",
+ "vlie-ext-abi",
  "vlie-parser",
  "vlie-salsa",
  "vlie-starlark",
@@ -3872,6 +3873,13 @@ dependencies = [
  "vlie-types",
  "xxhash-rust",
  "zip",
+]
+
+[[package]]
+name = "vlie-ext-abi"
+version = "0.0.1"
+dependencies = [
+ "smol_str",
 ]
 
 [[package]]
@@ -4167,6 +4175,7 @@ dependencies = [
  "thiserror",
  "toml",
  "tracing",
+ "vlie-ext-abi",
 ]
 
 [[package]]

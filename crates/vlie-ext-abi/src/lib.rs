@@ -1,14 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The processor plugin API's data model (ADR-0686, SPC-0330).
+//! The versioned data model of Vlie's extensions (ADR-0686, SPC-0330).
 //!
-//! A plugin reads one Java class as [`ClassDecl`] and returns [`Member`]s.
-//! These types are the contract a `.star` file is written against, so they
-//! stay stable within a minor release while the item tree they are made
-//! from changes; `vlie-def` converts between the two.
+//! A plugin reads one Java class as [`ClassDecl`] and returns a
+//! [`PluginOutput`] of [`Member`]s and [`Fact`]s. These types are the
+//! contract an extension is written against, so they stay stable within a
+//! minor release while the item tree they are made from changes; `vlie-def`
+//! converts between the two. [`API_VERSION`] is the contract's version, and
+//! [`ApiVersion::supports`] says whether one version of it is compatible
+//! with another. What a release loads is each runtime's decision.
+//!
+//! The crate names no runtime, so each runtime converts its own values to
+//! and from these types: `vlie-starlark` does for Starlark.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | An interface version is compatible with the versions that share its major version, whatever their minor version, and with no others. | a pure data structure or algorithm | REQ-1432 | `version::tests::a_version_is_compatible_with_its_own_major_version_only` |
+
+mod version;
 
 use smol_str::SmolStr;
+
+pub use version::{API_VERSION, ApiVersion};
 
 /// What kind of type a class declaration is.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

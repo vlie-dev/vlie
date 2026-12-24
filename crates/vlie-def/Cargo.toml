@@ -15,6 +15,7 @@ rkyv.workspace = true
 base64 = { workspace = true }
 md-5 = { workspace = true }
 vlie-common = { path = "../vlie-common", features = ["serde"] }
+vlie-ext-abi = { path = "../vlie-ext-abi" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-starlark = { path = "../vlie-starlark" }

@@ -8,7 +8,7 @@
 //! enabled plugin adds appended to each class after its own, nested classes
 //! included, so a source member keeps its index (ADR-0679's slot rule) and
 //! every reader of a Java class sees the members through `vlie-def`'s
-//! accessors. A plugin reads one class as `vlie_starlark::api::ClassDecl`,
+//! accessors. A plugin reads one class as [`vlie_ext_abi::ClassDecl`],
 //! made here from the file's own tree, and returns members this module
 //! checks and converts back. A Kotlin file is never extended.
 
@@ -16,9 +16,9 @@ use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 
 use smol_str::SmolStr;
+pub use vlie_ext_abi::LocalKind;
+use vlie_ext_abi::{self as api, Member};
 use vlie_salsa::{Db, ExtensionSource, SourceFile};
-pub use vlie_starlark::api::LocalKind;
-use vlie_starlark::api::{self, Member};
 use vlie_starlark::{Budget, CallError, Extension};
 use vlie_types::constant::Constant;
 

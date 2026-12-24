@@ -5,7 +5,7 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-description = "Sandboxed Starlark runtime and the processor plugin API for the Vlie platform"
+description = "Sandboxed Starlark runtime for the processor plugins of the Vlie platform"
 
 [lints]
 workspace = true
@@ -20,3 +20,4 @@ starlark = "=0.14.3"
 thiserror = "2"
 toml = "1"
 tracing = { workspace = true }
+vlie-ext-abi = { path = "../vlie-ext-abi" }
