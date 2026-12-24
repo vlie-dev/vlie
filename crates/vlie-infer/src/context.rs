@@ -132,6 +132,18 @@ fn member_def_id<'db>(
     use vlie_hir::DefKind;
 
     let id = vlie_hir::MemberId::new(tid, member_index);
+    if let Some(items) = vlie_hir::local_or_anon_members(db, tid) {
+        let kind = match items.get(member_index as usize) {
+            Some(vlie_def::MemberItem::Method(_)) => DefKind::Function(id),
+            Some(vlie_def::MemberItem::Constructor(_)) => DefKind::Constructor(id),
+            Some(vlie_def::MemberItem::Property(_)) => DefKind::Property(id),
+            Some(vlie_def::MemberItem::Field(_) | vlie_def::MemberItem::EnumConstant(_)) => {
+                DefKind::Field(id)
+            }
+            _ => implied(id),
+        };
+        return vlie_hir::DefId::new(kind);
+    }
     let declared = members
         .entry(tid)
         .or_insert_with(|| vlie_def::type_decl_from(db, from, tid));

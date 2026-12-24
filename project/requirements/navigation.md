@@ -146,9 +146,9 @@ Find references on a Kotlin property MUST search for the property name, its gett
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references.rs, crates/vlie-service/src/rename/tests.rs]
 
 Find references on an overridable member MUST include, recursively, references to its overrides and implementations.
 
@@ -513,11 +513,11 @@ When a file changes, only the symbol index of its source root MUST be rebuilt, l
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references.rs, crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references.rs, crates/vlie-service/src/rename/tests.rs, crates/vlie-service/src/implementation.rs]
 
-Find-references on a method MUST include references to the methods it overrides and the methods that override it.
+Find references and rename on a method or Kotlin property MUST include the members it overrides and the members that override it, including Java accessor methods that share the property override relation.
 
 ## REQ-8606
 
