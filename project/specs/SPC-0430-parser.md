@@ -161,7 +161,7 @@ Core operations:
 | `bump_split(consumed, remainder)`                               | Split Java `>>` / `>>>` by emitting `n_raw_tokens: 0` for `consumed` and storing `remainder` in `pending_split`               |
 | `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                       |
 | `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation  |
-| `refuel`                                                        | Reset fuel to 256 after detecting exhaustion                                                                                  |
+| `refuel`                                                        | Reset fuel to 256 after exhaustion or a completed expression that advanced the token position                                 |
 | `skip_to_recovery_point(pred)`                                  | Skip at most `MAX_RECOVERY_TOKENS` tokens up to a token where `pred` holds, wrapping them in one `ERROR` node, reporting none |
 | `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`                |
 
