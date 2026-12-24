@@ -1418,11 +1418,12 @@ fn restart_phase() -> Option<(std::path::PathBuf, usize)> {
 }
 
 /// Run one session in a fresh process, keeping the workspace on disk for
-/// the next session. The parent owns the temporary directory.
+/// the next session. The parent owns the workspace and cache directories.
 fn run_restart_phase(test: &str, root: &std::path::Path, phase: usize) {
     let status = std::process::Command::new(std::env::current_exe().unwrap())
         .args([&format!("session::{test}"), "--exact", "--nocapture"])
         .env("VLIE_RESTART_ROOT", root)
+        .env("VLIE_RESTART_CACHE", crate::workspace_cache_dir())
         .env("VLIE_RESTART_PHASE", phase.to_string())
         .status()
         .unwrap();
