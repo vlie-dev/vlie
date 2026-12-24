@@ -4141,6 +4141,7 @@ dependencies = [
  "vlie-common",
  "vlie-def",
  "vlie-formatter",
+ "vlie-gold",
  "vlie-hir",
  "vlie-infer",
  "vlie-parser",
