@@ -36,7 +36,7 @@
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_def::{MemberItem, TypeRef};
-use vlie_hir::{BindingId, CatchClause, Expr, ExprId, HirNode, Stmt, each_child};
+use vlie_hir::{BindingId, CatchClause, Expr, ExprId, HirNode, each_child};
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
@@ -802,6 +802,24 @@ enum WalkTask<'a, 'db> {
 
 const _: () = assert!(size_of::<WalkTask<'_, '_>>() <= 64);
 
+/// A step of [`Walker::collect_thrown`].
+enum ThrownTask<'a, 'db> {
+    Visit(HirNode<'db>),
+    /// Leaves a nested `try` block: the types collected from `start` on are
+    /// what that block throws.
+    FinishTryBody {
+        start: usize,
+        catches: &'a [CatchClause<'db>],
+        finally: Option<ExprId<'db>>,
+    },
+    EnterCatch {
+        body: ExprId<'db>,
+        binding: BindingId<'db>,
+        narrowed: Vec<TypeId<'db>>,
+    },
+    LeaveCatch,
+}
+
 struct Walker<'a, 'db> {
     ctx: &'a InferenceContext<'db>,
     anchors: Anchors<'db>,
@@ -1076,32 +1094,12 @@ impl<'a, 'db> Walker<'a, 'db> {
                     return;
                 }
                 Expr::MethodRef { .. } if !self.collect => self.check_method_ref(expr),
-                Expr::Match {
-                    scrutinee, arms, ..
-                } => {
-                    // Java case labels are constants or patterns. The checked
-                    // pass walks the selector, guards, and arm bodies.
-                    for arm in arms.iter().rev() {
-                        tasks.push(Visit(HirNode::Expr(arm.body)));
-                        if let Some(guard) = arm.guard {
-                            tasks.push(Visit(HirNode::Expr(guard)));
-                        }
-                    }
-                    tasks.push(Visit(HirNode::Expr(*scrutinee)));
-                    return;
-                }
-                // Only the evaluated operand participates in exception flow.
-                Expr::TypeCheck { expr, .. } | Expr::Annotated { expr, .. } => {
-                    tasks.push(Visit(HirNode::Expr(*expr)));
-                    return;
-                }
-                Expr::ClassRef(_) => return,
                 _ => {}
             }
         }
 
         let first = tasks.len();
-        each_child(hir, node, |child| tasks.push(Visit(child)));
+        each_evaluated_child(hir, node, |child| tasks.push(Visit(child)));
         tasks[first..].reverse();
     }
 
@@ -1175,14 +1173,13 @@ impl<'a, 'db> Walker<'a, 'db> {
 
         // J23003 includes implicit resource closes: they are invocations in
         // the finally block of a synthesized try nested inside this body.
-        self.check_never_thrown(body, catches);
-
         // Precise rethrow uses all the known thrown types even when some
         // callees are unresolved. Using a catch's broad declared type when
         // the thrown set is incomplete would over-report.
-        let mut thrown = Vec::new();
-        let mut fully_known = true;
-        self.collect_thrown(body, &mut thrown, &mut fully_known);
+        let (thrown, fully_known) = self.collect_thrown(body);
+        if fully_known {
+            self.check_never_thrown(&thrown, catches);
+        }
 
         self.scope.handlers.push(caught);
         tasks.push(WalkTask::FinishTryBody {
@@ -1321,14 +1318,12 @@ impl<'a, 'db> Walker<'a, 'db> {
     }
 
     /// J23003: flag single-type `catch`es of a checked exception the try body
-    /// provably cannot throw, but only when the body's thrown set is fully known.
-    fn check_never_thrown(&mut self, body: ExprId<'db>, catches: &[vlie_hir::CatchClause<'db>]) {
-        let mut thrown: Vec<TypeId<'db>> = Vec::new();
-        let mut fully_known = true;
-        self.collect_thrown(body, &mut thrown, &mut fully_known);
-        if !fully_known {
-            return;
-        }
+    /// provably cannot throw. `thrown` must be the body's fully known set.
+    fn check_never_thrown(
+        &mut self,
+        thrown: &[TypeId<'db>],
+        catches: &[vlie_hir::CatchClause<'db>],
+    ) {
         let db = self.db();
         for c in catches {
             // Multi-catch alternatives are a warning, not this error — skip.
@@ -1366,7 +1361,7 @@ impl<'a, 'db> Walker<'a, 'db> {
                 ));
             }
         }
-        self.check_unreachable_catch(&thrown, catches);
+        self.check_unreachable_catch(thrown, catches);
     }
 
     /// The `catch (T e)` header of the clause whose block is `body`, which a
@@ -1499,265 +1494,184 @@ impl<'a, 'db> Walker<'a, 'db> {
             .collect()
     }
 
-    /// Compute the checked-exception set a body can throw, subtracting nested
-    /// catch handlers and applying JLS §11.2.3 precise rethrow inside nested
-    /// catch clauses. Any unknown callee or `new` clears `known`.
-    fn collect_thrown(&mut self, expr: ExprId<'db>, out: &mut Vec<TypeId<'db>>, known: &mut bool) {
-        match &self.ctx.bwsm.body.exprs[expr] {
-            Expr::Throw(e) => {
-                let e = *e;
-                if let Some(narrowed) = self.precise_rethrow_types(e) {
-                    out.extend(narrowed);
-                } else if let Some(tid) = self.expr_tid(e) {
-                    if self.anchors.is_checked(self.db(), tid) {
-                        out.push(tid);
-                    }
-                } else {
-                    *known = false;
+    /// Computes the checked-exception set the `try` block `root` can throw,
+    /// subtracting nested catch handlers and applying JLS §11.2.3 precise
+    /// rethrow inside nested catch clauses. The flag is `false` when an unknown
+    /// callee or constructor leaves the set incomplete.
+    fn collect_thrown(&mut self, root: ExprId<'db>) -> (Vec<TypeId<'db>>, bool) {
+        use ThrownTask::*;
+
+        let mut thrown = Vec::new();
+        let mut known = true;
+        let mut tasks = vec![Visit(HirNode::Expr(root))];
+        while let Some(task) = tasks.pop() {
+            match task {
+                Visit(node) => self.visit_thrown(node, &mut tasks, &mut thrown, &mut known),
+                FinishTryBody {
+                    start,
+                    catches,
+                    finally,
+                } => self.finish_nested_try(start, catches, finally, &mut tasks, &mut thrown),
+                EnterCatch {
+                    body,
+                    binding,
+                    narrowed,
+                } => {
+                    self.scope.precise_rethrow.push((binding, narrowed));
+                    tasks.push(LeaveCatch);
+                    tasks.push(Visit(HirNode::Expr(body)));
                 }
-                self.collect_thrown(e, out, known);
-            }
-            Expr::Call {
-                receiver,
-                args,
-                outer,
-                ..
-            } => {
-                let (receiver, args, outer) = (*receiver, args.clone(), *outer);
-                match self.invoked(expr) {
-                    Some((owner, idx)) => match method_throws(self.ctx, owner, idx, Some(expr)) {
-                        Throws::Known(tids) => {
-                            for tid in tids {
-                                if self.anchors.is_checked(self.db(), tid) {
-                                    out.push(tid);
-                                }
-                            }
-                        }
-                        Throws::Unknown => *known = false,
-                    },
-                    None => *known = false,
-                }
-                if let Some(o) = outer {
-                    self.collect_thrown(o, out, known);
-                }
-                if let Some(r) = receiver {
-                    self.collect_thrown(r, out, known);
-                }
-                for a in args.iter() {
-                    self.collect_thrown(*a, out, known);
-                }
-            }
-            // A `new T(..)` throws its constructor's declared checked exceptions.
-            // Resolved when unambiguous (0 or 1 declared constructor); an
-            // overloaded or bytecode constructor leaves the set not fully known.
-            Expr::New { type_ref, args, .. } => {
-                let type_ref = type_ref.clone();
-                let args = args.clone();
-                let throws = match self.ctx.in_progress.constructor_resolutions.get(&expr) {
-                    Some(&(owner, idx)) => method_throws(self.ctx, owner, idx, Some(expr)),
-                    None => constructor_throws(self.ctx, &type_ref),
-                };
-                match throws {
-                    Throws::Known(tids) => {
-                        for tid in tids {
-                            if self.anchors.is_checked(self.db(), tid) {
-                                out.push(tid);
-                            }
-                        }
-                    }
-                    Throws::Unknown => *known = false,
-                }
-                for a in args.iter() {
-                    self.collect_thrown(*a, out, known);
-                }
-            }
-            // An anonymous class's constructor `throws` set is not resolved here,
-            // so a `new C(){..}` in the try body makes the set not fully known.
-            Expr::NewAnonymous { args, .. } => {
-                *known = false;
-                let args = args.clone();
-                for a in args.iter() {
-                    self.collect_thrown(*a, out, known);
-                }
-            }
-            // A lambda body does not throw into this try.
-            Expr::Lambda { .. } => {}
-            // A nested try throws what its body throws that none of its catches
-            // catches, and what its catches and finally throw (JLS 11.2.2).
-            Expr::Try {
-                body,
-                catches,
-                finally,
-                ..
-            } => {
-                let (body, catches, finally) = (*body, catches.clone(), *finally);
-                let caught: Vec<TypeId<'db>> = catches
-                    .iter()
-                    .flat_map(|c| c.exception_types.iter())
-                    .filter_map(|tr| typeref_to_tid(self.ctx, tr))
-                    .collect();
-                let mut thrown = Vec::new();
-                self.collect_thrown(body, &mut thrown, known);
-                let narrowed_clauses = self.narrowed_catch_types(&thrown, &catches);
-                let db = self.db();
-                out.extend(
-                    thrown
-                        .into_iter()
-                        .filter(|&t| !caught.iter().any(|&c| self.anchors.subtype(db, t, c))),
-                );
-                for (c, narrowed) in catches.iter().zip(narrowed_clauses) {
-                    self.scope.precise_rethrow.push((c.binding, narrowed));
-                    self.collect_thrown(c.body, out, known);
+                LeaveCatch => {
                     self.scope.precise_rethrow.pop();
                 }
-                if let Some(f) = finally {
-                    self.collect_thrown(f, out, known);
-                }
             }
-            other => {
-                let mut children = smallvec::SmallVec::<[ExprId<'db>; 4]>::new();
-                push_children(&self.ctx.bwsm.body, other.clone(), &mut children);
-                for c in children {
-                    self.collect_thrown(c, out, known);
+        }
+        (thrown, known)
+    }
+
+    /// Adds what `node` itself throws to `out` and schedules its operands.
+    fn visit_thrown(
+        &mut self,
+        node: HirNode<'db>,
+        tasks: &mut Vec<ThrownTask<'a, 'db>>,
+        out: &mut Vec<TypeId<'db>>,
+        known: &mut bool,
+    ) {
+        let hir = &self.ctx.bwsm.body;
+        if let HirNode::Expr(expr) = node {
+            match &hir.exprs[expr] {
+                Expr::Throw(e) => {
+                    if let Some(narrowed) = self.precise_rethrow_types(*e) {
+                        out.extend(narrowed);
+                    } else if let Some(tid) = self.expr_tid(*e) {
+                        if self.anchors.is_checked(self.db(), tid) {
+                            out.push(tid);
+                        }
+                    } else {
+                        *known = false;
+                    }
                 }
+                Expr::Call { .. } => {
+                    let throws = match self.invoked(expr) {
+                        Some((owner, idx)) => method_throws(self.ctx, owner, idx, Some(expr)),
+                        None => Throws::Unknown,
+                    };
+                    self.add_checked(throws, out, known);
+                }
+                // A `new T(..)` throws its constructor's declared checked
+                // exceptions. Resolved when unambiguous (0 or 1 declared
+                // constructor); an overloaded or bytecode constructor leaves
+                // the set not fully known.
+                Expr::New { type_ref, .. } => {
+                    let throws = match self.ctx.in_progress.constructor_resolutions.get(&expr) {
+                        Some(&(owner, idx)) => method_throws(self.ctx, owner, idx, Some(expr)),
+                        None => constructor_throws(self.ctx, type_ref),
+                    };
+                    self.add_checked(throws, out, known);
+                }
+                // An anonymous class's constructor `throws` set is not resolved
+                // here, so a `new C(){..}` makes the set not fully known.
+                Expr::NewAnonymous { .. } => *known = false,
+                // A lambda body does not throw into this try.
+                Expr::Lambda { .. } => return,
+                Expr::Try {
+                    body,
+                    catches,
+                    finally,
+                    ..
+                } => {
+                    tasks.push(ThrownTask::FinishTryBody {
+                        start: out.len(),
+                        catches,
+                        finally: *finally,
+                    });
+                    tasks.push(ThrownTask::Visit(HirNode::Expr(*body)));
+                    return;
+                }
+                _ => {}
             }
+        }
+
+        let first = tasks.len();
+        each_evaluated_child(hir, node, |child| tasks.push(ThrownTask::Visit(child)));
+        tasks[first..].reverse();
+    }
+
+    fn add_checked(&mut self, throws: Throws<'db>, out: &mut Vec<TypeId<'db>>, known: &mut bool) {
+        let Throws::Known(tids) = throws else {
+            *known = false;
+            return;
+        };
+        for tid in tids {
+            if self.anchors.is_checked(self.db(), tid) {
+                out.push(tid);
+            }
+        }
+    }
+
+    /// A nested `try` throws what its block throws that none of its catches
+    /// catches, and what its catches and `finally` throw (JLS 11.2.2).
+    fn finish_nested_try(
+        &mut self,
+        start: usize,
+        catches: &'a [CatchClause<'db>],
+        finally: Option<ExprId<'db>>,
+        tasks: &mut Vec<ThrownTask<'a, 'db>>,
+        out: &mut Vec<TypeId<'db>>,
+    ) {
+        let thrown = out.split_off(start);
+        let caught: Vec<TypeId<'db>> = catches
+            .iter()
+            .flat_map(|c| c.exception_types.iter())
+            .filter_map(|tr| typeref_to_tid(self.ctx, tr))
+            .collect();
+        let narrowed_clauses = self.narrowed_catch_types(&thrown, catches);
+        let db = self.db();
+        out.extend(
+            thrown
+                .into_iter()
+                .filter(|&t| !caught.iter().any(|&c| self.anchors.subtype(db, t, c))),
+        );
+        if let Some(finally) = finally {
+            tasks.push(ThrownTask::Visit(HirNode::Expr(finally)));
+        }
+        for (c, narrowed) in catches.iter().zip(narrowed_clauses).rev() {
+            tasks.push(ThrownTask::EnterCatch {
+                body: c.body,
+                binding: c.binding,
+                narrowed,
+            });
         }
     }
 }
 
-/// Push every child `ExprId` of `node` (a non-special-cased variant) onto `out`.
-fn push_children<'db>(
+/// Invokes `f` for each child of `node` that takes part in exception flow, in
+/// source order. Callers handle `try` and lambdas themselves.
+fn each_evaluated_child<'db>(
     body: &vlie_hir::Body<'db>,
-    node: Expr<'db>,
-    out: &mut smallvec::SmallVec<[ExprId<'db>; 4]>,
+    node: HirNode<'db>,
+    mut f: impl FnMut(HirNode<'db>),
 ) {
-    match node {
-        Expr::Missing
-        | Expr::Literal(_)
-        | Expr::LocalRef(_)
-        | Expr::Path(_)
-        | Expr::This { .. }
-        | Expr::Super { .. }
-        | Expr::ClassLiteral(_)
-        | Expr::ClassRef(_)
-        | Expr::Foreign(_)
-        | Expr::Continue { .. }
-        | Expr::MethodRef { receiver: None, .. } => {}
-        Expr::MethodRef {
-            receiver: Some(e), ..
-        }
-        | Expr::FieldAccess { receiver: e, .. }
-        | Expr::UnaryOp { expr: e, .. }
-        | Expr::Cast { expr: e, .. }
-        | Expr::TypeCheck { expr: e, .. }
-        | Expr::NotNullAssert(e)
-        | Expr::SuspendPoint(e)
-        | Expr::Dynamic(e)
-        | Expr::Opaque { expr: e, .. }
-        | Expr::Spread(e)
-        | Expr::Yield { value: e }
-        | Expr::Throw(e)
-        | Expr::PreIncrement { target: e }
-        | Expr::PreDecrement { target: e }
-        | Expr::PostIncrement { target: e }
-        | Expr::PostDecrement { target: e }
-        | Expr::WhenIn { container: e, .. }
-        | Expr::Annotated { expr: e, .. } => out.push(e),
-        Expr::Break { value, .. } => out.extend(value),
-        Expr::Return { value, .. } => out.extend(value),
-        Expr::BinaryOp { lhs, rhs, .. }
-        | Expr::Assign {
-            target: lhs,
-            value: rhs,
-        }
-        | Expr::CompoundAssign {
-            target: lhs,
-            value: rhs,
-            ..
-        }
-        | Expr::SafeCall {
-            receiver: lhs,
-            call: rhs,
-        }
-        | Expr::Elvis {
-            expr: lhs,
-            fallback: rhs,
-        }
-        | Expr::Synchronized {
-            lock: lhs,
-            body: rhs,
-        }
-        | Expr::Index {
-            base: lhs,
-            index: rhs,
-        } => {
-            out.push(lhs);
-            out.push(rhs);
-        }
-        Expr::Call {
-            receiver,
-            args,
-            outer,
-            ..
-        } => {
-            out.extend(outer);
-            out.extend(receiver);
-            out.extend(args.iter().copied());
-        }
-        Expr::New { args, .. } | Expr::NewAnonymous { args, .. } => {
-            out.extend(args.iter().copied());
-        }
-        Expr::ArrayNew {
-            dimensions,
-            initializer,
-            ..
-        } => out.extend(dimensions.iter().chain(initializer.iter()).copied()),
-        Expr::ArrayInit { elements, .. } => out.extend(elements.iter().copied()),
-        Expr::StringConcat(parts) => out.extend(parts.iter().copied()),
-        Expr::If {
-            condition,
-            then_branch,
-            else_branch,
-        } => {
-            out.push(condition);
-            out.push(then_branch);
-            out.extend(else_branch);
-        }
-        Expr::Loop { body: b, step, .. } => {
-            out.push(b);
-            out.extend(step);
-        }
-        Expr::Assert { condition, message } => {
-            out.push(condition);
-            out.extend(message);
-        }
-        Expr::ForEach { source, .. } => out.push(source),
-        Expr::Block { stmts, tail, .. } => {
-            for s in stmts.iter() {
-                match &body.stmts[*s] {
-                    Stmt::Let {
-                        initializer,
-                        delegate,
-                        ..
-                    } => {
-                        out.extend(*initializer);
-                        out.extend(*delegate);
-                    }
-                    Stmt::Expr(e) => out.push(*e),
-                }
-            }
-            out.extend(tail);
-        }
+    let HirNode::Expr(expr) = node else {
+        return each_child(body, node, f);
+    };
+    match &body.exprs[expr] {
+        // Java case labels are constants or patterns: only the selector,
+        // guards, and arm bodies count.
         Expr::Match {
             scrutinee, arms, ..
         } => {
-            out.push(scrutinee);
+            f(HirNode::Expr(*scrutinee));
             for arm in arms.iter() {
-                out.extend(arm.guard);
-                out.push(arm.body);
+                if let Some(guard) = arm.guard {
+                    f(HirNode::Expr(guard));
+                }
+                f(HirNode::Expr(arm.body));
             }
         }
-        // Special-cased by the caller; never reached here.
-        Expr::Try { .. } | Expr::Lambda { .. } => {}
+        // Only the evaluated operand counts.
+        Expr::TypeCheck { expr, .. } | Expr::Annotated { expr, .. } => f(HirNode::Expr(*expr)),
+        Expr::ClassRef(_) => {}
+        _ => each_child(body, node, f),
     }
 }
