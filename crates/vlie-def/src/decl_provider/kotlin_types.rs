@@ -284,7 +284,6 @@ pub(crate) fn declared(ty: &KotlinType) -> TypeRef {
     } else {
         Nullability::NotNull
     };
-    let mut args: Vec<_> = ty.arguments.iter().map(argument).collect();
     let mut segments = path.split(['.', '$']);
     let Some(simple) = segments.next_back() else {
         return TypeRef::Error;
@@ -300,17 +299,11 @@ pub(crate) fn declared(ty: &KotlinType) -> TypeRef {
             outer = parent.outer.as_deref();
         }
     }
-    let is_function = ["kotlin.Function", "kotlin.coroutines.SuspendFunction"]
-        .iter()
-        .any(|prefix| {
-            path.strip_prefix(prefix).is_some_and(|arity| {
-                arity
-                    .parse::<usize>()
-                    .is_ok_and(|n| n.checked_add(1) == Some(args.len()))
-            })
-        });
-    if is_function && let Some(result) = args.pop() {
-        let mut values = args.into_iter();
+    if ty.is_function_type() {
+        let mut values: Vec<_> = ty.function_arguments().into_iter().map(argument).collect();
+        // There is one argument at least, the result.
+        let result = values.pop().unwrap_or(TypeRef::Error);
+        let mut values = values.into_iter();
         let receiver = if ty.is_extension_function_type() {
             values.next().map(Box::new)
         } else {
@@ -330,7 +323,7 @@ pub(crate) fn declared(ty: &KotlinType) -> TypeRef {
         name: Name::new(simple),
         nullable,
         qualifier_args: qualifier_args.into_boxed_slice(),
-        type_args: args.into_boxed_slice(),
+        type_args: ty.arguments.iter().map(argument).collect(),
     };
     if ty.definitely_non_null {
         TypeRef::DefinitelyNonNull(Box::new(named))
@@ -430,6 +423,44 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    /// A `suspend` function type that gives another one, as kotlinc writes
+    /// it, converts each level once: at two conversions a level, this depth
+    /// would never end.
+    #[test]
+    fn a_nested_suspend_type_is_converted_once_per_level() {
+        const DEPTH: usize = 64;
+        let argument = |ty| KotlinTypeProjection::Type {
+            variance: KotlinVariance::Invariant,
+            ty,
+        };
+        let mut ty = KotlinType::class("kotlin.Int");
+        for _ in 0..DEPTH {
+            let mut continuation = KotlinType::class("kotlin.coroutines.Continuation");
+            continuation.arguments = vec![argument(ty)];
+            ty = KotlinType::class("kotlin.Function1");
+            ty.suspend = true;
+            ty.arguments = vec![
+                argument(continuation),
+                argument(KotlinType::class("kotlin.Any")),
+            ];
+        }
+        let mut declared = declared(&ty);
+        for _ in 0..DEPTH {
+            let TypeRef::Function {
+                params,
+                ret,
+                suspend: true,
+                ..
+            } = declared
+            else {
+                panic!("a suspend function type: {declared:?}");
+            };
+            assert!(params.is_empty());
+            declared = *ret;
+        }
+        assert!(matches!(declared, TypeRef::Named { name, .. } if name.as_str() == "Int"));
     }
 
     /// A class file writes `Supplier<List<String>>` for the Kotlin supertype

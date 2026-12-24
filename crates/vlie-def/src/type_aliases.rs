@@ -5,7 +5,6 @@
 //! source declares and those a library's metadata records. An alias is no
 //! class, so no type index holds one.
 
-mod source;
 mod type_ref;
 
 use smol_str::SmolStr;
@@ -22,8 +21,7 @@ use crate::item_tree::{
     FileHeader, ImportItem, Item, MemberItem, Name, TypeAliasItem, TypeRef, Visibility,
 };
 use crate::queries::{file_header, item_tree};
-
-use self::source::source_type_aliases;
+use crate::source_callables::source_package_aliases;
 
 /// The declaration of one typealias.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
@@ -104,22 +102,17 @@ pub fn package_type_alias<'db>(
     package: &str,
     name: &str,
 ) -> Option<TypeAliasLoc<'db>> {
-    let key = (SmolStr::new(package), SmolStr::new(name));
-    let source = source_type_aliases(db).get(&key).and_then(|found| {
-        found.iter().copied().find(|&(file, item_index)| {
-            let loc = TypeAliasLoc::Source { file, item_index };
-            file == from
-                || (crate::compilation_sees(db, from, file)
-                    && type_alias_decl(db, from, loc)
-                        .is_some_and(|alias| alias.visibility != Visibility::Private))
-        })
+    let source = source_package_aliases(db, package, name).find(|alias| {
+        alias.file == from
+            || (alias.visibility != Visibility::Private
+                && crate::compilation_sees(db, from, alias.file))
     });
-    if let Some((file, item_index)) = source {
-        return Some(TypeAliasLoc::Source { file, item_index });
+    if let Some(alias) = source {
+        return Some(alias.loc());
     }
     let aliases = classpath_type_aliases(
         db,
-        vlie_salsa::Name::new(db, key.0),
+        vlie_salsa::Name::new(db, SmolStr::new(package)),
         ClassViewKey::of_file(db, from),
     );
     let at = aliases.partition_point(|(alias, ..)| &**alias < name);

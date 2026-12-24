@@ -49,6 +49,13 @@ impl Name {
     }
 }
 
+impl ArchivedName {
+    /// The underlying text, read in place.
+    pub fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
+}
+
 impl std::fmt::Display for Name {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         self.0.fmt(f)
@@ -147,6 +154,19 @@ pub enum Visibility {
     /// Kotlin `internal`.
     Internal,
     Private,
+}
+
+impl ArchivedVisibility {
+    /// The level this stored one records.
+    pub fn to_live(&self) -> Visibility {
+        match self {
+            Self::Public => Visibility::Public,
+            Self::Protected => Visibility::Protected,
+            Self::PackagePrivate => Visibility::PackagePrivate,
+            Self::Internal => Visibility::Internal,
+            Self::Private => Visibility::Private,
+        }
+    }
 }
 
 /// Modifier flags packed into a `u64` for compact storage.

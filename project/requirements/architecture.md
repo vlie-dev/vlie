@@ -169,7 +169,7 @@ Shipping `vlie` and `vlied` as self-contained native sibling executables preserv
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/memory.rs, crates/vlie-bench/src/lsp_client/process.rs, crates/vlie-def/tests/warm_aliases.rs, crates/vlie-def/tests/warm_types.rs, crates/vlie-lsp/src/idle.rs, crates/vlie-lsp/src/idle/mapped_pages.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-bench/src/bench/memory.rs, crates/vlie-bench/src/lsp_client/process.rs, crates/vlie-def/tests/warm_top_levels.rs, crates/vlie-def/tests/warm_types.rs, crates/vlie-lsp/src/idle.rs, crates/vlie-lsp/src/idle/mapped_pages.rs, crates/vlie-lsp/tests/it/session.rs]
 
 The language server SHOULD use under 2 GB of resident memory, and a batch check
 SHOULD peak under 4 GB. On the 50,000-file reference workspace defined in

@@ -19,11 +19,12 @@ use std::sync::Arc;
 use fst::automaton::{Levenshtein, Subsequence};
 use fst::{Automaton, IntoStreamer, Map, MapBuilder, Streamer};
 use rowan::TextRange;
-use rustc_hash::{FxHashMap, FxHashSet};
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::FileId;
 use vlie_def::persist::PerFileIndex;
+use vlie_def::{SymbolUnit, symbol_units, unit_files};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 use vlie_stubs::{LibrarySymbolEntry, LibrarySymbolIndex, LibrarySymbolKind};
@@ -180,15 +181,6 @@ pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols> {
     Arc::new(FileSymbols(out.into()))
 }
 
-/// A module of the workspace: the unit one FST and one set of trigram
-/// postings index (SPC-0270).
-#[salsa::interned]
-pub struct SymbolUnit {
-    /// The module's name, empty for files no module claims.
-    #[returns(ref)]
-    pub module: SmolStr,
-}
-
 /// One module's declarations, sorted by lowercased name, with the FST that
 /// maps each lowercased name to the run of declarations it names.
 pub struct UnitIndex {
@@ -211,72 +203,6 @@ impl std::fmt::Debug for UnitIndex {
             .field("symbols", &self.symbols.len())
             .finish_non_exhaustive()
     }
-}
-
-/// The workspace's files grouped by module, the modules in the order their
-/// first file comes and each module's files in workspace order: one scan of
-/// the workspace that every per-module join shares.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct ModulePartition {
-    modules: Vec<(SmolStr, Arc<[FileId]>)>,
-}
-
-impl ModulePartition {
-    /// The files of `module`, empty for a module the workspace has none of.
-    fn files(&self, module: &str) -> Arc<[FileId]> {
-        self.modules
-            .iter()
-            .find(|(name, _)| name == module)
-            .map_or_else(|| Arc::from([]), |(_, files)| files.clone())
-    }
-}
-
-/// The workspace's [`ModulePartition`]. A file added or moved between
-/// modules recomputes it, and each module's [`unit_files`] backdates
-/// unless its own files changed.
-#[salsa::tracked(returns(clone))]
-pub(crate) fn module_partition(db: &dyn Db) -> Arc<ModulePartition> {
-    let assignments = db.module_assignments();
-    let mut modules: Vec<(SmolStr, Vec<FileId>)> = Vec::new();
-    let mut index_by_module: FxHashMap<SmolStr, usize> = FxHashMap::default();
-    if let Some(workspace) = db.workspace() {
-        for &file in workspace.files(db).iter() {
-            let module = assignments
-                .and_then(|m| m.module_of(db, file))
-                .unwrap_or_default();
-            if let Some(&idx) = index_by_module.get(&module) {
-                modules[idx].1.push(file);
-            } else {
-                let idx = modules.len();
-                index_by_module.insert(module.clone(), idx);
-                modules.push((module, vec![file]));
-            }
-        }
-    }
-    Arc::new(ModulePartition {
-        modules: modules
-            .into_iter()
-            .map(|(module, files)| (module, files.into()))
-            .collect(),
-    })
-}
-
-/// The modules of the workspace, each once, in the order their first file
-/// comes.
-#[salsa::tracked(returns(ref))]
-pub(crate) fn symbol_units<'db>(db: &'db dyn Db) -> Box<[SymbolUnit<'db>]> {
-    module_partition(db)
-        .modules
-        .iter()
-        .map(|(module, _)| SymbolUnit::new(db, module.clone()))
-        .collect()
-}
-
-/// The files of one module, in workspace order, which every per-module join
-/// reads.
-#[salsa::tracked(returns(clone))]
-pub(crate) fn unit_files<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<[FileId]> {
-    module_partition(db).files(unit.module(db))
 }
 
 /// The FST of one module. It reads only its own files' declarations, so an

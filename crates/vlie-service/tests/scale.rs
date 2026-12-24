@@ -16,8 +16,10 @@ use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 use smol_str::{SmolStr, format_smolstr};
+use vlie_def::SymbolUnit;
 use vlie_salsa::{Language, TestDb};
-use vlie_service::workspace_symbols::{SymbolUnit, unit_index};
+use vlie_service::callables::{CallableLookup, kotlin_callables};
+use vlie_service::workspace_symbols::unit_index;
 use vlie_service::{FoundSymbol, SearchScope, workspace_symbols};
 
 // Measure indexing and reclamation with the server's allocator.
@@ -201,7 +203,8 @@ const LIBRARY_CLASSES: usize = 20_000;
 /// Fresh processes cannot reuse the in-memory archive memo. Give both the
 /// same isolated cache and require the first to build the archive's class
 /// index and symbol index, and the second to build neither and read both
-/// from the store (REQ-7432, REQ-1322).
+/// from the store (REQ-7432, REQ-1322). The same holds for the search that
+/// tells whether an archive has top-level Kotlin declarations.
 #[test]
 fn library_index_survives_a_restart() {
     const PHASE: &str = "VLIE_TEST_LIBRARY_PHASE";
@@ -211,12 +214,16 @@ fn library_index_survives_a_restart() {
         assert_eq!(cache.exists(), phase == "warm");
         vlie_stubs::open_stub_cache();
         let mut db = TestDb::new();
+        let (kotlin, _) = db.add_kotlin("package u\n");
         db.seal_workspace();
-        let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../vlie-stubs/tests/fixtures/java-fixtures.jar");
-        let bytes = std::fs::read(&archive).unwrap();
-        let fingerprint = vlie_common::ContentHash::of_archive_bytes(&bytes);
-        let jar = vlie_salsa::JarEntry::new(archive, *fingerprint.as_bytes());
+        let fixture = |name: &str| {
+            let archive = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../vlie-stubs/tests/fixtures")
+                .join(name);
+            let bytes = std::fs::read(&archive).unwrap();
+            let fingerprint = vlie_common::ContentHash::of_archive_bytes(&bytes);
+            vlie_salsa::JarEntry::new(archive, *fingerprint.as_bytes())
+        };
         // A class directory of `LIBRARY_CLASSES` classes stands for the rest
         // of a large classpath.
         let home = std::path::PathBuf::from(std::env::var("HOME").unwrap());
@@ -228,7 +235,8 @@ fn library_index_survives_a_restart() {
         // The archives that offer nothing, with no class and with the JDK's
         // internal packages alone, are stored as the empty indexes they are.
         let classpath = vec![
-            jar,
+            fixture("java-fixtures.jar"),
+            fixture("kotlin-renamed-facade.jar"),
             directory("classes"),
             directory("classless"),
             directory("internal"),
@@ -254,12 +262,17 @@ fn library_index_survives_a_restart() {
                     |m| matches!(m, FoundSymbol::Library(s) if s.fqn == "com.example.Gauge.builder")
                 )
         );
+        // No archive here has a Kotlin module file, so each one with a class
+        // is searched for Kotlin metadata, once for all processes.
+        let named = CallableLookup::Name("renamed");
+        assert_eq!(kotlin_callables(db.db(), kotlin, named).len(), 1);
         let builds = vlie_stubs::index_builds();
         if phase == "cold" {
             assert!(
                 builds.class_indexes > 0 && builds.symbol_indexes > 0,
                 "{builds:?}"
             );
+            assert_eq!(builds.kotlin_searches, 4, "{builds:?}");
         } else {
             assert_eq!(builds, vlie_stubs::IndexBuilds::default());
         }

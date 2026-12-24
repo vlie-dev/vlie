@@ -219,6 +219,49 @@ fn kotlin_extension_bounds_exclude_a_receiver_that_misses_them() {
     );
 }
 
+/// A call on a value lists the extensions a class around it declares, then
+/// the top-level ones of every file, each with what the receiver decides.
+#[test]
+fn kotlin_member_and_top_level_extensions_are_listed_together() {
+    check(
+        Language::Kotlin,
+        "class S\nclass L<T>\nfun <T> L<T>.put(at: Int, e: T) {}\n\
+         fun <T : S> T.note(e: T) {}\nfun String.put(s: S) {}\n",
+        &[
+            (
+                "class A { fun <T> L<T>.put(e: T) {}\nfun f(l: L<S>) { l.put(|) } }",
+                &["put(at: Int, e: S)", "put(e: S)"],
+            ),
+            (
+                "class A { fun <T> L<T>.put(e: T) {}\nfun f(l: L<S>) { l.put(S()|) } }",
+                &["put(at: Int, e: S)", "put(e: S)"],
+            ),
+            ("fun f(l: L<S>?) { l.put(|) }", &[]),
+            ("fun f(s: S?) { s.note(|) }", &[]),
+            ("fun f(s: S?) { s?.note(|) }", &["note(e: S)"]),
+        ],
+    );
+}
+
+/// Java calls a Kotlin file's functions as static methods of its facade, an
+/// extension's receiver first.
+#[test]
+fn a_java_call_lists_the_methods_of_a_kotlin_facade() {
+    let (offset, text) = cursor("class A { void f() { ToolsKt.shout(|); } }");
+    let mut db = TestDb::new();
+    let tools = "fun String.shout(times: Int) {}\nfun shout(loud: Boolean) {}\n";
+    db.add_file_at("Tools.kt", tools, Language::Kotlin);
+    let file = db.add_file_lang(&text, Language::Java).0;
+    db.seal_workspace();
+    let labels = labels_at(&db, file, offset);
+    assert_eq!(labels.len(), 2, "{labels:?}");
+    assert!(
+        labels.iter().any(|l| l.contains("boolean loud")),
+        "{labels:?}"
+    );
+    assert!(labels.iter().any(|l| l.contains("String")), "{labels:?}");
+}
+
 /// REQ-8778: a library extension reads its type arguments from the receiver,
 /// before and after its arguments are written.
 #[test]

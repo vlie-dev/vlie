@@ -6,7 +6,10 @@
 use std::path::PathBuf;
 
 use vlie_salsa::{JarEntry, VlieDatabase};
-use vlie_stubs::{LibrarySymbolIndex, LibrarySymbolKind, jar_symbol_index};
+use vlie_stubs::{
+    ANY_RECEIVER, LibraryCallableKind, LibrarySymbolIndex, LibrarySymbolKind, jar_callable_index,
+    jar_symbol_index,
+};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -121,4 +124,189 @@ fn a_composite_archive_has_an_index_for_each_source_set() {
     );
     assert!(!common.contains(&"fixture.lib.NonJvmApi".to_string()));
     assert!(of("nonJvmMain").contains(&"fixture.lib.NonJvmApi".to_string()));
+}
+
+/// The callables of `kotlin-callables.jar`, whose sources are beside it.
+fn callables() -> std::sync::Arc<LibrarySymbolIndex> {
+    let db = VlieDatabase::new();
+    let entry = entry_of("kotlin-callables.jar");
+    jar_callable_index(&db, entry.jar_id(&db)).expect("the archive has file facades")
+}
+
+/// Each top-level declaration has an entry of its kind, and an extension
+/// the class its receiver erases to. A private declaration has none, and
+/// neither has a member of a class.
+#[test]
+fn an_archive_offers_its_top_level_declarations_with_erased_receivers() {
+    use LibraryCallableKind::{Function, Property, TypeAlias};
+    let index = callables();
+    let any = Some(ANY_RECEIVER);
+    for (name, kind, receiver, internal) in [
+        ("launch", Function, None, false),
+        ("version", Property, None, false),
+        ("Names", TypeAlias, None, false),
+        ("HiddenNames", TypeAlias, None, true),
+        ("internalLaunch", Function, None, true),
+        ("shout", Function, Some("kotlin.String"), false),
+        ("orDash", Function, Some("kotlin.String"), false),
+        ("head", Property, Some("kotlin.String"), false),
+        ("also2", Function, any, false),
+        ("clampTo", Function, any, false),
+        ("describe", Function, any, false),
+        ("second", Function, Some("kotlin.collections.List"), false),
+        (
+            "swapEnds",
+            Function,
+            Some("kotlin.collections.MutableList"),
+            false,
+        ),
+        (
+            "pair",
+            Function,
+            Some("kotlin.collections.Map.Entry"),
+            false,
+        ),
+        ("open", Function, Some("lib.calls.Box.Lid"), false),
+        ("joined", Function, Some("kotlin.collections.List"), false),
+        ("twice", Function, Some("kotlin.Function0"), false),
+        (
+            "begin",
+            Function,
+            Some("kotlin.coroutines.SuspendFunction0"),
+            false,
+        ),
+        ("first2", Function, Some("kotlin.Array"), false),
+        ("stamp", Function, Some("java.util.Date"), false),
+        ("partOne", Function, None, false),
+        ("partTwo", Function, Some("kotlin.Int"), false),
+    ] {
+        let found: Vec<_> = index
+            .callables()
+            .named(name)
+            .map(|c| (c.package, c.kind, c.receiver, c.internal))
+            .collect();
+        assert_eq!(found, [("lib.calls", kind, receiver, internal)], "{name}");
+    }
+    for absent in ["privateLaunch", "member", "item", "Box", "sumOfInts"] {
+        assert_eq!(index.callables().named(absent).count(), 0, "{absent}");
+    }
+}
+
+/// An entry leads to its declaration: the facade or the part that holds it,
+/// and its index there. Overloads keep their Kotlin name whatever JVM names
+/// they compile to.
+#[test]
+fn an_entry_names_the_member_that_declares_it() {
+    let index = callables();
+    let mut reader =
+        vlie_stubs::JarReader::from_path(&fixture("kotlin-callables.jar")).expect("open");
+    let mut stub_of = |class: &str| {
+        reader
+            .read_class(&format!("{}.class", class.replace('.', "/")))
+            .expect("read the facade")
+    };
+    let jvm_names: Vec<String> = index
+        .callables()
+        .named("total")
+        .map(|c| {
+            assert_eq!(c.facade, "lib.calls.CallablesKt");
+            stub_of(c.facade).members[c.index as usize].name.to_string()
+        })
+        .collect();
+    assert_eq!(jvm_names.len(), 3);
+    for name in ["total", "sumOfInts", "sumOfDoubles"] {
+        assert!(jvm_names.iter().any(|n| n == name), "{jvm_names:?}");
+    }
+    let part = index.callables().named("partTwo").next().expect("partTwo");
+    assert_eq!(part.facade, "lib.calls.Parts__MorePartsKt");
+    let alias = index.callables().named("Names").next().expect("Names");
+    let info = stub_of(alias.facade).kotlin_info.expect("a Kotlin class");
+    assert_eq!(info.type_aliases[alias.index as usize].name, "Names");
+}
+
+/// A lookup by receiver gives the extensions on that very class, by name,
+/// and the generic ones under `Any`.
+#[test]
+fn extensions_are_found_by_their_receiver() {
+    let index = callables();
+    let on = |receiver: &str| -> Vec<&str> {
+        index
+            .callables()
+            .extensions_on(receiver, None)
+            .map(|c| c.name)
+            .collect()
+    };
+    assert_eq!(on("kotlin.String"), ["head", "orDash", "shout"]);
+    assert_eq!(on(ANY_RECEIVER), ["also2", "clampTo", "describe"]);
+    assert_eq!(on("kotlin.collections.List"), ["joined", "second"]);
+    assert_eq!(on("kotlin.collections.Iterable"), ["total", "total"]);
+    assert_eq!(on("kotlin.IntArray"), ["total"]);
+    assert!(on("kotlin.CharSequence").is_empty());
+}
+
+/// An archive without a file facade is not read for callables: a Java
+/// archive, a Kotlin one whose module file lists none, and a JDK. An archive
+/// with a facade is, whichever way it is known: from a module file, from
+/// Kotlin metadata in a class file, and in the built-ins and each source set
+/// of a composite archive.
+#[test]
+fn only_an_archive_that_holds_a_facade_is_read_for_callables() {
+    let db = VlieDatabase::new();
+    let of = |entry: &JarEntry| jar_callable_index(&db, entry.jar_id(&db));
+    let builds = || vlie_stubs::index_builds().symbol_indexes;
+    let before = builds();
+    assert!(of(&entry_of("java-fixtures.jar")).is_none());
+    assert!(of(&entry_of("kotlin-fixtures.jar")).is_none());
+    match vlie_stubs::jdk_jar_entry() {
+        Some(jdk) => assert!(of(jdk).is_none()),
+        None => {
+            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
+        }
+    }
+    assert_eq!(builds(), before);
+    let unmapped = of(&entry_of("coroutines-slice.jar")).expect("DelayKt is a facade");
+    let delay = unmapped.callables().named("delay").next().expect("delay");
+    assert_eq!(delay.package, "kotlinx.coroutines");
+    let stdlib = of(&entry_of("stdlib-slice.jar")).expect("the standard library has facades");
+    let named = |name: &str| {
+        stdlib
+            .callables()
+            .named(name)
+            .map(|c| (c.package, c.receiver))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(named("arrayOfNulls"), [("kotlin", None)]);
+    assert!(named("let").contains(&("kotlin", Some(ANY_RECEIVER))));
+    assert!(named("toList").contains(&("kotlin.collections", Some("kotlin.collections.Iterable"))));
+    let path = fixture("kmplib-metadata-1.0.jar");
+    let hash = entry_of("kmplib-metadata-1.0.jar").hash;
+    let common = of(&JarEntry::source_set_of(path, hash, "commonMain".into()))
+        .expect("commonMain declares a function");
+    assert_eq!(common.callables().named("commonFun").count(), 1);
+    assert_eq!(common.callables().named("nonJvmFun").count(), 0);
+}
+
+/// `kotlin-renamed-facade.jar` has no module file, and `@file:JvmName` gives
+/// its one facade a name of its own. Its declarations are found all the same,
+/// each JVM class its receivers name under the Kotlin key.
+#[test]
+fn a_renamed_facade_without_a_module_file_is_found() {
+    let db = VlieDatabase::new();
+    let entry = entry_of("kotlin-renamed-facade.jar");
+    let index = jar_callable_index(&db, entry.jar_id(&db)).expect("Tools is a facade");
+    let renamed = index.callables().named("renamed").next().expect("renamed");
+    assert_eq!(
+        (renamed.package, renamed.facade),
+        ("lib.tools", "lib.tools.Tools")
+    );
+    assert_eq!(index.callables().named("Row").count(), 1);
+    let on = |receiver| -> Vec<&str> {
+        let found = index.callables().extensions_on(receiver, None);
+        found.map(|c| c.name).collect()
+    };
+    assert_eq!(on("kotlin.Int"), ["plain", "wrapped"]);
+    assert_eq!(on("kotlin.collections.List"), ["platform"]);
+    assert_eq!(on("kotlin.Cloneable"), ["copied"]);
+    assert_eq!(on("java.io.Serializable"), ["saved"]);
+    assert_eq!(on("java.lang.Integer"), [""; 0]);
 }

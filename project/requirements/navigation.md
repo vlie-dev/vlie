@@ -366,7 +366,7 @@ The hover range MUST cover the hovered name token only, not the whole qualified 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/signature.rs]
+- tests: [crates/vlie-service/src/signature/tests.rs]
 
 Signature help MUST return accessible overloads of the callee, including inherited methods and applicable Kotlin extensions, with `activeSignature` set to the best match.
 
@@ -376,7 +376,7 @@ Signature help MUST return accessible overloads of the callee, including inherit
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/signature.rs]
+- tests: [crates/vlie-service/src/signature/tests.rs]
 
 Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 
@@ -501,9 +501,9 @@ Workspace symbol search MUST support exact, prefix, fuzzy (edit distance up to 2
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/workspace_symbols.rs]
+- tests: [crates/vlie-service/src/workspace_symbols.rs, crates/vlie-def/src/source_callables.rs]
 
 When a file changes, only the symbol index of its source root MUST be rebuilt, leaving library symbol indexes untouched.
 
