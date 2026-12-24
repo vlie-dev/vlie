@@ -361,6 +361,9 @@ pub fn register(router: &mut Router<ServerState>) {
                 .filter_map(|f| path_of(&f.uri))
                 .collect();
             state.roots.retain(|root| !removed.contains(root));
+            for root in &removed {
+                crate::sync::remove_folder(state, root);
+            }
             for folder in &params.event.added {
                 if let Some(path) = path_of(&folder.uri)
                     && !state.roots.contains(&path)

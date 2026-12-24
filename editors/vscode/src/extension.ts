@@ -21,7 +21,13 @@ import { protocolUri } from "./library.ts";
 import { retireClient } from "./restart.ts";
 import { executeCommandMiddleware } from "./references.ts";
 import { locateServer, serverEnv } from "./server.ts";
-import { IndexingTracker, statusFor, type ServerState } from "./status.ts";
+import {
+  SYNC_STATUS,
+  WorkspaceStatusTracker,
+  statusFor,
+  type ServerState,
+  type Status,
+} from "./status.ts";
 import {
   SYNC_REFUSED,
   adjustSettings,
@@ -44,8 +50,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   ]);
   status.name = "Vlie";
   status.command = { title: "Show Output", command: "vlie.showOutput" };
-  const show = (state: ServerState, message?: string) => {
-    const s = statusFor(state, message);
+  const render = (s: Status) => {
     status.text = s.text;
     status.detail = s.detail;
     status.busy = s.busy;
@@ -54,10 +59,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         ? vscode.LanguageStatusSeverity.Error
         : vscode.LanguageStatusSeverity.Information;
   };
+  const show = (state: ServerState) => render(statusFor(state));
   context.subscriptions.push(output, status);
 
   let warned = false;
   let crashed = false;
+  let refreshStatus: (() => void) | undefined;
+  let updateStatusFolders: (() => void) | undefined;
 
   const reportExit = () => {
     crashed = true;
@@ -161,7 +169,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
     const trusted = vscode.workspace.isTrusted;
     started = { path: found.path, env: JSON.stringify(config.get("server.env") ?? {}), trusted };
-    const indexing = new IndexingTracker();
+    const workspaceStatus = new WorkspaceStatusTracker((uri) => vscode.Uri.parse(uri).fsPath);
+    const setFolders = () => {
+      workspaceStatus.setFolders(
+        vscode.workspace.workspaceFolders?.map(({ uri }) => uri.fsPath) ?? [],
+      );
+    };
+    setFolders();
+    const refresh = () => render(workspaceStatus.current());
     const references = executeCommandMiddleware(
       {
         asUri: (value: string) => vscode.Uri.parse(value),
@@ -202,9 +217,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       },
       middleware: {
         handleWorkDoneProgress: (token, params, next) => {
-          const change = indexing.update(token, params);
-          if (change) {
-            show(change.state, change.message);
+          if (client === created && workspaceStatus.updateProgress(token, params)) {
+            refreshStatus?.();
           }
           next(token, params);
         },
@@ -251,7 +265,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       clientOptions,
     );
     client = created;
-    created.onRequest(ShowMessageRequest.type, answerMessageRequest);
+    created.onRequest(ShowMessageRequest.type, async (params) => {
+      const answer = await answerMessageRequest(params);
+      if (
+        client === created &&
+        answer?.title === "Show Log" &&
+        params.type === MessageType.Error &&
+        params.actions?.length === 2 &&
+        params.actions[0]?.title === "Show Log" &&
+        params.actions[1]?.title === "Retry"
+      ) {
+        output.show();
+      }
+      return answer;
+    });
+    created.onNotification(SYNC_STATUS, (params: unknown) => {
+      if (client === created && workspaceStatus.updateSync(params)) {
+        refreshStatus?.();
+      }
+    });
     context.subscriptions.push(
       created.onDidChangeState(({ newState }) => {
         if (client !== created) {
@@ -261,7 +293,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           crashed = false;
           show("starting");
         } else if (newState === State.Running) {
-          show("ready");
+          refreshStatus = refresh;
+          updateStatusFolders = setFolders;
+          setFolders();
+          refresh();
           const requests = advertisedRequests(created.initializeResult);
           for (const view of DEBUG_VIEWS) {
             void vscode.commands.executeCommand(
@@ -280,6 +315,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             void vscode.window.showWarningMessage(message);
           }
         } else {
+          refreshStatus = undefined;
+          updateStatusFolders = undefined;
           show(crashed ? "failed" : "stopped");
           for (const view of DEBUG_VIEWS) {
             void vscode.commands.executeCommand("setContext", view.contextKey, false);
@@ -290,6 +327,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     try {
       await created.start();
     } catch (error) {
+      refreshStatus = undefined;
+      updateStatusFolders = undefined;
       show("failed");
       output.error(String(error));
     }
@@ -303,6 +342,8 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const replaceNow = async (): Promise<void> => {
     const old = client;
     client = undefined;
+    refreshStatus = undefined;
+    updateStatusFolders = undefined;
     if (old) {
       await retireClient(
         {
@@ -320,6 +361,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const replaceClient = (): Promise<void> => (replacing = replacing.then(replaceNow, replaceNow));
 
   context.subscriptions.push(
+    vscode.workspace.onDidChangeWorkspaceFolders(() => {
+      updateStatusFolders?.();
+      refreshStatus?.();
+    }),
     // The process restart; the server's own `vlie.restart` only reindexes.
     vscode.commands.registerCommand("vlie.restartServer", replaceClient),
     vscode.commands.registerCommand("vlie.showOutput", () => output.show()),

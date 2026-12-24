@@ -2,7 +2,7 @@
 id: SPC-0268
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-24
 states:
   [
     REQ-9837,
@@ -57,15 +57,15 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 `executeCommandProvider` advertises the exact `COMMANDS` table that `workspace/executeCommand` dispatches; any unregistered command name returns `-32602 InvalidParams`. Editor-specific commands belong to each editor integration under `editors/<editor>/`, not to `vlie-lsp`'s command registry.
 
-| Command                    | Arguments                    | Behavior                                                                                                                                                                                                                  |
-| -------------------------- | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vlie.sync`                | `[documentUri?]`             | Checks `ServerState::is_folder_trusted` for each target folder: logs the trust refusal and starts no build for untrusted folders (`REQ-0756`); emits `SyncAccepted` for trusted folders and reloads once after all finish |
-| `vlie.restart`             | none                         | Emits `RestartRequested` to re-index from disk on the main loop, preserving open-document overlays                                                                                                                        |
-| `vlie.showReferences`      | `[uri, position, locations]` | Returns `arguments[2]` (the location array) when invoked on the server                                                                                                                                                    |
-| `vlie.openBuildFile`       | `[documentUri?]`             | Finds the folder's Gradle/Maven build file and opens it via `window/showDocument` (or fails with `RequestFailed`)                                                                                                         |
-| `vlie.explainActionKind`   | `[codeActionKind]`           | Displays the kind's explanation via `window/showMessage` (`Info`), or returns `InvalidParams` if unsupported                                                                                                              |
-| `vlie.applyCodeAction`     | `[ResolveData]`              | Recomputes the validated edit on the current document and sends `workspace/applyEdit` (`REQ-9941`)                                                                                                                        |
-| `vlie.completion.accepted` | `[SymbolId]`                 | Records the symbol in the session recency list (`SPC-0300`) and returns `null`; a missing or malformed argument is refused with `InvalidParams`.                                                                          |
+| Command                    | Arguments                    | Behavior                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie.sync`                | `[documentUri?]`             | Checks `ServerState::is_folder_trusted` for each target folder: logs the trust refusal and starts no build for untrusted folders (`REQ-0756`); emits `SyncAccepted` for trusted folders and reloads once all syncs finish if at least one publishes a model. Completion notices and retry are defined in `SPC-0264`. |
+| `vlie.restart`             | none                         | Emits `RestartRequested` to re-index from disk on the main loop, preserving open-document overlays                                                                                                                                                                                                                   |
+| `vlie.showReferences`      | `[uri, position, locations]` | Returns `arguments[2]` (the location array) when invoked on the server                                                                                                                                                                                                                                               |
+| `vlie.openBuildFile`       | `[documentUri?]`             | Finds the folder's Gradle/Maven build file and opens it via `window/showDocument` (or fails with `RequestFailed`)                                                                                                                                                                                                    |
+| `vlie.explainActionKind`   | `[codeActionKind]`           | Displays the kind's explanation via `window/showMessage` (`Info`), or returns `InvalidParams` if unsupported                                                                                                                                                                                                         |
+| `vlie.applyCodeAction`     | `[ResolveData]`              | Recomputes the validated edit on the current document and sends `workspace/applyEdit` (`REQ-9941`)                                                                                                                                                                                                                   |
+| `vlie.completion.accepted` | `[SymbolId]`                 | Records the symbol in the session recency list (`SPC-0300`) and returns `null`; a missing or malformed argument is refused with `InvalidParams`.                                                                                                                                                                     |
 
 The main-loop handler for `RestartRequested` calls `ServerState::reload` (`REQ-1305`).
 

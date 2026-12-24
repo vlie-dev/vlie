@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { IndexingTracker, statusFor } from "../src/status.ts";
+import { IndexingTracker, WorkspaceStatusTracker, statusFor } from "../src/status.ts";
 
 describe("the language status item (REQ-0901)", () => {
   it("shows a busy item while the server starts", () => {
@@ -35,6 +35,78 @@ describe("the language status item (REQ-0901)", () => {
       busy: false,
       severity: "error",
     });
+  });
+});
+
+describe("workspace sync status (REQ-0901)", () => {
+  const first = "/first folder";
+  const second = "/second";
+  const failure = { folderUri: "file:///first%20folder", status: "failed" };
+  const create = () => {
+    const tracker = new WorkspaceStatusTracker((uri) =>
+      new URL(uri).pathname.replaceAll("%20", " "),
+    );
+    tracker.setFolders([first, second]);
+    return tracker;
+  };
+
+  it("keeps a folder's failure visible through indexing, another folder's success, and cancellation", () => {
+    const tracker = create();
+    tracker.updateSync(failure);
+    tracker.updateSync({ folderUri: "file:///second", status: "failed" });
+    expect(tracker.current().detail).toBe("/first folder, /second");
+    tracker.updateProgress(1, { kind: "begin", title: "Indexing", message: "Reading sources" });
+    tracker.updateSync({ folderUri: "file:///second", status: "succeeded" });
+    tracker.updateSync({ ...failure, status: "cancelled" });
+    expect(tracker.current()).toEqual({
+      text: "Vlie: Sync failed",
+      detail: first,
+      severity: "error",
+      busy: false,
+    });
+    tracker.updateProgress(1, { kind: "end" });
+    expect(tracker.current().text).toBe("Vlie: Sync failed");
+  });
+
+  it("returns to the current indexing status when an incomplete sync clears the failure", () => {
+    const tracker = create();
+    tracker.updateSync(failure);
+    tracker.updateProgress(1, { kind: "begin", title: "Indexing", message: "Reading sources" });
+    tracker.updateSync({ ...failure, status: "incomplete" });
+    expect(tracker.current()).toMatchObject({
+      text: "Vlie: Indexing",
+      detail: "Reading sources",
+      busy: true,
+    });
+    tracker.updateProgress(1, { kind: "end" });
+    expect(tracker.current().text).toBe("Vlie: Ready");
+  });
+
+  it("forgets removed folders and ignores their late outcomes", () => {
+    const tracker = create();
+    tracker.updateSync(failure);
+    tracker.setFolders([second]);
+    expect(tracker.updateSync(failure)).toBe(false);
+    expect(tracker.current().text).toBe("Vlie: Ready");
+    tracker.setFolders([first, second]);
+    expect(tracker.current().text).toBe("Vlie: Ready");
+    tracker.updateSync(failure);
+    expect(tracker.current().text).toBe("Vlie: Sync failed");
+  });
+
+  it.each([
+    null,
+    "failed",
+    { status: "failed" },
+    { ...failure, folderUri: 42 },
+    { ...failure, folderUri: "file://relative/path" },
+    { ...failure, folderUri: "file:///first%ZZfolder" },
+    { ...failure, folderUri: "file:///first%20folder?query" },
+    { ...failure, status: "unknown" },
+  ])("ignores malformed status %j", (params) => {
+    const tracker = create();
+    expect(tracker.updateSync(params)).toBe(false);
+    expect(tracker.current().text).toBe("Vlie: Ready");
   });
 });
 

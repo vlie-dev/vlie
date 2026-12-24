@@ -6,6 +6,8 @@
 import ast
 import json
 from pathlib import Path
+import shutil
+import subprocess
 import tomllib
 import unittest
 
@@ -22,8 +24,14 @@ class Clients(unittest.TestCase):
             self.assertIn(item, plugin)
         for item in ("configs.vlie", "'vlie', 'lsp'", "'java', 'kotlin'",
                      ".vlie.toml", "build.gradle", "pom.xml", ".git",
-                     "vim.lsp.commands['vlie.showReferences']", "locations_to_items"):
+                     "vim.lsp.commands['vlie.showReferences']", "locations_to_items",
+                     "['window/showMessageRequest'] = show_message_request"):
             self.assertIn(item, lua)
+
+    @unittest.skipUnless(shutil.which("nvim"), "Neovim is required for the headless action test")
+    def test_neovim_sync_actions(self):
+        subprocess.run(["nvim", "--headless", "-u", "NONE", "-l", "neovim/test/sync-actions.lua"],
+                       cwd=ROOT, timeout=10, check=True)
 
     def test_emacs(self):
         elisp = (ROOT / "emacs/vlie.el").read_text()
