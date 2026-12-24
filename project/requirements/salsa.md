@@ -62,7 +62,7 @@ A Salsa input, tracked struct, or query result MUST NOT hold a `SyntaxNode`; a `
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs]
+- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-analysis/src/incremental_property.rs]
 
 A change of availability level MUST NOT invalidate any memoized query result.
 
@@ -104,7 +104,7 @@ Because Salsa backdates query memos using `PartialEq`, a manual implementation t
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/reparse.rs, crates/vlie-parser/src/queries.rs, crates/vlie-analysis/src/lib.rs, tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt]
+- tests: [crates/vlie-parser/src/parser/reparse.rs, crates/vlie-parser/src/queries.rs, crates/vlie-analysis/src/incremental_property.rs, tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt]
 
 After any input mutation, a query result computed incrementally MUST equal the result a fresh database computes on the post-mutation state., high)
 

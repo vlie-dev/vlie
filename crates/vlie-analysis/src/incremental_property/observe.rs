@@ -1,21 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Incremental analysis must agree with a fresh database on the edited
-//! source. Check intermediate queries too. A change to a type's superclass
-//! can leave the diagnostics unchanged even when a stale memo still names
-//! the old superclass.
+//! What one file's analysis answers, as text.
 
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
-use salsa::Setter as _;
-use vlie_common::{ContentHash, FileId, Language};
+use vlie_common::{FileId, Language};
 use vlie_hir::{BindingId, Expr, FunctionLoc, ItemLoc};
 use vlie_resolve::{CompletionCandidateKind, Namespace, ResolvedName, WrittenSupertypes};
 use vlie_salsa::{Db, SourceFile, TestDb, TypeId};
 
-use super::all_diagnostics;
+use super::render::{observe_inference, render_origin};
+use crate::all_diagnostics;
 
 fn path(db: &dyn Db, file: FileId) -> String {
     db.lookup_file(file)
@@ -49,11 +45,12 @@ fn binding_site<'db>(db: &'db dyn Db, owner: FunctionLoc<'db>, id: BindingId<'db
 
 fn type_name<'db>(db: &'db dyn Db, ty: TypeId<'db>) -> String {
     let fqn = ty.fqn(db);
-    let file = match ty.origin(db) {
-        vlie_salsa::DeclOrigin::Source(file) => path(db, file),
-        origin => format!("{origin:?}"),
-    };
-    format!("{}.{} in {file}", fqn.package, fqn.class_path.join("."))
+    format!(
+        "{}.{} in {}",
+        fqn.package,
+        fqn.class_path.join("."),
+        render_origin(db, &ty.origin(db))
+    )
 }
 
 /// Compare declaration sites and owners across databases, avoiding Salsa
@@ -223,9 +220,15 @@ fn observe_names<'db>(
     }
 }
 
-/// Observe diagnostics, every function and Kotlin class initialization
-/// scope, and the supertype chains on which member resolution depends.
-fn observe(db: &TestDb, sf: SourceFile) -> Vec<String> {
+/// Observe the analysis of `sf` at several layers, not just the top.
+///
+/// `all_diagnostics` alone is too coarse an observable: a stale memo can be
+/// wrong without changing any reported diagnostic for a given input, as a
+/// falsely backdated `TypeDecl` does while `parameterized_supertypes` shows
+/// it. So the observable holds the diagnostics, the names every function and
+/// Kotlin class initialization scope sees, the supertype chains on which
+/// member resolution depends, and the inference of every function.
+pub(super) fn observe(db: &TestDb, sf: SourceFile) -> Vec<String> {
     let mut out: Vec<String> = all_diagnostics(db.db(), sf)
         .iter()
         .map(|d| format!("diag {:?}@{:?}:{}", d.kind, d.range, d.message()))
@@ -275,186 +278,16 @@ fn observe(db: &TestDb, sf: SourceFile) -> Vec<String> {
             vlie_infer::parameterized_supertypes(db.db(), vlie_def::ClassViewKey::POOL, ty)
                 .iter()
                 .map(|s| match s.kind(db.db()) {
-                    vlie_types::TypeKind::Applied { base, .. } => {
-                        base.fqn(db.db()).class_path.join(".")
-                    }
+                    vlie_types::TypeKind::Applied { base, .. } => format!(
+                        "{}@{}",
+                        base.fqn(db.db()).class_path.join("."),
+                        render_origin(db.db(), &base.origin(db.db()))
+                    ),
                     other => format!("{other:?}"),
                 })
                 .collect();
         out.push(format!("supers {}: {}", name.as_str(), chain.join(",")));
     }
+    observe_inference(db, sf, &mut out);
     out
-}
-
-fn compare_edit(
-    name: &str,
-    language: Language,
-    before: &str,
-    after: &str,
-    dependencies: &[&str],
-) -> (Vec<String>, Vec<String>) {
-    let setup = |text| {
-        let mut db = TestDb::new();
-        for dep in dependencies {
-            db.add_java(dep);
-        }
-        let sf = db.add_file_lang(text, language).0;
-        db.seal_workspace();
-        (db, sf)
-    };
-    let (mut db, sf) = setup(before);
-    let warmed = observe(&db, sf);
-    let edited: Arc<str> = Arc::from(after);
-    sf.set_content(db.db_mut()).to(edited.clone());
-    sf.set_content_hash(db.db_mut())
-        .to(ContentHash::of(&edited));
-    let incremental = observe(&db, sf);
-    let (fresh_db, fresh_sf) = setup(after);
-    let fresh = observe(&fresh_db, fresh_sf);
-    assert_eq!(
-        incremental, fresh,
-        "[{name}] incremental mismatch on {after}"
-    );
-    (warmed, incremental)
-}
-
-fn assert_incremental_matches_fresh(name: &str, before: &str, after: &str) {
-    compare_edit(name, Language::Java, before, after, &[]);
-}
-
-#[test]
-fn body_edit() {
-    assert_incremental_matches_fresh(
-        "body edit",
-        "class A { int f() { return 1; } }",
-        "class A { int f() { int x = 2; return x; } }",
-    );
-}
-
-#[test]
-fn extends_clause_change() {
-    assert_incremental_matches_fresh(
-        "extends change",
-        "class P { int v() { return 1; } } class Q {} class C extends P { int u() { return v(); } }",
-        "class P { int v() { return 1; } } class Q {} class C extends Q { int u() { return v(); } }",
-    );
-}
-
-#[test]
-fn method_added() {
-    assert_incremental_matches_fresh(
-        "method added",
-        "class A { int f() { return g(); } }",
-        "class A { int f() { return g(); } int g() { return 1; } }",
-    );
-}
-
-#[test]
-fn method_removed() {
-    assert_incremental_matches_fresh(
-        "method removed",
-        "class A { int f() { return g(); } int g() { return 1; } }",
-        "class A { int f() { return g(); } }",
-    );
-}
-
-#[test]
-fn signature_changed() {
-    assert_incremental_matches_fresh(
-        "signature changed",
-        "class A { int g(int x) { return x; } int f() { return g(1); } }",
-        "class A { int g(String x) { return 0; } int f() { return g(1); } }",
-    );
-}
-
-#[test]
-fn field_type_changed() {
-    assert_incremental_matches_fresh(
-        "field type changed",
-        "class A { int v = 1; int f() { return v; } }",
-        "class A { String v = \"s\"; int f() { return v; } }",
-    );
-}
-
-#[test]
-fn same_name_binding_changes_site() {
-    let (before, after) = compare_edit(
-        "binding",
-        Language::Java,
-        "class A { int f() { int x = 1; return x; } }",
-        "class A { int f() { int spare = 0; int x = 1; return x; } }",
-        &[],
-    );
-    let site = |lines: Vec<String>| {
-        lines
-            .into_iter()
-            .find(|line| line.starts_with("lookup Value x local x@"))
-            .expect("target of x")
-    };
-    assert_ne!(site(before), site(after));
-}
-
-#[test]
-fn explicit_import_changes_owner() {
-    let (before, after) = compare_edit(
-        "import",
-        Language::Java,
-        "import p.Box; class A { void f() { Box.use(); } }",
-        "import q.Box; class A { void f() { Box.use(); } }",
-        &[
-            "package p; public class Box {}",
-            "package q; public class Box {}",
-        ],
-    );
-    assert!(
-        before
-            .iter()
-            .any(|s| s.contains("lookup Type Box type p.Box"))
-    );
-    assert!(
-        after
-            .iter()
-            .any(|s| s.contains("visible Type Box type q.Box"))
-    );
-}
-
-#[test]
-fn class_initializer_changes_parameter() {
-    let (before, after) = compare_edit(
-        "initializer",
-        Language::Kotlin,
-        "class C(seed: Int) { val n = seed }",
-        "class C(other: Int) { val n = seed }",
-        &[],
-    );
-    assert!(
-        before
-            .iter()
-            .any(|s| s.contains("lookup Value seed local seed@") && s.contains("ClassInit"))
-    );
-    assert!(after.iter().any(|s| s == "lookup Value seed  / "));
-}
-
-#[test]
-fn script_changes_declaration_order() {
-    let (before, after) = compare_edit(
-        "script",
-        Language::KotlinScript,
-        "val seed = 1\nfun helper() = seed\nfun read() = helper()",
-        "fun helper() = seed\nval seed = 2\nfun read() = helper()",
-        &[],
-    );
-    for (observations, index) in [(before, 0), (after, 1)] {
-        assert!(
-            observations
-                .iter()
-                .any(|s| s.starts_with("lookup Value seed script property")
-                    && s.ends_with(&format!("#{index}")))
-        );
-        assert!(
-            observations
-                .iter()
-                .any(|s| s.starts_with("visible Value helper item"))
-        );
-    }
 }
