@@ -4128,10 +4128,12 @@ pub(super) fn resolve_call_signature<'db>(
             let candidates: Vec<_> = names
                 .iter()
                 .filter_map(|name| {
-                    Some(Candidate {
+                    let mut candidate = Candidate {
                         called_on: Some(recv),
                         ..Candidate::of(ctx, name, site)?
-                    })
+                    };
+                    super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr_id, args);
+                    Some(candidate)
                 })
                 .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
                 .collect();

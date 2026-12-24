@@ -1,0 +1,8 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=29700290e640dbbe NAMED_PARAMETER_NOT_FOUND@2:52
+fun joinWithUnknownName() = listOf(1).joinToString(sep = "a")
+                                                      // ^ K11004
+
+## Diagnostics
+  (count: 1)
+K11004    KUnknownNamedArgument                No parameter named 'sep' found on 'joinToString'. Use the correct parameter name, or a positional argument.  2:58..2:61    ""a""

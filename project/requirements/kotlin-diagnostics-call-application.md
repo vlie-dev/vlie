@@ -33,7 +33,7 @@ Where a constructible class shares the callee's name, its constructors are candi
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceStringDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceCharDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceFirstDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceExplicitArgumentIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibSplitVarargDefaultsAreClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReorderedArgumentsAreClean.kt, tests/diagnostics/kotlin/11-call-application/SourceOverloadsWithDefaultsAreClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibDefaultWithWrongTypeIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/DefaultCallWithUnknownInitializer.kt, tests/diagnostics/kotlin/10-type-inference/GenericBoundFailureBesideOtherArity.kt, tests/pipeline/kotlin/01-expressions/expr_multiline_type_arguments.kt]
+- tests: [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceStringDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceCharDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceFirstDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReplaceExplicitArgumentIsClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibSplitVarargDefaultsAreClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibReorderedArgumentsAreClean.kt, tests/diagnostics/kotlin/11-call-application/SourceOverloadsWithDefaultsAreClean.kt, tests/diagnostics/kotlin/11-call-application/StdlibDefaultWithWrongTypeIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/DefaultCallWithUnknownInitializer.kt, tests/diagnostics/kotlin/10-type-inference/GenericBoundFailureBesideOtherArity.kt, tests/pipeline/kotlin/01-expressions/expr_multiline_type_arguments.kt, tests/diagnostics/kotlin/11-call-application/StringReplaceTextDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StringReplaceCharDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StringReplaceFirstDefaultIsClean.kt, tests/diagnostics/kotlin/11-call-application/StringReplaceExplicitIsClean.kt, tests/diagnostics/kotlin/11-call-application/GenericLibraryCallWithOneArityMatch.kt]
 
 When no candidate of a scope-resolved Kotlin call passes applicability on the mapped argument types, type inference MUST report K11003 InapplicableCandidate if a non-generic candidate or multiple generic candidates match the arity. If just one generic candidate matches the arity, generic inference owns constraint diagnostics. A scope-resolved Kotlin candidate whose supplied arguments map to its value parameters MUST remain eligible when all unbound parameters are defaulted or empty varargs.
 
@@ -41,9 +41,9 @@ When no candidate of a scope-resolved Kotlin call passes applicability on the ma
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentSecondArgIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/UnknownNamedArgumentSecondArgIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/LibraryExtensionUnknownNamedArgumentIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/LibraryExtensionNamedArgumentsAreClean.kt]
 
 When a named argument's label matches no declared parameter of the single Kotlin candidate of a call, the type inference MUST report K11004 UnknownNamedArgument.
 
@@ -51,9 +51,9 @@ When a named argument's label matches no declared parameter of the single Kotlin
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwiceByNameIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwiceOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwicePositionalThenNamedIsFlagged.kt]
+- tests: [tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwiceByNameIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwiceOnMemberIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/ArgumentPassedTwicePositionalThenNamedIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/LibraryExtensionRepeatedNamedArgumentIsFlagged.kt, tests/diagnostics/kotlin/11-call-application/LibraryExtensionNamedArgumentsAreClean.kt]
 
 When a named argument in a Kotlin call targets a parameter already bound by a positional or another named argument, the type inference MUST report K11005 ArgumentPassedTwice.
 

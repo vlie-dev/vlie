@@ -2704,9 +2704,7 @@ fn kt_candidate_language<'db>(
     ctx.db.lookup_file(file).map(|sf| sf.language(ctx.db))
 }
 
-/// The value parameters of a call candidate Kotlin source declares, or `None`
-/// for one another language or a class file declares (see
-/// [`kt_candidate_is_java_source`]) and for one that isn't a function.
+/// The value parameters of a Kotlin source function.
 pub(super) fn kt_candidate_params<'db>(
     ctx: &InferenceContext<'db>,
     candidate: &ResolvedName<'db>,
@@ -2769,7 +2767,10 @@ pub(super) fn diagnose_kt_named_arguments<'db>(
 
     let named_candidates: Vec<Vec<KotlinValueParam>> = candidates
         .iter()
-        .filter_map(|c| kt_candidate_params(ctx, c))
+        .filter_map(|c| {
+            kt_candidate_params(ctx, c)
+                .or_else(|| super::extension::library_value_parameters(ctx, c))
+        })
         .collect();
 
     // A positional argument may follow named ones only while each of them
@@ -4926,8 +4927,8 @@ fn kotlin_specificity_rank(candidate: &Candidate<'_>) -> (bool, usize) {
 ///
 /// For Kotlin, candidates with identical parameter lists and variable arity
 /// are collapsed first. Distinct overloads whose signatures become identical
-/// through default argument mapping still compete. Then exactly one
-/// candidate is more specific than every other.
+/// through argument mapping still compete. Equivalent library extensions
+/// can share a signature when receiver and parameter specificity tie.
 fn has_unique_most_specific<'db>(
     ctx: &InferenceContext<'db>,
     phase: Phase,
@@ -4937,13 +4938,21 @@ fn has_unique_most_specific<'db>(
     if super::flow::is_java(ctx) {
         return java_most_specific(ctx, phase, applicable, args).is_some();
     }
+    let library_extension = |candidate: &Candidate<'db>| {
+        super::extension::library_value_parameters(ctx, &candidate.name).is_some()
+    };
     let mut distinct: Vec<&Candidate<'db>> = Vec::new();
     for cand in applicable {
         if !distinct.iter().any(|d| {
             kotlin_specificity_rank(d).0 == kotlin_specificity_rank(cand).0
                 && d.params == cand.params
                 && (d.name == cand.name
-                    || (d.kotlin_mapping.is_none() && cand.kotlin_mapping.is_none()))
+                    || (d.kotlin_mapping.is_none() && cand.kotlin_mapping.is_none())
+                    || (kotlin_specificity_rank(d) == kotlin_specificity_rank(cand)
+                        && library_extension(d)
+                        && library_extension(cand)
+                        && more_specific(ctx, d, cand, phase, args)
+                        && more_specific(ctx, cand, d, phase, args)))
         }) {
             distinct.push(cand);
         }
