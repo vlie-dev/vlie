@@ -23,8 +23,8 @@ use super::{
     CompletionItem, CompletionKind, Imports, Site, locals, members, method_snippet, name_score,
 };
 use crate::callables::{CallableLookup, CallableTarget, KotlinCallable, kotlin_callables};
-use crate::hover::{param_text, type_ref_text};
 use crate::navigation::{def_target, file_package, type_decl};
+use crate::render::{param_text, type_ref_text};
 use crate::symbol::SymbolId;
 
 /// The rank of a declaration the file already sees.

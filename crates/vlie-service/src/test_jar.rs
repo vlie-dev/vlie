@@ -63,6 +63,14 @@ pub(crate) fn nameless_box(
     text: &str,
     source: Option<&str>,
 ) -> (TestDb, SourceFile, tempfile::TempDir) {
+    nameless_box_in(text, source, vlie_common::Language::Java)
+}
+
+pub(crate) fn nameless_box_in(
+    text: &str,
+    source: Option<&str>,
+    language: vlie_common::Language,
+) -> (TestDb, SourceFile, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let jar = dir.path().join("box.jar");
     let options = zip::write::SimpleFileOptions::default();
@@ -78,7 +86,7 @@ pub(crate) fn nameless_box(
         zip.finish().unwrap();
     }
     let mut db = TestDb::new();
-    let file = db.add_java(text).0;
+    let file = db.add_file_lang(text, language).0;
     db.seal_workspace();
     let entry = vlie_salsa::JarEntry::new(jar, [37u8; 16]);
     let classpath = vlie_salsa::ClasspathInput::new(db.db(), vec![entry].into());

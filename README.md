@@ -36,6 +36,10 @@ the source languages Vlie supports.
 | Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                | Broader refactoring support and more verified installation environments       |
 | CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility       | Broader extension APIs and framework modeling                                 |
 
+Hover, signature help, and generated library documents share declaration formatting.
+Kotlin signatures display platform nullability, mutable properties, extension receivers,
+modifiers, default-value markers, variadic parameters, and primitive arrays.
+
 Kotlin analysis honors Java source nullability annotations on record accessors,
 including accessors that return a varargs component's array. Kotlin overload
 resolution follows applicable receiver and import scopes, including functions

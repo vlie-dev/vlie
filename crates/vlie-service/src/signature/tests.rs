@@ -28,7 +28,7 @@ fn a_library_signature_shows_source_names_or_else_types() {
     let constructor = "import p.Box;\nclass U { void f() { new Box(\"a\", 1); } }";
     assert_eq!(
         nameless_labels(method, "box.put(", None),
-        ["put(String, int)"]
+        ["void put(String, int)"]
     );
     assert_eq!(
         nameless_labels(constructor, "new Box(", None),
@@ -37,7 +37,7 @@ fn a_library_signature_shows_source_names_or_else_types() {
     let source = Some(crate::test_jar::BOX_SOURCE);
     assert_eq!(
         nameless_labels(method, "box.put(", source),
-        ["put(String key, int count)"]
+        ["void put(String key, int count)"]
     );
     assert_eq!(
         nameless_labels(constructor, "new Box(", source),
@@ -82,19 +82,34 @@ fn a_call_lists_the_library_extensions_in_scope() {
         kotlin_labels(&[&text], call)
     };
     let shout = "import lib.calls.shout";
-    assert_eq!(calls(shout, "\"a\".shout("), ["shout()"]);
+    assert_eq!(calls(shout, "\"a\".shout("), ["fun String.shout(): String"]);
     let alias = "import lib.calls.shout as yell";
-    assert_eq!(calls(alias, "\"a\".yell("), ["shout()"]);
-    assert_eq!(calls("import lib.calls.*", "\"a\".shout("), ["shout()"]);
+    assert_eq!(calls(alias, "\"a\".yell("), ["fun String.shout(): String"]);
+    assert_eq!(
+        calls("import lib.calls.*", "\"a\".shout("),
+        ["fun String.shout(): String"]
+    );
     let total = "import lib.calls.total";
-    assert_eq!(calls(total, "listOf(1).total("), ["total()"]);
+    assert_eq!(
+        calls(total, "listOf(1).total("),
+        ["fun Iterable<Int>.total(): Int"]
+    );
     let clamp = "import lib.calls.clampTo";
-    assert_eq!(calls(clamp, "1.clampTo("), ["clampTo(limit: Int)"]);
-    assert_eq!(calls("", "\"a\".let("), ["let(block: (String) -> R)"]);
+    assert_eq!(
+        calls(clamp, "1.clampTo("),
+        ["fun Int.clampTo(limit: Int): Int"]
+    );
+    assert_eq!(
+        calls("", "\"a\".let("),
+        ["inline fun <R> String.let(block: (String) -> R): R"]
+    );
     assert_eq!(calls("", "\"a\".shout("), [""; 0]);
     let nullable = "import lib.calls.*\nval s: String? = null";
-    assert_eq!(calls(nullable, "s?.shout("), ["shout()"]);
-    assert_eq!(calls(nullable, "s.orDash("), ["orDash()"]);
+    assert_eq!(calls(nullable, "s?.shout("), ["fun String.shout(): String"]);
+    assert_eq!(
+        calls(nullable, "s.orDash("),
+        ["fun String?.orDash(): String"]
+    );
 }
 
 /// REQ-1369, REQ-1370: a call whose arguments aren't typed yet lists the
@@ -159,7 +174,7 @@ fn a_top_level_call_lists_the_overloads_of_every_file() {
     let library = "package u\nimport lib.calls.launch\nfun f() { launch(1) }\n";
     assert_eq!(
         kotlin_labels(&[library], " launch("),
-        ["launch(count: Int)"]
+        ["fun launch(count: Int): Int"]
     );
 }
 
@@ -233,7 +248,11 @@ fn an_extension_is_listed_only_for_a_receiver_it_takes() {
         "with(\"\") { present() }",
     ] {
         let text = format!("package u\nimport lib.tools.present\nfun f(x: String?) {{ {body} }}\n");
-        assert_eq!(kotlin_labels(&[&text], "present("), ["present()"], "{body}");
+        assert_eq!(
+            kotlin_labels(&[&text], "present("),
+            ["fun String.present(): String"],
+            "{body}"
+        );
     }
 }
 

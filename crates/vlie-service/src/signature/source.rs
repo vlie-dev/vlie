@@ -20,7 +20,7 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 use super::{Arguments, Signature, SignatureHelp, argument_name, best_fit, render_signature};
-use crate::hover::TypeArguments;
+use crate::render::TypeArguments;
 
 /// Whom a call names, as far as its syntax tells.
 #[derive(Clone, Debug, PartialEq, Eq)]

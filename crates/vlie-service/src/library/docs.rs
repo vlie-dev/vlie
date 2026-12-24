@@ -171,16 +171,22 @@ pub(super) fn member_id(
     member: &MemberStub,
     rendered: Option<Language>,
 ) -> Option<FileAstId> {
-    if rendered.is_none() {
+    if rendered != Some(Language::Java) {
+        let exact = rendered == Some(Language::Kotlin);
         match &member.kotlin_info {
             Some(KotlinMemberInfo::Function(function)) => {
                 return unique(items.iter().filter_map(|item| match item {
                     MemberItem::Method(f)
                         if f.name.as_str() == function.name.as_str()
-                            && kotlin_parameters_match(&f.params, &function.value_parameters)
+                            && kotlin_parameters_match(
+                                &f.params,
+                                &function.value_parameters,
+                                exact,
+                            )
                             && receiver_matches(
                                 f.receiver_type.as_ref(),
                                 function.receiver.as_ref(),
+                                exact,
                             ) =>
                     {
                         Some(f.ast_id)
@@ -191,7 +197,11 @@ pub(super) fn member_id(
             Some(KotlinMemberInfo::Constructor(constructor)) => {
                 return unique(items.iter().filter_map(|item| match item {
                     MemberItem::Constructor(c)
-                        if kotlin_parameters_match(&c.params, &constructor.value_parameters) =>
+                        if kotlin_parameters_match(
+                            &c.params,
+                            &constructor.value_parameters,
+                            exact,
+                        ) =>
                     {
                         Some(c.ast_id)
                     }
@@ -205,6 +215,7 @@ pub(super) fn member_id(
                             && receiver_matches(
                                 p.receiver_type.as_ref(),
                                 property.receiver.as_ref(),
+                                exact,
                             ) =>
                     {
                         Some(p.ast_id)
@@ -247,9 +258,9 @@ fn unique<T>(mut matches: impl Iterator<Item = T>) -> Option<T> {
     matches.next().is_none().then_some(first)
 }
 
-fn receiver_matches(written: Option<&TypeRef>, metadata: Option<&KotlinType>) -> bool {
+fn receiver_matches(written: Option<&TypeRef>, metadata: Option<&KotlinType>, exact: bool) -> bool {
     match (written, metadata) {
-        (Some(written), Some(ty)) => kotlin_type_matches(written, ty),
+        (Some(written), Some(ty)) => declaration_type_matches(written, ty, exact),
         (None, None) => true,
         _ => false,
     }
@@ -258,15 +269,27 @@ fn receiver_matches(written: Option<&TypeRef>, metadata: Option<&KotlinType>) ->
 fn kotlin_parameters_match(
     written: &[vlie_def::ParamItem],
     metadata: &[KotlinValueParameter],
+    exact: bool,
 ) -> bool {
     written.len() == metadata.len()
         && written.iter().zip(metadata).all(|(param, meta)| {
             param.name.as_str() == meta.name.as_str()
-                && kotlin_type_matches(
+                && declaration_type_matches(
                     &param.type_ref,
                     meta.vararg_element_type.as_ref().unwrap_or(&meta.ty),
+                    exact,
                 )
         })
+}
+
+fn declaration_type_matches(written: &TypeRef, metadata: &KotlinType, exact: bool) -> bool {
+    if exact {
+        let decoded = vlie_def::kotlin_metadata_type_ref(metadata);
+        crate::render::source_type_text(written, true)
+            == crate::render::source_type_text(&decoded, true)
+    } else {
+        kotlin_type_matches(written, metadata)
+    }
 }
 
 fn kotlin_type_matches(written: &TypeRef, metadata: &KotlinType) -> bool {
@@ -278,7 +301,7 @@ fn kotlin_type_matches(written: &TypeRef, metadata: &KotlinType) -> bool {
     let function_class = written.function_class();
     let written = function_class.as_ref().unwrap_or(written);
     let name = match written {
-        TypeRef::Primitive(_) => crate::hover::type_ref_text(written, true),
+        TypeRef::Primitive(_) => crate::render::type_ref_text(written, true),
         _ => super::source_type_name(written),
     };
     [Some(metadata), metadata.abbreviation.as_deref()]

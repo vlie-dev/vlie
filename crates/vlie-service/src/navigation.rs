@@ -124,14 +124,19 @@ fn symbols_at<'db>(
         return vec![symbol];
     }
     if level == AvailabilityLevel::FullSemantic {
-        let symbols = in_body(db, file, &token, overloads);
+        let lookup = if overloads {
+            BodyLookup::Overloads
+        } else {
+            BodyLookup::Declared
+        };
+        let symbols = in_body(db, file, &token, lookup);
         if !symbols.is_empty() {
             return symbols;
         }
     }
     class_type_parameter(db, file, &token)
         .or_else(|| in_header(db, file, &token))
-        .or_else(|| imported_member(db, file, &token))
+        .or_else(|| imported_member(db, file, &token, false))
         .into_iter()
         .collect()
 }
@@ -213,14 +218,23 @@ fn import_ending_at(token: &SyntaxToken) -> Option<Vec<SyntaxToken>> {
 /// `import static p.Util.pad;`, or a Kotlin import of a class's member or of
 /// a top-level function or property. Every overload shares the name; the
 /// first stands for them, as it does for an import's own semantics.
-fn imported_member<'db>(
+pub(crate) fn imported_member<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     token: &SyntaxToken,
+    projected: bool,
 ) -> Option<DefKind<'db>> {
     let segments = import_ending_at(token)?;
     let (_, qualifier) = segments.split_last()?;
     let name = vlie_parser::identifier_name(token.text());
+    if projected
+        && let Some(owner) = resolve_segments(db, file, qualifier, &[])
+        && let Some(member) = type_decl(db, view_of(db, file), owner)
+            .members_by_name(db, &vlie_def::Name::new(name))
+            .first()
+    {
+        return Some(crate::symbol::member_symbol(owner, member));
+    }
     imported_class_members(db, file, qualifier, name)
         .into_iter()
         .next()
@@ -875,13 +889,33 @@ pub(crate) fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
     None
 }
 
-/// The definition inference recorded for an expression around `token` in
+/// Which inference symbols a body lookup returns.
+#[derive(Copy, Clone)]
+enum BodyLookup {
+    Declared,
+    Overloads,
+    Projected,
+}
+
+/// The inferred symbol in the caller's analysis view, for rendering its
+/// signature with the projected JVM name and parameters.
+pub(crate) fn projected_in_body<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    in_body(db, file, token, BodyLookup::Projected)
+        .into_iter()
+        .next()
+}
+
+/// The definitions inference recorded for an expression around `token` in
 /// the body that holds it.
 fn in_body<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     token: &SyntaxToken,
-    overloads: bool,
+    lookup: BodyLookup,
 ) -> Vec<DefKind<'db>> {
     let range = token.text_range();
     let mut best: Option<(TextRange, FunctionLoc<'_>, ExprId<'_>)> = None;
@@ -942,7 +976,7 @@ fn in_body<'db>(
                 })
                 .is_some_and(|named| named == *token)
         };
-        if overloads {
+        if matches!(lookup, BodyLookup::Overloads) {
             let mut candidates = Vec::new();
             for def in inference.call_candidates(expr) {
                 let symbol = crate::symbol::declared_symbol(db, view, &def.kind);
@@ -954,11 +988,15 @@ fn in_body<'db>(
                 return candidates;
             }
         }
-        if let Some(symbol) = crate::spelling::resolutions(db, view, &inference, expr)
-            .into_iter()
-            .find(names_token)
-        {
-            return vec![symbol];
+        for raw in crate::spelling::raw_resolutions(&inference, expr) {
+            let symbol = class_property(db, crate::symbol::declared_symbol(db, view, &raw));
+            if names_token(&symbol) {
+                return vec![if matches!(lookup, BodyLookup::Projected) {
+                    raw
+                } else {
+                    symbol
+                }];
+            }
         }
     }
     Vec::new()
