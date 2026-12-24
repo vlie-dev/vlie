@@ -967,9 +967,9 @@ Java requires a public top-level type to match its file name, so renaming the fi
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/executor/reruns.rs, crates/vlie-lsp/src/server.rs, crates/vlie-service/src/file_moves/tests.rs]
 
 When the client is about to rename or move a directory under a source root, `workspace/willRenameFiles` MUST return the edit that changes the package declaration of each file in it and every reference to those packages.
 

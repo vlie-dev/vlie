@@ -192,6 +192,42 @@ fn moved_texts_in(
     applied(&db, &moved, &sources)
 }
 
+/// REQ-9866: Kotlin declarations and their overloads follow a package move.
+#[test]
+fn kotlin_top_level_references_follow_a_file_move() {
+    let kotlin = moved_texts(
+        Language::Kotlin,
+        &[
+            (
+                "src/p/A.kt",
+                "package p\n\nfun make() = 1\nfun make(n: Int) = helper(n) + offset\nval size = 2\n",
+            ),
+            (
+                "src/p/B.kt",
+                "package p\n\nfun helper() = 1\nfun helper(n: Int) = n\nval offset = 2\nval samePackage = make(1) + size\n",
+            ),
+            (
+                "src/q/Star.kt",
+                "package q\n\nimport p.*\n\nval fromStar = make() + make(1) + size\n",
+            ),
+            (
+                "src/q/Qualified.kt",
+                "package q\n\nval qualified = p.make() + p.make(1) + p.size\n",
+            ),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(
+        kotlin,
+        [
+            "package r\n\nimport p.helper\nimport p.offset\n\nfun make() = 1\nfun make(n: Int) = helper(n) + offset\nval size = 2\n",
+            "package p\n\nimport r.make\nimport r.size\n\nfun helper() = 1\nfun helper(n: Int) = n\nval offset = 2\nval samePackage = make(1) + size\n",
+            "package q\n\nimport p.*\nimport r.make\nimport r.size\n\nval fromStar = make() + make(1) + size\n",
+            "package q\n\nval qualified = r.make() + r.make(1) + r.size\n",
+        ]
+    );
+}
+
 /// BUG-0840, REQ-9866: a name qualified by the moved type's old package
 /// follows the type to its new package, in Java and Kotlin.
 #[test]
@@ -564,4 +600,138 @@ fn a_comment_between_imports_survives_a_move() {
     );
     assert!(java[1].contains("import z.A;"), "{}", java[1]);
     assert!(!java[1].contains("import p.A;"), "{}", java[1]);
+}
+
+/// REQ-9866: package insertion and new imports share one ordered edit.
+#[test]
+fn default_package_move_keeps_dependencies_with_and_without_existing_imports() {
+    let lang = Language::Kotlin;
+    for (header, imports, existing) in [
+        ("", "", ""),
+        ("", "import z.Marker\n\n", "\nimport z.Marker"),
+        ("// Header\n\n", "", ""),
+        ("// Header\n\n", "import z.Marker\n\n", "\nimport z.Marker"),
+    ] {
+        let body = "fun make(item: Item) = helper() + offset\n";
+        let input = format!("{header}{imports}{body}");
+        let result = moved_texts(
+            lang,
+            &[
+                ("src/A.kt", &input),
+                ("src/B.kt", "class Item\nfun helper() = 1\nval offset = 2\n"),
+                ("src/z/Marker.kt", "package z\nclass Marker\n"),
+            ],
+            &[(0, Some("r"), None)],
+        );
+        assert_eq!(
+            result[0],
+            format!(
+                "{header}package r\n\nimport Item\nimport helper\nimport offset{existing}\n\n{body}"
+            )
+        );
+    }
+}
+
+/// REQ-9866: even a short template's name keeps its original binding.
+#[test]
+fn kotlin_short_templates_follow_file_moves() {
+    let result = moved_texts(
+        Language::Kotlin,
+        &[
+            (
+                "src/p/A.kt",
+                "package p\n\nval size = 1\nval a = \"$offset\"\n",
+            ),
+            (
+                "src/p/B.kt",
+                "package p\n\nval offset = 2\nval b = \"$size\"\n",
+            ),
+            (
+                "src/q/C.kt",
+                "package q\n\nimport p.*\n\nval c = \"$size\"\n",
+            ),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(
+        result,
+        [
+            "package r\n\nimport p.offset\n\nval size = 1\nval a = \"$offset\"\n",
+            "package p\n\nimport r.size\n\nval offset = 2\nval b = \"$size\"\n",
+            "package q\n\nimport p.*\nimport r.size\n\nval c = \"$size\"\n",
+        ]
+    );
+}
+
+/// REQ-9866: a qualified callable follows its package across trivia and quoting.
+#[test]
+fn kotlin_qualified_callable_matches_package_tokens() {
+    let result = moved_texts(
+        Language::Kotlin,
+        &[
+            (
+                "src/in/A.kt",
+                "package `in`\n\nfun make() = 1\nvar size = 2\n",
+            ),
+            (
+                "src/q/B.kt",
+                "package q\n\nfun use() {\n    `in`\n        .size = `in` /* qualifier */.make()\n}\n",
+            ),
+            (
+                "src/q/C.kt",
+                "package q\n\nimport `in`.make\n\nval x = make()\n",
+            ),
+            ("src/q/D.kt", "package q\n\nimport `in`.*\n\nval x = size\n"),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(
+        result[1],
+        "package q\n\nfun use() {\n    r\n        .size = r /* qualifier */.make()\n}\n"
+    );
+    assert_eq!(result[2], "package q\n\nimport r.make\n\nval x = make()\n");
+    assert_eq!(
+        result[3],
+        "package q\n\nimport `in`.*\nimport r.size\n\nval x = size\n"
+    );
+}
+
+/// REQ-9866: a qualified Kotlin callable moving to the default package becomes an import.
+#[test]
+fn kotlin_qualified_callable_moved_to_default_package() {
+    let result = moved_texts(
+        Language::Kotlin,
+        &[
+            ("src/p/A.kt", "package p\n\nfun make() = 1\nval size = 2\n"),
+            ("src/q/B.kt", "package q\n\nval both = p.make() + p.size\n"),
+        ],
+        &[(0, Some(""), None)],
+    );
+    assert_eq!(
+        result[1],
+        "package q\n\nimport make\nimport size\n\nval both = make() + size\n"
+    );
+}
+
+/// REQ-9866: a receiver spelled like the old package stays a receiver.
+#[test]
+fn kotlin_extension_uses_keep_their_receiver_and_gain_imports() {
+    let result = moved_texts(
+        Language::Kotlin,
+        &[
+            (
+                "src/p/A.kt",
+                "package p\n\nfun Receiver.make() = 1\nval Receiver.size: Int get() = 2\n",
+            ),
+            (
+                "src/p/B.kt",
+                "package p\n\nclass Receiver\nfun use(p: Receiver) = p.make() + p.size\n",
+            ),
+        ],
+        &[(0, Some("r"), None)],
+    );
+    assert_eq!(
+        result[1],
+        "package p\n\nimport r.make\nimport r.size\n\nclass Receiver\nfun use(p: Receiver) = p.make() + p.size\n"
+    );
 }

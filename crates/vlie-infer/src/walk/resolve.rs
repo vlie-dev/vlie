@@ -3747,19 +3747,48 @@ pub(super) fn select_field<'db>(
 /// since that can never be a package/type qualifier.
 pub(super) fn qualifier_prefix_package<'db>(
     ctx: &InferenceContext<'db>,
-    expr: ExprId<'db>,
+    mut expr: ExprId<'db>,
 ) -> Option<String> {
-    match &ctx.bwsm.body.exprs[expr] {
-        Expr::Path(p) => match p.segments.as_ref() {
-            [seg] => Some(seg.to_string()),
-            _ => None,
-        },
-        Expr::FieldAccess { receiver, name } => {
-            let prefix = qualifier_prefix_package(ctx, *receiver)?;
-            Some(format!("{prefix}.{name}"))
+    let mut segments = Vec::new();
+    loop {
+        match &ctx.bwsm.body.exprs[expr] {
+            Expr::Path(path) => {
+                let [head] = path.segments.as_ref() else {
+                    return None;
+                };
+                segments.push(head.as_str());
+                segments.reverse();
+                return Some(segments.join("."));
+            }
+            Expr::FieldAccess { receiver, name } => {
+                segments.push(name.as_str());
+                expr = *receiver;
+            }
+            _ => return None,
         }
-        _ => None,
     }
+}
+
+/// Resolves a package-qualified Kotlin source property. A local value or
+/// classifier with the first segment's name hides the package, as in a call.
+fn package_qualified_property<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    receiver: ExprId<'db>,
+    name: &str,
+) -> Option<vlie_def::SourceTopLevel<'db>> {
+    let package = qualifier_prefix_package(ctx, receiver)?;
+    let from = ctx.fim().file;
+    let property = vlie_def::source_package_members(ctx.db, from, &package, name)
+        .into_iter()
+        .find(|member| {
+            !member.is_function
+                && !member.is_extension
+                && (member.visibility != vlie_def::Visibility::Private
+                    || vlie_salsa::same_declaring_file(ctx.db, member.file, from))
+        })?;
+    let head = package.split('.').next()?;
+    (!names_a_value_or_type(ctx, expr, head)).then_some(property)
 }
 
 /// A field a Java lookup met in a supertype, and whether the access may use
@@ -3985,6 +4014,18 @@ pub(super) fn infer_field_access<'db>(
         // the unresolved-qualifier one it already had. Every other
         // non-`Applied` receiver keeps the `Object` fallback.
         if matches!(receiver_t.kind(ctx.db), TypeKind::Error) {
+            if ctx.fim().language.is_kotlin()
+                && let Some(property) =
+                    package_qualified_property(ctx, expr_id, receiver_expr, field_name)
+            {
+                let owner = property.facade;
+                let member = property.item_index;
+                check_top_level_visible(ctx, property.file, member, expr_id);
+                ctx.in_progress
+                    .field_resolutions
+                    .insert(expr_id, Some((owner, member)));
+                return member_type_from_index(ctx, owner, member);
+            }
             return ctx.error_ty();
         }
         if let Some(ty) = super::extension_property::infer_access(

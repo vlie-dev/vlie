@@ -255,6 +255,23 @@ fn body_references<'db>(
         let enclosing = enclosing_class(db, file, func);
         let expected = expected_classes(db, file, &body, &inference);
         for (ptr, &expr) in body.source_map.expr_map.iter() {
+            // Lowering maps a short Kotlin template entry to the name
+            // inside a token. The range already excludes its dollar prefix.
+            if ptr.kind == SyntaxKind::STRING_REF {
+                let Some(name) = file
+                    .content(db)
+                    .get(std::ops::Range::<usize>::from(ptr.range))
+                else {
+                    continue;
+                };
+                let name = vlie_parser::identifier_name(name);
+                for symbol in resolutions(db, view, &inference, expr) {
+                    if Spellings::of(db, &symbol).is_some_and(|spellings| spellings.spells(name)) {
+                        found.insert((symbol, ptr.range, ReferenceKind::Read));
+                    }
+                }
+                continue;
+            }
             let Some(node) = ptr.to_node(root) else {
                 continue;
             };
@@ -970,6 +987,29 @@ mod tests {
                 (use_id, at(use_kt, "version", 0)),
                 (java_id, at(java, "setVersion", 0))
             ]
+        );
+    }
+
+    /// A short template contributes a read at its name, excluding the dollar.
+    #[test]
+    fn a_kotlin_short_template_names_the_property() {
+        let mut db = TestDb::new();
+        let declaration = "package p\nval size = 1";
+        let reader = r#"package p
+val read = "$size"
+val literal = "\$size"
+"#;
+        let (file, _) = db.add_kotlin(declaration);
+        let (_, reader_id) = db.add_kotlin(reader);
+        db.seal_workspace();
+        let symbol = symbol_at(db.db(), file, at(declaration, "size", 0)).unwrap();
+        let references = find_references(db.db(), &symbol, false);
+        assert_eq!(references.len(), 1);
+        assert_eq!(references[0].file, reader_id);
+        assert_eq!(references[0].kind, ReferenceKind::Read);
+        assert_eq!(
+            references[0].range,
+            TextRange::at(at(reader, "size", 0), TextSize::of("size"))
         );
     }
 

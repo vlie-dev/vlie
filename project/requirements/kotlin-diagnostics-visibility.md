@@ -34,9 +34,9 @@ Hover and go to definition on a member access that K04002 flags MUST answer with
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterFromOtherClass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaParam.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaThisSubclass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfAnyWrite.kt, tests/it/multiplatform.rs]
+- tests: [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterFromOtherClass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaParam.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaThisSubclass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfAnyWrite.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfPackageQualifiedProperty.kt, tests/it/multiplatform.rs]
 
 When Kotlin code writes a readable property through `=`, a compound assignment that writes back, `++` or `--`, and the property's private, protected or internal setter is not visible there, the type inference MUST report K04003 InvisibleSetter.
 

@@ -188,7 +188,9 @@ impl PerFileIndex for UsageIndex {
     /// Archived usage lists keyed by the declaration and classpath
     /// fingerprint. 7: one list per compilation view of a shared source.
     /// 8 includes Kotlin import usages without the import keyword.
-    const FORMAT_VERSION: u32 = 8;
+    /// 9 includes package-qualified Kotlin source properties.
+    /// 10 includes short Kotlin string-template references.
+    const FORMAT_VERSION: u32 = 10;
     const NEEDS_CURRENT_CHECK: bool = true;
     /// Each compilation resolves a shared source against its own classpath.
     const PER_COMPILATION: bool = true;

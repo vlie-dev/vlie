@@ -1,0 +1,20 @@
+## Source
+// ===== file: values.kt =====
+package sample.values
+
+var total = 0
+    private set
+
+var writable = 0
+
+// ===== file: use.kt =====
+package consumer
+
+fun write() {
+    sample.values.total = 1 //~ K04003
+    sample.values.writable = 1
+}
+
+## Diagnostics
+  (count: 1)
+K04003    KInvisibleSetter                     Cannot assign to 'total': its setter is private in 'values.kt'. Widen the setter visibility, or assign where the setter is visible.  13:19..13:24  "total"

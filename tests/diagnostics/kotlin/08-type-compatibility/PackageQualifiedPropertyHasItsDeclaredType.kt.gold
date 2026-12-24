@@ -1,0 +1,23 @@
+## Source
+// ===== file: values.kt =====
+package sample.values
+
+val answer: Int = 42
+
+// ===== file: use.kt =====
+package consumer
+
+class Local(val answer: String)
+
+fun use() {
+    val accepted: Int = sample.values.answer
+    val rejected: String = sample.values.answer //~ K08001
+}
+
+fun shadow(sample: Local) {
+    val accepted: String = sample.answer
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'String', actual 'Int'. Convert the value, or change the declared type.  13:28..13:48  "sample.values.answer"
