@@ -246,6 +246,9 @@ pub(crate) fn typing_body<'db>(
     if property.has_value() {
         return Some(FunctionLoc::of_member(db, file, loc.clone(), index));
     }
+    if property.type_ref.is_some() {
+        return None;
+    }
     property
         .accessors
         .iter()
@@ -264,6 +267,19 @@ pub(super) fn inferred_property_type<'db>(
     index: u32,
     property: &PropertyItem,
 ) -> Option<Type<'db>> {
+    let body = declared_typing_body(ctx, file, loc, index, property)?;
+    ctx.record_implicit_return(body);
+    ctx.viewed_implicit_return_type(file, body)
+}
+
+/// The property body as addressed in its declaring file.
+pub(super) fn declared_typing_body<'db>(
+    ctx: &InferenceContext<'db>,
+    file: SourceFile,
+    loc: &ItemLoc,
+    index: u32,
+    property: &PropertyItem,
+) -> Option<FunctionLoc<'db>> {
     let (loc, index) = if loc.nesting.is_empty()
         && matches!(
             ctx.declarations(file).items.get(loc.top_level as usize),
@@ -273,9 +289,7 @@ pub(super) fn inferred_property_type<'db>(
     } else {
         vlie_def::declared_member_loc(ctx.db, ctx.view, file, loc, index)
     };
-    let body = typing_body(ctx.db, file, &loc, index, property)?;
-    ctx.record_implicit_return(body);
-    ctx.viewed_implicit_return_type(file, body)
+    typing_body(ctx.db, file, &loc, index, property)
 }
 
 /// Whether the member at `index` of `owner`, a class or file facade of

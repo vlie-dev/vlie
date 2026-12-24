@@ -1,0 +1,121 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use rowan::{TextRange, TextSize};
+use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+use vlie_service::hover;
+use vlie_service::inlay_hints::{HintKinds, inlay_hints};
+
+/// REQ-8481: member and top-level properties use their initializer or getter.
+#[test]
+fn kotlin_properties_get_their_types() {
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        assert!(std::env::var_os("CI").is_none());
+        return;
+    };
+    let mut db = TestDb::new();
+    let classpath = ClasspathInput::new(db.db(), vec![JarEntry::new(stdlib, [84; 16])].into());
+    db.db_mut().set_classpath(classpath);
+    let text = include_str!("../../../tests/layers/types/kotlin/ImplicitPropertyTypes.kt");
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+
+    let offset = TextSize::of(&text[..text.find("a.names.size").unwrap() + "a.names.".len()]);
+    let hover = hover(db.db(), file, offset).unwrap();
+    assert!(
+        hover.markdown.contains("val size: Int"),
+        "{}",
+        hover.markdown
+    );
+
+    let kinds = HintKinds {
+        types: true,
+        parameter_names: false,
+    };
+    let range = TextRange::up_to(TextSize::of(text));
+    let hints: Vec<_> = inlay_hints(db.db(), file, range, kinds)
+        .into_iter()
+        .map(|hint| (hint.offset, hint.label()))
+        .collect();
+    let expected: Vec<_> = [
+        "names",
+        "items",
+        "memberDelegate",
+        "top",
+        "computed",
+        "topDelegate",
+        "localNames",
+        "localDelegate",
+        "objectNames",
+    ]
+    .into_iter()
+    .map(|name| {
+        let at = text.find(name).unwrap() + name.len();
+        (TextSize::of(&text[..at]), ": List<String>".to_owned())
+    })
+    .collect();
+    assert_eq!(hints, expected);
+    let getter = expected[1].0;
+    let hint = inlay_hints(db.db(), file, TextRange::empty(getter), kinds);
+    assert_eq!(hint.len(), 1);
+    assert_eq!(hint[0].label(), ": List<String>");
+}
+
+#[test]
+fn kotlin_properties_only_hint_a_type_that_can_be_inferred() {
+    let mut db = TestDb::new();
+    let text = include_str!(
+        "../../../tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt"
+    );
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+
+    let kinds = HintKinds {
+        types: true,
+        parameter_names: false,
+    };
+    let hints = inlay_hints(db.db(), file, TextRange::up_to(TextSize::of(text)), kinds);
+    let offset = |name: &str| {
+        let at = text.find(name).unwrap() + name.len();
+        TextSize::of(&text[..at])
+    };
+    for property in ["healthy", "concatenated"] {
+        assert!(
+            hints
+                .iter()
+                .any(|hint| hint.offset == offset(property) && hint.label() == ": String"),
+            "{hints:?}"
+        );
+    }
+    for property in ["recursive", "top"] {
+        assert!(
+            hints.iter().all(|hint| hint.offset != offset(property)),
+            "{hints:?}"
+        );
+    }
+}
+
+#[test]
+fn property_hints_follow_initializer_edits() {
+    let mut db = TestDb::new();
+    let text = "class A { val value = 100 }\nval exposed get() = A().value";
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+
+    let kinds = HintKinds {
+        types: true,
+        parameter_names: false,
+    };
+    let labels = |db: &TestDb, text: &str| {
+        inlay_hints(db.db(), file, TextRange::up_to(TextSize::of(text)), kinds)
+            .into_iter()
+            .map(|hint| hint.label())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(labels(&db, text), [": Int", ": Int"]);
+
+    // Keep the getter's source range stable to exercise its type dependency.
+    let edited = text.replace("100", "\"a\"");
+    db.set_file_text(file, &edited);
+    assert_eq!(labels(&db, &edited), [": String", ": String"]);
+}

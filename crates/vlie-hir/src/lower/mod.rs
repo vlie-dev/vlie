@@ -12,6 +12,7 @@ pub mod class_init;
 mod ctx;
 mod entry;
 mod inner;
+pub(crate) use inner::inner_class_members;
 mod util;
 
 #[cfg(test)]

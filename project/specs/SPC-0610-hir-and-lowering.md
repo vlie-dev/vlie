@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-2600,
@@ -101,7 +101,7 @@ pub fn body_sites<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<BodySites
 pub fn decl_name_ranges(db: &dyn Db, file: SourceFile) -> Arc<[TextRange]>;
 ```
 
-`vlie_infer::inference` dispatches to bounded `inference_acyclic` or uncapped `inference_cyclic`, returning `Arc<InferenceResult<'db>>` using the types defined in `vlie-hir::inference`. Kotlin omitted return types use a separate uncapped `implicit_return` fixpoint (`REQ-1065`, `SPC-0540`).
+`vlie_infer::inference` dispatches to bounded `inference_acyclic` or uncapped `inference_cyclic`, returning `Arc<InferenceResult<'db>>` using the types defined in `vlie-hir::inference`. Kotlin omitted function and property types use a separate uncapped `implicit_return` fixpoint (`REQ-1065`, `SPC-0540`).
 
 `FunctionLoc` (`#[salsa::interned]`) addresses every lowerable body, and the address is injective: `function_body` lowers exactly one body per address, so a `ScopeIdx` that `function_body(db, func)` mints always indexes that body's scope tree (`REQ-9107`):
 
@@ -124,6 +124,7 @@ pub struct FunctionLoc {
 - **Bodies without an address**: A body built outside `function_body`, such as the Java field-initializer body constant evaluation lowers, mints scopes of its own; `vlie-resolve` entry points therefore take the `&BodyWithSourceMap<'db>` whose arena minted the scope they resolve in rather than re-deriving it via `function_body(db, func)`.
 - **File enumerators**:
 - `file_functions(db, file)` enumerates, at every nesting depth, functions, methods, constructors and Java initializer blocks, then the bodies of the members of anonymous and local classes in breadth-first order (`REQ-9781`). A Java file adds default constructors. A Kotlin file adds each class initialization that runs anything, each accessor with a body, each enum entry's creation and each top-level property's value (`REQ-6891`); its `init` blocks are part of the class initialization and not listed apart.
+- `class_init_property_values(db, class_init)` enumerates the independent value bodies that give implicitly typed member properties their types, including members of local and anonymous classes. The initializer, delegate or expression-bodied getter that supplies an omitted type records the property name range in `BodySourceMap::implicit_property_name`.
 - `declared_bodies(db, file, root)`: Pairs each body the item tree declares, Java field initializers included, with the syntax node it is lowered from, without lowering any. A class initialization has one node per part. Together with `InnerBodies::sites`, which gives the same for the members of a class a body declares, it is how editor requests find the bodies at a position.
 - `file_field_initializers(db, file)`: Enumerates Java field initializers and enum constant creations at all depths, including anonymous and local class fields (empty for Kotlin).
 - `file_annotation_bodies(db, file)`: Enumerates the annotation element-value bodies of a Java or Kotlin file's package or file annotations, types, members, and record components. `annotation_sites(db, file, root)` pairs each of them with the syntax node that carries the annotations. Excluded from `file_functions` and `vlie_infer::type_diagnostics` so inference does not duplicate or conflict with semantic annotation element-value checks.
@@ -309,7 +310,7 @@ Because `inference_cyclic` retains body results without an LRU (`REQ-1065`), `In
 
 - `ExprTypeMap<'db>` stores `Box<[Option<Type<'db>>]>` (4 bytes per slot) with trailing `None` entries trimmed and zero heap allocation when empty.
 - `SparseMap<K, V>` and `SparseSet<K>` store sorted, deduplicated contiguous `Box<[(K, V)]>` and `Box<[K]>` slices keyed by `SparseKey::key_u32` (arena `RawIdx` or `u32`), binary-searched in `O(log n)` (fitting typical 0–32-entry bodies in 1–2 cache lines), allocating zero bytes when empty, keeping the last value on duplicate keys, and providing deterministic `PartialEq` for Salsa backdating.
-- Thirteen rare side tables (`method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions` stored as a sorted `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, `compound_assign_operators`, `implicit_return_calls`, the calls whose Kotlin callee omits its return type, and `implicit_returns_read`, the Kotlin functions whose omitted return type the body uses, stored as a `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever all thirteen tables are empty (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a body that reads one implicit return type keeps the allocation alive on that table alone.
+- Thirteen rare side tables (`method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions` stored as a sorted `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, `compound_assign_operators`, `implicit_return_calls`, the sparse map from a Kotlin expression to the function or property body that supplies its implicit type, and `implicit_returns_read`, the Kotlin function and property bodies whose omitted types the walk reads, stored as a `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever all thirteen tables are empty (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a body that reads one implicit return type keeps the allocation alive on that table alone.
 
 ### HIR diagnostics
 

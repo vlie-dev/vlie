@@ -2,7 +2,7 @@
 id: SPC-1610
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-6051,
@@ -37,7 +37,7 @@ Theme `10` covers Kotlin constraint-solver failures: a type parameter nothing co
 - Every code is a model by-product of `vlie-infer`; the poison is `TypeKind::Error` on the unfixed variable so the rest of the constraint system keeps solving.
 - A Kotlin function's resolved declared return type other than `Unit` supplies an expected type to its expression body and to values returned to the function. Generic calls in those positions can infer type arguments from that expected type, including when the declared type is nullable (`SPC-0540`).
 - `K10001` and `K10002` rest on the implicit return-type model: an expression-bodied Kotlin function with no declared return type derives its return type from its body tail through the tracked fixpoint query `implicit_return`, which the untracked public function `fn_inferred_return_type` wraps, rather than typing all calls to omitted-return-type functions as `TypeKind::Error` (which would lose precise typing for non-recursive implicit-return calls).
-- **Implicit-return graph**. A body's inference records the direct functions whose omitted returns it uses (`InferenceContext::record_implicit_return`, stored as `InferenceResult::implicit_returns_read`). For members and top-level functions, `CandidateResult` carries the inferred type and its declaring function through substitution. Probing a result to guide argument typing or compare candidates records no edge. Consuming the selected result records the edge, including when a generic call supplies all type arguments explicitly. The `implicit_return` fixpoint checks whether these direct edges lead back to the function (`SPC-0540`). The call-site check walks the same edges from the callee, skipping proven acyclic branches, with a visited set local to the walk.
+- **Implicit-return graph**. A body's inference records the direct function and property bodies whose omitted types it uses (`InferenceContext::record_implicit_return`, stored as `InferenceResult::implicit_returns_read`). For members and top-level functions, `CandidateResult` carries the inferred type and its declaring function through substitution. Probing a result to guide argument typing or compare candidates records no edge. Consuming the selected result records the edge, including when a generic call supplies all type arguments explicitly. The `implicit_return` fixpoint checks whether these direct edges lead back to the function (`SPC-0540`). The call-site check walks the same edges from the callee, skipping proven acyclic branches, with a visited set local to the walk.
 - **Recursion contract:** `fn_inferred_return_type` returns `None` exactly for a function that reaches itself, and `Some(ty)` for every other function (falling back to `Some(Type::new_error)` when untyped or bodyless). Callers, including Java JVM-view callers through `inferred_member_return_type`, treat `None` as `TypeKind::Error`. The verdict depends on the program alone, so it is the same at every job count, for every schedule of the batch driver (`SPC-0130`) and for every LSP request order.
 - `K10003` through `K10005` run through the call-site constraint entry point `walk::solve::solve` under `KotlinPolicy` (`infer/kotlin.rs`, sharing the solve loop and reduction core with `JavaPolicy`) and report Kotlin diagnostic kinds through `detect_no_information_for_type_param` and `report_inference_failure` in `walk/call.rs`. Java diamond and generic-constructor inference belong to `J10001`.
 
@@ -72,7 +72,8 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
 
 - Trigger: `implicit_return_type_diagnostics` (`crates/vlie-infer/src/lib.rs`) finds a Kotlin expression-bodied function with an omitted return type whose `fn_inferred_return_type` is `None`, because the function reaches its own implicit return type, by calling itself or through a cycle of other implicit-return functions. It reports at the declaration's body range, once for each function of the cycle. An explicit return type breaks the dependency. (REQ-6051)
 - Call sites: `K10001` also reports at each expression typed by a function whose omitted return type depends on a cycle, naming the function: a call, an operator, a callable reference, or a use of a local that holds one's value. For a call, the callee is on a cycle, or reads, directly or through other implicit-return functions, the type of a function that is. This covers expression and block bodies, including functions with a declared return type. A body whose own implicit return type is recursive reports at its declaration alone.
-  - A body's inference records the expressions typed by omitted-return-type Kotlin functions in `InferenceResult::implicit_return_calls`. A post-pass (`walk/implicit_calls.rs`) derives the table from the completed call and callable-reference resolutions, so it doesn't depend on evaluation order.
+  - The inference post-pass `walk/implicit_calls.rs` derives `InferenceResult::implicit_return_calls` from completed call, callable-reference and property resolutions. The result is independent of evaluation order.
+  - A bare or qualified read of an implicitly typed Kotlin member of a class declared outside a body, or of a top-level property, reports when the value forwards a type that depends on a cycle. Bare reads include members reached through extension and function-literal receivers. A read that closes the cycle in a property's own value or getter also reports. A surrounding computation can supply a result type to later reads, as in `val label = "p" + label`. A written getter type supplies the result of a getter-only property directly.
   - A safe call `a?.f()` reports at the whole safe call.
   - A call of a local `fun` whose expression body is a recorded call, and whose return type is omitted, reports too, naming the local function.
   - A block written with braces whose value is a reported call also reports at its `{`: a function body, an `if`, `when` or loop body, or a `try` block. A lambda literal's body reports at its calls alone.
@@ -80,7 +81,7 @@ When the constraint solver cannot fix a type variable of a Kotlin generic call, 
   - A callable reference, `::f`, `x::f` or `T::f`, reports when its function's type is poisoned. The reference is also an edge of the implicit-return graph, so `fun f() = ::f` is on a cycle.
   - A local without a declared type holds the type of its initializer. When the initializer is a reported expression, each read of the local, and an assignment's target, reports, through any number of such locals. When the initializer is a function value, a callable reference, or a lambda or `fun` expression whose result is reported, each call of the local reports, `k.invoke()` included. A `when` whose subject reads such a local reports at each of its conditions too. A declared type stops both, and so does an initializer that only contains the reported expression, `if (c) f() else 1`. The target of a compound assignment reports nothing.
   - The reports cover each body `file_functions` lists (`SPC-0610`), at every nesting depth: function and constructor bodies with the default values of their parameters, class initializations, top-level property values, property accessors, enum entries and the members of anonymous and local classes.
-  - Kotlinc also reports at sites that report nothing here: a read of a property that holds a poisoned value, other than in its own class's initialization; `a[i] = v` through `set`; `a += b` through `plusAssign`; the operand of `++` and `--`; the call `{ x }()` of a lambda literal; a constructor's delegation arguments; and a member call on the type variable of a generic extension property.
+  - Kotlinc also reports at sites that report nothing here: `a[i] = v` through `set`; `a += b` through `plusAssign`; the operand of `++` and `--`; the call `{ x }()` of a lambda literal; a constructor's delegation arguments; a member call on the type variable of a generic extension property, a recursive generic extension property such as `val <T> List<T>.self get() = self`, callable references to recursive properties (`::rec`, `r::rec`, and `R::rec`), and reads of recursive properties of local and anonymous classes. A self-reading initializer in a local or anonymous class can report K21001.
 - Message: `"The implicit return type of '{0}' depends on itself. Declare an explicit return type."`
 - Emission: inference (`crates/vlie-infer/src/lib.rs`); FIR `TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM` (`FirRecursiveProblemChecker`) for functions, and `RECURSION_IN_IMPLICIT_TYPES` for delegated properties.
 
@@ -141,18 +142,24 @@ A violated Kotlin builder-inference restriction reports the code for that restri
 
 Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`).
 
-| Code     | Condition                | What the fixture shows                                                                        |
-| -------- | ------------------------ | --------------------------------------------------------------------------------------------- |
-| `K10001` | `self-recursion`         | a top-level function whose implicit return type is its own call, `fun f() = f()`              |
-| `K10001` | `generic-self-recursion` | a top-level function that calls itself with explicit type arguments, `fun <T> f() = f<Int>()` |
-| `K10001` | `member-self-recursion`  | a member function whose implicit return type is its own call                                  |
-| `K10001` | `mutual-recursion`       | two functions whose implicit return types are each other's, in one file and across two files  |
-| `K10001` | `indirect-recursion`     | a cycle `a -> b -> c -> a` of implicit return types, in one file and across three files       |
-| `K10001` | `call-into-cycle`        | calls that only reach a cycle, directly and transitively, in expression and block bodies      |
-| `K10001` | `convention-into-cycle`  | operators whose function reaches a cycle, for each convention that reports                    |
-| `K10001` | `reference-into-cycle`   | callable references to functions that reach a cycle, and calls of the values that hold them   |
-| `K10001` | `poisoned-local-read`    | uses of a local whose initializer reaches a cycle, transitively                               |
-| `K10001` | `initializer-into-cycle` | calls in initializers, `init` blocks, accessors and default values that reach a cycle         |
+| Code     | Condition                    | What the fixture shows                                                                                   |
+| -------- | ---------------------------- | -------------------------------------------------------------------------------------------------------- |
+| `K10001` | `self-recursion`             | a top-level function whose implicit return type is its own call, `fun f() = f()`                         |
+| `K10001` | `generic-self-recursion`     | a top-level function that calls itself with explicit type arguments, `fun <T> f() = f<Int>()`            |
+| `K10001` | `member-self-recursion`      | a member function whose implicit return type is its own call                                             |
+| `K10001` | `mutual-recursion`           | two functions whose implicit return types are each other's, in one file and across two files             |
+| `K10001` | `indirect-recursion`         | a cycle `a -> b -> c -> a` of implicit return types, in one file and across three files                  |
+| `K10001` | `call-into-cycle`            | calls that only reach a cycle, directly and transitively, in expression and block bodies                 |
+| `K10001` | `convention-into-cycle`      | operators whose function reaches a cycle, for each convention that reports                               |
+| `K10001` | `reference-into-cycle`       | callable references to functions that reach a cycle, and calls of the values that hold them              |
+| `K10001` | `poisoned-local-read`        | uses of a local whose initializer reaches a cycle, transitively                                          |
+| `K10001` | `initializer-into-cycle`     | calls in initializers, `init` blocks, accessors and default values that reach a cycle                    |
+| `K10001` | `recursive-initializer`      | a read in an initializer closes its property's implicit type cycle, directly or through another property |
+| `K10001` | `recursive-getter`           | a member getter reads its own implicitly typed property                                                  |
+| `K10001` | `recursive-top-level-getter` | a top-level getter reads its own implicitly typed property                                               |
+| `K10001` | `read-of-recursive-property` | a qualified read of a member whose inferred type depends on a cycle                                      |
+| `K10001` | `extension-receiver`         | a bare read of a recursive property through an extension function's receiver                             |
+| `K10001` | `lambda-receiver`            | a bare read of a recursive property through a lambda receiver in `with` or `apply`                       |
 
 ## Failure paths
 

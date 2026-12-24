@@ -606,12 +606,15 @@ pub(crate) fn collect_property(
     let type_params = child_node(node, SyntaxKind::KT_TYPE_PARAM_LIST)
         .map(|n| types::kotlin_type_params(&n))
         .unwrap_or_default();
-    let accessors = node
+    let accessors: Box<[_]> = node
         .children()
         .filter(|n| matches!(n.kind(), SyntaxKind::KT_GETTER | SyntaxKind::KT_SETTER))
         .map(|n| crate::item_tree::PropertyAccessor {
             ast_id: col.alloc_id(),
             setter: n.kind() == SyntaxKind::KT_SETTER,
+            return_type: (n.kind() == SyntaxKind::KT_GETTER)
+                .then(|| kt_type_after_colon(&n))
+                .flatten(),
             visibility: kt_setter_visibility(&n).unwrap_or(visibility),
             has_body: n.children_with_tokens().any(|e| {
                 matches!(
@@ -640,6 +643,20 @@ pub(crate) fn collect_property(
             type_ref: kt_type_after_colon(&field),
             has_initializer: has_direct_token(&field, SyntaxKind::EQ),
         }
+    });
+    let type_ref = type_ref.or_else(|| {
+        if has_initializer
+            || has_delegate
+            || explicit_field
+                .as_ref()
+                .is_some_and(|field| field.has_initializer)
+        {
+            return None;
+        }
+        // Retain the getter's spelling and expose the same signature to property readers.
+        accessors
+            .iter()
+            .find_map(|accessor| accessor.return_type.clone())
     });
 
     Some(PropertyItem {

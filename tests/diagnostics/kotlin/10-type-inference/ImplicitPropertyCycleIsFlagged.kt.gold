@@ -1,0 +1,72 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class A {
+    val healthy = "ok"
+    val recursive get() = recursive
+                       // ^^^^^^^^^ K10001 recursive-getter
+    val concatenated = "prefix" + concatenated
+                               // ^^^^^^^^^^^^ K10001 recursive-initializer
+    val typed: String = typed
+                     // ^^^^^ K21001 explicitly-typed-self-read
+}
+
+fun read(a: A): Any? = a.recursive
+                    // ^^^^^^^^^^^ K10001 read-of-recursive-property
+
+val top get() = top
+             // ^^^ K10001 recursive-top-level-getter
+
+fun A.viaExtension(): Any? = recursive
+                          // ^^^^^^^^^ K10001 extension-receiver
+
+fun viaWith(a: A): Any? = with<A, Any?>(a) { recursive }
+                                          // ^^^^^^^^^ K10001 lambda-receiver
+
+fun viaApply(a: A) = a.apply { println(recursive) }
+                                    // ^^^^^^^^^ K10001 lambda-receiver
+
+fun readConcatenated(a: A): Int = a.concatenated.length
+
+class Forward {
+    val a = c
+         // ^ K21001 uninitialized-forward-read
+    val c = "prefix" + c
+                    // ^ K10001 recursive-initializer
+}
+
+class Counter {
+    var count = count + 1
+             // ^^^^^ K10001 recursive-initializer
+    val later = count
+}
+
+class MutualForward {
+    val a = b
+         // ^ K21001 uninitialized-forward-read
+    val b = "prefix" + a
+                    // ^ K10001 recursive-initializer
+}
+
+fun readCounter(a: Counter, b: Counter?) {
+    println(a.count)
+    println(b?.count)
+    a.count += 1
+}
+
+## Diagnostics
+  (count: 13)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'recursive' depends on itself. Declare an explicit return type.  6:27..6:36    "recursive"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'concatenated' depends on itself. Declare an explicit return type.  8:35..8:47    "concatenated"
+K21001    KUninitializedVariable               Variable 'typed' is read before it is assigned. Assign it on every path before this use.  10:25..10:30  "typed"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'recursive' depends on itself. Declare an explicit return type.  14:24..14:35  "a.recursive"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'top' depends on itself. Declare an explicit return type.  17:17..17:20  "top"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'recursive' depends on itself. Declare an explicit return type.  20:30..20:39  "recursive"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'recursive' depends on itself. Declare an explicit return type.  23:46..23:55  "recursive"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'recursive' depends on itself. Declare an explicit return type.  26:40..26:49  "recursive"
+K21001    KUninitializedVariable               Variable 'c' is read before it is assigned. Assign it on every path before this use.  32:13..32:14  "c"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'c' depends on itself. Declare an explicit return type.  34:24..34:25  "c"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'count' depends on itself. Declare an explicit return type.  39:17..39:22  "count"
+K21001    KUninitializedVariable               Variable 'b' is read before it is assigned. Assign it on every path before this use.  45:13..45:14  "b"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'a' depends on itself. Declare an explicit return type.  47:24..47:25  "a"

@@ -8,6 +8,7 @@ class C {
         get() = field
         set(v) { field = v }
     val y = 1
+    val computed get(): CharSequence = "text"
 }
 
 fun label(value: @Label String): @Label String = value
@@ -16,13 +17,13 @@ fun label(value: @Label String): @Label String = value
 Body {
   params: [Idx::<Pat<'_>>(0)]
   bindings: [
-    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 202..222, kind: KT_PARAM })
+    Idx::<Binding<'_>>(0) = "value" @Some(CstPtr { range: 248..268, kind: KT_PARAM })
   ]
   pats: [
-    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 202..222, kind: KT_PARAM })
+    Idx::<Pat<'_>>(0) = Pat::Bind(Idx::<Binding<'_>>(0)) @Some(CstPtr { range: 248..268, kind: KT_PARAM })
   ]
   exprs: [
-    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 240..246, kind: KT_NAME_EXPR })
+    Idx::<Expr<'_>>(0) = Expr::Path(Path { segments: ["value"] }) @Some(CstPtr { range: 286..292, kind: KT_NAME_EXPR })
   ]
   body_expr: Some(Idx::<Expr<'_>>(0))
 }

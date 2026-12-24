@@ -355,12 +355,18 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             for err in crate::definite_assignment(&cfg).errors {
                 if let Some(range) = expr_range(&bwsm.source_map, err.use_expr) {
                     let name = bwsm.body.bindings[err.binding].name.clone();
-                    // A local around the class hides its property.
+                    // A local around the class hides its property. A read
+                    // involved in recursive property typing reports K10001.
                     if is_property(err.binding)
                         && (before_instance
                             .iter()
                             .any(|call| call.contains_range(range))
-                            || vlie_resolve::captured_local(db, func, &name).is_some())
+                            || vlie_resolve::captured_local(db, func, &name).is_some()
+                            || infer
+                                .implicit_return_read(err.use_expr)
+                                .is_some_and(|read| {
+                                    vlie_infer::implicit_read_reports_cycle(db, func, range, read)
+                                }))
                     {
                         continue;
                     }

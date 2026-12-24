@@ -6,10 +6,11 @@
 //! Kotlin.
 //!
 //! The hints read only what inference recorded for the bodies the requested
-//! range touches: a binding's type from `binding_types`, an implicit `it`'s
-//! from its lambda's function type, and a call's callee from its
-//! resolution. Each label part that shows a class names it, so the editor
-//! can lead from `Helper` in `: Map<String, Helper>` to its declaration.
+//! range touches. A binding's type comes from `binding_types`, a property's
+//! from its value or getter, and an implicit `it`'s from its lambda's function
+//! type. Parameter hints read the call's resolution. Each label part that
+//! shows a class names it, so the editor can lead from `Helper` in
+//! `: Map<String, Helper>` to its declaration.
 
 use std::sync::Arc;
 
@@ -199,6 +200,7 @@ fn touches(body: &BodyWithSourceMap<'_>, range: TextRange) -> bool {
     let near = |r: TextRange| r.intersect(range).is_some();
     body.source_map.expr_map.keys().any(|ptr| near(ptr.range))
         || body.source_map.binding_names.values().any(|r| near(*r))
+        || body.source_map.implicit_property_name.is_some_and(near)
 }
 
 struct Hinter<'a, 'db> {
@@ -214,6 +216,12 @@ impl<'db> Hinter<'_, 'db> {
     /// `it` hint in each Kotlin lambda that names no parameter.
     fn type_hints(&self, out: &mut Vec<InlayHint>) {
         let inference = vlie_infer::inference(self.db, self.func);
+        let source = &self.body.source_map;
+        self.property_hint(self.func, source.implicit_property_name, out);
+        for value in vlie_hir::class_init_property_values(self.db, self.func) {
+            let body = vlie_hir::function_body(self.db, value);
+            self.property_hint(value, body.source_map.implicit_property_name, out);
+        }
         let mut untyped: Vec<BindingId<'db>> = Vec::new();
         for (_, stmt) in self.body.body.stmts.iter() {
             if let Stmt::Let { pat, type_ref, .. } = stmt
@@ -242,19 +250,36 @@ impl<'db> Hinter<'_, 'db> {
             }
         }
         for binding in untyped {
-            let Some(name) = self.body.source_map.binding_names.get(binding) else {
+            let Some(name) = source.binding_names.get(binding) else {
                 continue;
             };
             let Some(ty) = inference.binding_types.get(binding) else {
                 continue;
             };
-            if let Some(parts) = self.type_parts(*ty, ": ") {
-                out.push(InlayHint {
-                    offset: name.end(),
-                    kind: HintKind::Type,
-                    parts,
-                });
-            }
+            self.push_type_hint(out, name.end(), *ty);
+        }
+    }
+
+    fn property_hint(
+        &self,
+        value: FunctionLoc<'db>,
+        name: Option<TextRange>,
+        out: &mut Vec<InlayHint>,
+    ) {
+        if let Some(name) = name
+            && let Some(ty) = vlie_infer::property_type_from_body(self.db, value)
+        {
+            self.push_type_hint(out, name.end(), ty);
+        }
+    }
+
+    fn push_type_hint(&self, out: &mut Vec<InlayHint>, offset: TextSize, ty: Type<'db>) {
+        if let Some(parts) = self.type_parts(ty, ": ") {
+            out.push(InlayHint {
+                offset,
+                kind: HintKind::Type,
+                parts,
+            });
         }
     }
 

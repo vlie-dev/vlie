@@ -8,6 +8,10 @@ actions through the Language Server Protocol (LSP). Syntax highlighting starts
 when an open Java or Kotlin file is parsed and gains semantic detail as the
 workspace and classpath load.
 
+Kotlin inlay hints show inferred types for local declarations and properties,
+including types inferred from expression-bodied getters. A getter-only property
+can declare its type on the getter.
+
 Editor color previews recognize constant Android and Compose color calls,
 including Kotlin palettes built from unsigned values.
 

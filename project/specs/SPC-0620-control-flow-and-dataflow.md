@@ -2,7 +2,7 @@
 id: SPC-0620
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states:
   [
     REQ-2700,
@@ -238,7 +238,7 @@ Kotlin flow builds the CFG with empty `BodyConstants` and empty `expected_exhaus
 - **Non-local jumps and returns (`Walker`)**: Tracks enclosing `Frame::{Loop, Lambda { transparent }, LocalFunction}`. Reports `K19010` (`KNonLocalBreakInNonInlineLambda`) and `K19011` (`KNonLocalContinueInNonInlineLambda`) only when `break`/`continue` crosses a non-inline-transparent lambda boundary (`REQ-8452`, `REQ-8453`), and `KReturnNotAllowed` for unlabeled `return` inside a non-inline lambda (`check_return`). `check_jump` stops at `Frame::LocalFunction` (including `KT_ANONYMOUS_FUN_EXPR`, `fun { ... }`, which is a hard boundary and never inline-transparent for `break`/`continue`), leaving local and anonymous function jump errors to structural `K19001`/`K19002`. `Walker` resolves member-method callees for `inline` transparency and treats unresolved callees as non-transparent (`false`).
 - **Placement and language gating**: The walker lives in `vlie-cfg::flow_diagnostics` as a Kotlin-only built-in rather than in `vlie-parser` syntax analysis (validity depends on the resolved callee's `inline` modifier and the parameter's `noinline`/`crossinline` modifiers, which CST-only analysis cannot see; CST keeps `KT_LAMBDA_EXPR` transparent for `K19001`/`K19002` and delegates lambda-boundary transparency to `flow_diagnostics`), `vlie-infer` (avoids conflating call typing with control-flow frame tracking), or a separate crate (one flow-only check does not justify a dedicated crate). Java is gated off in `check_jump` (`REQ-2721`) because Java has no `inline` lambda construct, so Java's structural jump-context checks (`J19001`–`J19005`) already treat Java lambda bodies as opaque jump boundaries; running `check_jump` on Java would double-report invalid jumps out of Java lambdas (verified by `tests/diagnostics/java/19-control-flow-jumps/BreakOutsideSwitchOrLoop_004.java`). Revisit placement only if Kotlin's `BreakContinueInInlineLambdas` ceases to depend on callee `inline` / parameter `noinline`/`crossinline` modifiers, if non-CFG flow-stage checks accumulate enough to warrant a crate, or if Java introduces a construct through which a jump can legally cross a lambda boundary or a Java case is missed by syntax analysis.
 - **Unconditional CFG checks**:
-- `K21001 KUninitializedVariable` (`definite_assignment(&cfg)`).
+- `K21001 KUninitializedVariable` (`definite_assignment(&cfg)`). A property read reported under the implicit-type cycle rule (K10001, SPC-1610) is excluded from this check. A forward read of a property whose initializer computes its own type still requires assignment.
 - `K21002 KValReassignment` (`final_write_violations` for `!is_mutable`, mapping every `FinalViolation` variant to `K21002`).
 - `K11010 KTailRecursionInTry` (`tailrec` function calling itself inside a block with `block.exception.is_some`, cross-referenced with `infer.is_self_recursive_call`).
 - **Clean-parse gated CFG checks**:

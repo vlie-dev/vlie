@@ -8,6 +8,7 @@ class C {
         get() = field
         set(v) { field = v }
     val y = 1
+    val computed get(): CharSequence = "text"
 }
 
 fun label(value: @Label String): @Label String = value
@@ -74,6 +75,7 @@ ItemTree {
                         ),
                         setter: false,
                         has_body: false,
+                        return_type: None,
                         visibility: Public,
                         annotations: [],
                     },
@@ -83,6 +85,7 @@ ItemTree {
                         ),
                         setter: true,
                         has_body: true,
+                        return_type: None,
                         visibility: Private,
                         annotations: [],
                     },
@@ -154,6 +157,7 @@ ItemTree {
                                     ),
                                     setter: false,
                                     has_body: true,
+                                    return_type: None,
                                     visibility: Public,
                                     annotations: [],
                                 },
@@ -163,6 +167,7 @@ ItemTree {
                                     ),
                                     setter: true,
                                     has_body: true,
+                                    return_type: None,
                                     visibility: Public,
                                     annotations: [],
                                 },
@@ -204,6 +209,64 @@ ItemTree {
                             context_params: [],
                         },
                     ),
+                    Property(
+                        PropertyItem {
+                            ast_id: FileAstId(
+                                8,
+                            ),
+                            name: Name(
+                                "computed",
+                            ),
+                            visibility: Public,
+                            modifiers: Modifiers(
+                                0,
+                            ),
+                            type_ref: Some(
+                                Named {
+                                    qualifier: [],
+                                    name: Name(
+                                        "CharSequence",
+                                    ),
+                                    type_args: [],
+                                    qualifier_args: [],
+                                    nullable: NotNull,
+                                },
+                            ),
+                            is_var: false,
+                            has_getter: true,
+                            has_setter: false,
+                            accessors: [
+                                PropertyAccessor {
+                                    ast_id: FileAstId(
+                                        9,
+                                    ),
+                                    setter: false,
+                                    has_body: true,
+                                    return_type: Some(
+                                        Named {
+                                            qualifier: [],
+                                            name: Name(
+                                                "CharSequence",
+                                            ),
+                                            type_args: [],
+                                            qualifier_args: [],
+                                            nullable: NotNull,
+                                        },
+                                    ),
+                                    visibility: Public,
+                                    annotations: [],
+                                },
+                            ],
+                            type_params: [],
+                            setter_visibility: None,
+                            has_delegate: false,
+                            has_initializer: false,
+                            explicit_field: None,
+                            annotations: [],
+                            receiver_type: None,
+                            context_params: [],
+                        },
+                    ),
                 ],
                 annotations: [],
             },
@@ -211,7 +274,7 @@ ItemTree {
         Function(
             FunctionItem {
                 ast_id: FileAstId(
-                    8,
+                    10,
                 ),
                 name: Name(
                     "label",

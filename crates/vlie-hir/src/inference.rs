@@ -274,7 +274,7 @@ impl<'db> ExprTypeMap<'db> {
     }
 }
 
-/// The function with an omitted return type that types an expression.
+/// The function or property body that supplies an expression's implicit type.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct ImplicitReturnRead<'db> {
     pub function: FunctionLoc<'db>,
@@ -322,15 +322,12 @@ pub struct InferenceExtras<'db> {
     /// The Java lambdas and method references of the body whose target type
     /// is serializable (filled only where the `serial` lint can report).
     pub serializable_functions: SparseSet<ExprId<'db>>,
-    /// The Kotlin functions whose omitted return type the body reads, each
-    /// once, sorted by its interned id: the edges of the implicit-return
-    /// graph that decides `KRecursionInImplicitTypes` (K10001).
+    /// The Kotlin function and property bodies whose omitted types the walk
+    /// reads, each once, sorted by interned id.
     pub implicit_returns_read: Box<[FunctionLoc<'db>]>,
-    /// The Kotlin expressions of the body typed by a function with an omitted
-    /// return type, each with that function: where the function's type
-    /// poisons the body when it depends on a cycle (K10001). Each is a call,
-    /// an operator, a callable reference, or a use of a local that holds
-    /// one's value.
+    /// The Kotlin expressions that read an omitted type, keyed by expression.
+    /// Each records the function or property body that supplies the type for
+    /// a call, operator, callable reference, property read, or propagated local read.
     pub implicit_return_calls: SparseMap<ExprId<'db>, ImplicitReturnRead<'db>>,
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.
@@ -606,8 +603,8 @@ impl<'db> InferenceResult<'db> {
             .map_or(&[], |e| e.serializable_functions.as_slice())
     }
 
-    /// The Kotlin functions whose omitted return type the body reads, each
-    /// once (see [`InferenceExtras::implicit_returns_read`]).
+    /// The Kotlin function and property bodies whose omitted types the walk
+    /// reads, each once (see [`InferenceExtras::implicit_returns_read`]).
     #[inline]
     pub fn implicit_returns_read(&self) -> &[FunctionLoc<'db>] {
         self.extras
@@ -615,8 +612,8 @@ impl<'db> InferenceResult<'db> {
             .map_or(&[], |e| &e.implicit_returns_read[..])
     }
 
-    /// The expressions of the body typed by a function with an omitted return
-    /// type, with that function, in ascending order (see
+    /// The Kotlin expressions that read an omitted type and the bodies that
+    /// supply those types, in ascending expression order (see
     /// [`InferenceExtras::implicit_return_calls`]).
     pub fn implicit_return_calls(
         &self,
@@ -625,6 +622,13 @@ impl<'db> InferenceResult<'db> {
             .as_deref()
             .into_iter()
             .flat_map(|e| e.implicit_return_calls.iter().map(|(call, f)| (call, *f)))
+    }
+
+    /// The implicit function or property type this expression reads.
+    pub fn implicit_return_read(&self, expr: ExprId<'db>) -> Option<ImplicitReturnRead<'db>> {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.implicit_return_calls.get(expr).copied())
     }
 
     /// The operator selected for `expr`, when inference can determine one.

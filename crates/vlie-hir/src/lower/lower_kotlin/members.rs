@@ -12,8 +12,8 @@ use vlie_parser::SyntaxNode;
 
 use super::{
     LoweringCtx, child_node, delegate_expr_node, expr, kind, lower_function_body, lower_kt_block,
-    lower_kt_block_contents, lower_kt_property_decl, lower_param, lower_params, node_ident_text,
-    property_initializer_node, ptr_of,
+    lower_kt_block_contents, lower_kt_property_decl, lower_param, lower_params, node_ident_range,
+    node_ident_text, property_initializer_node, ptr_of,
 };
 use crate::lower::annotations;
 use crate::lower::class_init::class_init_parts;
@@ -174,10 +174,12 @@ pub(crate) fn lower_property_value<'db>(
     decl: &SyntaxNode,
 ) -> Option<ExprId<'db>> {
     if let Some(initializer) = property_initializer_node(decl) {
+        ctx.source_map.implicit_property_name = implicit_property_name(decl);
         return Some(expr::lower_expr(ctx, &initializer));
     }
     let delegate = child_node(decl, SyntaxKind::KT_PROPERTY_DELEGATE)?;
     delegate_expr_node(&delegate)?;
+    ctx.source_map.implicit_property_name = implicit_property_name(decl);
     let mut stmts = Vec::new();
     ctx.declares_members = true;
     let binding = lower_kt_property_decl(ctx, decl, &mut stmts);
@@ -217,7 +219,26 @@ pub(crate) fn lower_accessor<'db>(
         .children_with_tokens()
         .any(|c| c.kind() == SyntaxKind::EQ);
     let body = lower_function_body(ctx, accessor, has_expression_body);
+    if has_expression_body
+        && accessor.kind() == SyntaxKind::KT_GETTER
+        && kind::kt_type_after_colon(accessor).is_none()
+        && property_initializer_node(decl).is_none()
+        && child_node(decl, SyntaxKind::KT_PROPERTY_DELEGATE).is_none()
+    {
+        ctx.source_map.implicit_property_name = implicit_property_name(decl);
+    }
     (params, body)
+}
+
+/// The name whose type is supplied by the value or getter rather than written
+/// on the property.
+fn implicit_property_name(decl: &SyntaxNode) -> Option<rowan::TextRange> {
+    if kind::kt_type_after_colon(decl).is_some()
+        || child_node(decl, SyntaxKind::KT_BACKING_FIELD).is_some()
+    {
+        return None;
+    }
+    node_ident_range(decl)
 }
 
 /// Lower the creation of the enum entry `entry` of the enum `enum_name`: the
@@ -361,6 +382,9 @@ pub(super) fn inner_bodies(
         .map(|decl| crate::InnerPropertyInfo {
             name: node_ident_text(&decl).unwrap_or_else(|| SmolStr::new_inline("_")),
             cst_ptr: ptr_of(&decl),
+            implicit_value: implicit_property_name(&decl).is_some()
+                && (property_initializer_node(&decl).is_some()
+                    || child_node(&decl, SyntaxKind::KT_PROPERTY_DELEGATE).is_some()),
             getter: implemented(&decl, SyntaxKind::KT_GETTER),
             setter: implemented(&decl, SyntaxKind::KT_SETTER),
         })

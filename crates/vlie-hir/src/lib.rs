@@ -57,8 +57,8 @@ mod walk;
 
 pub use binding::{AnnotationRef, Binding, CatchClause, Label, MatchArm};
 pub use bodies::{
-    annotation_sites, declared_bodies, file_annotation_bodies, file_field_initializers,
-    file_functions, inner_class_bodies,
+    annotation_sites, class_init_property_values, declared_bodies, file_annotation_bodies,
+    file_field_initializers, file_functions, inner_class_bodies,
 };
 pub use def_id::{DefId, DefKind, MemberId};
 pub use expr::{
@@ -521,6 +521,8 @@ pub struct InnerPropertyInfo {
     pub name: smol_str::SmolStr,
     /// Points to the `KT_PROPERTY_DECL` node.
     pub cst_ptr: CstPtr,
+    /// Whether the property's initializer or delegate determines its omitted type.
+    pub implicit_value: bool,
     /// The range of its getter with a body, [`InnerMember::Accessor`].
     pub getter: Option<rowan::TextRange>,
     /// The range of its setter with a body.

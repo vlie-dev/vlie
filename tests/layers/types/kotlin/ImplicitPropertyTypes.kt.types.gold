@@ -1,0 +1,76 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+package p
+
+class Delegate {
+    operator fun getValue(receiver: Any?, property: kotlin.reflect.KProperty<*>): List<String> =
+        listOf("delegate")
+}
+
+class A {
+    val names = listOf("a")
+    val items get() = names
+    val typed: List<String> = items
+    val typedGetter get(): CharSequence = "a"
+    val memberDelegate by Delegate()
+}
+
+var top = A().items
+val computed get() = top
+val topDelegate by Delegate()
+
+fun sizes(a: A) = a.names.size + a.items.size + top.size + computed.size
+fun declaredGetter(a: A) = a.typedGetter.length
+
+fun localSize(): Int {
+    class Local {
+        val localNames = listOf("b")
+        val localDelegate by Delegate()
+    }
+    return Local().localNames.size + Local().localDelegate.size
+}
+
+fun objectSize() = object { val objectNames = listOf("c") }.objectNames.size
+
+## Inference: Delegate.getValue
+  <no range>  <?>                   Literal             String
+  234..244    "\"delegate\""        StringConcat        String
+  218..245    ""                    Call                List<String>
+
+## Inference: sizes
+  530..532    " a"                  Path                A
+  530..538    " a.names"            FieldAccess         List<String>
+  530..543    " a.names.size"       FieldAccess         Int
+  545..547    " a"                  Path                A
+  545..553    " a.items"            FieldAccess         List<String>
+  545..558    " a.items.size"       FieldAccess         Int
+  530..558    " a.names.size + a.items.size"  BinaryOp            Int
+  560..564    " top"                Path                List<String>
+  560..569    " top.size"           FieldAccess         Int
+  530..569    " a.names.size + a.items.size + top.size"  BinaryOp            Int
+  571..580    " computed"           Path                List<String>
+  571..585    " computed.size"      FieldAccess         Int
+  530..585    " a.names.size + a.items.size + top.size + computed.size"  BinaryOp            Int
+
+## Inference: declaredGetter
+  612..614    " a"                  Path                A
+  612..626    " a.typedGetter"      FieldAccess         CharSequence
+  612..633    " a.typedGetter.length"  FieldAccess         Int
+
+## Inference: localSize
+  769..777    " Local()"            Call                Local
+  769..788    " Local().localNames"  FieldAccess         List<String>
+  769..793    " Local().localNames.size"  FieldAccess         Int
+  795..803    " Local()"            Call                Local
+  795..817    " Local().localDelegate"  FieldAccess         List<String>
+  795..822    " Local().localDelegate.size"  FieldAccess         Int
+  769..822    " Local().localNames.size + Local().localDelegate.size"  BinaryOp            Int
+  758..822    ""                    Return              Nothing
+  655..824    " {"                  Block               Nothing
+
+## Inference: objectSize
+  844..885    " object { val objectNames = listOf(\"c\") }"  NewAnonymous        <empty>
+  844..897    " object { val objectNames = listOf(\"c\") }.objectNames"  FieldAccess         List<String>
+  844..902    " object { val objectNames = listOf(\"c\") }.objectNames.size"  FieldAccess         Int
