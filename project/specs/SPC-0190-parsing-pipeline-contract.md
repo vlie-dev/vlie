@@ -204,13 +204,15 @@ backdates downstream queries (`SPC-0470`).
 - **Kotlin deduplication**: `parse_kotlin` uses `context_error_code` and
   `last_error_offset` to emit at most one parser error per byte offset
   when multiple expectations fail on the same token.
-- **Fuel and depth exhaustion**: When fuel hits zero, `Parser::current`
-  returns `SyntaxKind::EOF` to unwind stuck loops; `parse_java`,
-  `parse_java_module`, `parse_kotlin`, and `parse_kotlin_script` then
-  call `refuel` and drain any remaining tokens into `ERROR` nodes. When
-  recursion depth hits `MAX_DEPTH`, `Parser::depth_exceeded` emits one
-  internal-limit diagnostic and wraps the remaining balanced construct
-  in an `ERROR` node.
+- **Fuel and depth exhaustion**: Consuming tokens or completing a Pratt
+  expression that advanced the token position replenishes parser fuel,
+  including during the unwind of deeply nested expressions. When fuel
+  hits zero, `Parser::current` returns `SyntaxKind::EOF` to unwind stuck
+  loops; `parse_java`, `parse_java_module`, `parse_kotlin`, and
+  `parse_kotlin_script` then call `refuel` and drain any remaining
+  tokens into `ERROR` nodes. When recursion depth hits `MAX_DEPTH`,
+  `Parser::depth_exceeded` emits one internal-limit diagnostic and wraps
+  the remaining balanced construct in an `ERROR` node.
 - **Error cap**: Once `error_count` reaches `MAX_ERRORS_PER_FILE`
   (`100`), further parser `Event::Error` emissions are suppressed while
   tree construction continues to completion.

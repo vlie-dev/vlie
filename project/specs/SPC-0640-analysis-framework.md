@@ -227,8 +227,11 @@ entry, frame exit, and jump-check tasks (SPC-0620). CFG construction in
 for expressions, statements, and their continuations (SPC-0620). It uses
 explicit pattern worklists in `collect_pat_bindings` and
 `pat_is_irrefutable`. The binding walk visits patterns in source order
-and takes the bindings of the first `Or` alternative. The capture
-collector in `flow_diagnostics.rs` traverses HIR recursively.
+and takes the bindings of the first `Or` alternative. The Java capture
+collector uses a task worklist for HIR visits and lambda and guard
+frames, with a separate operand worklist for guard bindings.
+Definite-assignment reads, effective finality, and declaration
+collection use worklists over nested CFGs (SPC-0620).
 
 A `HirCheck` and a `HirFileCheck` name the diagnostics they report, at
 least one, and the pass runs it on a file only where the configuration
@@ -347,7 +350,8 @@ builder while every needed fact is already stored in the finished model.
   `semantic_diagnostics`, `hir_diagnostics`) traverse CST or HIR without
   growing the native stack with tree depth. Expression typing, the
   checked-exception diagnostic walk, import-map construction, CFG
-  construction, and the jump-diagnostics walk also drive their traversal
+  construction, the jump- and capture-diagnostics walks, and the
+  nested-graph definite-assignment helpers also drive their traversal
   with worklists (`REQ-2902`, `REQ-2903`, `REQ-9889`).
 - In `driver::diagnostics_for` and `driver::diagnostics_for_streaming`,
   a `salsa::Cancelled` unwind cancels the whole batch

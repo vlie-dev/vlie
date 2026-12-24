@@ -165,22 +165,22 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
 
 ### Crate layout
 
-| Module                                             | Responsibility                                                                                                                                                                                                                                                                             |
-| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `lib.rs`                                           | Public exports for CFG types, builder, dataflow solver, analyses, dominators/SSA, exhaustiveness, and Salsa flow queries.                                                                                                                                                                  |
-| `cfg.rs`                                           | `Cfg`, `BasicBlock`, `BasicBlockId`, `CfgOp`, `Terminator`, `NestedGraph`, `Traversal`, `rpo`/`po`/`traversal` walks.                                                                                                                                                                      |
-| `builder.rs`                                       | `cfg(body, scopes, constants, expected_exhaustive)` and `kotlin_cfg(body, scopes, compound_assign_rebinds, called_in_place)` HIR → CFG lowering, exception/finally duplication, constant folding, Kotlin dead edges after jumps, and nested lambda graphs.                                 |
-| `bitset.rs`                                        | Fixed-width `BitSet` for dataflow lattice states: a tree of `u64` words that shares unchanged subtrees between sets cloned from one another, keeps them shared through an operation that changes nothing, and holds a subtree of equal bits as one node (`REQ-8530`).                      |
-| `dataflow.rs`                                      | Generic forward/backward worklist `Analysis` trait and `solve` engine (10,000-round cap).                                                                                                                                                                                                  |
-| `definite_assignment.rs`                           | Forward intersection definite assignment (`DefiniteAssignment`), forward possibly-assigned / unassignment tracking, `definite_assignment_with_lambdas`, `final_write_violations`, `not_effectively_final`, `unassigned_at_exit`, `unassigned_at_normal_completion`.                        |
-| `reachability.rs`                                  | Iterative DFS `reachable_blocks`, `unreachable_blocks`, and `unreachable_code` (accounting for duplicated `finally` blocks via `expr_copy_blocks`).                                                                                                                                        |
-| `flow_body.rs`                                     | `FlowBody`: a body with its flow inputs gathered once (`prepare`, `None` for a declaration with no body), and its `graph`, `definite_assignment`, `liveness` and `reachability` passes, for timing one pass at a time. `flow_diagnostics` builds its graphs from the same input functions. |
-| `unused_locals.rs`                                 | Chooses liveness candidates and maps `LivenessResult` to `J50002`/`J50003` and `K29001`–`K29004`, for `flow_diagnostics`.                                                                                                                                                                  |
-| `field_init.rs`                                    | `java_field_init_diagnostics`: Java blank `final` field initialization across static initializers, constructors, default constructors, processor-plugin constructors, and local/anonymous classes (JLS 8.3.1.2, 16.9).                                                                     |
-| `exhaustiveness.rs`                                | `expected_exhaustive_switches` and `collect_exhaustiveness` for Java enum and sealed switch expressions/statements (`J22001`, `J22002`).                                                                                                                                                   |
-| `flow_diagnostics.rs`                              | Salsa queries `flow_diagnostics` and `file_flow_diagnostics`, `set_memo_capacity`, Kotlin non-local jump/return walker, and Java/Kotlin diagnostic collection.                                                                                                                             |
-| `liveness.rs`, `dominators.rs`, `ssa.rs`, `dot.rs` | Backward liveness over a body and its lambdas (`liveness`), library-only Cooper-Harvey-Kennedy dominators and Cytron dominance frontiers (`Dominators`, `DominanceFrontiers`), iterative-stack SSA (`SsaForm`), and DOT graph rendering.                                                   |
-| `counters.rs`                                      | Telemetry counters (`CFGS_BUILT`, `BASIC_BLOCKS`, `FLOW_BODIES`).                                                                                                                                                                                                                          |
+| Module                                             | Responsibility                                                                                                                                                                                                                                                                                                          |
+| -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib.rs`                                           | Public exports for CFG types, builder, dataflow solver, analyses, dominators/SSA, exhaustiveness, and Salsa flow queries.                                                                                                                                                                                               |
+| `cfg.rs`                                           | `Cfg`, `BasicBlock`, `BasicBlockId`, `CfgOp`, `Terminator`, `NestedGraph`, `Traversal`, `rpo`/`po`/`traversal` walks.                                                                                                                                                                                                   |
+| `builder.rs`                                       | `cfg(body, scopes, constants, expected_exhaustive)` and `kotlin_cfg(body, scopes, compound_assign_rebinds, called_in_place)` HIR → CFG lowering, exception/finally duplication, constant folding, Kotlin dead edges after jumps, and nested lambda graphs.                                                              |
+| `bitset.rs`                                        | Fixed-width `BitSet` for dataflow lattice states: a tree of `u64` words that shares unchanged subtrees between sets cloned from one another, keeps them shared through an operation that changes nothing, and holds a subtree of equal bits as one node (`REQ-8530`).                                                   |
+| `dataflow.rs`                                      | Generic forward/backward worklist `Analysis` trait and `solve` engine (10,000-round cap).                                                                                                                                                                                                                               |
+| `definite_assignment.rs`                           | Forward intersection definite assignment (`DefiniteAssignment`), forward possibly-assigned / unassignment tracking, `definite_assignment_with_lambdas`, `final_write_violations`, `not_effectively_final`, `unassigned_at_exit`, `unassigned_at_normal_completion`.                                                     |
+| `reachability.rs`                                  | Iterative DFS `reachable_blocks`, `unreachable_blocks`, and `unreachable_code` (accounting for duplicated `finally` blocks via `expr_copy_blocks`).                                                                                                                                                                     |
+| `flow_body.rs`                                     | `FlowBody`: a body with its flow inputs gathered once (`prepare`, `None` for a declaration with no body), and its `graph`, `definite_assignment`, `java_capture_diagnostics`, `liveness` and `reachability` methods, for timing one pass at a time. `flow_diagnostics` builds its graphs from the same input functions. |
+| `unused_locals.rs`                                 | Chooses liveness candidates and maps `LivenessResult` to `J50002`/`J50003` and `K29001`–`K29004`, for `flow_diagnostics`.                                                                                                                                                                                               |
+| `field_init.rs`                                    | `java_field_init_diagnostics`: Java blank `final` field initialization across static initializers, constructors, default constructors, processor-plugin constructors, and local/anonymous classes (JLS 8.3.1.2, 16.9).                                                                                                  |
+| `exhaustiveness.rs`                                | `expected_exhaustive_switches` and `collect_exhaustiveness` for Java enum and sealed switch expressions/statements (`J22001`, `J22002`).                                                                                                                                                                                |
+| `flow_diagnostics.rs`                              | Salsa queries `flow_diagnostics` and `file_flow_diagnostics`, `set_memo_capacity`, Kotlin non-local jump/return walker, and Java/Kotlin diagnostic collection.                                                                                                                                                          |
+| `liveness.rs`, `dominators.rs`, `ssa.rs`, `dot.rs` | Backward liveness over a body and its lambdas (`liveness`), library-only Cooper-Harvey-Kennedy dominators and Cytron dominance frontiers (`Dominators`, `DominanceFrontiers`), iterative-stack SSA (`SsaForm`), and DOT graph rendering.                                                                                |
+| `counters.rs`                                      | Telemetry counters (`CFGS_BUILT`, `BASIC_BLOCKS`, `FLOW_BODIES`).                                                                                                                                                                                                                                                       |
 
 ### CFG representation
 
@@ -449,13 +449,14 @@ Key CFG lowering invariants and trade-offs:
   does. The traversal orders blocks along them, a dead edge running from
   a jump to the code after it and so never being a back edge, and one
   walk of the reverse postorder settles every state.
-- `definite_assignment_with_lambdas` seeds each `NestedGraph` from the
-  enclosing state at `CfgOp::Nested(i)` while marking every enclosing
-  local possibly assigned (JLS 16.1.10, `REQ-9732`). Lambdas are
-  analyzed as `NestedGraph`s rather than inlined into the enclosing CFG
-  because a lambda may execute zero or many times, so its writes must
-  not flow back into the enclosing body. A Kotlin lambda the call runs
-  in place at least once (`NestedGraph::called_in_place`, from
+- `definite_assignment_with_lambdas` uses a heap worklist to visit each
+  `NestedGraph`, seeded with the definite-assignment state at its
+  enclosing `CfgOp::Nested(i)` (JLS 16.1.10, `REQ-9732`). It records the
+  nested graph's reads at that operation's position in the enclosing
+  graph's reverse-postorder scan. Each lambda has its own graph, so its
+  writes normally do not flow back into the enclosing body. A Kotlin
+  lambda the call runs in place at least once
+  (`NestedGraph::called_in_place`, from
   `InferenceResult::is_called_in_place`: a `callsInPlace` contract of
   `EXACTLY_ONCE` or `AT_LEAST_ONCE`) is the exception: the enclosing
   graph takes what the lambda definitely assigns where it completes
@@ -463,6 +464,11 @@ Key CFG lowering invariants and trade-offs:
   enclosing function, so the lambda's graph records it in
   `Cfg::nonlocal_returns`, and `Cfg::completes_normally` doesn't count
   it.
+- Effective-finality analysis iterates the nested graphs, treating
+  enclosing locals as possibly assigned on lambda entry. Its declaration
+  worklist includes parameters and declarations of the entire lambda
+  subtree. A lambda write to a binding outside that set marks the
+  binding non-effectively final.
 - Definite assignment checks every read, reachable or not, and
   `definitely_assigned_before` answers only for reachable blocks; normal
   completion (`unassigned_at_normal_completion`) reads only the
@@ -536,6 +542,15 @@ with parse errors or misplaced jumps).
 | `FinalFieldNotInitializedInDefaultConstructor`    | Blank `final` field left unassigned by an implicit default constructor.                                                                                                                                                                                                                                                                                               | `field_init.rs`                           |
 | `TryResourceNotEffectivelyFinal`                  | Try-with-resources expression resource that is not final or effectively final (`collect_resource_variables`), plus unreferenced-resource lint (`collect_unreferenced_resources`).                                                                                                                                                                                     | `flow_diagnostics.rs`                     |
 | `J19007`, `J22009 FallthroughToPattern`, `J20008` | Switch group / `finally` normal-completion checks (`collect_completion_diagnostics` via `vlie_resolve::completion`). Runs unconditionally without the `clean_parse` gate and walks unreachable code (`walk_dead_code = true`) so fall-throughs inside unreachable switch statements and after parse errors report, matching javac's `Flow.AliveAnalyzer.visitSwitch`. | `flow_diagnostics.rs`                     |
+
+- **Java capture traversal**. A heap task stack visits HIR expressions
+  in capture-check order and brackets lambda bodies and switch guards
+  with frame entry and exit. It visits a switch's scrutinee, then each
+  arm's pattern expressions, guard, and body. A separate operand
+  worklist finds type-test bindings local to the guard. A
+  non-effectively-final read reports at its source range when the
+  binding has no prior capture report. Each forbidden captured
+  assignment reports at its target (`REQ-2902`, `REQ-9889`).
 
 **Clean-parse gated (suppressed when any `Expr::Missing` exists in the
 body, `REQ-2723`)**:

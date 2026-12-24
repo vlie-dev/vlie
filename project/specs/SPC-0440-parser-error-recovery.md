@@ -147,12 +147,12 @@ parser diagnostic code carries a clear, actionable message (`REQ-8088`).
 
 ### Budgets and safety guards
 
-| Budget / guard  | Value                                                  | Enforcement point                                                                                                                                                                               |
-| --------------- | ------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Fuel            | `DEFAULT_FUEL = 256` calls to `current` without `bump` | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it                                                                                                           |
-| Errors per file | `MAX_ERRORS_PER_FILE = 100`                            | Checked in every `Parser` error emitter (`errors_closed`); parsing completes without further errors (`REQ-1745`)                                                                                |
-| Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                | The parser and HIR lowering share the thread-local `depth::enter` guard. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
-| Recovery skip   | `MAX_RECOVERY_TOKENS = 50`                             | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                          |
+| Budget / guard  | Value                                                       | Enforcement point                                                                                                                                                                               |
+| --------------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Fuel            | `DEFAULT_FUEL = 256` calls to `current` between fuel resets | `Parser::current` returns `EOF` at zero fuel (`REQ-1744`); `bump` / `refuel` reset it; a completed Pratt expression that advanced the token position calls `refuel`                             |
+| Errors per file | `MAX_ERRORS_PER_FILE = 100`                                 | Checked in every `Parser` error emitter (`errors_closed`); parsing completes without further errors (`REQ-1745`)                                                                                |
+| Recursion depth | `vlie_common::depth::MAX_DEPTH = 2_000`                     | The parser and HIR lowering share the thread-local `depth::enter` guard. `Parser::depth_exceeded` emits `JInternalLimit` / `KInternalLimit` and wraps up to `;` or closing delimiter in `ERROR` |
+| Recovery skip   | `MAX_RECOVERY_TOKENS = 50`                                  | `Parser::skip_to_recovery_point` stops a skip at the budget and reports `SkipEnd::Budget` (`REQ-1743`)                                                                                          |
 
 After `parse_compilation_unit`, `parse_module_file`, or
 `parse_source_file` finishes, `parse_java`, `parse_java_module`,
