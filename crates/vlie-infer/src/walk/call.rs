@@ -633,9 +633,7 @@ fn is_synthetic_componentn_call<'db>(
 ) -> bool {
     args.is_empty()
         && ctx.expr_range(expr_id).is_empty()
-        && method_name
-            .strip_prefix("component")
-            .is_some_and(|suffix| !suffix.is_empty() && suffix.bytes().all(|b| b.is_ascii_digit()))
+        && vlie_resolve::is_component_name(method_name)
 }
 
 /// Whether `target_t`'s class, or any type in its supertype closure, declares a

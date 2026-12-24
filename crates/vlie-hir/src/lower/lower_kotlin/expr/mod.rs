@@ -3,6 +3,7 @@
 
 //! Expression lowering for Kotlin.
 
+use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_def::TypeRef;
@@ -17,11 +18,12 @@ use super::super::{
 use super::kind::{detect_kt_in_op, is_kt_type, kt_binary_op, kt_type_args, kt_type_ref};
 use super::lower_kt_block;
 use super::lower_kt_fun_decl_as_lambda;
+use super::significant_range;
 use super::stmt::{
     lower_kt_for_stmt, lower_kt_if_expr, lower_kt_jump_expr, lower_kt_labeled_expr,
     lower_kt_try_expr, lower_kt_when_expr, lower_kt_while_stmt,
 };
-use crate::{Expr, ExprId, Literal, LiteralKind, Path, UnaryOp};
+use crate::{ConventionSiteKind, Expr, ExprId, Literal, LiteralKind, Path, UnaryOp};
 
 /// Lower one Kotlin expression, taking one level of the thread's recursion
 /// budget for it (REQ-9889).
@@ -388,6 +390,10 @@ struct CallTarget<'db> {
     leading_argument: Option<ExprId<'db>>,
     /// The value whose `null` makes a `?.` call `null`.
     safe_on: Option<ExprId<'db>>,
+    /// Where source calls a convention function without naming it: the
+    /// callee name, which calls an `invoke` when it names a value, or the
+    /// whole callee when source writes no name for the call.
+    site: Option<(TextRange, ConventionSiteKind)>,
 }
 
 /// The target a `KT_CALL_EXPR`'s callee syntax implies.
@@ -408,22 +414,37 @@ fn call_target<'db>(
     node: &SyntaxNode,
     callee_node: Option<&SyntaxNode>,
 ) -> CallTarget<'db> {
-    let invoke = |function| CallTarget {
+    let unnamed = |callee: &SyntaxNode| {
+        significant_range(callee).map(|range| (range, ConventionSiteKind::Unnamed))
+    };
+    let invoke = |function, site| CallTarget {
         receiver: Some(function),
         name: SmolStr::new_inline("invoke"),
         leading_argument: None,
         safe_on: None,
+        site,
+    };
+    let named = |receiver, name_node: &SyntaxNode, safe_on| match node_ident_text(name_node) {
+        Some(name) => CallTarget {
+            receiver,
+            site: node_ident_range(name_node).map(|range| (range, ConventionSiteKind::ValueCall)),
+            name,
+            leading_argument: None,
+            safe_on,
+        },
+        None => CallTarget {
+            receiver,
+            name: SmolStr::new_inline("invoke"),
+            leading_argument: None,
+            safe_on,
+            site: unnamed(name_node),
+        },
     };
     let Some(callee) = callee_node else {
-        return invoke(ctx.absent_expr(node));
+        return invoke(ctx.absent_expr(node), None);
     };
     match callee.kind() {
-        SyntaxKind::KT_NAME_EXPR => CallTarget {
-            receiver: None,
-            name: node_ident_text(callee).unwrap_or_else(|| SmolStr::new_inline("invoke")),
-            leading_argument: None,
-            safe_on: None,
-        },
+        SyntaxKind::KT_NAME_EXPR => named(None, callee, None),
         SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR => {
             let is_safe = callee.kind() == SyntaxKind::KT_SAFE_ACCESS_EXPR;
             let mut children = callee.children();
@@ -450,20 +471,15 @@ fn call_target<'db>(
                 return CallTarget {
                     leading_argument: Some(argument),
                     safe_on,
-                    ..invoke(function)
+                    ..invoke(function, unnamed(callee))
                 };
             }
-            CallTarget {
-                receiver: Some(base),
-                name: node_ident_text(callee).unwrap_or_else(|| SmolStr::new_inline("invoke")),
-                leading_argument: None,
-                safe_on,
-            }
+            named(Some(base), callee, safe_on)
         }
         SyntaxKind::KT_CALL_EXPR if child_node(callee, SyntaxKind::KT_VALUE_ARG_LIST).is_none() => {
             call_target(ctx, node, callee.children().next().as_ref())
         }
-        _ => invoke(lower_expr(ctx, callee)),
+        _ => invoke(lower_expr(ctx, callee), unnamed(callee)),
     }
 }
 
@@ -571,6 +587,7 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
         name: method_name,
         leading_argument,
         safe_on,
+        site,
     } = call_target(ctx, node, target_node.as_ref());
     let type_args = call_type_args(node, flattened_inner, target_node.as_ref());
 
@@ -608,6 +625,9 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
             ctx.source_map.trailing_lambda_calls.insert(call);
         }
         record_member_name(ctx, call, target_node.as_ref());
+        if let Some((range, kind)) = site {
+            ctx.record_convention_site(call, range, kind);
+        }
         return ctx.alloc_expr_with_ptr(
             Expr::SafeCall {
                 receiver: receiver_id,
@@ -632,6 +652,9 @@ fn lower_kt_call_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
         ctx.source_map.trailing_lambda_calls.insert(call);
     }
     record_member_name(ctx, call, target_node.as_ref());
+    if let Some((range, kind)) = site {
+        ctx.record_convention_site(call, range, kind);
+    }
     call
 }
 

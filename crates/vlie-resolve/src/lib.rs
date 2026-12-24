@@ -49,7 +49,7 @@ pub mod source_path;
 pub mod types;
 mod unresolved_type;
 
-pub use convention::ConventionName;
+pub use convention::{ConventionName, is_component_name};
 pub use import_map::{
     FileImportMap, declaring_file_name, file_import_map, resolution_diagnostics, set_memo_capacity,
 };

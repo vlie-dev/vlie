@@ -237,7 +237,8 @@ impl PerFileIndex for UsageIndex {
     /// 11 stamps a list with the declarations its file reaches, or with the
     /// whole workspace's where they can't be told.
     /// 12 includes the Kotlin operators that call a function by convention.
-    const FORMAT_VERSION: u32 = 12;
+    /// 13 includes the calls of `for`, `by`, destructuring and `invoke`.
+    const FORMAT_VERSION: u32 = 13;
     const NEEDS_CURRENT_CHECK: bool = true;
     /// Each compilation resolves a shared source against its own classpath.
     const PER_COMPILATION: bool = true;

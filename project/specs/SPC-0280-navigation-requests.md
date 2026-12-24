@@ -115,7 +115,9 @@ candidates:
   or ends at it. So the start of every range find references reports
   selects its own token, in `a+b` and `a[i]` too, and the end of a name
   before a space or a parenthesis still selects the name. Rename alone
-  prefers the name (`SPC-0360`). At an operator, `symbol_at` returns the
+  prefers the name (`SPC-0360`). The `by` of a delegated property is
+  selected as an operator is, and `symbol_at` returns the delegate's
+  `getValue` there (`SPC-0290`). At an operator, `symbol_at` returns the
   function its expression calls by convention (`SPC-0290`), and
   `name_at`, hover and monikers use the operator's range.
 - **Annotation and expression-level type-name invariants**:

@@ -1497,8 +1497,14 @@ pub(super) fn post_let<'db>(
         } else {
             super::delegate::DelegateContractKinds::LOCAL
         };
-        let get_ty =
-            super::delegate::check_delegate_contract(ctx, d, *is_mutable, declared.as_ref(), kinds);
+        let get_ty = super::delegate::check_delegate_contract(
+            ctx,
+            d,
+            *is_mutable,
+            declared.as_ref(),
+            kinds,
+            member,
+        );
         declared.or(get_ty).unwrap_or_else(|| ctx.error_ty())
     } else if declared.is_none()
         && let Some(init) = initializer

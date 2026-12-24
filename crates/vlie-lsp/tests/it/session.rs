@@ -1093,6 +1093,414 @@ async fn kotlin_references_find_operator_calls() {
     }
 }
 
+/// REQ-9930: find references on a Kotlin convention function answers each
+/// construct that calls it without writing its name, for a member and for an
+/// imported extension.
+#[tokio::test]
+async fn kotlin_references_find_convention_calls() {
+    let member_text = "package p\n\
+        import kotlin.reflect.KProperty\n\
+        class D {\n\
+        operator fun provideDelegate(t: Any?, p: KProperty<*>) = this\n\
+        operator fun getValue(t: Any?, p: KProperty<*>) = 1\n\
+        operator fun setValue(t: Any?, p: KProperty<*>, v: Int) {}\n\
+        }\n\
+        class Acc { operator fun plusAssign(i: Int) {} }\n\
+        class Sum { operator fun plus(i: Int) = this }\n\
+        class Steps {\n\
+        operator fun hasNext() = false\n\
+        operator fun next() = 1\n\
+        }\n\
+        class Bag { operator fun iterator() = Steps() }\n\
+        class Two {\n\
+        operator fun component1() = 1\n\
+        operator fun component2() = 2\n\
+        }\n\
+        class F { operator fun invoke() = 0 }\n\
+        class ED\n\
+        class EAcc\n\
+        class ESum\n\
+        class ESteps\n\
+        class EBag\n\
+        class ETwo\n\
+        class EF\n";
+    let extension_text = "package q\n\
+        import kotlin.reflect.KProperty\n\
+        import p.*\n\
+        operator fun ED.provideDelegate(t: Any?, p: KProperty<*>) = this\n\
+        operator fun ED.getValue(t: Any?, p: KProperty<*>) = 1\n\
+        operator fun ED.setValue(t: Any?, p: KProperty<*>, v: Int) {}\n\
+        operator fun EAcc.plusAssign(i: Int) {}\n\
+        operator fun ESum.plus(i: Int) = this\n\
+        operator fun ESteps.hasNext() = false\n\
+        operator fun ESteps.next() = 1\n\
+        operator fun EBag.iterator() = ESteps()\n\
+        operator fun ETwo.component1() = 1\n\
+        operator fun ETwo.component2() = 2\n\
+        operator fun EF.invoke() = 0\n";
+    let use_text = "package r\n\
+        import p.*\n\
+        import q.provideDelegate\n\
+        import q.getValue\n\
+        import q.setValue\n\
+        import q.plusAssign\n\
+        import q.plus\n\
+        import q.hasNext\n\
+        import q.next\n\
+        import q.iterator\n\
+        import q.component1\n\
+        import q.component2\n\
+        import q.invoke\n\
+        val top /*top*/by D()\n\
+        class Holder {\n\
+        var held: Int /*held*/by D()\n\
+        var other: Int /*other*/by ED()\n\
+        }\n\
+        fun members(acc: Acc, sum: Sum, bag: Bag, two: Two, f: F, all: Array<Two>) {\n\
+        val x /*local*/by D()\n\
+        acc /*acc*/+= 1\n\
+        var s = sum\n\
+        s /*sum*/+= 1\n\
+        for (e in /*bag*/bag) {}\n\
+        val (/*a*/a, /*b*/b) = two\n\
+        for ((/*c*/c, /*d*/d) in all) {}\n\
+        /*f*/f()\n\
+        }\n\
+        fun extensions(acc: EAcc, sum: ESum, bag: EBag, two: ETwo, f: EF) {\n\
+        val x /*elocal*/by ED()\n\
+        acc /*eacc*/+= 1\n\
+        var s = sum\n\
+        s /*esum*/+= 1\n\
+        for (e in /*ebag*/bag) {}\n\
+        val (/*ea*/a, /*eb*/b) = two\n\
+        /*ef*/f()\n\
+        }\n";
+    let (mut client, _workspace, uris) = session_on(
+        &[
+            ("Members.kt", member_text),
+            ("Extensions.kt", extension_text),
+            ("Use.kt", use_text),
+        ],
+        json!({}),
+    )
+    .await;
+    // Each function, and the markers in front of the code that calls it.
+    let cases: &[(&str, &[&str], &[&str])] = &[
+        (
+            "provideDelegate",
+            &["top", "held", "local"],
+            &["other", "elocal"],
+        ),
+        ("getValue", &["top", "held", "local"], &["other", "elocal"]),
+        ("setValue", &["held"], &["other"]),
+        ("plusAssign", &["acc"], &["eacc"]),
+        ("plus(", &["sum"], &["esum"]),
+        ("iterator", &["bag"], &["ebag"]),
+        ("hasNext", &["bag"], &["ebag"]),
+        ("next", &["bag"], &["ebag"]),
+        ("component1", &["a", "c"], &["ea"]),
+        ("component2", &["b", "d"], &["eb"]),
+        ("invoke", &["f"], &["ef"]),
+    ];
+    let mut id = 1;
+    let mut wrong = Vec::new();
+    for &(function, member_uses, extension_uses) in cases {
+        for (declaring, uri, uses) in [
+            (member_text, &uris[0], member_uses),
+            (extension_text, &uris[1], extension_uses),
+        ] {
+            let needle = match function.strip_suffix('(') {
+                Some(_) => function.to_owned(),
+                None => format!("{function}("),
+            };
+            id += 1;
+            let found = client
+                .request(
+                    id,
+                    "textDocument/references",
+                    json!({
+                        "textDocument": {"uri": uri},
+                        "position": position(declaring, &needle),
+                        "context": {"includeDeclaration": false}
+                    }),
+                )
+                .await;
+            let found: Vec<Value> = found["result"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter(|l| l["uri"] == json!(uris[2]))
+                .filter(|l| l["range"]["start"]["line"].as_u64() > Some(12))
+                .map(|l| l["range"]["start"].clone())
+                .collect();
+            let expected: Vec<Value> = uses
+                .iter()
+                .map(|marker| {
+                    let marker = format!("/*{marker}*/");
+                    let mut at = position(use_text, &marker);
+                    at["character"] =
+                        json!(at["character"].as_u64().unwrap() + marker.len() as u64);
+                    at
+                })
+                .collect();
+            if found != expected {
+                wrong.push(format!(
+                    "{declaring:.9} {function}: {found:?} != {expected:?}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// REQ-9930: the `by` of a delegated property goes to the delegate's
+/// `getValue`, a rename is refused for a function that a construct calls
+/// without naming it, and an imported extension function resolves to its
+/// declaration.
+#[tokio::test]
+async fn kotlin_convention_calls_navigate_and_keep_their_names() {
+    let library_text = "package q\n\
+        import kotlin.reflect.KProperty\n\
+        class D\n\
+        operator fun D.getValue(t: Any?, p: KProperty<*>) = 1\n\
+        data class P(val first: Int, val second: Int)\n\
+        class F { operator fun invoke() = 0 }\n\
+        fun D.ping() = 0\n";
+    let use_text = "package r\n\
+        import q.*\n\
+        import q.getValue\n\
+        fun use(d: D, p: P, f: F) {\n\
+        val x by d\n\
+        val (a, b) = p\n\
+        f()\n\
+        d.ping()\n\
+        p.first\n\
+        }\n";
+    let (mut client, _workspace, uris) =
+        session_on(&[("Lib.kt", library_text), ("Use.kt", use_text)], json!({})).await;
+    for (id, needle, declared) in [(2, "by d", "getValue("), (3, "ping()", "ping()")] {
+        let found = client
+            .request(
+                id,
+                "textDocument/definition",
+                json!({
+                    "textDocument": {"uri": uris[1]},
+                    "position": position(use_text, needle)
+                }),
+            )
+            .await;
+        let target = &found["result"][0];
+        assert_eq!(target["uri"], json!(uris[0]), "{needle}: {found}");
+        assert_eq!(
+            target["range"]["start"],
+            position(library_text, declared),
+            "{needle}: {found}"
+        );
+    }
+    for (id, needle) in [(4, "getValue("), (5, "invoke()")] {
+        let renamed = client
+            .request(
+                id,
+                "textDocument/rename",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "position": position(library_text, needle),
+                    "newName": "renamed"
+                }),
+            )
+            .await;
+        let message = renamed["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("operator"), "{needle}: {renamed}");
+    }
+    // A destructured data class property keeps its rename: its component
+    // follows the property.
+    let renamed = client
+        .request(
+            6,
+            "textDocument/rename",
+            json!({
+                "textDocument": {"uri": uris[0]},
+                "position": position(library_text, "first"),
+                "newName": "renamed"
+            }),
+        )
+        .await;
+    assert!(renamed["error"].is_null(), "{renamed}");
+}
+
+/// REQ-9929: a rename is refused for a `componentN` that a destructuring
+/// declaration calls, as a member and as an imported extension, and for the
+/// `invoke` that a value named `invoke` calls.
+#[tokio::test]
+async fn kotlin_rename_keeps_the_names_that_constructs_call() {
+    let library_text = "package q\n\
+        class M { operator fun component1() = 1 }\n\
+        class E\n\
+        operator fun E.component2() = 2\n\
+        class F { operator fun invoke() = 0 }\n";
+    let use_text = "package r\n\
+        import q.*\n\
+        import q.component2\n\
+        fun use(m: M, e: E, invoke: F) {\n\
+        val (a) = m\n\
+        val (_, b) = e\n\
+        invoke()\n\
+        }\n";
+    let (mut client, _workspace, uris) =
+        session_on(&[("Lib.kt", library_text), ("Use.kt", use_text)], json!({})).await;
+    for (id, needle) in [(2, "component1("), (3, "component2("), (4, "invoke()")] {
+        let renamed = client
+            .request(
+                id,
+                "textDocument/rename",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "position": position(library_text, needle),
+                    "newName": "renamed"
+                }),
+            )
+            .await;
+        let message = renamed["error"]["message"].as_str().unwrap_or_default();
+        assert!(message.contains("operator"), "{needle}: {renamed}");
+    }
+    let found = client
+        .request(
+            5,
+            "textDocument/references",
+            json!({
+                "textDocument": {"uri": uris[0]},
+                "position": position(library_text, "invoke()"),
+                "context": {"includeDeclaration": false}
+            }),
+        )
+        .await;
+    assert_eq!(
+        found["result"][0]["range"]["start"],
+        position(use_text, "invoke()"),
+        "{found}"
+    );
+    assert_eq!(found["result"].as_array().map(Vec::len), Some(1), "{found}");
+}
+
+/// REQ-9929, REQ-9930: document highlight and the call hierarchy show the
+/// constructs that call a convention function, several of which can share a
+/// range.
+#[tokio::test]
+async fn kotlin_highlights_and_call_hierarchy_show_convention_calls() {
+    let text = "package p\n\
+        class D { operator fun getValue(t: Any?, p: Any) = 1 }\n\
+        class Steps {\n\
+        operator fun hasNext() = false\n\
+        operator fun next() = 1\n\
+        }\n\
+        class Bag { operator fun iterator() = Steps() }\n\
+        class Two { operator fun component1() = 1 }\n\
+        class F { operator fun invoke() = 0 }\n\
+        fun use(bag: Bag, two: Two, f: F) {\n\
+        val x by D()\n\
+        for (e in /*bag*/bag) {}\n\
+        val (/*a*/a) = two\n\
+        /*f*/f()\n\
+        }\n";
+    let (mut client, _workspace, uris) = session_on(&[("A.kt", text)], json!({})).await;
+    let after = |marker: &str| {
+        let mut at = position(text, marker);
+        at["character"] = json!(at["character"].as_u64().unwrap() + marker.len() as u64);
+        at
+    };
+    let by = position(text, "by D");
+    let cases = [
+        ("getValue(", by.clone()),
+        ("hasNext(", after("/*bag*/")),
+        ("next(", after("/*bag*/")),
+        ("iterator(", after("/*bag*/")),
+        ("component1(", after("/*a*/")),
+        ("invoke(", after("/*f*/")),
+    ];
+    let mut id = 1;
+    for (function, call) in &cases {
+        let at = json!({
+            "textDocument": {"uri": uris[0]},
+            "position": position(text, function)
+        });
+        id += 1;
+        let highlights = client
+            .request(id, "textDocument/documentHighlight", at.clone())
+            .await;
+        let starts: Vec<&Value> = highlights["result"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|h| &h["range"]["start"])
+            .collect();
+        assert_eq!(
+            starts,
+            [&position(text, function), call],
+            "{function}: {highlights}"
+        );
+        id += 1;
+        let prepared = client
+            .request(id, "textDocument/prepareCallHierarchy", at)
+            .await;
+        id += 1;
+        let incoming = client
+            .request(
+                id,
+                "callHierarchy/incomingCalls",
+                json!({"item": prepared["result"][0]}),
+            )
+            .await;
+        assert_eq!(incoming["result"][0]["from"]["name"], "use", "{incoming}");
+        assert_eq!(
+            &incoming["result"][0]["fromRanges"][0]["start"], call,
+            "{function}: {incoming}"
+        );
+    }
+    // The `by` itself highlights with the function it reads the property with.
+    let highlights = client
+        .request(
+            id + 1,
+            "textDocument/documentHighlight",
+            json!({"textDocument": {"uri": uris[0]}, "position": by}),
+        )
+        .await;
+    assert_eq!(
+        highlights["result"].as_array().map(Vec::len),
+        Some(2),
+        "{highlights}"
+    );
+    let prepared = client
+        .request(
+            id + 2,
+            "textDocument/prepareCallHierarchy",
+            json!({"textDocument": {"uri": uris[0]}, "position": position(text, "use(")}),
+        )
+        .await;
+    let outgoing = client
+        .request(
+            id + 3,
+            "callHierarchy/outgoingCalls",
+            json!({"item": prepared["result"][0]}),
+        )
+        .await;
+    let called: Vec<&str> = outgoing["result"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|call| call["to"]["name"].as_str())
+        .collect();
+    for function in [
+        "getValue",
+        "iterator",
+        "hasNext",
+        "next",
+        "component1",
+        "invoke",
+    ] {
+        assert!(called.contains(&function), "{function}: {outgoing}");
+    }
+}
+
 /// REQ-9930: the type and call hierarchies round-trip their items on a
 /// Kotlin document.
 #[tokio::test]

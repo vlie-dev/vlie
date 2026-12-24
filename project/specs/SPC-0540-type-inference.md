@@ -447,13 +447,16 @@ During fixup:
   resolved to construct such an interface (`Runnable { }`) is one; a
   factory function with the interface's name is an ordinary call.
   `InferenceResult::discards_lambda_value(expr)` reads it.
-- **`operator_resolutions` contract (`SparseMap<ExprId, DefId>`)**: The
-  function a Kotlin operator calls whose result is not the expression's
-  type: `compareTo`, `inc`, `dec`, `set` and the function of a compound
-  assignment (`SPC-0560`). It stays apart from `call_resolutions`, whose
+- **`operator_resolutions` contract (`Box<[(ExprId, DefId)]>`, sorted by
+  expression)**: The functions a Kotlin expression calls by convention
+  whose results are not the expression's type: `compareTo`, `inc`,
+  `dec`, `set` and the function of a compound assignment, the
+  `provideDelegate`, `getValue` and `setValue` of a delegated property
+  at its delegate expression, and the `invoke` of a call that names a
+  value (`SPC-0560`). It stays apart from `call_resolutions`, whose
   readers take the function's return type for the expression's.
-  `InferenceResult::operator_resolution(expr)` reads it, and navigation
-  joins the two (`SPC-0290`).
+  `InferenceResult::operator_resolutions_of(expr)` reads it, and
+  navigation joins the two (`SPC-0290`).
 - **`compound_assign_operators` contract
   (`SparseMap<ExprId, CompoundAssignOperator>`)**: For a Kotlin compound
   assignment `x op= e`, `vlie-infer` (`walk/assign_operator.rs`)

@@ -101,6 +101,13 @@ convention_names! {
     ProvideDelegate = "provideDelegate",
 }
 
+/// Whether `name` is a `componentN` that a destructuring declaration calls.
+/// These names follow a pattern, so [`ConventionName`] holds none of them.
+pub fn is_component_name(name: &str) -> bool {
+    name.strip_prefix("component")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
