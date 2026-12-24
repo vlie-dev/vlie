@@ -9,6 +9,7 @@ mod corpus_regressions;
 mod edit_durability;
 mod java_lexer_error_recovery_basic;
 mod java_lexer_error_recovery_diagnostics;
+mod java_make;
 mod kotlin_lexer_errors;
 mod kotlin_make;
 mod operator_precedence;
