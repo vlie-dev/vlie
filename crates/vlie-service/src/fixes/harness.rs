@@ -10,15 +10,16 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
 use vlie_common::{Diagnostic, DiagnosticKind, Severity};
 use vlie_gold::GoldWriter;
 use vlie_parser::ParseMode;
 use vlie_salsa::AvailabilityLevel;
 
+use self::correspond::{Change, Finding, introduced, moved, stands_at, written};
 use super::*;
-use crate::transaction::{TextEdit, apply};
+use crate::transaction::apply;
 
+mod correspond;
 mod fixtures;
 
 /// What makes a provider offer its actions on a fixture.
@@ -55,9 +56,6 @@ impl Fixture {
     }
 }
 
-/// A diagnostic as it is compared across an edit, which moves its range.
-type Finding = (usize, &'static str, Vec<SmolStr>);
-
 /// The diagnostics of every file of `writer`, by file, from the full pipeline.
 fn analyze(writer: &GoldWriter) -> Vec<Arc<[Diagnostic]>> {
     let db = writer.test_db().db();
@@ -74,99 +72,100 @@ fn analyze(writer: &GoldWriter) -> Vec<Arc<[Diagnostic]>> {
         .collect()
 }
 
-/// The error-level diagnostics of `after` that `before` lacked.
-fn new_errors(before: &[Arc<[Diagnostic]>], after: &[Arc<[Diagnostic]>]) -> Vec<Finding> {
-    let errors = |files: &[Arc<[Diagnostic]>]| -> Vec<Finding> {
-        files
-            .iter()
-            .enumerate()
-            .flat_map(|(file, diagnostics)| diagnostics.iter().map(move |d| (file, d)))
-            .filter(|(_, d)| d.kind.default_severity() == Severity::Error)
-            .map(|(file, d)| (file, d.code(), d.args.to_vec()))
-            .collect()
-    };
-    let mut had: FxHashMap<Finding, usize> = FxHashMap::default();
-    for finding in errors(before) {
-        *had.entry(finding).or_default() += 1;
-    }
-    errors(after)
-        .into_iter()
-        .filter(|finding| match had.get_mut(finding) {
-            Some(count) if *count > 0 => {
-                *count -= 1;
-                false
-            }
-            _ => true,
-        })
-        .collect()
-}
-
-/// Where `range` of the original text lies once `edits`, sorted, are applied.
-fn moved(edits: &[TextEdit], range: TextRange) -> TextRange {
-    let map = |offset: u32, is_end: bool| {
-        let mut delta = 0i64;
-        for edit in edits {
-            let start = u32::from(edit.range.start());
-            let end = u32::from(edit.range.end());
-            if end <= offset {
-                delta += edit.new_text.len() as i64 - i64::from(end - start);
-            } else if start < offset {
-                // Inside replaced text: the replacement holds the position.
-                let at = if is_end {
-                    start as usize + edit.new_text.len()
-                } else {
-                    start as usize
-                };
-                return (at as i64 + delta) as u32;
-            } else {
-                break;
-            }
-        }
-        (i64::from(offset) + delta) as u32
-    };
-    let start = map(range.start().into(), false);
-    let end = map(range.end().into(), true);
-    TextRange::new(start.into(), end.max(start).into())
-}
-
-/// The ranges of the new text the edits wrote.
-fn written(edits: &[TextEdit]) -> Vec<TextRange> {
-    let mut delta = 0i64;
-    edits
-        .iter()
-        .map(|edit| {
-            let start = (i64::from(u32::from(edit.range.start())) + delta) as u32;
-            let len = edit.new_text.len() as u32;
-            delta += i64::from(len) - i64::from(u32::from(edit.range.len()));
-            TextRange::at(start.into(), len.into())
-        })
-        .collect()
-}
-
-/// Whether `diagnostic` stands at the edited position `at`. A diagnostic that
-/// only touches it belongs to the neighboring text, such as the next unused
-/// import after a removed one.
-fn stands_at(diagnostic: TextRange, at: TextRange) -> bool {
-    if diagnostic.is_empty() {
-        at.contains_inclusive(diagnostic.start())
-    } else if at.is_empty() {
-        diagnostic.start() < at.start() && at.start() < diagnostic.end()
-    } else {
-        diagnostic.start() < at.end() && at.start() < diagnostic.end()
+fn finding(file: usize, diagnostic: &Diagnostic) -> Finding {
+    Finding {
+        file,
+        code: diagnostic.code(),
+        args: diagnostic.args.to_vec(),
+        range: diagnostic.range,
     }
 }
 
-fn parse_errors(writer: &GoldWriter, index: usize) -> usize {
+/// The diagnostics of `files` that are errors at the level the server reports
+/// them at: the file's language features, then the configuration.
+fn errors(writer: &GoldWriter, files: &[Arc<[Diagnostic]>]) -> Vec<Finding> {
     let db = writer.test_db().db();
-    let file = writer.source_file(index);
-    vlie_parser::parse_text(
-        file.path(db),
-        file.content(db),
-        file.language(db),
-        ParseMode::Full,
-    )
-    .errors
-    .len()
+    let is_error = |index: usize, kind: DiagnosticKind| {
+        let file = writer.source_file(index).file_id(db);
+        let base = vlie_salsa::diagnostic_level(db, file, kind);
+        let origin = vlie_salsa::source_origin(db, file);
+        let level = match db.diagnostics_config() {
+            Some(config) => config.resolve_severity_in(db, kind, base, origin),
+            None => origin.unconfigured_level(kind, base),
+        };
+        level == Some(Severity::Error)
+    };
+    files
+        .iter()
+        .enumerate()
+        .flat_map(|(index, diagnostics)| diagnostics.iter().map(move |d| (index, d)))
+        .filter(|&(index, d)| is_error(index, d.kind))
+        .map(|(index, d)| finding(index, d))
+        .collect()
+}
+
+/// The parser's findings in every file of `writer`.
+fn parse_errors(writer: &GoldWriter) -> Vec<Finding> {
+    let db = writer.test_db().db();
+    (0..writer.files().len())
+        .flat_map(|index| {
+            let file = writer.source_file(index);
+            let parse = vlie_parser::parse_text(
+                file.path(db),
+                file.content(db),
+                file.language(db),
+                ParseMode::Full,
+            );
+            parse
+                .errors
+                .iter()
+                .map(|error| finding(index, error))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+fn texts(writer: &GoldWriter) -> Vec<Arc<str>> {
+    let db = writer.test_db().db();
+    (0..writer.files().len())
+        .map(|index| writer.source_file(index).content(db).clone())
+        .collect()
+}
+
+/// One way an action fails.
+#[derive(Debug)]
+enum Failure {
+    NoAction(Arc<[Diagnostic]>),
+    Compute(TransactionError),
+    Unchanged,
+    ParseError(Finding),
+    NewError(Finding),
+    Remains(&'static str),
+}
+
+/// A [`Failure`] of the action titled `title`, with the text it left.
+#[derive(Debug)]
+struct Failed {
+    title: String,
+    failure: Failure,
+    text: Arc<str>,
+}
+
+impl std::fmt::Display for Failed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "'{}' ", self.title)?;
+        match &self.failure {
+            Failure::NoAction(diagnostics) => {
+                write!(f, "offers no action; diagnostics: {diagnostics:?}")
+            }
+            Failure::Compute(error) => write!(f, "can't be computed: {error}"),
+            Failure::Unchanged => f.write_str("changes nothing"),
+            Failure::ParseError(found) => write!(f, "introduces a parse error: {found:?}"),
+            Failure::NewError(found) => write!(f, "introduces an error: {found:?}"),
+            Failure::Remains(code) => write!(f, "leaves {code} at the edited position"),
+        }?;
+        write!(f, "\n{}", self.text)
+    }
 }
 
 /// Applies `action` to a fresh copy of `fixture` and re-analyzes it, giving
@@ -175,14 +174,21 @@ fn verify_action(
     fixture: &Fixture,
     action: &CodeAction,
     fixed: Option<&Diagnostic>,
-) -> Vec<String> {
+) -> Vec<Failed> {
     let mut writer = fixture.writer();
-    let before = analyze(&writer);
+    let old_texts = texts(&writer);
+    let old_errors = errors(&writer, &analyze(&writer));
+    let old_parse_errors = parse_errors(&writer);
     let db = writer.test_db().db();
     let primary = writer.source_file(0);
+    let failed = |failure, text| Failed {
+        title: action.title.clone(),
+        failure,
+        text,
+    };
     let transaction = match compute_fix(db, primary, &action.data, &FormatOptions::default()) {
         Ok(transaction) => transaction,
-        Err(error) => return vec![format!("'{}' can't be computed: {error}", action.title)],
+        Err(error) => return vec![failed(Failure::Compute(error), old_texts[0].clone())],
     };
     // A provider that creates, deletes or moves files extends the harness
     // with that operation first, or its result goes unchecked.
@@ -193,56 +199,55 @@ fn verify_action(
         "the harness applies text edits only"
     );
     if transaction.is_empty() {
-        return vec![format!("'{}' changes nothing", action.title)];
+        return vec![failed(Failure::Unchanged, old_texts[0].clone())];
     }
 
-    let mut failures = Vec::new();
-    let mut positions = Vec::new();
-    for file_edit in &transaction.file_edits {
-        let index = (0..writer.files().len())
+    let mut edits = vec![Vec::new(); old_texts.len()];
+    for file_edit in transaction.file_edits {
+        let index = (0..old_texts.len())
             .find(|&i| writer.source_file(i).file_id(writer.test_db().db()) == file_edit.file)
             .expect("the edit names a file of the fixture");
-        let content = writer.source_file(index).content(writer.test_db().db());
-        let text = apply(content, &file_edit.edits);
-        let had = parse_errors(&writer, index);
-        writer.set_file_text(index, &text);
-        if parse_errors(&writer, index) > had {
-            failures.push(format!(
-                "'{}' introduces a parse error:\n{text}",
-                action.title
-            ));
-        }
-        if index == 0 {
-            positions = written(&file_edit.edits);
-            positions.extend(fixed.map(|d| moved(&file_edit.edits, d.range)));
-        }
+        writer.set_file_text(index, &apply(&old_texts[index], &file_edit.edits));
+        edits[index] = file_edit.edits;
     }
 
+    let new_texts = texts(&writer);
+    let changes: Vec<Change<'_>> = old_texts
+        .iter()
+        .zip(&new_texts)
+        .zip(&edits)
+        .map(|((before, after), edits)| Change {
+            before,
+            after,
+            edits,
+        })
+        .collect();
     let after = analyze(&writer);
-    let text = writer.source_file(0).content(writer.test_db().db());
-    for (file, code, args) in new_errors(&before, &after) {
-        failures.push(format!(
-            "'{}' introduces {code} {args:?} in file {file}:\n{text}",
-            action.title
-        ));
-    }
-    if let Some(fixed) = fixed
-        && after[0]
+    let text = &new_texts[0];
+    let parse = introduced(&changes, &old_parse_errors, &parse_errors(&writer));
+    let new = introduced(&changes, &old_errors, &errors(&writer, &after));
+    let mut failures: Vec<Failed> = parse
+        .into_iter()
+        .map(Failure::ParseError)
+        .chain(new.into_iter().map(Failure::NewError))
+        .map(|failure| failed(failure, text.clone()))
+        .collect();
+    if let Some(fixed) = fixed {
+        let mut positions = written(&edits[0]);
+        positions.push(moved(&edits[0], fixed.range));
+        let remains = after[0]
             .iter()
-            .any(|d| d.kind == fixed.kind && positions.iter().any(|&at| stands_at(d.range, at)))
-    {
-        failures.push(format!(
-            "'{}' leaves {} at the edited position:\n{text}",
-            action.title,
-            fixed.kind.code()
-        ));
+            .any(|d| d.kind == fixed.kind && positions.iter().any(|&at| stands_at(d.range, at)));
+        if remains {
+            failures.push(failed(Failure::Remains(fixed.code()), text.clone()));
+        }
     }
     failures
 }
 
 /// Offers `provider`'s actions on `fixture`, applies each and re-analyzes the
 /// result. Returns how the fixture fails, or nothing when it passes.
-fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<String> {
+fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> {
     let writer = fixture.writer();
     let db = writer.test_db().db();
     let file = writer.source_file(0);
@@ -265,7 +270,11 @@ fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<String> 
     };
     let actions = actions_of(&[provider], db, file, range, offered, &source, &|_| true);
     if actions.is_empty() {
-        return vec![format!("offers no action; diagnostics: {diagnostics:?}")];
+        return vec![Failed {
+            title: String::new(),
+            text: file.content(db).clone(),
+            failure: Failure::NoAction(diagnostics.clone()),
+        }];
     }
     actions
         .iter()
@@ -312,34 +321,55 @@ fn every_applied_action_survives_reanalysis() {
         failures.extend(
             verify(*provider, fixture)
                 .into_iter()
-                .map(|failure| format!("{name} on {}: {failure}", fixture.name)),
+                .map(|failed| format!("{name} on {}: {failed}", fixture.name)),
         );
     }
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
-/// A broken quick fix that puts `text` in place of the unresolved name.
+/// A broken quick fix that writes `text` over the unresolved name `missing`,
+/// from `from` bytes before it to `to` bytes after it.
 struct Broken {
+    from: u32,
+    to: u32,
     text: &'static str,
+}
+
+impl Broken {
+    const fn new(text: &'static str) -> Self {
+        Broken {
+            from: 0,
+            to: 0,
+            text,
+        }
+    }
 }
 
 impl FixProvider for Broken {
     fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::UnresolvedName]
+        &[
+            DiagnosticKind::UnresolvedName,
+            DiagnosticKind::KUnresolvedReference,
+        ]
     }
 
     fn languages(&self) -> &'static [Language] {
-        &[Language::Java]
+        &[Language::Java, Language::Kotlin]
     }
 
     fn offer(
         &self,
-        _: &mut QuickFixContext<'_>,
+        context: &mut QuickFixContext<'_>,
         diagnostic: &Diagnostic,
     ) -> Vec<(String, FixData)> {
+        let (db, file) = context.file();
+        let start = u32::from(diagnostic.range.start());
+        if !file.content(db)[start as usize..].starts_with("missing") {
+            return Vec::new();
+        }
         let data = FixData::ReplaceText {
-            start: diagnostic.range.start().into(),
-            end: diagnostic.range.end().into(),
+            start: start - self.from,
+            end: u32::from(diagnostic.range.end()) + self.to,
             text: self.text.into(),
             import: None,
         };
@@ -347,48 +377,140 @@ impl FixProvider for Broken {
     }
 }
 
-const BROKEN: Fixture = Fixture {
-    provider: std::any::type_name::<Broken>,
-    name: "Broken.java",
-    source: "class Broken { int f() { return missing; } }\n",
-    trigger: Trigger::Diagnostics,
-};
+const fn broken(name: &'static str, source: &'static str) -> Fixture {
+    Fixture {
+        provider: std::any::type_name::<Broken>,
+        name,
+        source,
+        trigger: Trigger::Diagnostics,
+    }
+}
 
-fn failures_of(provider: &'static Broken) -> String {
-    verify(provider, &BROKEN).join("\n")
+const BROKEN: Fixture = broken(
+    "Broken.java",
+    "class Broken { int f() { return missing; } }\n",
+);
+
+fn failures_of(provider: &'static Broken, fixture: &Fixture) -> Vec<Failure> {
+    verify(provider, fixture)
+        .into_iter()
+        .map(|failed| failed.failure)
+        .collect()
+}
+
+fn introduces(failures: &[Failure], code: &str, arg: &str) -> bool {
+    failures.iter().any(|failure| {
+        matches!(failure, Failure::NewError(f) if f.code == code && f.args.iter().any(|a| a == arg))
+    })
+}
+
+fn remains(failures: &[Failure]) -> bool {
+    failures.iter().any(|f| matches!(f, Failure::Remains(_)))
 }
 
 #[test]
 fn a_fix_that_introduces_an_unresolved_name_fails() {
-    let failures = failures_of(&Broken { text: "absent" });
-    assert!(
-        failures.contains("introduces J06004 [\"absent\""),
-        "{failures}"
-    );
+    static PROVIDER: Broken = Broken::new("absent");
+    let failures = failures_of(&PROVIDER, &BROKEN);
+    assert!(introduces(&failures, "J06004", "absent"), "{failures:?}");
 }
 
 #[test]
 fn a_fix_that_leaves_its_diagnostic_fails() {
-    let failures = failures_of(&Broken { text: "missing" });
+    static PROVIDER: Broken = Broken::new("missing");
+    let failures = failures_of(&PROVIDER, &BROKEN);
     assert!(
-        failures.contains("leaves J06004 at the edited position"),
-        "{failures}"
+        matches!(failures[..], [Failure::Remains("J06004")]),
+        "{failures:?}"
     );
-    assert!(!failures.contains("introduces"), "{failures}");
 }
 
 #[test]
 fn a_fix_that_breaks_the_syntax_fails() {
-    let failures = failures_of(&Broken { text: "(" });
-    assert!(failures.contains("doesn't parse"), "{failures}");
+    static PROVIDER: Broken = Broken::new("(");
+    let failures = failures_of(&PROVIDER, &BROKEN);
+    assert!(
+        matches!(
+            failures[..],
+            [Failure::Compute(TransactionError::BreaksSyntax(_))]
+        ),
+        "{failures:?}"
+    );
+}
+
+/// The error moves to another site, so their count stays.
+#[test]
+fn a_fix_that_moves_an_error_to_another_site_fails() {
+    static PROVIDER: Broken = Broken {
+        from: 0,
+        to: 11,
+        text: "0; int b = absent",
+    };
+    let fixture = broken(
+        "Broken.java",
+        "class Broken { void f() { int a = missing; int b = 0; } }\n",
+    );
+    let mut failures = failures_of(&PROVIDER, &fixture);
+    assert!(introduces(&failures, "J06004", "absent"), "{failures:?}");
+    static EXCHANGE: Broken = Broken {
+        from: 0,
+        to: 11,
+        text: "0; int b = missing",
+    };
+    failures = failures_of(&EXCHANGE, &fixture);
+    assert!(introduces(&failures, "J06004", "missing"), "{failures:?}");
+}
+
+/// The fix repairs one syntax error and makes another, which the transaction
+/// validator's count lets through.
+#[test]
+fn a_fix_that_exchanges_parse_errors_fails() {
+    static PROVIDER: Broken = Broken {
+        from: 0,
+        to: 28,
+        text: "0; }\n    int g() { return 0; }\n    int h() { return 0 }",
+    };
+    let fixture = broken(
+        "Broken.java",
+        "class Broken {\n    int f() { return missing; }\n    int g() { return 0 }\n}\n",
+    );
+    let failures = failures_of(&PROVIDER, &fixture);
+    assert!(
+        failures.iter().any(|f| matches!(f, Failure::ParseError(_))),
+        "{failures:?}"
+    );
+}
+
+/// K01066 is an error only where the language feature makes it one.
+#[test]
+fn a_fix_that_introduces_a_feature_gated_error_fails() {
+    static PROVIDER: Broken = Broken::new("(x) = 2");
+    let gated = broken(
+        "Broken.kt",
+        "//! options: -XXLanguage:+ForbidParenthesizedLhsInAssignments
+fun f() {
+    var x = 0
+    missing
+}
+",
+    );
+    let failures = failures_of(&PROVIDER, &gated);
+    assert!(
+        failures
+            .iter()
+            .any(|f| matches!(f, Failure::NewError(f) if f.code == "K01066")),
+        "{failures:?}"
+    );
+    assert!(!remains(&failures), "{failures:?}");
 }
 
 #[test]
 fn a_provider_without_a_fixture_is_reported() {
-    static UNCOVERED: Broken = Broken { text: "" };
+    static UNCOVERED: Broken = Broken::new("");
     let registry: &[&dyn FixProvider] = &[&AddImport, &UNCOVERED];
+    let broken = std::any::type_name::<Broken>();
     assert_eq!(
         unverified(registry),
-        [(std::any::type_name::<Broken>(), Language::Java)]
+        [(broken, Language::Java), (broken, Language::Kotlin)]
     );
 }

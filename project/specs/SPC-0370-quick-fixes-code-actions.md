@@ -230,9 +230,11 @@ flowchart LR
 The apply-and-reanalyze harness in the `vlie-service` tests (`crates/vlie-service/src/fixes/harness.rs`) checks every registered provider. For each fixture it offers the provider's actions, computes each transaction with `compute_fix`, applies it to a fresh in-memory copy of the fixture, and runs the full diagnostic pipeline over every file before and after. A fixture fails when:
 
 - the provider offers no action, or an action fails to compute or changes nothing;
-- the edit adds a parse error;
-- the result has an error-level diagnostic, identified by file, code and arguments, that the original lacked (`REQ-9802`), for every action kind;
-- a quick fix leaves its offering diagnostic's code at the edited position, which is the edited text or where the diagnostic's range moved to (`REQ-9806`, `REQ-9410`).
+- the result has a parser finding the original lacked;
+- the result has an error-level diagnostic the original lacked (`REQ-9802`), for every action kind, at the level the server reports it: the file's Kotlin language features, then the diagnostics configuration and source origin;
+- a quick fix leaves its offering diagnostic's code at the edited position, which is the edited text or where the diagnostic's range moved to (`REQ-9806`, `REQ-9410`). A diagnostic that only touches the edited text is not at it.
+
+A finding of the result is one the original had only when file, code and arguments agree and the edits account for its place (`crates/vlie-service/src/fixes/harness/correspond.rs`). Outside replaced text, it stands at the range the edits move the original to. Inside replaced text, it stands in what the same edit wrote, on lines with the same text at the same column, as a reordered import line does. Each original finding accounts for one result, so an error moved to another site is new while their count stays.
 
 Every provider in `PROVIDERS` has a fixture for each language it serves, and a meta test fails when one is missing. The harness applies text edits only, and fails on a transaction that creates, deletes or moves a file.
 
