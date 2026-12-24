@@ -72,6 +72,7 @@ states:
     REQ-9942,
     REQ-0756,
     REQ-0757,
+    REQ-9953,
   ]
 ---
 
@@ -168,7 +169,7 @@ At `initialize`, the server negotiates position encoding (`PositionCodec`), conf
 
 The server also reads `initializationOptions.trusted`. `true` grants editor trust to workspace folders, `false` refuses build sync, and omission uses the per-user list in SPC-0160 (REQ-0756).
 
-After `initialized`, the server requests the client's `vlie` configuration (`workspace/configuration`) and starts cancellable `Indexing` progress (`REQ-8264`, `REQ-9894`). The client's configuration is requested again on `workspace/didChangeConfiguration` from a client that supports `workspace/configuration`, and on `workspace/didChangeWorkspaceFolders`. Every reload (a workspace-folder change, `vlie.restart`, or a finished build sync that changed the project model) starts a new `Indexing` progress, whose installation reapplies the project's `.vlie.toml` settings to the new database; a reload by itself requests no client configuration. Indexing runs for every session, with or without a workspace root, because it is what raises the availability level, and it always ends at `FullSemantic` (`REQ-9910`). Two disk jobs share one progress token.
+After `initialized`, the server requests the client's `vlie` configuration (`workspace/configuration`) and starts cancellable `Indexing` progress (`REQ-8264`, `REQ-9894`). The answer to the latest configuration request also offers each never-synced Maven or Gradle folder of the session its first sync (`REQ-9953`, `SPC-0264`). The client's configuration is requested again on `workspace/didChangeConfiguration` from a client that supports `workspace/configuration`, and on `workspace/didChangeWorkspaceFolders`. Every reload (a workspace-folder change, `vlie.restart`, or a finished build sync that changed the project model) starts a new `Indexing` progress, whose installation reapplies the project's `.vlie.toml` settings to the new database; a reload by itself requests no client configuration. Indexing runs for every session, with or without a workspace root, because it is what raises the availability level, and it always ends at `FullSemantic` (`REQ-9910`). Two disk jobs share one progress token.
 
 1. The source scan discovers all roots and reports `Indexing: N/M files` as the integer percentage changes (`REQ-8808`). The first installed open buffer enables `OpenFilesParsed` and announces the level. If no file is open, the main loop advances through this level when it receives the scan.
 2. The main loop applies each workspace scan, loads the folder's LMDB indexes, reapplies project settings and editor overlays, sets and announces `FullyParsed` and schedules open-file diagnostics. The second job reads the classpath of the installed roots while requests can use workspace declarations.

@@ -74,6 +74,12 @@ impl TestClient {
         let _ = self.outgoing.send(frame.into_bytes());
     }
 
+    /// Answer the server request `request` with an error.
+    pub(crate) fn fail(&self, request: &Value) {
+        let error = json!({"code": -32603, "message": "the test client failed the request"});
+        self.send(&json!({"jsonrpc": "2.0", "id": request["id"], "error": error}));
+    }
+
     /// Answer the server request `request` with `result`.
     pub(crate) fn answer(&self, request: &Value, result: &Value) {
         self.send(&json!({"jsonrpc": "2.0", "id": request["id"], "result": result}));
@@ -6209,13 +6215,17 @@ fn install_recording_wrapper(root: &std::path::Path) -> std::path::PathBuf {
 
 // The client sends each file event itself. Register its watchers so the
 // native fallback cannot deliver the same edit before the settings change.
+// Indexing ends first, so the build files the test writes are not there when
+// the folder is checked for a first sync.
 async fn build_file_session(trusted: bool) -> (TestClient, tempfile::TempDir) {
-    initialized_with(json!({
+    let (mut client, workspace) = initialized_with(json!({
         "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}},
         "initializationOptions": {"trusted": trusted},
         "trace": "messages"
     }))
-    .await
+    .await;
+    client.indexed().await;
+    (client, workspace)
 }
 
 /// REQ-9824: a changed build file asks before it syncs, and syncs at once,

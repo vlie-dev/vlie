@@ -544,6 +544,18 @@ When a build file of a trusted workspace folder changes on disk and configuratio
 
 A sync runs the build tool, which can take minutes and download dependencies, so the user decides when it runs. Asking is the default I chose; automatic sync is the configured alternative. A prompt in an untrusted folder would offer a sync the server then has to refuse, so the question is asked only where the answer can be acted on.
 
+## REQ-9953
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/window.rs, crates/vlie-project/src/sync/first.rs]
+
+When a session starts with, or is given, a workspace folder that holds a Maven or Gradle descriptor and no synced project model, the LSP server MUST offer to sync it. A trusted folder with project sync set to automatic MUST start the sync without asking. For every other such folder the server MUST ask through `window/showMessageRequest`, once per folder and session, and an accepted sync MUST pass the same trust check as `vlie.sync`.
+
+Without a model the server analyzes the folder with no dependencies, and a user who opens a project for the first time otherwise sees them missing with no explanation. The question comes from the server so that every editor gets it. An untrusted folder is asked about too: accepting reports the refusal and the command that grants trust, which tells the user why the dependencies stay unknown.
+
 ## REQ-9825
 
 - class: functional
