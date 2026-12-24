@@ -1155,6 +1155,17 @@ impl<'db> ClassViewKey<'db> {
         source: SourceView::Declared,
     };
 
+    /// Prefer the named archive's copy, with the rest of the pool available
+    /// for declarations that archive does not hold.
+    pub fn of_archive(db: &'db dyn Db, archive: u32) -> Option<Self> {
+        db.classpath()?.jars(db).get(archive as usize)?;
+        let scope = ArchiveSet::new(db, &[archive][..]);
+        Some(Self {
+            library: LibraryView::Copies(ArchiveSelection::new(db, scope, &[archive][..])),
+            source: SourceView::Declared,
+        })
+    }
+
     /// The key of the compilation `id`, with each source file as its
     /// language declares it.
     pub fn of_compilation(db: &'db dyn Db, id: vlie_salsa::CompilationId) -> Self {

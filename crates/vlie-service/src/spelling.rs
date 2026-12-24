@@ -32,14 +32,33 @@ pub struct Spellings {
     projected: Vec<JvmName>,
     /// The property Kotlin reads a Java accessor as.
     property: Option<SmolStr>,
+    /// The Kotlin source name of a bytecode function with a mangled JVM name.
+    library_name: Option<SmolStr>,
 }
 
 impl Spellings {
     /// The spellings of `symbol`, or `None` for a symbol with no name.
     pub fn of(db: &dyn Db, symbol: &DefKind<'_>) -> Option<Self> {
-        // Spellings are matched across every compilation's references, so a
-        // library member is named as the pool's first copy lists it.
-        let own = def_name(db, vlie_def::ClassViewKey::POOL, symbol)?;
+        Self::of_in(db, vlie_def::ClassViewKey::POOL, symbol)
+    }
+
+    /// The spellings of a symbol in the view that resolved its member index.
+    pub fn of_in<'db>(
+        db: &'db dyn Db,
+        view: vlie_def::ClassViewKey<'db>,
+        symbol: &DefKind<'db>,
+    ) -> Option<Self> {
+        let view = view.declared();
+        let own = def_name(db, view, symbol)?;
+        let library_name = match symbol {
+            DefKind::Function(m) if matches!(m.owner.origin(db), DeclOrigin::Bytecode) => {
+                vlie_def::type_decl_in(db, view, m.owner)
+                    .kotlin_member(m.index)
+                    .and_then(|info| info.function())
+                    .map(|f| f.name.clone())
+            }
+            _ => None,
+        };
         let property = match symbol {
             DefKind::Function(member) if !declared_in_kotlin(db, member.owner) => {
                 vlie_def::jvm_names::kotlin_property_of_java_accessor(&own).map(SmolStr::from)
@@ -47,7 +66,8 @@ impl Spellings {
             _ => None,
         };
         Some(Spellings {
-            projected: jvm_spellings(db, symbol),
+            projected: jvm_spellings(db, view, symbol),
+            library_name,
             own,
             property,
         })
@@ -65,7 +85,8 @@ impl Spellings {
             .projected
             .iter()
             .map(|jvm| &jvm.name)
-            .chain(self.property.as_ref());
+            .chain(self.property.as_ref())
+            .chain(self.library_name.as_ref());
         for name in others {
             if !names.contains(name) {
                 names.push(name.clone());
@@ -80,6 +101,7 @@ impl Spellings {
         self.own == text
             || self.projected.iter().any(|jvm| jvm.name == text)
             || self.property.as_deref() == Some(text)
+            || self.library_name.as_deref() == Some(text)
     }
 
     /// The text the spelling `spelled` at `site` becomes when the symbol is
@@ -451,7 +473,7 @@ pub fn convention_resolutions<'db>(
         .chain(called)
         .map(|def| crate::symbol::declared_symbol(db, view, &def.kind))
         .filter(|symbol| {
-            let name = def_name(db, vlie_def::ClassViewKey::POOL, symbol);
+            let name = def_name(db, view.declared(), symbol);
             let convention = name.as_deref().and_then(ConventionName::from_name);
             // One expression can be a delegate and a call of a value.
             match site.kind {
@@ -484,7 +506,11 @@ pub(crate) fn declared_in_kotlin(db: &dyn Db, owner: vlie_salsa::TypeId<'_>) -> 
 /// derived, and the field an object or a companion object is held in, which
 /// a Java file resolves to the object (ADR-0679). Empty for anything that
 /// isn't a Kotlin source class, function or property.
-fn jvm_spellings(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<JvmName> {
+fn jvm_spellings<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+) -> Vec<JvmName> {
     let owner = match symbol {
         DefKind::Property(member) | DefKind::Function(member) => member.owner,
         DefKind::Type(tid) => *tid,
@@ -493,15 +519,35 @@ fn jvm_spellings(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<JvmName> {
     if let DeclOrigin::Bytecode = owner.origin(db)
         && let DefKind::Property(member) = symbol
     {
-        let decl = vlie_def::type_decl(db, owner);
+        let decl = vlie_def::type_decl_in(db, view, owner);
         if let Some(p) = decl
             .kotlin_member(member.index)
             .and_then(|info| info.property())
         {
+            let stub = decl
+                .class_copy()
+                .and_then(|copy| crate::library::class_stub(db, copy.jar_index, &copy.class_path));
+            let kind = stub
+                .as_ref()
+                .and_then(|stub| stub.members.get(member.index as usize))
+                .map(|member| &member.kind);
+            let (getter, setter, field) = match kind {
+                Some(vlie_stubs::MemberKind::Property {
+                    getter,
+                    setter,
+                    backing_field,
+                    ..
+                }) => (
+                    getter.as_deref(),
+                    setter.as_deref(),
+                    backing_field.as_deref(),
+                ),
+                _ => (None, None, None),
+            };
             return vlie_def::jvm_names::library_property(
-                p.jvm.getter.as_ref().map(|s| s.name.as_str()),
-                p.jvm.setter.as_ref().map(|s| s.name.as_str()),
-                p.jvm.field.as_ref().map(|s| s.name.as_str()),
+                p.jvm.getter.as_ref().map(|s| s.name.as_str()).or(getter),
+                p.jvm.setter.as_ref().map(|s| s.name.as_str()).or(setter),
+                p.jvm.field.as_ref().map(|s| s.name.as_str()).or(field),
                 decl.member(db, member.index)
                     .is_some_and(|m| m.modifiers.contains(vlie_def::Modifiers::STATIC)),
             );

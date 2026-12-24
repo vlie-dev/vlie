@@ -3,38 +3,67 @@
 
 //! The one identity of a symbol outside one request (SPC-0270, ADR-0455).
 //!
-//! A `DefKind` is interned and lives for one process; a `SymbolId` is the
-//! moniker key, the owner's binary name with the member's name and erased
-//! descriptor, `p/Box#size` or `p/FileKt#f(I)`, and the archive a library
-//! owner lives in. It serializes, survives a restart and an edit that
-//! doesn't change the declaration, and tells two overloads of one top-level
-//! function apart. `resolve` turns it back into the declaration by finding
-//! the owner and the member whose own key is this one, so `of` and
-//! `resolve` agree by construction.
+//! A `DefKind` is interned and lives for one process; a `SymbolId` names a
+//! declaration by its binary owner, member signature and optional archive
+//! view. For bytecode members the signature is the complete class-file
+//! name and descriptor, independent of the copy's member index. The
+//! archive identifies the declaration's location, while the usage key
+//! matches equivalent members across copies.
 
 use smol_str::SmolStr;
+use vlie_def::ClassViewKey;
 use vlie_hir::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
+
+mod library_key;
 
 /// A type's or member's identity across requests and processes.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 pub struct SymbolId {
-    /// The moniker key: `p/Outer$Inner`, `p/Box#size`, `p/Box#put(I)`.
+    /// The binary owner and member identity. Bytecode members with JVM
+    /// signatures include the complete descriptor (`p/Box#put:(I)V`).
     pub key: SmolStr,
-    /// The content hash, in hex, of the library archive the owner lives in,
-    /// or `None` for a workspace owner.
+    /// The library archive view (content hash, release and source set), or
+    /// `None` for a workspace owner.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub archive: Option<SmolStr>,
+    /// A shared usage key when it differs from the archive-local member key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub usage: Option<SmolStr>,
 }
 
 impl SymbolId {
-    /// The identity of a type or member, or `None` for a local, which only
-    /// its own body names.
+    /// The identity of a type or member in the pool's declared view, or
+    /// `None` for a local, which only its own body names.
     pub fn of(db: &dyn Db, symbol: &DefKind<'_>) -> Option<Self> {
+        Self::of_in(db, ClassViewKey::POOL, symbol)
+    }
+
+    /// The identity of a symbol in the class view that supplied its member index.
+    pub fn of_in<'db>(
+        db: &'db dyn Db,
+        view: ClassViewKey<'db>,
+        symbol: &DefKind<'db>,
+    ) -> Option<Self> {
         let owner = owner_of(symbol)?;
-        // A symbol id is shared across documents and revisions, so it names
-        // a member as the pool's first copy lists it (ADR-0571).
-        let (key, _) = crate::moniker::identity(db, vlie_def::ClassViewKey::POOL, symbol)?;
+        if matches!(owner.origin(db), DeclOrigin::Bytecode) && !matches!(symbol, DefKind::Type(_)) {
+            let member = match symbol {
+                DefKind::Function(m)
+                | DefKind::Field(m)
+                | DefKind::Property(m)
+                | DefKind::Constructor(m) => *m,
+                _ => return None,
+            };
+            let copy = vlie_def::type_decl_in(db, view, owner).class_copy()?;
+            let stub = crate::library::class_stub(db, copy.jar_index, &copy.class_path)?;
+            let (key, usage) = library_key::keys(&stub, &binary_owner(db, owner), member.index)?;
+            return Some(Self {
+                key,
+                archive: Some(crate::library::archive_hex(db, copy.jar_index)?),
+                usage,
+            });
+        }
+        let (key, _) = crate::moniker::identity(db, view, symbol)?;
         let fqn = owner.fqn(db);
         let dotted = if fqn.package.is_empty() {
             fqn.class_path.join(".")
@@ -48,15 +77,15 @@ impl SymbolId {
             &dotted,
             match owner.origin(db) {
                 DeclOrigin::Source(file) => vlie_salsa::target_platform_of(db, file),
-                _ => vlie_salsa::TargetPlatform::Jvm,
+                _ => view.target_platform(db),
             },
         );
         let archive = if mapped != dotted {
-            Some(jvm_class_archive(db, mapped)?)
+            Some(jvm_class_archive(db, view, mapped)?)
         } else {
             match owner.origin(db) {
                 DeclOrigin::Bytecode => {
-                    let copy = vlie_def::class_copies(db, owner).first()?.clone();
+                    let copy = vlie_def::class_copy_in(db, view, owner)?;
                     Some(crate::library::archive_hex(db, copy.jar_index)?)
                 }
                 _ => None,
@@ -65,6 +94,7 @@ impl SymbolId {
         Some(SymbolId {
             key: key.into(),
             archive,
+            usage: None,
         })
     }
 
@@ -74,56 +104,126 @@ impl SymbolId {
     /// candidates through it, so their ids resolve and match the usage
     /// index's keys.
     pub fn of_classpath_name(db: &dyn Db, fqn: &str) -> Option<Self> {
-        let mapped = vlie_def::jvm_mapped_name(fqn, vlie_salsa::TargetPlatform::Jvm);
-        let index = vlie_stubs::classpath_class_index(db, db.classpath()?);
-        let location = index.location(&class_index_name(mapped))?;
+        Self::of_classpath_name_in(db, ClassViewKey::POOL, fqn)
+    }
+
+    /// The classpath type identity in the requesting compilation's view.
+    pub fn of_classpath_name_in(db: &dyn Db, view: ClassViewKey<'_>, fqn: &str) -> Option<Self> {
+        let mapped = vlie_def::jvm_mapped_name(fqn, view.target_platform(db));
+        let location = vlie_def::class_copy_named(db, view, &class_index_name(mapped))?;
         Some(SymbolId {
             key: crate::moniker::jvm_binary_name(mapped).into(),
             archive: Some(crate::library::archive_hex(db, location.jar_index)?),
+            usage: None,
         })
     }
 
-    /// The key a stored index names the symbol by: the moniker key, and for
-    /// a library symbol its archive after an `@`.
+    /// The usage key. Library types and JVM members match across archives;
+    /// only ambiguous metadata overloads retain their archive qualification.
     pub fn index_key(&self) -> SmolStr {
+        if let Some(usage) = &self.usage {
+            return usage.clone();
+        }
         match &self.archive {
-            Some(archive) => format!("{}@{archive}", self.key).into(),
-            None => self.key.clone(),
+            Some(_) if !self.key.contains('#') => smol_str::format_smolstr!("{}@library", self.key),
+            Some(archive) if !self.shared_member() => {
+                smol_str::format_smolstr!("{}@{archive}", self.key)
+            }
+            _ => self.key.clone(),
         }
     }
 
-    /// The declaration this names, or `None` once it is gone.
-    pub fn resolve<'db>(&self, db: &'db dyn Db) -> Option<DefKind<'db>> {
-        let (owner_key, member) = match self.key.split_once('#') {
-            Some((owner, member)) => (owner, Some(member)),
-            None => (self.key.as_str(), None),
-        };
-        for owner in self.owners(db, owner_key) {
-            let Some(member) = member else {
-                let symbol = DefKind::Type(owner);
-                if SymbolId::of(db, &symbol).as_ref() == Some(self) {
-                    return Some(symbol);
-                }
-                continue;
-            };
-            // The key spells the member's name, `<init>` for a constructor,
-            // so only a member of that name is a candidate, found in one
-            // lookup.
-            let name = member.split_once('(').map_or(member, |(name, _)| name);
-            let decl = vlie_def::type_decl_in(db, vlie_def::ClassViewKey::POOL, owner);
-            for found in decl.members_by_name(db, &vlie_def::Name::new(name)).iter() {
-                let constructor =
-                    matches!(found.kind, vlie_def::MemberDeclKind::Constructor { .. });
-                if constructor != (name == vlie_def::CONSTRUCTOR_NAME) {
-                    continue;
-                }
-                let symbol = member_symbol(owner, found);
-                if SymbolId::of(db, &symbol).as_ref() == Some(self) {
-                    return Some(symbol);
-                }
+    /// The view in which the resolved member index is meaningful.
+    pub fn view<'db>(&self, db: &'db dyn Db) -> Option<ClassViewKey<'db>> {
+        match &self.archive {
+            Some(archive) => {
+                ClassViewKey::of_archive(db, crate::library::archive_index(db, archive)?)
             }
+            None => Some(ClassViewKey::POOL),
         }
-        None
+    }
+
+    fn shared_member(&self) -> bool {
+        self.archive.is_some()
+            && self
+                .key
+                .split_once('#')
+                .is_some_and(|(_, member)| member.contains(':'))
+    }
+
+    /// The declaration this names in its own archive, or `None` once it is gone.
+    pub fn resolve<'db>(&self, db: &'db dyn Db) -> Option<DefKind<'db>> {
+        let view = self.view(db)?;
+        let owner_key = self
+            .key
+            .split_once('#')
+            .map_or(self.key.as_str(), |(owner, _)| owner);
+        self.owners(db, owner_key).into_iter().find_map(|owner| {
+            // The archive lookup already establishes the exact binary type.
+            if self.archive.is_some() && !self.key.contains('#') {
+                return Some(DefKind::Type(owner));
+            }
+            self.member_in_owner(db, view, owner, true)
+        })
+    }
+
+    /// The matching member in another view of the same class. The usage key
+    /// establishes whether the declaration is equivalent across copies.
+    pub(crate) fn in_owner<'db>(
+        &self,
+        db: &'db dyn Db,
+        view: ClassViewKey<'db>,
+        owner: TypeId<'db>,
+    ) -> Option<DefKind<'db>> {
+        self.member_in_owner(db, view, owner, false)
+    }
+
+    fn member_in_owner<'db>(
+        &self,
+        db: &'db dyn Db,
+        view: ClassViewKey<'db>,
+        owner: TypeId<'db>,
+        exact: bool,
+    ) -> Option<DefKind<'db>> {
+        let Some((_, member)) = self.key.split_once('#') else {
+            return Some(DefKind::Type(owner));
+        };
+        let decl = vlie_def::type_decl_in(db, view, owner);
+        let key = self.index_key();
+        let matches = |found: &vlie_def::MemberDecl| {
+            let symbol = member_symbol(owner, found);
+            Self::of_in(db, view, &symbol)
+                .is_some_and(|id| {
+                    if exact {
+                        id.key == self.key && id.archive == self.archive
+                    } else {
+                        id.index_key() == key
+                    }
+                })
+                .then_some(symbol)
+        };
+        if let Some(slot) = member.strip_prefix('~').and_then(|s| s.parse::<u32>().ok()) {
+            return matches(&decl.member(db, slot)?);
+        }
+        let name = member
+            .split_once(':')
+            .or_else(|| member.split_once('('))
+            .map_or(member, |(name, _)| name);
+        let named = decl.members_by_name(db, &vlie_def::Name::new(name));
+        let found = named.iter().find_map(matches);
+        if found.is_some()
+            || exact
+            || self.usage.is_none()
+                && self
+                    .key
+                    .split_once('#')
+                    .is_some_and(|(binary, _)| binary == binary_owner(db, owner))
+        {
+            return found;
+        }
+        // A mapped built-in can have another source name, such as removeAt
+        // for List.remove(int), or a property standing for a Java method.
+        decl.members(db).iter().find_map(matches)
     }
 
     /// The types the binary name `owner_key`, `p/Outer$Inner`, can name
@@ -165,14 +265,22 @@ impl SymbolId {
 
 /// The key the usage index stores a type or member under, or `None` for a
 /// local (ADR-0452, ADR-0455).
-pub(crate) fn index_key(db: &dyn Db, symbol: &DefKind<'_>) -> Option<SmolStr> {
-    SymbolId::of(db, symbol).map(|id| id.index_key())
+pub(crate) fn index_key<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+) -> Option<SmolStr> {
+    SymbolId::of_in(db, view, symbol).map(|id| id.index_key())
 }
 
 /// The key the usage index stores a class under, as a call's receiver or an
 /// expected type.
-pub(crate) fn type_index_key(db: &dyn Db, tid: TypeId<'_>) -> Option<SmolStr> {
-    index_key(db, &DefKind::Type(tid))
+pub(crate) fn type_index_key<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<SmolStr> {
+    index_key(db, view, &DefKind::Type(tid))
 }
 
 /// The symbol `symbol`, which a reader in `view` resolved, as the editor
@@ -198,6 +306,24 @@ pub(crate) fn declared_symbol<'db>(
         | DefKind::Constructor(m) => *m,
         _ => return *symbol,
     };
+    if matches!(member.owner.origin(db), DeclOrigin::Bytecode) {
+        let decl = vlie_def::type_decl_in(db, view, member.owner);
+        if matches!(
+            decl.kotlin_member(member.index),
+            Some(vlie_stubs::kotlin_model::KotlinMemberInfo::PropertyPart { .. })
+        ) && let Some(copy) = decl.class_copy()
+            && let Some(stub) = crate::library::class_stub(db, copy.jar_index, &copy.class_path)
+            && let Some(found) = stub.members.get(member.index as usize)
+            && let Some(property) = library_key::property_of(&stub, found)
+            && let Some(index) = stub
+                .members
+                .iter()
+                .position(|candidate| std::ptr::eq(candidate, property))
+            && let Ok(index) = u32::try_from(index)
+        {
+            return DefKind::Property(MemberId::new(member.owner, index));
+        }
+    }
     // Only the JVM view of a Kotlin class differs from the declared one, and
     // there even a member at its own slot can change kind, a getter
     // standing for its property.
@@ -243,9 +369,9 @@ pub(crate) fn member_symbol<'db>(owner: TypeId<'db>, found: &vlie_def::MemberDec
 }
 
 /// The archive, as a hex hash, that holds the JVM class `mapped`.
-fn jvm_class_archive(db: &dyn Db, mapped: &str) -> Option<SmolStr> {
-    let index = vlie_stubs::classpath_class_index(db, db.classpath()?);
-    crate::library::archive_hex(db, index.location(&class_index_name(mapped))?.jar_index)
+fn jvm_class_archive(db: &dyn Db, view: ClassViewKey<'_>, mapped: &str) -> Option<SmolStr> {
+    let copy = vlie_def::class_copy_named(db, view, &class_index_name(mapped))?;
+    crate::library::archive_hex(db, copy.jar_index)
 }
 
 /// The name the classpath index files the JVM class `dotted` under: its
@@ -253,6 +379,53 @@ fn jvm_class_archive(db: &dyn Db, mapped: &str) -> Option<SmolStr> {
 /// names it, so `java.util.Map.Entry` is `java.util.Map$Entry`.
 fn class_index_name(dotted: &str) -> String {
     crate::moniker::jvm_binary_name(dotted).replace('/', ".")
+}
+
+fn binary_owner(db: &dyn Db, owner: TypeId<'_>) -> String {
+    let fqn = owner.fqn(db);
+    let mut name = fqn.package.replace('.', "/");
+    if !name.is_empty() {
+        name.push('/');
+    }
+    name.push_str(&fqn.class_path.join("$"));
+    name
+}
+
+/// The bytecode owners that share a JVM binary identity. Resolve each
+/// owner as a classpath type; the reader still picks its own archive copy.
+pub(crate) fn equivalent_owners<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Vec<TypeId<'db>> {
+    let dotted = binary_owner(db, owner).replace(['/', '$'], ".");
+    let mapped = vlie_def::jvm_mapped_name(&dotted, vlie_common::TargetPlatform::Jvm);
+    let mut owners = vec![owner];
+    for name in std::iter::once(mapped)
+        .chain(vlie_def::kotlin_mapped_name(mapped))
+        .chain(vlie_def::kotlin_inherited_name(mapped))
+    {
+        if name == dotted {
+            continue;
+        }
+        let binary = crate::moniker::jvm_binary_name(name);
+        let (package, classes) = binary
+            .rsplit_once('/')
+            .map_or((String::new(), binary.as_str()), |(package, classes)| {
+                (package.replace('/', "."), classes)
+            });
+        let mut classes = classes.split('$');
+        let Some(top) = classes.next() else {
+            continue;
+        };
+        let Some(tid) = vlie_def::classpath_type_id(db, &package, top).and_then(|top| {
+            classes.try_fold(top, |tid, name| {
+                vlie_def::declared_nested_type_id(db, tid, &SmolStr::new(name))
+            })
+        }) else {
+            continue;
+        };
+        if !owners.contains(&tid) {
+            owners.push(tid);
+        }
+    }
+    owners
 }
 
 /// The type that declares a member, or the type itself.
@@ -395,20 +568,104 @@ mod tests {
         assert!(size_id.resolve(db.db()) == Some(size));
     }
 
+    /// Metadata-only overloads with equal erasures retain separate slots.
     #[test]
-    fn a_library_id_names_its_archive_in_its_index_key() {
-        let id = SymbolId {
-            key: "java/lang/String#length()".into(),
-            archive: Some("0a1b".into()),
+    fn klib_overloads_only_use_archive_slots_when_erasure_collides() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("metadata.klib");
+        std::fs::write(
+            &path,
+            include_bytes!("../tests/fixtures/library-copies/metadata.klib"),
+        )
+        .unwrap();
+        let index = vlie_stubs::JarClassIndex::build_from_path(&path, None).unwrap();
+        let stub = index
+            .iter()
+            .filter_map(|(name, _)| index.builtin_stub(name))
+            .find(|stub| stub.members.iter().any(|member| member.name == "choose"))
+            .unwrap();
+        let owner = stub.fqn.replace('.', "/");
+        let choices: Vec<_> = stub
+            .members
+            .iter()
+            .enumerate()
+            .filter(|(_, member)| member.name == "choose")
+            .collect();
+        let [(first, left), (second, right)] = choices.as_slice() else {
+            panic!("expected both compiler-accepted overloads");
         };
-        assert_eq!(id.index_key(), "java/lang/String#length()@0a1b");
-        assert_eq!(
+        assert!(left.jvm_descriptor.is_empty() && right.jvm_descriptor.is_empty());
+        assert_ne!(left.signature.param_types, right.signature.param_types);
+        let id = |stub: &vlie_stubs::ClassStub, slot, archive: &str| {
+            let (key, usage) = library_key::keys(stub, &owner, slot).unwrap();
             SymbolId {
-                archive: None,
-                ..id
+                key,
+                usage,
+                archive: Some(archive.into()),
             }
-            .index_key(),
-            "java/lang/String#length()"
+        };
+        let first = *first as u32;
+        let second = *second as u32;
+        assert_ne!(
+            id(stub, first, "first").index_key(),
+            id(stub, second, "first").index_key()
         );
+        assert_ne!(
+            id(stub, first, "first").index_key(),
+            id(stub, first, "second").index_key()
+        );
+        let mut unique = stub.clone();
+        unique.members = vec![(*left).clone()];
+        assert_eq!(
+            id(&unique, 0, "first").index_key(),
+            id(&unique, 0, "second").index_key()
+        );
+    }
+
+    #[test]
+    fn library_usage_keys_distinguish_jvm_and_metadata_overloads() {
+        let member = |name: &str, descriptor: &str| vlie_stubs::MemberStub {
+            name: name.into(),
+            jvm_descriptor: descriptor.into(),
+            ..Default::default()
+        };
+        let choose = |arg: &str| vlie_stubs::MemberStub {
+            signature: vlie_stubs::MemberSignature {
+                param_types: vec![vlie_stubs::TypeRef::generic(
+                    "kotlin.collections.List",
+                    vec![vlie_stubs::TypeArg::Type(vlie_stubs::TypeRef::Single(
+                        arg.into(),
+                    ))],
+                )],
+                return_type: Some(vlie_stubs::TypeRef::Single("kotlin.Int".into())),
+                ..Default::default()
+            },
+            ..member("choose", "")
+        };
+        let stub = vlie_stubs::ClassStub {
+            fqn: "p.OverloadsKt".into(),
+            members: vec![
+                member("hit-pBEZErg", "(I)I"),
+                member("hit-gwq2Ob4", "(I)I"),
+                choose("kotlin.Int"),
+                choose("kotlin.String"),
+                member("unique", ""),
+            ],
+            ..Default::default()
+        };
+        let id = |index, archive: &str| {
+            let (key, usage) = library_key::keys(&stub, "p/OverloadsKt", index).unwrap();
+            SymbolId {
+                key,
+                usage,
+                archive: Some(archive.into()),
+            }
+        };
+        assert_eq!(id(0, "0a1b").index_key(), "p/OverloadsKt#hit-pBEZErg:(I)I");
+        assert_ne!(id(0, "0a1b").index_key(), id(1, "0a1b").index_key());
+        assert_eq!(id(0, "0a1b").index_key(), id(0, "0b1c").index_key());
+        assert_ne!(id(2, "0a1b").index_key(), id(3, "0a1b").index_key());
+        assert_ne!(id(2, "0a1b").index_key(), id(2, "0b1c").index_key());
+        assert_eq!(id(4, "0a1b").index_key(), id(4, "0b1c").index_key());
     }
 }

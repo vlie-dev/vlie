@@ -689,7 +689,8 @@ collecting external telemetry:
   document views; counts from unopened files with missing or stale
   archives are omitted. It counts each logical path once, leaves out the
   operators that call a function without writing its name, and builds
-  three maps keyed by moniker identifier or binary name.
+  three maps keyed by `SymbolId::index_key` (`SPC-0270`), sharing
+  library member counts across archives holding the same usage identity.
 - `by_receiver`: member uses grouped by receiver class (or enclosing
   class for unqualified calls)
 - `by_expected`: symbols used as arguments or local initializers grouped
@@ -698,7 +699,7 @@ collecting external telemetry:
 - The LSP `Collector` runs aggregation on a background snapshot after
   indexing, document opens and closes, and saves. Document edits
   schedule collection once edits pause. It writes missing entries for
-  all six content indexes and missing or stale usage lists for saved
+  all seven content indexes and missing or stale usage lists for saved
   open files in batches (`SPC-0175`). The main loop refreshes changed
   persisted handles and installs the `CompletionStats` Salsa input when
   counts change. An unchanged collection completes without a database
@@ -762,8 +763,9 @@ collecting external telemetry:
   describes.
 - `completionItem/resolve` renders documentation lazily from
   `ResolveData`: by `SymbolId` for types and members (valid across
-  document edits), or by declaration offset for locals only when the
-  document's content hash still matches.
+  document edits and resolved in the archive view named by the symbol),
+  or by declaration offset for locals only when the document's content
+  hash still matches.
 - **Capability downgrading**: both `textDocument/completion` and
   `completionItem/resolve` pass through `CapabilityFilter::apply`.
 

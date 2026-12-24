@@ -153,11 +153,17 @@ fn declaration_doc(
                 _ => None,
             })
             .collect();
-        member_id(&members, &[], wanted?, None)?
+        member_id(&members, &[], wanted?, None, source.language)?
     } else {
         let class = vlie_def::class_item_for_fqn(&source.tree, fqn)?;
         match wanted {
-            Some(member) => member_id(&class.members, &class.type_params, member, None)?,
+            Some(member) => member_id(
+                &class.members,
+                &class.type_params,
+                member,
+                None,
+                source.language,
+            )?,
             None => class.ast_id,
         }
     };
@@ -170,6 +176,7 @@ pub(super) fn member_id(
     params: &[vlie_def::TypeParam],
     member: &MemberStub,
     rendered: Option<Language>,
+    language: Language,
 ) -> Option<FileAstId> {
     if rendered != Some(Language::Java) {
         let exact = rendered == Some(Language::Kotlin);
@@ -230,7 +237,7 @@ pub(super) fn member_id(
         member.kind,
         MemberKind::Method { .. } | MemberKind::Constructor { .. }
     ) {
-        return matching_callable(items, params, member, rendered).map(|(id, _, _)| id);
+        return matching_callable(items, params, member, rendered, language).map(|(id, _, _)| id);
     }
     let matches = items.iter().filter_map(|item| match (item, &member.kind) {
         (MemberItem::Field(f), MemberKind::Field { .. })
@@ -346,6 +353,7 @@ fn suspend_function_matches(written: &str, classifier: &str, ty: &KotlinType) ->
 
 #[derive(Debug, PartialEq, Eq)]
 struct SourceDocs {
+    language: Language,
     package: SmolStr,
     tree: ItemTree,
     docs: Box<[Option<String>]>,
@@ -424,6 +432,7 @@ fn source_docs<'db>(
         .map(|node| crate::hover::node_documentation(node, document.language))
         .collect();
     Some(Arc::new(SourceDocs {
+        language: document.language,
         package: parsed.package(),
         tree: parsed.tree,
         docs,

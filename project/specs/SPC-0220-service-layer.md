@@ -81,23 +81,24 @@ flowchart LR
   workspace `SourceFile`s and read-only `LibraryDocument`s
   (`library.rs`, backed by source archives or rendered bytecode stubs).
 - `SymbolId` (`symbol.rs`) gives types and members a serializable,
-  cross-revision identity keyed by JVM binary name, erased descriptor,
-  and optional library archive hash.
+  cross-revision identity. Library members with JVM signatures use the
+  binary owner, JVM member name and complete descriptor, plus the
+  archive view that locates the declaration.
 - The declaration renderer (`render.rs`) shares type and signature
   formatting between hover, signature help, and generated library
   documents.
 - `Spellings` (`spelling.rs`) centralizes Java/Kotlin cross-language
   symbol spelling (JVM projections, `@JvmName`, Java getter/setter
   properties) across navigation, references, usages, and rename.
-- **Per-compilation class views**: Document-scoped requests (`hover`,
-  `completion`, `signature_help`, `rename`, `implementation`, `moniker`,
-  `semantic_tokens`) pass the requesting file's `ClassViewKey`
-  (`view_of` / `symbol_view`) because library member indices count one
-  copy's members. Non-document requests (type and call hierarchies,
-  library documents, and `SymbolId::of`/`resolve`) read
-  `ClassViewKey::POOL`; `SymbolId` names library members by the pool's
-  first copy, and find references, code lenses, and call hierarchy match
-  by `(owner, member_index)`.
+- **Per-compilation class views:** Document-scoped requests pass the
+  requesting file's `ClassViewKey` (`view_of` / `symbol_view`) because a
+  library member index counts one copy's members. Library documents read
+  their own archive view. `SymbolId::of_in` records the reader's archive
+  view, `SymbolId::of` uses the pool view, and `resolve` selects the
+  named archive. Find references, reference lenses and incoming call
+  hierarchy compare usage keys across compilations, with each library
+  member matched by its shared usage identity before reading override
+  edges. Type hierarchy walks use the pool view.
 - **Diagnostics outside `vlie-service`**: The `vlie-service` library
   does not depend on `vlie-analysis`; only its tests use it. It reads
   one flow fact from `vlie-cfg`, which it sits above in the crate graph:
@@ -135,13 +136,13 @@ private to the crate and holds the declaration graph behind `usages`
 | Document structure           | `structure`, `document`                                                                                             | `document_symbols` (hierarchical tree from `ItemTree`, `REQ-8752`), `folding_ranges`, `selection_ranges`, `highlights`, `document_links`, `linked_label_ranges`, `SyntaxDocument`                                                                                                                                                          |
 | Navigation & hierarchies     | `navigation`, `implementation`, `hierarchy`                                                                         | `definition`, `symbol_at`, `name_at`, `type_definition`, `implementation`, `implementations`, `overridden`, `overriders`, `declaration`, `supertypes`, `subtypes`, `incoming_calls`, `outgoing_calls`, `warm_subtypes`, `Destination`, `NavTarget`, `HierarchyItem`                                                                        |
 | Declaration targets          | `target`                                                                                                            | `resolve_target`, `canonical_target`, `Resolved`, `Candidate`, `TargetError`                                                                                                                                                                                                                                                               |
-| References & search          | `references`, `workspace_symbols`, `text_search`, `word_filter`                                                     | `file_references`, `find_references`, `file_symbols`, `workspace_symbols` (per-module FST + subsequence/Levenshtein-2), `text_search` (per-module roaring-bitmap trigrams), `file_word_filter`                                                                                                                                             |
+| References & search          | `references`, `workspace_symbols`, `text_search`, `word_filter`                                                     | `file_references`, `find_references`, `find_references_by_file_in`, `file_symbols`, `workspace_symbols` (per-module FST + subsequence/Levenshtein-2), `text_search` (per-module roaring-bitmap trigrams), `file_word_filter`                                                                                                               |
 | Completion & assistance      | `access`, `callables`, `completion`, `hover`, `member_stub`, `signature`                                            | `completion`, `inline_completion`, `override_insertion`, `hover`, `symbol_documentation`, `doc_to_markdown`, `hover_linked`, `signature_help`, `kotlin_callables`, `Completions`, `HoverResult`, `SignatureHelp`                                                                                                                           |
 | Semantic tokens & hints      | `semantic_tokens`, `inlay_hints`                                                                                    | `semantic_tokens`, `TOKEN_TYPES`, `TOKEN_MODIFIERS`, `inlay_hints`, `resolve_hint` (note: range slicing and delta encoding live in `vlie-lsp/src/semantic.rs`)                                                                                                                                                                             |
 | Lenses, colors & debug       | `lenses`, `colors`, `inline_values`, `moniker`                                                                      | `code_lenses`, `lens_targets`, `document_colors`, `color_presentation`, `inline_values`, `moniker`, `library_moniker`                                                                                                                                                                                                                      |
 | Code actions & refactoring   | `fixes`, `imports`, `rename`, `file_moves`, `transaction`                                                           | `code_actions`, `compute_fix`, `resolve_quick_fixes`, `offered_kinds`, `ImportBlock`, `import_transaction`, `prepare_rename`, `rename`, `moved_files`, `RefactoringTransaction`, `admit`, `AdmitError`                                                                                                                                     |
 | Formatting & indentation     | `formatting`, `on_type`                                                                                             | `format`, `format_range`, `formatting::format_ranges` (`FormatOptions`, `IndentStyle`, `FormatTextEdit`, `REQ-8751`), `indent_edit` (formatter-backed indentation for `textDocument/onTypeFormatting`, `REQ-9860`, `REQ-9972`)                                                                                                             |
-| Library documents & identity | `library`, `symbol`, `spelling`                                                                                     | `library_document`, `library_document_at`, `library_location`, `library_symbol_at`, `library_hover`, `SymbolId`, `Spellings`                                                                                                                                                                                                               |
+| Library documents & identity | `library`, `symbol`, `spelling`                                                                                     | `library_document`, `library_document_at`, `document_view`, `library_location_in`, `library_symbol_at`, `library_hover`, `library_implementations`, `SymbolId`, `Spellings`                                                                                                                                                                |
 | Persisted workspace indexes  | `lib`, `declarations`, `subtype_edges`, `dependencies`, `usages`, `word_filter`, `text_search`, `workspace_symbols` | `content_indexes` (7 per-file LMDB indexes: `ItemTreeIndex`, `TypeIndexPersist`, `WordFilterIndex`, `TrigramIndex`, `OutlineIndex`, `DeclarationHashIndex`, `SubtypeEdgesIndex`), `workspace_indexes` (adds `UsageIndex`), `file_declaration_hash`, `workspace_declaration_fingerprint`, `file_usages`, `usage_counts`, `usage_counts_for` |
 
 `usage_counts_for` aggregates current archives and takes a

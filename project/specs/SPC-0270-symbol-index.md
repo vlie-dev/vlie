@@ -669,24 +669,36 @@ name in the archive's class index before it counts toward the limit.
   body edits can shift indices, so cross-request and persisted identity
   must project through `SymbolId`.
 - **Cross-request and persisted identity (`SymbolId`, `REQ-9920`)**:
-  Identifies a type or member by `key` (moniker key: owner JVM binary
-  name plus `#member` and erased descriptor, e.g., `p/Box#put(I)` or
-  `p/FileKt#f(I)`) and optional `archive` (hex content hash of the
-  owning classpath archive, `None` for workspace types). Moniker keys
-  plus archive content hash are chosen over persistent numeric IDs
-  (which require maintaining a side table across edits and are opaque to
-  tools) and over source positions (which shift on edits above a
-  declaration and do not exist stably for library classes). Locals
-  intentionally have no `SymbolId` (`SymbolId::of` returns `None`)
-  because only their declaring body can name them; they keep per-request
-  `DefKind::Local`. Kotlin built-ins map to their underlying JVM class
-  and archive. `SymbolId::index_key` formats `<key>` or
-  `<key>@<archive>` for `Table::Usage`. `SymbolId::resolve` locates the
-  declaration back in the current database (or returns `None` if
-  removed); for workspace owners containing `$`, it checks both nested
-  classes (`Outer$Inner`) and literal-`$` top-level class names
-  (`Foo$Bar`), then confirms the target member by round-trip
-  `SymbolId::of` equality.
+  Identifies a type or member by `key`, optional `archive`, and optional
+  shared `usage` key. Workspace keys use the moniker key (`p/Box#put(I)`
+  or `p/FileKt#f(I)`). The key of a bytecode member with a JVM signature
+  incorporates the owner's unmapped binary name, raw JVM member name
+  (including Kotlin value-class mangling), and full class-file
+  descriptor, such as `p/Box#put:(I)V` or `p/Box#size:I`. The `archive`
+  is the content hash in hex with optional release and source set
+  suffixes, and is absent for workspace owners. Kotlin properties use
+  their metadata getter, field, or setter JVM signature, including a
+  linked accessor signature when necessary. Metadata-only members use
+  the reconstructed erased signature when unique in the class, and use
+  the immutable archive's member slot (`p/Box#~3`) when erasure would
+  conflate overloads. Mapped Kotlin built-in members retain their own
+  location key and share the corresponding Java JVM member usage key,
+  including special JVM names for properties and functions.
+  `SymbolId::of_in` reads the supplied view; `SymbolId::resolve` selects
+  the named archive and confirms the member's identity within it, or
+  returns `None` when it is gone. For workspace owners containing `$`,
+  resolution checks both nested classes (`Outer$Inner`) and literal-`$`
+  top-level class names (`Foo$Bar`). Locals have no `SymbolId`.
+- **Usage keys:** `SymbolId::index_key` yields the workspace key, the
+  shared JVM or unique erased member key, the binary type key with
+  `@library` for library types, or the member slot key with `@<archive>`
+  for ambiguous metadata-only overloads. Kotlin properties and their
+  linked JVM accessors share one usage key. This preserves one
+  binary-name type identity across classpath copies while distinguishing
+  workspace declarations from classpath declarations. Archive-qualified
+  symbol ids remain the location-bearing identity for cross-request
+  payloads. The usage index stores these keys per file's compilation
+  view.
 
 ### Persistence (`vlie-def::persist`, `vlie-store`)
 

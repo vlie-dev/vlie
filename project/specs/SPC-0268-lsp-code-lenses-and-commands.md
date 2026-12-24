@@ -57,13 +57,15 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 - **Registration**: `textDocument/codeLens` (with
   `resolveProvider: true`) registers at `FullSemantic`
-  (`crates/vlie-lsp/src/registration.rs`). Library documents return an
-  empty list because external uses of library declarations are not
-  indexed.
+  (`crates/vlie-lsp/src/registration.rs`). Library documents list
+  reference lenses for their resolved declarations, with symbols
+  identifying the document's archive view.
 - **References lens (`REQ-9837`)**: Placed on the declaration name range
   of every class, interface, enum, record, annotation, object, method,
   Kotlin top-level function, constructor, field, and Kotlin property;
-  resolves via `find_references(db, &symbol, false)`.
+  resolves via `find_references_in`, using the symbol's archive view for
+  library declarations and counting uses through every copy with the
+  same usage identity (`SPC-0270`).
 - **Implementations lens (`REQ-9939`)**:
 - Always shown (even at count `0`) on declarations that must be
   implemented: interfaces (`Interface`, `FunInterface`), `abstract` or
@@ -98,10 +100,10 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   lens's document through `on_document`. When the content hash matches
   the payload, it computes the current count directly. After an edit,
   the `SymbolId` must resolve and the current list from
-  `vlie_service::lenses::code_lenses` must contain that symbol at the
-  lens's range in the negotiated position encoding. Otherwise the server
-  returns `-32801 ContentModified` and the client requests a fresh lens
-  list. The
+  `vlie_service::lenses::code_lenses` or `library_code_lenses` must
+  contain that symbol at the lens's range in the negotiated position
+  encoding. Otherwise the server returns `-32801 ContentModified` and
+  the client requests a fresh lens list. The
   [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
   `code_lens_resolve_checks_the_declaration_range_after_edits` covers
   moved and deleted declarations and edits that preserve the range.

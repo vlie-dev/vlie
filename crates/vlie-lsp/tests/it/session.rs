@@ -4553,6 +4553,36 @@ async fn definition_into_the_jdk_opens_library_content() {
         .as_str()
         .unwrap_or_default();
     assert!(shown.contains("format"), "{hover}");
+    let lenses = lenses_of(&mut client, 33, &target).await;
+    let lens = lenses
+        .iter()
+        .find(|lens| lens["range"]["start"] == range["start"])
+        .unwrap_or_else(|| panic!("missing library lens at {range}"));
+    assert_eq!(lens["command"]["title"], "1 reference", "{lens}");
+    assert_eq!(lens["command"]["arguments"][2][0]["uri"], a_uri);
+    let resolved = client.request(36, "codeLens/resolve", lens.clone()).await;
+    assert_eq!(resolved["result"]["command"], lens["command"], "{resolved}");
+    let prepared = client
+        .request(
+            34,
+            "textDocument/prepareCallHierarchy",
+            json!({
+                "textDocument": {"uri": target}, "position": range["start"]
+            }),
+        )
+        .await;
+    let item = &prepared["result"][0];
+    assert_eq!(item["name"], "format", "{prepared}");
+    let incoming = client
+        .request(35, "callHierarchy/incomingCalls", json!({"item": item}))
+        .await;
+    let calls = incoming["result"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{incoming}"));
+    assert_eq!(calls.len(), 1, "{incoming}");
+    assert_eq!(calls[0]["from"]["name"], "f");
+    assert_eq!(calls[0]["from"]["uri"], a_uri);
+
     let header = text.find("class String").unwrap();
     let comparable = header + text[header..].find("Comparable").unwrap();
     let line = text[..comparable].matches('\n').count();
