@@ -221,10 +221,11 @@ same change.
   `kotlin_parser`, `class_reader`, and `full_pipeline`, which runs one
   Java or Kotlin file through the whole analysis driver (REQ-9892). Run
   these locally with `cargo +nightly fuzz run <target>`. The
-  `extension_manifest` target also runs in CI for 30 seconds. The
-  [README](README.md) shows how to reproduce that run with the bundled
-  seed and pinned tools. Fuzz once per phase, and land each crash as a
-  property test case or a gold fixture before fixing it (#83).
+  `extension_manifest` target also runs in CI for 30 seconds each night
+  and for changes to the extension engine. The [README](README.md) shows
+  how to reproduce that run with the bundled seed and pinned tools. Fuzz
+  once per phase, and land each crash as a property test case or a gold
+  fixture before fixing it (#83).
 - A change that adds or widens a memo comes with a test that mutates a
   Salsa input and queries again, because `vlie check` never mutates an
   input and a batch run can't detect a stale result.
@@ -344,8 +345,8 @@ shows both.
 - Add a counter before you reach for a timer or a profiler, descending
   project, file, body, call site, then counter.
 - Add a benchmark to the `vlie-bench` crate. Run time and memory
-  benchmarks locally. CI runs the fixed reference workspace memory gate
-  and the nightly LSP latency and editing-session memory gate
+  benchmarks locally. Nightly runs check the fixed reference workspace
+  memory gate and the LSP latency and editing-session memory gate
   (`SPC-0830`). Run the `vlie check` timing on the five-project probe
   set with `mise run bench-check`, which saves its figures under
   `target/bench/`.

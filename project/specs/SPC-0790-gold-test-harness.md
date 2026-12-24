@@ -179,10 +179,10 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   syncs offline. When the local Maven repository lacks the build's
   plugins, the test first runs syncs that may download them, with a
   limit on each Maven run. The test shards restore that repository from
-  a cache saved on `main`. The first gold shard runs `layers` once. Both
-  run `diagnostics` with `VLIE_GOLD_SHARD=i/2`. The `build` job restores
-  `kotlin-stdlib-2.4.20.jar` and the pinned kotlinx jars from a cache
-  saved on `main`, or downloads them from Maven Central with its
+  a cache saved on `main`. The second gold shard runs `layers` once.
+  Both run `diagnostics` with `VLIE_GOLD_SHARD=i/2`. The `build` job
+  restores `kotlin-stdlib-2.4.20.jar` and the pinned kotlinx jars from a
+  cache saved on `main`, or downloads them from Maven Central with its
   Google-hosted mirror as fallback, verifies each SHA-256 checksum, and
   uploads them for both suites, which export `KOTLIN_STDLIB`
   (`REQ-7908`). The same job provisions `kotlin-stdlib-sources.jar`
@@ -536,8 +536,10 @@ The edit sequence covers:
   typed refusal renders a nonempty message. It also checks that adding
   an unknown top-level key to a valid manifest produces a TOML refusal.
   The `fuzz-extension-manifest` CI job runs it for 30 seconds with the
-  bundled Lombok manifest as a seed. Mutated inputs go in a separate
-  writable corpus.
+  bundled Lombok manifest as a seed, each night, in the manual run
+  before a release, and in the merge queue for changes to
+  `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
+  `fuzz/` and `ci.yml`. Mutated inputs go in a separate writable corpus.
 
 ## Failure paths
 

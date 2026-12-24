@@ -42,19 +42,25 @@ the first build in a new parallel worktree when you have a compatible
 local build tree to copy.
 
 Pull requests get formatting, codegen, Markdown, SPDX header, and
-contribution checks and a 30-second extension manifest fuzz run. Merge
-Queue runs the full gate on the synthetic merge commit, including
-applicable dependency, grammar, and editor checks. The required check is
-**CI**, and all of its jobs run on Linux. CodeQL code scanning is off:
-its analyses held the runners the merge queue needs. Scheduled corpus
-and compiler-oracle runs cover a broader set of source projects. The
-nightly Java corpus workflow also tests local IPC on Linux, macOS, and
-Windows. Use `workflow_dispatch` for a full main verification run before
-tagging.
+contribution checks. A pull request that changes an editor package also
+runs the VS Code and Neovim checks. Merge Queue runs the gate on the
+synthetic merge commit, including applicable dependency, grammar, and
+editor checks. It skips the Rust jobs for a change that no Rust test
+reads. The required check is **CI**, and all of its jobs run on Linux.
+CodeQL code scanning is off: its analyses held the runners the merge
+queue needs. Scheduled corpus and compiler-oracle runs cover a broader
+set of source projects. The nightly Java corpus workflow also tests
+local IPC on Linux, macOS, and Windows. Use `workflow_dispatch` for a
+full main verification run before tagging.
 
-Full CI also runs the reference workspace memory gate in the release
-build profile. The job summary records the three server RSS checkpoints
-and the batch peak RSS against the budgets in SPC-0830.
+The nightly CI run and the manual run before a release also run the
+reference workspace memory gate in the release build profile and fuzz
+the extension manifest parser for 30 seconds. Merge Queue runs the
+memory gate for changes to `crates/vlie-bench/`, `Cargo.toml` and
+`rust-toolchain.toml`, and the fuzz run for changes to the extension
+engine and `fuzz/`. A change to `ci.yml` runs both. The job summary
+records the three server RSS checkpoints and the batch peak RSS against
+the budgets in SPC-0830.
 
 A push to `main` links to a successful merge group CI run for the exact
 commit when available. CI runs the full gate when the commit needs
