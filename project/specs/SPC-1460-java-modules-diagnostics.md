@@ -62,34 +62,188 @@ states:
 
 ## Status
 
-- **Implemented codes**: 47 (`J25001`–`J25047`) — 35 `Error` diagnostics (`J25001`–`J25016`, `J25024`–`J25033`, `J25035`–`J25039`, `J25044`–`J25047`) and 12 `Warning` diagnostics (`J25017`, `J25034` lint `module`; `J25018` lint `opens`; `J25019` lint `always`; `J25020`–`J25023` lint `exports`; `J25040` lint `deprecation`; `J25041` lint `removal`; `J25042` lint `requires-automatic`; `J25043` lint `requires-transitive-automatic`).
+- **Implemented codes**: 47 (`J25001`–`J25047`) — 35 `Error` diagnostics
+  (`J25001`–`J25016`, `J25024`–`J25033`, `J25035`–`J25039`,
+  `J25044`–`J25047`) and 12 `Warning` diagnostics (`J25017`, `J25034`
+  lint `module`; `J25018` lint `opens`; `J25019` lint `always`;
+  `J25020`–`J25023` lint `exports`; `J25040` lint `deprecation`;
+  `J25041` lint `removal`; `J25042` lint `requires-automatic`; `J25043`
+  lint `requires-transitive-automatic`).
 - **Emitting crates** (all in `vlie-analysis`):
-- `semantic/java/modules.rs`: `J25003`–`J25005`, `J25008`, `J25009`, `J25013`, `J25015`, `J25024`–`J25027`, `J25033`.
-- `module_graph.rs` (with `module_graph/exports_leaks.rs` for `J25020`–`J25023`): `J25001`, `J25002`, `J25006`, `J25007`, `J25010`–`J25012`, `J25014`, `J25016`–`J25023`, `J25028`–`J25032`, `J25034`–`J25047`.
+- `semantic/java/modules.rs`: `J25003`–`J25005`, `J25008`, `J25009`,
+  `J25013`, `J25015`, `J25024`–`J25027`, `J25033`.
+- `module_graph.rs` (with `module_graph/exports_leaks.rs` for
+  `J25020`–`J25023`): `J25001`, `J25002`, `J25006`, `J25007`,
+  `J25010`–`J25012`, `J25014`, `J25016`–`J25023`, `J25028`–`J25032`,
+  `J25034`–`J25047`.
 
 ## Scope
 
-Theme `25` covers Java Platform Module System (JPMS) `module-info.java` directives, module-graph construction, multi-module source-path layout, JDK 25 `import module` declarations, service loader validation, deprecated and automatic module requirements, and `exports` API leak analysis across 47 implemented codes (`J25001` through `J25047`).
+Theme `25` covers Java Platform Module System (JPMS) `module-info.java`
+directives, module-graph construction, multi-module source-path layout,
+JDK 25 `import module` declarations, service loader validation,
+deprecated and automatic module requirements, and `exports` API leak
+analysis across 47 implemented codes (`J25001` through `J25047`).
 
 ## Boundary
 
-- **Stage split (all in `vlie-analysis`)**: Single-unit checks stay in `semantic/java/modules.rs` with no `module_graph` dependency so edits in other modules do not invalidate them, while cross-module checks live in `module_graph.rs`.
-- Per-file CST checks (`semantic/java/modules.rs`): `J25003`–`J25005`, `J25008`, `J25009`, `J25013`, `J25015`, `J25024`–`J25027`, and `J25033`.
-- Memoized per-file module-graph checks (`module_graph.rs` and `module_graph/exports_leaks.rs`): `J25001`, `J25002`, `J25006`, `J25007`, `J25010`–`J25012`, `J25014`, `J25016`–`J25023`, `J25028`–`J25032`, and `J25034`–`J25047` (along with theme `04`'s `J04008` and theme `06`'s `J06001`/`J06007` for `uses`/`provides` type references, `SPC-1140`).
-- `import module` diagnostics (`J25011`, `J25012`, `J25045`) run in `vlie-analysis::module_diagnostics` rather than as `vlie-resolve::file_import_map` by-products (unlike theme `03` import diagnostics) because `module_graph` sits one crate layer above `vlie-resolve`, and moving them into `file_import_map` would invert the `vlie-analysis -> vlie-resolve` crate dependency. Meanwhile, `file_import_map` resolves `import module M;` package closures across workspace `module-info.java` descriptors, compilation-visible classpath archives, and JDK modules through `vlie-def::module_imports` (`SPC-0600`), which reads `item_tree` without symbol resolution (`REQ-2800`). Revisit the diagnostic split only if `module_graph` moves below `vlie-resolve`.
+- **Stage split (all in `vlie-analysis`)**: Single-unit checks stay in
+  `semantic/java/modules.rs` with no `module_graph` dependency so edits
+  in other modules do not invalidate them, while cross-module checks
+  live in `module_graph.rs`.
+- Per-file CST checks (`semantic/java/modules.rs`): `J25003`–`J25005`,
+  `J25008`, `J25009`, `J25013`, `J25015`, `J25024`–`J25027`, and
+  `J25033`.
+- Memoized per-file module-graph checks (`module_graph.rs` and
+  `module_graph/exports_leaks.rs`): `J25001`, `J25002`, `J25006`,
+  `J25007`, `J25010`–`J25012`, `J25014`, `J25016`–`J25023`,
+  `J25028`–`J25032`, and `J25034`–`J25047` (along with theme `04`'s
+  `J04008` and theme `06`'s `J06001`/`J06007` for `uses`/`provides` type
+  references, `SPC-1140`).
+- `import module` diagnostics (`J25011`, `J25012`, `J25045`) run in
+  `vlie-analysis::module_diagnostics` rather than as
+  `vlie-resolve::file_import_map` by-products (unlike theme `03` import
+  diagnostics) because `module_graph` sits one crate layer above
+  `vlie-resolve`, and moving them into `file_import_map` would invert
+  the `vlie-analysis -> vlie-resolve` crate dependency. Meanwhile,
+  `file_import_map` resolves `import module M;` package closures across
+  workspace `module-info.java` descriptors, compilation-visible
+  classpath archives, and JDK modules through `vlie-def::module_imports`
+  (`SPC-0600`), which reads `item_tree` without symbol resolution
+  (`REQ-2800`). Revisit the diagnostic split only if `module_graph`
+  moves below `vlie-resolve`.
 - **Severities and lint categories**:
-- `Error`: 35 codes (`J25001`–`J25016`, `J25024`–`J25033`, `J25035`–`J25039`, `J25044`–`J25047`).
-- `Warning`: 12 codes from `module_diagnostics`. On by default: `J25017` and `J25034` (`module`), `J25018` (`opens`), `J25019` (`always`), `J25041` (`removal`, tag `Deprecated`), and `J25043` (`requires-transitive-automatic`). Off by default: `J25020`–`J25023` (`exports`), `J25040` (`deprecation`, tag `Deprecated`), and `J25042` (`requires-automatic`).
-- **javac module stage**: Descriptors for codes javac reports while completing the module graph before entering classes carry `stage = Modules`: `J25001`–`J25007`, `J25014`, `J25024`, `J25033`, `J25036`–`J25038`, `J25044`, `J25046`, and `J25047`. Under `--should-stop=ifError=FLOW`, javac still attributes and flow-checks classes, so `all_diagnostics` preserves file diagnostics alongside module-stage errors (`REQ-5351`).
-- **Workspace module visibility**: A workspace module is visible from a descriptor only when the descriptor's build module declares it or transitively depends on the build module that declares it, or when the project model declares no dependencies (REQ-6964); `J25001`, `J25011`, and `J25034` share this rule.
-- **Module placements and multi-module mode**: `vlie_salsa::ModulePlacements` (`SPC-0160`) maps files onto a module source path or patches them into a module (`--patch-module M=dir`, `REQ-6796`; `--module-source-path` enables multi-module mode for `J25006`, `J25014`, `J25036`, `J25037`, `J25044`, and `J25046`). In gold fixtures, `patchmodule/<module>/` patches into `<module>`, `classpath/<jar>/` compiles onto the classpath, `sourcepath/` sits on the source path, and a `module-info.java` under a directory uses a module source path unless the header specifies `module-source-path: none` (`SPC-0790`).
-- **Descriptor entry point**: a file named `module-info.java` is parsed by the module grammar, which keeps a second module declaration as a second `MODULE_DECL` (`J25015`), parses a `package` or an import before the module for `J25013`, and reads a descriptor with no declaration, empty or holding only types, as an ordinary compilation unit with no parser error (`J25044` reports it where a module source path wants a declaration, and single-module mode accepts it). A modifier on the declaration is `J02010` at the `module` word, a semicolon before it `J01083`, and what follows the last declaration one `J01039`. Any other file is an ordinary compilation unit whose module declaration, parsed by the same production, draws `J25033` at its `module` word, unless a modifier on it draws `J02010` instead, as javac reports only that.
-- **Module ownership and graph degradation**: `module_graph` attributes each source file to the module whose descriptor its recorded compilation compiles, else by longest-prefix match of its `/`-separated logical path (`vlie_common::logical_path`) against each `module-info.java` directory (`SPC-0630`). A `requires` naming a module the graph doesn't hold adds no node: readability answers that a module without a known descriptor is read, a missing fact (`REQ-9784`), so downstream access checks stay silent rather than cascade. `J25018`, `J25019`, and `J25035` inspect packages attributed to the module and stay silent if the module has no attributed source files unless placed in a module source path directory.
-- **Same-name descriptors across roots**: `J25015` checks only a single compilation unit, while same-name `module-info.java` descriptors across separate roots outside `--module-source-path` fold into one `module_graph` node. Because JLS 7.7 gives a module one declaration, same-name descriptors across roots model the patched test-root layout (`--patch-module`), while distinct layout errors cover the compiler-checked cases (`J25036` for two directories on `--module-source-path`; `J25038` for two descriptors in one single-module compilation). The trade-off is that two unrelated compilations outside a shared `--module-source-path` declaring the same module name are silently merged in `module_graph` instead of diagnosed.
-- **Readability and unnamed module**: Readability (`ModuleGraph::reads` and `reads_through_with_path`) follows JLS 7.7.1 across project, JDK, and `--module-path` descriptors — direct `requires` followed by the `requires transitive` closure using an `FxHashSet` visited guard with no depth cap, automatic-module readability, and `java.base` read implicitly, selecting each file's JDK descriptors from its compilation's `PlatformArchive` or `--release` `ct.sym` view (`SPC-0630`, `SPC-0740`). For `J25012`, `--add-reads` adds edges to resolved modules only. Through `ALL-UNNAMED`, javac reaches the resolved modules of the compilation. The unnamed module reads the JDK modules javac resolves by default, closed over `requires` (`SPC-0630`): its default roots are the system modules without `DO_NOT_RESOLVE_BY_DEFAULT`, bounded by `--limit-modules` — from Java 11 each that exports a package unconditionally, and at Java 9 and 10 `java.se` with each module outside `java.*` that exports a package unconditionally, or every observable system module when `java.se` isn't observable — and `--add-modules` adds roots. The `DO_NOT_RESOLVE_BY_DEFAULT` flag comes from the descriptor of the release the compilation reads, as javac takes it: `ct.sym` keeps `jdk.incubator.vector`'s `ModuleResolution` attribute at releases 16 through 24, so the unnamed module doesn't read it at `--release 21`, and drops it at release 25, so the unnamed module reads it at `--release 25`. Which module a file compiles into — named, unnamed, or unknown — follows theme `04`'s module membership rule (`SPC-1100`): a source compiled beside one `--patch-module` places is of the patched module, and a file of an unknown module, such as one outside every module directory in a workspace with a named module, no recorded compilation, and no module path, which the build may patch, is skipped by `J25012`, `J25016`, and `J25045`.
-- **Automatic and deprecated modules**: An automatic module is a classpath/module-path JAR lacking `module-info.class` (`classpath_automatic_module_names`). Deprecation comes from `@Deprecated` (and `forRemoval = true`) among the annotations in the modifier list of a source `module-info.java` declaration's `MODULE_DECL` or in `vlie_stubs::ModuleDescriptor` for JDK and explicit JAR modules (REQ-6778, REQ-6777).
-- **Version gates and adjacent themes**: `J25011`, `J25012`, and `J25045` are gated to Java 25+. Cross-module visibility diagnostics belong to theme `04` (`J04002`, `J04003`, `J04009`–`J04012`); unnamed-module split-package clash (`package.clash.from.requires.in.unnamed`) is `J33023` in theme `33`.
-- **Exported API leak checks (`J25020`–`J25023`, `module_graph/exports_leaks.rs`)**: Run on source files in a named module whose own descriptor unconditionally exports the file's package. They check types visible outside the package (`visible_outside_package`) and their declared `public`/`protected` members (including non-`private` interface members), skipping enum constructors, compact canonical constructors, receiver parameters, `permits` clauses, bodies, and initializers. Qualified names check the first type named (at the preceding `.` for package-qualified names; `Outer.Inner` checks `Outer`). Annotations count only when `@java.lang.annotation.Documented`. Record headers are checked only when javac synthesizes the canonical constructor (implicit or compact), checking component annotations whose `@Target` (from source or stub `annotation_targets`) admits `PARAMETER` or `TYPE_USE`, or is absent (REQ-6838); `declares_explicit_canonical` treats any constructor of the components' arity whose parameter types cannot be proven to differ by resolved erasure (`vlie_analysis::semantic::declared_erasure`) as explicit canonical so an unresolved type never puts the header back in the exported API, and a component annotation whose declaration cannot be read is skipped. `J25023` walks `requires transitive` edges across the descriptor, merged workspace nodes, JDK descriptors, and explicit JAR descriptors (`vlie_stubs::jar_module`; automatic JARs have no edges, and an unknown descriptor stops the walk silently, REQ-9784).
+- `Error`: 35 codes (`J25001`–`J25016`, `J25024`–`J25033`,
+  `J25035`–`J25039`, `J25044`–`J25047`).
+- `Warning`: 12 codes from `module_diagnostics`. On by default: `J25017`
+  and `J25034` (`module`), `J25018` (`opens`), `J25019` (`always`),
+  `J25041` (`removal`, tag `Deprecated`), and `J25043`
+  (`requires-transitive-automatic`). Off by default: `J25020`–`J25023`
+  (`exports`), `J25040` (`deprecation`, tag `Deprecated`), and `J25042`
+  (`requires-automatic`).
+- **javac module stage**: Descriptors for codes javac reports while
+  completing the module graph before entering classes carry
+  `stage = Modules`: `J25001`–`J25007`, `J25014`, `J25024`, `J25033`,
+  `J25036`–`J25038`, `J25044`, `J25046`, and `J25047`. Under
+  `--should-stop=ifError=FLOW`, javac still attributes and flow-checks
+  classes, so `all_diagnostics` preserves file diagnostics alongside
+  module-stage errors (`REQ-5351`).
+- **Workspace module visibility**: A workspace module is visible from a
+  descriptor only when the descriptor's build module declares it or
+  transitively depends on the build module that declares it, or when the
+  project model declares no dependencies (REQ-6964); `J25001`, `J25011`,
+  and `J25034` share this rule.
+- **Module placements and multi-module mode**:
+  `vlie_salsa::ModulePlacements` (`SPC-0160`) maps files onto a module
+  source path or patches them into a module (`--patch-module M=dir`,
+  `REQ-6796`; `--module-source-path` enables multi-module mode for
+  `J25006`, `J25014`, `J25036`, `J25037`, `J25044`, and `J25046`). In
+  gold fixtures, `patchmodule/<module>/` patches into `<module>`,
+  `classpath/<jar>/` compiles onto the classpath, `sourcepath/` sits on
+  the source path, and a `module-info.java` under a directory uses a
+  module source path unless the header specifies
+  `module-source-path: none` (`SPC-0790`).
+- **Descriptor entry point**: a file named `module-info.java` is parsed
+  by the module grammar, which keeps a second module declaration as a
+  second `MODULE_DECL` (`J25015`), parses a `package` or an import
+  before the module for `J25013`, and reads a descriptor with no
+  declaration, empty or holding only types, as an ordinary compilation
+  unit with no parser error (`J25044` reports it where a module source
+  path wants a declaration, and single-module mode accepts it). A
+  modifier on the declaration is `J02010` at the `module` word, a
+  semicolon before it `J01083`, and what follows the last declaration
+  one `J01039`. Any other file is an ordinary compilation unit whose
+  module declaration, parsed by the same production, draws `J25033` at
+  its `module` word, unless a modifier on it draws `J02010` instead, as
+  javac reports only that.
+- **Module ownership and graph degradation**: `module_graph` attributes
+  each source file to the module whose descriptor its recorded
+  compilation compiles, else by longest-prefix match of its
+  `/`-separated logical path (`vlie_common::logical_path`) against each
+  `module-info.java` directory (`SPC-0630`). A `requires` naming a
+  module the graph doesn't hold adds no node: readability answers that a
+  module without a known descriptor is read, a missing fact
+  (`REQ-9784`), so downstream access checks stay silent rather than
+  cascade. `J25018`, `J25019`, and `J25035` inspect packages attributed
+  to the module and stay silent if the module has no attributed source
+  files unless placed in a module source path directory.
+- **Same-name descriptors across roots**: `J25015` checks only a single
+  compilation unit, while same-name `module-info.java` descriptors
+  across separate roots outside `--module-source-path` fold into one
+  `module_graph` node. Because JLS 7.7 gives a module one declaration,
+  same-name descriptors across roots model the patched test-root layout
+  (`--patch-module`), while distinct layout errors cover the
+  compiler-checked cases (`J25036` for two directories on
+  `--module-source-path`; `J25038` for two descriptors in one
+  single-module compilation). The trade-off is that two unrelated
+  compilations outside a shared `--module-source-path` declaring the
+  same module name are silently merged in `module_graph` instead of
+  diagnosed.
+- **Readability and unnamed module**: Readability (`ModuleGraph::reads`
+  and `reads_through_with_path`) follows JLS 7.7.1 across project, JDK,
+  and `--module-path` descriptors — direct `requires` followed by the
+  `requires transitive` closure using an `FxHashSet` visited guard with
+  no depth cap, automatic-module readability, and `java.base` read
+  implicitly, selecting each file's JDK descriptors from its
+  compilation's `PlatformArchive` or `--release` `ct.sym` view
+  (`SPC-0630`, `SPC-0740`). For `J25012`, `--add-reads` adds edges to
+  resolved modules only. Through `ALL-UNNAMED`, javac reaches the
+  resolved modules of the compilation. The unnamed module reads the JDK
+  modules javac resolves by default, closed over `requires`
+  (`SPC-0630`): its default roots are the system modules without
+  `DO_NOT_RESOLVE_BY_DEFAULT`, bounded by `--limit-modules` — from Java
+  11 each that exports a package unconditionally, and at Java 9 and 10
+  `java.se` with each module outside `java.*` that exports a package
+  unconditionally, or every observable system module when `java.se`
+  isn't observable — and `--add-modules` adds roots. The
+  `DO_NOT_RESOLVE_BY_DEFAULT` flag comes from the descriptor of the
+  release the compilation reads, as javac takes it: `ct.sym` keeps
+  `jdk.incubator.vector`'s `ModuleResolution` attribute at releases 16
+  through 24, so the unnamed module doesn't read it at `--release 21`,
+  and drops it at release 25, so the unnamed module reads it at
+  `--release 25`. Which module a file compiles into — named, unnamed, or
+  unknown — follows theme `04`'s module membership rule (`SPC-1100`): a
+  source compiled beside one `--patch-module` places is of the patched
+  module, and a file of an unknown module, such as one outside every
+  module directory in a workspace with a named module, no recorded
+  compilation, and no module path, which the build may patch, is skipped
+  by `J25012`, `J25016`, and `J25045`.
+- **Automatic and deprecated modules**: An automatic module is a
+  classpath/module-path JAR lacking `module-info.class`
+  (`classpath_automatic_module_names`). Deprecation comes from
+  `@Deprecated` (and `forRemoval = true`) among the annotations in the
+  modifier list of a source `module-info.java` declaration's
+  `MODULE_DECL` or in `vlie_stubs::ModuleDescriptor` for JDK and
+  explicit JAR modules (REQ-6778, REQ-6777).
+- **Version gates and adjacent themes**: `J25011`, `J25012`, and
+  `J25045` are gated to Java 25+. Cross-module visibility diagnostics
+  belong to theme `04` (`J04002`, `J04003`, `J04009`–`J04012`);
+  unnamed-module split-package clash
+  (`package.clash.from.requires.in.unnamed`) is `J33023` in theme `33`.
+- **Exported API leak checks (`J25020`–`J25023`,
+  `module_graph/exports_leaks.rs`)**: Run on source files in a named
+  module whose own descriptor unconditionally exports the file's
+  package. They check types visible outside the package
+  (`visible_outside_package`) and their declared `public`/`protected`
+  members (including non-`private` interface members), skipping enum
+  constructors, compact canonical constructors, receiver parameters,
+  `permits` clauses, bodies, and initializers. Qualified names check the
+  first type named (at the preceding `.` for package-qualified names;
+  `Outer.Inner` checks `Outer`). Annotations count only when
+  `@java.lang.annotation.Documented`. Record headers are checked only
+  when javac synthesizes the canonical constructor (implicit or
+  compact), checking component annotations whose `@Target` (from source
+  or stub `annotation_targets`) admits `PARAMETER` or `TYPE_USE`, or is
+  absent (REQ-6838); `declares_explicit_canonical` treats any
+  constructor of the components' arity whose parameter types cannot be
+  proven to differ by resolved erasure
+  (`vlie_analysis::semantic::declared_erasure`) as explicit canonical so
+  an unresolved type never puts the header back in the exported API, and
+  a component annotation whose declaration cannot be read is skipped.
+  `J25023` walks `requires transitive` edges across the descriptor,
+  merged workspace nodes, JDK descriptors, and explicit JAR descriptors
+  (`vlie_stubs::jar_module`; automatic JARs have no edges, and an
+  unknown descriptor stops the walk silently, REQ-9784).
 
 ## Behaviour
 
@@ -147,57 +301,108 @@ Theme `25` covers Java Platform Module System (JPMS) `module-info.java` directiv
 
 Quoted names are interpolated from each reference.
 
-- `J25001`: `"Module 'no.such.module' not found. Add it to the module path, or correct the module name."`
-- `J25002`: `"Cyclic module dependency involving 'a'. Restructure the 'requires' directives to break the cycle."`
-- `J25003`: `"Module 'java.sql' is required more than once. Remove the duplicate 'requires'."`
-- `J25004`: `"Package 'p' is exported more than once. Merge the 'exports' directives."`
-- `J25005`: `"Package 'p' is opened more than once. Merge the 'opens' directives."`
-- `J25006`: `"Module name 'com.bar' does not match the expected name 'com.foo' derived from its location. Rename the module declaration to match its directory."`
-- `J25007`: `"Package 'p' is read from both 'a' and 'b'. A module may read a package from only one source — drop one 'requires', or restructure the exports."`
-- `J25008`: `"Service 'S' is used more than once. Remove the duplicate 'uses'."`
-- `J25009`: `"Service 'S' has more than one 'provides' directive. Merge them into one 'provides ... with ...'."`
-- `J25010`: `"Service implementation 'AbstractImpl' is invalid: it must be a non-abstract, non-inner subtype of 'S' (or expose a public static no-args 'provider' method) with a public no-args constructor."`
-- `J25011`: `"Imported module 'no.such.module' not found. Add it to the module path, or correct the name."`
-- `J25012`: `"Module 'java.sql' is imported but not read by this module. Add 'requires java.sql;' to module-info.java."`
-- `J25013`: `"A 'package' declaration is not allowed in a module declaration. Remove it."`
-- `J25014`: `"The unnamed package is not allowed in a named module. Add a 'package' declaration."`
-- `J25015`: `"More than one module is declared in this compilation unit. Keep a single 'module' declaration."`
-- `J25016`: `"Package 'x' is also exported by module 'a', which this module reads. Rename the package, or stop reading 'a'."`
-- `J25017`: `"Module name component 'core3' ends in a digit, which reads as a version number. Choose a name without terminal digits."`
-- `J25018`: `"Package 'com.missing' is opened but this module holds no compilation unit of it. Correct the package name, or remove the 'opens'."`
-- `J25019`: `"Service 'com.app.spi.Codec' is provided but its package is neither exported nor is the service used. Export its package, or add 'uses com.app.spi.Codec;'."`
-- `J25020`: `"class 'm.api.Api.Holder' in module 'm' is not accessible to clients that require this module, but this exported declaration uses it. Make it public, or keep it out of the exported API."`
-- `J25021`: `"class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API."` (substituting `the unnamed module` for `module 'm'` for a classpath type)
-- `J25022`: `"class 'm.qual.Q' in module 'm' is exported only to named modules, so not every client of this module can see it. Export its package to all modules, or keep it out of the exported API."`
-- `J25023`: `"interface 'java.sql.Connection' in module 'java.sql' is used by this exported declaration, but clients don't read 'java.sql'. Use 'requires transitive java.sql'."`
-- `J25024`: `"Module 'n' is named twice as a target of package 'p'. Remove the repetition."`
-- `J25025`: `"'q.Impl' is named twice as an implementation of 'p.Service'. Remove the repetition."`
-- `J25026`: `"An 'open' module opens every package already, so it can't declare 'opens'. Remove the directive, or the module's 'open'."`
-- `J25027`: `"'requires java.base' cannot be 'static': every module reads 'java.base'. Remove the modifier."`
-- `J25028`: `"Service 'e.Mode' is an enum, and a service must be an interface or a class. Name an interface or a class."`
-- `J25029`: `"Implementation 'java.io.File' isn't declared in this module, and a module can provide only its own types. Provide a type of this module."`
-- `J25030`: `"Implementation 'q.Sized' has no constructor without parameters, which the service loader calls. Declare one, or a public static 'provider' method."`
-- `J25031`: `"The constructor without parameters of implementation 'q.Hidden' isn't public, so the service loader can't call it. Make it public."`
-- `J25032`: `"Implementation 'q.Outer.Inner' is an inner class, which needs an enclosing instance the service loader can't supply. Make it a static member or top-level class."`
-- `J25033`: `"A module declaration belongs in a file named 'module-info.java'. Move it there."`
-- `J25034`: `"Target module 'nope' not found, so this qualified directive grants it nothing. Add the module, or correct its name."`
-- `J25035`: `"Package 'com.missing' is exported but this module holds no compilation unit of it. Correct the package name, or remove the 'exports'."`
-- `J25036`: `"Module 'a' is declared in another directory of the module source path too. Keep one declaration of it."`
-- `J25037`: `"This module declaration lies below the directory of module 'm' on the module source path. Move 'module-info.java' into that directory."`
-- `J25038`: `"This compilation already holds a module declaration, and without a module source path it compiles one module. Compile each module apart, or use a module source path."`
-- `J25039`: `"The 'provider' method of 'impl.Impl' returns a type that isn't a subtype of service 'svc.S'. Return the service type or a subtype of it."`
-- `J25040`: `"Module 'old' is deprecated. Require a replacement, if it names one."`
-- `J25041`: `"Module 'old' is deprecated and marked for removal. Stop requiring it before a release removes it."`
-- `J25042`: `"Module 'auto' is an automatic module, a JAR without a module descriptor, whose name and exports may change once it gains one. Require an explicit module where one exists."`
-- `J25043`: `"Module 'auto' is an automatic module, and 'requires transitive' passes it on to every client of this module. Require an explicit module, or drop 'transitive'."`
-- `J25044`: `"This 'module-info.java' lies in the directory of a module on the module source path but declares no module. Add the module declaration."`
-- `J25045`: `"Module 'java.compiler' is imported, and the unnamed module doesn't read it. Pass '--add-modules java.compiler' to the compiler."`
-- `J25046`: `"This file is compiled with a module source path but lies in no module's directory on it. Move it into a module's directory."`
-- `J25047`: `"This file is compiled into a named module with a source path, but lies on no entry of it. Move it under the source path, or add its directory to the source path."`
+- `J25001`:
+  `"Module 'no.such.module' not found. Add it to the module path, or correct the module name."`
+- `J25002`:
+  `"Cyclic module dependency involving 'a'. Restructure the 'requires' directives to break the cycle."`
+- `J25003`:
+  `"Module 'java.sql' is required more than once. Remove the duplicate 'requires'."`
+- `J25004`:
+  `"Package 'p' is exported more than once. Merge the 'exports' directives."`
+- `J25005`:
+  `"Package 'p' is opened more than once. Merge the 'opens' directives."`
+- `J25006`:
+  `"Module name 'com.bar' does not match the expected name 'com.foo' derived from its location. Rename the module declaration to match its directory."`
+- `J25007`:
+  `"Package 'p' is read from both 'a' and 'b'. A module may read a package from only one source — drop one 'requires', or restructure the exports."`
+- `J25008`:
+  `"Service 'S' is used more than once. Remove the duplicate 'uses'."`
+- `J25009`:
+  `"Service 'S' has more than one 'provides' directive. Merge them into one 'provides ... with ...'."`
+- `J25010`:
+  `"Service implementation 'AbstractImpl' is invalid: it must be a non-abstract, non-inner subtype of 'S' (or expose a public static no-args 'provider' method) with a public no-args constructor."`
+- `J25011`:
+  `"Imported module 'no.such.module' not found. Add it to the module path, or correct the name."`
+- `J25012`:
+  `"Module 'java.sql' is imported but not read by this module. Add 'requires java.sql;' to module-info.java."`
+- `J25013`:
+  `"A 'package' declaration is not allowed in a module declaration. Remove it."`
+- `J25014`:
+  `"The unnamed package is not allowed in a named module. Add a 'package' declaration."`
+- `J25015`:
+  `"More than one module is declared in this compilation unit. Keep a single 'module' declaration."`
+- `J25016`:
+  `"Package 'x' is also exported by module 'a', which this module reads. Rename the package, or stop reading 'a'."`
+- `J25017`:
+  `"Module name component 'core3' ends in a digit, which reads as a version number. Choose a name without terminal digits."`
+- `J25018`:
+  `"Package 'com.missing' is opened but this module holds no compilation unit of it. Correct the package name, or remove the 'opens'."`
+- `J25019`:
+  `"Service 'com.app.spi.Codec' is provided but its package is neither exported nor is the service used. Export its package, or add 'uses com.app.spi.Codec;'."`
+- `J25020`:
+  `"class 'm.api.Api.Holder' in module 'm' is not accessible to clients that require this module, but this exported declaration uses it. Make it public, or keep it out of the exported API."`
+- `J25021`:
+  `"class 'm.internal.I' in module 'm' is in a package that module does not export, but this exported declaration uses it. Export the package from a named module, or keep the type out of the exported API."`
+  (substituting `the unnamed module` for `module 'm'` for a classpath
+  type)
+- `J25022`:
+  `"class 'm.qual.Q' in module 'm' is exported only to named modules, so not every client of this module can see it. Export its package to all modules, or keep it out of the exported API."`
+- `J25023`:
+  `"interface 'java.sql.Connection' in module 'java.sql' is used by this exported declaration, but clients don't read 'java.sql'. Use 'requires transitive java.sql'."`
+- `J25024`:
+  `"Module 'n' is named twice as a target of package 'p'. Remove the repetition."`
+- `J25025`:
+  `"'q.Impl' is named twice as an implementation of 'p.Service'. Remove the repetition."`
+- `J25026`:
+  `"An 'open' module opens every package already, so it can't declare 'opens'. Remove the directive, or the module's 'open'."`
+- `J25027`:
+  `"'requires java.base' cannot be 'static': every module reads 'java.base'. Remove the modifier."`
+- `J25028`:
+  `"Service 'e.Mode' is an enum, and a service must be an interface or a class. Name an interface or a class."`
+- `J25029`:
+  `"Implementation 'java.io.File' isn't declared in this module, and a module can provide only its own types. Provide a type of this module."`
+- `J25030`:
+  `"Implementation 'q.Sized' has no constructor without parameters, which the service loader calls. Declare one, or a public static 'provider' method."`
+- `J25031`:
+  `"The constructor without parameters of implementation 'q.Hidden' isn't public, so the service loader can't call it. Make it public."`
+- `J25032`:
+  `"Implementation 'q.Outer.Inner' is an inner class, which needs an enclosing instance the service loader can't supply. Make it a static member or top-level class."`
+- `J25033`:
+  `"A module declaration belongs in a file named 'module-info.java'. Move it there."`
+- `J25034`:
+  `"Target module 'nope' not found, so this qualified directive grants it nothing. Add the module, or correct its name."`
+- `J25035`:
+  `"Package 'com.missing' is exported but this module holds no compilation unit of it. Correct the package name, or remove the 'exports'."`
+- `J25036`:
+  `"Module 'a' is declared in another directory of the module source path too. Keep one declaration of it."`
+- `J25037`:
+  `"This module declaration lies below the directory of module 'm' on the module source path. Move 'module-info.java' into that directory."`
+- `J25038`:
+  `"This compilation already holds a module declaration, and without a module source path it compiles one module. Compile each module apart, or use a module source path."`
+- `J25039`:
+  `"The 'provider' method of 'impl.Impl' returns a type that isn't a subtype of service 'svc.S'. Return the service type or a subtype of it."`
+- `J25040`:
+  `"Module 'old' is deprecated. Require a replacement, if it names one."`
+- `J25041`:
+  `"Module 'old' is deprecated and marked for removal. Stop requiring it before a release removes it."`
+- `J25042`:
+  `"Module 'auto' is an automatic module, a JAR without a module descriptor, whose name and exports may change once it gains one. Require an explicit module where one exists."`
+- `J25043`:
+  `"Module 'auto' is an automatic module, and 'requires transitive' passes it on to every client of this module. Require an explicit module, or drop 'transitive'."`
+- `J25044`:
+  `"This 'module-info.java' lies in the directory of a module on the module source path but declares no module. Add the module declaration."`
+- `J25045`:
+  `"Module 'java.compiler' is imported, and the unnamed module doesn't read it. Pass '--add-modules java.compiler' to the compiler."`
+- `J25046`:
+  `"This file is compiled with a module source path but lies in no module's directory on it. Move it into a module's directory."`
+- `J25047`:
+  `"This file is compiled into a named module with a source path, but lies on no entry of it. Move it under the source path, or add its directory to the source path."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                   | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------- | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

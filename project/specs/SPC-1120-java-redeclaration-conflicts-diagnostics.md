@@ -30,91 +30,281 @@ states:
 
 ## Status
 
-- **Implemented codes**: 16 descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J05001`–`J05016`): 15 `Error` and 1 `Warning` (`J05015`, lint category `always`). All 16 have live emission paths and gold fixtures.
-- **Emitting crates**: `vlie-parser` (`crates/vlie-parser/src/analysis/java/label.rs`) for `J05004`; `vlie-analysis` (`crates/vlie-analysis/src/semantic/java/redeclaration.rs` for `J05001`–`J05003` and `J05005`–`J05015`, and `crates/vlie-analysis/src/hir/java/synthetic_names.rs` for `J05016`).
+- **Implemented codes**: 16 descriptors in
+  `crates/vlie-common/src/diagnostics/kind.rs` (`J05001`–`J05016`): 15
+  `Error` and 1 `Warning` (`J05015`, lint category `always`). All 16
+  have live emission paths and gold fixtures.
+- **Emitting crates**: `vlie-parser`
+  (`crates/vlie-parser/src/analysis/java/label.rs`) for `J05004`;
+  `vlie-analysis`
+  (`crates/vlie-analysis/src/semantic/java/redeclaration.rs` for
+  `J05001`–`J05003` and `J05005`–`J05015`, and
+  `crates/vlie-analysis/src/hir/java/synthetic_names.rs` for `J05016`).
 
 ## Scope
 
-Theme `05` covers 16 implemented naming-collision and redeclaration diagnostics (`J05001` through `J05016`): two top-level types sharing a fully-qualified name across files, two types in one scope sharing a simple name, a type whose fully-qualified name clashes with a package (or vice versa), a reused enclosing label, a variable, field, method, or type parameter declared where one of its name already exists, a public type in a file of another name, a compact source file whose name is not a Java identifier, duplicate pattern variables, two methods whose array and varargs parameters produce the same signature, two types with the same binary name, duplicate record components, duplicate `package-info.java` files for one package, and an inner class whose synthetic enclosing-instance field clashes with a superclass field.
+Theme `05` covers 16 implemented naming-collision and redeclaration
+diagnostics (`J05001` through `J05016`): two top-level types sharing a
+fully-qualified name across files, two types in one scope sharing a
+simple name, a type whose fully-qualified name clashes with a package
+(or vice versa), a reused enclosing label, a variable, field, method, or
+type parameter declared where one of its name already exists, a public
+type in a file of another name, a compact source file whose name is not
+a Java identifier, duplicate pattern variables, two methods whose array
+and varargs parameters produce the same signature, two types with the
+same binary name, duplicate record components, duplicate
+`package-info.java` files for one package, and an inner class whose
+synthetic enclosing-instance field clashes with a superclass field.
 
 ## Boundary
 
-- `J05004` is a syntax-analysis check (`LabelCheck` in `crates/vlie-parser/src/analysis/java/label.rs`).
-- `J05001`, `J05003`, and `J05015` are cross-unit semantic-analysis checks (`CrossUnitDuplicateCheck` in `crates/vlie-analysis/src/semantic/java/redeclaration.rs`) that query the workspace type index, file compilations, and `package-info.java` registry.
-- `J05002`, `J05005`–`J05014` are single-unit semantic-analysis checks in `crates/vlie-analysis/src/semantic/java/redeclaration.rs` (`RedeclarationCheck`, `MemberRedeclarationCheck`, `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST, lowered pattern scopes, and source file name.
-- `J05016` is a HIR-analysis file check (`SyntheticNameConflictCheck` in `crates/vlie-analysis/src/hir/java/synthetic_names.rs`) that inspects inferred bodies and superclass fields.
-- `J05001` reports cross-file top-level duplicates and `J05002` reports same-unit duplicates, so the two never double-report.
-- Every code in theme `05` has `Error` severity except `J05015`, which is a `Warning` in the `always` lint category.
+- `J05004` is a syntax-analysis check (`LabelCheck` in
+  `crates/vlie-parser/src/analysis/java/label.rs`).
+- `J05001`, `J05003`, and `J05015` are cross-unit semantic-analysis
+  checks (`CrossUnitDuplicateCheck` in
+  `crates/vlie-analysis/src/semantic/java/redeclaration.rs`) that query
+  the workspace type index, file compilations, and `package-info.java`
+  registry.
+- `J05002`, `J05005`–`J05014` are single-unit semantic-analysis checks
+  in `crates/vlie-analysis/src/semantic/java/redeclaration.rs`
+  (`RedeclarationCheck`, `MemberRedeclarationCheck`,
+  `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST,
+  lowered pattern scopes, and source file name.
+- `J05016` is a HIR-analysis file check (`SyntheticNameConflictCheck` in
+  `crates/vlie-analysis/src/hir/java/synthetic_names.rs`) that inspects
+  inferred bodies and superclass fields.
+- `J05001` reports cross-file top-level duplicates and `J05002` reports
+  same-unit duplicates, so the two never double-report.
+- Every code in theme `05` has `Error` severity except `J05015`, which
+  is a `Warning` in the `always` lint category.
 
 ## Behaviour
 
 ### J05001 DuplicateClass
 
-`CrossUnitDuplicateCheck` looks up each top-level type's `(package, simple name)` in `workspace_type_index` and counts the distinct Java source files declaring it; a Kotlin file's class reaches javac as the class file kotlinc writes, which a source class shadows without error. Because JLS §7.6 is a per-compilation rule—separate build modules declaring the same class, such as duplicated test utilities across subprojects, compile separately in `javac` without error—only two or more Java source files in the same compilation fire (REQ-4350), reported at each copy after the first in workspace file order (which stands in for javac's command line, because `Enter.visitClassDef` reports `duplicate.class` at the copy it enters second, REQ-4350). Compilation membership comes from `FileCompilations` where both files have a compilation, so a module's `main` and `test` compilations never collide and two views of one shared file count as one declaration. Otherwise the check compares `ModuleAssignments` for both files, including convention-detected modules in unsynced builds. When either file has no known module, the check includes both files in the comparison. javac ref: `compiler.err.duplicate.class`. Message: `"Duplicate class. A public type must be the only top-level type with that name; rename the type or move it to its own file."`
+`CrossUnitDuplicateCheck` looks up each top-level type's
+`(package, simple name)` in `workspace_type_index` and counts the
+distinct Java source files declaring it; a Kotlin file's class reaches
+javac as the class file kotlinc writes, which a source class shadows
+without error. Because JLS §7.6 is a per-compilation rule—separate build
+modules declaring the same class, such as duplicated test utilities
+across subprojects, compile separately in `javac` without error—only two
+or more Java source files in the same compilation fire (REQ-4350),
+reported at each copy after the first in workspace file order (which
+stands in for javac's command line, because `Enter.visitClassDef`
+reports `duplicate.class` at the copy it enters second, REQ-4350).
+Compilation membership comes from `FileCompilations` where both files
+have a compilation, so a module's `main` and `test` compilations never
+collide and two views of one shared file count as one declaration.
+Otherwise the check compares `ModuleAssignments` for both files,
+including convention-detected modules in unsynced builds. When either
+file has no known module, the check includes both files in the
+comparison. javac ref: `compiler.err.duplicate.class`. Message:
+`"Duplicate class. A public type must be the only top-level type with that name; rename the type or move it to its own file."`
 
 ### J05002 TypeAlreadyDefinedInUnit
 
-`RedeclarationCheck` keys type declarations on `(enclosing scope, simple name)`, where the scope is the parent node; the second and later declarations of a key fire (REQ-4351). `MemberRedeclarationCheck` also reports a nested type named like an enclosing type. Two top-level siblings or two nested types named alike in one body collide; unrelated scopes never do. No resolution is needed. javac ref: `compiler.err.duplicate.class` for two top-level types and `compiler.err.already.defined` for two member types. Message: `"Type '{0}' is already defined in this file. Rename one of the types."`
+`RedeclarationCheck` keys type declarations on
+`(enclosing scope, simple name)`, where the scope is the parent node;
+the second and later declarations of a key fire (REQ-4351).
+`MemberRedeclarationCheck` also reports a nested type named like an
+enclosing type. Two top-level siblings or two nested types named alike
+in one body collide; unrelated scopes never do. No resolution is needed.
+javac ref: `compiler.err.duplicate.class` for two top-level types and
+`compiler.err.already.defined` for two member types. Message:
+`"Type '{0}' is already defined in this file. Rename one of the types."`
 
 ### J05003 TypePackageNameClash
 
-In `CrossUnitDuplicateCheck`, a top-level type's FQN is passed to `workspace_type_index.types_in_package(fqn)`; a non-empty result containing a compiled type fires (REQ-4352). The index holds only top-level types, so an enclosing class with nested types is never taken for a package. `J05003` also fires at the `package` declaration of a file whose package's fully-qualified name matches a source type's FQN (`package p.q;` beside `package p; class q`). `J05003` lives in `CrossUnitDuplicateCheck` rather than `file_import_map` because the clash spans files and requires the workspace type index rather than one file's `ItemTree`; unlike `J05001`, it compares workspace-wide rather than per-compilation. javac ref: `compiler.err.clash.with.pkg.of.same.name` and `compiler.err.pkg.clashes.with.class.of.same.name`. Message: `"This type's fully-qualified name clashes with a package of the same name. Rename the type or the package so their fully-qualified names do not collide."`
+In `CrossUnitDuplicateCheck`, a top-level type's FQN is passed to
+`workspace_type_index.types_in_package(fqn)`; a non-empty result
+containing a compiled type fires (REQ-4352). The index holds only
+top-level types, so an enclosing class with nested types is never taken
+for a package. `J05003` also fires at the `package` declaration of a
+file whose package's fully-qualified name matches a source type's FQN
+(`package p.q;` beside `package p; class q`). `J05003` lives in
+`CrossUnitDuplicateCheck` rather than `file_import_map` because the
+clash spans files and requires the workspace type index rather than one
+file's `ItemTree`; unlike `J05001`, it compares workspace-wide rather
+than per-compilation. javac ref:
+`compiler.err.clash.with.pkg.of.same.name` and
+`compiler.err.pkg.clashes.with.class.of.same.name`. Message:
+`"This type's fully-qualified name clashes with a package of the same name. Rename the type or the package so their fully-qualified names do not collide."`
 
 ### J05004 DuplicateLabel
 
-`LabelCheck` maintains a label scope stack; when a labeled statement reuses a label name already active in an enclosing statement, it fires (REQ-4353). Sequential sibling labeled statements may reuse the same label. javac ref: `compiler.err.label.already.in.use`. Message: `"This label name is already used by an enclosing statement. Rename one of the labels."`
+`LabelCheck` maintains a label scope stack; when a labeled statement
+reuses a label name already active in an enclosing statement, it fires
+(REQ-4353). Sequential sibling labeled statements may reuse the same
+label. javac ref: `compiler.err.label.already.in.use`. Message:
+`"This label name is already used by an enclosing statement. Rename one of the labels."`
 
 ### J05005 VariableAlreadyDefined
 
-A local variable, parameter, exception parameter, or lambda parameter declared while another variable of the same name is in scope in the same method, constructor, or initializer fires at the second name (REQ-4354, JLS 6.4). A field of the same name never conflicts, and a name declared in a sibling block is out of scope. A local declared in a switch block statement group is in scope in the rest of the switch block, including later groups and their case labels (JLS 6.3), so declaration order comes from source positions. A try-with-resources resource is in scope in the remainder of its resource list and the `try` block, not in `catch` clauses or the `finally` block, which javac's `Attr.visitTry` attributes outside the resources' scope (REQ-6865, JLS 14.20.3). `MemberRedeclarationCheck` checks CST scopes for ordinary variables; when either variable is a pattern variable, it reads the scopes lowering builds for the method under JLS 6.3.1 and 6.3.2, skipping any scope a statement does not introduce (SPC-0610). javac ref: `compiler.err.already.defined` and `compiler.err.already.defined.in.clinit`. Message: `"A variable named '{0}' is already in scope here. Rename this one."`
+A local variable, parameter, exception parameter, or lambda parameter
+declared while another variable of the same name is in scope in the same
+method, constructor, or initializer fires at the second name (REQ-4354,
+JLS 6.4). A field of the same name never conflicts, and a name declared
+in a sibling block is out of scope. A local declared in a switch block
+statement group is in scope in the rest of the switch block, including
+later groups and their case labels (JLS 6.3), so declaration order comes
+from source positions. A try-with-resources resource is in scope in the
+remainder of its resource list and the `try` block, not in `catch`
+clauses or the `finally` block, which javac's `Attr.visitTry` attributes
+outside the resources' scope (REQ-6865, JLS 14.20.3).
+`MemberRedeclarationCheck` checks CST scopes for ordinary variables;
+when either variable is a pattern variable, it reads the scopes lowering
+builds for the method under JLS 6.3.1 and 6.3.2, skipping any scope a
+statement does not introduce (SPC-0610). javac ref:
+`compiler.err.already.defined` and
+`compiler.err.already.defined.in.clinit`. Message:
+`"A variable named '{0}' is already in scope here. Rename this one."`
 
 ### J05006 FieldAlreadyDefined
 
-A second field of the same name in a class or enum body fires at its name (REQ-4355, JLS 8.3). A method of the same name and a field of a nested class are distinct. An enum's constants are fields of its body, so a duplicate constant or a field named like an earlier constant fires as well (JLS 8.9.1). javac ref: `compiler.err.already.defined`. Message: `"This class already declares a field named '{0}'. Rename one of them."`
+A second field of the same name in a class or enum body fires at its
+name (REQ-4355, JLS 8.3). A method of the same name and a field of a
+nested class are distinct. An enum's constants are fields of its body,
+so a duplicate constant or a field named like an earlier constant fires
+as well (JLS 8.9.1). javac ref: `compiler.err.already.defined`. Message:
+`"This class already declares a field named '{0}'. Rename one of them."`
 
 ### J05007 MethodAlreadyDefined
 
-A second method or constructor in one body with the same name and signature as an earlier one fires at its name (REQ-4356, JLS 8.4.2). The signature consists of type parameter bounds and parameter types as written, with each type parameter identified by position, so parameter names and return types never distinguish two methods; two methods whose signatures differ but erase alike are reported as `J13009`. An enum implicitly declares `values` and `valueOf(String)` before its body (JLS 8.9.3), so a body method with either signature fires; a `valueOf` with other parameter types overloads the implicit one. javac ref: `compiler.err.already.defined`. Message: `"This class already declares '{0}' with the same parameter types. Remove one, or change its parameters."`
+A second method or constructor in one body with the same name and
+signature as an earlier one fires at its name (REQ-4356, JLS 8.4.2). The
+signature consists of type parameter bounds and parameter types as
+written, with each type parameter identified by position, so parameter
+names and return types never distinguish two methods; two methods whose
+signatures differ but erase alike are reported as `J13009`. An enum
+implicitly declares `values` and `valueOf(String)` before its body (JLS
+8.9.3), so a body method with either signature fires; a `valueOf` with
+other parameter types overloads the implicit one. javac ref:
+`compiler.err.already.defined`. Message:
+`"This class already declares '{0}' with the same parameter types. Remove one, or change its parameters."`
 
 ### J05008 TypeParameterAlreadyDefined
 
-A type parameter listed twice in one class's or method's type parameter list fires at the second declaration (REQ-4357, JLS 8.1.2, 8.4.4). A method's type parameter may shadow its enclosing class's type parameter. javac ref: `compiler.err.already.defined`. Message: `"Type parameter '{0}' is already declared in this list. Rename one of them."`
+A type parameter listed twice in one class's or method's type parameter
+list fires at the second declaration (REQ-4357, JLS 8.1.2, 8.4.4). A
+method's type parameter may shadow its enclosing class's type parameter.
+javac ref: `compiler.err.already.defined`. Message:
+`"Type parameter '{0}' is already declared in this list. Rename one of them."`
 
 ### J05009 PublicTypeInWrongFile
 
-A public top-level type declared in a file whose name is not the type's name followed by `.java` fires at the declaration keyword (such as `class`) (REQ-4358, JLS 7.6). javac ref: `compiler.err.class.public.should.be.in.file`. Message: `"Public type '{0}' must be declared in a file named '{0}.java'. Rename the file, or the type, or drop 'public'."`
+A public top-level type declared in a file whose name is not the type's
+name followed by `.java` fires at the declaration keyword (such as
+`class`) (REQ-4358, JLS 7.6). javac ref:
+`compiler.err.class.public.should.be.in.file`. Message:
+`"Public type '{0}' must be declared in a file named '{0}.java'. Rename the file, or the type, or drop 'public'."`
 
 ### J05010 BadSourceFileName
 
-A compact source file whose stem before `.java` is not a Java identifier fires at its first top-level member, because the file stem names its implicitly declared class (REQ-4359, JLS 7.3). javac ref: `compiler.err.bad.file.name`. Message: `"A compact source file's name must be a Java identifier, because it names the file's class. Rename the file."`
+A compact source file whose stem before `.java` is not a Java identifier
+fires at its first top-level member, because the file stem names its
+implicitly declared class (REQ-4359, JLS 7.3). javac ref:
+`compiler.err.bad.file.name`. Message:
+`"A compact source file's name must be a Java identifier, because it names the file's class. Rename the file."`
 
 ### J05011 DuplicatePatternVariable
 
-A pattern variable declared where another pattern variable of the same name is in scope fires at the later name when the earlier one reaches it through the operands of one condition, a branch or loop body that is not a block, or a case label's guard, rule body, or group statements outside any block (REQ-4360, JLS 6.3.1, 6.3.3); one reached through a block, a lambda body, a `for` statement, or a statement's introduction into the rest of a block is reported as `J05005`, matching javac. A pattern that declares one name twice fires at the second occurrence (JLS 14.30.1). Two operands of one `&&`, `||`, or `?:` that introduce a pattern variable of one name on outcomes JLS 6.3.1 pairs, where neither is in scope where the other is declared, fire at the operator: both when true for `||`, both when false for `&&`, and for `a ? b : c` the pairs `a` true with `c` true or false, `a` false with `b` true or false, and `b` and `c` both true or both false. Lowering records the paired outcomes as it computes each operand's introductions (SPC-0610), and the check reads them with the scopes. javac ref: `compiler.err.match.binding.exists`. Message: `"A pattern variable named '{0}' is already declared by this condition or case. Rename one of them."`
+A pattern variable declared where another pattern variable of the same
+name is in scope fires at the later name when the earlier one reaches it
+through the operands of one condition, a branch or loop body that is not
+a block, or a case label's guard, rule body, or group statements outside
+any block (REQ-4360, JLS 6.3.1, 6.3.3); one reached through a block, a
+lambda body, a `for` statement, or a statement's introduction into the
+rest of a block is reported as `J05005`, matching javac. A pattern that
+declares one name twice fires at the second occurrence (JLS 14.30.1).
+Two operands of one `&&`, `||`, or `?:` that introduce a pattern
+variable of one name on outcomes JLS 6.3.1 pairs, where neither is in
+scope where the other is declared, fire at the operator: both when true
+for `||`, both when false for `&&`, and for `a ? b : c` the pairs `a`
+true with `c` true or false, `a` false with `b` true or false, and `b`
+and `c` both true or both false. Lowering records the paired outcomes as
+it computes each operand's introductions (SPC-0610), and the check reads
+them with the scopes. javac ref: `compiler.err.match.binding.exists`.
+Message:
+`"A pattern variable named '{0}' is already declared by this condition or case. Rename one of them."`
 
 ### J05012 ArrayAndVarargs
 
-Two methods or constructors of one class body whose signatures, compared as `J05007` compares them, are identical, where one declares an array as its last parameter and the other declares a variable-arity parameter of the same element type, fire at the later declaration's name instead of `J05007` (REQ-5399, JLS 8.4.1, 8.4.2). javac ref: `compiler.err.array.and.varargs`. Message: `"'{0}' is declared both with an array parameter and with a varargs parameter of the same type, which is one signature. Remove one, or change its parameters."`
+Two methods or constructors of one class body whose signatures, compared
+as `J05007` compares them, are identical, where one declares an array as
+its last parameter and the other declares a variable-arity parameter of
+the same element type, fire at the later declaration's name instead of
+`J05007` (REQ-5399, JLS 8.4.1, 8.4.2). javac ref:
+`compiler.err.array.and.varargs`. Message:
+`"'{0}' is declared both with an array parameter and with a varargs parameter of the same type, which is one signature. Remove one, or change its parameters."`
 
 ### J05013 SameBinaryName
 
-Over each file, the binary name of every top-level and member type is its enclosing type's binary name, `$`, and its simple name (JLS 13.1); a local or anonymous type in a body has a numbered binary name and is excluded. A type whose binary name matches an earlier type in the file under a different simple name fires at its declaration header (REQ-5400); two types sharing the same simple name in one scope are `J05002`. javac ref: `compiler.err.same.binary.name`. Message: `"Type '{1}' has the binary name '{0}', which another type of this file already has. Rename one of them."`
+Over each file, the binary name of every top-level and member type is
+its enclosing type's binary name, `$`, and its simple name (JLS 13.1); a
+local or anonymous type in a body has a numbered binary name and is
+excluded. A type whose binary name matches an earlier type in the file
+under a different simple name fires at its declaration header
+(REQ-5400); two types sharing the same simple name in one scope are
+`J05002`. javac ref: `compiler.err.same.binary.name`. Message:
+`"Type '{1}' has the binary name '{0}', which another type of this file already has. Rename one of them."`
 
 ### J05014 DuplicateRecordComponent
 
-A record header naming a component like an earlier one in the same header fires at the later component's name (REQ-5480, JLS 8.10.1). A nested record's components belong only to its own header. javac also reports the implicit accessor each repeated component adds a second time, once per repeated name, at the type of that name's first component, and Vlie emits a second `J05014` there; a record that explicitly declares the accessor, or uses the name of an argument-less `Object` method, gets no accessor diagnostic (REQ-5542). javac ref: `compiler.err.already.defined`. Message: `"This record already has a component named '{0}'. Rename one of them."`
+A record header naming a component like an earlier one in the same
+header fires at the later component's name (REQ-5480, JLS 8.10.1). A
+nested record's components belong only to its own header. javac also
+reports the implicit accessor each repeated component adds a second
+time, once per repeated name, at the type of that name's first
+component, and Vlie emits a second `J05014` there; a record that
+explicitly declares the accessor, or uses the name of an argument-less
+`Object` method, gets no accessor diagnostic (REQ-5542). javac ref:
+`compiler.err.already.defined`. Message:
+`"This record already has a component named '{0}'. Rename one of them."`
 
 ### J05015 DuplicatePackageInfo
 
-A `package-info.java` whose package is declared by an earlier `package-info.java` in the same compilation and module (in workspace file order) fires at its package name (REQ-5548). Workspace walk order stands in for javac's command-line order, because javac warns at the second file it enters. A package in another named module is distinct, so `package-info.java` files of the same package name in different modules do not collide. javac ref: `compiler.warn.pkg-info.already.seen` (`Enter.visitTopLevel`). Message: `"Package '{0}' already has a 'package-info.java' in this compilation, so this one is ignored. Keep one of them."`
+A `package-info.java` whose package is declared by an earlier
+`package-info.java` in the same compilation and module (in workspace
+file order) fires at its package name (REQ-5548). Workspace walk order
+stands in for javac's command-line order, because javac warns at the
+second file it enters. A package in another named module is distinct, so
+`package-info.java` files of the same package name in different modules
+do not collide. javac ref: `compiler.warn.pkg-info.already.seen`
+(`Enter.visitTopLevel`). Message:
+`"Package '{0}' already has a 'package-info.java' in this compilation, so this one is ignored. Keep one of them."`
 
 ### J05016 SyntheticNameConflict
 
-An inner class (a non-static member class, or a local or anonymous class declared in an instance member's body) receives a synthetic field `this$N` for its enclosing instance, where `N` is the number of enclosing instances its enclosing class has, with `$` appended while the class itself declares a member of that name (`Lower.outerThisName`). Below release 18, javac always keeps the field; from release 18 onward, it keeps the field when a body of the class outside its constructors reads the enclosing instance (through `Outer.this` or a bare name or unqualified call resolving to an instance member of a class the inner class does not inherit) or when the class is serializable (`Lower.shouldEmitOuterThis`), while a constructor reads its own parameter instead. A kept field whose name matches a field of a superclass (from source or from a class file, where the stub reader drops synthetic fields so only user-declared fields remain) with a type erasing to the enclosing class fires at the inner class's `class` keyword, or at the `{` of an anonymous class's body, with the field's name and the superclass (REQ-6833). `SyntheticNameConflictCheck` reads inferred bodies and treats an enclosing-instance use it cannot see (such as one made only by a class nested inside the inner class) as unobserved, so it never reports a field javac drops; javac reports the conflict while lowering (`Lower.checkConflicts`). javac ref: `compiler.err.cannot.generate.class`. Message: `"This inner class keeps its enclosing instance in a field named '{0}', and '{1}', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field."`
+An inner class (a non-static member class, or a local or anonymous class
+declared in an instance member's body) receives a synthetic field
+`this$N` for its enclosing instance, where `N` is the number of
+enclosing instances its enclosing class has, with `$` appended while the
+class itself declares a member of that name (`Lower.outerThisName`).
+Below release 18, javac always keeps the field; from release 18 onward,
+it keeps the field when a body of the class outside its constructors
+reads the enclosing instance (through `Outer.this` or a bare name or
+unqualified call resolving to an instance member of a class the inner
+class does not inherit) or when the class is serializable
+(`Lower.shouldEmitOuterThis`), while a constructor reads its own
+parameter instead. A kept field whose name matches a field of a
+superclass (from source or from a class file, where the stub reader
+drops synthetic fields so only user-declared fields remain) with a type
+erasing to the enclosing class fires at the inner class's `class`
+keyword, or at the `{` of an anonymous class's body, with the field's
+name and the superclass (REQ-6833). `SyntheticNameConflictCheck` reads
+inferred bodies and treats an enclosing-instance use it cannot see (such
+as one made only by a class nested inside the inner class) as
+unobserved, so it never reports a field javac drops; javac reports the
+conflict while lowering (`Lower.checkConflicts`). javac ref:
+`compiler.err.cannot.generate.class`. Message:
+`"This inner class keeps its enclosing instance in a field named '{0}', and '{1}', which it extends, declares a field of that name and type, so the class can't be compiled. Rename that field."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                           | What the fixture shows                                                                                                                                                                         |
 | -------- | --------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

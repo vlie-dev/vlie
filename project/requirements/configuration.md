@@ -14,7 +14,8 @@ revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs]
 
-`vlie check` MUST use the first `.vlie.toml` found walking upward from the checked project directory.
+`vlie check` MUST use the first `.vlie.toml` found walking upward from
+the checked project directory.
 
 ## REQ-3301
 
@@ -24,7 +25,9 @@ revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs]
 
-When no `.vlie.toml` is found, `vlie check` MUST run with permissive built-in defaults (nothing disabled, no overrides, latest language versions) and report no error.
+When no `.vlie.toml` is found, `vlie check` MUST run with permissive
+built-in defaults (nothing disabled, no overrides, latest language
+versions) and report no error.
 
 ## REQ-3302
 
@@ -34,7 +37,11 @@ When no `.vlie.toml` is found, `vlie check` MUST run with permissive built-in de
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs]
 
-When `.vlie.toml` has malformed TOML syntax or a `[lint.categories]` or `[lint.rules]` value other than `"error"`, `"warning"`, `"suggestion"`, `"hint"`, or `"off"`, configuration loading MUST fail with a message naming the offending key, and the caller halts rather than running with a partial configuration.
+When `.vlie.toml` has malformed TOML syntax or a `[lint.categories]` or
+`[lint.rules]` value other than `"error"`, `"warning"`, `"suggestion"`,
+`"hint"`, or `"off"`, configuration loading MUST fail with a message
+naming the offending key, and the caller halts rather than running with
+a partial configuration.
 
 ## REQ-3303
 
@@ -44,7 +51,8 @@ When `.vlie.toml` has malformed TOML syntax or a `[lint.categories]` or `[lint.r
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs]
 
-When `.vlie.toml` contains an unknown table or key, configuration loading MUST accept the file and ignore that key.
+When `.vlie.toml` contains an unknown table or key, configuration
+loading MUST accept the file and ignore that key.
 
 ## REQ-3304
 
@@ -52,9 +60,13 @@ When `.vlie.toml` contains an unknown table or key, configuration loading MUST a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs, crates/vlie-workspace/src/config.rs]
+- tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  crates/vlie-workspace/src/config.rs]
 
-For a configurable diagnostic, severity resolution MUST apply the most specific configured level: a `[lint.rules]` entry for its code, else a `[lint.categories]` entry for its category, else `[lint].severity` and `[lint].enabled`, else the code's own default.
+For a configurable diagnostic, severity resolution MUST apply the most
+specific configured level: a `[lint.rules]` entry for its code, else a
+`[lint.categories]` entry for its category, else `[lint].severity` and
+`[lint].enabled`, else the code's own default.
 
 ## REQ-3306
 
@@ -62,9 +74,12 @@ For a configurable diagnostic, severity resolution MUST apply the most specific 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java, tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java, tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
+- tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
+  tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
+  tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java]
 
-`[lint.rules]` MUST key each override by diagnostic code, such as `"J08001"`, as `DiagnosticKind::code()` returns it.
+`[lint.rules]` MUST key each override by diagnostic code, such as
+`"J08001"`, as `DiagnosticKind::code()` returns it.
 
 ## REQ-3307
 
@@ -74,7 +89,9 @@ For a configurable diagnostic, severity resolution MUST apply the most specific 
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs]
 
-`[lint.categories]` MUST key each override by the kebab-case form of a category name from the diagnostics category table, such as `nullability` or `smart-casts`.
+`[lint.categories]` MUST key each override by the kebab-case form of a
+category name from the diagnostics category table, such as `nullability`
+or `smart-casts`.
 
 ## REQ-3308
 
@@ -84,7 +101,8 @@ For a configurable diagnostic, severity resolution MUST apply the most specific 
 - verification: behavioural
 - tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs]
 
-When `.vlie.toml` and `.editorconfig` both set a formatting property, the `.vlie.toml` value MUST win.
+When `.vlie.toml` and `.editorconfig` both set a formatting property,
+the `.vlie.toml` value MUST win.
 
 ## REQ-3309
 
@@ -94,7 +112,8 @@ When `.vlie.toml` and `.editorconfig` both set a formatting property, the `.vlie
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs]
 
-At the default `[analysis] memo_scale = 1`, analysis MUST leave every query's declared memoization capacity as compiled and set no capacity.
+At the default `[analysis] memo_scale = 1`, analysis MUST leave every
+query's declared memoization capacity as compiled and set no capacity.
 
 ## REQ-3310
 
@@ -104,7 +123,8 @@ At the default `[analysis] memo_scale = 1`, analysis MUST leave every query's de
 - verification: static
 - tests: [crates/vlie-common/src/counters.rs]
 
-The `.vlie.toml` parser MUST NOT depend on Salsa or on the `vlie` binary crate, so the LSP server can reuse it.
+The `.vlie.toml` parser MUST NOT depend on Salsa or on the `vlie` binary
+crate, so the LSP server can reuse it.
 
 ## REQ-3311
 
@@ -112,9 +132,12 @@ The `.vlie.toml` parser MUST NOT depend on Salsa or on the `vlie` binary crate, 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs, crates/vlie-workspace/src/config.rs]
+- tests: [crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-workspace/src/config.rs]
 
-When `[project]` sets `java_version` or `kotlin_version`, that value MUST become the default language version while per-module versions detected from Gradle or Maven keep precedence.
+When `[project]` sets `java_version` or `kotlin_version`, that value
+MUST become the default language version while per-module versions
+detected from Gradle or Maven keep precedence.
 
 ## REQ-3312
 
@@ -124,7 +147,9 @@ When `[project]` sets `java_version` or `kotlin_version`, that value MUST become
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs]
 
-A diagnostic that configuration disables MUST NOT reach an output formatter, and a diagnostic whose severity configuration overrides is displayed at its resolved severity.
+A diagnostic that configuration disables MUST NOT reach an output
+formatter, and a diagnostic whose severity configuration overrides is
+displayed at its resolved severity.
 
 ## REQ-3313
 
@@ -132,9 +157,30 @@ A diagnostic that configuration disables MUST NOT reach an output formatter, and
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/formatting.rs, crates/vlie-service/src/imports/tests.rs, crates/vlie-service/src/file_moves/tests.rs, crates/vlie-service/src/fixes/layout_tests.rs, crates/vlie-formatter/src/imports.rs]
+- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/formatting.rs,
+  crates/vlie-service/src/imports/tests.rs,
+  crates/vlie-service/src/file_moves/tests.rs,
+  crates/vlie-service/src/fixes/layout_tests.rs,
+  crates/vlie-formatter/src/imports.rs]
 
-`.vlie.toml` MUST accept a shared `[format]` table and `[format.java]` and `[format.kotlin]` language tables with `indent_style`, `indent_width`, and `line_width`, and import-ordering keys `static_imports` (`"last"` or `"first"`, Java) and `alias_imports` (`"sorted"` or `"last"`, Kotlin), where the other language's table MUST reject each. The formatter MUST resolve each file's settings, per property, from the built-in defaults, the editor's request options, `.editorconfig`, `[format]`, and the file's language table, each layer overriding the previous one, with `.kts` scripts using `[format.kotlin]`. A project without the tables MUST keep the default layout. Text that code actions generate (quick fixes, add-import, organize imports, Fix all, and completion imports) MUST be laid out with the same resolved settings of the file it edits, and organize imports, add-import, Fix all, completion imports, and file-move import rewrites MUST order a file's imports by its resolved import-ordering keys, so that organizing a block after any of them changes nothing.
+`.vlie.toml` MUST accept a shared `[format]` table and `[format.java]`
+and `[format.kotlin]` language tables with `indent_style`,
+`indent_width`, and `line_width`, and import-ordering keys
+`static_imports` (`"last"` or `"first"`, Java) and `alias_imports`
+(`"sorted"` or `"last"`, Kotlin), where the other language's table MUST
+reject each. The formatter MUST resolve each file's settings, per
+property, from the built-in defaults, the editor's request options,
+`.editorconfig`, `[format]`, and the file's language table, each layer
+overriding the previous one, with `.kts` scripts using
+`[format.kotlin]`. A project without the tables MUST keep the default
+layout. Text that code actions generate (quick fixes, add-import,
+organize imports, Fix all, and completion imports) MUST be laid out with
+the same resolved settings of the file it edits, and organize imports,
+add-import, Fix all, completion imports, and file-move import rewrites
+MUST order a file's imports by its resolved import-ordering keys, so
+that organizing a block after any of them changes nothing.
 
 ## REQ-3314
 
@@ -142,9 +188,14 @@ A diagnostic that configuration disables MUST NOT reach an output formatter, and
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-A `[format]` value that is not of the documented type or range, and `use_editorconfig` inside a language table, MUST be a configuration error that names the table and key; `vlie fmt` MUST exit `2` and the language server MUST log a warning and format that file as if `.vlie.toml` set nothing until the file is fixed.
+A `[format]` value that is not of the documented type or range, and
+`use_editorconfig` inside a language table, MUST be a configuration
+error that names the table and key; `vlie fmt` MUST exit `2` and the
+language server MUST log a warning and format that file as if
+`.vlie.toml` set nothing until the file is fixed.
 
 ## REQ-3315
 
@@ -154,4 +205,8 @@ A `[format]` value that is not of the documented type or range, and `use_editorc
 - verification: behavioural
 - tests: [crates/vlie-project/src/config.rs, tests/it/smoke.rs]
 
-When `.vlie.toml` sets a top-level `schema_version` greater than the highest version Vlie supports, configuration loading MUST fail with an error naming the found and supported versions; a missing `schema_version` MUST mean version `1`, and `vlie check` MUST exit `2` on a newer version.
+When `.vlie.toml` sets a top-level `schema_version` greater than the
+highest version Vlie supports, configuration loading MUST fail with an
+error naming the found and supported versions; a missing
+`schema_version` MUST mean version `1`, and `vlie check` MUST exit `2`
+on a newer version.

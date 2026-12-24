@@ -47,25 +47,53 @@ states:
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Owning crates | `crates/vlie-formatter` (`ir.rs`, `printer.rs`, `comments.rs`, `range.rs`, `imports.rs`, `cst.rs`, `cst/lists.rs`, `java/`, `kotlin/`), `crates/vlie-service`, `crates/vlie-lsp`, `crates/vlie-project/src/format.rs`, `crates/vlied/src/fmt.rs` |
 
-`vlie-formatter` implements per-file Java and Kotlin formatting outside Salsa using a Biome-style `FormatElement` IR, lossless CST comment attachment, and a language-agnostic greedy Wadler-Lindig printer. It drives `vlie fmt`, `vlie-service` formatting and on-type indentation wrappers, `vlie-lsp` formatting endpoints, and generated code-action edit normalization.
+`vlie-formatter` implements per-file Java and Kotlin formatting outside
+Salsa using a Biome-style `FormatElement` IR, lossless CST comment
+attachment, and a language-agnostic greedy Wadler-Lindig printer. It
+drives `vlie fmt`, `vlie-service` formatting and on-type indentation
+wrappers, `vlie-lsp` formatting endpoints, and generated code-action
+edit normalization.
 
 ## Scope
 
-This specification defines Vlie's formatter architecture: the `FormatElement` intermediate representation, lossless comment attachment, the language-agnostic Wadler-Lindig printer, the Java and Kotlin CST frontends, source-map range formatting, shared import-layout ordering, `vlie-service` wrappers, `vlie fmt` CLI behavior, and `vlie-lsp` formatting endpoints.
+This specification defines Vlie's formatter architecture: the
+`FormatElement` intermediate representation, lossless comment
+attachment, the language-agnostic Wadler-Lindig printer, the Java and
+Kotlin CST frontends, source-map range formatting, shared import-layout
+ordering, `vlie-service` wrappers, `vlie fmt` CLI behavior, and
+`vlie-lsp` formatting endpoints.
 
 ## Boundary
 
-- **Strictly outside Salsa (`SPC-0110`)**: `crates/vlie-formatter` depends only on `vlie-common`, `vlie-parser`, `rowan`, `rustc-hash`, `smol_str`, `text-size`, and `thiserror`. It defines no Salsa queries and never stores `rowan` nodes across query boundaries.
-- **CST input from a snapshot**: `vlie-service` builds the root from the tracked `vlie_parser::queries::full_cst` result of a database snapshot and passes it to the formatter, a plain function. Formatting is not memoized as a tracked query, so `vlie lsp` formats the file again on each request and keeps no formatting cache in Salsa (`REQ-1425`). Formatting has no semantic information, so it makes no type-aware layout choices.
-- **Language-agnostic printer (`crates/vlie-formatter/src/printer.rs`)**: The printer module contains no `SyntaxKind`, `Language::Java`, or `Language::Kotlin` imports or branches. It consumes only `FormatElement` trees and `FormatOptions`.
-- **Rust-only formatter rules (`SPC-0330`)**: Starlark extensions do not drive the printer; all layout rules live in `vlie-formatter`.
-- **Protocol-agnostic service boundary (`SPC-0220`, `REQ-8751`)**: `crates/vlie-service/src/formatting.rs` wraps `vlie-formatter` over `SyntaxDocument` and byte ranges with zero LSP or CLI types. `vlie-lsp` never reads or writes any CLI format cache (`REQ-1425`).
+- **Strictly outside Salsa (`SPC-0110`)**: `crates/vlie-formatter`
+  depends only on `vlie-common`, `vlie-parser`, `rowan`, `rustc-hash`,
+  `smol_str`, `text-size`, and `thiserror`. It defines no Salsa queries
+  and never stores `rowan` nodes across query boundaries.
+- **CST input from a snapshot**: `vlie-service` builds the root from the
+  tracked `vlie_parser::queries::full_cst` result of a database snapshot
+  and passes it to the formatter, a plain function. Formatting is not
+  memoized as a tracked query, so `vlie lsp` formats the file again on
+  each request and keeps no formatting cache in Salsa (`REQ-1425`).
+  Formatting has no semantic information, so it makes no type-aware
+  layout choices.
+- **Language-agnostic printer
+  (`crates/vlie-formatter/src/printer.rs`)**: The printer module
+  contains no `SyntaxKind`, `Language::Java`, or `Language::Kotlin`
+  imports or branches. It consumes only `FormatElement` trees and
+  `FormatOptions`.
+- **Rust-only formatter rules (`SPC-0330`)**: Starlark extensions do not
+  drive the printer; all layout rules live in `vlie-formatter`.
+- **Protocol-agnostic service boundary (`SPC-0220`, `REQ-8751`)**:
+  `crates/vlie-service/src/formatting.rs` wraps `vlie-formatter` over
+  `SyntaxDocument` and byte ranges with zero LSP or CLI types.
+  `vlie-lsp` never reads or writes any CLI format cache (`REQ-1425`).
 
 ## Behavior
 
 ### Document IR (`crates/vlie-formatter/src/ir.rs`)
 
-Java and Kotlin frontends lower a lossless `rowan` CST into a tree of `FormatElement` nodes (`size_of::<FormatElement>() <= 48`):
+Java and Kotlin frontends lower a lossless `rowan` CST into a tree of
+`FormatElement` nodes (`size_of::<FormatElement>() <= 48`):
 
 | Variant              | Semantics                                                                                             |
 | -------------------- | ----------------------------------------------------------------------------------------------------- |
@@ -83,57 +111,228 @@ Java and Kotlin frontends lower a lossless `rowan` CST into a tree of `FormatEle
 
 ### Language-agnostic Wadler-Lindig printer (`crates/vlie-formatter/src/printer.rs`)
 
-`printer::print(root: &FormatElement, options: &FormatOptions) -> Printed` renders the IR iteratively on an explicit work stack without recursion limits:
+`printer::print(root: &FormatElement, options: &FormatOptions) -> Printed`
+renders the IR iteratively on an explicit work stack without recursion
+limits:
 
-- `FormatOptions` configures `indent_style` (`IndentStyle::Spaces` or `IndentStyle::Tabs`), `indent_width` (default `4`), and `line_width` (default `120`).
-- Greedy flat-width measurement (`fits`) checks each `Group` against remaining line width together with its same-line continuation (`REQ-8207`).
-- `BestFitting` tries variants from flattest to least flat. It measures each line of a candidate and the same-line continuation after it, including queued suffixes, and falls back to the final variant (`REQ-8217`).
-- Parent layouts share nested `BestFitting` alternatives through an immutable `Arc<[FormatElement]>`. Reusing an argument in multiple layouts avoids copying its nested choices recursively.
-- `LineSuffix` entries queue in FIFO order and flush right before the next real break (`Hard`, `Empty`, broken `Soft`/`SoftOrSpace`, `LineSuffixBoundary`, or EOF). Each additional suffix starts a new line at its own indentation. A `BestFitting` candidate that would print text ahead of an unflushed suffix does not fit. The printer measures the queued text, including its leading space, against the line width at each flush (`REQ-8217`).
-- Each emitted `SourceText` or `Verbatim` element contributes a pair of `SourceMapEntry` points for its start and end. `Printed::source_map` orders the pairs by source offset. Output offsets can decrease when a queued comment prints after a comma or semicolon that followed it in the source.
+- `FormatOptions` configures `indent_style` (`IndentStyle::Spaces` or
+  `IndentStyle::Tabs`), `indent_width` (default `4`), and `line_width`
+  (default `120`).
+- Greedy flat-width measurement (`fits`) checks each `Group` against
+  remaining line width together with its same-line continuation
+  (`REQ-8207`).
+- `BestFitting` tries variants from flattest to least flat. It measures
+  each line of a candidate and the same-line continuation after it,
+  including queued suffixes, and falls back to the final variant
+  (`REQ-8217`).
+- Parent layouts share nested `BestFitting` alternatives through an
+  immutable `Arc<[FormatElement]>`. Reusing an argument in multiple
+  layouts avoids copying its nested choices recursively.
+- `LineSuffix` entries queue in FIFO order and flush right before the
+  next real break (`Hard`, `Empty`, broken `Soft`/`SoftOrSpace`,
+  `LineSuffixBoundary`, or EOF). Each additional suffix starts a new
+  line at its own indentation. A `BestFitting` candidate that would
+  print text ahead of an unflushed suffix does not fit. The printer
+  measures the queued text, including its leading space, against the
+  line width at each flush (`REQ-8217`).
+- Each emitted `SourceText` or `Verbatim` element contributes a pair of
+  `SourceMapEntry` points for its start and end. `Printed::source_map`
+  orders the pairs by source offset. Output offsets can decrease when a
+  queued comment prints after a comma or semicolon that followed it in
+  the source.
 
 ### Lossless comment attachment (`crates/vlie-formatter/src/comments.rs`)
 
-`Comments::from_root` walks the CST token stream once and uses token ancestry to attach each `LINE_COMMENT`, `BLOCK_COMMENT`, and `DOC_COMMENT` outside verbatim subtrees. Comments can be leading, trailing (`LineSuffix` for end-of-line comments, inline `SameLine`, or `OwnLine`), or dangling in empty containers (`{}`, `()`, `[]`, `<>`, or comment-only files) (`REQ-1421`, `REQ-8203`). Each empty delimiter pair anchors its own run of dangling comments to its closing token, even when multiple pairs share a node.
+`Comments::from_root` walks the CST token stream once and uses token
+ancestry to attach each `LINE_COMMENT`, `BLOCK_COMMENT`, and
+`DOC_COMMENT` outside verbatim subtrees. Comments can be leading,
+trailing (`LineSuffix` for end-of-line comments, inline `SameLine`, or
+`OwnLine`), or dangling in empty containers (`{}`, `()`, `[]`, `<>`, or
+comment-only files) (`REQ-1421`, `REQ-8203`). Each empty delimiter pair
+anchors its own run of dangling comments to its closing token, even when
+multiple pairs share a node.
 
 - Comments stay in exact original relative order across all positions.
-- Nodes and tokens without leading or trailing comments emit their IR element directly. Only attached comments require a surrounding list.
-- A comment on its own line keeps a line break on each side, even between tokens of one declaration. An inline block comment stays beside its following token when a list wraps before the comment.
-- Commas and semicolons can print before a pending suffix. Binary expressions and call chains emit their final trailing comments outside the group so that moving a separator leaves the group's layout unchanged. Operators, member access dots and negated Kotlin keywords keep trailing line comments before the following token. A trailing comment on an opening parenthesis keeps a single block-like argument on the next line.
-- A final line break already present in a verbatim slice satisfies the document's final break. An unfinished block comment at EOF retains its original ending, including the absence of a newline.
-- Intentional single blank lines between declarations, statements, and comment blocks are preserved while collapsing excess blank lines.
+- Nodes and tokens without leading or trailing comments emit their IR
+  element directly. Only attached comments require a surrounding list.
+- A comment on its own line keeps a line break on each side, even
+  between tokens of one declaration. An inline block comment stays
+  beside its following token when a list wraps before the comment.
+- Commas and semicolons can print before a pending suffix. Binary
+  expressions and call chains emit their final trailing comments outside
+  the group so that moving a separator leaves the group's layout
+  unchanged. Operators, member access dots and negated Kotlin keywords
+  keep trailing line comments before the following token. A trailing
+  comment on an opening parenthesis keeps a single block-like argument
+  on the next line.
+- A final line break already present in a verbatim slice satisfies the
+  document's final break. An unfinished block comment at EOF retains its
+  original ending, including the absence of a newline.
+- Intentional single blank lines between declarations, statements, and
+  comment blocks are preserved while collapsing excess blank lines.
 
 ### Java and Kotlin frontends (`crates/vlie-formatter/src/java/`, `kotlin/`)
 
-A leading byte order mark stays at byte zero, outside declaration spacing and comment attachment. The formatter retains its source span even when the parser wraps it in an `ERROR` node.
+A leading byte order mark stays at byte zero, outside declaration
+spacing and comment attachment. The formatter retains its source span
+even when the parser wraps it in an `ERROR` node.
 
-- **Idempotency (`REQ-1420`)**: Both frontends produce canonical layouts so `format(format(x)) == format(x)`.
-- Both frontends keep adjacent operators separate when removing whitespace would change tokenization. For example, `- -x` retains the space between the two negations, and `1.0.. .5` the space after the range operator.
-- Java keeps the three tokens of the contextual modifier `non-sealed` adjacent.
-- Kotlin spaces the colon on both sides in supertype and constructor delegation lists and only after the colon in type annotations. Destructuring declarations keep their original parentheses or brackets and break inside them when the list wraps.
-- Kotlin preserves line breaks between expression annotations and their targets. A newline lets the annotation cover the whole expression, while an inline annotation binds to the postfix expression. The annotations and the `suspend` of a type stay on its line, in front of its parenthesis and one space apart from it, because `@A(T) -> S` would read `(T)` as the arguments of `@A`. Unbound callable references keep a space after an assignment or arrow (`val c = ::println`, `1 -> ::foo`). Bound references such as `String::length` stay tight.
-- Java and Kotlin enum entries share a line when they fit. Entries with comments or class bodies and lists that exceed the available width break after each comma. A blank line separates the entries from subsequent members. Kotlin entries can own their trailing comma or semicolon.
-- The Kotlin frontend accepts both `Language::Kotlin` and `Language::KotlinScript`. It preserves consecutive top-level recovery nodes as one verbatim span, including intervening comments and whitespace. This keeps script expressions intact when the declaration parser recovers one token at a time (`SPC-0215`). Both frontends preserve consecutive recovery nodes in brace bodies as a single span so a line break cannot split a malformed string.
-- **Verbatim recovery (`REQ-1422`)**: Every `SyntaxKind::ERROR` region in Java, Kotlin, and Kotlin script prints byte-identical. A region that recovery places inside a brace body ahead of its `{` stays ahead of it. In Kotlin, a region that starts on the line where the statement or declaration before it ends stays on that line, since a line break would make it a statement of its own. A `when` entry without its `->` keeps the line break between its condition and the code below. Code after a syntax error is laid out as parser recovery shapes it. `SyntaxKind::ERROR` subtrees, Java text blocks (`TEXT_BLOCK`), multi-line string literals, and Kotlin string templates (`KT_STRING_TEMPLATE_EXPR`) emit via `FormatElement::Verbatim` with internal whitespace untouched.
-- Left-nested binary chains, call/member chains, and `if`/`else if` ladders lower iteratively with a bounded depth fallback (`MAX_FORMAT_DEPTH = 256`). The 100 ms budget for a 1,000-line Java or Kotlin file covers parsing, lowering and printing. `cargo run --release -p vlie-bench -- bench format` measures it locally, including a range request at the middle of the file; the nightly LSP gate measures full-document formatting on a corpus file of up to 1,000 lines (`REQ-3902`, `REQ-8200`, `SPC-0830`).
-- **Chained calls (`REQ-8211`)**: Multi-dot call chains (`a.b().c()`, `a.b()?.c()`) wrap suffixes in a group that breaks before each `.` or `?.` when exceeding line width.
-- **Kotlin ASI safety**: Kotlin binary chains break before newline-safe operators (`&&`, `||`, `?:`, `as`, `as?`) and after arithmetic/comparison operators so newlines never split one expression into two statements; labels (`name@`, `return@foo`) keep `@` adjacency intact.
-- **Shared import layout (`crates/vlie-formatter/src/imports.rs`)**: Defines `ImportKind` (`Module`, `Type`, `Static`), `ImportKey`, and `ImportLayout`, which `FormatOptions::imports` carries and the `static_imports` and `alias_imports` settings set (`SPC-0770`). Java orders `[Module, Type, Static]` sections by default and `[Module, Static, Type]` under `static_imports = "first"`; Kotlin sorts all imports in one path-ordered section by default and puts aliased imports in a trailing section under `alias_imports = "last"`. Sections are separated by a blank line, and paths and aliases order imports within a section. `crates/vlie-service/src/imports.rs::ImportBlock` delegates comparison, section boundaries, and statement rendering to `ImportLayout`. The formatter prints imports in source order and only keeps or normalizes the blank lines between them, so it never reorders a block that organize imports ordered.
+- **Idempotency (`REQ-1420`)**: Both frontends produce canonical layouts
+  so `format(format(x)) == format(x)`.
+- Both frontends keep adjacent operators separate when removing
+  whitespace would change tokenization. For example, `- -x` retains the
+  space between the two negations, and `1.0.. .5` the space after the
+  range operator.
+- Java keeps the three tokens of the contextual modifier `non-sealed`
+  adjacent.
+- Kotlin spaces the colon on both sides in supertype and constructor
+  delegation lists and only after the colon in type annotations.
+  Destructuring declarations keep their original parentheses or brackets
+  and break inside them when the list wraps.
+- Kotlin preserves line breaks between expression annotations and their
+  targets. A newline lets the annotation cover the whole expression,
+  while an inline annotation binds to the postfix expression. The
+  annotations and the `suspend` of a type stay on its line, in front of
+  its parenthesis and one space apart from it, because `@A(T) -> S`
+  would read `(T)` as the arguments of `@A`. Unbound callable references
+  keep a space after an assignment or arrow (`val c = ::println`,
+  `1 -> ::foo`). Bound references such as `String::length` stay tight.
+- Java and Kotlin enum entries share a line when they fit. Entries with
+  comments or class bodies and lists that exceed the available width
+  break after each comma. A blank line separates the entries from
+  subsequent members. Kotlin entries can own their trailing comma or
+  semicolon.
+- The Kotlin frontend accepts both `Language::Kotlin` and
+  `Language::KotlinScript`. It preserves consecutive top-level recovery
+  nodes as one verbatim span, including intervening comments and
+  whitespace. This keeps script expressions intact when the declaration
+  parser recovers one token at a time (`SPC-0215`). Both frontends
+  preserve consecutive recovery nodes in brace bodies as a single span
+  so a line break cannot split a malformed string.
+- **Verbatim recovery (`REQ-1422`)**: Every `SyntaxKind::ERROR` region
+  in Java, Kotlin, and Kotlin script prints byte-identical. A region
+  that recovery places inside a brace body ahead of its `{` stays ahead
+  of it. In Kotlin, a region that starts on the line where the statement
+  or declaration before it ends stays on that line, since a line break
+  would make it a statement of its own. A `when` entry without its `->`
+  keeps the line break between its condition and the code below. Code
+  after a syntax error is laid out as parser recovery shapes it.
+  `SyntaxKind::ERROR` subtrees, Java text blocks (`TEXT_BLOCK`),
+  multi-line string literals, and Kotlin string templates
+  (`KT_STRING_TEMPLATE_EXPR`) emit via `FormatElement::Verbatim` with
+  internal whitespace untouched.
+- Left-nested binary chains, call/member chains, and `if`/`else if`
+  ladders lower iteratively with a bounded depth fallback
+  (`MAX_FORMAT_DEPTH = 256`). The 100 ms budget for a 1,000-line Java or
+  Kotlin file covers parsing, lowering and printing.
+  `cargo run --release -p vlie-bench -- bench format` measures it
+  locally, including a range request at the middle of the file; the
+  nightly LSP gate measures full-document formatting on a corpus file of
+  up to 1,000 lines (`REQ-3902`, `REQ-8200`, `SPC-0830`).
+- **Chained calls (`REQ-8211`)**: Multi-dot call chains (`a.b().c()`,
+  `a.b()?.c()`) wrap suffixes in a group that breaks before each `.` or
+  `?.` when exceeding line width.
+- **Kotlin ASI safety**: Kotlin binary chains break before newline-safe
+  operators (`&&`, `||`, `?:`, `as`, `as?`) and after
+  arithmetic/comparison operators so newlines never split one expression
+  into two statements; labels (`name@`, `return@foo`) keep `@` adjacency
+  intact.
+- **Shared import layout (`crates/vlie-formatter/src/imports.rs`)**:
+  Defines `ImportKind` (`Module`, `Type`, `Static`), `ImportKey`, and
+  `ImportLayout`, which `FormatOptions::imports` carries and the
+  `static_imports` and `alias_imports` settings set (`SPC-0770`). Java
+  orders `[Module, Type, Static]` sections by default and
+  `[Module, Static, Type]` under `static_imports = "first"`; Kotlin
+  sorts all imports in one path-ordered section by default and puts
+  aliased imports in a trailing section under `alias_imports = "last"`.
+  Sections are separated by a blank line, and paths and aliases order
+  imports within a section.
+  `crates/vlie-service/src/imports.rs::ImportBlock` delegates
+  comparison, section boundaries, and statement rendering to
+  `ImportLayout`. The formatter prints imports in source order and only
+  keeps or normalizes the blank lines between them, so it never reorders
+  a block that organize imports ordered.
 
 ### Settings resolution (`crates/vlie-project/src/format.rs`, `REQ-3313`, `REQ-3314`, `REQ-8872`)
 
-`vlie-formatter` receives plain `FormatOptions` and reads no configuration. `vlie_project::FormatConfigs::resolve(language, path, editor)` produces them for one file from the built-in defaults, the editor's request options, `.editorconfig`, `.vlie.toml` `[format]`, and the file's language table, in that increasing order of precedence (`SPC-0770` defines the layers and keys). `vlie fmt` and `vlie-lsp` both call it, so `vlie fmt`, `textDocument/formatting`, `textDocument/rangeFormatting`, `textDocument/rangesFormatting`, `textDocument/onTypeFormatting`, and `textDocument/willSaveWaitUntil` give a file the same settings whenever the project sets them: the nearest `.vlie.toml` is found per file (after `.` and `..` components are removed), in any workspace folder and before indexing ends, and resolution runs on the request worker, not the main loop. `.kts` scripts take the Kotlin settings. The import placements travel in the same options, so every import edit orders a file's imports by the layout its own `.vlie.toml` sets, including the files a file move edits: `vlie-lsp` captures a `FormatConfigs` clone and resolves a layout, from the nearest `.vlie.toml`, on the worker and only for a file whose imports the move edits. Generated code-action edits (quick fixes, add-import, organize imports, Fix all, and completion imports) normalize with the same resolved settings: `vlie-lsp` resolves them for the target file and passes them to `compute_fix` and `import_transaction`, which keep `vlie-service` free of configuration reads.
+`vlie-formatter` receives plain `FormatOptions` and reads no
+configuration.
+`vlie_project::FormatConfigs::resolve(language, path, editor)` produces
+them for one file from the built-in defaults, the editor's request
+options, `.editorconfig`, `.vlie.toml` `[format]`, and the file's
+language table, in that increasing order of precedence (`SPC-0770`
+defines the layers and keys). `vlie fmt` and `vlie-lsp` both call it, so
+`vlie fmt`, `textDocument/formatting`, `textDocument/rangeFormatting`,
+`textDocument/rangesFormatting`, `textDocument/onTypeFormatting`, and
+`textDocument/willSaveWaitUntil` give a file the same settings whenever
+the project sets them: the nearest `.vlie.toml` is found per file (after
+`.` and `..` components are removed), in any workspace folder and before
+indexing ends, and resolution runs on the request worker, not the main
+loop. `.kts` scripts take the Kotlin settings. The import placements
+travel in the same options, so every import edit orders a file's imports
+by the layout its own `.vlie.toml` sets, including the files a file move
+edits: `vlie-lsp` captures a `FormatConfigs` clone and resolves a
+layout, from the nearest `.vlie.toml`, on the worker and only for a file
+whose imports the move edits. Generated code-action edits (quick fixes,
+add-import, organize imports, Fix all, and completion imports) normalize
+with the same resolved settings: `vlie-lsp` resolves them for the target
+file and passes them to `compute_fix` and `import_transaction`, which
+keep `vlie-service` free of configuration reads.
 
 ### Range formatting and line indentation (`crates/vlie-formatter/src/range.rs`)
 
-- **`format_range` (`REQ-1424`, `REQ-8206`)** formats the full CST and expands the selection to enclosing statement or declaration boundaries, including attached leading and same-line trailing comments and leading indentation. Inside a block or body, it selects only the covered siblings. The replacement spans the earliest output start through the latest output end of all selected tokens and comments. If punctuation moves before a trailing comment, the edit includes the original punctuation and keeps following code outside the comment. An unchanged selection returns `None`. A range request pays whole-file print time; the edit is trimmed through the source map and reaches past the expanded span only to replace punctuation that moves before a trailing comment (`crates/vlie-formatter/tests/range.rs`, `tests/fixtures/Range.*`).
-- **`line_indentation` (`REQ-9860`, `REQ-9972`)**: Computes the formatter's target indentation string for the line containing `offset` (formatting directly for non-empty lines and using an in-memory line-comment probe for blank lines), returning `None` inside `ERROR` recovery regions so `vlie_service::on_type::indent_edit` falls back cleanly to open-bracket depth.
+- **`format_range` (`REQ-1424`, `REQ-8206`)** formats the full CST and
+  expands the selection to enclosing statement or declaration
+  boundaries, including attached leading and same-line trailing comments
+  and leading indentation. Inside a block or body, it selects only the
+  covered siblings. The replacement spans the earliest output start
+  through the latest output end of all selected tokens and comments. If
+  punctuation moves before a trailing comment, the edit includes the
+  original punctuation and keeps following code outside the comment. An
+  unchanged selection returns `None`. A range request pays whole-file
+  print time; the edit is trimmed through the source map and reaches
+  past the expanded span only to replace punctuation that moves before a
+  trailing comment (`crates/vlie-formatter/tests/range.rs`,
+  `tests/fixtures/Range.*`).
+- **`line_indentation` (`REQ-9860`, `REQ-9972`)**: Computes the
+  formatter's target indentation string for the line containing `offset`
+  (formatting directly for non-empty lines and using an in-memory
+  line-comment probe for blank lines), returning `None` inside `ERROR`
+  recovery regions so `vlie_service::on_type::indent_edit` falls back
+  cleanly to open-bracket depth.
 
 ### CLI (`vlie fmt`) and service/LSP integration
 
-- **`vlie fmt` (`crates/vlied/src/fmt.rs`, `crates/vlied/src/main.rs`)**: Resolves each file's settings from the nearest `.vlie.toml` (read once per distinct file) and `.editorconfig`, resolves standard input against `--stdin-filepath` when given (the path need not exist, and its extension names the language) and otherwise as a file of the `--language` in the working directory, and formats files, directories or quoted globs (default `.`, `REQ-8852`, `REQ-8861`) with the source encoding registered by each project's workspace bootstrap (`REQ-8723`, `SPC-0140`, `SPC-0750`), or reads stdin with `--stdin` and `--language <java|kotlin>` or `--stdin-filepath <PATH>` (`REQ-8851`). Supports `--check`, `--diff` (unified diff output with three lines of context, `REQ-8202`), `--no-cache` (`vlie fmt` keeps no format cache, so every run formats every target, `REQ-8216`), `--changed-since <REF>` (`git merge-base HEAD <REF>`, `REQ-8854`), and `--organize-imports`, which organizes each file's imports before formatting it and so loads the classpath and analyzes each file (`SPC-0750`, `SPC-0370`, `REQ-9931`), exiting `0` (clean/formatted), `1` (`--check` found unformatted files), or `2` (usage, I/O, or git error, `REQ-3203`).
-- **Service layer (`crates/vlie-service/src/formatting.rs`, `on_type.rs`, `fixes.rs`)**: Exposes `format` and `format_range` over `SyntaxDocument` (`REQ-8751`), backs `on_type::indent_edit` with `vlie_formatter::line_indentation` (`REQ-9860`, keeping `REQ-9972` guards inside literals/comments and non-leading `}`), and normalizes generated code-action edits through `vlie-formatter` (`SPC-0370`). On-type and full formatting use the same `FormatOptions`, including the client's `tabSize` when measuring lines indented with tabs.
-- **LSP server (`crates/vlie-lsp/src/formatting.rs`, `registration.rs`, `server.rs`, `workspace.rs`)**:
+- **`vlie fmt` (`crates/vlied/src/fmt.rs`,
+  `crates/vlied/src/main.rs`)**: Resolves each file's settings from the
+  nearest `.vlie.toml` (read once per distinct file) and
+  `.editorconfig`, resolves standard input against `--stdin-filepath`
+  when given (the path need not exist, and its extension names the
+  language) and otherwise as a file of the `--language` in the working
+  directory, and formats files, directories or quoted globs (default
+  `.`, `REQ-8852`, `REQ-8861`) with the source encoding registered by
+  each project's workspace bootstrap (`REQ-8723`, `SPC-0140`,
+  `SPC-0750`), or reads stdin with `--stdin` and
+  `--language <java|kotlin>` or `--stdin-filepath <PATH>` (`REQ-8851`).
+  Supports `--check`, `--diff` (unified diff output with three lines of
+  context, `REQ-8202`), `--no-cache` (`vlie fmt` keeps no format cache,
+  so every run formats every target, `REQ-8216`),
+  `--changed-since <REF>` (`git merge-base HEAD <REF>`, `REQ-8854`), and
+  `--organize-imports`, which organizes each file's imports before
+  formatting it and so loads the classpath and analyzes each file
+  (`SPC-0750`, `SPC-0370`, `REQ-9931`), exiting `0` (clean/formatted),
+  `1` (`--check` found unformatted files), or `2` (usage, I/O, or git
+  error, `REQ-3203`).
+- **Service layer (`crates/vlie-service/src/formatting.rs`,
+  `on_type.rs`, `fixes.rs`)**: Exposes `format` and `format_range` over
+  `SyntaxDocument` (`REQ-8751`), backs `on_type::indent_edit` with
+  `vlie_formatter::line_indentation` (`REQ-9860`, keeping `REQ-9972`
+  guards inside literals/comments and non-leading `}`), and normalizes
+  generated code-action edits through `vlie-formatter` (`SPC-0370`).
+  On-type and full formatting use the same `FormatOptions`, including
+  the client's `tabSize` when measuring lines indented with tabs.
+- **LSP server (`crates/vlie-lsp/src/formatting.rs`, `registration.rs`,
+  `server.rs`, `workspace.rs`)**:
 
 | LSP request                      | Advertised capability                                                                  | Behavior                                                                                                                                                                                                                                           |
 | -------------------------------- | -------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -145,8 +344,18 @@ A leading byte order mark stays at byte zero, outside declaration spacing and co
 
 ## Failure paths
 
-- Unsupported languages return `FormatError::UnsupportedLanguage` without panicking.
-- Malformed syntax trees keep every `ERROR` subtree verbatim (`REQ-1422`). Code after a syntax error is laid out as parser recovery shapes it.
-- Read-only library documents return `None` (`null` in LSP) across all formatting endpoints.
-- A malformed `.vlie.toml` (including an invalid `[format]` value) makes `vlie fmt` exit `2` before it writes that file; `vlie lsp` logs a warning and formats that file as if `.vlie.toml` set nothing until the file is fixed.
-- Invalid `vlie fmt` arguments, missing paths, unreadable files, or failed `git` lookups print an error on stderr and exit with status `2` (`REQ-3203`). The CLI prints the error context and each underlying cause once.
+- Unsupported languages return `FormatError::UnsupportedLanguage`
+  without panicking.
+- Malformed syntax trees keep every `ERROR` subtree verbatim
+  (`REQ-1422`). Code after a syntax error is laid out as parser recovery
+  shapes it.
+- Read-only library documents return `None` (`null` in LSP) across all
+  formatting endpoints.
+- A malformed `.vlie.toml` (including an invalid `[format]` value) makes
+  `vlie fmt` exit `2` before it writes that file; `vlie lsp` logs a
+  warning and formats that file as if `.vlie.toml` set nothing until the
+  file is fixed.
+- Invalid `vlie fmt` arguments, missing paths, unreadable files, or
+  failed `git` lookups print an error on stderr and exit with status `2`
+  (`REQ-3203`). The CLI prints the error context and each underlying
+  cause once.

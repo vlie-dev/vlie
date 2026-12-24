@@ -2,29 +2,31 @@
 
 [![Website](https://img.shields.io/badge/web-vlie.dev-blue)](https://vlie.dev)
 
-Vlie is a native Rust language server and command-line analyzer for Java and Kotlin®.
-It provides diagnostics, navigation, completion, formatting, and selected code
-actions through the Language Server Protocol (LSP). Syntax highlighting starts
-when an open Java or Kotlin file is parsed and gains semantic detail as the
-workspace and classpath load. Go to definition offers the overload candidates
-when a Java or Kotlin call is ambiguous or has no applicable overload.
+Vlie is a native Rust language server and command-line analyzer for Java
+and Kotlin®. It provides diagnostics, navigation, completion,
+formatting, and selected code actions through the Language Server
+Protocol (LSP). Syntax highlighting starts when an open Java or Kotlin
+file is parsed and gains semantic detail as the workspace and classpath
+load. Go to definition offers the overload candidates when a Java or
+Kotlin call is ambiguous or has no applicable overload.
 
-Hover and signature help display Javadoc and KDoc from attached library sources,
-including the JDK source archive.
+Hover and signature help display Javadoc and KDoc from attached library
+sources, including the JDK source archive.
 
-Kotlin inlay hints show inferred types for local declarations and properties,
-including types inferred from expression-bodied getters, and the return types of
-expression-bodied functions. A getter-only property can declare its type on the
-getter. In a lambda with a receiver they show what `this` is, and before the last
-expression of a multi-line lambda they show the lambda it is the value of, such
-as `^let`. Each kind of hint has its own `vlie.inlayHints.*` setting.
+Kotlin inlay hints show inferred types for local declarations and
+properties, including types inferred from expression-bodied getters, and
+the return types of expression-bodied functions. A getter-only property
+can declare its type on the getter. In a lambda with a receiver they
+show what `this` is, and before the last expression of a multi-line
+lambda they show the lambda it is the value of, such as `^let`. Each
+kind of hint has its own `vlie.inlayHints.*` setting.
 
-Editor color previews recognize constant Android and Compose color calls,
-including Kotlin palettes built from unsigned values.
+Editor color previews recognize constant Android and Compose color
+calls, including Kotlin palettes built from unsigned values.
 
-Vlie's recorded development began on May 28, 2026. The original development
-history remains in the project's private repository. Language names describe
-the source languages Vlie supports.
+Vlie's recorded development began on May 28, 2026. The original
+development history remains in the project's private repository.
+Language names describe the source languages Vlie supports.
 
 ## Pre-alpha status
 
@@ -36,46 +38,53 @@ the source languages Vlie supports.
 | Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                | Broader refactoring support and more verified installation environments       |
 | CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility       | Broader extension APIs and framework modeling                                 |
 
-Hover, signature help, and generated library documents share declaration formatting.
-Kotlin signatures display platform nullability, mutable properties, extension receivers,
-modifiers, default-value markers, variadic parameters, and primitive arrays.
+Hover, signature help, and generated library documents share declaration
+formatting. Kotlin signatures display platform nullability, mutable
+properties, extension receivers, modifiers, default-value markers,
+variadic parameters, and primitive arrays.
 
-Kotlin analysis honors Java source nullability annotations on record accessors,
-including accessors that return a varargs component's array. Kotlin overload
-resolution follows applicable receiver and import scopes, including functions
-with default and vararg parameters.
+Kotlin analysis honors Java source nullability annotations on record
+accessors, including accessors that return a varargs component's array.
+Kotlin overload resolution follows applicable receiver and import
+scopes, including functions with default and vararg parameters.
 
-Find references and rename follow Kotlin property overrides, including related
-Java getter and setter declarations.
+Find references and rename follow Kotlin property overrides, including
+related Java getter and setter declarations.
 
-When an editor requests a Kotlin file move across packages, Vlie updates imports
-and package-qualified references to top-level functions and properties.
+When an editor requests a Kotlin file move across packages, Vlie updates
+imports and package-qualified references to top-level functions and
+properties.
 
-While editing Java, the document outline retains later class members when a
-missing closing brace leaves a body open before a member with an access modifier.
+While editing Java, the document outline retains later class members
+when a missing closing brace leaves a body open before a member with an
+access modifier.
 
-Java and Kotlin code lenses show reference and implementation counts. When a
-declaration moves or is deleted, the editor needs a fresh lens list.
+Java and Kotlin code lenses show reference and implementation counts.
+When a declaration moves or is deleted, the editor needs a fresh lens
+list.
 
-The compiler-oracle suites compare selected cases against `javac` and `kotlinc`.
-See [the project record](project/README.md) for precise behavior and coverage.
+The compiler-oracle suites compare selected cases against `javac` and
+`kotlinc`. See [the project record](project/README.md) for precise
+behavior and coverage.
 
 ## Try it
 
 Download the archive for your platform from
-[GitHub Releases](https://github.com/vlie-dev/vlie/releases). Extract it and
-keep `vlie` and `vlied` together in the same directory. Both names end in
-`.exe` on Windows. Releases with attestations list the verification command
-in their notes (`gh attestation verify <asset> --repo vlie-dev/vlie`, GitHub CLI
-2.68 or later).
+[GitHub Releases](https://github.com/vlie-dev/vlie/releases). Extract it
+and keep `vlie` and `vlied` together in the same directory. Both names
+end in `.exe` on Windows. Releases with attestations list the
+verification command in their notes
+(`gh attestation verify <asset> --repo vlie-dev/vlie`, GitHub CLI 2.68
+or later).
 
 On macOS, check a download with
-`tools/verify-macos-release.sh <dir> <version> <platform>` from a checkout of
-this repository with Python 3 and `jq` available. It checks the archive checksum
-and both build IDs, verifies both Developer ID signatures and Apple notarization,
-and runs the Java and Kotlin CLI and LSP smoke test. The release notes record
-the result for Intel and Apple Silicon and identify unsigned binaries whose
-signatures could not be verified.
+`tools/verify-macos-release.sh <dir> <version> <platform>` from a
+checkout of this repository with Python 3 and `jq` available. It checks
+the archive checksum and both build IDs, verifies both Developer ID
+signatures and Apple notarization, and runs the Java and Kotlin CLI and
+LSP smoke test. The release notes record the result for Intel and Apple
+Silicon and identify unsigned binaries whose signatures could not be
+verified.
 
 Or build from source:
 
@@ -84,33 +93,35 @@ cargo build --locked --profile dist -p vlie -p vlied
 ./target/dist/vlie version
 ```
 
-The build produces the `vlie` command and `vlied`, the engine it runs. Keep the
-two from one build in the same directory: without its `vlied`, `vlie` answers
-only `--help` and `version`, and reports a broken installation otherwise. The
-build takes its revision from the Git checkout; to build a source tree without
-one, set `VLIE_BUILD_COMMIT` to its revision.
+The build produces the `vlie` command and `vlied`, the engine it runs.
+Keep the two from one build in the same directory: without its `vlied`,
+`vlie` answers only `--help` and `version`, and reports a broken
+installation otherwise. The build takes its revision from the Git
+checkout; to build a source tree without one, set `VLIE_BUILD_COMMIT` to
+its revision.
 
-A release's notes list each Windows platform as `signed` or `unsigned`. For a
-`signed` `win32` archive, download its `.sha256` file beside it and run the
-verification with the signer named in the notes (`Windows signer`):
+A release's notes list each Windows platform as `signed` or `unsigned`.
+For a `signed` `win32` archive, download its `.sha256` file beside it
+and run the verification with the signer named in the notes
+(`Windows signer`):
 
 ```powershell
 ./tools/verify-windows-release.ps1 -Archive vlie-<version>-win32-x64.zip -Subject '<signer>'
 ```
 
-It fails unless the checksum matches and both executables have valid Authenticode signatures,
-trusted timestamps, and the expected signer.
+It fails unless the checksum matches and both executables have valid
+Authenticode signatures, trusted timestamps, and the expected signer.
 
-For a Maven or Gradle project with no synced model, `vlie check` prints a hint
-to run `vlie sync --trust` if the workspace is untrusted.
-Until a model is available, Vlie suppresses unresolved dependency errors and
-continues to check syntax and other source errors. The classpath configuration
-warning counts affected files per workspace root. Vlie also reports one
-workspace warning when any compilation lacks its JDK or Kotlin standard
-library. In a trusted workspace,
-`vlie check` syncs automatically on the first check and after build-file
-changes. Use `--no-sync` to skip automatic sync and the missing-model hint.
-The configuration advisory still reports affected files.
+For a Maven or Gradle project with no synced model, `vlie check` prints
+a hint to run `vlie sync --trust` if the workspace is untrusted. Until a
+model is available, Vlie suppresses unresolved dependency errors and
+continues to check syntax and other source errors. The classpath
+configuration warning counts affected files per workspace root. Vlie
+also reports one workspace warning when any compilation lacks its JDK or
+Kotlin standard library. In a trusted workspace, `vlie check` syncs
+automatically on the first check and after build-file changes. Use
+`--no-sync` to skip automatic sync and the missing-model hint. The
+configuration advisory still reports affected files.
 
 To sync a project you trust and then analyze the resulting model:
 
@@ -119,72 +130,84 @@ vlie sync --trust --project-dir /path/to/project
 vlie check --no-sync /path/to/project
 ```
 
-When the language server opens a Maven or Gradle folder that was never synced, it
-asks to sync it. With `vlie.sync` set to `"automatic"`, a trusted folder syncs at once.
+When the language server opens a Maven or Gradle folder that was never
+synced, it asks to sync it. With `vlie.sync` set to `"automatic"`, a
+trusted folder syncs at once.
 
-`vlie check --dump-cst --file A.java` prints the file's syntax tree as JSON
-(node kinds and byte ranges) without running analysis.
+`vlie check --dump-cst --file A.java` prints the file's syntax tree as
+JSON (node kinds and byte ranges) without running analysis.
 
-Files whose parse reaches the 100-error budget or takes more than five seconds
-receive syntax diagnostics only for that file content, in both the CLI and editor.
+Files whose parse reaches the 100-error budget or takes more than five
+seconds receive syntax diagnostics only for that file content, in both
+the CLI and editor.
 
 If a diagnostic stage panics, Vlie keeps the findings from stages that
 complete. `vlie check` labels the affected file’s findings
-`[partial analysis]`. The language server marks a partial file report
-on its diagnostic items and withholds actions that could remove imports
+`[partial analysis]`. The language server marks a partial file report on
+its diagnostic items and withholds actions that could remove imports
 until analysis completes.
 
-Use `vlie doctor --project /path/to/project` to investigate workspace setup.
-It reports the JDKs, Kotlin standard library, build launcher, workspace trust,
-model freshness, stores, and configuration without running a build or writing
-to disk. Add `--format json` for a report to attach to a bug.
+Use `vlie doctor --project /path/to/project` to investigate workspace
+setup. It reports the JDKs, Kotlin standard library, build launcher,
+workspace trust, model freshness, stores, and configuration without
+running a build or writing to disk. Add `--format json` for a report to
+attach to a bug.
 
-Maven and Gradle still perform the build and code generation. `vlie sync` runs the
-trusted build tool to capture modules, compiler options, classpaths, and source
-roots, including generated sources exposed by the build. Gradle sync uses the
-project's wrapper when present and works with older releases such as Gradle 5.5
-and 6.0 on a compatible JDK. Vlie then analyzes the model natively. Trust grants
-are per workspace and can be listed or revoked with `vlie trust`.
+Maven and Gradle still perform the build and code generation.
+`vlie sync` runs the trusted build tool to capture modules, compiler
+options, classpaths, and source roots, including generated sources
+exposed by the build. Gradle sync uses the project's wrapper when
+present and works with older releases such as Gradle 5.5 and 6.0 on a
+compatible JDK. Vlie then analyzes the model natively. Trust grants are
+per workspace and can be listed or revoked with `vlie trust`.
 
-The sync also captures the diagnostics the build's own javac reports, such as an
-annotation processor's messages, into `.vlie/captured.json`. Pass
-`vlie sync --capture off` (or set `vlie.captureBuildDiagnostics` to `false` in VS Code)
-to import the same model with no capture: the sync builds no capture plugin, replaces an
-earlier capture with a record that says capture is off, and shows no build compiler
-diagnostics until a capturing sync compiles. A Maven project built since its last change
-compiles nothing, so after turning capture back on, change a source file or run a clean
-build to capture. `vlie check`'s automatic sync keeps the last sync's choice.
+The sync also captures the diagnostics the build's own javac reports,
+such as an annotation processor's messages, into `.vlie/captured.json`.
+Pass `vlie sync --capture off` (or set `vlie.captureBuildDiagnostics` to
+`false` in VS Code) to import the same model with no capture: the sync
+builds no capture plugin, replaces an earlier capture with a record that
+says capture is off, and shows no build compiler diagnostics until a
+capturing sync compiles. A Maven project built since its last change
+compiles nothing, so after turning capture back on, change a source file
+or run a clean build to capture. `vlie check`'s automatic sync keeps the
+last sync's choice.
 
-Generated sources, such as `target/generated-sources/` and `build/generated/`, are
-indexed for completion, navigation, and resolution, and their compilation errors are
-always reported. Lints and compiler warnings on them are off unless `.vlie.toml`
-sets `[lint] generated = true`. In a multi-folder editor workspace, each file
-uses the diagnostic settings of the deepest workspace folder containing it, or
-the first folder for files outside the workspace.
-Changes to the folder's `.vlie.toml` take effect without restarting the server.
+Generated sources, such as `target/generated-sources/` and
+`build/generated/`, are indexed for completion, navigation, and
+resolution, and their compilation errors are always reported. Lints and
+compiler warnings on them are off unless `.vlie.toml` sets
+`[lint] generated = true`. In a multi-folder editor workspace, each file
+uses the diagnostic settings of the deepest workspace folder containing
+it, or the first folder for files outside the workspace. Changes to the
+folder's `.vlie.toml` take effect without restarting the server.
 
-Run `vlie fmt --check` to verify formatting or `vlie check --format sarif` to export
-diagnostics. See the [CLI specification](project/specs/SPC-0750-cli-command-surface.md)
-for options and exit codes.
+Run `vlie fmt --check` to verify formatting or
+`vlie check --format sarif` to export diagnostics. See the
+[CLI specification](project/specs/SPC-0750-cli-command-surface.md) for
+options and exit codes.
 
-Run `vlie init` to write a commented default `.vlie.toml` in the current directory;
-`--java-version <N>` and `--kotlin` set those values, `--build-system gradle|maven`
-records the build system in a note, and an existing file is never overwritten.
+Run `vlie init` to write a commented default `.vlie.toml` in the current
+directory; `--java-version <N>` and `--kotlin` set those values,
+`--build-system gradle|maven` records the build system in a note, and an
+existing file is never overwritten.
 
-Output is plain when piped. Pass `--color always|never|auto` to override, or set `NO_COLOR` to turn `auto` off; no command prompts when it has no terminal.
+Output is plain when piped. Pass `--color always|never|auto` to
+override, or set `NO_COLOR` to turn `auto` off; no command prompts when
+it has no terminal.
 
-`vlie fmt` and the editor format each file with the same settings. Set them in the
-`[format]` table of `.vlie.toml`, with `[format.java]` and `[format.kotlin]` for one
-language (`.kts` scripts follow Kotlin), or in `.editorconfig`; `.vlie.toml` wins. See
-the [configuration reference](project/specs/SPC-0770-vlie-toml-configuration.md).
-`vlie fmt --organize-imports` also organizes each file's imports before formatting it:
-it removes duplicate imports (and, in Java, unused ones) and orders the rest, and
-`--check` and `--diff` report both changes.
-To format a buffer from an editor or hook, pipe it through
-`vlie fmt --stdin --stdin-filepath path/to/File.java`: the settings of that path apply, and
-the file need not exist.
-`static_imports = "first"` (Java) and `alias_imports = "last"` (Kotlin) change where
-organize imports, add-import, completion imports, Fix all, and file moves put static and aliased imports.
+`vlie fmt` and the editor format each file with the same settings. Set
+them in the `[format]` table of `.vlie.toml`, with `[format.java]` and
+`[format.kotlin]` for one language (`.kts` scripts follow Kotlin), or in
+`.editorconfig`; `.vlie.toml` wins. See the [configuration
+reference][configuration]. `vlie fmt --organize-imports` also organizes
+each file's imports before formatting it: it removes duplicate imports
+(and, in Java, unused ones) and orders the rest, and `--check` and
+`--diff` report both changes. To format a buffer from an editor or hook,
+pipe it through `vlie fmt --stdin --stdin-filepath path/to/File.java`:
+the settings of that path apply, and the file need not exist.
+`static_imports = "first"` (Java) and `alias_imports = "last"` (Kotlin)
+change where organize imports, add-import, completion imports, Fix all,
+and file moves put static and aliased imports.
 
 ```toml
 [format]
@@ -201,68 +224,73 @@ alias_imports = "last"
 
 ## Agent skill
 
-The [`vlie-cli` skill](skills/vlie-cli/SKILL.md) tells a terminal coding agent when
-to run `vlie sync`, `check` and `fmt`, and what to do after each exit code. To
-install it, copy the `skills/vlie-cli` directory into your agent's skills
-directory.
+The [`vlie-cli` skill](skills/vlie-cli/SKILL.md) tells a terminal coding
+agent when to run `vlie sync`, `check` and `fmt`, and what to do after
+each exit code. To install it, copy the `skills/vlie-cli` directory into
+your agent's skills directory.
 
 ## MCP protocol preview
 
-Launch `vlie mcp` as a stdio subprocess from the target workspace, or pass
-`--root <DIR>`. The hidden command serves MCP revisions `2026-07-28` and
-`2025-11-25` and exposes `vlie_eval` and `vlie://api`. This build returns an
-unavailable error for script evaluation.
+Launch `vlie mcp` as a stdio subprocess from the target workspace, or
+pass `--root <DIR>`. The hidden command serves MCP revisions
+`2026-07-28` and `2025-11-25` and exposes `vlie_eval` and `vlie://api`.
+This build returns an unavailable error for script evaluation.
 
 ## Editor integrations
 
-Vlie reports failed and incomplete project syncs. The VS Code, Neovim, and
-coc.nvim extensions open the server log when you choose **Show Log** on a
-failure. Choose **Retry** to run sync again for that folder. In VS Code, the
-language status item displays **Vlie: Sync failed** and lists affected folders
-until they publish a model or leave the workspace.
+Vlie reports failed and incomplete project syncs. The VS Code, Neovim,
+and coc.nvim extensions open the server log when you choose **Show Log**
+on a failure. Choose **Retry** to run sync again for that folder. In VS
+Code, the language status item displays **Vlie: Sync failed** and lists
+affected folders until they publish a model or leave the workspace.
 
-- [VS Code](editors/vscode/README.md) has a platform-specific VSIX with the matching
-  `vlie` and `vlied` pair. Install the VSIX for the workspace host's platform.
+- [VS Code](editors/vscode/README.md) has a platform-specific VSIX with
+  the matching `vlie` and `vlied` pair. Install the VSIX for the
+  workspace host's platform.
 - [Vim](editors/vim/README.md) has the `coc-vlie` extension for coc.nvim
-  (`:CocInstall coc-vlie`, naming the version for a pre-release), with the
-  matching pair bundled for each release platform, and ALE linters.
-- [Zed](editors/zed/README.md) has a WebAssembly extension that starts `vlie lsp`
-  from a setting, the matching release, or `PATH`.
+  (`:CocInstall coc-vlie`, naming the version for a pre-release), with
+  the matching pair bundled for each release platform, and ALE linters.
+- [Zed](editors/zed/README.md) has a WebAssembly extension that starts
+  `vlie lsp` from a setting, the matching release, or `PATH`.
 - [Neovim](editors/neovim/README.md), [Emacs](editors/emacs/README.md),
-  [Helix](editors/helix/README.md), and [Sublime Text](editors/sublime/README.md)
-  provide source integrations that use a local `vlie` binary.
+  [Helix](editors/helix/README.md), and
+  [Sublime Text](editors/sublime/README.md) provide source integrations
+  that use a local `vlie` binary.
 
 ## Contributing
 
-The installed-client CI checks open the same Maven and Gradle fixtures in a
-bundled local VS Code extension and in headless Neovim. They resolve a pinned
-dependency from a local repository, sync the project, check dependency
-navigation, and wait for the deliberate type error. The workflows
-[`vscode.yml`](.github/workflows/vscode.yml) and
-[`clients.yml`](.github/workflows/clients.yml) contain the reproduction commands.
+The installed-client CI checks open the same Maven and Gradle fixtures
+in a bundled local VS Code extension and in headless Neovim. They
+resolve a pinned dependency from a local repository, sync the project,
+check dependency navigation, and wait for the deliberate type error. The
+workflows [`vscode.yml`](.github/workflows/vscode.yml) and
+[`clients.yml`](.github/workflows/clients.yml) contain the reproduction
+commands.
 
 After preparing the corpus with `mise run corpus-prepare` and building
 optimized `vlie` and `vlied` binaries, run
 `cargo xtask bench workspace --files 50000 --out tests/.cache/startup-bench`
-to compare cold and warm indexing with the 10 s and 2 s targets. The benchmark
-prints the indexed file count and measurement conditions. Repeated invocations
-reuse the assembled sources and start with empty measurement caches. The
-default of 100,000 files is for memory measurements.
+to compare cold and warm indexing with the 10 s and 2 s targets. The
+benchmark prints the indexed file count and measurement conditions.
+Repeated invocations reuse the assembled sources and start with empty
+measurement caches. The default of 100,000 files is for memory
+measurements.
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run local checks,
-[WORKFLOW.md](WORKFLOW.md) for issues and pull requests, and
-[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to set up a checkout and run
+local checks, [WORKFLOW.md](WORKFLOW.md) for issues and pull requests,
+and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards.
 The [dependency update policy](WORKFLOW.md#dependency-updates) covers
-Dependabot and security fixes.
-See [CONTRIBUTORS.md](CONTRIBUTORS.md) for the list of authors.
-Report vulnerabilities privately, as the [security policy](SECURITY.md) describes.
+Dependabot and security fixes. See [CONTRIBUTORS.md](CONTRIBUTORS.md)
+for the list of authors. Report vulnerabilities privately, as the
+[security policy](SECURITY.md) describes.
 
-When editing an Agent Skill in `skills/<name>/SKILL.md`, keep its summary under
-60 words and its body at or below 250 lines. Put longer examples in
-`skills/<name>/references/` and write each `vlie` invocation in a fenced `sh`
-or `console` block on one line. Run `cargo test -p vlie --bin vlie skills_check`
-for the focused check. Both `mise run verify-fast` and `mise run verify` select
-the binary tests when skill files change. See the [Agent Skills contract](project/specs/SPC-0750-cli-command-surface.md#agent-skills).
+When editing an Agent Skill in `skills/<name>/SKILL.md`, keep its
+summary under 60 words and its body at or below 250 lines. Put longer
+examples in `skills/<name>/references/` and write each `vlie` invocation
+in a fenced `sh` or `console` block on one line. Run
+`cargo test -p vlie --bin vlie skills_check` for the focused check. Both
+`mise run verify-fast` and `mise run verify` select the binary tests
+when skill files change. See the [Agent Skills contract][agent-skills].
 
 The full CI gate checks server RSS and batch peak RSS on a generated
 50,000-file Java and Kotlin workspace. The check runs locally on Linux
@@ -273,31 +301,33 @@ cargo build --locked --release -p vlie -p vlied -p vlie-bench
 target/release/vlie-bench bench memory --binary target/release/vlie
 ```
 
-Each checkpoint reports the largest Salsa memo families, Salsa's lower-bound
-attributed bytes, and the remaining RSS.
-The server's default memory limit is 1907 MiB. With documents open, it starts
-releasing idle index pages at three quarters of that limit. Set the limit
-with `[analysis].memory_limit` in `.vlie.toml`.
+Each checkpoint reports the largest Salsa memo families, Salsa's
+lower-bound attributed bytes, and the remaining RSS. The server's
+default memory limit is 1907 MiB. With documents open, it starts
+releasing idle index pages at three quarters of that limit. Set the
+limit with `[analysis].memory_limit` in `.vlie.toml`.
 
-Nightly CI also checks interactive latency, full-document formatting, and 5,000-edit memory growth on
-pinned Java and Kotlin corpus projects. With the release benchmark binaries
-built and the corpus project prepared, reproduce the Java check with:
+Nightly CI also checks interactive latency, full-document formatting,
+and 5,000-edit memory growth on pinned Java and Kotlin corpus projects.
+With the release benchmark binaries built and the corpus project
+prepared, reproduce the Java check with:
 
 ```sh
 target/release/vlie-bench bench lsp --project hikaricp --runs 1 --gate
 ```
 
-The same command with `--project kittinunf-result` measures Kotlin. The gate
-writes benchmark records under `target/bench/` and fails on a budget breach.
+The same command with `--project kittinunf-result` measures Kotlin. The
+gate writes benchmark records under `target/bench/` and fails on a
+budget breach.
 
 Release versions carry their stage in a SemVer suffix, such as
 `0.0.2-pre-alpha`, `0.1.0-alpha`, `0.22.0-beta`, or `0.23.0-rc`. Stable
-versions such as `1.0.0` have no suffix. VS Code uses the numeric version in
-its registry and shows the full version in its description, output log,
-and **Vlie: Show Version** command.
+versions such as `1.0.0` have no suffix. VS Code uses the numeric
+version in its registry and shows the full version in its description,
+output log, and **Vlie: Show Version** command.
 
-To run the extension manifest fuzz check locally, install the pinned nightly and
-`cargo-fuzz`, then run the same 30-second check as CI.
+To run the extension manifest fuzz check locally, install the pinned
+nightly and `cargo-fuzz`, then run the same 30-second check as CI.
 
 ```bash
 rustup toolchain install nightly-2026-12-23 --profile minimal
@@ -309,17 +339,21 @@ mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
 ```
 
 Release maintainers can preview patch, minor, or major releases with
-`python3 tools/release-notes.py prepare` and select a specific version with
-`--version 0.1.0-alpha`. See [the release workflow](WORKFLOW.md#releases) for channel
-validation and applying the version updates.
+`python3 tools/release-notes.py prepare` and select a specific version
+with `--version 0.1.0-alpha`. See
+[the release workflow](WORKFLOW.md#releases) for channel validation and
+applying the version updates.
 
-A manual Release workflow run
-smoke tests all eight native builds and the downloaded macOS and Windows
-archives. To run the same check locally with Python 3, use
-`tools/release-smoke.sh <binary>` on Linux or macOS, or
-`./tools/release-smoke.ps1 -Binary <binary>` on Windows.
+A manual Release workflow run smoke tests all eight native builds and
+the downloaded macOS and Windows archives. To run the same check locally
+with Python 3, use `tools/release-smoke.sh <binary>` on Linux or macOS,
+or `./tools/release-smoke.ps1 -Binary <binary>` on Windows.
 
-Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied
-alongside the corresponding assets. Server archives include
-`THIRD-PARTY-NOTICES.txt` at their root, and platform-specific VSIX packages
-include the same file beside the bundled server.
+Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are
+supplied alongside the corresponding assets. Server archives include
+`THIRD-PARTY-NOTICES.txt` at their root, and platform-specific VSIX
+packages include the same file beside the bundled server.
+
+[configuration]: project/specs/SPC-0770-vlie-toml-configuration.md
+[agent-skills]:
+  project/specs/SPC-0750-cli-command-surface.md#agent-skills

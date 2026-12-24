@@ -31,7 +31,9 @@ states:
 
 ## Scope
 
-This specification states what extension code may reach, who might abuse it, how each limit is enforced, and which test checks it. The engine itself is in `SPC-0330`; the bundled Lombok plugin is in `SPC-0331`.
+This specification states what extension code may reach, who might abuse
+it, how each limit is enforced, and which test checks it. The engine
+itself is in `SPC-0330`; the bundled Lombok plugin is in `SPC-0331`.
 
 ## Assets
 
@@ -55,7 +57,17 @@ This specification states what extension code may reach, who might abuse it, how
 
 ## Extension kinds
 
-Starlark processor plugins are the only extension kind the host runs. The host loads no Starlark rule or script entry point, WebAssembly (WASI) component, or downloaded package, and it keeps no extension download, `.cwasm`, or remote-source cache. It has no daemon process: one `vlie check` or `vlie lsp` process owns one Salsa database, and its extension inputs (`ExtensionSet`, `ExtensionConfigFiles`) are fields of that database. `vlie lsp` serves several workspace folders from one database and takes extension selection from the first folder, so an `always = true` plugin of that folder also runs on the other folders' Java classes and reads the configuration files found for them. The extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
+Starlark processor plugins are the only extension kind the host runs.
+The host loads no Starlark rule or script entry point, WebAssembly
+(WASI) component, or downloaded package, and it keeps no extension
+download, `.cwasm`, or remote-source cache. It has no daemon process:
+one `vlie check` or `vlie lsp` process owns one Salsa database, and its
+extension inputs (`ExtensionSet`, `ExtensionConfigFiles`) are fields of
+that database. `vlie lsp` serves several workspace folders from one
+database and takes extension selection from the first folder, so an
+`always = true` plugin of that folder also runs on the other folders'
+Java classes and reads the configuration files found for them. The
+extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
 
 ## Rules for a Starlark processor plugin
 
@@ -72,18 +84,56 @@ Starlark processor plugins are the only extension kind the host runs. The host l
 | A failed call fails that class only (`REQ-8814`, `REQ-1448`)                                                                     | `ExtensionFailure` in the tracked query discards the plugin's members and facts for the class; `ExtensionFailedCheck` reports `J33058` at the class name                                                                                                                                               | `a_failing_extension_reports_at_its_class_and_nothing_else_changes`, `a_failing_plugin_adds_nothing_and_records_its_failure`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | A failed load refuses that extension only (`REQ-8814`)                                                                           | `collect_extensions` evaluates each entry file and returns a `RefusedExtension` naming the directory and the reason; `vlie check` prints it as a warning and `vlie lsp` logs it                                                                                                                        | `an_extension_that_fails_to_evaluate_is_refused_and_named`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-A plugin is disabled by `[extensions].disable` and activated by the rules in `SPC-0330`; an in-project extension replaces a bundled one with the same `id`.
+A plugin is disabled by `[extensions].disable` and activated by the
+rules in `SPC-0330`; an in-project extension replaces a bundled one with
+the same `id`.
 
 ## Accepted exposures
 
-- **Repository-supplied code runs without a trust prompt.** A repository's `.vlie/extensions/` plugin evaluates on that repository's classes. The sandbox, not a prompt, bounds it: it reaches only the inputs above, and any result it gives is an in-process diagnostic or member.
-- **Configuration imports read outside the project.** When a manifest sets `plugin.config_import`, the host reads files that `import` lines name by absolute, `~/`, `<ENV>`, and `archive!/entry` path (`REQ-1498`). The repository's author writes both the plugin and the configuration file, so the plugin receives the text of any file the process can read, such as a file in the home directory, and can return it in `report` messages (1,000 bytes each, any number of them) that appear in output and CI logs. The host bounds the read, not the destination: at most 64 KiB per file and 1,000 files, UTF-8 only, with cycles broken; the read itself stops one byte past the cap; and a file whose content is not the length its metadata reports, such as a `/proc` file, is refused. Nothing is read unless an extension names `config_import`; the bundled Lombok plugin does.
-- **Wall-clock time and single builtin allocations are not metered.** Tick counts (calls and loop iterations) and the peak Starlark heap bound work, so results stay deterministic. Both are checked every 1,000 ticks and when a call ends, so allocation between two checks is not stopped as it happens: one builtin call, such as `"x" * n` or `[0] * n`, allocates its whole result first. Memory that values such as dicts and structs allocate on the native heap is outside the heap count.
-- **Native recursion is bounded by a token count, not measured.** The expression-depth limit is a conservative upper bound on parser and compiler recursion; it counts tokens, so a long chain of short tokens inside it is refused even where the stack would hold it.
-- **In-project plugin sources carry no digest.** Only bundled extensions are compiled in. An in-project `.star` file is read from disk as is, so a local tamper of the repository changes what runs; the sandbox bounds what it can do.
+- **Repository-supplied code runs without a trust prompt.** A
+  repository's `.vlie/extensions/` plugin evaluates on that repository's
+  classes. The sandbox, not a prompt, bounds it: it reaches only the
+  inputs above, and any result it gives is an in-process diagnostic or
+  member.
+- **Configuration imports read outside the project.** When a manifest
+  sets `plugin.config_import`, the host reads files that `import` lines
+  name by absolute, `~/`, `<ENV>`, and `archive!/entry` path
+  (`REQ-1498`). The repository's author writes both the plugin and the
+  configuration file, so the plugin receives the text of any file the
+  process can read, such as a file in the home directory, and can return
+  it in `report` messages (1,000 bytes each, any number of them) that
+  appear in output and CI logs. The host bounds the read, not the
+  destination: at most 64 KiB per file and 1,000 files, UTF-8 only, with
+  cycles broken; the read itself stops one byte past the cap; and a file
+  whose content is not the length its metadata reports, such as a
+  `/proc` file, is refused. Nothing is read unless an extension names
+  `config_import`; the bundled Lombok plugin does.
+- **Wall-clock time and single builtin allocations are not metered.**
+  Tick counts (calls and loop iterations) and the peak Starlark heap
+  bound work, so results stay deterministic. Both are checked every
+  1,000 ticks and when a call ends, so allocation between two checks is
+  not stopped as it happens: one builtin call, such as `"x" * n` or
+  `[0] * n`, allocates its whole result first. Memory that values such
+  as dicts and structs allocate on the native heap is outside the heap
+  count.
+- **Native recursion is bounded by a token count, not measured.** The
+  expression-depth limit is a conservative upper bound on parser and
+  compiler recursion; it counts tokens, so a long chain of short tokens
+  inside it is refused even where the stack would hold it.
+- **In-project plugin sources carry no digest.** Only bundled extensions
+  are compiled in. An in-project `.star` file is read from disk as is,
+  so a local tamper of the repository changes what runs; the sandbox
+  bounds what it can do.
 
 ## Failure paths
 
-- **A rule is broken in a call**: the call fails, none of its output applies, `J33058 ExtensionFailed` is reported at the class name, and other classes, files, and extensions are unaffected.
-- **A rule is broken while the entry file loads** (an unbound name, `load`, a budget overrun, nesting or size over the limit): the extension is refused, `RefusedExtension` names its directory and the reason, `vlie check` prints a warning on stderr, `vlie lsp` logs it, and the other extensions load.
-- **An invalid manifest**: the extension is refused before any of its code runs, in the same way.
+- **A rule is broken in a call**: the call fails, none of its output
+  applies, `J33058 ExtensionFailed` is reported at the class name, and
+  other classes, files, and extensions are unaffected.
+- **A rule is broken while the entry file loads** (an unbound name,
+  `load`, a budget overrun, nesting or size over the limit): the
+  extension is refused, `RefusedExtension` names its directory and the
+  reason, `vlie check` prints a warning on stderr, `vlie lsp` logs it,
+  and the other extensions load.
+- **An invalid manifest**: the extension is refused before any of its
+  code runs, in the same way.

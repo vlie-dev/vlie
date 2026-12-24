@@ -40,21 +40,50 @@ states:
 | State         | **Live**                                                                                                                                       |
 | Owning crates | `vlie-corpus` (`src/corpus/`), `vlie-common` (`src/kotlin_testdata.rs`, `src/fixture.rs`), `vlie-xtask` (`crates/vlied/src/main.rs` forwarder) |
 
-`cargo xtask corpus` (`download`, `dump`, `check`, `compare`, and `toolchains`), pinned upstream tarball fetching, multi-file unit extraction, parallel parse/syntax/round-trip/structural/HIR checking, `tests/corpus-allowlist.json`, the offline `javac` parse-only manifest (`tests/corpus-javac-manifest.json`) with its false-positive, false-negative, and error-position comparison, and `schema_version: 4` JSON reporting are implemented.
+`cargo xtask corpus` (`download`, `dump`, `check`, `compare`, and
+`toolchains`), pinned upstream tarball fetching, multi-file unit
+extraction, parallel parse/syntax/round-trip/structural/HIR checking,
+`tests/corpus-allowlist.json`, the offline `javac` parse-only manifest
+(`tests/corpus-javac-manifest.json`) with its false-positive,
+false-negative, and error-position comparison, and `schema_version: 4`
+JSON reporting are implemented.
 
 ## Scope
 
-This specification owns `cargo xtask corpus` (forwarded by `vlie-xtask` to `vlie-corpus corpus`): downloading pinned Java and Kotlin upstream source corpora into local caches, extracting compilation units, running in-process lexer, parser, syntax-analysis, lossless round-trip, structural, and HIR checks, applying `tests/corpus-allowlist.json`, comparing Java parse verdicts with the `javac` parse-only manifest and generating that manifest offline (`corpus dump`), emitting the JSON report, and comparing two reports (`corpus compare`). The end-to-end `vlie check` project corpus (`check-corpus`) belongs to `SPC-0820`, and the side-by-side compiler oracle (`cargo xtask oracle`) belongs to `SPC-0815`.
+This specification owns `cargo xtask corpus` (forwarded by `vlie-xtask`
+to `vlie-corpus corpus`): downloading pinned Java and Kotlin upstream
+source corpora into local caches, extracting compilation units, running
+in-process lexer, parser, syntax-analysis, lossless round-trip,
+structural, and HIR checks, applying `tests/corpus-allowlist.json`,
+comparing Java parse verdicts with the `javac` parse-only manifest and
+generating that manifest offline (`corpus dump`), emitting the JSON
+report, and comparing two reports (`corpus compare`). The end-to-end
+`vlie check` project corpus (`check-corpus`) belongs to `SPC-0820`, and
+the side-by-side compiler oracle (`cargo xtask oracle`) belongs to
+`SPC-0815`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
 ### Upstream sources and local cache
 
-Upstream sources are never committed or vendored into this repository because they carry GPL and EPL licenses (`REQ-3712`). `cargo xtask corpus download` fetches GitHub source tarballs at pinned release tags or commit SHAs (never moving branch refs). Each source declares its pin as a release tag or a full commit SHA (`Pin` in `mod.rs`); a tag downloads only through `archive/refs/tags/<tag>.tar.gz`, so a branch of the same name fails to download, and a unit test requires every commit pin to be 40 hex digits into gitignored `tests/.cache/java/` and `tests/.cache/kotlin/` (`crates/vlie-corpus/src/corpus/mod.rs`, `download.rs`) (`REQ-8120`):
+Upstream sources are never committed or vendored into this repository
+because they carry GPL and EPL licenses (`REQ-3712`).
+`cargo xtask corpus download` fetches GitHub source tarballs at pinned
+release tags or commit SHAs (never moving branch refs). Each source
+declares its pin as a release tag or a full commit SHA (`Pin` in
+`mod.rs`); a tag downloads only through
+`archive/refs/tags/<tag>.tar.gz`, so a branch of the same name fails to
+download, and a unit test requires every commit pin to be 40 hex digits
+into gitignored `tests/.cache/java/` and `tests/.cache/kotlin/`
+(`crates/vlie-corpus/src/corpus/mod.rs`, `download.rs`) (`REQ-8120`):
 
 | Language | Repository                    | Cache prefix   | Pinned ref                                 | Extracted paths                                                                                                      |
 | -------- | ----------------------------- | -------------- | ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------- |
@@ -64,11 +93,24 @@ Upstream sources are never committed or vendored into this repository because th
 | Java     | `spring-projects/spring-boot` | `spring-boot/` | `v3.3.0`                                   | `spring-boot-project/spring-boot/src/test/java`, `spring-boot-project/spring-boot-autoconfigure/src/test/java`       |
 | Kotlin   | Upstream Kotlin compiler      | _(cache root)_ | `v2.4.0`                                   | `compiler/testData`                                                                                                  |
 
-After extracting each source, `download.rs` writes `.vlie-corpus-ref-<owner>-<repo>` in `tests/.cache/<lang>/`. A repeat download skips any source whose marker already matches its pinned `git_ref`. A source whose marker differs is extracted into a `.vlie-corpus-staging-<lang>-<owner>-<repo>` directory beside `tests/.cache/<lang>/` (outside every scanned language root, and removed when extraction fails), the marker is removed, and the files the source owns (its `name` directory, or for an unnamed source the first path component of each of its paths) are replaced by the staged tree before the new marker is written. The cache then holds exactly the files of the pinned ref, and an interrupted replacement is fetched again.
+After extracting each source, `download.rs` writes
+`.vlie-corpus-ref-<owner>-<repo>` in `tests/.cache/<lang>/`. A repeat
+download skips any source whose marker already matches its pinned
+`git_ref`. A source whose marker differs is extracted into a
+`.vlie-corpus-staging-<lang>-<owner>-<repo>` directory beside
+`tests/.cache/<lang>/` (outside every scanned language root, and removed
+when extraction fails), the marker is removed, and the files the source
+owns (its `name` directory, or for an unnamed source the first path
+component of each of its paths) are replaced by the staged tree before
+the new marker is written. The cache then holds exactly the files of the
+pinned ref, and an interrupted replacement is fetched again.
 
 ### Command surface and `mise` tasks
 
-One `cargo xtask corpus` entry point drives every conformance subcommand (`REQ-8936`), forwarding to `vlie-corpus corpus` (`crates/vlie-xtask/src/main.rs`, `crates/vlie-corpus/src/corpus/mod.rs`):
+One `cargo xtask corpus` entry point drives every conformance subcommand
+(`REQ-8936`), forwarding to `vlie-corpus corpus`
+(`crates/vlie-xtask/src/main.rs`,
+`crates/vlie-corpus/src/corpus/mod.rs`):
 
 ```text
 cargo xtask corpus download [java|kotlin|all]
@@ -78,12 +120,68 @@ cargo xtask corpus compare <baseline.json> <candidate.json>
 cargo xtask corpus toolchains
 ```
 
-- `path` accepts an absolute path, a path prefixed with `tests/.cache/`, or a path relative to the cache with the `java/` or `kotlin/` root prefix. Explicit absolute paths work even when `tests/.cache/` does not exist. Both forms resolve to the same allowlist paths and stale-entry scope for a given corpus file or directory. External sources keep their absolute paths in the report and have no cache-relative allowlist.
-- `dump` (`crates/vlie-corpus/src/corpus/dump.rs`) writes the `javac` parse-only manifest (see below) for every `.java` file of the Java cache to `--out`, which defaults to `tests/corpus-javac-manifest.json`. It is the only subcommand that starts a JVM, runs `tools/javac-parse-manifest/JavacParseManifest.java` on the `java` on `PATH`, and fails with an actionable error when the Java cache or a JDK is missing (`REQ-7080`).
+- `path` accepts an absolute path, a path prefixed with `tests/.cache/`,
+  or a path relative to the cache with the `java/` or `kotlin/` root
+  prefix. Explicit absolute paths work even when `tests/.cache/` does
+  not exist. Both forms resolve to the same allowlist paths and
+  stale-entry scope for a given corpus file or directory. External
+  sources keep their absolute paths in the report and have no
+  cache-relative allowlist.
+- `dump` (`crates/vlie-corpus/src/corpus/dump.rs`) writes the `javac`
+  parse-only manifest (see below) for every `.java` file of the Java
+  cache to `--out`, which defaults to
+  `tests/corpus-javac-manifest.json`. It is the only subcommand that
+  starts a JVM, runs
+  `tools/javac-parse-manifest/JavacParseManifest.java` on the `java` on
+  `PATH`, and fails with an actionable error when the Java cache or a
+  JDK is missing (`REQ-7080`).
 - `--json-out` defaults to `tests/.cache/corpus-report.json`.
-- `--failures-dir` defaults to `tests/.cache/corpus-failures`. After a project's HIR failures are attached, `check_project` brings the files of each reported unit in line with its final result (`check/failures.rs`). A unit with a round-trip failure or any `structural_failures` entry (CST checks and the `hir_unexpected_missing:` and `hir_arena_violation:` entries) gets `<project>__<unit>-<hash>.source` (the unit's source), `.reconstructed` (the text the tree reconstructs, only for a round-trip failure; removed otherwise), and `.failures.txt` (one failure message per line). A unit that passes has its own files removed, and a run that finds no failure creates no directory. The JSON report carries only the failure messages; the artifacts carry the text. A write error is a warning that does not fail the check (`REQ-8938`).
-- `corpus compare` (`crates/vlie-corpus/src/corpus/compare.rs`) loads two reports through `StoredReport` (`check/stored.rs`) and prints `mismatches: <baseline> -> <candidate> (net <delta>)`, each newly failing unit, and each failing baseline unit missing from the candidate (`REQ-7918`). `StoredReport::parse` requires `schema_version` (which must equal the writer's `4`), `totals`, `projects`, and every compared field, so malformed JSON, a file that is not a report, a renamed field, or another schema version is an error rather than a clean report. A mismatch is any of `totals.failed_units`, `totals.panics`, `totals.read_errors`, `totals.hir_unexpected_missing`, and `totals.hir_arena_violations`. Failures are keyed by `(project path, unit name)`: a round-trip or structural failure (including HIR failures attached to the unit), a unit panic, a HIR panic (its `<unit>/<function>` label resolves to the longest unit name that prefixes it), or a read error (empty unit name). A project's HIR violations that no unit carries are keyed as `<hir>`. A unit is newly failing when it fails in the candidate but not in the baseline, including a unit absent from the baseline. A baseline-failing unit that the candidate does not cover counts as missing, so a report from a narrower scan cannot pass. The command exits non-zero on any newly failing or missing unit, and when the candidate's mismatch count is not strictly lower than the baseline's; two reports with zero mismatches pass because there is nothing to reduce.
-- `corpus toolchains` installs JDK majors `8, 11, 17, 21, 24, 25, 26, 27` through `mise` (Temurin, falling back to Zulu). It next installs `gradle@8.14.2`, trying `gradle@8` if that installation fails. If neither installs or `mise where` cannot locate the successful installation, the command fails before touching Maven toolchains. Otherwise it merges missing JDKs into `~/.m2/toolchains.xml` and backs up an existing file before writing (`crates/vlie-corpus/src/corpus/toolchains.rs`).
+- `--failures-dir` defaults to `tests/.cache/corpus-failures`. After a
+  project's HIR failures are attached, `check_project` brings the files
+  of each reported unit in line with its final result
+  (`check/failures.rs`). A unit with a round-trip failure or any
+  `structural_failures` entry (CST checks and the
+  `hir_unexpected_missing:` and `hir_arena_violation:` entries) gets
+  `<project>__<unit>-<hash>.source` (the unit's source),
+  `.reconstructed` (the text the tree reconstructs, only for a
+  round-trip failure; removed otherwise), and `.failures.txt` (one
+  failure message per line). A unit that passes has its own files
+  removed, and a run that finds no failure creates no directory. The
+  JSON report carries only the failure messages; the artifacts carry the
+  text. A write error is a warning that does not fail the check
+  (`REQ-8938`).
+- `corpus compare` (`crates/vlie-corpus/src/corpus/compare.rs`) loads
+  two reports through `StoredReport` (`check/stored.rs`) and prints
+  `mismatches: <baseline> -> <candidate> (net <delta>)`, each newly
+  failing unit, and each failing baseline unit missing from the
+  candidate (`REQ-7918`). `StoredReport::parse` requires
+  `schema_version` (which must equal the writer's `4`), `totals`,
+  `projects`, and every compared field, so malformed JSON, a file that
+  is not a report, a renamed field, or another schema version is an
+  error rather than a clean report. A mismatch is any of
+  `totals.failed_units`, `totals.panics`, `totals.read_errors`,
+  `totals.hir_unexpected_missing`, and `totals.hir_arena_violations`.
+  Failures are keyed by `(project path, unit name)`: a round-trip or
+  structural failure (including HIR failures attached to the unit), a
+  unit panic, a HIR panic (its `<unit>/<function>` label resolves to the
+  longest unit name that prefixes it), or a read error (empty unit
+  name). A project's HIR violations that no unit carries are keyed as
+  `<hir>`. A unit is newly failing when it fails in the candidate but
+  not in the baseline, including a unit absent from the baseline. A
+  baseline-failing unit that the candidate does not cover counts as
+  missing, so a report from a narrower scan cannot pass. The command
+  exits non-zero on any newly failing or missing unit, and when the
+  candidate's mismatch count is not strictly lower than the baseline's;
+  two reports with zero mismatches pass because there is nothing to
+  reduce.
+- `corpus toolchains` installs JDK majors
+  `8, 11, 17, 21, 24, 25, 26, 27` through `mise` (Temurin, falling back
+  to Zulu). It next installs `gradle@8.14.2`, trying `gradle@8` if that
+  installation fails. If neither installs or `mise where` cannot locate
+  the successful installation, the command fails before touching Maven
+  toolchains. Otherwise it merges missing JDKs into
+  `~/.m2/toolchains.xml` and backs up an existing file before writing
+  (`crates/vlie-corpus/src/corpus/toolchains.rs`).
 
 | `mise` task                                      | Underlying command                                                 | Purpose                                                        |
 | ------------------------------------------------ | ------------------------------------------------------------------ | -------------------------------------------------------------- |
@@ -96,7 +194,8 @@ cargo xtask corpus toolchains
 
 ### Project and unit extraction
 
-`crates/vlie-corpus/src/corpus/check_common.rs` builds a `CorpusProject` for each scanned `.java` or `.kt` file:
+`crates/vlie-corpus/src/corpus/check_common.rs` builds a `CorpusProject`
+for each scanned `.java` or `.kt` file:
 
 ```rust
 pub(crate) struct CorpusProject {
@@ -115,37 +214,117 @@ pub(crate) struct SourceUnit {
 
 Extraction rules:
 
-- Directory scans (`collect_files`) walk only `.kt` files under `tests/.cache/kotlin/` and `.java` files under `tests/.cache/java/`. An absolute directory outside the cache selects both extensions recursively within that directory. A directory inside the cache must be the cache itself or fall under a language root. Directory traversal errors fail the scan. Passing a file with another extension (such as `.kts`) explicitly sets `skipped_reason: Some("unsupported file extension: <ext>")`.
-- Unreadable files record `skipped_reason: Some("read error: <err>")`, which increments `totals.read_errors` and fails the run (`REQ-3700`). Readable files containing non-UTF-8 byte sequences decode lossily with `U+FFFD` replacement, matching `vlie-vfs`, rather than failing as read errors.
-- Both `.java` and `.kt` files first check Vlie's `// ===== file: <name> =====` multi-file fixture markers (`vlie_common::split_multi_file_fixture`).
-- Otherwise, files are split via `vlie_common::split_kotlin_testdata_sections` (shared with `vlie-oracle`):
-- **Single `.java` file (no markers):** one `Language::Java` unit named by the file basename.
-- **Single `.kt` file (no markers):** one `Language::Kotlin` unit named `"file"` after stripping inline `<!TAG!>...<!>` diagnostic markers via `vlie_common::strip_kotlin_diagnostic_markers`.
-- **Multi-section `.kt` bundle (`// FILE:` / `// MODULE:`):** `.java` sections become `Language::Java` units verbatim; `.kt` and `MODULE:<name>` sections become `Language::Kotlin` units with diagnostic markers stripped; `.kts` sections and other extensions (such as `.js`) are dropped (`REQ-8941`). If no units remain, the project is skipped as `"kts-only-bundle"`. If every remaining unit is Java, the project is skipped as `"all-java-bundle"`.
-- **Multi-section `.java` file (`// FILE:`):** `.kts` sections are dropped; `.kt` sections become `Language::Kotlin` units and other sections become `Language::Java` units.
+- Directory scans (`collect_files`) walk only `.kt` files under
+  `tests/.cache/kotlin/` and `.java` files under `tests/.cache/java/`.
+  An absolute directory outside the cache selects both extensions
+  recursively within that directory. A directory inside the cache must
+  be the cache itself or fall under a language root. Directory traversal
+  errors fail the scan. Passing a file with another extension (such as
+  `.kts`) explicitly sets
+  `skipped_reason: Some("unsupported file extension: <ext>")`.
+- Unreadable files record `skipped_reason: Some("read error: <err>")`,
+  which increments `totals.read_errors` and fails the run (`REQ-3700`).
+  Readable files containing non-UTF-8 byte sequences decode lossily with
+  `U+FFFD` replacement, matching `vlie-vfs`, rather than failing as read
+  errors.
+- Both `.java` and `.kt` files first check Vlie's
+  `// ===== file: <name> =====` multi-file fixture markers
+  (`vlie_common::split_multi_file_fixture`).
+- Otherwise, files are split via
+  `vlie_common::split_kotlin_testdata_sections` (shared with
+  `vlie-oracle`):
+- **Single `.java` file (no markers):** one `Language::Java` unit named
+  by the file basename.
+- **Single `.kt` file (no markers):** one `Language::Kotlin` unit named
+  `"file"` after stripping inline `<!TAG!>...<!>` diagnostic markers via
+  `vlie_common::strip_kotlin_diagnostic_markers`.
+- **Multi-section `.kt` bundle (`// FILE:` / `// MODULE:`):** `.java`
+  sections become `Language::Java` units verbatim; `.kt` and
+  `MODULE:<name>` sections become `Language::Kotlin` units with
+  diagnostic markers stripped; `.kts` sections and other extensions
+  (such as `.js`) are dropped (`REQ-8941`). If no units remain, the
+  project is skipped as `"kts-only-bundle"`. If every remaining unit is
+  Java, the project is skipped as `"all-java-bundle"`.
+- **Multi-section `.java` file (`// FILE:`):** `.kts` sections are
+  dropped; `.kt` sections become `Language::Kotlin` units and other
+  sections become `Language::Java` units.
 
-- Every downstream check dispatches on `SourceUnit.language`, never on `CorpusProject.language` (`REQ-3702`). Projects are sorted lexicographically by `path` before reporting.
+- Every downstream check dispatches on `SourceUnit.language`, never on
+  `CorpusProject.language` (`REQ-3702`). Projects are sorted
+  lexicographically by `path` before reporting.
 
 ### Unified check pipeline
 
-`crates/vlie-corpus/src/corpus/check/mod.rs` runs projects in parallel on an owned Rayon thread pool sized with `vlie_common::depth::stack_size`, executing units within each project sequentially:
+`crates/vlie-corpus/src/corpus/check/mod.rs` runs projects in parallel
+on an owned Rayon thread pool sized with
+`vlie_common::depth::stack_size`, executing units within each project
+sequentially:
 
-1. **Project-level HIR lowering (`crates/vlie-corpus/src/corpus/check/hir.rs`):** Builds one `vlie_salsa::TestDb`, registers every Java and Kotlin unit in document order, seals the workspace, and collects every class method, constructor, and top-level Kotlin function via `vlie_def::queries::item_tree` (per-unit item-tree collection and per-function `vlie_hir::function_body` both run inside `catch_salsa_panic`, which isolates panics while re-raising non-`PropagatedPanic` Salsa cancellations):
+1. **Project-level HIR lowering
+   (`crates/vlie-corpus/src/corpus/check/hir.rs`):** Builds one
+   `vlie_salsa::TestDb`, registers every Java and Kotlin unit in
+   document order, seals the workspace, and collects every class method,
+   constructor, and top-level Kotlin function via
+   `vlie_def::queries::item_tree` (per-unit item-tree collection and
+   per-function `vlie_hir::function_body` both run inside
+   `catch_salsa_panic`, which isolates panics while re-raising
+   non-`PropagatedPanic` Salsa cancellations):
 
-- Panics during item-tree collection or `function_body` lowering record a `FilePanic` in `hir_panics` and leave subsequent units checked.
-- `Expr::Missing` nodes are tolerated only when `source_map.expr_map_back` maps them to `SyntaxKind::ERROR` (`REQ-2606`); any other `Expr::Missing` counts as `hir_unexpected_missing` and appends a `hir_unexpected_missing:` entry to the unit's `structural_failures`.
-- `vlie_hir::validate_body(&result.body)` checks HIR arena invariants (index bounds and the `Expr::SafeCall` target variant); failures count as `hir_arena_violations` and append `hir_arena_violation:` entries to the unit's `structural_failures`.
+- Panics during item-tree collection or `function_body` lowering record
+  a `FilePanic` in `hir_panics` and leave subsequent units checked.
+- `Expr::Missing` nodes are tolerated only when
+  `source_map.expr_map_back` maps them to `SyntaxKind::ERROR`
+  (`REQ-2606`); any other `Expr::Missing` counts as
+  `hir_unexpected_missing` and appends a `hir_unexpected_missing:` entry
+  to the unit's `structural_failures`.
+- `vlie_hir::validate_body(&result.body)` checks HIR arena invariants
+  (index bounds and the `Expr::SafeCall` target variant); failures count
+  as `hir_arena_violations` and append `hir_arena_violation:` entries to
+  the unit's `structural_failures`.
 
-1. **Per-unit parse and checks (`check_unit`, `crates/vlie-corpus/src/corpus/check/unit.rs`):**
+1. **Per-unit parse and checks (`check_unit`,
+   `crates/vlie-corpus/src/corpus/check/unit.rs`):**
 
-- Runs each unit's checks inside `std::panic::catch_unwind` (`isolate_unit`); a panic records a `FilePanic` with stage `"unit"` in `project.unit_panics` instead of a unit report, counts in `totals.panics` and `totals.units`, and leaves the project's other units checked (`REQ-3700`).
-- Parses each unit in `ParseMode::Full` using `parse_java_module` (for `module-info.java` or `*/module-info.java`), `parse_java`, or `parse_kotlin`.
-- Collects diagnostics from the lexer, parser, CST syntax analysis (`vlie_parser::analysis::run_checks` over every built-in syntax check with default `TargetVersions`, whatever the check's default state, so opt-in checks still run and are counted in `totals.opt_in_diagnostics`), and HIR lowering. Each `DiagnosticRecord` carries the producing pass (`lexer`, `parser`, `syntax_analysis`, or `hir_lowering`). Lexer diagnostics are absent from `parse.errors()`. The Java parser suppresses errors that a lexer fault explains (`SPC-0430`).
-- Counts the `ERROR` nodes of the tree (`UnitReport.error_nodes`). When a unit has any, no lexer or parser error, and no blanket `"diagnostics"` allowlist entry (`Allowlist::suppresses_diagnostics` with no code), it appends `<n> ERROR node(s) in a unit without a lexer or parser error` to the unit's `structural_failures` (`REQ-8122`).
-- Records `first_parse_error`, the earliest lexer or parser error-severity offset before allowlist suppression, and `parse_errors_allowlisted` when an allowlist entry withholds every such error.
-- **Round-trip check (`REQ-8079`):** Verifies `root.text.to_string == unit.source`, recording the first differing byte offset in `roundtrip_failure` on mismatch. Every token of a Kotlin corpus unit stays in the tree, so a Kotlin unit's text round-trips (`REQ-8016`).
-- **Structural checks (`structural.rs`):** Verifies CST range contiguity (`check_contiguity`), token monotonicity (`check_monotonicity`), and trivia-node hierarchy (`check_hierarchy`, rejecting trivia kinds as composite nodes).
-- Merges HIR diagnostics into the unit's `diagnostics` list, then partitions out any diagnostic suppressed by the allowlist (`"diagnostics"` or code-specific `"diagnostics:<CODE>"`) and records the suppressed count in `UnitReport.diagnostics_suppressed`.
+- Runs each unit's checks inside `std::panic::catch_unwind`
+  (`isolate_unit`); a panic records a `FilePanic` with stage `"unit"` in
+  `project.unit_panics` instead of a unit report, counts in
+  `totals.panics` and `totals.units`, and leaves the project's other
+  units checked (`REQ-3700`).
+- Parses each unit in `ParseMode::Full` using `parse_java_module` (for
+  `module-info.java` or `*/module-info.java`), `parse_java`, or
+  `parse_kotlin`.
+- Collects diagnostics from the lexer, parser, CST syntax analysis
+  (`vlie_parser::analysis::run_checks` over every built-in syntax check
+  with default `TargetVersions`, whatever the check's default state, so
+  opt-in checks still run and are counted in
+  `totals.opt_in_diagnostics`), and HIR lowering. Each
+  `DiagnosticRecord` carries the producing pass (`lexer`, `parser`,
+  `syntax_analysis`, or `hir_lowering`). Lexer diagnostics are absent
+  from `parse.errors()`. The Java parser suppresses errors that a lexer
+  fault explains (`SPC-0430`).
+- Counts the `ERROR` nodes of the tree (`UnitReport.error_nodes`). When
+  a unit has any, no lexer or parser error, and no blanket
+  `"diagnostics"` allowlist entry (`Allowlist::suppresses_diagnostics`
+  with no code), it appends
+  `<n> ERROR node(s) in a unit without a lexer or parser error` to the
+  unit's `structural_failures` (`REQ-8122`).
+- Records `first_parse_error`, the earliest lexer or parser
+  error-severity offset before allowlist suppression, and
+  `parse_errors_allowlisted` when an allowlist entry withholds every
+  such error.
+- **Round-trip check (`REQ-8079`):** Verifies
+  `root.text.to_string == unit.source`, recording the first differing
+  byte offset in `roundtrip_failure` on mismatch. Every token of a
+  Kotlin corpus unit stays in the tree, so a Kotlin unit's text
+  round-trips (`REQ-8016`).
+- **Structural checks (`structural.rs`):** Verifies CST range contiguity
+  (`check_contiguity`), token monotonicity (`check_monotonicity`), and
+  trivia-node hierarchy (`check_hierarchy`, rejecting trivia kinds as
+  composite nodes).
+- Merges HIR diagnostics into the unit's `diagnostics` list, then
+  partitions out any diagnostic suppressed by the allowlist
+  (`"diagnostics"` or code-specific `"diagnostics:<CODE>"`) and records
+  the suppressed count in `UnitReport.diagnostics_suppressed`.
 
 | Check                                  | Fails `corpus check`? | Reported field(s)                                                                                                                                                   |
 | -------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -161,15 +340,65 @@ Extraction rules:
 | `javac` false negatives                | No (counted only)     | `totals.javac_false_negatives`, `project.javac`                                                                                                                     |
 | `javac` position mismatches            | No (counted only)     | `totals.javac_position_mismatches`, `project.javac`                                                                                                                 |
 
-Upstream compiler test suites intentionally include invalid source files. `corpus check` reports their diagnostics without failing the command (`REQ-3701`), with two exceptions: a lexer or parser error on a Java file `javac` accepts that no allowlist entry lists (`REQ-8078`), and an `ERROR` node in a unit that has no lexer or parser error and no blanket `diagnostics` allowlist entry (`REQ-8122`). A unit with a round-trip failure, structural failures, an unexplained `ERROR` node, or any combination counts once in `totals.failed_units`. `totals.diagnostic_files` counts every file (project) with at least one unsuppressed diagnostic at any severity that a default compiler run reports (descriptor `enabled_by_default()`; the measure `REQ-3713` targets at zero), while `totals.diagnostic_error_files` counts files with at least one such error-severity diagnostic. An unsuppressed diagnostic whose descriptor is off by default (an off-by-default `javac` lint such as dangling doc comments, or an option-gated `-Xdoclint` diagnostic) counts in `totals.opt_in_diagnostics` and its file in `totals.opt_in_diagnostic_files` instead, never in `diagnostics`, `diagnostic_files`, or `diagnostic_error_files`; a file with both kinds counts once in each file total. The text report prints the opt-in totals on their own line, and `corpus compare` never treats them as a mismatch. Any source read error, panic, failed unit, HIR panic, unexpected `Missing`, HIR arena violation, or `javac` false positive causes the command to exit non-zero (`REQ-3700`, `REQ-8078`, `REQ-8122`, `REQ-8176`). A Kotlin or Java file that Vlie parses with an `ERROR` node and no lexer or parser error is a parser fault, so it fails the check until the parser is fixed or the file is listed as intentionally invalid.
+Upstream compiler test suites intentionally include invalid source
+files. `corpus check` reports their diagnostics without failing the
+command (`REQ-3701`), with two exceptions: a lexer or parser error on a
+Java file `javac` accepts that no allowlist entry lists (`REQ-8078`),
+and an `ERROR` node in a unit that has no lexer or parser error and no
+blanket `diagnostics` allowlist entry (`REQ-8122`). A unit with a
+round-trip failure, structural failures, an unexplained `ERROR` node, or
+any combination counts once in `totals.failed_units`.
+`totals.diagnostic_files` counts every file (project) with at least one
+unsuppressed diagnostic at any severity that a default compiler run
+reports (descriptor `enabled_by_default()`; the measure `REQ-3713`
+targets at zero), while `totals.diagnostic_error_files` counts files
+with at least one such error-severity diagnostic. An unsuppressed
+diagnostic whose descriptor is off by default (an off-by-default `javac`
+lint such as dangling doc comments, or an option-gated `-Xdoclint`
+diagnostic) counts in `totals.opt_in_diagnostics` and its file in
+`totals.opt_in_diagnostic_files` instead, never in `diagnostics`,
+`diagnostic_files`, or `diagnostic_error_files`; a file with both kinds
+counts once in each file total. The text report prints the opt-in totals
+on their own line, and `corpus compare` never treats them as a mismatch.
+Any source read error, panic, failed unit, HIR panic, unexpected
+`Missing`, HIR arena violation, or `javac` false positive causes the
+command to exit non-zero (`REQ-3700`, `REQ-8078`, `REQ-8122`,
+`REQ-8176`). A Kotlin or Java file that Vlie parses with an `ERROR` node
+and no lexer or parser error is a parser fault, so it fails the check
+until the parser is fixed or the file is listed as intentionally
+invalid.
 
 ### `javac` parse-only manifest
 
-`tests/corpus-javac-manifest.json` records which Java files of the pinned sources `javac` rejects while parsing (`REQ-8078`, `REQ-8080`). `corpus dump` produces it offline from a Java cache whose `.vlie-corpus-ref-*` records all equal the pinned refs (otherwise it fails and asks for `corpus download java`), parsing the files in sorted path order: `JavacParseManifest.java` parses each file through `JavacTask.parse()` on the running JDK with `--release` set to that JDK's feature release and preview features enabled, so a preview construct is judged by its syntax. javac runs with `-Xmaxerrs` raised to `Integer.MAX_VALUE`, so a batch of files never loses rejections after the default 100 errors. It prints each rejected file's earliest syntax error as a UTF-8 byte offset with its `javac` diagnostic key. The manifest holds `schema_version` (`1`), `java_release`, the number of parsed `files`, `sources` (each pinned Java repository and `git_ref`), and `rejected` (sorted `path`, `position`, `key` entries); a file not listed is accepted. `corpus check` and `vlie check` never start a JVM (`REQ-7080`, `REQ-7081`).
+`tests/corpus-javac-manifest.json` records which Java files of the
+pinned sources `javac` rejects while parsing (`REQ-8078`, `REQ-8080`).
+`corpus dump` produces it offline from a Java cache whose
+`.vlie-corpus-ref-*` records all equal the pinned refs (otherwise it
+fails and asks for `corpus download java`), parsing the files in sorted
+path order: `JavacParseManifest.java` parses each file through
+`JavacTask.parse()` on the running JDK with `--release` set to that
+JDK's feature release and preview features enabled, so a preview
+construct is judged by its syntax. javac runs with `-Xmaxerrs` raised to
+`Integer.MAX_VALUE`, so a batch of files never loses rejections after
+the default 100 errors. It prints each rejected file's earliest syntax
+error as a UTF-8 byte offset with its `javac` diagnostic key. The
+manifest holds `schema_version` (`1`), `java_release`, the number of
+parsed `files`, `sources` (each pinned Java repository and `git_ref`),
+and `rejected` (sorted `path`, `position`, `key` entries); a file not
+listed is accepted. `corpus check` and `vlie check` never start a JVM
+(`REQ-7080`, `REQ-7081`).
 
-`corpus check` loads the manifest through `JavacManifest::load` (`crates/vlie-corpus/src/corpus/check/javac.rs`) before scanning. A missing, malformed, or unsupported manifest, an entry outside `java/`, or `sources` that differ from the pinned `upstream_sources("java")` refs is an error, so the manifest must be regenerated whenever a pinned Java source moves.
+`corpus check` loads the manifest through `JavacManifest::load`
+(`crates/vlie-corpus/src/corpus/check/javac.rs`) before scanning. A
+missing, malformed, or unsupported manifest, an entry outside `java/`,
+or `sources` that differ from the pinned `upstream_sources("java")` refs
+is an error, so the manifest must be regenerated whenever a pinned Java
+source moves.
 
-For each project under `java/` whose single unit holds the whole text of the `.java` file (`CorpusProject::whole_java_file`; bundles split into sections are not compared), Vlie's verdict is the earliest lexer or parser error offset of that unit. The outcome is:
+For each project under `java/` whose single unit holds the whole text of
+the `.java` file (`CorpusProject::whole_java_file`; bundles split into
+sections are not compared), Vlie's verdict is the earliest lexer or
+parser error offset of that unit. The outcome is:
 
 | Outcome                      | Condition                                                                                               |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------- |
@@ -179,13 +408,23 @@ For each project under `java/` whose single unit holds the whole text of the `.j
 | `false_negative`             | Vlie reports no parse error on a file `javac` rejects                                                   |
 | `position_mismatch`          | Both reject and the first error offsets are more than 50 bytes apart                                    |
 
-`corpus check` prints the files of `false_positive` and of `allowlisted_false_positive` (each with the allowlist `match` that lists it, from `JavacComparison.allowlist_entry`), so a listed file is never hidden. A file `javac` accepts is listed with an exact-path entry, never with a prefix entry that could also cover a valid file.
+`corpus check` prints the files of `false_positive` and of
+`allowlisted_false_positive` (each with the allowlist `match` that lists
+it, from `JavacComparison.allowlist_entry`), so a listed file is never
+hidden. A file `javac` accepts is listed with an exact-path entry, never
+with a prefix entry that could also cover a valid file.
 
-The 50-byte tolerance is a reporting threshold on files both parsers reject; it never excuses a parse error on a file `javac` accepts (`REQ-8080`). `false_positive` fails the check, so no Java file `javac` accepts may carry a Vlie parse error unless the allowlist lists it with a reason (`REQ-8078`). `false_negative` and `position_mismatch` are counted and listed in the report without failing the check.
+The 50-byte tolerance is a reporting threshold on files both parsers
+reject; it never excuses a parse error on a file `javac` accepts
+(`REQ-8080`). `false_positive` fails the check, so no Java file `javac`
+accepts may carry a Vlie parse error unless the allowlist lists it with
+a reason (`REQ-8078`). `false_negative` and `position_mismatch` are
+counted and listed in the report without failing the check.
 
 ### Allowlist
 
-`Allowlist::load` (`crates/vlie-corpus/src/corpus/check/report.rs`) reads `tests/corpus-allowlist.json` (`REQ-3718`):
+`Allowlist::load` (`crates/vlie-corpus/src/corpus/check/report.rs`)
+reads `tests/corpus-allowlist.json` (`REQ-3718`):
 
 ```json
 {
@@ -201,23 +440,69 @@ The 50-byte tolerance is a reporting threshold on files both parsers reject; it 
 }
 ```
 
-- `match` is either a non-empty exact path string or `{ "prefix": "..." }` (non-empty) relative to `tests/.cache/` with forward slashes and the language root (`java/` or `kotlin/`). Each path component must be nonempty and cannot be `.` or `..`. A prefix can end in `/`, including the root alone.
+- `match` is either a non-empty exact path string or
+  `{ "prefix": "..." }` (non-empty) relative to `tests/.cache/` with
+  forward slashes and the language root (`java/` or `kotlin/`). Each
+  path component must be nonempty and cannot be `.` or `..`. A prefix
+  can end in `/`, including the root alone.
 - `unit` optionally restricts an entry to one `SourceUnit.name`.
-- `suppress` is a non-empty list whose entries are `"diagnostics"` or `"diagnostics:<CODE>"` (for example `"diagnostics:J15016"`).
-- Exact-path entries take precedence over prefix entries regardless of definition order; among entries of the same kind, the first defined wins (`REQ-3709`).
-- `Allowlist::load` returns an error, and `corpus check` exits non-zero before scanning, when the file is unreadable, fails strict schema validation (`schema_version` must be `1`, `entries` is required, unknown fields are rejected, `match`/`suppress`/`reason` must be non-empty and valid), or holds an entry whose `reason` is missing, empty, or whitespace-only (`REQ-3708`); a broken allowlist never degrades into an empty one.
-- After checking, `Allowlist::warn_stale` prints a warning to stderr for every entry whose `match` matched no project in the scan although the scan covered its path (`REQ-3710`). A scoped run (`corpus check <path>`) distinguishes single-file scopes (exact equality against that file path, plus prefix entries covering that file) from directory scopes (entries under the directory or prefixes covering it), so entries elsewhere in the corpus — including files sharing a filename prefix such as `A.java.java` when checking `A.java` — are never reported as stale.
-- Confirmed intentionally invalid upstream files are listed with a `reason` so triage never treats their diagnostics as false positives (`REQ-7852`, `REQ-3713`).
+- `suppress` is a non-empty list whose entries are `"diagnostics"` or
+  `"diagnostics:<CODE>"` (for example `"diagnostics:J15016"`).
+- Exact-path entries take precedence over prefix entries regardless of
+  definition order; among entries of the same kind, the first defined
+  wins (`REQ-3709`).
+- `Allowlist::load` returns an error, and `corpus check` exits non-zero
+  before scanning, when the file is unreadable, fails strict schema
+  validation (`schema_version` must be `1`, `entries` is required,
+  unknown fields are rejected, `match`/`suppress`/`reason` must be
+  non-empty and valid), or holds an entry whose `reason` is missing,
+  empty, or whitespace-only (`REQ-3708`); a broken allowlist never
+  degrades into an empty one.
+- After checking, `Allowlist::warn_stale` prints a warning to stderr for
+  every entry whose `match` matched no project in the scan although the
+  scan covered its path (`REQ-3710`). A scoped run
+  (`corpus check <path>`) distinguishes single-file scopes (exact
+  equality against that file path, plus prefix entries covering that
+  file) from directory scopes (entries under the directory or prefixes
+  covering it), so entries elsewhere in the corpus — including files
+  sharing a filename prefix such as `A.java.java` when checking `A.java`
+  — are never reported as stale.
+- Confirmed intentionally invalid upstream files are listed with a
+  `reason` so triage never treats their diagnostics as false positives
+  (`REQ-7852`, `REQ-3713`).
 
 ### JSON report (`schema_version: 4`)
 
 `write_json_report` writes pretty-printed JSON with:
 
 - `schema_version`: `4`.
-- `totals`: `projects`, `projects_skipped`, `units`, `units_skipped`, `read_errors`, `panics` (unit panics plus HIR panics), `failed_units`, `diagnostics`, `diagnostics_suppressed`, `diagnostic_files`, `diagnostic_error_files`, `opt_in_diagnostics`, `opt_in_diagnostic_files`, `hir_functions`, `hir_panics`, `hir_unexpected_missing`, `hir_arena_violations`, `javac_compared`, `javac_false_positives`, `javac_allowlisted`, `javac_false_negatives`, `javac_position_mismatches`.
-- `projects[]`: `path`, `language`, `units[]`, `unit_panics[]` and `hir_panics[]` (each `{ path, unit, stage, reason }`), `hir_functions`, `hir_unexpected_missing`, `hir_arena_violations`, `javac` (`{ outcome, vlie_position, javac_position, javac_key, allowlist_entry }` for a compared Java file, otherwise `null`), `skipped_reason`.
-- `units[]`: `name`, `language`, `diagnostics[]` (`{ stage, code, message, start, end }`, `stage` one of `lexer`, `parser`, `syntax_analysis`, `hir_lowering`), `diagnostics_suppressed` (diagnostics withheld by an allowlist entry, summed into `totals.diagnostics_suppressed`), `first_parse_error`, `parse_errors_allowlisted`, `error_nodes`, `roundtrip_failure`, `structural_failures[]`, `skipped_reason` (`"unsupported language: ..."`).
+- `totals`: `projects`, `projects_skipped`, `units`, `units_skipped`,
+  `read_errors`, `panics` (unit panics plus HIR panics), `failed_units`,
+  `diagnostics`, `diagnostics_suppressed`, `diagnostic_files`,
+  `diagnostic_error_files`, `opt_in_diagnostics`,
+  `opt_in_diagnostic_files`, `hir_functions`, `hir_panics`,
+  `hir_unexpected_missing`, `hir_arena_violations`, `javac_compared`,
+  `javac_false_positives`, `javac_allowlisted`, `javac_false_negatives`,
+  `javac_position_mismatches`.
+- `projects[]`: `path`, `language`, `units[]`, `unit_panics[]` and
+  `hir_panics[]` (each `{ path, unit, stage, reason }`),
+  `hir_functions`, `hir_unexpected_missing`, `hir_arena_violations`,
+  `javac`
+  (`{ outcome, vlie_position, javac_position, javac_key, allowlist_entry }`
+  for a compared Java file, otherwise `null`), `skipped_reason`.
+- `units[]`: `name`, `language`, `diagnostics[]`
+  (`{ stage, code, message, start, end }`, `stage` one of `lexer`,
+  `parser`, `syntax_analysis`, `hir_lowering`), `diagnostics_suppressed`
+  (diagnostics withheld by an allowlist entry, summed into
+  `totals.diagnostics_suppressed`), `first_parse_error`,
+  `parse_errors_allowlisted`, `error_nodes`, `roundtrip_failure`,
+  `structural_failures[]`, `skipped_reason`
+  (`"unsupported language: ..."`).
 
 ## Failure paths
 
-Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. Partial workspace or per-file failures isolate the failing unit and report diagnostics cleanly.
+Invalid CLI arguments, unreadable configuration files, missing
+toolchains, or unavailable external tools return structured non-zero
+exit statuses and actionable error messages rather than panicking.
+Partial workspace or per-file failures isolate the failing unit and
+report diagnostics cleanly.

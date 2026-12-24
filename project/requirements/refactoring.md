@@ -14,9 +14,14 @@ revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-A user MUST be able to write a Starlark script that transforms Java and Kotlin code across multiple files, selecting targets using resolved declarations, types, and call targets.
+A user MUST be able to write a Starlark script that transforms Java and
+Kotlin code across multiple files, selecting targets using resolved
+declarations, types, and call targets.
 
-Text-based rewrites cannot reliably distinguish overloaded methods or import aliases without semantic resolution, so multi-file refactoring scripts require access to resolved symbols, types, and call targets rather than single-file syntax alone.
+Text-based rewrites cannot reliably distinguish overloaded methods or
+import aliases without semantic resolution, so multi-file refactoring
+scripts require access to resolved symbols, types, and call targets
+rather than single-file syntax alone.
 
 ## REQ-0641
 
@@ -25,9 +30,13 @@ Text-based rewrites cannot reliably distinguish overloaded methods or import ali
 - revised: 2026-12-19
 - verification: behavioural
 
-Vlie MUST refuse a Starlark script's edits as a whole when any two edits overlap, when any touched file changed after the edits were computed, or when applying the edits would leave a syntax error.
+Vlie MUST refuse a Starlark script's edits as a whole when any two edits
+overlap, when any touched file changed after the edits were computed, or
+when applying the edits would leave a syntax error.
 
-Script edits modify the same workspace files as built-in refactorings and therefore enforce the same non-overlap, freshness, and syntax-validity gates before anything is applied.
+Script edits modify the same workspace files as built-in refactorings
+and therefore enforce the same non-overlap, freshness, and
+syntax-validity gates before anything is applied.
 
 ## REQ-0642
 
@@ -36,9 +45,14 @@ Script edits modify the same workspace files as built-in refactorings and theref
 - revised: 2026-12-19
 - verification: behavioural
 
-A rename or package move performed by a Starlark script MUST pass the same naming-conflict and shadowing checks as an interactive editor rename.
+A rename or package move performed by a Starlark script MUST pass the
+same naming-conflict and shadowing checks as an interactive editor
+rename.
 
-A rename that causes a local declaration to shadow a field or collide with an existing symbol can still compile while silently changing program meaning, so scripted renames and package moves cannot bypass conflict and shadowing validation.
+A rename that causes a local declaration to shadow a field or collide
+with an existing symbol can still compile while silently changing
+program meaning, so scripted renames and package moves cannot bypass
+conflict and shadowing validation.
 
 ## REQ-0643
 
@@ -47,9 +61,12 @@ A rename that causes a local declaration to shadow a field or collide with an ex
 - revised: 2026-12-19
 - verification: behavioural
 
-Vlie MUST refuse a Starlark script's edits when applying them would introduce any new error-level diagnostic in any file they touch.
+Vlie MUST refuse a Starlark script's edits when applying them would
+introduce any new error-level diagnostic in any file they touch.
 
-Syntax-only transaction validation does not catch semantic breakage introduced by arbitrary user scripts, so Vlie verifies that edited files gain no new error-level diagnostics before accepting the edits.
+Syntax-only transaction validation does not catch semantic breakage
+introduced by arbitrary user scripts, so Vlie verifies that edited files
+gain no new error-level diagnostics before accepting the edits.
 
 ## REQ-0644
 
@@ -59,9 +76,11 @@ Syntax-only transaction validation does not catch semantic breakage introduced b
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 
-A user MUST be able to preview a Starlark script's edits as a per-file unified diff before any file on disk is modified.
+A user MUST be able to preview a Starlark script's edits as a per-file
+unified diff before any file on disk is modified.
 
-A dry-run unified diff lets both humans and automated callers inspect every planned change file by file without mutating the workspace.
+A dry-run unified diff lets both humans and automated callers inspect
+every planned change file by file without mutating the workspace.
 
 ## REQ-0645
 
@@ -70,9 +89,13 @@ A dry-run unified diff lets both humans and automated callers inspect every plan
 - revised: 2026-12-19
 - verification: behavioural
 
-The import block left by a Starlark script's edits MUST match the imports and per-language ordering that Vlie's own import-organization fixes produce.
+The import block left by a Starlark script's edits MUST match the
+imports and per-language ordering that Vlie's own import-organization
+fixes produce.
 
-Using a single canonical import ordering per language ensures script output agrees with organize imports and is not churned on the next import-organization run.
+Using a single canonical import ordering per language ensures script
+output agrees with organize imports and is not churned on the next
+import-organization run.
 
 ## REQ-0646
 
@@ -81,9 +104,13 @@ Using a single canonical import ordering per language ensures script output agre
 - revised: 2026-12-19
 - verification: behavioural
 
-Generated Java or Kotlin code produced by a Starlark script's edits MUST remain unchanged when Vlie's formatter formats the edited range under the target file's formatting configuration.
+Generated Java or Kotlin code produced by a Starlark script's edits MUST
+remain unchanged when Vlie's formatter formats the edited range under
+the target file's formatting configuration.
 
-Conforming generated edits to the file's configured formatting style prevents style drift and avoids diffs that a reviewer must reformat by hand.
+Conforming generated edits to the file's configured formatting style
+prevents style drift and avoids diffs that a reviewer must reformat by
+hand.
 
 ## REQ-0647
 
@@ -92,9 +119,13 @@ Conforming generated edits to the file's configured formatting style prevents st
 - revised: 2026-12-19
 - verification: behavioural
 
-A rename or move performed by a Starlark script MUST update the declaration's references across both Java and Kotlin through the JVM names each language observes, or refuse the operation.
+A rename or move performed by a Starlark script MUST update the
+declaration's references across both Java and Kotlin through the JVM
+names each language observes, or refuse the operation.
 
-A rename in one JVM language that misses callers in the other can compile in one module while breaking the other, so scripted renames and moves must project cross-language JVM names consistently.
+A rename in one JVM language that misses callers in the other can
+compile in one module while breaking the other, so scripted renames and
+moves must project cross-language JVM names consistently.
 
 ## REQ-0648
 
@@ -103,9 +134,12 @@ A rename in one JVM language that misses callers in the other can compile in one
 - revised: 2026-12-19
 - verification: behavioural
 
-When any part of applying a Starlark script's edits is refused or fails, Vlie MUST leave every file touched by the script unchanged on disk.
+When any part of applying a Starlark script's edits is refused or fails,
+Vlie MUST leave every file touched by the script unchanged on disk.
 
-All-or-nothing application prevents partially applied multi-file edits—such as half-completed renames—from leaving the workspace in a broken, uncompilable state.
+All-or-nothing application prevents partially applied multi-file
+edits—such as half-completed renames—from leaving the workspace in a
+broken, uncompilable state.
 
 ## REQ-0649
 
@@ -114,9 +148,12 @@ All-or-nothing application prevents partially applied multi-file edits—such as
 - revised: 2026-12-19
 - verification: behavioural
 
-Vlie MUST refuse to write any file whose contents on disk changed after the Starlark script's edits were computed.
+Vlie MUST refuse to write any file whose contents on disk changed after
+the Starlark script's edits were computed.
 
-Checking the current on-disk content at write time prevents concurrent filesystem modifications made between preview and apply from being silently overwritten.
+Checking the current on-disk content at write time prevents concurrent
+filesystem modifications made between preview and apply from being
+silently overwritten.
 
 ## REQ-0650
 
@@ -125,9 +162,15 @@ Checking the current on-disk content at write time prevents concurrent filesyste
 - revised: 2026-12-19
 - verification: behavioural
 
-Applying edits from the CLI or MCP MUST NOT overwrite a file that a running Vlie language server reports as having unsaved changes in an open editor buffer.
+Applying edits from the CLI or MCP MUST NOT overwrite a file that a
+running Vlie language server reports as having unsaved changes in an
+open editor buffer.
 
-Writing disk-computed edits over a file with unsaved editor state risks silently losing the user's work on the next save. Vlie can detect unsaved buffers only through a running Vlie language server; for editors not connected to it, on-disk content verification at write time remains the sole safeguard.
+Writing disk-computed edits over a file with unsaved editor state risks
+silently losing the user's work on the next save. Vlie can detect
+unsaved buffers only through a running Vlie language server; for editors
+not connected to it, on-disk content verification at write time remains
+the sole safeguard.
 
 ## REQ-0651
 
@@ -137,9 +180,12 @@ Writing disk-computed edits over a file with unsaved editor state risks silently
 - verification: behavioural
 - tests: [crates/vlie-service/src/transaction.rs]
 
-Vlie MUST refuse any Starlark script edit targeting a library, decompiled, or generated file, regardless of which operation produced the edit.
+Vlie MUST refuse any Starlark script edit targeting a library,
+decompiled, or generated file, regardless of which operation produced
+the edit.
 
-Library and decompiled files have no editable project source to update, and changes to generated source files are overwritten on the next build.
+Library and decompiled files have no editable project source to update,
+and changes to generated source files are overwritten on the next build.
 
 ## REQ-0652
 
@@ -148,9 +194,14 @@ Library and decompiled files have no editable project source to update, and chan
 - revised: 2026-12-19
 - verification: behavioural
 
-Vlie MUST refuse any file created by a Starlark script if the created file fails any validation check required of an edited file, including syntax validity, error-level diagnostic checks, and import and formatting checks.
+Vlie MUST refuse any file created by a Starlark script if the created
+file fails any validation check required of an edited file, including
+syntax validity, error-level diagnostic checks, and import and
+formatting checks.
 
-Applying the same validation gates to newly created files prevents a script from bypassing correctness checks by writing new files instead of editing existing ones.
+Applying the same validation gates to newly created files prevents a
+script from bypassing correctness checks by writing new files instead of
+editing existing ones.
 
 ## REQ-0653
 
@@ -159,9 +210,13 @@ Applying the same validation gates to newly created files prevents a script from
 - revised: 2026-12-19
 - verification: behavioural
 
-A Starlark script MUST be able to declare file-selection preconditions specifying which files it applies to so that Vlie skips all non-matching files without analyzing them.
+A Starlark script MUST be able to declare file-selection preconditions
+specifying which files it applies to so that Vlie skips all non-matching
+files without analyzing them.
 
-Narrowing execution to files that match a precondition avoids analyzing unrelated files during targeted refactors, such as rewriting callers of a single API.
+Narrowing execution to files that match a precondition avoids analyzing
+unrelated files during targeted refactors, such as rewriting callers of
+a single API.
 
 ## REQ-0654
 
@@ -170,9 +225,14 @@ Narrowing execution to files that match a precondition avoids analyzing unrelate
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Starlark script run exceeds its configured execution bounds—whether in cumulative work across all calls, iterative passes over its own output, or total edits—Vlie MUST halt the run, report which bound was exceeded, and write nothing to disk.
+When a Starlark script run exceeds its configured execution
+bounds—whether in cumulative work across all calls, iterative passes
+over its own output, or total edits—Vlie MUST halt the run, report which
+bound was exceeded, and write nothing to disk.
 
-Bounding cumulative work, fixpoint pass count, and edit volume prevents multi-file or iterative scripts from running indefinitely or producing runaway changes while guaranteeing an atomic no-write abort.
+Bounding cumulative work, fixpoint pass count, and edit volume prevents
+multi-file or iterative scripts from running indefinitely or producing
+runaway changes while guaranteeing an atomic no-write abort.
 
 ## REQ-0655
 
@@ -181,9 +241,13 @@ Bounding cumulative work, fixpoint pass count, and edit volume prevents multi-fi
 - revised: 2026-12-19
 - verification: behavioural
 
-A script's author MUST be able to test it against before-and-after fixtures, including a check that a second run on its own output produces no further edits.
+A script's author MUST be able to test it against before-and-after
+fixtures, including a check that a second run on its own output produces
+no further edits.
 
-Testing against before-and-after fixtures catches script defects before they touch a user's repository, and verifying idempotency ensures a transform leaves its own output unchanged on repeated runs.
+Testing against before-and-after fixtures catches script defects before
+they touch a user's repository, and verifying idempotency ensures a
+transform leaves its own output unchanged on repeated runs.
 
 ## REQ-0656
 
@@ -192,9 +256,12 @@ Testing against before-and-after fixtures catches script defects before they tou
 - revised: 2026-12-19
 - verification: behavioural
 
-Applying a script's edits from the CLI MUST NOT write to a file that has uncommitted changes unless the user explicitly allows it.
+Applying a script's edits from the CLI MUST NOT write to a file that has
+uncommitted changes unless the user explicitly allows it.
 
-Version control is the only undo mechanism the CLI relies on, and it can restore only committed content. In a workspace with no version control, every touched file counts as uncommitted.
+Version control is the only undo mechanism the CLI relies on, and it can
+restore only committed content. In a workspace with no version control,
+every touched file counts as uncommitted.
 
 ## REQ-0657
 
@@ -205,9 +272,13 @@ Version control is the only undo mechanism the CLI relies on, and it can restore
 - verifier: person
 - imposed: the owner's instruction of 2026-12-06
 
-The script API MUST describe a generated declaration using the same constructors (`method`, `field`, `constructor`, and `nested_class`) that Starlark extensions use to describe synthesized members.
+The script API MUST describe a generated declaration using the same
+constructors (`method`, `field`, `constructor`, and `nested_class`) that
+Starlark extensions use to describe synthesized members.
 
-Sharing a single declaration data model across Starlark extensions and scripts keeps the API unified and prevents divergent declaration schemas.
+Sharing a single declaration data model across Starlark extensions and
+scripts keeps the API unified and prevents divergent declaration
+schemas.
 
 ## REQ-0667
 
@@ -216,9 +287,12 @@ Sharing a single declaration data model across Starlark extensions and scripts k
 - revised: 2026-12-19
 - verification: behavioural
 
-A script run from the CLI MUST NOT modify any file on disk unless the invocation explicitly requests applying its edits.
+A script run from the CLI MUST NOT modify any file on disk unless the
+invocation explicitly requests applying its edits.
 
-Defaulting to preview-only behavior matches MCP's write guard and prevents an agent or user from mutating files when intending only to preview a proposed change.
+Defaulting to preview-only behavior matches MCP's write guard and
+prevents an agent or user from mutating files when intending only to
+preview a proposed change.
 
 ## REQ-0677
 
@@ -227,9 +301,12 @@ Defaulting to preview-only behavior matches MCP's write guard and prevents an ag
 - revised: 2026-12-19
 - verification: behavioural
 
-Vlie MUST refuse a script or refactoring transaction that attempts to create a file at a path that already exists on disk.
+Vlie MUST refuse a script or refactoring transaction that attempts to
+create a file at a path that already exists on disk.
 
-File creation must enforce create-new semantics and reject colliding target paths so an automated operation can never silently overwrite an existing user file.
+File creation must enforce create-new semantics and reject colliding
+target paths so an automated operation can never silently overwrite an
+existing user file.
 
 ## REQ-1435
 
@@ -239,7 +316,8 @@ File creation must enforce create-new semantics and reject colliding target path
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-A refactoring MUST return either a complete, conflict-free workspace edit or an error, never a partial edit.
+A refactoring MUST return either a complete, conflict-free workspace
+edit or an error, never a partial edit.
 
 ## REQ-1436
 
@@ -249,7 +327,8 @@ A refactoring MUST return either a complete, conflict-free workspace edit or an 
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-When two edits of one file in a transaction overlap, validation MUST reject the whole transaction with `ValidationError::OverlappingEdits`.
+When two edits of one file in a transaction overlap, validation MUST
+reject the whole transaction with `ValidationError::OverlappingEdits`.
 
 ## REQ-1437
 
@@ -259,7 +338,9 @@ When two edits of one file in a transaction overlap, validation MUST reject the 
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-When a file changed between computing a transaction's edits and validating them, validation MUST reject the whole transaction with `ValidationError::StaleContent`.
+When a file changed between computing a transaction's edits and
+validating them, validation MUST reject the whole transaction with
+`ValidationError::StaleContent`.
 
 ## REQ-1438
 
@@ -269,7 +350,9 @@ When a file changed between computing a transaction's edits and validating them,
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-When applying a transaction's edits would leave a file with syntax errors, validation MUST reject the whole transaction with `ValidationError::SyntaxError`.
+When applying a transaction's edits would leave a file with syntax
+errors, validation MUST reject the whole transaction with
+`ValidationError::SyntaxError`.
 
 ## REQ-1439
 
@@ -279,7 +362,8 @@ When applying a transaction's edits would leave a file with syntax errors, valid
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-For an LSP-triggered refactoring, the server MUST NOT mutate its own VFS; it returns a `WorkspaceEdit` that the client applies.
+For an LSP-triggered refactoring, the server MUST NOT mutate its own
+VFS; it returns a `WorkspaceEdit` that the client applies.
 
 ## REQ-1440
 
@@ -308,7 +392,8 @@ A refactoring MUST produce the same edits given the same semantic state.
 - revised: 2026-12-19
 - verification: behavioural
 
-A code transformation MUST preserve comments and formatting outside the region it changes.
+A code transformation MUST preserve comments and formatting outside the
+region it changes.
 
 ## REQ-1450
 
@@ -318,7 +403,8 @@ A code transformation MUST preserve comments and formatting outside the region i
 - verification: behavioural
 - tests: [crates/vlie-service/src/rename/tests.rs]
 
-When the symbol at the cursor is a JDK or library symbol with no source to edit, rename MUST fail with `NotRenamable`.
+When the symbol at the cursor is a JDK or library symbol with no source
+to edit, rename MUST fail with `NotRenamable`.
 
 ## REQ-1451
 
@@ -328,7 +414,8 @@ When the symbol at the cursor is a JDK or library symbol with no source to edit,
 - verification: behavioural
 - tests: [crates/vlie-service/src/rename/tests.rs]
 
-When the new name is not a legal identifier in the declaration's language, rename MUST fail with `InvalidName`.
+When the new name is not a legal identifier in the declaration's
+language, rename MUST fail with `InvalidName`.
 
 ## REQ-1452
 
@@ -338,7 +425,8 @@ When the new name is not a legal identifier in the declaration's language, renam
 - verification: behavioural
 - tests: [crates/vlie-service/src/rename/tests.rs]
 
-When the new name already exists in a scope that contains a reference, rename MUST fail with `Conflict` naming the colliding declaration.
+When the new name already exists in a scope that contains a reference,
+rename MUST fail with `Conflict` naming the colliding declaration.
 
 ## REQ-1454
 
@@ -348,7 +436,8 @@ When the new name already exists in a scope that contains a reference, rename MU
 - verification: behavioural
 - tests: [crates/vlie-service/src/rename/tests.rs]
 
-Rename MUST refuse a symbol named `main` or `toString`, because such names commonly override library contracts.
+Rename MUST refuse a symbol named `main` or `toString`, because such
+names commonly override library contracts.
 
 ## REQ-1455
 
@@ -356,9 +445,13 @@ Rename MUST refuse a symbol named `main` or `toString`, because such names commo
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/src/rename/tests.rs]
 
-Rename MUST replace the declaration name and every reference that find references reports for the symbol. Textual replacements MUST preserve escape sequences and documentation tag names and update parameter references in the declaring callable’s documentation.
+Rename MUST replace the declaration name and every reference that find
+references reports for the symbol. Textual replacements MUST preserve
+escape sequences and documentation tag names and update parameter
+references in the declaring callable’s documentation.
 
 ## REQ-1460
 
@@ -368,7 +461,8 @@ Rename MUST replace the declaration name and every reference that find reference
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/tests.rs]
 
-When one action provider fails or panics, the engine MUST still return the other providers' actions without crashing.
+When one action provider fails or panics, the engine MUST still return
+the other providers' actions without crashing.
 
 ## REQ-1461
 
@@ -376,7 +470,8 @@ When one action provider fails or panics, the engine MUST still return the other
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 An action provider's applicability check MUST complete in under 1 ms.
 
@@ -388,7 +483,8 @@ An action provider's applicability check MUST complete in under 1 ms.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-A quick fix MUST be offered only when its trigger diagnostic overlaps the requested cursor or selection.
+A quick fix MUST be offered only when its trigger diagnostic overlaps
+the requested cursor or selection.
 
 ## REQ-1463
 
@@ -398,7 +494,9 @@ A quick fix MUST be offered only when its trigger diagnostic overlaps the reques
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/actions.rs]
 
-When the client does not advertise `codeActionResolveSupport`, the server MUST include each action's edit in the `textDocument/codeAction` response.
+When the client does not advertise `codeActionResolveSupport`, the
+server MUST include each action's edit in the `textDocument/codeAction`
+response.
 
 ## REQ-1464
 
@@ -406,9 +504,11 @@ When the client does not advertise `codeActionResolveSupport`, the server MUST i
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When the client requests only specific code-action kinds, the server MUST skip providers whose category does not match.
+When the client requests only specific code-action kinds, the server
+MUST skip providers whose category does not match.
 
 ## REQ-1465
 
@@ -416,9 +516,13 @@ When the client requests only specific code-action kinds, the server MUST skip p
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/fixes.rs,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-When several public types match an unresolved simple name, `vlie.add-import` MUST offer one code action per candidate FQN. This includes lowercase names from both source files and the classpath.
+When several public types match an unresolved simple name,
+`vlie.add-import` MUST offer one code action per candidate FQN. This
+includes lowercase names from both source files and the classpath.
 
 ## REQ-1466
 
@@ -426,9 +530,16 @@ When several public types match an unresolved simple name, `vlie.add-import` MUS
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes.rs, crates/vlie-service/src/fixes/tests.rs, crates/vlie-service/src/imports.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/session/quick_fixes.rs]
+- tests: [crates/vlie-service/src/fixes.rs,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/imports.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/session/quick_fixes.rs]
 
-When a candidate's simple name conflicts with a different explicit type import, a Kotlin import alias or a top-level type declared in the file, the server MUST offer to qualify the unresolved use with the candidate's fully qualified name instead of adding the import.
+When a candidate's simple name conflicts with a different explicit type
+import, a Kotlin import alias or a top-level type declared in the file,
+the server MUST offer to qualify the unresolved use with the candidate's
+fully qualified name instead of adding the import.
 
 ## REQ-1467
 
@@ -438,7 +549,9 @@ When a candidate's simple name conflicts with a different explicit type import, 
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs]
 
-The server MUST cross-reference the diagnostics a client sends in `CodeActionContext` against its own current diagnostics, because the client's copy may be stale.
+The server MUST cross-reference the diagnostics a client sends in
+`CodeActionContext` against its own current diagnostics, because the
+client's copy may be stale.
 
 ## REQ-9800
 
@@ -447,7 +560,9 @@ The server MUST cross-reference the diagnostics a client sends in `CodeActionCon
 - revised: 2026-12-19
 - verification: behavioural
 
-A diagnostic whose problem has an edit that removes it without a choice the user must make, such as removing an unused import or adding a missing `@Override`, MUST carry that edit as a fix.
+A diagnostic whose problem has an edit that removes it without a choice
+the user must make, such as removing an unused import or adding a
+missing `@Override`, MUST carry that edit as a fix.
 
 ## REQ-9801
 
@@ -455,9 +570,11 @@ A diagnostic whose problem has an edit that removes it without a choice the user
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/output.rs, tests/it/smoke.rs, crates/vlie-service/src/fixes/tests.rs]
+- tests: [crates/vlied/src/output.rs, tests/it/smoke.rs,
+  crates/vlie-service/src/fixes/tests.rs]
 
-`vlie check --format json` MUST list, for each diagnostic, every fix the diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
+`vlie check --format json` MUST list, for each diagnostic, every fix the
+diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 
 ## REQ-9802
 
@@ -467,7 +584,8 @@ A diagnostic whose problem has an edit that removes it without a choice the user
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/harness.rs]
 
-Applying a CodeAction, of kind `quickfix` or any other, MUST leave the edited file with no error-level diagnostic it didn't have before.
+Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
+edited file with no error-level diagnostic it didn't have before.
 
 ## REQ-9803
 
@@ -476,9 +594,12 @@ Applying a CodeAction, of kind `quickfix` or any other, MUST leave the edited fi
 - revised: 2026-12-19
 - verification: behavioural
 
-A CodeAction, of kind `quickfix` or any other, whose result uses a language feature MUST be offered only when the file's project has that feature at its language level.
+A CodeAction, of kind `quickfix` or any other, whose result uses a
+language feature MUST be offered only when the file's project has that
+feature at its language level.
 
-Converting a class to a record in a Java 11 project produces code its build rejects.
+Converting a class to a record in a Java 11 project produces code its
+build rejects.
 
 ## REQ-9804
 
@@ -487,7 +608,8 @@ Converting a class to a record in a Java 11 project produces code its build reje
 - revised: 2026-12-19
 - verification: behavioural
 
-When a client asks for code actions of given Language Server Protocol kinds, the server MUST return only the actions of those kinds.
+When a client asks for code actions of given Language Server Protocol
+kinds, the server MUST return only the actions of those kinds.
 
 ## REQ-9805
 
@@ -496,12 +618,29 @@ When a client asks for code actions of given Language Server Protocol kinds, the
 - revised: 2026-12-19
 - verification: behavioural
 
-Vlie MUST offer the baseline set of Java `quickfix` and refactoring/generation `CodeAction` items:
+Vlie MUST offer the baseline set of Java `quickfix` and
+refactoring/generation `CodeAction` items:
 
-- Quick fixes (`quickfix`): implement unimplemented inherited abstract methods (`J13008`), add missing `switch` cases for uncovered enum constants or Java 21+ permitted sealed subtypes (`J22001`, `J22002`), and change a variable or field's declared type to match its assigned expression (`J08001`).
-- Refactoring and source-generation actions: extract local variable (`refactor.extract`), extract method (`refactor.extract`), invert `if` statement (`refactor.rewrite`), swap binary or comparison operands (`refactor.rewrite`), surround a closeable declaration with `try`-with-resources on Java 7+ (`refactor.rewrite`), create and assign a field from a constructor or method parameter (`refactor.rewrite`), add a static import for a qualified member on Java 5+ (`refactor.rewrite`), encapsulate a field with generated getter and setter (`source.generate`), create a subclass or interface implementation (`source.generate`), and introduce a cast local variable from an `instanceof` check (`refactor.rewrite`).
+- Quick fixes (`quickfix`): implement unimplemented inherited abstract
+  methods (`J13008`), add missing `switch` cases for uncovered enum
+  constants or Java 21+ permitted sealed subtypes (`J22001`, `J22002`),
+  and change a variable or field's declared type to match its assigned
+  expression (`J08001`).
+- Refactoring and source-generation actions: extract local variable
+  (`refactor.extract`), extract method (`refactor.extract`), invert `if`
+  statement (`refactor.rewrite`), swap binary or comparison operands
+  (`refactor.rewrite`), surround a closeable declaration with
+  `try`-with-resources on Java 7+ (`refactor.rewrite`), create and
+  assign a field from a constructor or method parameter
+  (`refactor.rewrite`), add a static import for a qualified member on
+  Java 5+ (`refactor.rewrite`), encapsulate a field with generated
+  getter and setter (`source.generate`), create a subclass or interface
+  implementation (`source.generate`), and introduce a cast local
+  variable from an `instanceof` check (`refactor.rewrite`).
 
-These actions represent the universal Java editing baseline relied on across major Java editors; additional Java actions may be offered beyond this baseline.
+These actions represent the universal Java editing baseline relied on
+across major Java editors; additional Java actions may be offered beyond
+this baseline.
 
 ## REQ-9806
 
@@ -511,7 +650,8 @@ These actions represent the universal Java editing baseline relied on across maj
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/harness.rs]
 
-Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was offered for.
+Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was
+offered for.
 
 ## REQ-9807
 
@@ -520,15 +660,45 @@ Applying a `quickfix` CodeAction MUST remove the diagnostic the fix was offered 
 - revised: 2026-12-19
 - verification: behavioural
 
-Vlie MUST offer a `quickfix` `CodeAction` for each of the following Kotlin error-level diagnostics:
+Vlie MUST offer a `quickfix` `CodeAction` for each of the following
+Kotlin error-level diagnostics:
 
-- Resolution, visibility, and imports: import unresolved reference or type (`K06004`, `K06001`), and adjust declaration visibility to resolve invisible or exposed references (`K04002`, `K04001`).
-- Nullability and smart casts: replace `.` with safe call `?.` (`K12004`, `K12009`, `K12011`), add non-null assertion `!!` (`K12004`, `K12001`), add Elvis default `?:` (`K12001`, `K12002`), wrap in a null check `if (x != null)` (`K12004`), and copy an unstable property into a local `val` to enable smart casting (`K17001`–`K17007`).
-- Inheritance, classes, and constructors: implement unimplemented abstract members (`K13005`), make a class `abstract` (`K13005`, `K02019`, `K02022`), make an overridden member or superclass `open` (`K13004`), remove a stray `override` modifier (`K13003`), make an enum or sealed class constructor `private` or `protected` as permitted (`K14011`, `K14013`), and add a primary constructor with a property parameter to a `data class` (`K14004`, `K14006`).
-- Control flow, `when`, and variables: add remaining `when` branches or an `else` branch (`K22006`), convert an expression-body function to a block body (`K20002`), add a labeled `return` inside a lambda (`K19009`), append a missing `return` expression in a block-bodied function (`K20001`), change a reassigned `val` to `var` (`K21002`), and initialize an uninitialized variable (`K21001`).
-- Types, calls, modifiers, and language version: change a declared type to match the value or overridden member (`K08001`, `K13007`, `K13008`), add an explicit cast `as T` (`K08001`), adjust call arguments or unknown named arguments (`K11002`, `K11004`), convert an invalid `lateinit` property to a nullable `var` (`K02016`, `K02017`), add `inline` for `reified`, `noinline`, or `crossinline` (`K09001`, `K02029`), remove duplicate, conflicting, or inapplicable modifiers (`K02001`, `K02009`, `K02010`, `K02011`), remove an abstract property's initializer or abstract function's body or drop `abstract` (`K02015`, `K02020`), add a `const` initializer or remove `const` (`K02013`, `K02014`), and raise the module's configured Kotlin language version (`K27001`–`K27014`).
+- Resolution, visibility, and imports: import unresolved reference or
+  type (`K06004`, `K06001`), and adjust declaration visibility to
+  resolve invisible or exposed references (`K04002`, `K04001`).
+- Nullability and smart casts: replace `.` with safe call `?.`
+  (`K12004`, `K12009`, `K12011`), add non-null assertion `!!` (`K12004`,
+  `K12001`), add Elvis default `?:` (`K12001`, `K12002`), wrap in a null
+  check `if (x != null)` (`K12004`), and copy an unstable property into
+  a local `val` to enable smart casting (`K17001`–`K17007`).
+- Inheritance, classes, and constructors: implement unimplemented
+  abstract members (`K13005`), make a class `abstract` (`K13005`,
+  `K02019`, `K02022`), make an overridden member or superclass `open`
+  (`K13004`), remove a stray `override` modifier (`K13003`), make an
+  enum or sealed class constructor `private` or `protected` as permitted
+  (`K14011`, `K14013`), and add a primary constructor with a property
+  parameter to a `data class` (`K14004`, `K14006`).
+- Control flow, `when`, and variables: add remaining `when` branches or
+  an `else` branch (`K22006`), convert an expression-body function to a
+  block body (`K20002`), add a labeled `return` inside a lambda
+  (`K19009`), append a missing `return` expression in a block-bodied
+  function (`K20001`), change a reassigned `val` to `var` (`K21002`),
+  and initialize an uninitialized variable (`K21001`).
+- Types, calls, modifiers, and language version: change a declared type
+  to match the value or overridden member (`K08001`, `K13007`,
+  `K13008`), add an explicit cast `as T` (`K08001`), adjust call
+  arguments or unknown named arguments (`K11002`, `K11004`), convert an
+  invalid `lateinit` property to a nullable `var` (`K02016`, `K02017`),
+  add `inline` for `reified`, `noinline`, or `crossinline` (`K09001`,
+  `K02029`), remove duplicate, conflicting, or inapplicable modifiers
+  (`K02001`, `K02009`, `K02010`, `K02011`), remove an abstract
+  property's initializer or abstract function's body or drop `abstract`
+  (`K02015`, `K02020`), add a `const` initializer or remove `const`
+  (`K02013`, `K02014`), and raise the module's configured Kotlin
+  language version (`K27001`–`K27014`).
 
-Every error-level quick fix gives users a direct, single-step repair for compile errors they must resolve before the code can build.
+Every error-level quick fix gives users a direct, single-step repair for
+compile errors they must resolve before the code can build.
 
 ## REQ-9916
 
@@ -536,8 +706,14 @@ Every error-level quick fix gives users a direct, single-step repair for compile
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/tests.rs, crates/vlie-service/src/spelling.rs]
+- tests: [crates/vlie-service/src/rename/tests.rs,
+  crates/vlie-service/src/spelling.rs]
 
-Rename MUST edit each use of a symbol in the other language to the name that use spells after the rename: renaming Kotlin `var size` to `count` edits a Java `getSize()` to `getCount()` and `setSize(1)` to `setCount(1)`, and a name pinned by `@JvmName` stays unchanged.
+Rename MUST edit each use of a symbol in the other language to the name
+that use spells after the rename: renaming Kotlin `var size` to `count`
+edits a Java `getSize()` to `getCount()` and `setSize(1)` to
+`setCount(1)`, and a name pinned by `@JvmName` stays unchanged.
 
-A rename that leaves cross-language uses unchanged breaks mixed Java/Kotlin builds because Java then calls an accessor that kotlinc no longer emits.
+A rename that leaves cross-language uses unchanged breaks mixed
+Java/Kotlin builds because Java then calls an accessor that kotlinc no
+longer emits.

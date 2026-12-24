@@ -28,30 +28,59 @@ states:
 
 ## Status
 
-- **Implemented codes:** 19 (`J31001`–`J31019`) — all `Warning` level and off by default (`J31001`–`J31015` and `J31017`–`J31019` in javac lint category `serial`; `J31016` under `-XDwarnOnAccessToMembers`).
+- **Implemented codes:** 19 (`J31001`–`J31019`) — all `Warning` level
+  and off by default (`J31001`–`J31015` and `J31017`–`J31019` in javac
+  lint category `serial`; `J31016` under `-XDwarnOnAccessToMembers`).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-analysis` (`SerialVersionUidCheck` for `J31001`–`J31002` and `SerialMemberCheck` for `J31003`–`J31014` and `J31017`–`J31019` in `crates/vlie-analysis/src/semantic/java/serial.rs`).
-- `vlie-infer` (`crates/vlie-infer/src/walk/serial_access.rs` for `J31015`–`J31016`).
+- `vlie-analysis` (`SerialVersionUidCheck` for `J31001`–`J31002` and
+  `SerialMemberCheck` for `J31003`–`J31014` and `J31017`–`J31019` in
+  `crates/vlie-analysis/src/semantic/java/serial.rs`).
+- `vlie-infer` (`crates/vlie-infer/src/walk/serial_access.rs` for
+  `J31015`–`J31016`).
 
 ## Scope
 
-Theme `31` holds the Java diagnostics (`J31001`–`J31019`) that mirror javac 25's `serial` lint warnings and `-XDwarnOnAccessToMembers` warnings for serializable types, serialization members, constructors, and member access from serializable lambdas and classes. Advisory serialization rules that javac does not enforce belong to theme `73`. The whole-catalog contract is defined in `SPC-1000`.
+Theme `31` holds the Java diagnostics (`J31001`–`J31019`) that mirror
+javac 25's `serial` lint warnings and `-XDwarnOnAccessToMembers`
+warnings for serializable types, serialization members, constructors,
+and member access from serializable lambdas and classes. Advisory
+serialization rules that javac does not enforce belong to theme `73`.
+The whole-catalog contract is defined in `SPC-1000`.
 
 ## Boundary
 
-- **Suppression:** A warning in this theme is silenced by its code or by its javac lint category in `@SuppressWarnings` (`SPC-0240`).
-- **Serializability:** A type serializes when it is a subtype of `java.io.Serializable`; if `java.io.Serializable` does not resolve, this theme reports nothing. An enum always serializes, a record serializes when it implements `Serializable`, and an `Externalizable` type is a subtype of `java.io.Externalizable`. Unresolved member types are skipped.
+- **Suppression:** A warning in this theme is silenced by its code or by
+  its javac lint category in `@SuppressWarnings` (`SPC-0240`).
+- **Serializability:** A type serializes when it is a subtype of
+  `java.io.Serializable`; if `java.io.Serializable` does not resolve,
+  this theme reports nothing. An enum always serializes, a record
+  serializes when it implements `Serializable`, and an `Externalizable`
+  type is a subtype of `java.io.Externalizable`. Unresolved member types
+  are skipped.
 - **Semantic checks (`vlie-analysis`):**
-- `SerialVersionUidCheck` (`J31001`–`J31002`) inspects each `CLASS_DECL`, skipping interfaces, enums, records, and anonymous classes, matching javac.
-- `SerialMemberCheck` (`J31003`–`J31014`, `J31017`–`J31019`) inspects each `CLASS_DECL`, `ENUM_DECL`, `RECORD_DECL`, and `INTERFACE_DECL`, identifying serialization members by name per the Java Object Serialization Specification (sections 2.3, 3.4, 3.6, and 3.7). In an ordinary serializable class (neither enum, record, nor `Externalizable`), each member rule runs independently, so one method can fire multiple codes; a record's `writeReplace` and `readResolve` are checked as well.
-- **Inference post-pass (`vlie-infer`):** `crates/vlie-infer/src/walk/serial_access.rs` emits `J31015` (under `-Xlint:serial`) and `J31016` (under `-XDwarnOnAccessToMembers`, which also enables `serial`).
+- `SerialVersionUidCheck` (`J31001`–`J31002`) inspects each
+  `CLASS_DECL`, skipping interfaces, enums, records, and anonymous
+  classes, matching javac.
+- `SerialMemberCheck` (`J31003`–`J31014`, `J31017`–`J31019`) inspects
+  each `CLASS_DECL`, `ENUM_DECL`, `RECORD_DECL`, and `INTERFACE_DECL`,
+  identifying serialization members by name per the Java Object
+  Serialization Specification (sections 2.3, 3.4, 3.6, and 3.7). In an
+  ordinary serializable class (neither enum, record, nor
+  `Externalizable`), each member rule runs independently, so one method
+  can fire multiple codes; a record's `writeReplace` and `readResolve`
+  are checked as well.
+- **Inference post-pass (`vlie-infer`):**
+  `crates/vlie-infer/src/walk/serial_access.rs` emits `J31015` (under
+  `-Xlint:serial`) and `J31016` (under `-XDwarnOnAccessToMembers`, which
+  also enables `serial`).
 
 ## Behaviour
 
 ### Kind
 
-Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning and takes javac 25's default state and lint category (`SPC-1000`).
+Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning
+and takes javac 25's default state and lint category (`SPC-1000`).
 
 ### Summary
 
@@ -79,99 +108,240 @@ Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning and tak
 
 ### J31001 MissingSerialVersionUid
 
-A serializable class whose own body declares no field named `serialVersionUID` fires at its `class` keyword (REQ-5310). Abstract classes, subclasses of serializable classes, inner classes, and local classes (using the type lowered by their enclosing body) all fire. Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.missing.SVUID`. Message: `"Serializable class '{0}' declares no 'serialVersionUID'. Add 'private static final long serialVersionUID'."`
+A serializable class whose own body declares no field named
+`serialVersionUID` fires at its `class` keyword (REQ-5310). Abstract
+classes, subclasses of serializable classes, inner classes, and local
+classes (using the type lowered by their enclosing body) all fire.
+Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint:
+`serial` (off by default). javac ref: `compiler.warn.missing.SVUID`.
+Message:
+`"Serializable class '{0}' declares no 'serialVersionUID'. Add 'private static final long serialVersionUID'."`
 
 ### J31002 InvalidSerialVersionUid
 
-A serializable class's `serialVersionUID` field fires at its name once for each defect javac reports: not `static final` (`improper.SVUID`), not a constant variable — either not `final` or initialized by a non-constant expression — (`constant.SVUID`), and not of type `long` (`long.SVUID`) (REQ-5311). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.improper.SVUID`, `compiler.warn.constant.SVUID`, `compiler.warn.long.SVUID`. Message: `"The 'serialVersionUID' of '{0}' must be a 'static final long' constant. Fix its modifiers, type or value."`
+A serializable class's `serialVersionUID` field fires at its name once
+for each defect javac reports: not `static final` (`improper.SVUID`),
+not a constant variable — either not `final` or initialized by a
+non-constant expression — (`constant.SVUID`), and not of type `long`
+(`long.SVUID`) (REQ-5311). Level: Warning. Stage: semantic validator
+(`vlie-analysis`). Lint: `serial` (off by default). javac ref:
+`compiler.warn.improper.SVUID`, `compiler.warn.constant.SVUID`,
+`compiler.warn.long.SVUID`. Message:
+`"The 'serialVersionUID' of '{0}' must be a 'static final long' constant. Fix its modifiers, type or value."`
 
 ### J31003 SerialMethodNotPrivate
 
-In a serializable class, a `writeObject`, `readObject`, or `readObjectNoData` method that is not `private` fires at its name (REQ-5312). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.serial.method.not.private`. Message: `"Serialization calls '{0}' only when it is private. Declare it 'private'."`
+In a serializable class, a `writeObject`, `readObject`, or
+`readObjectNoData` method that is not `private` fires at its name
+(REQ-5312). Level: Warning. Stage: semantic validator (`vlie-analysis`).
+Lint: `serial` (off by default). javac ref:
+`compiler.warn.serial.method.not.private`. Message:
+`"Serialization calls '{0}' only when it is private. Declare it 'private'."`
 
 ### J31004 SerialMethodNotInstance
 
-In a serializable class, any of the five serialization methods (`writeObject`, `readObject`, `readObjectNoData`, `writeReplace`, `readResolve`) declared `static`, or `writeReplace` or `readResolve` declared `abstract`, fires at its name (REQ-5313). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.serial.method.static`, `compiler.warn.serial.concrete.instance.method`. Message: `"Serialization calls '{0}' only as a concrete instance method. Remove 'static' or 'abstract'."`
+In a serializable class, any of the five serialization methods
+(`writeObject`, `readObject`, `readObjectNoData`, `writeReplace`,
+`readResolve`) declared `static`, or `writeReplace` or `readResolve`
+declared `abstract`, fires at its name (REQ-5313). Level: Warning.
+Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by
+default). javac ref: `compiler.warn.serial.method.static`,
+`compiler.warn.serial.concrete.instance.method`. Message:
+`"Serialization calls '{0}' only as a concrete instance method. Remove 'static' or 'abstract'."`
 
 ### J31005 SerialMethodReturnType
 
-In a serializable class, a stream method (`writeObject`, `readObject`, `readObjectNoData`) returning other than `void`, or `writeReplace` or `readResolve` returning other than `Object`, fires at its name (REQ-5314). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.serial.method.unexpected.return.type`. Message: `"Serialization ignores '{0}' with this return type. Return 'void' from a stream method and 'Object' from 'writeReplace' or 'readResolve'."`
+In a serializable class, a stream method (`writeObject`, `readObject`,
+`readObjectNoData`) returning other than `void`, or `writeReplace` or
+`readResolve` returning other than `Object`, fires at its name
+(REQ-5314). Level: Warning. Stage: semantic validator (`vlie-analysis`).
+Lint: `serial` (off by default). javac ref:
+`compiler.warn.serial.method.unexpected.return.type`. Message:
+`"Serialization ignores '{0}' with this return type. Return 'void' from a stream method and 'Object' from 'writeReplace' or 'readResolve'."`
 
 ### J31006 SerialMethodParameters
 
-In a serializable class, `writeObject` or `readObject` lacking a single parameter of its stream type (`ObjectOutputStream` or `ObjectInputStream`) fires at its name, and `readObjectNoData`, `writeReplace`, or `readResolve` declaring any parameter fires at the first parameter's name (REQ-5315). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.serial.method.one.arg`, `compiler.warn.serial.method.no.args`, `compiler.warn.serial.method.parameter.type`. Message: `"Serialization ignores '{0}' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others."`
+In a serializable class, `writeObject` or `readObject` lacking a single
+parameter of its stream type (`ObjectOutputStream` or
+`ObjectInputStream`) fires at its name, and `readObjectNoData`,
+`writeReplace`, or `readResolve` declaring any parameter fires at the
+first parameter's name (REQ-5315). Level: Warning. Stage: semantic
+validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref:
+`compiler.warn.serial.method.one.arg`,
+`compiler.warn.serial.method.no.args`,
+`compiler.warn.serial.method.parameter.type`. Message:
+`"Serialization ignores '{0}' with these parameters. Take one stream in 'writeObject' or 'readObject', and nothing in the others."`
 
 ### J31007 IneffectiveSerialPersistentFields
 
-In a serializable class, a `serialPersistentFields` field that is not `private static final` or not of type `ObjectStreamField[]` fires at its name (once per defect), and one initialized to `null` fires at the `null` literal (REQ-5316). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.improper.SPF`, `compiler.warn.OSF.array.SPF`, `compiler.warn.SPF.null.init`. Message: `"Serialization ignores this 'serialPersistentFields'. Declare it a 'private static final ObjectStreamField[]' that isn't null."`
+In a serializable class, a `serialPersistentFields` field that is not
+`private static final` or not of type `ObjectStreamField[]` fires at its
+name (once per defect), and one initialized to `null` fires at the
+`null` literal (REQ-5316). Level: Warning. Stage: semantic validator
+(`vlie-analysis`). Lint: `serial` (off by default). javac ref:
+`compiler.warn.improper.SPF`, `compiler.warn.OSF.array.SPF`,
+`compiler.warn.SPF.null.init`. Message:
+`"Serialization ignores this 'serialPersistentFields'. Declare it a 'private static final ObjectStreamField[]' that isn't null."`
 
 ### J31008 IneffectiveSerialMemberInEnum
 
 A serialization member an enum class never has called (`REQ-5317`).
 
-- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic validator (`vlie-analysis`)
-- javac ref: `compiler.warn.ineffectual.serial.method.enum`, `compiler.warn.ineffectual.serial.field.enum`, `compiler.warn.ineffectual.extern.method.enum`
+- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic
+  validator (`vlie-analysis`)
+- javac ref: `compiler.warn.ineffectual.serial.method.enum`,
+  `compiler.warn.ineffectual.serial.field.enum`,
+  `compiler.warn.ineffectual.extern.method.enum`
 - Message: `"Serialization ignores '{0}' in an enum class. Remove it."`
 
 ### J31017 IneffectiveSerialMemberInRecord
 
 A serialization member a record class never has called (`REQ-5317`).
 
-- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic validator (`vlie-analysis`)
-- javac ref: `compiler.warn.ineffectual.serial.method.record`, `compiler.warn.ineffectual.serial.field.record`, `compiler.warn.ineffectual.externalizable.method.record`
+- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic
+  validator (`vlie-analysis`)
+- javac ref: `compiler.warn.ineffectual.serial.method.record`,
+  `compiler.warn.ineffectual.serial.field.record`,
+  `compiler.warn.ineffectual.externalizable.method.record`
 - Message: `"Serialization ignores '{0}' in a record class. Remove it."`
 
 ### J31018 IneffectiveSerialMemberInExternalizable
 
 A stream member an `Externalizable` class never has called (`REQ-5317`).
 
-- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic validator (`vlie-analysis`)
-- javac ref: `compiler.warn.ineffectual.serial.method.externalizable`, `compiler.warn.ineffectual.serial.field.externalizable`
-- Message: `"Serialization ignores '{0}' in an Externalizable class. Remove it."`
+- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic
+  validator (`vlie-analysis`)
+- javac ref: `compiler.warn.ineffectual.serial.method.externalizable`,
+  `compiler.warn.ineffectual.serial.field.externalizable`
+- Message:
+  `"Serialization ignores '{0}' in an Externalizable class. Remove it."`
 
 ### J31019 IneffectiveSerialMemberInInterface
 
 A `serialPersistentFields` an interface never has read (`REQ-5317`).
 
-- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic validator (`vlie-analysis`)
+- Level: `Warning` | Lint: `serial` (default off) | Stage: semantic
+  validator (`vlie-analysis`)
 - javac ref: `compiler.warn.ineffectual.serial.field.interface`
 - Message: `"Serialization ignores '{0}' in an interface. Remove it."`
 
 ### J31009 NonSerializableInstanceField
 
-In an ordinary serializable or `Externalizable` class that declares no `serialPersistentFields`, a non-`transient` instance field whose type, array element type, or type variable's first bound (`Object` when unbounded) is not `Serializable` fires at each declarator name (REQ-5318). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.non.serializable.instance.field`, `compiler.warn.non.serializable.instance.field.array`. Message: `"This field of a serializable class has the type '{0}', which isn't serializable, so writing the object fails. Mark the field 'transient', or give it a serializable type."`
+In an ordinary serializable or `Externalizable` class that declares no
+`serialPersistentFields`, a non-`transient` instance field whose type,
+array element type, or type variable's first bound (`Object` when
+unbounded) is not `Serializable` fires at each declarator name
+(REQ-5318). Level: Warning. Stage: semantic validator (`vlie-analysis`).
+Lint: `serial` (off by default). javac ref:
+`compiler.warn.non.serializable.instance.field`,
+`compiler.warn.non.serializable.instance.field.array`. Message:
+`"This field of a serializable class has the type '{0}', which isn't serializable, so writing the object fails. Mark the field 'transient', or give it a serializable type."`
 
 ### J31010 SerialMethodUnexpectedException
 
-A serialization method of a serializable class that is not ignored declares a checked exception that is not a subtype of what serialization expects: `IOException` for `writeObject`, `IOException` or `ClassNotFoundException` for `readObject`, and `ObjectStreamException` for the others. Fires once at the method's name, naming the first unexpected exception (REQ-5492). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.serial.method.unexpected.exception`. Message: `"Serialization calls '{0}' expecting it to throw only '{1}', not '{2}'. Remove the exception, or catch it inside the method."`
+A serialization method of a serializable class that is not ignored
+declares a checked exception that is not a subtype of what serialization
+expects: `IOException` for `writeObject`, `IOException` or
+`ClassNotFoundException` for `readObject`, and `ObjectStreamException`
+for the others. Fires once at the method's name, naming the first
+unexpected exception (REQ-5492). Level: Warning. Stage: semantic
+validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref:
+`compiler.warn.serial.method.unexpected.exception`. Message:
+`"Serialization calls '{0}' expecting it to throw only '{1}', not '{2}'. Remove the exception, or catch it inside the method."`
 
 ### J31011 NonPrivateSerialMethodInInterface
 
-A serializable interface's `writeObject`, `readObject`, or `readObjectNoData` method that is not `private` fires at its name, because no implementing serializable class can declare it `private` (REQ-5493). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.non.private.method.weaker.access`. Message: `"This interface declares '{0}' non-private, so no serializable class that implements it can declare it private, as serialization requires. Remove it from the interface."`
+A serializable interface's `writeObject`, `readObject`, or
+`readObjectNoData` method that is not `private` fires at its name,
+because no implementing serializable class can declare it `private`
+(REQ-5493). Level: Warning. Stage: semantic validator (`vlie-analysis`).
+Lint: `serial` (off by default). javac ref:
+`compiler.warn.non.private.method.weaker.access`. Message:
+`"This interface declares '{0}' non-private, so no serializable class that implements it can declare it private, as serialization requires. Remove it from the interface."`
 
 ### J31012 IneffectiveSerialDefaultMethod
 
-A serializable interface's `default` `writeReplace` or `readResolve` method fires at its name, tagged `Unnecessary`, because serialization never invokes a default method (REQ-5494). Level: Warning. Tag: `Unnecessary`. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.default.ineffective`. Message: `"Serialization never calls the default method '{0}' of an interface. Declare it in each class that needs it."`
+A serializable interface's `default` `writeReplace` or `readResolve`
+method fires at its name, tagged `Unnecessary`, because serialization
+never invokes a default method (REQ-5494). Level: Warning. Tag:
+`Unnecessary`. Stage: semantic validator (`vlie-analysis`). Lint:
+`serial` (off by default). javac ref:
+`compiler.warn.default.ineffective`. Message:
+`"Serialization never calls the default method '{0}' of an interface. Declare it in each class that needs it."`
 
 ### J31013 SerializableWithInaccessibleSuperConstructor
 
-For an ordinary serializable class, if the first non-serializable superclass (other than `Object`, whether a class file or Java source type) declares a `private` no-argument constructor, or is a source inner member class with any no-argument constructor (including its default constructor), fires at the class's name (REQ-5690). Matches javac's `Check.checkCtorAccess`, which approximates accessibility by those constructors alone: a superclass with no no-argument constructor or with a package-private one in another package passes. Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.serializable.missing.access.no.arg.ctor`. Message: `"Deserializing '{0}' needs a no-argument constructor of '{1}' it can access, and there is none. Add one that isn't private."`
+For an ordinary serializable class, if the first non-serializable
+superclass (other than `Object`, whether a class file or Java source
+type) declares a `private` no-argument constructor, or is a source inner
+member class with any no-argument constructor (including its default
+constructor), fires at the class's name (REQ-5690). Matches javac's
+`Check.checkCtorAccess`, which approximates accessibility by those
+constructors alone: a superclass with no no-argument constructor or with
+a package-private one in another package passes. Level: Warning. Stage:
+semantic validator (`vlie-analysis`). Lint: `serial` (off by default).
+javac ref: `compiler.warn.serializable.missing.access.no.arg.ctor`.
+Message:
+`"Deserializing '{0}' needs a no-argument constructor of '{1}' it can access, and there is none. Add one that isn't private."`
 
 ### J31014 ExternalizableWithoutPublicNoArgConstructor
 
-An `Externalizable` class that declares at least one constructor but no `public` no-argument constructor fires at its name; a class declaring no explicit constructors is skipped (REQ-5496). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `serial` (off by default). javac ref: `compiler.warn.externalizable.missing.public.no.arg.ctor`. Message: `"Deserializing the Externalizable class '{0}' needs a public no-argument constructor, and it has none. Add one."`
+An `Externalizable` class that declares at least one constructor but no
+`public` no-argument constructor fires at its name; a class declaring no
+explicit constructors is skipped (REQ-5496). Level: Warning. Stage:
+semantic validator (`vlie-analysis`). Lint: `serial` (off by default).
+javac ref: `compiler.warn.externalizable.missing.public.no.arg.ctor`.
+Message:
+`"Deserializing the Externalizable class '{0}' needs a public no-argument constructor, and it has none. Add one."`
 
 ### J31015 AccessToMemberFromSerializableLambda
 
-A post-pass of type inference checks each name and member selection inside a lambda or method reference whose target type is a subtype of `java.io.Serializable`, as well as inside any lambda, local class, or anonymous class nested in one (`Attr.visitIdent`, `Attr.visitSelect`, `Check.checkAccessFromSerializableElement`). A use of a field or method fires when the member's owner is not serializable, the member or an enclosing class is not `public`, and the owner's package is a platform package (`java.*`, `javax.*`, `sun.*`, or containing `.internal.`, matching `Check.belongsToRestrictedPackage`), such as `modCount` of `java.util.AbstractList` accessed from a subclass (REQ-6811). Locals, parameters, `this`, and `super` are not member uses. The target type is the cast type when the lambda is a cast operand (an intersection such as `Runnable & Serializable` is serializable when any component is), or otherwise the functional interface type inferred for the lambda; classes declared inside a serializable lambda check their bodies in the lambda's context, matching javac's copied class environment (REQ-6811). A member selection (`o.f` or `o.m`) fires at its `.`. Level: Warning. Stage: type inference post-pass (`vlie-infer`). Lint: `serial` (off by default). javac ref: `compiler.warn.access.to.member.from.serializable.lambda`. Message: `"This serializable lambda uses '{0}', a member of a platform package that isn't public, which deserializing it may not reach. Use a public member, or make the lambda not serializable."`
+A post-pass of type inference checks each name and member selection
+inside a lambda or method reference whose target type is a subtype of
+`java.io.Serializable`, as well as inside any lambda, local class, or
+anonymous class nested in one (`Attr.visitIdent`, `Attr.visitSelect`,
+`Check.checkAccessFromSerializableElement`). A use of a field or method
+fires when the member's owner is not serializable, the member or an
+enclosing class is not `public`, and the owner's package is a platform
+package (`java.*`, `javax.*`, `sun.*`, or containing `.internal.`,
+matching `Check.belongsToRestrictedPackage`), such as `modCount` of
+`java.util.AbstractList` accessed from a subclass (REQ-6811). Locals,
+parameters, `this`, and `super` are not member uses. The target type is
+the cast type when the lambda is a cast operand (an intersection such as
+`Runnable & Serializable` is serializable when any component is), or
+otherwise the functional interface type inferred for the lambda; classes
+declared inside a serializable lambda check their bodies in the lambda's
+context, matching javac's copied class environment (REQ-6811). A member
+selection (`o.f` or `o.m`) fires at its `.`. Level: Warning. Stage: type
+inference post-pass (`vlie-infer`). Lint: `serial` (off by default).
+javac ref: `compiler.warn.access.to.member.from.serializable.lambda`.
+Message:
+`"This serializable lambda uses '{0}', a member of a platform package that isn't public, which deserializing it may not reach. Use a public member, or make the lambda not serializable."`
 
 ### J31016 AccessToMemberFromSerializableElement
 
-Under `-XDwarnOnAccessToMembers` (which also forces `serial` lint on), the same non-public member access check runs inside any serializable anonymous class — firing regardless of the member owner's package, as in javac's `WarnSerializableLambda` example for an enclosing class's package-private field (REQ-6812). It also runs in every body of any serializable class and in every lambda, local class, and anonymous class nested inside one at any depth, because javac's `Attr.attribClass` marks a serializable class's environment and local/anonymous classes copy their enclosing environment; member classes obtain their environment from `Enter`, so a member class of a serializable class is checked only if it is serializable itself (REQ-6812). Inside a serializable lambda, `-XDwarnOnAccessToMembers` retains `J31015`'s rule. Level: Warning. Stage: type inference post-pass (`vlie-infer`). Lint: `-XDwarnOnAccessToMembers` (off by default). javac ref: `compiler.warn.access.to.member.from.serializable.element`. Message: `"This serializable class uses '{0}', which isn't public, so deserializing it may not reach it. Use a public member, or make the class not serializable."`
+Under `-XDwarnOnAccessToMembers` (which also forces `serial` lint on),
+the same non-public member access check runs inside any serializable
+anonymous class — firing regardless of the member owner's package, as in
+javac's `WarnSerializableLambda` example for an enclosing class's
+package-private field (REQ-6812). It also runs in every body of any
+serializable class and in every lambda, local class, and anonymous class
+nested inside one at any depth, because javac's `Attr.attribClass` marks
+a serializable class's environment and local/anonymous classes copy
+their enclosing environment; member classes obtain their environment
+from `Enter`, so a member class of a serializable class is checked only
+if it is serializable itself (REQ-6812). Inside a serializable lambda,
+`-XDwarnOnAccessToMembers` retains `J31015`'s rule. Level: Warning.
+Stage: type inference post-pass (`vlie-infer`). Lint:
+`-XDwarnOnAccessToMembers` (off by default). javac ref:
+`compiler.warn.access.to.member.from.serializable.element`. Message:
+`"This serializable class uses '{0}', which isn't public, so deserializing it may not reach it. Use a public member, or make the class not serializable."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                         | What the fixture shows                                                                                                                                                                                                                                                        |
 | -------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

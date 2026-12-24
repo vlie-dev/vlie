@@ -23,7 +23,9 @@ Verification against the corpus MUST use release builds of the analyzer.
 - revised: 2026-12-19
 - verification: behavioural
 
-When a parser or semantic analyzer meets a local error, it MUST emit an error node, record the diagnostic, and return partial results rather than stop.
+When a parser or semantic analyzer meets a local error, it MUST emit an
+error node, record the diagnostic, and return partial results rather
+than stop.
 
 ## REQ-3513
 
@@ -31,9 +33,11 @@ When a parser or semantic analyzer meets a local error, it MUST emit an error no
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-A type that reaches a Salsa query, a Salsa input, or the database struct MUST NOT contain `Rc`, `RefCell`, or `Cell`.
+A type that reaches a Salsa query, a Salsa input, or the database struct
+MUST NOT contain `Rc`, `RefCell`, or `Cell`.
 
 ## REQ-3516
 
@@ -43,7 +47,9 @@ A type that reaches a Salsa query, a Salsa input, or the database struct MUST NO
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
 
-The temporary file of a write-then-rename MUST be named with the process id and a per-process counter, never derived from the target path alone, so two concurrent writers of one entry never share a temporary file.
+The temporary file of a write-then-rename MUST be named with the process
+id and a per-process counter, never derived from the target path alone,
+so two concurrent writers of one entry never share a temporary file.
 
 ## REQ-3517
 
@@ -53,7 +59,9 @@ The temporary file of a write-then-rename MUST be named with the process id and 
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
 
-A cache directory's destructive validation (version-marker check and wipe) MUST run once per process under a lock, not on every read and write.
+A cache directory's destructive validation (version-marker check and
+wipe) MUST run once per process under a lock, not on every read and
+write.
 
 ## REQ-3526
 
@@ -64,7 +72,9 @@ A cache directory's destructive validation (version-marker check and wipe) MUST 
 - verifier: person
 - tests: [crates/vlie-stubs/src/disk_cache.rs]
 
-A change to the stored layout of either a class stub or an archive index MUST bump the shared `CACHE_FORMAT_VERSION` and update its wire snapshot in the same change.
+A change to the stored layout of either a class stub or an archive index
+MUST bump the shared `CACHE_FORMAT_VERSION` and update its wire snapshot
+in the same change.
 
 ## REQ-3605
 
@@ -73,7 +83,9 @@ A change to the stored layout of either a class stub or an archive index MUST bu
 - revised: 2026-12-19
 - verification: behavioural
 
-Every gold file MUST start with `## Source` and follow it with the pipeline sections in a fixed order, containing only the sections the fixture exercises.
+Every gold file MUST start with `## Source` and follow it with the
+pipeline sections in a fixed order, containing only the sections the
+fixture exercises.
 
 ## REQ-3607
 
@@ -83,7 +95,9 @@ Every gold file MUST start with `## Source` and follow it with the pipeline sect
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a fixture embeds several files with `// ===== file: <name> =====` markers, the harness MUST analyze the last embedded file and register every earlier file in the same workspace as cross-file context.
+When a fixture embeds several files with `// ===== file: <name> =====`
+markers, the harness MUST analyze the last embedded file and register
+every earlier file in the same workspace as cross-file context.
 
 ## REQ-3611
 
@@ -93,7 +107,9 @@ When a fixture embeds several files with `// ===== file: <name> =====` markers, 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-The diagnostics gold harness MUST discover fixtures by walking `tests/diagnostics/`, so adding a test requires only a fixture file and a regenerated gold, and no test function.
+The diagnostics gold harness MUST discover fixtures by walking
+`tests/diagnostics/`, so adding a test requires only a fixture file and
+a regenerated gold, and no test function.
 
 ## REQ-3612
 
@@ -103,7 +119,9 @@ The diagnostics gold harness MUST discover fixtures by walking `tests/diagnostic
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A gold file's `## Diagnostics` block MUST come from the `vlie_analysis::all_diagnostics` entry point, so flow and semantic diagnostics appear in it.
+A gold file's `## Diagnostics` block MUST come from the
+`vlie_analysis::all_diagnostics` entry point, so flow and semantic
+diagnostics appear in it.
 
 ## REQ-6783
 
@@ -112,7 +130,12 @@ A gold file's `## Diagnostics` block MUST come from the `vlie_analysis::all_diag
 - revised: 2026-11-25
 - verification: behavioural
 
-A fixture whose header states `//! module-source-path: none` MUST compile, in the verdict command, every embedded file in one javac run without a module source path, and in the gold harness as one compilation with no file placed on a module source path, because a rule of javac's single-module mode, such as `too.many.modules`, has no fixture otherwise.
+A fixture whose header states `//! module-source-path: none` MUST
+compile, in the verdict command, every embedded file in one javac run
+without a module source path, and in the gold harness as one compilation
+with no file placed on a module source path, because a rule of javac's
+single-module mode, such as `too.many.modules`, has no fixture
+otherwise.
 
 ## REQ-6784
 
@@ -121,7 +144,13 @@ A fixture whose header states `//! module-source-path: none` MUST compile, in th
 - revised: 2026-11-25
 - verification: behavioural
 
-A fixture's files named `modulepath/<jar>/...` MUST compile into `<jar>.jar`, an explicit module when they hold `modulepath/<jar>/module-info.java` and an automatic one otherwise, which the verdict command puts on javac's module path and the gold harness on the classpath, and neither compiles them as the fixture's own sources, because a rule over a module from a JAR, such as `requires.automatic`, has no fixture otherwise.
+A fixture's files named `modulepath/<jar>/...` MUST compile into
+`<jar>.jar`, an explicit module when they hold
+`modulepath/<jar>/module-info.java` and an automatic one otherwise,
+which the verdict command puts on javac's module path and the gold
+harness on the classpath, and neither compiles them as the fixture's own
+sources, because a rule over a module from a JAR, such as
+`requires.automatic`, has no fixture otherwise.
 
 ## REQ-7852
 
@@ -131,9 +160,13 @@ A fixture's files named `modulepath/<jar>/...` MUST compile into `<jar>.jar`, an
 - verification: judgement
 - verifier: person
 
-Corpus triage MUST NOT treat a diagnostic on a file listed as an intentionally invalid OpenJDK test source as a false positive.
+Corpus triage MUST NOT treat a diagnostic on a file listed as an
+intentionally invalid OpenJDK test source as a false positive.
 
-This exclusion keys on the listed source file rather than on the specific diagnostic code reported, because intentionally invalid compiler test fixtures are expected to produce diagnostics regardless of diagnostic code numbering.
+This exclusion keys on the listed source file rather than on the
+specific diagnostic code reported, because intentionally invalid
+compiler test fixtures are expected to produce diagnostics regardless of
+diagnostic code numbering.
 
 ## REQ-7908
 
@@ -142,7 +175,8 @@ This exclusion keys on the listed source file rather than on the specific diagno
 - revised: 2026-12-19
 - verification: static
 
-CI SHOULD pin the Kotlin stdlib version through `$KOTLIN_STDLIB` when byte-stable gold output matters.
+CI SHOULD pin the Kotlin stdlib version through `$KOTLIN_STDLIB` when
+byte-stable gold output matters.
 
 ## REQ-7914
 
@@ -151,7 +185,8 @@ CI SHOULD pin the Kotlin stdlib version through `$KOTLIN_STDLIB` when byte-stabl
 - revised: 2026-12-19
 - verification: behavioural
 
-A gold fixture MUST be able to hold several source files, in Java, Kotlin, or both, and analyze them as one project.
+A gold fixture MUST be able to hold several source files, in Java,
+Kotlin, or both, and analyze them as one project.
 
 ## REQ-8930
 
@@ -160,7 +195,8 @@ A gold fixture MUST be able to hold several source files, in Java, Kotlin, or bo
 - revised: 2026-12-19
 - verification: behavioural
 
-Property tests MUST verify for every lexer that arbitrary UTF-8 input lexes losslessly, without empty tokens, and without panics.
+Property tests MUST verify for every lexer that arbitrary UTF-8 input
+lexes losslessly, without empty tokens, and without panics.
 
 ## REQ-8931
 
@@ -168,9 +204,13 @@ Property tests MUST verify for every lexer that arbitrary UTF-8 input lexes loss
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs, crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests:
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
 
-Lexer snapshots MUST use the aligned, diffable line format `KIND  LEN  "text"` and be checked together with the lossless invariant in one call.
+Lexer snapshots MUST use the aligned, diffable line format
+`KIND  LEN  "text"` and be checked together with the lossless invariant
+in one call.
 
 ## REQ-8933
 
@@ -178,7 +218,9 @@ Lexer snapshots MUST use the aligned, diffable line format `KIND  LEN  "text"` a
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs, crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests:
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
 
 The lexer SHOULD lex a 1 MB file in under 5 ms.
 
@@ -188,9 +230,12 @@ The lexer SHOULD lex a 1 MB file in under 5 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs, crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests:
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
 
-When any lexer benchmark regresses by more than 5% against the stored baseline, CI MUST fail.
+When any lexer benchmark regresses by more than 5% against the stored
+baseline, CI MUST fail.
 
 ## REQ-8935
 
@@ -198,9 +243,13 @@ When any lexer benchmark regresses by more than 5% against the stored baseline, 
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs, crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
+- tests:
+  [crates/vlie-parser/tests/it/java_lexer_error_recovery_basic.rs,
+  crates/vlie-parser/tests/it/kotlin_lexer_errors.rs]
 
-Every lexer SHOULD have a fuzz target that asserts the lossless invariant, runs crash-free for at least one hour, and runs nightly in CI.
+Every lexer SHOULD have a fuzz target that asserts the lossless
+invariant, runs crash-free for at least one hour, and runs nightly in
+CI.
 
 ## REQ-8936
 
@@ -210,7 +259,9 @@ Every lexer SHOULD have a fuzz target that asserts the lossless invariant, runs 
 - verification: behavioural
 - tests: [crates/vlie-corpus/tests/cli.rs]
 
-One `cargo xtask corpus` command MUST drive every conformance check, with one manifest format across languages, shared corpus download and cache management, and a uniform `mise run corpus-check-path`.
+One `cargo xtask corpus` command MUST drive every conformance check,
+with one manifest format across languages, shared corpus download and
+cache management, and a uniform `mise run corpus-check-path`.
 
 ## REQ-8938
 
@@ -218,9 +269,13 @@ One `cargo xtask corpus` command MUST drive every conformance check, with one ma
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check/failures.rs, crates/vlie-corpus/src/corpus/check/mod.rs]
+- tests: [crates/vlie-corpus/src/corpus/check/failures.rs,
+  crates/vlie-corpus/src/corpus/check/mod.rs]
 
-When `corpus check` finds a round-trip or structural failure in a unit, the harness SHOULD save the unit's source, the text its tree reconstructs, and the failure messages to a failures directory for local investigation.
+When `corpus check` finds a round-trip or structural failure in a unit,
+the harness SHOULD save the unit's source, the text its tree
+reconstructs, and the failure messages to a failures directory for local
+investigation.
 
 ## REQ-8939
 
@@ -230,7 +285,10 @@ When `corpus check` finds a round-trip or structural failure in a unit, the harn
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
 
-Class-stub tests MUST cover hermetic Java and Kotlin fixture JARs and at least three real Kotlin JARs, parsing at least ten classes per JAR and skipping a real JAR that is absent only outside continuous integration, which MUST provision each real JAR and fail a test that finds it absent.
+Class-stub tests MUST cover hermetic Java and Kotlin fixture JARs and at
+least three real Kotlin JARs, parsing at least ten classes per JAR and
+skipping a real JAR that is absent only outside continuous integration,
+which MUST provision each real JAR and fail a test that finds it absent.
 
 ## REQ-8940
 
@@ -239,7 +297,9 @@ Class-stub tests MUST cover hermetic Java and Kotlin fixture JARs and at least t
 - revised: 2026-12-19
 - verification: static
 
-A fixture whose bytes carry meaning, such as a bare carriage return, MUST be marked binary in `.gitattributes` together with its gold file, so the test runs unignored on every platform.
+A fixture whose bytes carry meaning, such as a bare carriage return,
+MUST be marked binary in `.gitattributes` together with its gold file,
+so the test runs unignored on every platform.
 
 ## REQ-8941
 
@@ -247,9 +307,12 @@ A fixture whose bytes carry meaning, such as a bare carriage return, MUST be mar
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/corpus/check/unit.rs, crates/vlie-corpus/src/corpus/check_common.rs]
+- tests: [crates/vlie-corpus/src/corpus/check/unit.rs,
+  crates/vlie-corpus/src/corpus/check_common.rs]
 
-The Kotlin corpus diagnostics sweep MUST skip, or parse only the first Kotlin section of, a multi-file test file with `// FILE:` sections in Java or JavaScript, so its counts reflect genuine parser issues only.
+The Kotlin corpus diagnostics sweep MUST skip, or parse only the first
+Kotlin section of, a multi-file test file with `// FILE:` sections in
+Java or JavaScript, so its counts reflect genuine parser issues only.
 
 ## REQ-8942
 
@@ -258,7 +321,9 @@ The Kotlin corpus diagnostics sweep MUST skip, or parse only the first Kotlin se
 - revised: 2026-12-19
 - verification: static
 
-Every crate with gold tests MUST use one documented gold format and the workspace-level `tests/` fixture layout, with shared helpers in one crate.
+Every crate with gold tests MUST use one documented gold format and the
+workspace-level `tests/` fixture layout, with shared helpers in one
+crate.
 
 ## REQ-8943
 
@@ -267,7 +332,9 @@ Every crate with gold tests MUST use one documented gold format and the workspac
 - revised: 2026-12-19
 - verification: static
 
-The test suite MUST include multi-file gold projects covering Java and Kotlin interop, inherited members, cross-file imports, and mixed diagnostics, regenerated with `UPDATE_EXPECT=1`.
+The test suite MUST include multi-file gold projects covering Java and
+Kotlin interop, inherited members, cross-file imports, and mixed
+diagnostics, regenerated with `UPDATE_EXPECT=1`.
 
 ## REQ-8960
 
@@ -276,7 +343,9 @@ The test suite MUST include multi-file gold projects covering Java and Kotlin in
 - revised: 2026-12-19
 - verification: behavioural
 
-When a cold benchmark result is faster than the warm one or lands within the warm spread, `cargo xtask bench check` MUST warn loudly rather than report it as a number.
+When a cold benchmark result is faster than the warm one or lands within
+the warm spread, `cargo xtask bench check` MUST warn loudly rather than
+report it as a number.
 
 ## REQ-8973
 
@@ -285,7 +354,8 @@ When a cold benchmark result is faster than the warm one or lands within the war
 - revised: 2026-12-19
 - verification: evaluation
 
-The release pipeline SHOULD build with profile-guided optimization and BOLT, and schedule analysis from persisted measured per-body cost.
+The release pipeline SHOULD build with profile-guided optimization and
+BOLT, and schedule analysis from persisted measured per-body cost.
 
 ## REQ-9401
 
@@ -294,7 +364,8 @@ The release pipeline SHOULD build with profile-guided optimization and BOLT, and
 - revised: 2026-12-19
 - verification: static
 
-The CI workflow that runs on every pull request MUST NOT depend on downloading corpus projects over the network.
+The CI workflow that runs on every pull request MUST NOT depend on
+downloading corpus projects over the network.
 
 ## REQ-9403
 
@@ -303,9 +374,13 @@ The CI workflow that runs on every pull request MUST NOT depend on downloading c
 - revised: 2026-12-19
 - verification: static
 
-Every diagnostics fixture MUST state in its source each code it expects with the line and column where that code's range starts, or state that it expects no diagnostic.
+Every diagnostics fixture MUST state in its source each code it expects
+with the line and column where that code's range starts, or state that
+it expects no diagnostic.
 
-A gold file records what Vlie emitted on its last regeneration, so only a statement written by a person can show that a code stayed silent where it should fire.
+A gold file records what Vlie emitted on its last regeneration, so only
+a statement written by a person can show that a code stayed silent where
+it should fire.
 
 ## REQ-9404
 
@@ -314,9 +389,13 @@ A gold file records what Vlie emitted on its last regeneration, so only a statem
 - revised: 2026-12-19
 - verification: behavioural
 
-When Vlie's diagnostics on a fixture differ from the codes and positions the fixture states, the diagnostics harness MUST fail that fixture, regardless of what its gold file records.
+When Vlie's diagnostics on a fixture differ from the codes and positions
+the fixture states, the diagnostics harness MUST fail that fixture,
+regardless of what its gold file records.
 
-Checking only that Vlie matches its own gold file allows broken fixtures to pass silently when Vlie fails to emit the expected diagnostic at the stated position.
+Checking only that Vlie matches its own gold file allows broken fixtures
+to pass silently when Vlie fails to emit the expected diagnostic at the
+stated position.
 
 ## REQ-9405
 
@@ -325,9 +404,11 @@ Checking only that Vlie matches its own gold file allows broken fixtures to pass
 - revised: 2026-12-19
 - verification: behavioural
 
-Gold regeneration MUST NOT write a fixture's stated expectations or its recorded verdict.
+Gold regeneration MUST NOT write a fixture's stated expectations or its
+recorded verdict.
 
-A regeneration that could rewrite them would bless a regression in one command, so a regenerated gold that contradicts either has to fail.
+A regeneration that could rewrite them would bless a regression in one
+command, so a regenerated gold that contradicts either has to fail.
 
 ## REQ-9406
 
@@ -336,9 +417,13 @@ A regeneration that could rewrite them would bless a regression in one command, 
 - revised: 2026-12-19
 - verification: static
 
-A diagnostics gold file MUST record only the fixture's source, its diagnostics with line and column ranges, and the source after applying each quickfix CodeAction's WorkspaceEdit.
+A diagnostics gold file MUST record only the fixture's source, its
+diagnostics with line and column ranges, and the source after applying
+each quickfix CodeAction's WorkspaceEdit.
 
-Excluding token streams and syntax trees from diagnostics gold files prevents unrelated parser or tree changes from rewriting most gold files and obscuring diagnostic diffs during review.
+Excluding token streams and syntax trees from diagnostics gold files
+prevents unrelated parser or tree changes from rewriting most gold files
+and obscuring diagnostic diffs during review.
 
 ## REQ-9407
 
@@ -347,9 +432,11 @@ Excluding token streams and syntax trees from diagnostics gold files prevents un
 - revised: 2026-12-19
 - verification: static
 
-A layer's dump MUST appear only in the gold tree of the layer that owns it, where each fixture renders that one layer's dump alone.
+A layer's dump MUST appear only in the gold tree of the layer that owns
+it, where each fixture renders that one layer's dump alone.
 
-A defect then fails in the tree of the crate that owns it, and a change to one layer's output rewrites only that layer's golds.
+A defect then fails in the tree of the crate that owns it, and a change
+to one layer's output rewrites only that layer's golds.
 
 ## REQ-9408
 
@@ -358,9 +445,12 @@ A defect then fails in the tree of the crate that owns it, and a change to one l
 - revised: 2026-12-19
 - verification: behavioural
 
-The gold harness MUST fail every fixture with a diagnostic whose range starts on whitespace or a comment.
+The gold harness MUST fail every fixture with a diagnostic whose range
+starts on whitespace or a comment.
 
-A diagnostic range anchored on leading whitespace or a comment—such as `J21006` starting on the space before an identifier in `" x = 2"`—is inaccurate and easy to miss when reviewing raw byte ranges.
+A diagnostic range anchored on leading whitespace or a comment—such as
+`J21006` starting on the space before an identifier in `" x = 2"`—is
+inaccurate and easy to miss when reviewing raw byte ranges.
 
 ## REQ-9409
 
@@ -369,9 +459,12 @@ A diagnostic range anchored on leading whitespace or a comment—such as `J21006
 - revised: 2026-12-19
 - verification: static
 
-Every quickfix CodeAction a diagnostic offers MUST have a fixture whose gold file shows the source after applying the CodeAction's WorkspaceEdit.
+Every quickfix CodeAction a diagnostic offers MUST have a fixture whose
+gold file shows the source after applying the CodeAction's
+WorkspaceEdit.
 
-Rendering the post-edit source in the gold file ensures that a malformed or misaligned TextEdit cannot ship undetected.
+Rendering the post-edit source in the gold file ensures that a malformed
+or misaligned TextEdit cannot ship undetected.
 
 ## REQ-9410
 
@@ -381,9 +474,12 @@ Rendering the post-edit source in the gold file ensures that a malformed or misa
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/harness.rs]
 
-When a fixture applies a quickfix CodeAction's WorkspaceEdit, Vlie MUST NOT report the diagnostic code that offered the CodeAction at the edited position in the resulting source.
+When a fixture applies a quickfix CodeAction's WorkspaceEdit, Vlie MUST
+NOT report the diagnostic code that offered the CodeAction at the edited
+position in the resulting source.
 
-A quickfix that leaves its own diagnostic in place fixes nothing, and only analyzing the edited source shows it.
+A quickfix that leaves its own diagnostic in place fixes nothing, and
+only analyzing the edited source shows it.
 
 ## REQ-9411
 
@@ -392,9 +488,11 @@ A quickfix that leaves its own diagnostic in place fixes nothing, and only analy
 - revised: 2026-12-19
 - verification: static
 
-A fixture MUST count toward a diagnostic code's fixture coverage only when the fixture explicitly states that code in its expectation.
+A fixture MUST count toward a diagnostic code's fixture coverage only
+when the fixture explicitly states that code in its expectation.
 
-This prevents a diagnostic emitted only as an incidental cascade from being counted as intentional test coverage for that code.
+This prevents a diagnostic emitted only as an incidental cascade from
+being counted as intentional test coverage for that code.
 
 ## REQ-9412
 
@@ -403,9 +501,13 @@ This prevents a diagnostic emitted only as an incidental cascade from being coun
 - revised: 2026-12-19
 - verification: static
 
-Each implemented diagnostic code MUST have at least one near-miss fixture that the reference compiler accepts and that states it expects no diagnostic of that code.
+Each implemented diagnostic code MUST have at least one near-miss
+fixture that the reference compiler accepts and that states it expects
+no diagnostic of that code.
 
-Three positive fixtures show that a code fires; only a near miss shows that it stays silent where the rule doesn't apply, which is where a false positive comes from.
+Three positive fixtures show that a code fires; only a near miss shows
+that it stays silent where the rule doesn't apply, which is where a
+false positive comes from.
 
 ## REQ-9414
 
@@ -414,9 +516,11 @@ Three positive fixtures show that a code fires; only a near miss shows that it s
 - revised: 2026-12-19
 - verification: static
 
-Every language-level gate MUST have a fixture at a language level that rejects the feature and a near-miss fixture at a level that accepts it.
+Every language-level gate MUST have a fixture at a language level that
+rejects the feature and a near-miss fixture at a level that accepts it.
 
-A gate is a boundary between two levels, so a test on one side alone can't tell a gate at the wrong level from a correct one.
+A gate is a boundary between two levels, so a test on one side alone
+can't tell a gate at the wrong level from a correct one.
 
 ## REQ-9415
 
@@ -425,9 +529,12 @@ A gate is a boundary between two levels, so a test on one side alone can't tell 
 - revised: 2026-12-19
 - verification: static
 
-Every suppressible diagnostic code MUST have a fixture that suppresses it.
+Every suppressible diagnostic code MUST have a fixture that suppresses
+it.
 
-Requiring an explicit suppression fixture per suppressible code verifies that suppression actually silences each diagnostic rather than leaving suppression untested.
+Requiring an explicit suppression fixture per suppressible code verifies
+that suppression actually silences each diagnostic rather than leaving
+suppression untested.
 
 ## REQ-9416
 
@@ -436,9 +543,12 @@ Requiring an explicit suppression fixture per suppressible code verifies that su
 - revised: 2026-12-19
 - verification: behavioural
 
-A fixture in the valid-program tree `tests/pipeline/` MUST NOT receive a diagnostic of severity Error.
+A fixture in the valid-program tree `tests/pipeline/` MUST NOT receive a
+diagnostic of severity Error.
 
-Allowing error diagnostics in `tests/pipeline/` undermines the suite's role as proof that Vlie accepts valid programs without false-positive errors.
+Allowing error diagnostics in `tests/pipeline/` undermines the suite's
+role as proof that Vlie accepts valid programs without false-positive
+errors.
 
 ## REQ-9417
 
@@ -447,9 +557,12 @@ Allowing error diagnostics in `tests/pipeline/` undermines the suite's role as p
 - revised: 2026-12-19
 - verification: static
 
-A fixture MUST NOT declare a type that the reference compiler's JDK or Kotlin standard library provides.
+A fixture MUST NOT declare a type that the reference compiler's JDK or
+Kotlin standard library provides.
 
-A fixture that declares `package java.lang` or another standard-library package cannot be compiled by `javac` as it stands, so it can never receive a recorded compiler verdict.
+A fixture that declares `package java.lang` or another standard-library
+package cannot be compiled by `javac` as it stands, so it can never
+receive a recorded compiler verdict.
 
 ## REQ-9418
 
@@ -459,9 +572,12 @@ A fixture that declares `package java.lang` or another standard-library package 
 - verification: judgement
 - verifier: person
 
-A property that a source file can show MUST be tested by a gold fixture in the gold tree of the layer that owns it.
+A property that a source file can show MUST be tested by a gold fixture
+in the gold tree of the layer that owns it.
 
-One form per layer lets a fixture receive a compiler verdict, which a source held in a Rust string can't, and lets a catalog row land as one file.
+One form per layer lets a fixture receive a compiler verdict, which a
+source held in a Rust string can't, and lets a catalog row land as one
+file.
 
 ## REQ-9419
 
@@ -471,9 +587,13 @@ One form per layer lets a fixture receive a compiler verdict, which a source hel
 - verification: judgement
 - verifier: person
 
-The repository MUST NOT keep a unit test that asserts a property a gold fixture asserts on the same input.
+The repository MUST NOT keep a unit test that asserts a property a gold
+fixture asserts on the same input.
 
-Maintaining two tests of the same fact doubles the edits required for every change and allows the tests to disagree; source-driven properties belong in gold fixtures and layer dumps rather than duplicated unit tests.
+Maintaining two tests of the same fact doubles the edits required for
+every change and allows the tests to disagree; source-driven properties
+belong in gold fixtures and layer dumps rather than duplicated unit
+tests.
 
 ## REQ-9420
 
@@ -483,9 +603,14 @@ Maintaining two tests of the same fact doubles the edits required for every chan
 - verification: judgement
 - verifier: person
 
-Every unit test MUST check incremental recomputation, concurrency or cancellation, a property over generated input, a pure data structure or algorithm, configuration, project-model or command-line parsing, bytecode decoding, or an error path that no source file can reach.
+Every unit test MUST check incremental recomputation, concurrency or
+cancellation, a property over generated input, a pure data structure or
+algorithm, configuration, project-model or command-line parsing,
+bytecode decoding, or an error path that no source file can reach.
 
-These seven categories cover behaviors that no source file fixture can demonstrate; unit tests outside them duplicate what gold fixtures already verify.
+These seven categories cover behaviors that no source file fixture can
+demonstrate; unit tests outside them duplicate what gold fixtures
+already verify.
 
 ## REQ-9421
 
@@ -494,9 +619,13 @@ These seven categories cover behaviors that no source file fixture can demonstra
 - revised: 2026-12-19
 - verification: static
 
-Each layer crate MUST run its gold tree through the single shared `vlie-gold` entry point, with no source loader or database setup of its own.
+Each layer crate MUST run its gold tree through the single shared
+`vlie-gold` entry point, with no source loader or database setup of its
+own.
 
-Centralizing database setup and source loading in `vlie-gold` prevents per-crate divergence and eliminates duplicated or unused gold test helpers.
+Centralizing database setup and source loading in `vlie-gold` prevents
+per-crate divergence and eliminates duplicated or unused gold test
+helpers.
 
 ## REQ-9422
 
@@ -506,9 +635,12 @@ Centralizing database setup and source loading in `vlie-gold` prevents per-crate
 - verification: judgement
 - verifier: person
 
-Every change that adds or widens a memoized query MUST ship with a test that mutates a Salsa input and asserts which queries recompute.
+Every change that adds or widens a memoized query MUST ship with a test
+that mutates a Salsa input and asserts which queries recompute.
 
-Batch runs such as `vlie check` and gold fixtures never mutate an input, so only a dedicated mutation test can detect stale cached results or over-invalidation.
+Batch runs such as `vlie check` and gold fixtures never mutate an input,
+so only a dedicated mutation test can detect stale cached results or
+over-invalidation.
 
 ## REQ-9423
 
@@ -517,9 +649,16 @@ Batch runs such as `vlie check` and gold fixtures never mutate an input, so only
 - revised: 2026-12-19
 - verification: static
 
-Every diagnostics fixture whose embedded files are all Java MUST carry, as committed data, the verdict of the reference `javac` version on it, recording each compiler diagnostic key and its position. A fixture that embeds any Kotlin file carries no committed verdict until Kotlin conformance begins, because `javac` cannot compile Kotlin sources and `kotlinc` verdicts are deferred.
+Every diagnostics fixture whose embedded files are all Java MUST carry,
+as committed data, the verdict of the reference `javac` version on it,
+recording each compiler diagnostic key and its position. A fixture that
+embeds any Kotlin file carries no committed verdict until Kotlin
+conformance begins, because `javac` cannot compile Kotlin sources and
+`kotlinc` verdicts are deferred.
 
-A verdict is committed data: captured once where a reference compiler runs, it lets CI compare Vlie against the compiler's output on every run without requiring a compiler installation in CI.
+A verdict is committed data: captured once where a reference compiler
+runs, it lets CI compare Vlie against the compiler's output on every run
+without requiring a compiler installation in CI.
 
 ## REQ-9424
 
@@ -528,9 +667,12 @@ A verdict is committed data: captured once where a reference compiler runs, it l
 - revised: 2026-12-19
 - verification: behavioural
 
-CI MUST check Vlie's diagnostics on every fixture against its recorded verdict without running javac, kotlinc, the oracle or the corpus check.
+CI MUST check Vlie's diagnostics on every fixture against its recorded
+verdict without running javac, kotlinc, the oracle or the corpus check.
 
-The owner ruled on 2026-11-07 that conformance tools run only locally, and a compile of every fixture on each pull request would add a JDK and kotlinc install to CI.
+The owner ruled on 2026-11-07 that conformance tools run only locally,
+and a compile of every fixture on each pull request would add a JDK and
+kotlinc install to CI.
 
 ## REQ-9425
 
@@ -538,11 +680,17 @@ The owner ruled on 2026-11-07 that conformance tools run only locally, and a com
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/verdict.rs, crates/vlie-oracle/src/verdict.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-common/src/verdict.rs,
+  crates/vlie-oracle/src/verdict.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a fixture's recorded verdict was captured from a different source or from a compiler version other than the reference version, CI MUST fail that fixture and name the command that re-verifies it.
+When a fixture's recorded verdict was captured from a different source
+or from a compiler version other than the reference version, CI MUST
+fail that fixture and name the command that re-verifies it.
 
-A verdict is only as current as its last local capture, so this check keeps an edited fixture, or a fixture after a compiler upgrade, from landing with an old verdict.
+A verdict is only as current as its last local capture, so this check
+keeps an edited fixture, or a fixture after a compiler upgrade, from
+landing with an old verdict.
 
 ## REQ-9426
 
@@ -551,9 +699,12 @@ A verdict is only as current as its last local capture, so this check keeps an e
 - revised: 2026-12-19
 - verification: behavioural
 
-The verdict command and the oracle MUST compile each fixture at the language level the fixture states, honoring `// options:` directives and `--release` flags.
+The verdict command and the oracle MUST compile each fixture at the
+language level the fixture states, honoring `// options:` directives and
+`--release` flags.
 
-Ignoring fixture-specified language levels leaves language-level gates untested against `javac`.
+Ignoring fixture-specified language levels leaves language-level gates
+untested against `javac`.
 
 ## REQ-9427
 
@@ -562,9 +713,11 @@ Ignoring fixture-specified language levels leaves language-level gates untested 
 - revised: 2026-12-19
 - verification: behavioural
 
-The verdict command and the oracle MUST compile each fixture alone, with no other fixture on the compiler's source path.
+The verdict command and the oracle MUST compile each fixture alone, with
+no other fixture on the compiler's source path.
 
-A compiler that sees two fixtures together can resolve a name in one from the other, and the recorded verdict then belongs to neither.
+A compiler that sees two fixtures together can resolve a name in one
+from the other, and the recorded verdict then belongs to neither.
 
 ## REQ-9428
 
@@ -573,9 +726,11 @@ A compiler that sees two fixtures together can resolve a name in one from the ot
 - revised: 2026-12-19
 - verification: behavioural
 
-The committed map from reference compiler keys to Vlie diagnostic codes MUST hold every compiler key that any recorded verdict carries.
+The committed map from reference compiler keys to Vlie diagnostic codes
+MUST hold every compiler key that any recorded verdict carries.
 
-Without complete key coverage in the committed map, CI cannot compare recorded compiler verdicts against Vlie's emitted diagnostic codes.
+Without complete key coverage in the committed map, CI cannot compare
+recorded compiler verdicts against Vlie's emitted diagnostic codes.
 
 ## REQ-9429
 
@@ -584,9 +739,13 @@ Without complete key coverage in the committed map, CI cannot compare recorded c
 - revised: 2026-12-19
 - verification: behavioural
 
-The committed compiler-key map MUST support mapping a single compiler key to different Vlie diagnostic codes discriminated by message fragment or symbol kind.
+The committed compiler-key map MUST support mapping a single compiler
+key to different Vlie diagnostic codes discriminated by message fragment
+or symbol kind.
 
-Some `javac` diagnostic keys correspond to multiple distinct Vlie codes depending on the message text or referenced symbol kind, which a flat key-to-list map cannot disambiguate.
+Some `javac` diagnostic keys correspond to multiple distinct Vlie codes
+depending on the message text or referenced symbol kind, which a flat
+key-to-list map cannot disambiguate.
 
 ## REQ-9430
 
@@ -596,9 +755,13 @@ Some `javac` diagnostic keys correspond to multiple distinct Vlie codes dependin
 - verification: judgement
 - verifier: person
 
-Every oracle or corpus disagreement that a fix closes MUST land with the fix as a hand-written minimal fixture that carries a recorded verdict and names the upstream source it was reduced from.
+Every oracle or corpus disagreement that a fix closes MUST land with the
+fix as a hand-written minimal fixture that carries a recorded verdict
+and names the upstream source it was reduced from.
 
-The conformance tools never run on CI, so the fixture is what protects the fix there, and the repository takes no third-party text, so the fixture names its upstream source and copies none of it.
+The conformance tools never run on CI, so the fixture is what protects
+the fix there, and the repository takes no third-party text, so the
+fixture names its upstream source and copies none of it.
 
 ## REQ-9431
 
@@ -606,11 +769,17 @@ The conformance tools never run on CI, so the fixture is what protects the fix t
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/vlie-gold/src/worker.rs, crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-gold/src/worker.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-CI's test job MUST enforce a per-test time limit so that any test exceeding the limit fails and is reported by name. The same limit MUST apply independently to each Java reachability agreement trial in the gold job.
+CI's test job MUST enforce a per-test time limit so that any test
+exceeding the limit fails and is reported by name. The same limit MUST
+apply independently to each Java reachability agreement trial in the
+gold job.
 
-Without per-test timeouts, slow or hung tests silently inflate job runtime without identifying the offending test.
+Without per-test timeouts, slow or hung tests silently inflate job
+runtime without identifying the offending test.
 
 ## REQ-9432
 
@@ -620,9 +789,11 @@ Without per-test timeouts, slow or hung tests silently inflate job runtime witho
 - verification: judgement
 - verifier: person
 
-Every change that moves fixtures into the layer gold trees MUST report the wall time of the gold suites before and after it.
+Every change that moves fixtures into the layer gold trees MUST report
+the wall time of the gold suites before and after it.
 
-Nobody has timed the gold suite, so without both figures a slower CI can't be traced to the move or cleared of it.
+Nobody has timed the gold suite, so without both figures a slower CI
+can't be traced to the move or cleared of it.
 
 ## REQ-9433
 
@@ -631,9 +802,14 @@ Nobody has timed the gold suite, so without both figures a slower CI can't be tr
 - revised: 2026-12-19
 - verification: static
 
-Each condition an implemented diagnostic's specification lists for its rule, such as a trigger shape, a boundary, a gate side, a declaration source, a suppression, or a recovery path, MUST have at least one fixture that explicitly targets it.
+Each condition an implemented diagnostic's specification lists for its
+rule, such as a trigger shape, a boundary, a gate side, a declaration
+source, a suppression, or a recovery path, MUST have at least one
+fixture that explicitly targets it.
 
-A fixed fixture count per diagnostic code measures file quantity rather than rule coverage and leaves edge cases, negative gates, and recovery paths untested.
+A fixed fixture count per diagnostic code measures file quantity rather
+than rule coverage and leaves edge cases, negative gates, and recovery
+paths untested.
 
 ## REQ-9434
 
@@ -642,9 +818,12 @@ A fixed fixture count per diagnostic code measures file quantity rather than rul
 - revised: 2026-12-19
 - verification: static
 
-Each positive diagnostics fixture MUST name the one listed condition it targets.
+Each positive diagnostics fixture MUST name the one listed condition it
+targets.
 
-One Vlie code often covers several compiler conditions, so a fixture that names only its code can't show which condition it tests, and a cascade it produces can't be told from its target.
+One Vlie code often covers several compiler conditions, so a fixture
+that names only its code can't show which condition it tests, and a
+cascade it produces can't be told from its target.
 
 ## REQ-9435
 
@@ -653,9 +832,12 @@ One Vlie code often covers several compiler conditions, so a fixture that names 
 - revised: 2026-12-19
 - verification: static
 
-A diagnostic whose rule reads a declaration MUST have a fixture with that declaration in source and one with it in a jar or the JDK.
+A diagnostic whose rule reads a declaration MUST have a fixture with
+that declaration in source and one with it in a jar or the JDK.
 
-The source audit found rules that work for source types and stay silent for library types, such as `J13008` on `class P implements Runnable {}`, and a fixture that declares its types in source never reaches that path.
+The source audit found rules that work for source types and stay silent
+for library types, such as `J13008` on `class P implements Runnable {}`,
+and a fixture that declares its types in source never reaches that path.
 
 ## REQ-9436
 
@@ -664,9 +846,12 @@ The source audit found rules that work for source types and stay silent for libr
 - revised: 2026-12-19
 - verification: static
 
-A diagnostic gated on a release or language level MUST have a fixture below the gate and one at it, each stating what the reference compiler reports at that level.
+A diagnostic gated on a release or language level MUST have a fixture
+below the gate and one at it, each stating what the reference compiler
+reports at that level.
 
-A release matrix distinguishes version gates from rules that apply at every level, such as the prohibition on `abstract strictfp` methods.
+A release matrix distinguishes version gates from rules that apply at
+every level, such as the prohibition on `abstract strictfp` methods.
 
 ## REQ-9437
 
@@ -676,11 +861,18 @@ A release matrix distinguishes version gates from rules that apply at every leve
 - verification: judgement
 - verifier: person
 
-Each diagnostics fixture MUST be analyzed in a project of its own that holds only the files its rule reads across.
+Each diagnostics fixture MUST be analyzed in a project of its own that
+holds only the files its rule reads across.
 
-A fixture that shares a project changes what every other fixture resolves: seven of the eight false errors the source audit traced came from one input resolving a type another input declared.
+A fixture that shares a project changes what every other fixture
+resolves: seven of the eight false errors the source audit traced came
+from one input resolving a type another input declared.
 
-A reviewer judges which files a rule reads across, because no check can: every query reads the workspace index, so Salsa's dependencies name every file, and a file whose removal changes nothing is exactly the one a negative test needs, such as a type in another module that must stay invisible.
+A reviewer judges which files a rule reads across, because no check can:
+every query reads the workspace index, so Salsa's dependencies name
+every file, and a file whose removal changes nothing is exactly the one
+a negative test needs, such as a type in another module that must stay
+invisible.
 
 ## REQ-9438
 
@@ -689,9 +881,12 @@ A reviewer judges which files a rule reads across, because no check can: every q
 - revised: 2026-12-19
 - verification: static
 
-A diagnostic that emits a recovery value MUST have a fixture that states every diagnostic its one fault produces.
+A diagnostic that emits a recovery value MUST have a fixture that states
+every diagnostic its one fault produces.
 
-A fixture that checks only that its code fires passes when the fault also cascades: Vlie reports every class on an inheritance cycle where javac reports the cycle once.
+A fixture that checks only that its code fires passes when the fault
+also cascades: Vlie reports every class on an inheritance cycle where
+javac reports the cycle once.
 
 ## REQ-9439
 
@@ -700,9 +895,13 @@ A fixture that checks only that its code fires passes when the fault also cascad
 - revised: 2026-12-19
 - verification: static
 
-A fixture MUST state each expected diagnostic beside the line it marks, falling back to a numeric position only where no line of the fixture can carry the statement.
+A fixture MUST state each expected diagnostic beside the line it marks,
+falling back to a numeric position only where no line of the fixture can
+carry the statement.
 
-A position counted from the top of the file moves whenever a line is added above it, while a statement beside its line moves with it; rustc, kotlinc and rust-analyzer all state expectations where they occur.
+A position counted from the top of the file moves whenever a line is
+added above it, while a statement beside its line moves with it; rustc,
+kotlinc and rust-analyzer all state expectations where they occur.
 
 ## REQ-9440
 
@@ -711,9 +910,12 @@ A position counted from the top of the file moves whenever a line is added above
 - revised: 2026-12-19
 - verification: behavioural
 
-CI MUST fail, naming both the diagnostic code and the uncovered condition, whenever an implemented diagnostic has a listed rule condition that no fixture targets.
+CI MUST fail, naming both the diagnostic code and the uncovered
+condition, whenever an implemented diagnostic has a listed rule
+condition that no fixture targets.
 
-Automated enforcement prevents coverage lists from drifting out of sync with the fixture suite as rules and diagnostics evolve.
+Automated enforcement prevents coverage lists from drifting out of sync
+with the fixture suite as rules and diagnostics evolve.
 
 ## REQ-9441
 
@@ -722,9 +924,13 @@ Automated enforcement prevents coverage lists from drifting out of sync with the
 - revised: 2026-12-19
 - verification: behavioural
 
-The lexers, the parsers and the class-file reader MUST each have property tests on CI over generated input, for these invariants: the lexers and parsers lose no text and never panic, an incremental reparse equals a full parse, and the class-file reader never panics.
+The lexers, the parsers and the class-file reader MUST each have
+property tests on CI over generated input, for these invariants: the
+lexers and parsers lose no text and never panic, an incremental reparse
+equals a full parse, and the class-file reader never panics.
 
-An example fixture tests an input someone thought of, and these invariants fail on inputs nobody thought of.
+An example fixture tests an input someone thought of, and these
+invariants fail on inputs nobody thought of.
 
 ## REQ-9442
 
@@ -733,9 +939,12 @@ An example fixture tests an input someone thought of, and these invariants fail 
 - revised: 2026-12-19
 - verification: behavioural
 
-The lexers, the parsers and the class-file reader MUST each have a fuzz target that a developer runs locally, with every crash it finds kept as a regression fixture or unit test.
+The lexers, the parsers and the class-file reader MUST each have a fuzz
+target that a developer runs locally, with every crash it finds kept as
+a regression fixture or unit test.
 
-Arbitrary bytes reach these readers from user files and jars, and a fuzz run finds the panics and hangs that generated well-formed input doesn't.
+Arbitrary bytes reach these readers from user files and jars, and a fuzz
+run finds the panics and hangs that generated well-formed input doesn't.
 
 ## REQ-9443
 
@@ -745,9 +954,13 @@ Arbitrary bytes reach these readers from user files and jars, and a fuzz run fin
 - verification: judgement
 - verifier: person
 
-A mutation run over the inference, flow and resolution crates and a line-coverage run over the analysis crates MUST be reported locally once per phase of a conformance branch, outside every CI gate.
+A mutation run over the inference, flow and resolution crates and a
+line-coverage run over the analysis crates MUST be reported locally once
+per phase of a conformance branch, outside every CI gate.
 
-A surviving mutant shows a check that checks nothing, and an uncovered branch shows where no fixture reaches, but both runs take too long and judge too coarsely to fail a pull request.
+A surviving mutant shows a check that checks nothing, and an uncovered
+branch shows where no fixture reaches, but both runs take too long and
+judge too coarsely to fail a pull request.
 
 ## REQ-9444
 
@@ -756,9 +969,13 @@ A surviving mutant shows a check that checks nothing, and an uncovered branch sh
 - revised: 2026-12-19
 - verification: behavioural
 
-After an edit to any diagnostics fixture, the diagnostics Vlie reports from the database it analyzed before the edit MUST equal the diagnostics a fresh database reports for the edited text.
+After an edit to any diagnostics fixture, the diagnostics Vlie reports
+from the database it analyzed before the edit MUST equal the diagnostics
+a fresh database reports for the edited text.
 
-An editor keeps one database across every keystroke, so a memo a change failed to invalidate shows the user a stale diagnostic, and a fixture analyzed once can't catch it.
+An editor keeps one database across every keystroke, so a memo a change
+failed to invalidate shows the user a stale diagnostic, and a fixture
+analyzed once can't catch it.
 
 ## REQ-9445
 
@@ -767,9 +984,12 @@ An editor keeps one database across every keystroke, so a memo a change failed t
 - revised: 2026-12-19
 - verification: behavioural
 
-A diagnostics fixture MUST be able to state its text after an edit, with the gold showing the diagnostics before the edit and after it.
+A diagnostics fixture MUST be able to state its text after an edit, with
+the gold showing the diagnostics before the edit and after it.
 
-A generic edit reaches only the paths it happens to touch, and a change such as renaming a method that callers in another file use needs a test written for that path.
+A generic edit reaches only the paths it happens to touch, and a change
+such as renaming a method that callers in another file use needs a test
+written for that path.
 
 ## REQ-9446
 
@@ -779,9 +999,14 @@ A generic edit reaches only the paths it happens to touch, and a change such as 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/it/main.rs]
 
-CI MUST run the workspace `nextest` suite and the diagnostics gold suite to completion on GitHub-hosted runners in separate jobs, with each job reporting its own independent verdict.
+CI MUST run the workspace `nextest` suite and the diagnostics gold suite
+to completion on GitHub-hosted runners in separate jobs, with each job
+reporting its own independent verdict.
 
-`nextest`'s default filter excludes the gold test binary and stops at its first failure, so running the gold suite sequentially after `nextest` in the same job leaves every gold fixture unexecuted whenever any workspace test fails.
+`nextest`'s default filter excludes the gold test binary and stops at
+its first failure, so running the gold suite sequentially after
+`nextest` in the same job leaves every gold fixture unexecuted whenever
+any workspace test fails.
 
 ## REQ-9460
 
@@ -791,9 +1016,11 @@ CI MUST run the workspace `nextest` suite and the diagnostics gold suite to comp
 - verification: static
 - tests: [crates/vlie-testsuite/tests/counts.rs]
 
-Every development job, code generation, corpus work, benchmarks, the oracle and verdict capture, MUST start through `cargo xtask <job>`.
+Every development job, code generation, corpus work, benchmarks, the
+oracle and verdict capture, MUST start through `cargo xtask <job>`.
 
-One entry point is what a contributor looks for first, and the `mise` tasks and documentation already call jobs that way.
+One entry point is what a contributor looks for first, and the `mise`
+tasks and documentation already call jobs that way.
 
 ## REQ-9461
 
@@ -803,9 +1030,11 @@ One entry point is what a contributor looks for first, and the `mise` tasks and 
 - verification: static
 - tests: [crates/vlie-testsuite/tests/counts.rs]
 
-The `vlie-xtask` crate MUST link no analysis crate other than `vlie-common`.
+The `vlie-xtask` crate MUST link no analysis crate other than
+`vlie-common`.
 
-A dispatcher that links the parser can't run the code generator that repairs the parser, and every engine edit rebuilds it.
+A dispatcher that links the parser can't run the code generator that
+repairs the parser, and every engine edit rebuilds it.
 
 ## REQ-9462
 
@@ -815,9 +1044,12 @@ A dispatcher that links the parser can't run the code generator that repairs the
 - verification: behavioural
 - tests: [crates/vlie-xtask/src/codegen/mod.rs]
 
-The workspace test suite MUST fail when a committed generated source file differs from what its generator produces from the current grammar.
+The workspace test suite MUST fail when a committed generated source
+file differs from what its generator produces from the current grammar.
 
-Nothing compares the generated typed AST with a fresh run today, so a grammar edit committed without regeneration goes unnoticed until someone regenerates.
+Nothing compares the generated typed AST with a fresh run today, so a
+grammar edit committed without regeneration goes unnoticed until someone
+regenerates.
 
 ## REQ-9463
 
@@ -827,9 +1059,12 @@ Nothing compares the generated typed AST with a fresh run today, so a grammar ed
 - verification: static
 - tests: [crates/vlie-bench/src/bench/edit.rs]
 
-Each benchmark run MUST measure one build of the analyzer, with one build profile, and record that profile beside its figures.
+Each benchmark run MUST measure one build of the analyzer, with one
+build profile, and record that profile beside its figures.
 
-`bench edit` today times opening a file with the dist binary and editing it with the release analyzer linked into xtask, so one run mixes two builds.
+`bench edit` today times opening a file with the dist binary and editing
+it with the release analyzer linked into xtask, so one run mixes two
+builds.
 
 ## REQ-9892
 
@@ -837,11 +1072,14 @@ Each benchmark run MUST measure one build of the analyzer, with one build profil
 - status: approved
 - revised: 2026-11-14
 - verification: static
-- tests: [crates/vlie-analysis/tests/jobs_invariance.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-A fuzz target MUST run the whole analysis pipeline, past the parser, on inputs made by mutating real corpus files.
+A fuzz target MUST run the whole analysis pipeline, past the parser, on
+inputs made by mutating real corpus files.
 
-The existing targets stop at the parsers and the class reader, while panics and deep recursion live in name resolution and inference.
+The existing targets stop at the parsers and the class reader, while
+panics and deep recursion live in name resolution and inference.
 
 ## REQ-9464
 
@@ -851,9 +1089,13 @@ The existing targets stop at the parsers and the class reader, while panics and 
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/crate_testing_docs.rs]
 
-Each crate's root module MUST document the invariants its unit tests guard in a `# Testing` table, and each row MUST name an existing test function or gold tree.
+Each crate's root module MUST document the invariants its unit tests
+guard in a `# Testing` table, and each row MUST name an existing test
+function or gold tree.
 
-An inventory that no check reads goes stale on the first test rename, and a crate whose unit tests have no recorded purpose invites tests outside the `REQ-9420` categories.
+An inventory that no check reads goes stale on the first test rename,
+and a crate whose unit tests have no recorded purpose invites tests
+outside the `REQ-9420` categories.
 
 ## REQ-9989
 
@@ -864,7 +1106,13 @@ An inventory that no check reads goes stale on the first test rename, and a crat
 - elaborates: [SPC-0790]
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A fixture file whose marker names it `sourcepath/...` MUST lie on the fixture's source path, the directory `sourcepath`, and on no list of files compiled: the verdict command passes that directory to javac as `-sourcepath` and leaves the file out of the files javac compiles, and the gold harness holds it as a source path file of the fixture's compilation, so a fixture can carry javac's verdict on a file javac reads on demand.
+A fixture file whose marker names it `sourcepath/...` MUST lie on the
+fixture's source path, the directory `sourcepath`, and on no list of
+files compiled: the verdict command passes that directory to javac as
+`-sourcepath` and leaves the file out of the files javac compiles, and
+the gold harness holds it as a source path file of the fixture's
+compilation, so a fixture can carry javac's verdict on a file javac
+reads on demand.
 
 ## REQ-9990
 
@@ -875,6 +1123,14 @@ A fixture file whose marker names it `sourcepath/...` MUST lie on the fixture's 
 - elaborates: [SPC-0790]
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A diagnostic fixture MUST compile with its `modulepath/<jar>/` JARs on the module path named by its compiler options and with the `javac` module options specified in its `//! options:` header line, in both the gold harness and the verdict command, building each fixture JAR after the fixture JARs its `module-info.java` requires and with those required JARs on its own module path.
+A diagnostic fixture MUST compile with its `modulepath/<jar>/` JARs on
+the module path named by its compiler options and with the `javac`
+module options specified in its `//! options:` header line, in both the
+gold harness and the verdict command, building each fixture JAR after
+the fixture JARs its `module-info.java` requires and with those required
+JARs on its own module path.
 
-Rules that depend on JPMS module readability from the unnamed module—such as `javac`'s `package.not.visible` when a module is not named by `--add-modules`—cannot be faithfully tested without per-fixture module-path compilation and dependency-ordered JAR builds.
+Rules that depend on JPMS module readability from the unnamed
+module—such as `javac`'s `package.not.visible` when a module is not
+named by `--add-modules`—cannot be faithfully tested without per-fixture
+module-path compilation and dependency-ordered JAR builds.

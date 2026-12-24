@@ -1,0 +1,12 @@
+{
+  "overrides": [
+    {
+      "files": "*.md",
+      "options": { "proseWrap": "always", "printWidth": 72 }
+    },
+    {
+      "files": ".github/**/*.md",
+      "options": { "proseWrap": "preserve" }
+    }
+  ]
+}

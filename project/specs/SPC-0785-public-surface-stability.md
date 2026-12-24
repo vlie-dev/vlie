@@ -28,17 +28,22 @@ states:
 
 ## Scope
 
-This specification defines which user-facing surfaces Vlie keeps stable between releases and how a change to one is announced: diagnostic codes, `.vlie.toml`, the command line, the machine-readable output schemas, the extension APIs, and the LSP custom requests and commands.
+This specification defines which user-facing surfaces Vlie keeps stable
+between releases and how a change to one is announced: diagnostic codes,
+`.vlie.toml`, the command line, the machine-readable output schemas, the
+extension APIs, and the LSP custom requests and commands.
 
 ## Boundary
 
-The policy states obligations on changes. It adds no runtime mechanism. Each surface's content lives in its owning specification.
+The policy states obligations on changes. It adds no runtime mechanism.
+Each surface's content lives in its owning specification.
 
 ## Behaviour
 
 ### Surfaces and rules
 
-Each row is an obligation on whoever changes the surface. The last column states what the surface offers today.
+Each row is an obligation on whoever changes the surface. The last
+column states what the surface offers today.
 
 | Surface                          | Obligation                                                                                                                                                                    | Requirement            | Owner                              | Today                                                                                                                                           |
 | :------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :--------------------- | :--------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -51,10 +56,17 @@ Each row is an obligation on whoever changes the surface. The last column states
 
 ### Release classification
 
-- A contributor classifies each change to a surface in this table as compatible or breaking when proposing it.
-- Before 1.0, a release (a `0.0.N-pre-alpha` pre-alpha release or a minor release) may break a surface only with an entry under a `Breaking` heading in its `CHANGELOG.md` section (`REQ-0806`). The heading comes first, before `Added`. `tools/release-notes.py` places a breaking commit there. This is the only exception to the obligations above, and it never permits reusing a retired diagnostic code.
+- A contributor classifies each change to a surface in this table as
+  compatible or breaking when proposing it.
+- Before 1.0, a release (a `0.0.N-pre-alpha` pre-alpha release or a
+  minor release) may break a surface only with an entry under a
+  `Breaking` heading in its `CHANGELOG.md` section (`REQ-0806`). The
+  heading comes first, before `Added`. `tools/release-notes.py` places a
+  breaking commit there. This is the only exception to the obligations
+  above, and it never permits reusing a retired diagnostic code.
 - From 1.0, a breaking change ships in a major release.
 
 ## Failure paths
 
-A change that breaks a surface without the required `Breaking` entry, or that reuses a retired diagnostic code, is rejected in review.
+A change that breaks a surface without the required `Breaking` entry, or
+that reuses a retired diagnostic code, is rejected in review.

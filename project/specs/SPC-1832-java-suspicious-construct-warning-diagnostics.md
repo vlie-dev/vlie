@@ -23,28 +23,60 @@ states:
 
 ## Status
 
-- **Implemented codes:** 6 (`J32001`–`J32006`) — all `Warning` level (`J32001` and `J32006` in `identity`, on by default; `J32002` in `divzero`, `J32003` and `J32004` in `try`, and `J32005` in `dangling-doc-comments`, off by default).
+- **Implemented codes:** 6 (`J32001`–`J32006`) — all `Warning` level
+  (`J32001` and `J32006` in `identity`, on by default; `J32002` in
+  `divzero`, `J32003` and `J32004` in `try`, and `J32005` in
+  `dangling-doc-comments`, off by default).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-parser` (`ExplicitCloseOfTryResource` in `crates/vlie-parser/src/analysis/java/lint.rs` for `J32003`; `DanglingDocComment` in `crates/vlie-parser/src/analysis/java/dangling.rs` for `J32005`).
-- `vlie-infer` (`crates/vlie-infer/src/walk/expr.rs` for `J32001`; `crates/vlie-infer/src/walk/divzero.rs` for `J32002`; `crates/vlie-infer/src/walk/identity.rs` for `J32006`).
+- `vlie-parser` (`ExplicitCloseOfTryResource` in
+  `crates/vlie-parser/src/analysis/java/lint.rs` for `J32003`;
+  `DanglingDocComment` in
+  `crates/vlie-parser/src/analysis/java/dangling.rs` for `J32005`).
+- `vlie-infer` (`crates/vlie-infer/src/walk/expr.rs` for `J32001`;
+  `crates/vlie-infer/src/walk/divzero.rs` for `J32002`;
+  `crates/vlie-infer/src/walk/identity.rs` for `J32006`).
 - `vlie-cfg` (`crates/vlie-cfg/src/flow_diagnostics.rs` for `J32004`).
-- `vlie-analysis` (`RequiresIdentityTypeCheck` in `crates/vlie-analysis/src/semantic/java/identity.rs` for `J32006`).
+- `vlie-analysis` (`RequiresIdentityTypeCheck` in
+  `crates/vlie-analysis/src/semantic/java/identity.rs` for `J32006`).
 
 ## Scope
 
-Theme `32` holds the Java diagnostics (`J32001`–`J32006`) that mirror javac 25's warnings about constructs that compile but are likely wrong, such as synchronizing on or requiring identity from a value-based class, integer division by constant zero, redundant or unused try-with-resources, and dangling documentation comments. Advisory bug-pattern checks that javac does not report belong to themes `40`–`49`. The whole-catalog contract is defined in `SPC-1000`.
+Theme `32` holds the Java diagnostics (`J32001`–`J32006`) that mirror
+javac 25's warnings about constructs that compile but are likely wrong,
+such as synchronizing on or requiring identity from a value-based class,
+integer division by constant zero, redundant or unused
+try-with-resources, and dangling documentation comments. Advisory
+bug-pattern checks that javac does not report belong to themes
+`40`–`49`. The whole-catalog contract is defined in `SPC-1000`.
 
 ## Boundary
 
-- **Suppression:** A warning in this theme is silenced by its code or by its javac lint category in `@SuppressWarnings` (`SPC-0240`). Warnings in the `identity` category (`J32001`, `J32006`) also accept `synchronization`, javac's alias for `identity`, both in `@SuppressWarnings` (`vlie-common`, `SPC-0240`) and in `-Xlint:` compiler options (`LINT_ALIASES` in `crates/vlie-salsa/src/javac_options.rs`).
-- **Value-based and identity annotations:** Class files mark value-based classes with `@jdk.internal.ValueBased` (written in `ct.sym` as invisible `jdk/internal/ValueBased+Annotation`, stored on class stubs as `value_based`), and mark type parameters or method parameters requiring identity with `@jdk.internal.RequiresIdentity` (`ct.sym`'s `RequiresIdentity+Annotation`, stored as `requires_identity`). Source declarations express both through the same annotations once `jdk.internal` is exported; because `ct.sym` omits both annotation types, an unresolved annotation name written `jdk.internal.X` or imported from `jdk.internal` counts. `vlie_infer::identity` answers both queries across source and bytecode declarations.
+- **Suppression:** A warning in this theme is silenced by its code or by
+  its javac lint category in `@SuppressWarnings` (`SPC-0240`). Warnings
+  in the `identity` category (`J32001`, `J32006`) also accept
+  `synchronization`, javac's alias for `identity`, both in
+  `@SuppressWarnings` (`vlie-common`, `SPC-0240`) and in `-Xlint:`
+  compiler options (`LINT_ALIASES` in
+  `crates/vlie-salsa/src/javac_options.rs`).
+- **Value-based and identity annotations:** Class files mark value-based
+  classes with `@jdk.internal.ValueBased` (written in `ct.sym` as
+  invisible `jdk/internal/ValueBased+Annotation`, stored on class stubs
+  as `value_based`), and mark type parameters or method parameters
+  requiring identity with `@jdk.internal.RequiresIdentity` (`ct.sym`'s
+  `RequiresIdentity+Annotation`, stored as `requires_identity`). Source
+  declarations express both through the same annotations once
+  `jdk.internal` is exported; because `ct.sym` omits both annotation
+  types, an unresolved annotation name written `jdk.internal.X` or
+  imported from `jdk.internal` counts. `vlie_infer::identity` answers
+  both queries across source and bytecode declarations.
 
 ## Behaviour
 
 ### Kind
 
-Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning and takes javac 25's default state and lint category (`SPC-1000`).
+Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning
+and takes javac 25's default state and lint category (`SPC-1000`).
 
 ### Summary
 
@@ -59,36 +91,151 @@ Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning and tak
 
 ### J32001 SynchronizedOnValueBasedClass
 
-A `synchronized` statement whose lock expression's inferred type is a value-based class (such as `Integer`, `LocalDate`, `Optional`, or a source class annotated `@jdk.internal.ValueBased`) fires at the `synchronized` keyword recorded by lowering in the body source map (REQ-5300, REQ-5300, JLS 14.19). Type variables and supertypes such as `Number` are not reported. Level: Warning. Stage: type inference (`vlie-infer`). Lint: `identity` (on by default). javac ref: `compiler.warn.attempt.to.synchronize.on.instance.of.value.based.class`. Message: `"This synchronizes on an instance of value-based class '{0}', which has no identity to lock. Synchronize on a dedicated lock object."`
+A `synchronized` statement whose lock expression's inferred type is a
+value-based class (such as `Integer`, `LocalDate`, `Optional`, or a
+source class annotated `@jdk.internal.ValueBased`) fires at the
+`synchronized` keyword recorded by lowering in the body source map
+(REQ-5300, REQ-5300, JLS 14.19). Type variables and supertypes such as
+`Number` are not reported. Level: Warning. Stage: type inference
+(`vlie-infer`). Lint: `identity` (on by default). javac ref:
+`compiler.warn.attempt.to.synchronize.on.instance.of.value.based.class`.
+Message:
+`"This synchronizes on an instance of value-based class '{0}', which has no identity to lock. Synchronize on a dedicated lock object."`
 
 ### J32002 DivisionByConstantZero
 
-A `/` or `%` expression whose result type is integral, or a `/=` or `%=` compound assignment whose target type is integral, with a divisor that the constant evaluator evaluates to zero fires at the divisor (REQ-5301, JLS 15.17.2, 15.17.3). Floating-point divisions and non-constant divisors are not reported. The post-pass records a check only when the code is enabled. Level: Warning. Stage: type inference post-pass (`vlie-infer`). Lint: `divzero` (off by default). javac ref: `compiler.warn.div.zero`. Message: `"This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor."`
+A `/` or `%` expression whose result type is integral, or a `/=` or `%=`
+compound assignment whose target type is integral, with a divisor that
+the constant evaluator evaluates to zero fires at the divisor (REQ-5301,
+JLS 15.17.2, 15.17.3). Floating-point divisions and non-constant
+divisors are not reported. The post-pass records a check only when the
+code is enabled. Level: Warning. Stage: type inference post-pass
+(`vlie-infer`). Lint: `divzero` (off by default). javac ref:
+`compiler.warn.div.zero`. Message:
+`"This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor."`
 
 ### J32003 ExplicitCloseOfTryResource
 
-A zero-argument `r.close` call inside the `try` block of a try-with-resources statement declaring resource `r` fires at `close` (REQ-5302, JLS 14.20.3). `ExplicitCloseOfTryResource` matches the receiver identifier syntactically in `vlie-parser` against the declared resource names rather than resolving symbols. Level: Warning. Stage: CST validator (`vlie-parser`). Lint: `try` (off by default). javac ref: `compiler.warn.try.explicit.close.call`. Message: `"This resource is closed explicitly inside the try-with-resources that already closes it. Remove the call."`
+A zero-argument `r.close` call inside the `try` block of a
+try-with-resources statement declaring resource `r` fires at `close`
+(REQ-5302, JLS 14.20.3). `ExplicitCloseOfTryResource` matches the
+receiver identifier syntactically in `vlie-parser` against the declared
+resource names rather than resolving symbols. Level: Warning. Stage: CST
+validator (`vlie-parser`). Lint: `try` (off by default). javac ref:
+`compiler.warn.try.explicit.close.call`. Message:
+`"This resource is closed explicitly inside the try-with-resources that already closes it. Remove the call."`
 
 ### J32004 UnusedTryResource
 
-A named try-with-resources variable (other than `_`) that no name resolving to that variable references — in a later resource initializer, the `try` block, or a lambda or class declared therein — fires at its name (REQ-5306, JLS 14.20.3), matching javac's `Flow.AssignAnalyzer` tracking `unrefdResources` by symbol. References to same-named fields or catch parameters in `catch`/`finally` (outside resource scope), qualified field selections such as `System.in`, methods, labels, and plain assignment targets do not count as references. Existing-variable resources (`try (outer)`) are not checked. Flow analysis evaluates this over resolved body names; synthetic closes added by lowering carry no source reference. Level: Warning. Stage: flow analysis (`vlie-cfg`). Lint: `try` (off by default). javac ref: `compiler.warn.try.resource.not.referenced`. Message: `"Resource '{0}' is never referenced in its try-with-resources. Use it, or name it '_'."`
+A named try-with-resources variable (other than `_`) that no name
+resolving to that variable references — in a later resource initializer,
+the `try` block, or a lambda or class declared therein — fires at its
+name (REQ-5306, JLS 14.20.3), matching javac's `Flow.AssignAnalyzer`
+tracking `unrefdResources` by symbol. References to same-named fields or
+catch parameters in `catch`/`finally` (outside resource scope),
+qualified field selections such as `System.in`, methods, labels, and
+plain assignment targets do not count as references. Existing-variable
+resources (`try (outer)`) are not checked. Flow analysis evaluates this
+over resolved body names; synthetic closes added by lowering carry no
+source reference. Level: Warning. Stage: flow analysis (`vlie-cfg`).
+Lint: `try` (off by default). javac ref:
+`compiler.warn.try.resource.not.referenced`. Message:
+`"Resource '{0}' is never referenced in its try-with-resources. Use it, or name it '_'."`
 
 ### J32005 DanglingDocComment
 
-A documentation comment that documents no declaration fires at the comment (REQ-5691). Each declaration attaches to the last doc comment before its first token, so earlier doc comments before the same token and doc comments inside a declaration header (after an annotation, among modifiers, in a parameter list, or in a record header) dangle. Comments in a field initializer (scanned by javac after saving the field's dangling comments), before a body's `;` or `}`, before an import, or before a `package` declaration dangle only when another declaration follows in the file (so a doc comment before `package` in `package-info.java` never fires). Comments before the `}` ending an enum's constants with no `;` and comments immediately after an enum constant's name do not dangle (REQ-5711). Inside a method, constructor, initializer, or lambda body, only a local variable declaration directly in a block reports: a comment before the token after a declarator's name and brackets dangles, whereas comments before the declaration's first token, in its final initializer, or in any other statement do not (javac drops queued comments at statement end and only `variableDeclaratorRest` saves them first; a comment before a body's `{` belongs to the declaration header, REQ-5714). Nested class bodies inside bodies are checked normally; `module-info.java` is skipped. `/**/` and comments starting with more stars count as documentation comments, matching javac's `JavaTokenizer` (REQ-5714). A contiguous run of `///` lines separated only by single line breaks and spaces, tabs, or form feeds is one Markdown documentation comment reported at its first line (so `////` separator lines count too), except a `///` line starting and ending on the first line of the file, which javac skips like a shebang (REQ-5625). `DanglingDocComment` walks the file's tokens in one pass. Level: Warning. Stage: CST validator (`vlie-parser`). Lint: `dangling-doc-comments` (off by default). javac ref: `compiler.warn.dangling.doc.comment`. Message: `"This documentation comment documents no declaration. Move it before one, or make it a plain comment."`
+A documentation comment that documents no declaration fires at the
+comment (REQ-5691). Each declaration attaches to the last doc comment
+before its first token, so earlier doc comments before the same token
+and doc comments inside a declaration header (after an annotation, among
+modifiers, in a parameter list, or in a record header) dangle. Comments
+in a field initializer (scanned by javac after saving the field's
+dangling comments), before a body's `;` or `}`, before an import, or
+before a `package` declaration dangle only when another declaration
+follows in the file (so a doc comment before `package` in
+`package-info.java` never fires). Comments before the `}` ending an
+enum's constants with no `;` and comments immediately after an enum
+constant's name do not dangle (REQ-5711). Inside a method, constructor,
+initializer, or lambda body, only a local variable declaration directly
+in a block reports: a comment before the token after a declarator's name
+and brackets dangles, whereas comments before the declaration's first
+token, in its final initializer, or in any other statement do not (javac
+drops queued comments at statement end and only `variableDeclaratorRest`
+saves them first; a comment before a body's `{` belongs to the
+declaration header, REQ-5714). Nested class bodies inside bodies are
+checked normally; `module-info.java` is skipped. `/**/` and comments
+starting with more stars count as documentation comments, matching
+javac's `JavaTokenizer` (REQ-5714). A contiguous run of `///` lines
+separated only by single line breaks and spaces, tabs, or form feeds is
+one Markdown documentation comment reported at its first line (so `////`
+separator lines count too), except a `///` line starting and ending on
+the first line of the file, which javac skips like a shebang (REQ-5625).
+`DanglingDocComment` walks the file's tokens in one pass. Level:
+Warning. Stage: CST validator (`vlie-parser`). Lint:
+`dangling-doc-comments` (off by default). javac ref:
+`compiler.warn.dangling.doc.comment`. Message:
+`"This documentation comment documents no declaration. Move it before one, or make it a plain comment."`
 
 ### J32006 ValueBasedWhereIdentityExpected
 
-A type passing a value-based class as the argument to a type parameter marked `@jdk.internal.RequiresIdentity`, or an argument whose type is a value-based class passed to a parameter so marked, fires. Types are traversed as in javac's `Check.RequiresIdentityVisitor`: class type arguments and enclosing types, wildcard bounds, array element types, single type-variable bounds, and captured variable bounds. Only an argument that is itself a value-based class triggers the warning (`WeakReference<? extends Integer>`, `WeakReference<T>` with `T extends Integer`, and intersection types are skipped). Written types (`RequiresIdentityTypeCheck`) and inferred types and arguments (`check_requires_identity`) are split across two stages sharing `vlie_infer::identity` predicates because no query resolves a declaration's written types to `Type` with method type variables under their owners; a query that resolves declaration types with their owning type variables would allow unifying both checks into one visitor:
+A type passing a value-based class as the argument to a type parameter
+marked `@jdk.internal.RequiresIdentity`, or an argument whose type is a
+value-based class passed to a parameter so marked, fires. Types are
+traversed as in javac's `Check.RequiresIdentityVisitor`: class type
+arguments and enclosing types, wildcard bounds, array element types,
+single type-variable bounds, and captured variable bounds. Only an
+argument that is itself a value-based class triggers the warning
+(`WeakReference<? extends Integer>`, `WeakReference<T>` with
+`T extends Integer`, and intersection types are skipped). Written types
+(`RequiresIdentityTypeCheck`) and inferred types and arguments
+(`check_requires_identity`) are split across two stages sharing
+`vlie_infer::identity` predicates because no query resolves a
+declaration's written types to `Type` with method type variables under
+their owners; a query that resolves declaration types with their owning
+type variables would allow unifying both checks into one visitor:
 
-- **Semantic validator (`RequiresIdentityTypeCheck` in `vlie-analysis`, REQ-5305):** Inspects every written type — class supertypes and type-parameter bounds, method return types and type-parameter bounds, declared types of fields, parameters, locals, `for` variables, and record components, cast types, binding pattern types, class instance creation types (twice for anonymous classes), and explicit type arguments. A single-bound type parameter fires at its name, each bound of an intersection at its written site, and other types at javac's position (last `<` or `.` of a class type, first `[` of an array type). A record component fires once, and again when the record declares a compact constructor.
-- **Type inference post-pass (`vlie-infer`, REQ-5307, REQ-5308):** Inspects inferred types and call arguments — `var` locals, `var` `for` variables, and untyped lambda parameters (at the declaration's first token); diamond creations (at the class type), including diamond anonymous classes (`is_diamond_anonymous` in `crates/vlie-infer/src/walk/identity.rs`), which check their inferred superclass type twice at the class type (`visitNewClass` and `attribClass`) and check their implicit `super(...)` constructor call at the class body (`anonymous_super_call`); method reference target types (at the qualifier); arguments to calls, creations, `this(...)`/`super(...)`, and anonymous-class implicit `super(...)` calls (at the body, with excess varargs arguments checked against the last parameter); and explicit type arguments passed to a method's or constructor's own `@RequiresIdentity` type parameter.
+- **Semantic validator (`RequiresIdentityTypeCheck` in `vlie-analysis`,
+  REQ-5305):** Inspects every written type — class supertypes and
+  type-parameter bounds, method return types and type-parameter bounds,
+  declared types of fields, parameters, locals, `for` variables, and
+  record components, cast types, binding pattern types, class instance
+  creation types (twice for anonymous classes), and explicit type
+  arguments. A single-bound type parameter fires at its name, each bound
+  of an intersection at its written site, and other types at javac's
+  position (last `<` or `.` of a class type, first `[` of an array
+  type). A record component fires once, and again when the record
+  declares a compact constructor.
+- **Type inference post-pass (`vlie-infer`, REQ-5307, REQ-5308):**
+  Inspects inferred types and call arguments — `var` locals, `var` `for`
+  variables, and untyped lambda parameters (at the declaration's first
+  token); diamond creations (at the class type), including diamond
+  anonymous classes (`is_diamond_anonymous` in
+  `crates/vlie-infer/src/walk/identity.rs`), which check their inferred
+  superclass type twice at the class type (`visitNewClass` and
+  `attribClass`) and check their implicit `super(...)` constructor call
+  at the class body (`anonymous_super_call`); method reference target
+  types (at the qualifier); arguments to calls, creations,
+  `this(...)`/`super(...)`, and anonymous-class implicit `super(...)`
+  calls (at the body, with excess varargs arguments checked against the
+  last parameter); and explicit type arguments passed to a method's or
+  constructor's own `@RequiresIdentity` type parameter.
 
-javac checks a variable's declared type and a method's return type and type parameters under the enclosing environment's lint state, so `@SuppressWarnings` on the declaration itself does not suppress `J32006` there while `@SuppressWarnings` on an enclosing method or class does. Level: Warning. Stage: semantic validator (`vlie-analysis`) and type inference post-pass (`vlie-infer`). Lint: `identity` (on by default). javac ref: `compiler.warn.attempt.to.use.value.based.where.identity.expected`. Message: `"Value-based class '{0}' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here."`
+javac checks a variable's declared type and a method's return type and
+type parameters under the enclosing environment's lint state, so
+`@SuppressWarnings` on the declaration itself does not suppress `J32006`
+there while `@SuppressWarnings` on an enclosing method or class does.
+Level: Warning. Stage: semantic validator (`vlie-analysis`) and type
+inference post-pass (`vlie-infer`). Lint: `identity` (on by default).
+javac ref:
+`compiler.warn.attempt.to.use.value.based.where.identity.expected`.
+Message:
+`"Value-based class '{0}' is used where an object with identity is expected, which it doesn't reliably have. Use a class with identity here."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                  | What the fixture shows                                                                                                                                                                                                                                                                                                              |
 | -------- | ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -125,7 +272,12 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ### Parameter annotation alignment for `@RequiresIdentity`
 
-Class-file parameter annotations align to parameters as javac's `ClassReader` maps them: 1-to-1 when counts match; skipping `MethodParameters`-flagged synthetic/mandated parameters when present; without `MethodParameters`, shifting only constructor parameters (enum name/ordinal or local-class enclosing instance) and dropping misaligned entries otherwise.
+Class-file parameter annotations align to parameters as javac's
+`ClassReader` maps them: 1-to-1 when counts match; skipping
+`MethodParameters`-flagged synthetic/mandated parameters when present;
+without `MethodParameters`, shifting only constructor parameters (enum
+name/ordinal or local-class enclosing instance) and dropping misaligned
+entries otherwise.
 
 ## Failure paths
 

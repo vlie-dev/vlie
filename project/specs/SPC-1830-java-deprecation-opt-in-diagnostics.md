@@ -33,31 +33,130 @@ states:
 
 ## Status
 
-- **Implemented codes:** 5 (`J30001`–`J30005`) — 4 `Warning` codes (`J30001` `removal`, on by default; `J30002` `deprecation`, off by default; `J30003` `always`, on by default; `J30004` `restricted`, off by default) and 1 `Error` code (`J30005`).
+- **Implemented codes:** 5 (`J30001`–`J30005`) — 4 `Warning` codes
+  (`J30001` `removal`, on by default; `J30002` `deprecation`, off by
+  default; `J30003` `always`, on by default; `J30004` `restricted`, off
+  by default) and 1 `Error` code (`J30005`).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-analysis` (`DeprecatedTypeUseCheck`, `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and `ProfileImportCheck` in `crates/vlie-analysis/src/semantic/java/deprecation.rs` for `J30001`, `J30002`, `J30003`, and `J30005`; `AnonymousConstructorDeprecationCheck` in `crates/vlie-analysis/src/hir/java/anonymous_deprecation.rs` for `J30001` and `J30002` at the superclass constructor an anonymous class's implicit constructor calls).
-- `vlie-infer` (`crates/vlie-infer/src/walk/deprecation.rs` for `J30001`–`J30005`).
+- `vlie-analysis` (`DeprecatedTypeUseCheck`,
+  `DeprecatedAnnotationElementCheck`, `DeprecatedOverrideCheck`, and
+  `ProfileImportCheck` in
+  `crates/vlie-analysis/src/semantic/java/deprecation.rs` for `J30001`,
+  `J30002`, `J30003`, and `J30005`;
+  `AnonymousConstructorDeprecationCheck` in
+  `crates/vlie-analysis/src/hir/java/anonymous_deprecation.rs` for
+  `J30001` and `J30002` at the superclass constructor an anonymous
+  class's implicit constructor calls).
+- `vlie-infer` (`crates/vlie-infer/src/walk/deprecation.rs` for
+  `J30001`–`J30005`).
 
 ## Scope
 
-Theme `30` holds the Java diagnostics (`J30001`–`J30005`) that mirror javac 25's warnings and errors for deprecated APIs, internal proprietary JDK APIs, restricted methods, and compact-profile violations. Advisory rules for migrating off legacy APIs belong to theme `80`. A `requires` directive on a deprecated module is `J25040` or `J25041` (`SPC-1460`), and using a preview API without preview enabled is `J27019` (`SPC-1480`). The whole-catalog contract is defined in `SPC-1000`.
+Theme `30` holds the Java diagnostics (`J30001`–`J30005`) that mirror
+javac 25's warnings and errors for deprecated APIs, internal proprietary
+JDK APIs, restricted methods, and compact-profile violations. Advisory
+rules for migrating off legacy APIs belong to theme `80`. A `requires`
+directive on a deprecated module is `J25040` or `J25041` (`SPC-1460`),
+and using a preview API without preview enabled is `J27019`
+(`SPC-1480`). The whole-catalog contract is defined in `SPC-1000`.
 
 ## Boundary
 
-- **Suppression and mandatory warnings:** Warnings in this theme are silenced by code or by javac lint category in `@SuppressWarnings` (`SPC-0240`); errors (`J30005`) cannot be silenced (`SPC-0780`). Under `-nowarn`, `J30001` and `J30002` still fire because javac reports them as mandatory warnings, whereas `J15016` (`dep-ann`) is suppressed (REQ-1292).
-- **Deprecation sources:** Class files carry deprecation via `@Deprecated` (including `forRemoval`) or the class-file `Deprecated` attribute, stored in class stubs as `vlie_stubs::Deprecation`. Source declarations carry `@Deprecated` / `@java.lang.Deprecated` (with literal `forRemoval = true`) in the item tree. A source declaration without `@Deprecated` is also deprecated (not for removal) when any doc comment in leading trivia before its first token contains a `@deprecated` block tag (scanning every leading doc comment, not only the last one, matching `Tokens.Token.deprecatedFlag` in `JavacParser.modifiersOpt` and `enumeratorDeclaration` and javac's `Flags.DEPRECATED`): classes, constructors, methods, annotation elements, field declarators, and enum constants record `Modifiers::DEPRECATED_BY_DOC` or `EnumConstantItem::deprecated_by_doc` on `ItemTree` (REQ-6840). Storing these flags on `ItemTree` avoids cross-file Salsa dependencies on the declaring file's full CST or source text at each use site. A `@deprecated` tag after the first token, in a non-doc comment, inline, or as a prefix of a longer word does not mark the declaration, and a `@deprecated` doc-comment tag on a Java record component is not recorded and stays unreported for `J30002` (javac rejects record-component field modifiers with `record.cant.declare.field.modifiers`). Doc-comment deprecation tracking depends on javac's parser setting `Flags.DEPRECATED` from the `@deprecated` doc-comment tag. Both sources are exposed through the declaration provider's `deprecation` and `member_deprecation`.
+- **Suppression and mandatory warnings:** Warnings in this theme are
+  silenced by code or by javac lint category in `@SuppressWarnings`
+  (`SPC-0240`); errors (`J30005`) cannot be silenced (`SPC-0780`). Under
+  `-nowarn`, `J30001` and `J30002` still fire because javac reports them
+  as mandatory warnings, whereas `J15016` (`dep-ann`) is suppressed
+  (REQ-1292).
+- **Deprecation sources:** Class files carry deprecation via
+  `@Deprecated` (including `forRemoval`) or the class-file `Deprecated`
+  attribute, stored in class stubs as `vlie_stubs::Deprecation`. Source
+  declarations carry `@Deprecated` / `@java.lang.Deprecated` (with
+  literal `forRemoval = true`) in the item tree. A source declaration
+  without `@Deprecated` is also deprecated (not for removal) when any
+  doc comment in leading trivia before its first token contains a
+  `@deprecated` block tag (scanning every leading doc comment, not only
+  the last one, matching `Tokens.Token.deprecatedFlag` in
+  `JavacParser.modifiersOpt` and `enumeratorDeclaration` and javac's
+  `Flags.DEPRECATED`): classes, constructors, methods, annotation
+  elements, field declarators, and enum constants record
+  `Modifiers::DEPRECATED_BY_DOC` or
+  `EnumConstantItem::deprecated_by_doc` on `ItemTree` (REQ-6840).
+  Storing these flags on `ItemTree` avoids cross-file Salsa dependencies
+  on the declaring file's full CST or source text at each use site. A
+  `@deprecated` tag after the first token, in a non-doc comment, inline,
+  or as a prefix of a longer word does not mark the declaration, and a
+  `@deprecated` doc-comment tag on a Java record component is not
+  recorded and stays unreported for `J30002` (javac rejects
+  record-component field modifiers with
+  `record.cant.declare.field.modifiers`). Doc-comment deprecation
+  tracking depends on javac's parser setting `Flags.DEPRECATED` from the
+  `@deprecated` doc-comment tag. Both sources are exposed through the
+  declaration provider's `deprecation` and `member_deprecation`.
 - **Reporting passes:**
-- **Type inference post-pass (`vlie-infer`):** Reports body uses — method calls, field accesses, class instance creations (using `constructor_resolutions`), static type qualifiers (simple or package-qualified), class literals, and restricted method calls/references. Local and anonymous class member resolutions carry placeholder member indexes and are skipped here. It also reports deprecated classes appearing in the inferred type of an unannotated variable declaration — a bare or `var` lambda parameter or a `var` enhanced-`for` variable — at the name or `var`, including enclosing classes of a member class such as `Task` in `Task.Complete`; a local `var` with an initializer does not synthesize such a type tree (REQ-5708).
-- **Semantic checks (`vlie-analysis`):** `DeprecatedTypeUseCheck` reports each `CLASS_TYPE` outside import and package declarations (and class literals in annotation values) at its last name, plus each enclosing class selected by a plain-name qualifier (`Old` in `Old.Inner`, REQ-5725). `DeprecatedAnnotationElementCheck` reports `J30001` and `J30002` on deprecated annotation elements (at the element name for `name = value`, or at `javac_expression_position` of the value expression when `value =` is elided, exempting elements of the annotation's own outermost class, `REQ-6844`) as well as deprecated fields and enum constants named in annotation element values. `DeprecatedOverrideCheck` reports deprecated overrides and anonymous class bodies (`REQ-5699`, `REQ-5726`). `ProfileImportCheck` reports import qualifiers, below-release-9 single-type imports, proprietary imports, and out-of-profile imports (`REQ-5680`, `REQ-5722`, `REQ-5698`, `REQ-9999`).
-- **JLS 9.6.4.6 exemptions:** Uses inside the outermost class declaring the deprecated element are exempt for both `J30001` and `J30002`. Ordinary deprecation (`J30002`) is also exempt inside an enclosing declaration that is itself deprecated (via `@Deprecated` or a doc-comment `@deprecated` tag), except that a `@Deprecated` local variable or method parameter does not suppress `J30002` (REQ-5798).
-- **Import deprecation:** From Java 9 onward, javac suppresses deprecation warnings on the imported type itself (`JavaFeature::ImportDeprecationElided`), while classes selected in an import's qualifier — such as `.Dep` in `import static p.Dep.f;`, `import static p.Dep.*;`, or `import p.Dep.Inner;` — are still checked by `ProfileImportCheck` as `J30001` or `J30002` (REQ-5680). Below release 9, import suppression is absent, so a single-type import's entire name is checked again (reporting the imported type and reporting any deprecated qualifier class a second time, matching javac 25 `--release 8`, REQ-5722). Only classes javac knows are deprecated during enter are checked on imports: classes read from class files (`vlie_salsa::javac_reads_class_file`) and source classes marked `deprecated_by_doc`. On imports, javac knows a source class's `@Deprecated` annotation only when that class's source file precedes the importing file on javac's command line (`TypeEnter.attribImportType` runs with completion off while `HeaderPhase` reads annotations); because Vlie is independent of build file order, those order-dependent source-import warnings are not emitted.
+- **Type inference post-pass (`vlie-infer`):** Reports body uses —
+  method calls, field accesses, class instance creations (using
+  `constructor_resolutions`), static type qualifiers (simple or
+  package-qualified), class literals, and restricted method
+  calls/references. Local and anonymous class member resolutions carry
+  placeholder member indexes and are skipped here. It also reports
+  deprecated classes appearing in the inferred type of an unannotated
+  variable declaration — a bare or `var` lambda parameter or a `var`
+  enhanced-`for` variable — at the name or `var`, including enclosing
+  classes of a member class such as `Task` in `Task.Complete`; a local
+  `var` with an initializer does not synthesize such a type tree
+  (REQ-5708).
+- **Semantic checks (`vlie-analysis`):** `DeprecatedTypeUseCheck`
+  reports each `CLASS_TYPE` outside import and package declarations (and
+  class literals in annotation values) at its last name, plus each
+  enclosing class selected by a plain-name qualifier (`Old` in
+  `Old.Inner`, REQ-5725). `DeprecatedAnnotationElementCheck` reports
+  `J30001` and `J30002` on deprecated annotation elements (at the
+  element name for `name = value`, or at `javac_expression_position` of
+  the value expression when `value =` is elided, exempting elements of
+  the annotation's own outermost class, `REQ-6844`) as well as
+  deprecated fields and enum constants named in annotation element
+  values. `DeprecatedOverrideCheck` reports deprecated overrides and
+  anonymous class bodies (`REQ-5699`, `REQ-5726`). `ProfileImportCheck`
+  reports import qualifiers, below-release-9 single-type imports,
+  proprietary imports, and out-of-profile imports (`REQ-5680`,
+  `REQ-5722`, `REQ-5698`, `REQ-9999`).
+- **JLS 9.6.4.6 exemptions:** Uses inside the outermost class declaring
+  the deprecated element are exempt for both `J30001` and `J30002`.
+  Ordinary deprecation (`J30002`) is also exempt inside an enclosing
+  declaration that is itself deprecated (via `@Deprecated` or a
+  doc-comment `@deprecated` tag), except that a `@Deprecated` local
+  variable or method parameter does not suppress `J30002` (REQ-5798).
+- **Import deprecation:** From Java 9 onward, javac suppresses
+  deprecation warnings on the imported type itself
+  (`JavaFeature::ImportDeprecationElided`), while classes selected in an
+  import's qualifier — such as `.Dep` in `import static p.Dep.f;`,
+  `import static p.Dep.*;`, or `import p.Dep.Inner;` — are still checked
+  by `ProfileImportCheck` as `J30001` or `J30002` (REQ-5680). Below
+  release 9, import suppression is absent, so a single-type import's
+  entire name is checked again (reporting the imported type and
+  reporting any deprecated qualifier class a second time, matching javac
+  25 `--release 8`, REQ-5722). Only classes javac knows are deprecated
+  during enter are checked on imports: classes read from class files
+  (`vlie_salsa::javac_reads_class_file`) and source classes marked
+  `deprecated_by_doc`. On imports, javac knows a source class's
+  `@Deprecated` annotation only when that class's source file precedes
+  the importing file on javac's command line
+  (`TypeEnter.attribImportType` runs with completion off while
+  `HeaderPhase` reads annotations); because Vlie is independent of build
+  file order, those order-dependent source-import warnings are not
+  emitted.
 
 ## Behaviour
 
 ### Kind
 
-Compiler rule. Every diagnostic in this theme mirrors a javac 25 error or warning: javac errors are fixed at `Error`, and warnings take javac 25's default state and lint category (`SPC-1000`). Diagnostics marking use of a deprecated declaration carry `DiagnosticTag::Deprecated` (`SPC-0230`).
+Compiler rule. Every diagnostic in this theme mirrors a javac 25 error
+or warning: javac errors are fixed at `Error`, and warnings take javac
+25's default state and lint category (`SPC-1000`). Diagnostics marking
+use of a deprecated declaration carry `DiagnosticTag::Deprecated`
+(`SPC-0230`).
 
 ### Summary
 
@@ -71,41 +170,134 @@ Compiler rule. Every diagnostic in this theme mirrors a javac 25 error or warnin
 
 ### J30001 ForRemovalApiUse
 
-A use of a type, constructor, method, field, or annotation element deprecated with `forRemoval = true`, from a class file or from source, fires at the name (or at the creation for a constructor), tagged `Deprecated` (REQ-9900, REQ-9900). Uses inside a deprecated declaration still fire, matching javac. Level: Warning. Tag: `Deprecated`. Stage: type inference (`vlie-infer`), semantic validator (`vlie-analysis`), and HIR analysis (`vlie-analysis`) for the superclass constructor an anonymous class calls. Lint: `removal` (on by default). javac ref: `compiler.warn.has.been.deprecated.for.removal`. Message: `"'{0}' in '{1}' is deprecated and marked for removal. Move off it before it is removed."` (with `{0}` as the member or qualified type name and `{1}` as the declaring type or package).
+A use of a type, constructor, method, field, or annotation element
+deprecated with `forRemoval = true`, from a class file or from source,
+fires at the name (or at the creation for a constructor), tagged
+`Deprecated` (REQ-9900, REQ-9900). Uses inside a deprecated declaration
+still fire, matching javac. Level: Warning. Tag: `Deprecated`. Stage:
+type inference (`vlie-infer`), semantic validator (`vlie-analysis`), and
+HIR analysis (`vlie-analysis`) for the superclass constructor an
+anonymous class calls. Lint: `removal` (on by default). javac ref:
+`compiler.warn.has.been.deprecated.for.removal`. Message:
+`"'{0}' in '{1}' is deprecated and marked for removal. Move off it before it is removed."`
+(with `{0}` as the member or qualified type name and `{1}` as the
+declaring type or package).
 
 ### J30002 DeprecatedApiUse
 
-The same uses of an element deprecated without `forRemoval = true` fire unless an enclosing declaration (other than a local variable or parameter) is deprecated (REQ-9904, REQ-5798). Level: Warning. Tag: `Deprecated`. Stage: type inference (`vlie-infer`), semantic validator (`vlie-analysis`), and HIR analysis (`vlie-analysis`) for the superclass constructor an anonymous class calls. Lint: `deprecation` (off by default). javac ref: `compiler.warn.has.been.deprecated`. Message: `"'{0}' in '{1}' is deprecated. Move to its replacement."`
+The same uses of an element deprecated without `forRemoval = true` fire
+unless an enclosing declaration (other than a local variable or
+parameter) is deprecated (REQ-9904, REQ-5798). Level: Warning. Tag:
+`Deprecated`. Stage: type inference (`vlie-infer`), semantic validator
+(`vlie-analysis`), and HIR analysis (`vlie-analysis`) for the superclass
+constructor an anonymous class calls. Lint: `deprecation` (off by
+default). javac ref: `compiler.warn.has.been.deprecated`. Message:
+`"'{0}' in '{1}' is deprecated. Move to its replacement."`
 
 Both `J30001` and `J30002` also report:
 
-- Explicit constructor invocations (`super(...)` and `this(...)`) at their keyword, implicit `super` calls at the constructor body's `{`, and default constructors at the `class` keyword.
-- Anonymous class creations twice: at `new` and, for the implicitly declared constructor, at the class body's `{` (JLS 15.9.5.1).
-- Each enclosing class selected in a class type (`Old` in `Old.Inner`, reported at `Old` or `.Old`, matching `Attr.visitSelect`, REQ-5725).
-- Overriding a deprecated method in a named, local, or anonymous class, reported at the overriding method's name (`DeprecatedOverrideCheck`, REQ-5699), matching javac's `Check.checkOverride` (`isDeprecatedOverrideIgnorable`): always for `forRemoval`, and for ordinary deprecation only when the overriding method is not itself deprecated. An enum's `finalize` is reported as `J14022` and checked no further.
-- Inheriting a superclass method that implements a deprecated abstract method of an interface the class names directly (in `implements` or as an anonymous class superinterface), reported at the class keyword or body `{`, matching `Check.checkImplementations` — for ordinary deprecation only when the implementing method and enclosing declarations are not deprecated, and never when both methods share an outermost class (REQ-5726).
+- Explicit constructor invocations (`super(...)` and `this(...)`) at
+  their keyword, implicit `super` calls at the constructor body's `{`,
+  and default constructors at the `class` keyword.
+- Anonymous class creations twice: at `new` and, for the implicitly
+  declared constructor, at the class body's `{` (JLS 15.9.5.1).
+- Each enclosing class selected in a class type (`Old` in `Old.Inner`,
+  reported at `Old` or `.Old`, matching `Attr.visitSelect`, REQ-5725).
+- Overriding a deprecated method in a named, local, or anonymous class,
+  reported at the overriding method's name (`DeprecatedOverrideCheck`,
+  REQ-5699), matching javac's `Check.checkOverride`
+  (`isDeprecatedOverrideIgnorable`): always for `forRemoval`, and for
+  ordinary deprecation only when the overriding method is not itself
+  deprecated. An enum's `finalize` is reported as `J14022` and checked
+  no further.
+- Inheriting a superclass method that implements a deprecated abstract
+  method of an interface the class names directly (in `implements` or as
+  an anonymous class superinterface), reported at the class keyword or
+  body `{`, matching `Check.checkImplementations` — for ordinary
+  deprecation only when the implementing method and enclosing
+  declarations are not deprecated, and never when both methods share an
+  outermost class (REQ-5726).
 
 ### J30003 InternalProprietaryApiUse
 
-A type position, an expression naming a type (such as the qualifier of `Providers.getProviderList` or a class literal), or a class selected by an import (including the imported type, from Java 9 onward as well because no import suppression reaches javac's `Check.checkSunAPI`) fires at the type's last name with its selecting `.` when javac marks the class proprietary (REQ-5698), as decided by `vlie_def::is_internal_proprietary`:
+A type position, an expression naming a type (such as the qualifier of
+`Providers.getProviderList` or a class literal), or a class selected by
+an import (including the imported type, from Java 9 onward as well
+because no import suppression reaches javac's `Check.checkSunAPI`) fires
+at the type's last name with its selecting `.` when javac marks the
+class proprietary (REQ-5698), as decided by
+`vlie_def::is_internal_proprietary`:
 
-- At a source level below 9 with no `--release`, the compilation reads the runtime image without the module system, and a class is proprietary when `ct.properties` in the image's `jdk.compiler` module marks its package proprietary (such as `sun.security.jca`). Reading `ct.properties` rather than flagging every non-exported JDK package is necessary because `ct.properties` marks some non-exported packages `hidden` rather than `proprietary`, and javac does not warn on `hidden`-only packages. `vlie_stubs::jdk_proprietary_packages` reads the compiled `ListResourceBundle` `/jdk.compiler/com/sun/tools/javac/resources/ct.class` from `lib/modules` once per process per image, parsing `getContents` `ldc`/`ldc_w` string pairs for the whitespace-separated `proprietary` token; this extractor depends on the JDK keeping `ct.properties` in `ct.class` rather than dropping it or moving proprietary marks into class files.
-- Otherwise, a JDK class is proprietary when its package is exported by `jdk.unsupported` (such as `sun.misc.Unsafe`).
-- A compilation with `--system` (including a build toolchain platform at release 9 or later, REQ-5710) marks no class proprietary because javac's `JRTIndex` covers only its own runtime image (`ClassFinder.getSupplementaryFlags`, REQ-5698); verified against the disruptor corpus project on a Java 21 toolchain.
+- At a source level below 9 with no `--release`, the compilation reads
+  the runtime image without the module system, and a class is
+  proprietary when `ct.properties` in the image's `jdk.compiler` module
+  marks its package proprietary (such as `sun.security.jca`). Reading
+  `ct.properties` rather than flagging every non-exported JDK package is
+  necessary because `ct.properties` marks some non-exported packages
+  `hidden` rather than `proprietary`, and javac does not warn on
+  `hidden`-only packages. `vlie_stubs::jdk_proprietary_packages` reads
+  the compiled `ListResourceBundle`
+  `/jdk.compiler/com/sun/tools/javac/resources/ct.class` from
+  `lib/modules` once per process per image, parsing `getContents`
+  `ldc`/`ldc_w` string pairs for the whitespace-separated `proprietary`
+  token; this extractor depends on the JDK keeping `ct.properties` in
+  `ct.class` rather than dropping it or moving proprietary marks into
+  class files.
+- Otherwise, a JDK class is proprietary when its package is exported by
+  `jdk.unsupported` (such as `sun.misc.Unsafe`).
+- A compilation with `--system` (including a build toolchain platform at
+  release 9 or later, REQ-5710) marks no class proprietary because
+  javac's `JRTIndex` covers only its own runtime image
+  (`ClassFinder.getSupplementaryFlags`, REQ-5698); verified against the
+  disruptor corpus project on a Java 21 toolchain.
 
-No hard-coded package list is maintained, and `sun.Proprietary+Annotation` on a class file outside the JDK is not checked. Level: Warning. Stage: semantic validator (`vlie-analysis`) for type positions and imports; type inference (`vlie-infer`) for expressions. Lint: `always` (on by default, silenced by no `-Xlint` option). javac ref: `compiler.warn.sun.proprietary`. Message: `"'{0}' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API."`
+No hard-coded package list is maintained, and
+`sun.Proprietary+Annotation` on a class file outside the JDK is not
+checked. Level: Warning. Stage: semantic validator (`vlie-analysis`) for
+type positions and imports; type inference (`vlie-infer`) for
+expressions. Lint: `always` (on by default, silenced by no `-Xlint`
+option). javac ref: `compiler.warn.sun.proprietary`. Message:
+`"'{0}' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API."`
 
 ### J30004 RestrictedMethodUse
 
-A call or method reference in a body resolving to a method marked `@jdk.internal.javac.Restricted` (`jdk/internal/javac/Restricted+Annotation` in `ct.sym`, kept as the member's `restricted` flag in class stubs) fires at the call's member selection or at the method reference, matching `Attr.checkId` calling `Check.checkRestricted` (REQ-9992). Level: Warning. Stage: type inference (`vlie-infer`). Lint: `restricted` (off by default). javac ref: `compiler.warn.restricted.method`. Message: `"'{0}.{1}' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care."`
+A call or method reference in a body resolving to a method marked
+`@jdk.internal.javac.Restricted`
+(`jdk/internal/javac/Restricted+Annotation` in `ct.sym`, kept as the
+member's `restricted` flag in class stubs) fires at the call's member
+selection or at the method reference, matching `Attr.checkId` calling
+`Check.checkRestricted` (REQ-9992). Level: Warning. Stage: type
+inference (`vlie-infer`). Lint: `restricted` (off by default). javac
+ref: `compiler.warn.restricted.method`. Message:
+`"'{0}.{1}' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care."`
 
 ### J30005 NotInProfile
 
-In a compilation at language level 8 or lower whose javac options specify `-profile compact1`, `compact2`, or `compact3`, each reference to a class whose `ct.sym` profile (`jdk.Profile+Annotation`, `1`–`3` for compact profiles and `4` for the full platform) exceeds the target profile fires at the class name (`.Frame` for `java.awt.Frame`, REQ-9999). Profile values are read per class from `ct.sym`'s invisible `jdk.Profile+Annotation` for release 8 rather than a hard-coded package table, so profile checking depends on the JDK's `ct.sym` emitting that annotation. Above language level 8, `-profile` takes no effect (`compact_profile_of` returns `None`), matching javac rejecting `-profile` at target 9 and later (`option.not.allowed.with.target`). Checked sites are all type and body positions above plus every import's class (single-type imports, static imports, and on-demand class imports, checked by `ProfileImportCheck`); because javac's `Check.checkProfile` has no `importSuppression`, imports are always checked regardless of release. Packages and members carry no profile. Level: Error. Stage: semantic validator (`vlie-analysis`) and type inference (`vlie-infer`). javac ref: `compiler.err.not.in.profile`. Message: `"'{0}' is not in profile '{1}', which this compilation is limited to. Use a class of that profile, or compile for a larger one."`
+In a compilation at language level 8 or lower whose javac options
+specify `-profile compact1`, `compact2`, or `compact3`, each reference
+to a class whose `ct.sym` profile (`jdk.Profile+Annotation`, `1`–`3` for
+compact profiles and `4` for the full platform) exceeds the target
+profile fires at the class name (`.Frame` for `java.awt.Frame`,
+REQ-9999). Profile values are read per class from `ct.sym`'s invisible
+`jdk.Profile+Annotation` for release 8 rather than a hard-coded package
+table, so profile checking depends on the JDK's `ct.sym` emitting that
+annotation. Above language level 8, `-profile` takes no effect
+(`compact_profile_of` returns `None`), matching javac rejecting
+`-profile` at target 9 and later (`option.not.allowed.with.target`).
+Checked sites are all type and body positions above plus every import's
+class (single-type imports, static imports, and on-demand class imports,
+checked by `ProfileImportCheck`); because javac's `Check.checkProfile`
+has no `importSuppression`, imports are always checked regardless of
+release. Packages and members carry no profile. Level: Error. Stage:
+semantic validator (`vlie-analysis`) and type inference (`vlie-infer`).
+javac ref: `compiler.err.not.in.profile`. Message:
+`"'{0}' is not in profile '{1}', which this compilation is limited to. Use a class of that profile, or compile for a larger one."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                 | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | -------- | --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

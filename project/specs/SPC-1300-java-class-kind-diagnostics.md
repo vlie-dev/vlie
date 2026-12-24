@@ -46,9 +46,18 @@ states:
 
 ## Status
 
-Theme `14` defines **39** `Error` descriptors in `crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14006`, `J14008`–`J14013`, `J14015`–`J14041`), all mapped to `Counterpart::Javac` and emitted by the crates below; **114** gold fixtures cover them. `J14007` and `J14014` are unassigned numbering gaps; forbidden class declarations in statement positions are reported by `J01075`.
+Theme `14` defines **39** `Error` descriptors in
+`crates/vlie-common/src/diagnostics/kind.rs` (`J14001`–`J14006`,
+`J14008`–`J14013`, `J14015`–`J14041`), all mapped to
+`Counterpart::Javac` and emitted by the crates below; **114** gold
+fixtures cover them. `J14007` and `J14014` are unassigned numbering
+gaps; forbidden class declarations in statement positions are reported
+by `J01075`.
 
-**Emitting crates:** `vlie-parser` (`J14001`–`J14006`, `J14019`, `J14020`, `J14028`, `J14029`), `vlie-infer` (`J14008`), and `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`, `J14030`–`J14041`).
+**Emitting crates:** `vlie-parser` (`J14001`–`J14006`, `J14019`,
+`J14020`, `J14028`, `J14029`), `vlie-infer` (`J14008`), and
+`vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`,
+`J14021`–`J14027`, `J14030`–`J14041`).
 
 | Code     | Variant                                    | Level | Stage      | Emitting crate  | Fixtures |
 | -------- | ------------------------------------------ | ----- | ---------- | --------------- | -------- |
@@ -94,36 +103,78 @@ Theme `14` defines **39** `Error` descriptors in `crates/vlie-common/src/diagnos
 
 ## Scope
 
-Theme `14` covers rules specific to each kind of Java type declaration—enums, records, interfaces, annotation interfaces, compact-source implicit classes, and sealed hierarchies (`J14001`–`J14006`, `J14008`–`J14013`, `J14015`–`J14041`): illegal supertype clauses, forbidden constructors, initializers, bodies, and modifiers, abstract/enum instantiation, record components, canonical/non-canonical constructors, and accessors, sealed-hierarchy `permits` and closure legality, generic enums, sealed local classes, and compact-source `main` methods.
+Theme `14` covers rules specific to each kind of Java type
+declaration—enums, records, interfaces, annotation interfaces,
+compact-source implicit classes, and sealed hierarchies
+(`J14001`–`J14006`, `J14008`–`J14013`, `J14015`–`J14041`): illegal
+supertype clauses, forbidden constructors, initializers, bodies, and
+modifiers, abstract/enum instantiation, record components,
+canonical/non-canonical constructors, and accessors, sealed-hierarchy
+`permits` and closure legality, generic enums, sealed local classes, and
+compact-source `main` methods.
 
 ## Boundary
 
-- Syntax-level shape rules run in `vlie-parser` (`J14001`–`J14006`, `J14019`, `J14020`, `J14028`, `J14029`), reading `context.java_enclosing_type` from the traversal-context type stack pushed for each type declaration and anonymous-class body.
-- Rules requiring a resolved type model run in `vlie-analysis` (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`, `J14030`–`J14041`).
-- `J14008` is emitted by `vlie-infer` during expression typing of `Expr::New` and enum constant initializations.
+- Syntax-level shape rules run in `vlie-parser` (`J14001`–`J14006`,
+  `J14019`, `J14020`, `J14028`, `J14029`), reading
+  `context.java_enclosing_type` from the traversal-context type stack
+  pushed for each type declaration and anonymous-class body.
+- Rules requiring a resolved type model run in `vlie-analysis`
+  (`J14009`–`J14013`, `J14015`–`J14018`, `J14021`–`J14027`,
+  `J14030`–`J14041`).
+- `J14008` is emitted by `vlie-infer` during expression typing of
+  `Expr::New` and enum constant initializations.
 - Every code in theme `14` has `Error` severity.
-- Header-positioned diagnostics (`J14016`, `J14017`, `J14018`, `J14023`, and `J14024` on local classes) record the declaration keyword past any modifiers (`class`, `interface`, etc.) as their reported position, matching `javac` and keeping them distinct from modifier-level errors such as `J27003` (`REQ-5353`).
+- Header-positioned diagnostics (`J14016`, `J14017`, `J14018`, `J14023`,
+  and `J14024` on local classes) record the declaration keyword past any
+  modifiers (`class`, `interface`, etc.) as their reported position,
+  matching `javac` and keeping them distinct from modifier-level errors
+  such as `J27003` (`REQ-5353`).
 
 ## Behaviour
 
 ### Sealed hierarchies and permitted lists
 
-A `sealed` class or interface without a `permits` clause implicitly permits the direct subclasses and subinterfaces declared in its own compilation unit (`REQ-9740`, JLS 8.1.6, 9.1.4). The `vlie-def` collector populates an omitted `permits` clause in the per-file `item_tree` with compilation-unit types naming the sealed type as a direct supertype (matched by simple name and enclosing path), so `J14015`, `J14016`, `J14017`, and `J14018` read one unified permitted list whether explicit or implied. A sealed interface with same-file implementations and no `permits` clause reports nothing.
+A `sealed` class or interface without a `permits` clause implicitly
+permits the direct subclasses and subinterfaces declared in its own
+compilation unit (`REQ-9740`, JLS 8.1.6, 9.1.4). The `vlie-def`
+collector populates an omitted `permits` clause in the per-file
+`item_tree` with compilation-unit types naming the sealed type as a
+direct supertype (matched by simple name and enclosing path), so
+`J14015`, `J14016`, `J14017`, and `J14018` read one unified permitted
+list whether explicit or implied. A sealed interface with same-file
+implementations and no `permits` clause reports nothing.
 
-Every violation of JLS 8.1.1.2, 8.1.6, and 9.1.4 is diagnosed from that list (`REQ-9758`): sealed types with no permitted subtypes (`J14017`), permitted subtypes lacking `final`/`sealed`/`non-sealed` (`J14018`), non-permitted subtypes (`J14016`), invalid `permits` entries (`J14015`), `non-sealed` types without a sealed direct supertype (`J14023`), local or anonymous classes extending a sealed type (`J14024`), and permitted subtypes in another package or module (`J14027`). Local and anonymous classes are excluded from the collector's implicit permitted list and handled by `J14024`.
+Every violation of JLS 8.1.1.2, 8.1.6, and 9.1.4 is diagnosed from that
+list (`REQ-9758`): sealed types with no permitted subtypes (`J14017`),
+permitted subtypes lacking `final`/`sealed`/`non-sealed` (`J14018`),
+non-permitted subtypes (`J14016`), invalid `permits` entries (`J14015`),
+`non-sealed` types without a sealed direct supertype (`J14023`), local
+or anonymous classes extending a sealed type (`J14024`), and permitted
+subtypes in another package or module (`J14027`). Local and anonymous
+classes are excluded from the collector's implicit permitted list and
+handled by `J14024`.
 
 ### J14001 JEnumWithExtendsClause
 
-`TypeDeclCheck` on `ENUM_DECL` fires on any direct `EXTENDS_LIST` child, reported over the clause starting at `extends` (`REQ-4800`). Types named in the clause are not resolved, matching `javac`'s parser dropping the clause.
+`TypeDeclCheck` on `ENUM_DECL` fires on any direct `EXTENDS_LIST` child,
+reported over the clause starting at `extends` (`REQ-4800`). Types named
+in the clause are not resolved, matching `javac`'s parser dropping the
+clause.
 
 - **Level:** Error
 - **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
-- **javac ref:** `compiler.err.enum.constant.expected`, `compiler.err.expected`, `compiler.err.premature.eof`
+- **javac ref:** `compiler.err.enum.constant.expected`,
+  `compiler.err.expected`, `compiler.err.premature.eof`
 - **Message:** `"enum types may not be subclassed"`
 
 ### J14002 JRecordWithExtendsClause
 
-`TypeDeclCheck` on `RECORD_DECL` fires on any direct `EXTENDS_LIST` child, reported over the clause starting at `extends` with the end of the record header recorded as its reported position (where `javac` expects the body `{`; `REQ-4801`). Types named in the clause are not resolved.
+`TypeDeclCheck` on `RECORD_DECL` fires on any direct `EXTENDS_LIST`
+child, reported over the clause starting at `extends` with the end of
+the record header recorded as its reported position (where `javac`
+expects the body `{`; `REQ-4801`). Types named in the clause are not
+resolved.
 
 - **Level:** Error
 - **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
@@ -132,7 +183,9 @@ Every violation of JLS 8.1.1.2, 8.1.6, and 9.1.4 is diagnosed from that list (`R
 
 ### J14003 JInterfaceWithConstructor
 
-`TypeMemberCheck` on `CONSTRUCTOR_DECL` fires when the enclosing type is `INTERFACE_DECL` (`REQ-4802`). A constructor inside a class nested in an interface is not flagged.
+`TypeMemberCheck` on `CONSTRUCTOR_DECL` fires when the enclosing type is
+`INTERFACE_DECL` (`REQ-4802`). A constructor inside a class nested in an
+interface is not flagged.
 
 - **Level:** Error
 - **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
@@ -141,7 +194,11 @@ Every violation of JLS 8.1.1.2, 8.1.6, and 9.1.4 is diagnosed from that list (`R
 
 ### J14004 JAnnotationTypeWithBody
 
-`TypeMemberCheck` on `METHOD_DECL` fires when the enclosing type is `ANNOTATION_DECL` and the typed `MethodDecl` has a `body`, reported over the block (`REQ-4803`). An explicitly `abstract` element with a body also receives only `J14004`. The class method check excludes annotation interfaces.
+`TypeMemberCheck` on `METHOD_DECL` fires when the enclosing type is
+`ANNOTATION_DECL` and the typed `MethodDecl` has a `body`, reported over
+the block (`REQ-4803`). An explicitly `abstract` element with a body
+also receives only `J14004`. The class method check excludes annotation
+interfaces.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-parser`: `analysis/java/type_decl.rs`)
@@ -150,120 +207,165 @@ Every violation of JLS 8.1.1.2, 8.1.6, and 9.1.4 is diagnosed from that list (`R
 
 ### J14005 JRecordWithInstanceInitializer
 
-`TypeMemberCheck` on `INITIALIZER_BLOCK` fires when the enclosing type is `RECORD_DECL` and the block has no `STATIC_KW` (`REQ-4804`).
+`TypeMemberCheck` on `INITIALIZER_BLOCK` fires when the enclosing type
+is `RECORD_DECL` and the block has no `STATIC_KW` (`REQ-4804`).
 
 - **Level:** Error
 - **Stage:** `Parser` (`vlie-parser`: `analysis/java/type_decl.rs`)
-- **javac ref:** `compiler.err.instance.initializer.not.allowed.in.records`
+- **javac ref:**
+  `compiler.err.instance.initializer.not.allowed.in.records`
 - **Message:** `"instance initializers not allowed in records"`
 
 ### J14006 RecordInstanceField
 
-`TypeMemberCheck` on `FIELD_DECL` fires when the enclosing type is `RECORD_DECL` and the `MODIFIER_LIST` has no `STATIC_KW` (`REQ-4805`). This fires on any non-`static` record field, including `final` instance fields, matching JLS 8.10.3 and `javac`'s `record.cannot.declare.instance.fields`.
+`TypeMemberCheck` on `FIELD_DECL` fires when the enclosing type is
+`RECORD_DECL` and the `MODIFIER_LIST` has no `STATIC_KW` (`REQ-4805`).
+This fires on any non-`static` record field, including `final` instance
+fields, matching JLS 8.10.3 and `javac`'s
+`record.cannot.declare.instance.fields`.
 
 - **Level:** Error
 - **Stage:** `Syntax` (`vlie-parser`: `analysis/java/type_decl.rs`)
 - **javac ref:** `compiler.err.record.cannot.declare.instance.fields`
-- **Message:** `"field declarations in records cannot declare instance fields"`
+- **Message:**
+  `"field declarations in records cannot declare instance fields"`
 
 ### J14008 AbstractTypeInstantiation
 
-Type inference on a non-anonymous `Expr::New` fires when the resolved target type is an interface (including annotation types), an enum, or an `abstract` class (`REQ-4806`). Also fires at the constant's arguments or name for an enum constant without a class body when another constant of the same enum has a class body and the enum leaves an abstract method unimplemented, marking the enum abstract (`ClassSymbol.markAbstractIfNeeded`, `REQ-6847`).
+Type inference on a non-anonymous `Expr::New` fires when the resolved
+target type is an interface (including annotation types), an enum, or an
+`abstract` class (`REQ-4806`). Also fires at the constant's arguments or
+name for an enum constant without a class body when another constant of
+the same enum has a class body and the enum leaves an abstract method
+unimplemented, marking the enum abstract
+(`ClassSymbol.markAbstractIfNeeded`, `REQ-6847`).
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/expr.rs`)
-- **javac ref:** `compiler.err.abstract.cant.be.instantiated`, `compiler.err.enum.cant.be.instantiated`
-- **Message:** `"'{0}' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda."`
+- **javac ref:** `compiler.err.abstract.cant.be.instantiated`,
+  `compiler.err.enum.cant.be.instantiated`
+- **Message:**
+  `"'{0}' is abstract and cannot be instantiated. Provide a concrete implementation, e.g. an anonymous class or a lambda."`
 
 ### J14009 InterfaceExpected
 
-A non-interface appears in `implements` or as an additional bound of a type variable (`REQ-6021`, `REQ-6022`).
+A non-interface appears in `implements` or as an additional bound of a
+type variable (`REQ-6021`, `REQ-6022`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.intf.expected.here`
-- **Message:** `"Interface expected here: '{0}' is a class. Name an interface, or move the class to the first bound or to 'extends'."`
+- **Message:**
+  `"Interface expected here: '{0}' is a class. Name an interface, or move the class to the first bound or to 'extends'."`
 
 ### J14030 NoInterfaceExpected
 
 An interface appears in a class's `extends` (`REQ-6021`, `REQ-6022`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.no.intf.expected.here`
-- **Message:** `"'{0}' is an interface, not a class. Use 'implements {0}' instead of 'extends'."`
+- **Message:**
+  `"'{0}' is an interface, not a class. Use 'implements {0}' instead of 'extends'."`
 
 ### J14010 EnumSemantics
 
-`EnumSubclassCheck` fires when a `SUPER_CLASS` clause resolves to an `enum` type (`REQ-4808`). On an implicitly `final` enum (no constant class bodies), `J13011` reports `cant.inherit.from.final` at the superclass reference and `J14010` reports `enum.types.not.extensible` at the subclass keyword (`REQ-4808`). An enum with any constant class body is sealed, so `J14010` fires only for a permitted subclass that is `final`, `sealed`, or `non-sealed`; other subclasses report `J14018` or `J14016` instead (`REQ-5536`).
+`EnumSubclassCheck` fires when a `SUPER_CLASS` clause resolves to an
+`enum` type (`REQ-4808`). On an implicitly `final` enum (no constant
+class bodies), `J13011` reports `cant.inherit.from.final` at the
+superclass reference and `J14010` reports `enum.types.not.extensible` at
+the subclass keyword (`REQ-4808`). An enum with any constant class body
+is sealed, so `J14010` fires only for a permitted subclass that is
+`final`, `sealed`, or `non-sealed`; other subclasses report `J14018` or
+`J14016` instead (`REQ-5536`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
 - **javac ref:** `compiler.err.enum.types.not.extensible`
-- **Message:** `"'{0}' cannot subclass the enum '{1}'. Enum types are implicitly final and cannot be extended."`
+- **Message:**
+  `"'{0}' cannot subclass the enum '{1}'. Enum types are implicitly final and cannot be extended."`
 
 ### J14011 InvalidRecordComponent
 
-Semantic analysis fires at the component name when a record component is named `hashCode`, `toString`, `clone`, `finalize`, `getClass`, `wait`, `notify`, or `notifyAll` (`REQ-4809`). The synthesized accessor for an invalid component is excluded from override diagnostics.
+Semantic analysis fires at the component name when a record component is
+named `hashCode`, `toString`, `clone`, `finalize`, `getClass`, `wait`,
+`notify`, or `notifyAll` (`REQ-4809`). The synthesized accessor for an
+invalid component is excluded from override diagnostics.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.illegal.record.component.name`
-- **Message:** `"Illegal record component name '{0}': it collides with an 'Object' method. Rename the component."`
+- **Message:**
+  `"Illegal record component name '{0}': it collides with an 'Object' method. Rename the component."`
 
 ### J14012 CanonicalConstructorParameterTypes
 
-A canonical record constructor's parameter types differ from the components' types (`REQ-4810`, `REQ-6867`).
+A canonical record constructor's parameter types differ from the
+components' types (`REQ-4810`, `REQ-6867`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
-- **Message:** `"The canonical constructor's parameter types must be exactly the record components' types. Declare each parameter with its component's type."`
+- **Message:**
+  `"The canonical constructor's parameter types must be exactly the record components' types. Declare each parameter with its component's type."`
 
 ### J14031 CanonicalConstructorLessAccess
 
-A canonical record constructor gives less access than its record (`REQ-4810`, `REQ-6867`).
+A canonical record constructor gives less access than its record
+(`REQ-4810`, `REQ-6867`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
-- **Message:** `"The canonical constructor gives less access than its record. Declare it at least as accessible as the record."`
+- **Message:**
+  `"The canonical constructor gives less access than its record. Declare it at least as accessible as the record."`
 
 ### J14032 CanonicalConstructorTypeParameters
 
-A canonical record constructor declares type parameters (`REQ-4810`, `REQ-6867`).
+A canonical record constructor declares type parameters (`REQ-4810`,
+`REQ-6867`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
-- **Message:** `"The canonical constructor declares type parameters. Remove them."`
+- **Message:**
+  `"The canonical constructor declares type parameters. Remove them."`
 
 ### J14033 CanonicalConstructorThrows
 
-A canonical record constructor declares `throws` (`REQ-4810`, `REQ-6867`).
+A canonical record constructor declares `throws` (`REQ-4810`,
+`REQ-6867`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
-- **Message:** `"The canonical constructor declares 'throws'. Remove the 'throws' clause."`
+- **Message:**
+  `"The canonical constructor declares 'throws'. Remove the 'throws' clause."`
 
 ### J14034 CanonicalConstructorInvokesConstructor
 
-A canonical record constructor invokes another constructor (`REQ-4810`, `REQ-6867`).
+A canonical record constructor invokes another constructor (`REQ-4810`,
+`REQ-6867`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
-- **Message:** `"The canonical constructor invokes another constructor. Remove the 'this(...)' call."`
+- **Message:**
+  `"The canonical constructor invokes another constructor. Remove the 'this(...)' call."`
 
 ### J14035 CanonicalConstructorParameterNames
 
-A canonical record constructor names its parameters differently from the components (`REQ-4810`, `REQ-6867`).
+A canonical record constructor names its parameters differently from the
+components (`REQ-4810`, `REQ-6867`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
-- **Message:** `"The canonical constructor's parameters are not named as the record components are. Rename each parameter to its component's name."`
+- **Message:**
+  `"The canonical constructor's parameters are not named as the record components are. Rename each parameter to its component's name."`
 
 ### J14036 CompactConstructorReturns
 
@@ -272,25 +374,35 @@ A compact record constructor returns (`REQ-4810`, `REQ-6867`).
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.canonical.constructor.in.record`
-- **Message:** `"A compact constructor cannot return. Remove the 'return' statement."`
+- **Message:**
+  `"A compact constructor cannot return. Remove the 'return' statement."`
 
 ### J14013 InvalidRecordAccessor
 
-Semantic analysis fires when a zero-parameter method in a record with the same name as a component has a different return type, is not `public`, is `static`, declares type parameters, or declares a `throws` clause (`REQ-4811`, JLS 8.10.3). Accessor return-type matching compares resolved type erasures (`vlie_analysis::semantic::declared_erasure`) rather than raw source text (`REQ-6867`), so qualified and imported spellings of the same type match.
+Semantic analysis fires when a zero-parameter method in a record with
+the same name as a component has a different return type, is not
+`public`, is `static`, declares type parameters, or declares a `throws`
+clause (`REQ-4811`, JLS 8.10.3). Accessor return-type matching compares
+resolved type erasures (`vlie_analysis::semantic::declared_erasure`)
+rather than raw source text (`REQ-6867`), so qualified and imported
+spellings of the same type match.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.accessor.method.in.record`
-- **Message:** `"Invalid accessor '{0}': its return type must match the component type, and it must be public, neither static nor generic, and declare no 'throws'."`
+- **Message:**
+  `"Invalid accessor '{0}': its return type must match the component type, and it must be public, neither static nor generic, and declare no 'throws'."`
 
 ### J14015 PermitsClauseOnUnsealedType
 
-A type that is not sealed has a `permits` clause (`REQ-6023`, `REQ-6024`).
+A type that is not sealed has a `permits` clause (`REQ-6023`,
+`REQ-6024`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.permits.clause`
-- **Message:** `"'{0}' is not sealed, so it cannot have a 'permits' clause. Remove the clause, or declare '{0}' 'sealed'."`
+- **Message:**
+  `"'{0}' is not sealed, so it cannot have a 'permits' clause. Remove the clause, or declare '{0}' 'sealed'."`
 
 ### J14037 PermitsTypeVariable
 
@@ -299,7 +411,8 @@ A `permits` entry is a type variable (`REQ-6023`, `REQ-6024`).
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.permits.clause`
-- **Message:** `"Permits entry '{0}' is a type variable, which cannot be permitted. Name a class or interface."`
+- **Message:**
+  `"Permits entry '{0}' is a type variable, which cannot be permitted. Name a class or interface."`
 
 ### J14038 PermitsEntryDuplicated
 
@@ -308,7 +421,8 @@ A `permits` entry is listed more than once (`REQ-6023`, `REQ-6024`).
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.permits.clause`
-- **Message:** `"Permits entry '{0}' is listed more than once. Remove the duplicate."`
+- **Message:**
+  `"Permits entry '{0}' is listed more than once. Remove the duplicate."`
 
 ### J14039 PermitsSelf
 
@@ -317,155 +431,221 @@ A `permits` entry is the sealed type itself (`REQ-6023`, `REQ-6024`).
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.permits.clause`
-- **Message:** `"Permits entry '{0}' is the sealed type itself. Remove it."`
+- **Message:**
+  `"Permits entry '{0}' is the sealed type itself. Remove it."`
 
 ### J14040 PermitsNonSubtype
 
-A `permits` entry doesn't directly extend or implement the sealed type (`REQ-6023`, `REQ-6024`).
+A `permits` entry doesn't directly extend or implement the sealed type
+(`REQ-6023`, `REQ-6024`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.invalid.permits.clause`
-- **Message:** `"Permits entry '{0}' does not directly extend or implement the sealed type. Make it a direct subtype, or remove the entry."`
+- **Message:**
+  `"Permits entry '{0}' does not directly extend or implement the sealed type. Make it a direct subtype, or remove the entry."`
 
 ### J14016 IllegalSealedSubtype
 
-Semantic analysis fires over the subtype's declaration header when a type extends or implements a `sealed` supertype that does not permit it via its explicit `permits` clause, its compilation-unit implicit permitted list, or a class file's `PermittedSubclasses` attribute (`REQ-4813`).
+Semantic analysis fires over the subtype's declaration header when a
+type extends or implements a `sealed` supertype that does not permit it
+via its explicit `permits` clause, its compilation-unit implicit
+permitted list, or a class file's `PermittedSubclasses` attribute
+(`REQ-4813`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`, `lib.rs`)
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`,
+  `lib.rs`)
 - **javac ref:** `compiler.err.cant.inherit.from.sealed`
-- **Message:** `"'{0}' is not allowed to extend sealed type '{1}': it is not listed in the 'permits' clause. Add it to 'permits', and mark '{0}' 'final', 'sealed', or 'non-sealed'."`
+- **Message:**
+  `"'{0}' is not allowed to extend sealed type '{1}': it is not listed in the 'permits' clause. Add it to 'permits', and mark '{0}' 'final', 'sealed', or 'non-sealed'."`
 
 ### J14017 SealedTypeWithoutSubtypes
 
-Semantic analysis fires over the declaration header of a `sealed` class or interface whose permitted list (explicit or implied) is empty (`REQ-9758`).
+Semantic analysis fires over the declaration header of a `sealed` class
+or interface whose permitted list (explicit or implied) is empty
+(`REQ-9758`).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.sealed.class.must.have.subclasses`
-- **Message:** `"Sealed type '{0}' permits no subtype. Declare a subtype that extends it, or remove 'sealed'."`
+- **Message:**
+  `"Sealed type '{0}' permits no subtype. Declare a subtype that extends it, or remove 'sealed'."`
 
 ### J14018 PermittedSubtypeNotClosed
 
-Semantic analysis fires over the declaration header when a class permitted by a sealed type is neither `final`, `sealed`, nor `non-sealed`, or a permitted interface is neither `sealed` nor `non-sealed` (`REQ-9758`). Records and enums are implicitly `final`.
+Semantic analysis fires over the declaration header when a class
+permitted by a sealed type is neither `final`, `sealed`, nor
+`non-sealed`, or a permitted interface is neither `sealed` nor
+`non-sealed` (`REQ-9758`). Records and enums are implicitly `final`.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
-- **javac ref:** `compiler.err.non.sealed.sealed.or.final.expected`, `compiler.err.non.sealed.or.sealed.expected`
-- **Message:** `"'{0}' extends a sealed type, so it must be declared 'final', 'sealed' or 'non-sealed'."`
+- **javac ref:** `compiler.err.non.sealed.sealed.or.final.expected`,
+  `compiler.err.non.sealed.or.sealed.expected`
+- **Message:**
+  `"'{0}' extends a sealed type, so it must be declared 'final', 'sealed' or 'non-sealed'."`
 
 ### J14019 JInitializerInInterface
 
-Syntax analysis (`structure`) fires at the block when an instance or static initializer block appears directly inside an interface body (`REQ-4814`).
+Syntax analysis (`structure`) fires at the block when an instance or
+static initializer block appears directly inside an interface body
+(`REQ-4814`).
 
 - **Level:** Error
 - **Stage:** `Parser` (`vlie-parser`: `analysis/java/structure.rs`)
 - **javac ref:** `compiler.err.initializer.not.allowed`
-- **Message:** `"An interface cannot have an initializer block. Move the code into a method, or into a class."`
+- **Message:**
+  `"An interface cannot have an initializer block. Move the code into a method, or into a class."`
 
 ### J14020 JRecordComponentModifier
 
-Syntax analysis (`structure`) fires at the modifier when a record component carries any modifier other than an annotation (`REQ-4815`).
+Syntax analysis (`structure`) fires at the modifier when a record
+component carries any modifier other than an annotation (`REQ-4815`).
 
 - **Level:** Error
 - **Stage:** `Parser` (`vlie-parser`: `analysis/java/structure.rs`)
 - **javac ref:** `compiler.err.record.cant.declare.field.modifiers`
-- **Message:** `"A record component cannot have modifiers. Remove the modifier."`
+- **Message:**
+  `"A record component cannot have modifiers. Remove the modifier."`
 
 ### J14021 JInvalidSupertype
 
-Semantic analysis (`inheritance`) fires at the `class` keyword (past any modifiers) when a class declaration explicitly extends `java.lang.Record` or `java.lang.Enum`, which only record and enum declarations extend implicitly (`REQ-4816`).
+Semantic analysis (`inheritance`) fires at the `class` keyword (past any
+modifiers) when a class declaration explicitly extends
+`java.lang.Record` or `java.lang.Enum`, which only record and enum
+declarations extend implicitly (`REQ-4816`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/inheritance.rs`)
-- **javac ref:** `compiler.err.invalid.supertype.record`, `compiler.err.enum.no.subclassing`
-- **Message:** `"'{1}' is extended only implicitly, by {0} declarations. Declare one instead, or extend another class."`
+- **Stage:** `Semantic` (`vlie-analysis`:
+  `semantic/java/inheritance.rs`)
+- **javac ref:** `compiler.err.invalid.supertype.record`,
+  `compiler.err.enum.no.subclassing`
+- **Message:**
+  `"'{1}' is extended only implicitly, by {0} declarations. Declare one instead, or extend another class."`
 
 ### J14022 EnumDeclaresFinalize
 
-Semantic analysis (`class_kind`) fires when an enum declares a zero-parameter `finalize` method, which would override the `final` `Enum.finalize` (`REQ-4817`, JLS 8.9.2).
+Semantic analysis (`class_kind`) fires when an enum declares a
+zero-parameter `finalize` method, which would override the `final`
+`Enum.finalize` (`REQ-4817`, JLS 8.9.2).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.enum.no.finalize`
-- **Message:** `"An enum cannot declare 'finalize': 'Enum.finalize' is final. Remove the method."`
+- **Message:**
+  `"An enum cannot declare 'finalize': 'Enum.finalize' is final. Remove the method."`
 
 ### J14023 NonSealedWithoutSealedSupertype
 
-Semantic analysis (`class_kind`) fires over the declaration header when a `non-sealed` class or interface has no `sealed` direct supertype (`REQ-4818`, JLS 8.1.1.2).
+Semantic analysis (`class_kind`) fires over the declaration header when
+a `non-sealed` class or interface has no `sealed` direct supertype
+(`REQ-4818`, JLS 8.1.1.2).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.non.sealed.with.no.sealed.supertype`
-- **Message:** `"'{0}' is 'non-sealed' but has no sealed direct supertype. Remove 'non-sealed', or seal the supertype."`
+- **Message:**
+  `"'{0}' is 'non-sealed' but has no sealed direct supertype. Remove 'non-sealed', or seal the supertype."`
 
 ### J14024 LocalClassExtendsSealed
 
-Semantic analysis (`class_kind`) fires over a local class's header or an anonymous class's body when it directly extends or implements a `sealed` type (`REQ-4819`, JLS 8.1.1.2).
+Semantic analysis (`class_kind`) fires over a local class's header or an
+anonymous class's body when it directly extends or implements a `sealed`
+type (`REQ-4819`, JLS 8.1.1.2).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.local.classes.cant.extend.sealed`
-- **Message:** `"A local or anonymous class cannot extend the sealed type '{0}'. Declare a named member or top-level class instead."`
+- **Message:**
+  `"A local or anonymous class cannot extend the sealed type '{0}'. Declare a named member or top-level class instead."`
 
 ### J14025 ImplicitClassWithoutMain
 
-Semantic analysis (`class_kind`) fires at the first member of a compact source file's implicit class when it declares no launchable `main` method (non-`private`, `void` return, taking either no parameters or a single `String[]` / `String...`; `REQ-5451`, JLS 7.3, 12.1.4).
+Semantic analysis (`class_kind`) fires at the first member of a compact
+source file's implicit class when it declares no launchable `main`
+method (non-`private`, `void` return, taking either no parameters or a
+single `String[]` / `String...`; `REQ-5451`, JLS 7.3, 12.1.4).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
 - **javac ref:** `compiler.err.implicit.class.does.not.have.main.method`
-- **Message:** `"A compact source file needs a main method, 'void main' or 'void main(String[] args)', to start from. Declare one."`
+- **Message:**
+  `"A compact source file needs a main method, 'void main' or 'void main(String[] args)', to start from. Declare one."`
 
 ### J14026 NonCanonicalConstructorWithoutDelegation
 
-Semantic analysis (`class_kind`) fires at the constructor name when a record constructor whose parameter types do not erase to the record's components does not begin with an explicit `this(...)` invocation (`REQ-5452`, JLS 8.10.4). Canonical constructor matching compares resolved type erasures (`vlie_analysis::semantic::declared_erasure`) rather than raw source text (`REQ-6867`), so qualified and imported spellings of the same type (for example, `record Point(java.lang.String name)` with `Point(String name)`) are recognized as canonical. Records whose component types name the record's own type variables are skipped when parameter counts match.
+Semantic analysis (`class_kind`) fires at the constructor name when a
+record constructor whose parameter types do not erase to the record's
+components does not begin with an explicit `this(...)` invocation
+(`REQ-5452`, JLS 8.10.4). Canonical constructor matching compares
+resolved type erasures (`vlie_analysis::semantic::declared_erasure`)
+rather than raw source text (`REQ-6867`), so qualified and imported
+spellings of the same type (for example,
+`record Point(java.lang.String name)` with `Point(String name)`) are
+recognized as canonical. Records whose component types name the record's
+own type variables are skipped when parameter counts match.
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`)
-- **javac ref:** `compiler.err.non.canonical.constructor.invoke.another.constructor`
-- **Message:** `"A constructor of the record '{0}' that isn't its canonical one must begin by invoking another constructor with 'this(...)'. Add the call."`
+- **javac ref:**
+  `compiler.err.non.canonical.constructor.invoke.another.constructor`
+- **Message:**
+  `"A constructor of the record '{0}' that isn't its canonical one must begin by invoking another constructor with 'this(...)'. Add the call."`
 
 ### J14027 PermittedSubtypeInOtherPackage
 
-A sealed type of the unnamed module permits a subtype in another package (`REQ-5453`).
+A sealed type of the unnamed module permits a subtype in another package
+(`REQ-5453`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`, `lib.rs`)
-- **javac ref:** `compiler.err.class.in.unnamed.module.cant.extend.sealed.in.diff.package`
-- **Message:** `"The sealed type permits '{0}', which is in another package of the unnamed module. Move '{0}' next to the sealed type."`
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`,
+  `lib.rs`)
+- **javac ref:**
+  `compiler.err.class.in.unnamed.module.cant.extend.sealed.in.diff.package`
+- **Message:**
+  `"The sealed type permits '{0}', which is in another package of the unnamed module. Move '{0}' next to the sealed type."`
 
 ### J14041 PermittedSubtypeInOtherModule
 
 A sealed type permits a subtype in another named module (`REQ-5453`).
 
 - **Level:** Error
-- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`, `lib.rs`)
-- **javac ref:** `compiler.err.class.in.module.cant.extend.sealed.in.diff.module`
-- **Message:** `"The sealed type permits '{0}', which is in another module. Move '{0}' next to the sealed type."`
+- **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/class_kind.rs`,
+  `lib.rs`)
+- **javac ref:**
+  `compiler.err.class.in.module.cant.extend.sealed.in.diff.module`
+- **Message:**
+  `"The sealed type permits '{0}', which is in another module. Move '{0}' next to the sealed type."`
 
 ### J14028 GenericEnum
 
-Syntax analysis (`type_decl`) fires when an `enum` declaration declares a type parameter list after its name (`REQ-5454`, JLS 8.9).
+Syntax analysis (`type_decl`) fires when an `enum` declaration declares
+a type parameter list after its name (`REQ-5454`, JLS 8.9).
 
 - **Level:** Error
 - **Stage:** `Parser` (`vlie-parser`: `analysis/java/type_decl.rs`)
 - **javac ref:** `compiler.err.enum.cant.be.generic`
-- **Message:** `"An enum cannot be generic. Remove the type parameters."`
+- **Message:**
+  `"An enum cannot be generic. Remove the type parameters."`
 
 ### J14029 SealedLocalClass
 
-Syntax analysis (`type_decl`) fires when a local class or interface carries the `sealed` or `non-sealed` modifier (`REQ-5455`, JLS 14.3).
+Syntax analysis (`type_decl`) fires when a local class or interface
+carries the `sealed` or `non-sealed` modifier (`REQ-5455`, JLS 14.3).
 
 - **Level:** Error
 - **Stage:** `Parser` (`vlie-parser`: `analysis/java/type_decl.rs`)
-- **javac ref:** `compiler.err.sealed.or.non.sealed.local.classes.not.allowed`
-- **Message:** `"A local class cannot be 'sealed' or 'non-sealed'. Remove the modifier, or declare the class as a member."`
+- **javac ref:**
+  `compiler.err.sealed.or.non.sealed.local.classes.not.allowed`
+- **Message:**
+  `"A local class cannot be 'sealed' or 'non-sealed'. Remove the modifier, or declare the class as a member."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                        | What the fixture shows                                                                                                                                                                                         |
 | -------- | ------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -584,7 +764,8 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ## Failure paths
 
-Each failure enters the declaration best-effort so its API and members continue resolving without cascading errors.
+Each failure enters the declaration best-effort so its API and members
+continue resolving without cascading errors.
 
 | Code               | Recovery                                                                                               | Quick-fix                                      |
 | ------------------ | ------------------------------------------------------------------------------------------------------ | ---------------------------------------------- |

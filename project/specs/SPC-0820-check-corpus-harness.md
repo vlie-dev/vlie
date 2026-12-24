@@ -73,13 +73,28 @@ states:
 
 ## Scope
 
-This specification owns the real-world end-to-end corpus harness (`vlie-corpus check-corpus` and `vlie-corpus check-corpus-report`, invoked directly by `mise` tasks to avoid nested `cargo run` overhead and forwarded by `cargo xtask check-corpus`), plus `cargo xtask corpus toolchains` which provisions the JDKs corpus builds require.
+This specification owns the real-world end-to-end corpus harness
+(`vlie-corpus check-corpus` and `vlie-corpus check-corpus-report`,
+invoked directly by `mise` tasks to avoid nested `cargo run` overhead
+and forwarded by `cargo xtask check-corpus`), plus
+`cargo xtask corpus toolchains` which provisions the JDKs corpus builds
+require.
 
-The harness builds (or receives) the real `vlie` CLI binary, downloads and models pinned upstream Java, Kotlin, and mixed repositories on demand, runs `vlie check --format json --min-severity error` against each project, compares the errors against committed baselines, and writes per-run JSON artifacts and merged CI reports. It does not own the in-process parser conformance corpus (`SPC-0800`), gold fixtures (`SPC-0790`), or the compiler conformance oracle (`SPC-0815`).
+The harness builds (or receives) the real `vlie` CLI binary, downloads
+and models pinned upstream Java, Kotlin, and mixed repositories on
+demand, runs `vlie check --format json --min-severity error` against
+each project, compares the errors against committed baselines, and
+writes per-run JSON artifacts and merged CI reports. It does not own the
+in-process parser conformance corpus (`SPC-0800`), gold fixtures
+(`SPC-0790`), or the compiler conformance oracle (`SPC-0815`).
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
@@ -124,9 +139,21 @@ flowchart LR
 
 ### Project catalog (`300` projects)
 
-Projects are declared in `crates/vlie-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}` (`REQ-7078`), ordered smallest first by source bytes within each category (followed by compiler and platform trees) and validated by unit tests for uniqueness and 40-character hex commit pins (`REQ-9711`). No upstream source file is committed to the repository (`REQ-3712`).
+Projects are declared in
+`crates/vlie-corpus/src/check_corpus/projects/{mod.rs, java.rs, kotlin.rs, mixed.rs}`
+(`REQ-7078`), ordered smallest first by source bytes within each
+category (followed by compiler and platform trees) and validated by unit
+tests for uniqueness and 40-character hex commit pins (`REQ-9711`). No
+upstream source file is committed to the repository (`REQ-3712`).
 
-The `java`, `kotlin`, and `mixed` categories are strictly disjoint so pure-Java conformance runs and `mise run corpus-oracle --language java` remain free of Kotlin interop noise. Every `Model::Sync` and `Model::SyncExcluding` corpus project builds with Maven or Gradle alone (no Ant-only projects such as `lombok`), ensuring `vlie sync` produces a build-tool-vouched model for corpus and oracle checks. Any project on which `vlie check` panics stays out of the active project list until fixed because it cannot hold a stable baseline (`REQ-3759`).
+The `java`, `kotlin`, and `mixed` categories are strictly disjoint so
+pure-Java conformance runs and `mise run corpus-oracle --language java`
+remain free of Kotlin interop noise. Every `Model::Sync` and
+`Model::SyncExcluding` corpus project builds with Maven or Gradle alone
+(no Ant-only projects such as `lombok`), ensuring `vlie sync` produces a
+build-tool-vouched model for corpus and oracle checks. Any project on
+which `vlie check` panics stays out of the active project list until
+fixed because it cannot hold a stable baseline (`REQ-3759`).
 
 | Category (`--language`) | Count | Contents                                                                                                     | Model kind                                                           |
 | ----------------------- | ----: | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------- |
@@ -136,23 +163,180 @@ The `java`, `kotlin`, and `mixed` categories are strictly disjoint so pure-Java 
 
 ### Checkout, sync, and OpenJDK modeling
 
-Downloads and model generation run sequentially (`REQ-3751`) because they mutate shared Git, Maven, and Gradle caches:
+Downloads and model generation run sequentially (`REQ-3751`) because
+they mutate shared Git, Maven, and Gradle caches:
 
-- **Git checkout (`download.rs`, `REQ-3763`, `REQ-8871`, `REQ-9711`).** Each snapshot is fetched into `tests/.cache/check-corpus/<name>/` with `git init`, `git fetch --depth 1` of the pinned commit, and `git checkout --detach FETCH_HEAD`, so builds whose plugins invoke `git` see a real repository. `.vlie-corpus-ref` is written last; any missing `.git` directory or mismatched/missing ref triggers a clean replacement. `Model::Sync` projects check out the entire repository — never a single source subdirectory or a hand-maintained sparse list of build files — because `vlie sync` depends on the repository's Maven or Gradle build files, wrappers, and every referenced module to resolve classpaths, and per-project build-file sparse lists drift across differing build layouts. Only `Model::SyncExcluding` and `Model::OpenJdk` use `--no-cone` sparse checkout with `--filter=blob:none` over HTTP(S) to omit non-built or intentionally invalid trees: the Kotlin compiler checkout omits `**/testData/` at checkout rather than via baseline `excluded_paths` because its 28,000+ intentionally invalid compiler diagnostic tests would otherwise still be parsed and analyzed, exhausting runner RAM and time; OpenJDK trees keep only `src/` (JDK 9+) or `<component>/src/` (JDK 8) because jtreg `test/` (compiled individually with intentional failures) and `make/` are not module sources and more than double peak memory (25 GB with jtreg versus ~9.8 GB source-only on `jdk25u`, exceeding 16 GB CI runners).
-- **Build-tool sync and staleness (`sync.rs`, `build.rs`, `REQ-3750`, `REQ-7057`).** For `Model::Sync` and `Model::SyncExcluding`, the corpus binary sends sync warnings to stderr at `warn` level. `ensure_synced` calls `vlie_project::sync` (Maven or Gradle only), writing `.vlie/project.json` and stamping `.vlie/corpus-sync.stamp` with an XXH3-128 `VLIE_CORPUS_SYNC_FINGERPRINT` computed at build time over `crates/vlie-project`, sync-related `vlie-common` modules, and `tools/vlie-capture`. A model is re-synced automatically on `--resync`, when it doesn't load, when its stamp differs from the current fingerprint, or when any external archive or class directory in `jar_pool` or `modules[*].dependencies` is absent from disk (`REQ-7057`). Each of those removes the stamp and runs `vlie_project::sync` with `SyncOptions::resync`, as `vlie sync --resync` does, which discards the stale `.vlie/project.json` before it runs the build, so a failed resync leaves neither behind and an earlier run's leftover output can't stand in for the new sync; a project with no model syncs plainly. A refresh of a stale model that fails, or whose failure `.vlie/sync-run.json` already records, keeps the last model in use and is that project's preparation error; the project still has a model, so `--prepare` doesn't name it. A model that doesn't load counts as unsynced in the check run. `check_one` takes the project's preparation error and keeps the `ProjectConfigError`; the preparation error takes precedence, and either one opens the project's console report as `sync or model load failed: <error>`, whether the check completes, crashes, compares for determinism or updates the baseline, and is recorded in the artifact's `sync_error`, so the report page for the project shows it, saying whether the check ran without a classpath or against an earlier model, in a details section every project with a `sync_error` gets whatever its status. Without a project model there is no classpath, external types fail to resolve, and inference short-circuits, so a clean or unchanged result on an unsynced project is far weaker evidence than on a synced one and never reads identically (`REQ-7030`, `REQ-7925`). Keeping sync failures recorded in `sync_error` and non-fatal during check runs avoids blocking or slowing the harness on broken upstream builds, at the cost that unsynced baselines miss classpath-dependent resolution and inference regressions; this trade-off is reversed per project when investing in fixing upstream sync, while `--prepare` stops after download and sync and fails naming every project left without a model (`REQ-7051`).
-- **Trust and freshness.** The harness vouches for each explicitly selected project root checked out at its pinned revision. It refreshes stale build models during serial preparation and passes `--no-sync` to the parallel check processes.
-- **OpenJDK trees (`openjdk.rs`, `REQ-7075`–`7077`).** `openjdk-8`, `openjdk-11`, `openjdk-17`, `openjdk-21`, and `openjdk-25` generate `.vlie/project.json` fresh on every run from the tree layout and a matching feature-version JDK under `~/.local/share/mise/installs/java` (failing as unsynced naming the missing JDK version when absent, `REQ-7077`). Rewriting `.vlie/project.json` on every run avoids stale models pointing at removed or upgraded `mise` JDK homes at the cost of one tree walk. Each OpenJDK tree compiles against its own release's JDK image with empty `module_deps` (`module_edges_complete: true`) so sibling modules and `gensrc`-generated template classes (such as `java.nio.ByteBuffer`) come from that exact release's image; compiling with `module-info.java` or `--system none` loses those generated classes:
-- **JDK 9+:** one patched module (`--patch-module <mod>=<roots>`, `module_edges_complete: true`) per `src/<mod>` listed in the installed JDK's `release` `MODULES`, ordered `<os>/classes` (`linux` or `macosx`), `unix/classes`, `share/classes`, excluding `module-info.java`, `**/snippet-files/**`, and earlier-root duplicate relative paths. `jdk.internal.vm.compiler` also excludes `*.test/**`, `*.jtt/**`, and `*.microbenchmarks/**`; `jdk.incubator.vector` at Java 21+ passes `--enable-preview`. On macOS (`Os::Macos`), `java.desktop`'s `unix/classes` includes X11 sources omitted by the macOS JDK build, causing `javac` errors on macOS that do not occur on Linux CI.
-- **JDK 8:** six unpatched component units (`corba`, `jaxp`, `jaxws`, `jdk`, `langtools`, `nashorn`) compile at `-source 8` against the matching JDK. The model puts each available archive from `lib/tools.jar`, `lib/jconsole.jar`, `lib/dt.jar`, `lib/sa-jdi.jar`, `jre/lib/jce.jar`, `jre/lib/jsse.jar`, and `jre/lib/charsets.jar` in the jar pool and on every unit's classpath. The JConsole, design-time, and serviceability agent archives supply generated classes such as `sun.tools.jconsole.Version`, Swing BeanInfo classes, and the remote debugger stub. The `jdk` unit orders `jdk/src/<os>/classes`, `jdk/src/solaris/classes`, and `jdk/src/share/classes` with the same earlier-root duplicate exclusion and excludes `com/sun/jmx/snmp/**` and `sun/management/snmp/**`.
-- **Toolchain provisioning (`corpus/toolchains.rs`, `REQ-7053`).** `cargo xtask corpus toolchains` (`mise run corpus-toolchains`) installs Java `8`, `11`, `17`, `21`, `24`, `25`, `26`, and `27` via `mise` (`temurin`, falling back to `zulu`), installs a Gradle 8 distribution (`gradle@8.14.2`, falling back to `gradle@8`) via `mise` for builds with plugins incompatible with Gradle 9, including builds with a Gradle 9 wrapper, and merges missing JDK versions into `~/.m2/toolchains.xml` (saving a timestamped `.bak` copy). If both Gradle installations fail or `mise where` fails for the installed version, the command exits before reading or writing Maven toolchains. Corpus JDKs and Gradle 8 are provisioned on demand by `mise run corpus-toolchains` and are never listed in `mise.toml`'s `[tools]`, so CI jobs and contributors who do not run the corpus avoid installing extra toolchains. `merge` adds a version only when no existing `<toolchain>` entry already provides a JDK home whose `bin/` directory exists, and prepends new entries ahead of existing ones because Maven picks the first matching entry — shadowing stale user entries without deleting or altering any existing bytes.
+- **Git checkout (`download.rs`, `REQ-3763`, `REQ-8871`, `REQ-9711`).**
+  Each snapshot is fetched into `tests/.cache/check-corpus/<name>/` with
+  `git init`, `git fetch --depth 1` of the pinned commit, and
+  `git checkout --detach FETCH_HEAD`, so builds whose plugins invoke
+  `git` see a real repository. `.vlie-corpus-ref` is written last; any
+  missing `.git` directory or mismatched/missing ref triggers a clean
+  replacement. `Model::Sync` projects check out the entire repository —
+  never a single source subdirectory or a hand-maintained sparse list of
+  build files — because `vlie sync` depends on the repository's Maven or
+  Gradle build files, wrappers, and every referenced module to resolve
+  classpaths, and per-project build-file sparse lists drift across
+  differing build layouts. Only `Model::SyncExcluding` and
+  `Model::OpenJdk` use `--no-cone` sparse checkout with
+  `--filter=blob:none` over HTTP(S) to omit non-built or intentionally
+  invalid trees: the Kotlin compiler checkout omits `**/testData/` at
+  checkout rather than via baseline `excluded_paths` because its 28,000+
+  intentionally invalid compiler diagnostic tests would otherwise still
+  be parsed and analyzed, exhausting runner RAM and time; OpenJDK trees
+  keep only `src/` (JDK 9+) or `<component>/src/` (JDK 8) because jtreg
+  `test/` (compiled individually with intentional failures) and `make/`
+  are not module sources and more than double peak memory (25 GB with
+  jtreg versus ~9.8 GB source-only on `jdk25u`, exceeding 16 GB CI
+  runners).
+- **Build-tool sync and staleness (`sync.rs`, `build.rs`, `REQ-3750`,
+  `REQ-7057`).** For `Model::Sync` and `Model::SyncExcluding`, the
+  corpus binary sends sync warnings to stderr at `warn` level.
+  `ensure_synced` calls `vlie_project::sync` (Maven or Gradle only),
+  writing `.vlie/project.json` and stamping `.vlie/corpus-sync.stamp`
+  with an XXH3-128 `VLIE_CORPUS_SYNC_FINGERPRINT` computed at build time
+  over `crates/vlie-project`, sync-related `vlie-common` modules, and
+  `tools/vlie-capture`. A model is re-synced automatically on
+  `--resync`, when it doesn't load, when its stamp differs from the
+  current fingerprint, or when any external archive or class directory
+  in `jar_pool` or `modules[*].dependencies` is absent from disk
+  (`REQ-7057`). Each of those removes the stamp and runs
+  `vlie_project::sync` with `SyncOptions::resync`, as
+  `vlie sync --resync` does, which discards the stale
+  `.vlie/project.json` before it runs the build, so a failed resync
+  leaves neither behind and an earlier run's leftover output can't stand
+  in for the new sync; a project with no model syncs plainly. A refresh
+  of a stale model that fails, or whose failure `.vlie/sync-run.json`
+  already records, keeps the last model in use and is that project's
+  preparation error; the project still has a model, so `--prepare`
+  doesn't name it. A model that doesn't load counts as unsynced in the
+  check run. `check_one` takes the project's preparation error and keeps
+  the `ProjectConfigError`; the preparation error takes precedence, and
+  either one opens the project's console report as
+  `sync or model load failed: <error>`, whether the check completes,
+  crashes, compares for determinism or updates the baseline, and is
+  recorded in the artifact's `sync_error`, so the report page for the
+  project shows it, saying whether the check ran without a classpath or
+  against an earlier model, in a details section every project with a
+  `sync_error` gets whatever its status. Without a project model there
+  is no classpath, external types fail to resolve, and inference
+  short-circuits, so a clean or unchanged result on an unsynced project
+  is far weaker evidence than on a synced one and never reads
+  identically (`REQ-7030`, `REQ-7925`). Keeping sync failures recorded
+  in `sync_error` and non-fatal during check runs avoids blocking or
+  slowing the harness on broken upstream builds, at the cost that
+  unsynced baselines miss classpath-dependent resolution and inference
+  regressions; this trade-off is reversed per project when investing in
+  fixing upstream sync, while `--prepare` stops after download and sync
+  and fails naming every project left without a model (`REQ-7051`).
+- **Trust and freshness.** The harness vouches for each explicitly
+  selected project root checked out at its pinned revision. It refreshes
+  stale build models during serial preparation and passes `--no-sync` to
+  the parallel check processes.
+- **OpenJDK trees (`openjdk.rs`, `REQ-7075`–`7077`).** `openjdk-8`,
+  `openjdk-11`, `openjdk-17`, `openjdk-21`, and `openjdk-25` generate
+  `.vlie/project.json` fresh on every run from the tree layout and a
+  matching feature-version JDK under `~/.local/share/mise/installs/java`
+  (failing as unsynced naming the missing JDK version when absent,
+  `REQ-7077`). Rewriting `.vlie/project.json` on every run avoids stale
+  models pointing at removed or upgraded `mise` JDK homes at the cost of
+  one tree walk. Each OpenJDK tree compiles against its own release's
+  JDK image with empty `module_deps` (`module_edges_complete: true`) so
+  sibling modules and `gensrc`-generated template classes (such as
+  `java.nio.ByteBuffer`) come from that exact release's image; compiling
+  with `module-info.java` or `--system none` loses those generated
+  classes:
+- **JDK 9+:** one patched module (`--patch-module <mod>=<roots>`,
+  `module_edges_complete: true`) per `src/<mod>` listed in the installed
+  JDK's `release` `MODULES`, ordered `<os>/classes` (`linux` or
+  `macosx`), `unix/classes`, `share/classes`, excluding
+  `module-info.java`, `**/snippet-files/**`, and earlier-root duplicate
+  relative paths. `jdk.internal.vm.compiler` also excludes `*.test/**`,
+  `*.jtt/**`, and `*.microbenchmarks/**`; `jdk.incubator.vector` at Java
+  21+ passes `--enable-preview`. On macOS (`Os::Macos`),
+  `java.desktop`'s `unix/classes` includes X11 sources omitted by the
+  macOS JDK build, causing `javac` errors on macOS that do not occur on
+  Linux CI.
+- **JDK 8:** six unpatched component units (`corba`, `jaxp`, `jaxws`,
+  `jdk`, `langtools`, `nashorn`) compile at `-source 8` against the
+  matching JDK. The model puts each available archive from
+  `lib/tools.jar`, `lib/jconsole.jar`, `lib/dt.jar`, `lib/sa-jdi.jar`,
+  `jre/lib/jce.jar`, `jre/lib/jsse.jar`, and `jre/lib/charsets.jar` in
+  the jar pool and on every unit's classpath. The JConsole, design-time,
+  and serviceability agent archives supply generated classes such as
+  `sun.tools.jconsole.Version`, Swing BeanInfo classes, and the remote
+  debugger stub. The `jdk` unit orders `jdk/src/<os>/classes`,
+  `jdk/src/solaris/classes`, and `jdk/src/share/classes` with the same
+  earlier-root duplicate exclusion and excludes `com/sun/jmx/snmp/**`
+  and `sun/management/snmp/**`.
+- **Toolchain provisioning (`corpus/toolchains.rs`, `REQ-7053`).**
+  `cargo xtask corpus toolchains` (`mise run corpus-toolchains`)
+  installs Java `8`, `11`, `17`, `21`, `24`, `25`, `26`, and `27` via
+  `mise` (`temurin`, falling back to `zulu`), installs a Gradle 8
+  distribution (`gradle@8.14.2`, falling back to `gradle@8`) via `mise`
+  for builds with plugins incompatible with Gradle 9, including builds
+  with a Gradle 9 wrapper, and merges missing JDK versions into
+  `~/.m2/toolchains.xml` (saving a timestamped `.bak` copy). If both
+  Gradle installations fail or `mise where` fails for the installed
+  version, the command exits before reading or writing Maven toolchains.
+  Corpus JDKs and Gradle 8 are provisioned on demand by
+  `mise run corpus-toolchains` and are never listed in `mise.toml`'s
+  `[tools]`, so CI jobs and contributors who do not run the corpus avoid
+  installing extra toolchains. `merge` adds a version only when no
+  existing `<toolchain>` entry already provides a JDK home whose `bin/`
+  directory exists, and prepends new entries ahead of existing ones
+  because Maven picks the first matching entry — shadowing stale user
+  entries without deleting or altering any existing bytes.
 
 ### Execution, concurrency, caching, and baselines
 
-- **Binary selection (`REQ-0707`).** Unless `--vlie <path>` is passed, `check-corpus` builds `cargo build --profile <profile> -p vlie -p vlied` (default `release`, optional `dist`).
-- **Scheduling and concurrency (`REQ-7022`, `REQ-7024`, `REQ-7045`, `REQ-7046`, `REQ-7049`).** Projects are scheduled longest-processing-time first using durations from `tests/.cache/check-corpus/.artifacts/latest.json` (unmeasured projects first). Default harness `--jobs` is `min(cores, max(1, (physical_memory / 2) / max_measured_peak_rss))`, falling back to core count when no prior RSS exists; bounding `memory_bounded_jobs` to half of physical memory preserves host responsiveness and caps multi-process runs where base RSS multiplies across concurrent projects (97 MB to 14.1 GB per process, unlike intra-process workers sharing Salsa tables). Each `vlie check` subprocess receives `engine_jobs = max(1, cores / concurrent_projects)` workers so `concurrent_projects * workers <= cores`: cross-project parallelism returns ~1.0x per core while intra-project parallelism returns ~0.2x, so full runs keep 1 worker per project while lone-project runs use all cores instead of stalling single-threaded, backed by `--verify-determinism` and `check-jobs` to catch worker-count nondeterminism. Output is buffered per project and printed to stdout in `projects::all` declaration order; stdout carries the deterministic verdict and report while stderr carries progress (`[done/total] <name> (<secs>s elapsed)`) and timing so merging streams does not break byte stability.
-- **Peak RSS and crash capture (`rusage.rs`, `check.rs`, `REQ-7026`, `REQ-7042`).** `vlie check` runs under external `time` (`/usr/bin/time` first, then `PATH`; `-l` on BSD/macOS and `-v` on GNU/Linux, probed once per process with direct-spawn fallback) to capture per-child peak RSS and GNU `time` terminating signals (`Command terminated by signal N`). Any exit code other than `0` or `1` (or terminating signal) marks `crashed = true`, saves the last 20 lines of stderr into `panic`, and causes exit code `2`.
-- **Result cache (`cache.rs`, `REQ-7031`, `REQ-3761`).** Unless `--no-cache` or `--verify-determinism` is set, raw `CheckRun` outputs cache under `tests/.cache/check-corpus/.results/<key>.json`, keyed by `SALT` (`"v3"`), project name, the measuring environment's digest, the bytes of `vlie` and of the `vlied` beside it, baseline bytes, `.vlie-corpus-ref`, and `.vlie/project.json` file length. A machine with no environment identity has no key, so it never reuses a result. Any change to what a run measures requires bumping `SALT` in `crates/vlie-corpus/src/check_corpus/cache.rs`.
-- **Baseline schema and comparison (`baseline.rs`, `REQ-0312`, `REQ-3753`–`3758`, `REQ-9708`).** Each baseline lives at `tests/check-corpus/<name>/baseline.json`:
+- **Binary selection (`REQ-0707`).** Unless `--vlie <path>` is passed,
+  `check-corpus` builds
+  `cargo build --profile <profile> -p vlie -p vlied` (default `release`,
+  optional `dist`).
+- **Scheduling and concurrency (`REQ-7022`, `REQ-7024`, `REQ-7045`,
+  `REQ-7046`, `REQ-7049`).** Projects are scheduled
+  longest-processing-time first using durations from
+  `tests/.cache/check-corpus/.artifacts/latest.json` (unmeasured
+  projects first). Default harness `--jobs` is
+  `min(cores, max(1, (physical_memory / 2) / max_measured_peak_rss))`,
+  falling back to core count when no prior RSS exists; bounding
+  `memory_bounded_jobs` to half of physical memory preserves host
+  responsiveness and caps multi-process runs where base RSS multiplies
+  across concurrent projects (97 MB to 14.1 GB per process, unlike
+  intra-process workers sharing Salsa tables). Each `vlie check`
+  subprocess receives
+  `engine_jobs = max(1, cores / concurrent_projects)` workers so
+  `concurrent_projects * workers <= cores`: cross-project parallelism
+  returns ~1.0x per core while intra-project parallelism returns ~0.2x,
+  so full runs keep 1 worker per project while lone-project runs use all
+  cores instead of stalling single-threaded, backed by
+  `--verify-determinism` and `check-jobs` to catch worker-count
+  nondeterminism. Output is buffered per project and printed to stdout
+  in `projects::all` declaration order; stdout carries the deterministic
+  verdict and report while stderr carries progress
+  (`[done/total] <name> (<secs>s elapsed)`) and timing so merging
+  streams does not break byte stability.
+- **Peak RSS and crash capture (`rusage.rs`, `check.rs`, `REQ-7026`,
+  `REQ-7042`).** `vlie check` runs under external `time`
+  (`/usr/bin/time` first, then `PATH`; `-l` on BSD/macOS and `-v` on
+  GNU/Linux, probed once per process with direct-spawn fallback) to
+  capture per-child peak RSS and GNU `time` terminating signals
+  (`Command terminated by signal N`). Any exit code other than `0` or
+  `1` (or terminating signal) marks `crashed = true`, saves the last 20
+  lines of stderr into `panic`, and causes exit code `2`.
+- **Result cache (`cache.rs`, `REQ-7031`, `REQ-3761`).** Unless
+  `--no-cache` or `--verify-determinism` is set, raw `CheckRun` outputs
+  cache under `tests/.cache/check-corpus/.results/<key>.json`, keyed by
+  `SALT` (`"v3"`), project name, the measuring environment's digest, the
+  bytes of `vlie` and of the `vlied` beside it, baseline bytes,
+  `.vlie-corpus-ref`, and `.vlie/project.json` file length. A machine
+  with no environment identity has no key, so it never reuses a result.
+  Any change to what a run measures requires bumping `SALT` in
+  `crates/vlie-corpus/src/check_corpus/cache.rs`.
+- **Baseline schema and comparison (`baseline.rs`, `REQ-0312`,
+  `REQ-3753`–`3758`, `REQ-9708`).** Each baseline lives at
+  `tests/check-corpus/<name>/baseline.json`:
 
 ```json
 {
@@ -160,7 +344,10 @@ Downloads and model generation run sequentially (`REQ-3751`) because they mutate
     { "file": "src/main/java/a/A.java", "line": 12, "code": "J06004" }
   ],
   "excluded_paths": [
-    { "prefix": "test/transform/resource", "reason": "Not part of the build" }
+    {
+      "prefix": "test/transform/resource",
+      "reason": "Not part of the build"
+    }
   ],
   "environment": {
     "version": 1,
@@ -170,27 +357,154 @@ Downloads and model generation run sequentially (`REQ-3751`) because they mutate
 }
 ```
 
-The baseline schema forbids `tolerance`, `code_tolerance`, and `known_false_positives`: false-positive tolerance is zero, because count bands allow a fixed error and a new false positive of the same code to cancel out. Paths are relativized against the project's canonical snapshot root (`REQ-3757`), and lines are converted from 0-based to 1-based. Entry identity is `(file, line, code)` without `column`: columns churn on upstream formatting changes, whereas pinned commits (`REQ-9711`) stabilize lines and multiset comparison handles multiple same-code errors on one line (pinned commits producing drifting entries across runs of the same commit indicate unstable identity and require revisiting the key). Only `error`-severity diagnostics are tracked: the harness invokes `vlie check --min-severity error` (result-neutral because baselines track only errors, avoiding serializing, piping, and parsing 1–2 orders of magnitude of discarded warnings; `run_vlie_check` keeps its `raw.severity != "error"` loop guard for compatibility with binaries lacking the flag, and the harness must drop `--min-severity error` if `check-corpus` counts or baselines warnings). `excluded_paths` filters whole-segment directory prefixes (`REQ-3755`), may exclude a directory only when the upstream project's own build excludes it rather than to hide diagnostics in real source (`REQ-3756`), requires a non-blank `reason` for each entry (`load_baseline` rejects a blank or missing one, naming the file and prefix), and prints drop counts (flagging zero-hit stale prefixes without failing, `REQ-3753`, `REQ-3754`). Remaining errors are compared against `entries` as a multiset of `(file, line, code)`: any unnamed error is recorded in `added` and fails the run (`REQ-9708`, `REQ-3758`); disappeared baseline entries are reported as `fixed` without failing. Missing baseline files and baseline files without an `entries` array deserialize with empty `entries` so every error fails until regenerated without aborting other projects. `--update-baseline` runs only on the owner's request and rewrites `entries` and `environment` while preserving `excluded_paths` (`REQ-8870`); it starts from an empty baseline only when no file exists, and a baseline file that does not load fails the update without being overwritten.
+The baseline schema forbids `tolerance`, `code_tolerance`, and
+`known_false_positives`: false-positive tolerance is zero, because count
+bands allow a fixed error and a new false positive of the same code to
+cancel out. Paths are relativized against the project's canonical
+snapshot root (`REQ-3757`), and lines are converted from 0-based to
+1-based. Entry identity is `(file, line, code)` without `column`:
+columns churn on upstream formatting changes, whereas pinned commits
+(`REQ-9711`) stabilize lines and multiset comparison handles multiple
+same-code errors on one line (pinned commits producing drifting entries
+across runs of the same commit indicate unstable identity and require
+revisiting the key). Only `error`-severity diagnostics are tracked: the
+harness invokes `vlie check --min-severity error` (result-neutral
+because baselines track only errors, avoiding serializing, piping, and
+parsing 1–2 orders of magnitude of discarded warnings; `run_vlie_check`
+keeps its `raw.severity != "error"` loop guard for compatibility with
+binaries lacking the flag, and the harness must drop
+`--min-severity error` if `check-corpus` counts or baselines warnings).
+`excluded_paths` filters whole-segment directory prefixes (`REQ-3755`),
+may exclude a directory only when the upstream project's own build
+excludes it rather than to hide diagnostics in real source (`REQ-3756`),
+requires a non-blank `reason` for each entry (`load_baseline` rejects a
+blank or missing one, naming the file and prefix), and prints drop
+counts (flagging zero-hit stale prefixes without failing, `REQ-3753`,
+`REQ-3754`). Remaining errors are compared against `entries` as a
+multiset of `(file, line, code)`: any unnamed error is recorded in
+`added` and fails the run (`REQ-9708`, `REQ-3758`); disappeared baseline
+entries are reported as `fixed` without failing. Missing baseline files
+and baseline files without an `entries` array deserialize with empty
+`entries` so every error fails until regenerated without aborting other
+projects. `--update-baseline` runs only on the owner's request and
+rewrites `entries` and `environment` while preserving `excluded_paths`
+(`REQ-8870`); it starts from an empty baseline only when no file exists,
+and a baseline file that does not load fails the update without being
+overwritten.
 
-- **Measurement environment (`environment.rs`, `REQ-3761`).** An `Environment` is a versioned pair: an opaque machine id and a toolchain fingerprint (OS, architecture and an XXH3 digest of the `release` file of the JDK a sync selects, found by `vlie_project::sync::selected_jdk_in`: `JAVA_HOME` with a javac, else the `java` on the path; `no-jdk` when none is found). The machine id is `VLIE_CORPUS_MACHINE_ID` when set and non-blank, otherwise a random id persisted at `$XDG_STATE_HOME/vlie/corpus-machine-id` (or `~/.local/state/vlie/corpus-machine-id`; a relative `XDG_STATE_HOME` or `HOME` counts as unset, so the id never lands in a checkout). The id is created by linking a private file into place, so concurrent first runs agree, and an existing file that cannot be read is never replaced; the id holds no hostname, timestamp, credential or absolute path. When no id can be read or created, the environment is unknown. `run` detects the environment once and passes it to every check. `--update-baseline` stamps the baseline's `environment`, and every `ProjectArtifact` records the environment that measured it; `merged_over` and the report merge keep each project's own stamp. A baseline or previous measurement whose environment differs from the current one, or is missing on either side, is stale (unknown never proves a match). For a stale baseline `check-corpus` prints `baseline is stale: <why>`, records `baseline_stale` in the artifact, and withholds fixed counts and per-code movement; the exact `(file, line, code)` gate is unchanged, so an unnamed error still fails. Scheduling durations and `report_delta` use only previous measurements from the current environment; the memory-derived job cap uses every previous measurement, because peak memory is a safety bound and not a comparison, and a project whose previous run is from another environment prints `previous run (since <commit>) was in another or an unknown environment` in place of a delta. The report gives a project with a stale baseline and no regression, crash or sync problem the status `stale baseline`, counts it in the summary line apart from `clean`, and names the cause in the project's details; staleness alone does not change the report's exit status. CI jobs set one shared `VLIE_CORPUS_MACHINE_ID` for the runner image, so ephemeral runners compare with each other and a baseline recorded on a developer machine reads as stale there.
-- **Determinism check (`REQ-7041`).** `--verify-determinism` runs `vlie check` twice per project (bypassing the result cache) and marks the project regressed with `NONDETERMINISTIC` if the `(file, line, code)` sequence differs.
-- **Statistics and run artifacts (`stats.rs`, `artifact.rs`, `REQ-7030`, `REQ-7035`, `REQ-7036`, `REQ-7055`, `REQ-7925`).** Per project, `Stats` computes `by_code`, `distinct_file_code`, `distinct_codes`, top 5 `top_files`, `parse_failure_files` (theme `01`), and `unresolved_per_kloc` (theme `06` per 1,000 analyzed lines). `ProjectArtifact.sync` (`SyncStatus::{Synced, Unsynced}` in `crates/vlie-corpus/src/check_corpus/artifact.rs`) is set from `vlie_project::load_project_config(dir)`, a model that doesn't load counting as unsynced, and the console reports `"NOT SYNCED — no classpath"` for a missing or unreadable model, `"partly synced"` for one with `failed_builds`, whose run artifact lists failed builds in `failed_builds` and builds with only unresolved dependencies in `unresolved_builds`, worded and listed apart in the report, and `"synced"` for a complete model. Every run writes `tests/.cache/check-corpus/.artifacts/<short-commit>.json` for that run's projects and merges into `latest.json` so partial runs retain every other project's last measurement (`REQ-7055`). Console output finishes with `report_coverage` (observed vs. `DiagnosticKind::ALL.len`) and `report_delta` against each project's previous run.
-- **Detached mode (`mod.rs`).** `--detach` re-spawns the current executable without `--detach`, redirecting stdout and stderr to `tests/.cache/check-corpus/.artifacts/check-corpus.log` and printing the PID and `tail -f` command.
+- **Measurement environment (`environment.rs`, `REQ-3761`).** An
+  `Environment` is a versioned pair: an opaque machine id and a
+  toolchain fingerprint (OS, architecture and an XXH3 digest of the
+  `release` file of the JDK a sync selects, found by
+  `vlie_project::sync::selected_jdk_in`: `JAVA_HOME` with a javac, else
+  the `java` on the path; `no-jdk` when none is found). The machine id
+  is `VLIE_CORPUS_MACHINE_ID` when set and non-blank, otherwise a random
+  id persisted at `$XDG_STATE_HOME/vlie/corpus-machine-id` (or
+  `~/.local/state/vlie/corpus-machine-id`; a relative `XDG_STATE_HOME`
+  or `HOME` counts as unset, so the id never lands in a checkout). The
+  id is created by linking a private file into place, so concurrent
+  first runs agree, and an existing file that cannot be read is never
+  replaced; the id holds no hostname, timestamp, credential or absolute
+  path. When no id can be read or created, the environment is unknown.
+  `run` detects the environment once and passes it to every check.
+  `--update-baseline` stamps the baseline's `environment`, and every
+  `ProjectArtifact` records the environment that measured it;
+  `merged_over` and the report merge keep each project's own stamp. A
+  baseline or previous measurement whose environment differs from the
+  current one, or is missing on either side, is stale (unknown never
+  proves a match). For a stale baseline `check-corpus` prints
+  `baseline is stale: <why>`, records `baseline_stale` in the artifact,
+  and withholds fixed counts and per-code movement; the exact
+  `(file, line, code)` gate is unchanged, so an unnamed error still
+  fails. Scheduling durations and `report_delta` use only previous
+  measurements from the current environment; the memory-derived job cap
+  uses every previous measurement, because peak memory is a safety bound
+  and not a comparison, and a project whose previous run is from another
+  environment prints
+  `previous run (since <commit>) was in another or an unknown environment`
+  in place of a delta. The report gives a project with a stale baseline
+  and no regression, crash or sync problem the status `stale baseline`,
+  counts it in the summary line apart from `clean`, and names the cause
+  in the project's details; staleness alone does not change the report's
+  exit status. CI jobs set one shared `VLIE_CORPUS_MACHINE_ID` for the
+  runner image, so ephemeral runners compare with each other and a
+  baseline recorded on a developer machine reads as stale there.
+- **Determinism check (`REQ-7041`).** `--verify-determinism` runs
+  `vlie check` twice per project (bypassing the result cache) and marks
+  the project regressed with `NONDETERMINISTIC` if the
+  `(file, line, code)` sequence differs.
+- **Statistics and run artifacts (`stats.rs`, `artifact.rs`, `REQ-7030`,
+  `REQ-7035`, `REQ-7036`, `REQ-7055`, `REQ-7925`).** Per project,
+  `Stats` computes `by_code`, `distinct_file_code`, `distinct_codes`,
+  top 5 `top_files`, `parse_failure_files` (theme `01`), and
+  `unresolved_per_kloc` (theme `06` per 1,000 analyzed lines).
+  `ProjectArtifact.sync` (`SyncStatus::{Synced, Unsynced}` in
+  `crates/vlie-corpus/src/check_corpus/artifact.rs`) is set from
+  `vlie_project::load_project_config(dir)`, a model that doesn't load
+  counting as unsynced, and the console reports
+  `"NOT SYNCED — no classpath"` for a missing or unreadable model,
+  `"partly synced"` for one with `failed_builds`, whose run artifact
+  lists failed builds in `failed_builds` and builds with only unresolved
+  dependencies in `unresolved_builds`, worded and listed apart in the
+  report, and `"synced"` for a complete model. Every run writes
+  `tests/.cache/check-corpus/.artifacts/<short-commit>.json` for that
+  run's projects and merges into `latest.json` so partial runs retain
+  every other project's last measurement (`REQ-7055`). Console output
+  finishes with `report_coverage` (observed vs.
+  `DiagnosticKind::ALL.len`) and `report_delta` against each project's
+  previous run.
+- **Detached mode (`mod.rs`).** `--detach` re-spawns the current
+  executable without `--detach`, redirecting stdout and stderr to
+  `tests/.cache/check-corpus/.artifacts/check-corpus.log` and printing
+  the PID and `tail -f` command.
 
 ### CI workflows and merged reporting
 
-Three manual `workflow_dispatch` workflows — `check-corpus.yml` (`Corpus (Java)`), `check-corpus-kotlin.yml` (`Corpus (Kotlin)`), and `check-corpus-mixed.yml` (`Corpus (Mixed)`) — invoke `.github/workflows/_check-corpus.yml` (`REQ-7079`). Pull-request `ci.yml` never runs corpus downloads or checks (`REQ-9401`).
+Three manual `workflow_dispatch` workflows — `check-corpus.yml`
+(`Corpus (Java)`), `check-corpus-kotlin.yml` (`Corpus (Kotlin)`), and
+`check-corpus-mixed.yml` (`Corpus (Mixed)`) — invoke
+`.github/workflows/_check-corpus.yml` (`REQ-7079`). Pull-request
+`ci.yml` never runs corpus downloads or checks (`REQ-9401`).
 
-1. **`build` job:** builds `vlie` and `vlie-corpus` once in `--release`, uploads them, and computes the project matrix from `vlie-corpus check-corpus --list --language <lang>` (filtering to `inputs.projects` or `all`).
-2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per project):** installs `mise` tools (`java`, `gradle`, `maven`, plus `kotlin` via `install_kotlin: true` for Kotlin and Mixed), supports `free_android_sdk` (`true` intended for Java to reclaim ~10 GB of disk; `false` for Kotlin and Mixed to preserve the Android SDK, with all three caller workflows passing `free_android_sdk: false`), runs `vlie-corpus corpus toolchains`, runs `check-corpus --project <p> --vlie target/release/vlie --no-cache`, and uploads the run artifact and log.
-3. **`report` job:** runs `vlie-corpus check-corpus-report` (`crates/vlie-corpus/src/check_corpus/report.rs`), merging all per-project run artifacts (skipping `latest.json`) into `report.json`, `report.md`, and `summary.md` (truncated to `--summary-limit`, default `1_000_000` bytes for `$GITHUB_STEP_SUMMARY`). Projects rank worst-first: `no result`, `crashed`, `regressed`, `no baseline`, `not synced`, `partly synced`, `fixed errors`, `clean`, linking added/fixed entries directly to GitHub blob lines at the pinned commit.
+1. **`build` job:** builds `vlie` and `vlie-corpus` once in `--release`,
+   uploads them, and computes the project matrix from
+   `vlie-corpus check-corpus --list --language <lang>` (filtering to
+   `inputs.projects` or `all`).
+2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per
+   project):** installs `mise` tools (`java`, `gradle`, `maven`, plus
+   `kotlin` via `install_kotlin: true` for Kotlin and Mixed), supports
+   `free_android_sdk` (`true` intended for Java to reclaim ~10 GB of
+   disk; `false` for Kotlin and Mixed to preserve the Android SDK, with
+   all three caller workflows passing `free_android_sdk: false`), runs
+   `vlie-corpus corpus toolchains`, runs
+   `check-corpus --project <p> --vlie target/release/vlie --no-cache`,
+   and uploads the run artifact and log.
+3. **`report` job:** runs `vlie-corpus check-corpus-report`
+   (`crates/vlie-corpus/src/check_corpus/report.rs`), merging all
+   per-project run artifacts (skipping `latest.json`) into
+   `report.json`, `report.md`, and `summary.md` (truncated to
+   `--summary-limit`, default `1_000_000` bytes for
+   `$GITHUB_STEP_SUMMARY`). Projects rank worst-first: `no result`,
+   `crashed`, `regressed`, `no baseline`, `not synced`, `partly synced`,
+   `fixed errors`, `clean`, linking added/fixed entries directly to
+   GitHub blob lines at the pinned commit.
 
-`check-corpus.yml` also has a `local-ipc` job, which runs `cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows when the run covers `all` projects. It is not in `ci.yml`, whose jobs run on Linux only.
+`check-corpus.yml` also has a `local-ipc` job, which runs
+`cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows when the
+run covers `all` projects. It is not in `ci.yml`, whose jobs run on
+Linux only.
 
 ### Closed disagreements
 
-Every corpus or oracle disagreement closed by a fix lands with a hand-written minimal gold fixture carrying a recorded javac verdict (for pure-Java fixtures) and a `//! from:` reference naming the upstream source (`REQ-9430`, `SPC-0790`).
+Every corpus or oracle disagreement closed by a fix lands with a
+hand-written minimal gold fixture carrying a recorded javac verdict (for
+pure-Java fixtures) and a `//! from:` reference naming the upstream
+source (`REQ-9430`, `SPC-0790`).
 
 ## Failure paths
 
-Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. Partial workspace or per-file failures isolate the failing unit and report diagnostics cleanly.
+Invalid CLI arguments, unreadable configuration files, missing
+toolchains, or unavailable external tools return structured non-zero
+exit statuses and actionable error messages rather than panicking.
+Partial workspace or per-file failures isolate the failing unit and
+report diagnostics cleanly.

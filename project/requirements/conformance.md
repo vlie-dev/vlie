@@ -12,11 +12,19 @@ revised: 2026-12-24
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/counts.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/counts.rs]
 
-In a Java file, Vlie MUST report every Error and warning that javac 25 reports when it runs with `--should-stop=ifError=FLOW` and that has a Vlie code, whatever another stage reported first in the file, its body or its compilation, subject to the per-file availability cap in REQ-8742.
+In a Java file, Vlie MUST report every Error and warning that javac 25
+reports when it runs with `--should-stop=ifError=FLOW` and that has a
+Vlie code, whatever another stage reported first in the file, its body
+or its compilation, subject to the per-file availability cap in
+REQ-8742.
 
-javac's default stop hides errors that stay real once the first one is fixed, and which ones it hides depends on the order of files and on the first mistake, so `int f() { int x = undefinedName; }` gets both its unresolved name and its missing return.
+javac's default stop hides errors that stay real once the first one is
+fixed, and which ones it hides depends on the order of files and on the
+first mistake, so `int f() { int x = undefinedName; }` gets both its
+unresolved name and its missing return.
 
 ## REQ-5352
 
@@ -24,11 +32,17 @@ javac's default stop hides errors that stay real once the first one is fixed, an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/counts.rs, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/counts.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-In a Java file, a later stage MUST NOT report an Error that exists only because an earlier stage's finding left an Error value behind, such as an unreported exception from a call Vlie couldn't resolve.
+In a Java file, a later stage MUST NOT report an Error that exists only
+because an earlier stage's finding left an Error value behind, such as
+an unreported exception from a call Vlie couldn't resolve.
 
-javac's attribution and flow analysis treat an erroneous type as neutral, so such an Error is a second report of one root cause and sends the reader to code that is fine.
+javac's attribution and flow analysis treat an erroneous type as
+neutral, so such an Error is a second report of one root cause and sends
+the reader to code that is fine.
 
 ## REQ-5353
 
@@ -38,9 +52,14 @@ javac's attribution and flow analysis treat an erroneous type as neutral, so suc
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/it/counterparts.rs]
 
-For a Java diagnostic whose code names a javac counterpart, the position javac 25 reports that error at MUST lie inside the diagnostic's range, at its start when the range is empty, or be the position the diagnostic records as javac's.
+For a Java diagnostic whose code names a javac counterpart, the position
+javac 25 reports that error at MUST lie inside the diagnostic's range,
+at its start when the range is empty, or be the position the diagnostic
+records as javac's.
 
-A range on the same line but outside javac's position marks another construct than the one javac reports, such as the caught type `Ex2` where javac reports the `catch` clause.
+A range on the same line but outside javac's position marks another
+construct than the one javac reports, such as the caught type `Ex2`
+where javac reports the `catch` clause.
 
 ## REQ-5354
 
@@ -50,9 +69,17 @@ A range on the same line but outside javac's position marks another construct th
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A Java diagnostic's range MUST cover the erroneous construct: a declaration-level error the declaration's header from its first modifier keyword or declaration keyword to the end of its name, leaving out its annotations, which are constructs of their own, an annotation error the whole annotation from its `@`, a clause error the clause from its keyword, a member selection error the `.` and the selected name, and a missing token an empty range at the position javac reports.
+A Java diagnostic's range MUST cover the erroneous construct: a
+declaration-level error the declaration's header from its first modifier
+keyword or declaration keyword to the end of its name, leaving out its
+annotations, which are constructs of their own, an annotation error the
+whole annotation from its `@`, a clause error the clause from its
+keyword, a member selection error the `.` and the selected name, and a
+missing token an empty range at the position javac reports.
 
-An editor highlights the range, so a range on one point or on the wrong token sends the user to the wrong thing to change, as `Tag` without its `@` does for an annotation that doesn't apply.
+An editor highlights the range, so a range on one point or on the wrong
+token sends the user to the wrong thing to change, as `Tag` without its
+`@` does for an annotation that doesn't apply.
 
 ## REQ-6040
 
@@ -60,11 +87,22 @@ An editor highlights the range, so a range on one point or on the wrong token se
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlied/src/lib.rs]
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlied/src/lib.rs]
 
-Vlie MUST report an Error at each Java reference to a classpath class whose class file is malformed or has a major version that `javac` for the compilation's compiling Java Development Kit (JDK) rejects. The compiling JDK is the toolchain JDK configured by the build for the compilation, or else the JDK Vlie detects; a JDK of feature version `N` accepts class-file major versions up to `N + 44`, and `N + 45` only without the preview minor version.
+Vlie MUST report an Error at each Java reference to a classpath class
+whose class file is malformed or has a major version that `javac` for
+the compilation's compiling Java Development Kit (JDK) rejects. The
+compiling JDK is the toolchain JDK configured by the build for the
+compilation, or else the JDK Vlie detects; a JDK of feature version `N`
+accepts class-file major versions up to `N + 44`, and `N + 45` only
+without the preview minor version.
 
-`javac` reports `cant.access` for unreadable or unsupported-version class files, whereas silently treating the class as absent hides the root cause of downstream resolution errors. Evaluating major versions against the compilation's compiling JDK matches the target build's own `javac` (for example, JDK 27 accepts major version 71 class files).
+`javac` reports `cant.access` for unreadable or unsupported-version
+class files, whereas silently treating the class as absent hides the
+root cause of downstream resolution errors. Evaluating major versions
+against the compilation's compiling JDK matches the target build's own
+`javac` (for example, JDK 27 accepts major version 71 class files).
 
 ## REQ-6042
 
@@ -74,9 +112,13 @@ Vlie MUST report an Error at each Java reference to a classpath class whose clas
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
 
-Vlie MUST continue resolving every other valid class in a classpath archive when one or more class files in that archive are malformed or have an unsupported major version.
+Vlie MUST continue resolving every other valid class in a classpath
+archive when one or more class files in that archive are malformed or
+have an unsupported major version.
 
-Isolating class-file read failures to the affected entry prevents a single unreadable or newer-version class inside a JAR or archive from breaking resolution of unrelated classes in the same archive.
+Isolating class-file read failures to the affected entry prevents a
+single unreadable or newer-version class inside a JAR or archive from
+breaking resolution of unrelated classes in the same archive.
 
 ## REQ-6043
 
@@ -86,9 +128,16 @@ Isolating class-file read failures to the affected entry prevents a single unrea
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-`vlie-oracle --kotlin-testdata` MUST parse Kotlin compiler diagnostic tests — including multi-file `// FILE:`, multi-module `// MODULE:`, mixed `.kt` and `.java` tests, and compiler directives (`// LANGUAGE:`, `// LANGUAGE_VERSION:`, `// API_VERSION:`, `// OPT_IN:`, `// JVM_TARGET:`, `// TARGET_BACKEND:`) — through the same `vlie-common` test-data parser used by `vlie-corpus`.
+`vlie-oracle --kotlin-testdata` MUST parse Kotlin compiler diagnostic
+tests — including multi-file `// FILE:`, multi-module `// MODULE:`,
+mixed `.kt` and `.java` tests, and compiler directives (`// LANGUAGE:`,
+`// LANGUAGE_VERSION:`, `// API_VERSION:`, `// OPT_IN:`,
+`// JVM_TARGET:`, `// TARGET_BACKEND:`) — through the same `vlie-common`
+test-data parser used by `vlie-corpus`.
 
-Sharing one parser eliminates drift between the parser corpus and the conformance oracle and lets the oracle exercise both pure-Kotlin and Java-plus-Kotlin interoperability tests from `kotlinc`'s test suite.
+Sharing one parser eliminates drift between the parser corpus and the
+conformance oracle and lets the oracle exercise both pure-Kotlin and
+Java-plus-Kotlin interoperability tests from `kotlinc`'s test suite.
 
 ## REQ-6044
 
@@ -98,9 +147,12 @@ Sharing one parser eliminates drift between the parser corpus and the conformanc
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-`vlie-oracle --kotlin-testdata` MUST support filtering between pure-Kotlin compiler tests and mixed Kotlin-and-Java compiler tests.
+`vlie-oracle --kotlin-testdata` MUST support filtering between
+pure-Kotlin compiler tests and mixed Kotlin-and-Java compiler tests.
 
-Separating pure-Kotlin tests from mixed-language tests lets conformance runs isolate Kotlin-only diagnostics from Java-Kotlin interoperability diagnostics.
+Separating pure-Kotlin tests from mixed-language tests lets conformance
+runs isolate Kotlin-only diagnostics from Java-Kotlin interoperability
+diagnostics.
 
 ## REQ-6808
 
@@ -111,7 +163,12 @@ Separating pure-Kotlin tests from mixed-language tests lets conformance runs iso
 - elaborates: [SPC-0815]
 - tests: [crates/vlie-oracle/src/oracle/examples.rs]
 
-When a javac example's options carry a hidden `-XD` option, the conformance oracle MUST run the example, passing the option to javac and to the generated project as a compiler argument and turning on the Vlie codes whose lint category names it, and count its rows in the figures, because a build of user code can pass the same option and javac then reports those rows.
+When a javac example's options carry a hidden `-XD` option, the
+conformance oracle MUST run the example, passing the option to javac and
+to the generated project as a compiler argument and turning on the Vlie
+codes whose lint category names it, and count its rows in the figures,
+because a build of user code can pass the same option and javac then
+reports those rows.
 
 ## REQ-6809
 
@@ -122,7 +179,13 @@ When a javac example's options carry a hidden `-XD` option, the conformance orac
 - elaborates: [SPC-0815]
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a file's compilation passes a hidden javac option — `-XDfind=mode`, `-XDuseBeforeDeclarationWarning`, or `-XDwarnOnAccessToMembers` — the analysis MUST report the diagnostics whose javac lint category corresponds to that option on the file unless configuration turns the code off, because javac 25 reads these options from its command line through `Analyzer.AnalyzerMode.getAnalyzerModes`, `Attr.checkInit`, and `Check.checkAccessFromSerializableElement`.
+When a file's compilation passes a hidden javac option — `-XDfind=mode`,
+`-XDuseBeforeDeclarationWarning`, or `-XDwarnOnAccessToMembers` — the
+analysis MUST report the diagnostics whose javac lint category
+corresponds to that option on the file unless configuration turns the
+code off, because javac 25 reads these options from its command line
+through `Analyzer.AnalyzerMode.getAnalyzerModes`, `Attr.checkInit`, and
+`Check.checkAccessFromSerializableElement`.
 
 ## REQ-6929
 
@@ -133,7 +196,15 @@ When a file's compilation passes a hidden javac option — `-XDfind=mode`, `-XDu
 - elaborates: [SPC-0815]
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-When javac's run of an example fails with no diagnostic that names a file, because an option error stopped it before it read one, the oracle MUST count Vlie's diagnostics of the example's files as unjudged and not as Vlie-only lines, because javac's `Arguments.validate` and `BaseFileManager.handleOptions` end the compilation before any file is parsed, so javac gives no verdict on the files. The verdict helper reads javac's diagnostics from its command line where `JavacTool.getTask` throws `IllegalArgumentException` for a rejected option value, which the command line reports as `compiler.err.illegal.argument.for.option`.
+When javac's run of an example fails with no diagnostic that names a
+file, because an option error stopped it before it read one, the oracle
+MUST count Vlie's diagnostics of the example's files as unjudged and not
+as Vlie-only lines, because javac's `Arguments.validate` and
+`BaseFileManager.handleOptions` end the compilation before any file is
+parsed, so javac gives no verdict on the files. The verdict helper reads
+javac's diagnostics from its command line where `JavacTool.getTask`
+throws `IllegalArgumentException` for a rejected option value, which the
+command line reports as `compiler.err.illegal.argument.for.option`.
 
 ## REQ-9700
 
@@ -143,9 +214,12 @@ When javac's run of an example fails with no diagnostic that names a file, becau
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/report.rs]
 
-Every conformance figure Vlie reports MUST name the property it measures: whether a file is accepted, where an error sits, which code it carries, or how a name or type resolves.
+Every conformance figure Vlie reports MUST name the property it
+measures: whether a file is accepted, where an error sits, which code it
+carries, or how a name or type resolves.
 
-The four properties fail independently, so one number over all of them hides which one moved.
+The four properties fail independently, so one number over all of them
+hides which one moved.
 
 ## REQ-9701
 
@@ -155,7 +229,9 @@ The four properties fail independently, so one number over all of them hides whi
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-For each Java or Kotlin source file it is given, the conformance oracle MUST report whether `javac` or `kotlinc` accepts the file and whether `vlie check` reports an error in it.
+For each Java or Kotlin source file it is given, the conformance oracle
+MUST report whether `javac` or `kotlinc` accepts the file and whether
+`vlie check` reports an error in it.
 
 ## REQ-9702
 
@@ -165,7 +241,9 @@ For each Java or Kotlin source file it is given, the conformance oracle MUST rep
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-The conformance oracle MUST list, in one report, each compiler error and each Vlie error by file and line, paired where both report the same file and line and marked as unpaired where only one does.
+The conformance oracle MUST list, in one report, each compiler error and
+each Vlie error by file and line, paired where both report the same file
+and line and marked as unpaired where only one does.
 
 ## REQ-9703
 
@@ -175,9 +253,12 @@ The conformance oracle MUST list, in one report, each compiler error and each Vl
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-The conformance oracle MUST compare a compiler diagnostic with a Vlie code only through a recorded mapping from compiler keys to Vlie codes, reporting a key the mapping lacks as unmapped.
+The conformance oracle MUST compare a compiler diagnostic with a Vlie
+code only through a recorded mapping from compiler keys to Vlie codes,
+reporting a key the mapping lacks as unmapped.
 
-Vlie's codes are finer than the compilers' keys by decision, so a direct comparison of the two is undefined for some codes.
+Vlie's codes are finer than the compilers' keys by decision, so a direct
+comparison of the two is undefined for some codes.
 
 ## REQ-9704
 
@@ -187,9 +268,11 @@ Vlie's codes are finer than the compilers' keys by decision, so a direct compari
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/report.rs]
 
-Every conformance oracle report MUST name the `javac` and `kotlinc` versions that produced it.
+Every conformance oracle report MUST name the `javac` and `kotlinc`
+versions that produced it.
 
-A compiler's verdict changes between versions, so a report without them can't be compared with a later one.
+A compiler's verdict changes between versions, so a report without them
+can't be compared with a later one.
 
 ## REQ-9705
 
@@ -199,9 +282,11 @@ A compiler's verdict changes between versions, so a report without them can't be
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/report.rs]
 
-A conformance figure computed only from code that compiles MUST be reported as a false-positive measure.
+A conformance figure computed only from code that compiles MUST be
+reported as a false-positive measure.
 
-Code that compiles can show an error Vlie reports wrongly, and never an error Vlie misses.
+Code that compiles can show an error Vlie reports wrongly, and never an
+error Vlie misses.
 
 ## REQ-9706
 
@@ -210,9 +295,11 @@ Code that compiles can show an error Vlie reports wrongly, and never an error Vl
 - revised: 2026-11-02
 - verification: behavioural
 
-A conformance figure MUST NOT count a gold fixture as agreeing with a compiler unless a compiler verdict recorded for that fixture agrees.
+A conformance figure MUST NOT count a gold fixture as agreeing with a
+compiler unless a compiler verdict recorded for that fixture agrees.
 
-A gold file holds Vlie's own output, so without a recorded verdict it agrees with Vlie by construction.
+A gold file holds Vlie's own output, so without a recorded verdict it
+agrees with Vlie by construction.
 
 ## REQ-9707
 
@@ -222,9 +309,13 @@ A gold file holds Vlie's own output, so without a recorded verdict it agrees wit
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/kotlin_testdata.rs]
 
-The false-negative measure MUST draw its inputs from compiler test sources marked as rejected, read from the local cache and never committed to the repository.
+The false-negative measure MUST draw its inputs from compiler test
+sources marked as rejected, read from the local cache and never
+committed to the repository.
 
-Real-world projects compile, so they hold no error for Vlie to miss. The owner ruled on 2026-11-03 that no third-party code, test code included, enters the repository.
+Real-world projects compile, so they hold no error for Vlie to miss. The
+owner ruled on 2026-11-03 that no third-party code, test code included,
+enters the repository.
 
 ## REQ-9708
 
@@ -234,9 +325,12 @@ Real-world projects compile, so they hold no error for Vlie to miss. The owner r
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/main.rs]
 
-When a `check-corpus` run reports an error whose file, line and code its project's baseline doesn't record, the run MUST fail.
+When a `check-corpus` run reports an error whose file, line and code its
+project's baseline doesn't record, the run MUST fail.
 
-A count band let a new false positive pass whenever another with the same code went away. The owner set the false-positive tolerance to 0 on 2026-11-01.
+A count band let a new false positive pass whenever another with the
+same code went away. The owner set the false-positive tolerance to 0 on
+2026-11-01.
 
 ## REQ-9711
 
@@ -244,11 +338,14 @@ A count band let a new false positive pass whenever another with the same code w
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-corpus/src/check_corpus/download.rs, crates/vlie-corpus/src/check_corpus/projects/mod.rs]
+- tests: [crates/vlie-corpus/src/check_corpus/download.rs,
+  crates/vlie-corpus/src/check_corpus/projects/mod.rs]
 
-Every `check-corpus` project MUST be fetched at a recorded upstream commit.
+Every `check-corpus` project MUST be fetched at a recorded upstream
+commit.
 
-A branch moves, so a baseline taken on one checkout can't be compared with a run on the next.
+A branch moves, so a baseline taken on one checkout can't be compared
+with a run on the next.
 
 ## REQ-9712
 
@@ -257,9 +354,12 @@ A branch moves, so a baseline taken on one checkout can't be compared with a run
 - revised: 2026-11-02
 - verification: evaluation
 
-Before differential fuzzing becomes a standing way to find defects, a pilot with a fixed budget MUST record the defects it found and the hours it took.
+Before differential fuzzing becomes a standing way to find defects, a
+pilot with a fixed budget MUST record the defects it found and the hours
+it took.
 
-No yield figure exists for fuzzing a Java or Kotlin compiler, so ranking it against the other sources needs one.
+No yield figure exists for fuzzing a Java or Kotlin compiler, so ranking
+it against the other sources needs one.
 
 ## REQ-9714
 
@@ -267,11 +367,16 @@ No yield figure exists for fuzzing a Java or Kotlin compiler, so ranking it agai
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_below_java_9_negative.java, tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_below_java_9_negative.java,
+  tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java]
 
-Vlie MUST report no error-level diagnostic on a Java source file that javac 25 compiles without an error at the project's language level.
+Vlie MUST report no error-level diagnostic on a Java source file that
+javac 25 compiles without an error at the project's language level.
 
-The false-positive tolerance is zero: an error on code the compiler accepts is a defect in Vlie, whatever the file.
+The false-positive tolerance is zero: an error on code the compiler
+accepts is a defect in Vlie, whatever the file.
 
 ## REQ-9715
 
@@ -280,9 +385,19 @@ The false-positive tolerance is zero: an error on code the compiler accepts is a
 - revised: 2026-12-19
 - verification: behavioural
 
-When javac 25 reports an in-scope error on a line of a Java source file at the project's language level, Vlie MUST report an error-level diagnostic on that line.
+When javac 25 reports an in-scope error on a line of a Java source file
+at the project's language level, Vlie MUST report an error-level
+diagnostic on that line.
 
-An error key is in scope when its condition can be decided from the source files and the project model, including the classpath, modules, language level, and source encoding; this includes release-gated constructs, source-checkable limits (array dimensions, parameter counts, string-constant length, and annotation array size), and encoding errors. Error keys concerning javac command-line options, javac input/output path handling, annotation processor execution, bytecode-generation limits (code size, locals, stack, and constant pool), and compiler-internal diagnostics are out of scope.
+An error key is in scope when its condition can be decided from the
+source files and the project model, including the classpath, modules,
+language level, and source encoding; this includes release-gated
+constructs, source-checkable limits (array dimensions, parameter counts,
+string-constant length, and annotation array size), and encoding errors.
+Error keys concerning javac command-line options, javac input/output
+path handling, annotation processor execution, bytecode-generation
+limits (code size, locals, stack, and constant pool), and
+compiler-internal diagnostics are out of scope.
 
 ## REQ-9716
 
@@ -290,9 +405,13 @@ An error key is in scope when its condition can be decided from the source files
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt, tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
 
-Vlie MUST report no error-level diagnostic on a Kotlin source file that kotlinc compiles without an error at the project's language version and features.
+Vlie MUST report no error-level diagnostic on a Kotlin source file that
+kotlinc compiles without an error at the project's language version and
+features.
 
 ## REQ-9717
 
@@ -300,11 +419,27 @@ Vlie MUST report no error-level diagnostic on a Kotlin source file that kotlinc 
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt, tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt, tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt,
+  tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt]
 
-When kotlinc reports an in-scope error on a line of a Kotlin source file at the project's language version and enabled features, Vlie MUST report an error-level diagnostic on that line.
+When kotlinc reports an in-scope error on a line of a Kotlin source file
+at the project's language version and enabled features, Vlie MUST report
+an error-level diagnostic on that line.
 
-A kotlinc diagnostic is in scope when it applies to standard JVM Kotlin source analysis, including kotlinc JVM interop checks. Diagnostics belonging to experimental or preview language features behind opt-in flags (JVM value objects, explicit backing fields, rich errors, version overloads, companion blocks and extensions, equality bounds, and name-based destructuring), opt-in compiler checkers (unused-return-value checker and explicit-API mode), non-JVM targets (such as the JS `dynamic` type), missing-stdlib classpath checks, compiled binary metadata or ABI version checks, bytecode code-generation settings (`-jvm-default` and bytecode target), script compilation, compiler-plugin interaction, and compiler-internal fallback errors are out of scope.
+A kotlinc diagnostic is in scope when it applies to standard JVM Kotlin
+source analysis, including kotlinc JVM interop checks. Diagnostics
+belonging to experimental or preview language features behind opt-in
+flags (JVM value objects, explicit backing fields, rich errors, version
+overloads, companion blocks and extensions, equality bounds, and
+name-based destructuring), opt-in compiler checkers (unused-return-value
+checker and explicit-API mode), non-JVM targets (such as the JS
+`dynamic` type), missing-stdlib classpath checks, compiled binary
+metadata or ABI version checks, bytecode code-generation settings
+(`-jvm-default` and bytecode target), script compilation,
+compiler-plugin interaction, and compiler-internal fallback errors are
+out of scope.
 
 ## REQ-9720
 
@@ -313,9 +448,21 @@ A kotlinc diagnostic is in scope when it applies to standard JVM Kotlin source a
 - revised: 2026-12-19
 - verification: behavioural
 
-When javac 25 reports an in-scope warning on a line of a Java source file, Vlie MUST be able to report a warning-level diagnostic on that line, enabled by default exactly when javac 25 reports that warning with no `-Xlint` option.
+When javac 25 reports an in-scope warning on a line of a Java source
+file, Vlie MUST be able to report a warning-level diagnostic on that
+line, enabled by default exactly when javac 25 reports that warning with
+no `-Xlint` option.
 
-A javac 25 warning key is in scope when its condition can be decided from the source files, class files on the classpath, and the project model; warnings concerning javac command-line options, javac input/output path handling, annotation processor execution, and compiler-internal keys are out of scope. Under default settings matching javac 25 with no `-Xlint` option, uncategorized always-on warnings and the categories `dep-ann`, `strictfp`, `requires-transitive-automatic`, `opens`, `module`, `removal`, `preview`, `identity`, and `incubating` are enabled by default, while all other `-Xlint` categories and hidden `-XD` warnings default to off.
+A javac 25 warning key is in scope when its condition can be decided
+from the source files, class files on the classpath, and the project
+model; warnings concerning javac command-line options, javac
+input/output path handling, annotation processor execution, and
+compiler-internal keys are out of scope. Under default settings matching
+javac 25 with no `-Xlint` option, uncategorized always-on warnings and
+the categories `dep-ann`, `strictfp`, `requires-transitive-automatic`,
+`opens`, `module`, `removal`, `preview`, `identity`, and `incubating`
+are enabled by default, while all other `-Xlint` categories and hidden
+`-XD` warnings default to off.
 
 ## REQ-9721
 
@@ -323,9 +470,21 @@ A javac 25 warning key is in scope when its condition can be decided from the so
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/bootstrap.rs, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_default_off.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_wextra_alone.kt, tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix.kt]
+- tests: [crates/vlie-workspace/src/bootstrap.rs,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable.kt,
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero.kt,
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange.kt,
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_default_off.kt,
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange_wextra_alone.kt,
+  tests/diagnostics/kotlin/32-suspicious-construct-warnings/TrimMarginBlankPrefix.kt]
 
-When kotlinc reports an in-scope warning on a line of a Kotlin source file, Vlie MUST be able to report a warning-level diagnostic on that line, enabled by default exactly when kotlinc reports that warning without an opt-in compiler flag, and enabled for a module whose compiler arguments carry the flag that opts in (`-Wextra`, or `-Xuse-fir-experimental-checkers` for a warning only kotlinc's experimental checkers report).
+When kotlinc reports an in-scope warning on a line of a Kotlin source
+file, Vlie MUST be able to report a warning-level diagnostic on that
+line, enabled by default exactly when kotlinc reports that warning
+without an opt-in compiler flag, and enabled for a module whose compiler
+arguments carry the flag that opts in (`-Wextra`, or
+`-Xuse-fir-experimental-checkers` for a warning only kotlinc's
+experimental checkers report).
 
 ## REQ-9722
 
@@ -335,7 +494,9 @@ When kotlinc reports an in-scope warning on a line of a Kotlin source file, Vlie
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-The conformance oracle MUST compare, line by line, the warnings javac reports with every lint category enabled and the warnings kotlinc reports with the warnings Vlie reports.
+The conformance oracle MUST compare, line by line, the warnings javac
+reports with every lint category enabled and the warnings kotlinc
+reports with the warnings Vlie reports.
 
 ## REQ-9723
 
@@ -345,9 +506,11 @@ The conformance oracle MUST compare, line by line, the warnings javac reports wi
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-The conformance oracle MUST analyze each Kotlin input in Vlie against the same Kotlin standard library that kotlinc compiles it against.
+The conformance oracle MUST analyze each Kotlin input in Vlie against
+the same Kotlin standard library that kotlinc compiles it against.
 
-Without it, an unresolved reference to a standard library name counts as a Vlie false positive that is really a difference in setup.
+Without it, an unresolved reference to a standard library name counts as
+a Vlie false positive that is really a difference in setup.
 
 ## REQ-9724
 
@@ -357,9 +520,13 @@ Without it, an unresolved reference to a standard library name counts as a Vlie 
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/keymap.rs]
 
-The conformance oracle's mapping from compiler diagnostics to Vlie codes MUST be able to map one compiler key to several Vlie codes, distinguished by the reason fragment or the symbol kind the compiler reports.
+The conformance oracle's mapping from compiler diagnostics to Vlie codes
+MUST be able to map one compiler key to several Vlie codes,
+distinguished by the reason fragment or the symbol kind the compiler
+reports.
 
-javac's `prob.found.req`, for example, covers four Vlie codes by its fragment.
+javac's `prob.found.req`, for example, covers four Vlie codes by its
+fragment.
 
 ## REQ-9725
 
@@ -368,9 +535,15 @@ javac's `prob.found.req`, for example, covers four Vlie codes by its fragment.
 - revised: 2026-12-19
 - verification: behavioural
 
-Every Vlie Java error code mapped to a javac error key MUST fire on the line of each in-scope javac diagnostic example for that key.
+Every Vlie Java error code mapped to a javac error key MUST fire on the
+line of each in-scope javac diagnostic example for that key.
 
-A mapped code that stays silent on javac's own diagnostic example hides a false negative behind a diagnostic mapping that appears covered. Examples that require out-of-scope compiler behavior—such as javac command-line options, annotation processor execution, bytecode-generation limits, or multi-root module-source-path flags not representable in a plain source project—are excluded.
+A mapped code that stays silent on javac's own diagnostic example hides
+a false negative behind a diagnostic mapping that appears covered.
+Examples that require out-of-scope compiler behavior—such as javac
+command-line options, annotation processor execution,
+bytecode-generation limits, or multi-root module-source-path flags not
+representable in a plain source project—are excluded.
 
 ## REQ-9726
 
@@ -378,11 +551,17 @@ A mapped code that stays silent on javac's own diagnostic example hides a false 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters.java, tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters_002.java, tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters_003.java]
+- tests:
+  [tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters_002.java,
+  tests/diagnostics/java/09-generics-and-type-arguments/TypeDoesNotTakeParameters_003.java]
 
-A type declared in one project module MUST be visible from another project module only when the second module depends on the first.
+A type declared in one project module MUST be visible from another
+project module only when the second module depends on the first.
 
-Without this, `class X {}` in a module with no dependency edge to a module using its own member class `X<T>` produces a false `J09005` there.
+Without this, `class X {}` in a module with no dependency edge to a
+module using its own member class `X<T>` produces a false `J09005`
+there.
 
 ## REQ-9727
 
@@ -392,7 +571,10 @@ Without this, `class X {}` in a module with no dependency edge to a module using
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-A simple type name in Java MUST resolve to a member type of the innermost enclosing class that declares or inherits one of that name before any type of the same name in the package or in an import, as JLS 6.4.1 shadows them.
+A simple type name in Java MUST resolve to a member type of the
+innermost enclosing class that declares or inherits one of that name
+before any type of the same name in the package or in an import, as JLS
+6.4.1 shadows them.
 
 ## REQ-9728
 
@@ -402,9 +584,13 @@ A simple type name in Java MUST resolve to a member type of the innermost enclos
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Java simple type name is used and two type-import-on-demand declarations of a compilation unit each make a different type of that name visible, Vlie MUST report the use as ambiguous, as JLS 7.5.2 requires.
+When a Java simple type name is used and two type-import-on-demand
+declarations of a compilation unit each make a different type of that
+name visible, Vlie MUST report the use as ambiguous, as JLS 7.5.2
+requires.
 
-`List` under `import java.util.*;` and `import java.awt.*;` is the case javac rejects with `ref.ambiguous`.
+`List` under `import java.util.*;` and `import java.awt.*;` is the case
+javac rejects with `ref.ambiguous`.
 
 ## REQ-9729
 
@@ -412,9 +598,14 @@ When a Java simple type name is used and two type-import-on-demand declarations 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/java/20-reachability-and-returns/ConstantConditionReadsKotlinUnsigned.java]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/java/20-reachability-and-returns/ConstantConditionReadsKotlinUnsigned.java]
 
-Java reachability and definite assignment MUST treat a condition as constant exactly when it is a constant expression under JLS 15.29, including constant variables and folded operators, and never when it is not one, such as `false && x`.
+Java reachability and definite assignment MUST treat a condition as
+constant exactly when it is a constant expression under JLS 15.29,
+including constant variables and folded operators, and never when it is
+not one, such as `false && x`.
 
 ## REQ-9730
 
@@ -422,11 +613,15 @@ Java reachability and definite assignment MUST treat a condition as constant exa
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-An exhaustive Java switch with no default label MUST be treated as completing normally only through its arms, as JLS 14.11.3 and 14.22 specify.
+An exhaustive Java switch with no default label MUST be treated as
+completing normally only through its arms, as JLS 14.11.3 and 14.22
+specify.
 
-A sealed-type switch whose every arm returns is otherwise reported as missing a return.
+A sealed-type switch whose every arm returns is otherwise reported as
+missing a return.
 
 ## REQ-9731
 
@@ -434,9 +629,13 @@ A sealed-type switch whose every arm returns is otherwise reported as missing a 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Java definite assignment MUST analyze every catch block and finally block of a try statement from the state that holds before the try block, as JLS 16.2.15 specifies, whether or not the try block contains an operation that can throw.
+Java definite assignment MUST analyze every catch block and finally
+block of a try statement from the state that holds before the try block,
+as JLS 16.2.15 specifies, whether or not the try block contains an
+operation that can throw.
 
 ## REQ-9732
 
@@ -444,9 +643,12 @@ Java definite assignment MUST analyze every catch block and finally block of a t
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-Java definite assignment MUST analyze the bodies of lambda expressions, local and anonymous classes and switch guards against the state at the point where each appears, as JLS 16.1.10 and 16.2 specify.
+Java definite assignment MUST analyze the bodies of lambda expressions,
+local and anonymous classes and switch guards against the state at the
+point where each appears, as JLS 16.1.10 and 16.2 specify.
 
 ## REQ-9733
 
@@ -456,7 +658,9 @@ Java definite assignment MUST analyze the bodies of lambda expressions, local an
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-Vlie MUST judge a Java local variable effectively final by the rules of JLS 4.12.4, which ask whether the variable is definitely unassigned before each assignment.
+Vlie MUST judge a Java local variable effectively final by the rules of
+JLS 4.12.4, which ask whether the variable is definitely unassigned
+before each assignment.
 
 ## REQ-9734
 
@@ -466,7 +670,10 @@ Vlie MUST judge a Java local variable effectively final by the rules of JLS 4.12
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-The type of a Java numeric operator expression MUST be the type JLS 5.6 numeric promotion and the operator's section of JLS 15 give it, so that `a + b` with byte operands has type `int` and `b << 1` has the promoted type of `b`.
+The type of a Java numeric operator expression MUST be the type JLS 5.6
+numeric promotion and the operator's section of JLS 15 give it, so that
+`a + b` with byte operands has type `int` and `b << 1` has the promoted
+type of `b`.
 
 ## REQ-9735
 
@@ -476,7 +683,9 @@ The type of a Java numeric operator expression MUST be the type JLS 5.6 numeric 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Java unary, binary or compound assignment operator is applied to operand types its section of JLS 15 doesn't allow, Vlie MUST report an error at the operator.
+When a Java unary, binary or compound assignment operator is applied to
+operand types its section of JLS 15 doesn't allow, Vlie MUST report an
+error at the operator.
 
 ## REQ-9736
 
@@ -486,7 +695,9 @@ When a Java unary, binary or compound assignment operator is applied to operand 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Java expression typing MUST apply capture conversion, JLS 5.1.10, to every expression whose type is parameterized with a wildcard, so that `l.add(Integer.valueOf(1))` on `List<? extends Number> l` is rejected.
+Java expression typing MUST apply capture conversion, JLS 5.1.10, to
+every expression whose type is parameterized with a wildcard, so that
+`l.add(Integer.valueOf(1))` on `List<? extends Number> l` is rejected.
 
 ## REQ-9737
 
@@ -496,7 +707,10 @@ Java expression typing MUST apply capture conversion, JLS 5.1.10, to every expre
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs]
 
-The least upper bound of Java reference types MUST be computed as JLS 4.10.4 defines it, an intersection type where several minimal supertypes remain, so that an element of `List.of(1, "a")` is assignable to `Serializable`.
+The least upper bound of Java reference types MUST be computed as JLS
+4.10.4 defines it, an intersection type where several minimal supertypes
+remain, so that an element of `List.of(1, "a")` is assignable to
+`Serializable`.
 
 ## REQ-9738
 
@@ -504,9 +718,16 @@ The least upper bound of Java reference types MUST be computed as JLS 4.10.4 def
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/02-modifiers-and-declaration/ModifierNotAllowed_004.java, tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_explicit_abstract.java, tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_8.java, tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java]
+- tests:
+  [tests/diagnostics/java/02-modifiers-and-declaration/ModifierNotAllowed_004.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/IllegalMethodBody_explicit_abstract.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_8.java,
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_release_17.java]
 
-Vlie MUST report every Java modifier and modifier combination that the JLS forbids for the kind of declaration it appears on, including classes, interfaces, enums, records, constructors, methods, fields and local declarations.
+Vlie MUST report every Java modifier and modifier combination that the
+JLS forbids for the kind of declaration it appears on, including
+classes, interfaces, enums, records, constructors, methods, fields and
+local declarations.
 
 ## REQ-9739
 
@@ -514,11 +735,25 @@ Vlie MUST report every Java modifier and modifier combination that the JLS forbi
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-infer/src/lib.rs, tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_library.java, tests/diagnostics/java/13-overriding-and-inheritance/OverrideVarargsMismatch_library.java, tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_renamed.java, tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_indirect.java, tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_parameters.java, tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java, tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java, tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash_generic.java]
+- tests: [crates/vlie-infer/src/lib.rs,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_library.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideVarargsMismatch_library.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideIncompatibleReturn_renamed.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/OverrideThrowsBroaderChecked_indirect.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/AnonymousDiamondMethodNotOverride_parameters.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_generic.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedNameClash_partial.java,
+  tests/diagnostics/java/13-overriding-and-inheritance/InheritedMethodsNameClash_generic.java]
 
-Vlie MUST apply the JLS 8.4.8 rules for overriding and hiding to every Java method that a class inherits, whatever its return type and whether static or instance, so that a private supertype method, which is never inherited, is never treated as overridden.
+Vlie MUST apply the JLS 8.4.8 rules for overriding and hiding to every
+Java method that a class inherits, whatever its return type and whether
+static or instance, so that a private supertype method, which is never
+inherited, is never treated as overridden.
 
-An unresolved supertype in source or bytecode MUST leave resolved method pairs checkable and prevent conclusions that require the complete hierarchy. Changes to a declaration or its classpath MUST invalidate the affected inherited signatures.
+An unresolved supertype in source or bytecode MUST leave resolved method
+pairs checkable and prevent conclusions that require the complete
+hierarchy. Changes to a declaration or its classpath MUST invalidate the
+affected inherited signatures.
 
 ## REQ-9740
 
@@ -526,9 +761,12 @@ An unresolved supertype in source or bytecode MUST leave resolved method pairs c
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtypeImplicitPermits_negative.java]
+- tests:
+  [tests/diagnostics/java/14-class-kind-semantics/IllegalSealedSubtypeImplicitPermits_negative.java]
 
-When a sealed Java class or interface has no permits clause, Vlie MUST take its permitted direct subclasses to be those declared in the same compilation unit, as JLS 8.1.6 and 9.1.4 specify.
+When a sealed Java class or interface has no permits clause, Vlie MUST
+take its permitted direct subclasses to be those declared in the same
+compilation unit, as JLS 8.1.6 and 9.1.4 specify.
 
 ## REQ-9741
 
@@ -538,7 +776,9 @@ When a sealed Java class or interface has no permits clause, Vlie MUST take its 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-The Java lexer MUST accept exactly the literals, escape sequences and Unicode escapes JLS 3 accepts, so that `"\08"` and `'\uD800'` lex without an error and `0o17` doesn't lex as one literal.
+The Java lexer MUST accept exactly the literals, escape sequences and
+Unicode escapes JLS 3 accepts, so that `"\08"` and `'\uD800'` lex
+without an error and `0o17` doesn't lex as one literal.
 
 ## REQ-9742
 
@@ -548,7 +788,10 @@ The Java lexer MUST accept exactly the literals, escape sequences and Unicode es
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When Java source uses a language feature that its project's release doesn't have, Vlie MUST report the use as an error, and as a disabled preview feature where the release has the feature only as a preview and preview isn't enabled.
+When Java source uses a language feature that its project's release
+doesn't have, Vlie MUST report the use as an error, and as a disabled
+preview feature where the release has the feature only as a preview and
+preview isn't enabled.
 
 ## REQ-9743
 
@@ -558,7 +801,9 @@ When Java source uses a language feature that its project's release doesn't have
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-Vlie MUST NOT report a coercion of a value of unknown nullability to non-null in Java source, because Java source has no non-null types to coerce to.
+Vlie MUST NOT report a coercion of a value of unknown nullability to
+non-null in Java source, because Java source has no non-null types to
+coerce to.
 
 ## REQ-9744
 
@@ -567,7 +812,9 @@ Vlie MUST NOT report a coercion of a value of unknown nullability to non-null in
 - revised: 2026-12-19
 - verification: behavioural
 
-A Kotlin diagnostic that kotlinc reports as a warning until a language feature is enabled and as an error after it MUST have the level kotlinc gives it for the file's language version and features.
+A Kotlin diagnostic that kotlinc reports as a warning until a language
+feature is enabled and as an error after it MUST have the level kotlinc
+gives it for the file's language version and features.
 
 ## REQ-9745
 
@@ -575,9 +822,12 @@ A Kotlin diagnostic that kotlinc reports as a warning until a language feature i
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/keymap.rs, crates/vlie-oracle/src/oracle/report.rs]
+- tests: [crates/vlie-oracle/src/oracle/keymap.rs,
+  crates/vlie-oracle/src/oracle/report.rs]
 
-The conformance oracle MUST report a Vlie diagnostic that has no compiler counterpart apart from the compiler-parity figures, because the compiler can't confirm or refute it.
+The conformance oracle MUST report a Vlie diagnostic that has no
+compiler counterpart apart from the compiler-parity figures, because the
+compiler can't confirm or refute it.
 
 ## REQ-9746
 
@@ -587,9 +837,12 @@ The conformance oracle MUST report a Vlie diagnostic that has no compiler counte
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When the conformance oracle compares inputs that the compiler sees separately, Vlie MUST see each input without any declaration from another input.
+When the conformance oracle compares inputs that the compiler sees
+separately, Vlie MUST see each input without any declaration from
+another input.
 
-A run that let examples see each other reported 19 false positives that disappear when each example runs alone.
+A run that let examples see each other reported 19 false positives that
+disappear when each example runs alone.
 
 ## REQ-9747
 
@@ -599,7 +852,8 @@ A run that let examples see each other reported 19 false positives that disappea
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/report.rs]
 
-The conformance oracle MUST count a line where the compiler reports only a warning and Vlie reports an error as a false positive.
+The conformance oracle MUST count a line where the compiler reports only
+a warning and Vlie reports an error as a false positive.
 
 ## REQ-9748
 
@@ -609,7 +863,10 @@ The conformance oracle MUST count a line where the compiler reports only a warni
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a lambda body, a local or anonymous class or a switch guard uses a local variable declared outside it that isn't final or effectively final, Vlie MUST report an error, as JLS 6.3.2, 15.27.2 and 8.1.3 require.
+When a lambda body, a local or anonymous class or a switch guard uses a
+local variable declared outside it that isn't final or effectively
+final, Vlie MUST report an error, as JLS 6.3.2, 15.27.2 and 8.1.3
+require.
 
 ## REQ-9749
 
@@ -617,9 +874,15 @@ When a lambda body, a local or anonymous class or a switch guard uses a local va
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/queries.rs, tests/layers/items/java/CompactMembers.java, tests/diagnostics/java/27-version-gates/CompactSourceFile_member_types_negative.java, tests/diagnostics/java/27-version-gates/CompactSourceFile_member_type_before_main.java]
+- tests: [crates/vlie-def/src/queries.rs,
+  tests/layers/items/java/CompactMembers.java,
+  tests/diagnostics/java/27-version-gates/CompactSourceFile_member_types_negative.java,
+  tests/diagnostics/java/27-version-gates/CompactSourceFile_member_type_before_main.java]
 
-At Java 25 and later, Vlie MUST analyze a compilation unit whose top level declares methods or fields outside any class as one implicitly declared final top-level class holding those members, as JLS 7.3 and 8.1.8 specify.
+At Java 25 and later, Vlie MUST analyze a compilation unit whose top
+level declares methods or fields outside any class as one implicitly
+declared final top-level class holding those members, as JLS 7.3 and
+8.1.8 specify.
 
 ## REQ-9750
 
@@ -627,9 +890,12 @@ At Java 25 and later, Vlie MUST analyze a compilation unit whose top level decla
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/27-version-gates/CompactSourceFile_negative.java, tests/diagnostics/java/27-version-gates/CompactSourceFile_member_types_negative.java]
+- tests:
+  [tests/diagnostics/java/27-version-gates/CompactSourceFile_negative.java,
+  tests/diagnostics/java/27-version-gates/CompactSourceFile_member_types_negative.java]
 
-Vlie MUST resolve names in a compact compilation unit as though it declared `import module java.base;`, as JLS 7.3 specifies.
+Vlie MUST resolve names in a compact compilation unit as though it
+declared `import module java.base;`, as JLS 7.3 specifies.
 
 ## REQ-9751
 
@@ -637,9 +903,15 @@ Vlie MUST resolve names in a compact compilation unit as though it declared `imp
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-parser/src/ast/java/mod.rs, crates/vlie-def/src/module_imports.rs, crates/vlie-resolve/src/import_map.rs, tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
+- tests: [crates/vlie-parser/src/ast/java/mod.rs,
+  crates/vlie-def/src/module_imports.rs,
+  crates/vlie-resolve/src/import_map.rs,
+  tests/diagnostics/java/25-modules/ImportModule_project_and_jar_negative.java]
 
-A single-module-import declaration MUST make visible, on demand, every public top-level type of every package that the named module exports to the importing module, including through modules it requires transitively, as JLS 7.5.5 specifies.
+A single-module-import declaration MUST make visible, on demand, every
+public top-level type of every package that the named module exports to
+the importing module, including through modules it requires
+transitively, as JLS 7.5.5 specifies.
 
 ## REQ-9752
 
@@ -647,9 +919,15 @@ A single-module-import declaration MUST make visible, on demand, every public to
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_member_uses_by_resolution.java, tests/diagnostics/java/24-initialization-and-construction/AssignInitializedFieldBeforeConstructor.java, tests/diagnostics/java/24-initialization-and-construction/ReturnBeforeConstructorInvocation.java]
+- tests:
+  [tests/diagnostics/java/24-initialization-and-construction/ReferenceBeforeConstructorCalled_member_uses_by_resolution.java,
+  tests/diagnostics/java/24-initialization-and-construction/AssignInitializedFieldBeforeConstructor.java,
+  tests/diagnostics/java/24-initialization-and-construction/ReturnBeforeConstructorInvocation.java]
 
-When a statement in a Java constructor's prologue, before its explicit constructor invocation, uses the instance under construction other than by assigning one of its fields that has no initializer, or contains a `return`, Vlie MUST report an error, as JLS 8.8.7 specifies.
+When a statement in a Java constructor's prologue, before its explicit
+constructor invocation, uses the instance under construction other than
+by assigning one of its fields that has no initializer, or contains a
+`return`, Vlie MUST report an error, as JLS 8.8.7 specifies.
 
 ## REQ-9753
 
@@ -657,9 +935,21 @@ When a statement in a Java constructor's prologue, before its explicit construct
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/08-type-compatibility/InconvertibleCast_primitive_patterns.java, tests/diagnostics/java/08-type-compatibility/InconvertibleCast_primitive_patterns_negative.java, tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_primitive_preview.java, tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_primitive_preview_negative.java, tests/diagnostics/java/22-exhaustiveness/PatternDominated_primitive_preview.java, tests/diagnostics/java/22-exhaustiveness/PatternDominated_primitive_preview_negative.java, tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_primitive_switch_selector.java, tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_primitive_instanceof_operand.java, tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_primitive_record_component.java, tests/diagnostics/java/27-version-gates/PrimitivePatternsUnsupported_switch_selector.java]
+- tests:
+  [tests/diagnostics/java/08-type-compatibility/InconvertibleCast_primitive_patterns.java,
+  tests/diagnostics/java/08-type-compatibility/InconvertibleCast_primitive_patterns_negative.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_primitive_preview.java,
+  tests/diagnostics/java/22-exhaustiveness/NonExhaustiveSwitchExpression_primitive_preview_negative.java,
+  tests/diagnostics/java/22-exhaustiveness/PatternDominated_primitive_preview.java,
+  tests/diagnostics/java/22-exhaustiveness/PatternDominated_primitive_preview_negative.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_primitive_switch_selector.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_primitive_instanceof_operand.java,
+  tests/diagnostics/java/27-version-gates/PreviewFeatureDisabled_primitive_record_component.java,
+  tests/diagnostics/java/27-version-gates/PrimitivePatternsUnsupported_switch_selector.java]
 
-When preview features are enabled for a Java 25 project, Vlie MUST accept and type patterns and `instanceof` tests of primitive types as the Java 25 preview of primitive types in patterns specifies.
+When preview features are enabled for a Java 25 project, Vlie MUST
+accept and type patterns and `instanceof` tests of primitive types as
+the Java 25 preview of primitive types in patterns specifies.
 
 ## REQ-9754
 
@@ -667,9 +957,14 @@ When preview features are enabled for a Java 25 project, Vlie MUST accept and ty
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-hir/src/lower/java_field_init.rs, tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_second_top_level_class.java]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/vlie-hir/src/lower/java_field_init.rs,
+  tests/diagnostics/java/21-definite-assignment-and-finality/VariableMightNotBeInitialized_second_top_level_class.java]
 
-When a Java blank final instance field isn't definitely assigned at the end of a constructor that doesn't invoke another constructor of its class, Vlie MUST report an error, as JLS 8.3.1.2 and 16.9 require, whether the class declares that constructor or gets a default one.
+When a Java blank final instance field isn't definitely assigned at the
+end of a constructor that doesn't invoke another constructor of its
+class, Vlie MUST report an error, as JLS 8.3.1.2 and 16.9 require,
+whether the class declares that constructor or gets a default one.
 
 ## REQ-9755
 
@@ -679,7 +974,9 @@ When a Java blank final instance field isn't definitely assigned at the end of a
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs]
 
-Vlie MUST treat a Java type as a subtype of a type variable that isn't being inferred only when JLS 4.10.2 makes it one, so that `return "x";` in `static <S> S make()` is rejected.
+Vlie MUST treat a Java type as a subtype of a type variable that isn't
+being inferred only when JLS 4.10.2 makes it one, so that `return "x";`
+in `static <S> S make()` is rejected.
 
 ## REQ-9756
 
@@ -687,9 +984,13 @@ Vlie MUST treat a Java type as a subtype of a type variable that isn't being inf
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/13-overriding-and-inheritance/RepeatedInterface_004.java]
+- tests:
+  [tests/diagnostics/java/13-overriding-and-inheritance/RepeatedInterface_004.java]
 
-When a Java class or interface names the same interface twice among its direct superinterfaces, however each is spelled, Vlie MUST report an error, as JLS 8.1.5 and 9.1.3 require, so that `implements Runnable, java.lang.Runnable` is rejected.
+When a Java class or interface names the same interface twice among its
+direct superinterfaces, however each is spelled, Vlie MUST report an
+error, as JLS 8.1.5 and 9.1.3 require, so that
+`implements Runnable, java.lang.Runnable` is rejected.
 
 ## REQ-9757
 
@@ -697,9 +998,12 @@ When a Java class or interface names the same interface twice among its direct s
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_004.java]
+- tests:
+  [tests/diagnostics/java/13-overriding-and-inheritance/InheritsGenericWithDifferentArgs_004.java]
 
-When a Java class or interface is a subtype of two different parameterizations of one generic interface anywhere in its supertype closure, Vlie MUST report an error, as JLS 8.1.5 requires.
+When a Java class or interface is a subtype of two different
+parameterizations of one generic interface anywhere in its supertype
+closure, Vlie MUST report an error, as JLS 8.1.5 requires.
 
 ## REQ-9758
 
@@ -707,9 +1011,15 @@ When a Java class or interface is a subtype of two different parameterizations o
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/java/14-class-kind-semantics/SealedTypeWithoutSubtypes.java, tests/diagnostics/java/14-class-kind-semantics/PermittedSubtypeNotClosed.java, tests/diagnostics/java/14-class-kind-semantics/LocalClassExtendsSealed.java]
+- tests:
+  [tests/diagnostics/java/14-class-kind-semantics/SealedTypeWithoutSubtypes.java,
+  tests/diagnostics/java/14-class-kind-semantics/PermittedSubtypeNotClosed.java,
+  tests/diagnostics/java/14-class-kind-semantics/LocalClassExtendsSealed.java]
 
-Vlie MUST report every violation of the sealed-hierarchy rules of JLS 8.1.1.2, 8.1.6 and 9.1.4, including a sealed class with no permitted subclass, a permitted subclass that is neither final, sealed nor non-sealed, and a local class that extends a sealed class.
+Vlie MUST report every violation of the sealed-hierarchy rules of JLS
+8.1.1.2, 8.1.6 and 9.1.4, including a sealed class with no permitted
+subclass, a permitted subclass that is neither final, sealed nor
+non-sealed, and a local class that extends a sealed class.
 
 ## REQ-9759
 
@@ -717,11 +1027,30 @@ Vlie MUST report every violation of the sealed-hierarchy rules of JLS 8.1.1.2, 8
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/pom_tests.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery.rs, crates/vlie-project/src/sync/maven/effective.rs, crates/vlie-project/src/sync/maven/effective_tests.rs, crates/vlie-project/src/sync/maven/tree.rs, crates/vlie-project/src/sync/maven/version.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/maven/unpacked.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/nested/wire.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/maven/pom_tests.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
+  crates/vlie-project/src/sync/maven/recovery.rs,
+  crates/vlie-project/src/sync/maven/effective.rs,
+  crates/vlie-project/src/sync/maven/effective_tests.rs,
+  crates/vlie-project/src/sync/maven/tree.rs,
+  crates/vlie-project/src/sync/maven/version.rs,
+  crates/vlie-project/src/sync/maven/recovery_tests.rs,
+  crates/vlie-project/src/sync/maven/unpacked.rs,
+  crates/vlie-project/src/sync/nested/ownership_tests.rs,
+  crates/vlie-project/src/sync/nested/wire.rs]
 
-`vlie sync` MUST give each module the project's default build compiles the same source roots and compile classpath that build uses for it, including dependencies selected by a classifier or a test-jar type, the dependencies a `pom`-type dependency declares, and the compile-scope transitives of a `provided` dependency, each resolved at the version the declaring module's own dependency management pins.
+`vlie sync` MUST give each module the project's default build compiles
+the same source roots and compile classpath that build uses for it,
+including dependencies selected by a classifier or a test-jar type, the
+dependencies a `pom`-type dependency declares, and the compile-scope
+transitives of a `provided` dependency, each resolved at the version the
+declaring module's own dependency management pins.
 
-A dependency the build resolves and sync drops turns every use of it into an unresolved-name Error on code that compiles: error-prone's `org.safere` dependency and netty's classifier-selected QUIC artifact show it.
+A dependency the build resolves and sync drops turns every use of it
+into an unresolved-name Error on code that compiles: error-prone's
+`org.safere` dependency and netty's classifier-selected QUIC artifact
+show it.
 
 ## REQ-9760
 
@@ -729,11 +1058,19 @@ A dependency the build resolves and sync drops turns every use of it into an unr
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-project/src/sync/maven.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-workspace/tests/changes.rs, crates/vlied/src/watch/session.rs]
+- tests: [crates/vlie-analysis/src/lib.rs,
+  crates/vlie-project/src/sync/maven.rs,
+  crates/vlie-project/src/sync/nested.rs,
+  crates/vlie-workspace/tests/changes.rs,
+  crates/vlied/src/watch/session.rs]
 
-`vlie check` MUST NOT report an Error-severity diagnostic on a file that no module of the project's default build compiles, such as a module only listed in an inactive profile or a test-input file under a resources directory.
+`vlie check` MUST NOT report an Error-severity diagnostic on a file that
+no module of the project's default build compiles, such as a module only
+listed in an inactive profile or a test-input file under a resources
+directory.
 
-The build never compiles such a file, so its errors say nothing about the project; the file stays in the workspace for navigation.
+The build never compiles such a file, so its errors say nothing about
+the project; the file stays in the workspace for navigation.
 
 ## REQ-9761
 
@@ -741,11 +1078,16 @@ The build never compiles such a file, so its errors say nothing about the projec
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
-`vlie sync` MUST run the source generation the default build runs before it compiles a module, including annotation processors, for Maven and Gradle alike, and add the generated-source roots to that module.
+`vlie sync` MUST run the source generation the default build runs before
+it compiles a module, including annotation processors, for Maven and
+Gradle alike, and add the generated-source roots to that module.
 
-A project that compiles has run its generators, so analyzing it without their output reports Errors the build never sees.
+A project that compiles has run its generators, so analyzing it without
+their output reports Errors the build never sees.
 
 ## REQ-9762
 
@@ -753,15 +1095,31 @@ A project that compiles has run its generators, so analyzing it without their ou
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/nested.rs, crates/vlie-project/src/sync/nested/merge_tests.rs, crates/vlie-project/tests/it/concurrency.rs]
+- tests: [crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/nested.rs,
+  crates/vlie-project/src/sync/nested/merge_tests.rs,
+  crates/vlie-project/tests/it/concurrency.rs]
 
-When a directory of one build holds a complete build of another kind, or a Gradle build includes another with `includeBuild`, `vlie sync` MUST resolve that build with its own tool and merge its modules into the project model.
+When a directory of one build holds a complete build of another kind, or
+a Gradle build includes another with `includeBuild`, `vlie sync` MUST
+resolve that build with its own tool and merge its modules into the
+project model.
 
-An included Gradle build that fails standalone dependency verification MUST retain verification during a retry through its enclosing build. Malformed output left by an interrupted sync MUST NOT prevent the retry. If the build still produces no model, sync MUST preserve the outer model and report the failure.
+An included Gradle build that fails standalone dependency verification
+MUST retain verification during a retry through its enclosing build.
+Malformed output left by an interrupted sync MUST NOT prevent the retry.
+If the build still produces no model, sync MUST preserve the outer model
+and report the failure.
 
-A build included through a nested build by a `..` path MUST merge once, with the same path and module id as when included directly, and no `..` component in a module's id or paths. Only the outermost build's root decides that a path leaves the project: such a module path or source root MUST be dropped with a warning that names the module and path.
+A build included through a nested build by a `..` path MUST merge once,
+with the same path and module id as when included directly, and no `..`
+component in a module's id or paths. Only the outermost build's root
+decides that a path leaves the project: such a module path or source
+root MUST be dropped with a warning that names the module and path.
 
-An included build can depend on plugins whose checksums appear only in the enclosing build's verification metadata. Resolving the build on its own can leave its sources without their compile classpath.
+An included build can depend on plugins whose checksums appear only in
+the enclosing build's verification metadata. Resolving the build on its
+own can leave its sources without their compile classpath.
 
 ## REQ-9763
 
@@ -769,11 +1127,17 @@ An included build can depend on plugins whose checksums appear only in the enclo
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/compiler.rs, crates/vlie-project/src/sync/maven/compilation_tests.rs]
+- tests: [crates/vlie-project/src/sync/maven/compiler.rs,
+  crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
-In a module that compiles Java and Kotlin together, a Java reference to a Kotlin declaration in the module's sources or on its classpath MUST resolve as javac resolves it against the Kotlin compiler's output.
+In a module that compiles Java and Kotlin together, a Java reference to
+a Kotlin declaration in the module's sources or on its classpath MUST
+resolve as javac resolves it against the Kotlin compiler's output.
 
-Java conformance is the current target and Kotlin conformance is postponed, but Java code in a mixed module calls Kotlin, so a project model that drops either language's roots or classes breaks the Java analysis too.
+Java conformance is the current target and Kotlin conformance is
+postponed, but Java code in a mixed module calls Kotlin, so a project
+model that drops either language's roots or classes breaks the Java
+analysis too.
 
 ## REQ-9764
 
@@ -783,9 +1147,13 @@ Java conformance is the current target and Kotlin conformance is postponed, but 
 - verification: behavioural
 - tests: [crates/vlie-infer/src/infer/java.rs]
 
-In a Java call, an inference variable with no proper lower bound and no error-typed constraint MUST resolve to the greatest lower bound of its proper upper bounds, `Object` included (JLS 18.4).
+In a Java call, an inference variable with no proper lower bound and no
+error-typed constraint MUST resolve to the greatest lower bound of its
+proper upper bounds, `Object` included (JLS 18.4).
 
-javac accepts such a call, and resolving the variable to the error type instead reports an Error where that type meets a check that doesn't absorb it.
+javac accepts such a call, and resolving the variable to the error type
+instead reports an Error where that type meets a check that doesn't
+absorb it.
 
 ## REQ-9765
 
@@ -795,9 +1163,12 @@ javac accepts such a call, and resolving the variable to the error type instead 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Java inference MUST represent and incorporate the capture bound and the `throws` bound of JLS 18.1.3, as JLS 18.3.2 and 18.4 use them.
+Java inference MUST represent and incorporate the capture bound and the
+`throws` bound of JLS 18.1.3, as JLS 18.3.2 and 18.4 use them.
 
-Without them a call whose argument has a wildcard type, or whose method declares `throws E` for a type parameter `E`, can't be solved as javac solves it.
+Without them a call whose argument has a wildcard type, or whose method
+declares `throws E` for a type parameter `E`, can't be solved as javac
+solves it.
 
 ## REQ-9766
 
@@ -805,11 +1176,14 @@ Without them a call whose argument has a wildcard type, or whose method declares
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-infer/src/infer/kotlin.rs, crates/vlie-infer/src/walk/func.rs]
+- tests: [crates/vlie-infer/src/infer/kotlin.rs,
+  crates/vlie-infer/src/walk/func.rs]
 
-A Java-only inference rule MUST be reachable only through the Java inference policy, never from a call in a Kotlin file.
+A Java-only inference rule MUST be reachable only through the Java
+inference policy, never from a call in a Kotlin file.
 
-Kotlin conformance is postponed, and mixed projects depend on Kotlin calls keeping today's results while Java inference changes.
+Kotlin conformance is postponed, and mixed projects depend on Kotlin
+calls keeping today's results while Java inference changes.
 
 ## REQ-9767
 
@@ -817,11 +1191,19 @@ Kotlin conformance is postponed, and mixed projects depend on Kotlin calls keepi
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs, crates/vlie-testsuite/tests/counts.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-testsuite/tests/counts.rs]
 
-On a Java file that javac 25 rejects, Vlie MUST NOT report an Error-severity diagnostic on a line where javac reports no error when invoked with `--should-stop=ifError=FLOW`.
+On a Java file that javac 25 rejects, Vlie MUST NOT report an
+Error-severity diagnostic on a line where javac reports no error when
+invoked with `--should-stop=ifError=FLOW`.
 
-An Error diagnostic on a line that javac does not flag is either a cascading follow-on from an earlier root cause or a misplaced span, both of which direct the user to valid code. Running javac with `--should-stop=ifError=FLOW` ensures javac reports errors through flow analysis rather than stopping at an earlier compiler phase and leaving real errors unreported.
+An Error diagnostic on a line that javac does not flag is either a
+cascading follow-on from an earlier root cause or a misplaced span, both
+of which direct the user to valid code. Running javac with
+`--should-stop=ifError=FLOW` ensures javac reports errors through flow
+analysis rather than stopping at an earlier compiler phase and leaving
+real errors unreported.
 
 ## REQ-9770
 
@@ -831,9 +1213,14 @@ An Error diagnostic on a line that javac does not flag is either a cascading fol
 - verification: behavioural
 - tests: [crates/vlie-stubs/tests/it/jar_integration.rs]
 
-Vlie MUST type every classpath class, method and field from its `Signature` attribute when it has one, including the type arguments of each enclosing class of an inner class type, and from its descriptor only when it has none.
+Vlie MUST type every classpath class, method and field from its
+`Signature` attribute when it has one, including the type arguments of
+each enclosing class of an inner class type, and from its descriptor
+only when it has none.
 
-javac types compiled members this way, so a field `List<String> names` read as a raw `List`, or `Gen<T>.Inner<String>` read as `Gen<T>`, loses Errors javac reports and reports Errors on code javac accepts.
+javac types compiled members this way, so a field `List<String> names`
+read as a raw `List`, or `Gen<T>.Inner<String>` read as `Gen<T>`, loses
+Errors javac reports and reports Errors on code javac accepts.
 
 ## REQ-9771
 
@@ -843,9 +1230,14 @@ javac types compiled members this way, so a field `List<String> names` read as a
 - verification: behavioural
 - tests: [crates/vlie-infer/src/lib.rs]
 
-Java name resolution MUST NOT reach a classpath member that is synthetic or a bridge, or one whose access, read from the member's flags and, for a member type, from its `InnerClasses` entry, javac 25 would refuse from the referencing code.
+Java name resolution MUST NOT reach a classpath member that is synthetic
+or a bridge, or one whose access, read from the member's flags and, for
+a member type, from its `InnerClasses` entry, javac 25 would refuse from
+the referencing code.
 
-A Java file that reads `this$0`, calls a private constructor, names a private member type or reaches a Kotlin class's private backing field compiles under Vlie today and fails under javac.
+A Java file that reads `this$0`, calls a private constructor, names a
+private member type or reaches a Kotlin class's private backing field
+compiles under Vlie today and fails under javac.
 
 ## REQ-9772
 
@@ -853,11 +1245,18 @@ A Java file that reads `this$0`, calls a private constructor, names a private me
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-def/src/decl_provider.rs, crates/vlie-infer/src/lib.rs]
+- tests: [crates/vlie-analysis/src/lib.rs,
+  crates/vlie-def/src/decl_provider.rs, crates/vlie-infer/src/lib.rs]
 
-Every Java check that uses a fact of a source type MUST get the same fact from a classpath type, read from its `Exceptions`, `PermittedSubclasses`, `Record`, `ConstantValue` and `Deprecated` attributes, its deprecation annotation and its abstract and default methods.
+Every Java check that uses a fact of a source type MUST get the same
+fact from a classpath type, read from its `Exceptions`,
+`PermittedSubclasses`, `Record`, `ConstantValue` and `Deprecated`
+attributes, its deprecation annotation and its abstract and default
+methods.
 
-An unreported `IOException`, a class implementing a sealed interface it isn't permitted by, or a missing abstract method gets an Error when the library is source and nothing when the same library is a jar.
+An unreported `IOException`, a class implementing a sealed interface it
+isn't permitted by, or a missing abstract method gets an Error when the
+library is source and nothing when the same library is a jar.
 
 ## REQ-9773
 
@@ -865,11 +1264,18 @@ An unreported `IOException`, a class implementing a sealed interface it isn't pe
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-common/src/version.rs, crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/lib.rs]
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlie-common/src/version.rs,
+  crates/vlie-workspace/src/bootstrap.rs, crates/vlied/src/lib.rs]
 
-For a module whose release is N, Vlie MUST read the JDK's classes and each multi-release jar's entries as `javac --release N` selects them: the JDK's API at release N, and a jar's highest versioned entry at or below N.
+For a module whose release is N, Vlie MUST read the JDK's classes and
+each multi-release jar's entries as `javac --release N` selects them:
+the JDK's API at release N, and a jar's highest versioned entry at or
+below N.
 
-Read from the running JDK 25, `List.of(1).reversed()` resolves in a release-17 module that javac rejects, and a multi-release jar's base entry hides a method its version 17 entry adds.
+Read from the running JDK 25, `List.of(1).reversed()` resolves in a
+release-17 module that javac rejects, and a multi-release jar's base
+entry hides a method its version 17 entry adds.
 
 ## REQ-9775
 
@@ -879,9 +1285,15 @@ Read from the running JDK 25, `List.of(1).reversed()` resolves in a release-17 m
 - verification: behavioural
 - tests: [crates/vlie-project/src/config.rs]
 
-Project sync MUST record a module's `--release` level apart from its `-source` level, taking the release only from a setting javac reads as `--release`: Maven's `<release>` or `maven.compiler.release`, and Gradle's `options.release`.
+Project sync MUST record a module's `--release` level apart from its
+`-source` level, taking the release only from a setting javac reads as
+`--release`: Maven's `<release>` or `maven.compiler.release`, and
+Gradle's `options.release`.
 
-`javac --release 17` reads the JDK's classes as release 17 publishes them, and `javac -source 17` on JDK 21 reads all of JDK 21, so a model that records `<source>17</source>` as a release hides `List.reversed()` from code javac compiles.
+`javac --release 17` reads the JDK's classes as release 17 publishes
+them, and `javac -source 17` on JDK 21 reads all of JDK 21, so a model
+that records `<source>17</source>` as a release hides `List.reversed()`
+from code javac compiles.
 
 ## REQ-9776
 
@@ -891,9 +1303,15 @@ Project sync MUST record a module's `--release` level apart from its `-source` l
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Java expression appears where JLS 5 gives it a target type, Vlie MUST report an error if the expression's type isn't compatible with that target in that context, wherever the context is: a field or local initializer, a `return` value, an assignment's right-hand side, a condition, an array index or dimension, a switch selector or result, or a conditional operand.
+When a Java expression appears where JLS 5 gives it a target type, Vlie
+MUST report an error if the expression's type isn't compatible with that
+target in that context, wherever the context is: a field or local
+initializer, a `return` value, an assignment's right-hand side, a
+condition, an array index or dimension, a switch selector or result, or
+a conditional operand.
 
-The check ran only on local initializers, so `int f = "a";` as a field and `return "b";` from an `int` method passed unreported.
+The check ran only on local initializers, so `int f = "a";` as a field
+and `return "b";` from an `int` method passed unreported.
 
 ## REQ-9777
 
@@ -901,11 +1319,28 @@ The check ran only on local initializers, so `int f = "a";` as a field and `retu
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/java/11-call-application/InvalidArgumentCount_004.java, tests/diagnostics/java/11-call-application/NoApplicableOverload_004.java, tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_004.java, tests/diagnostics/java/11-call-application/InvalidArgumentCount_negative_002.java, tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers.java, tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers_negative.java, tests/diagnostics/java/11-call-application/NoApplicableOverload_record_and_object_receivers.java, tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_record_constructors.java, tests/diagnostics/java/11-call-application/VarargsArgumentMismatch_record_constructors.java, tests/diagnostics/java/11-call-application/InvalidArgumentCount_unresolved_receiver.java]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_004.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_004.java,
+  tests/diagnostics/java/11-call-application/AmbiguousMethodInvocation_004.java,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_negative_002.java,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers.java,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_record_and_object_receivers.java,
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_record_constructors.java,
+  tests/diagnostics/java/11-call-application/VarargsArgumentMismatch_record_constructors.java,
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_unresolved_receiver.java]
 
-When no method or constructor is applicable to a Java invocation by JLS 15.12.2, or more than one is maximally specific, Vlie MUST report an error, whatever the invocation's form: an unqualified or receiver-qualified method call, a call with explicit type arguments, a class instance creation, or a `this(...)` or `super(...)` call, and whether the declaration comes from source or the classpath.
+When no method or constructor is applicable to a Java invocation by JLS
+15.12.2, or more than one is maximally specific, Vlie MUST report an
+error, whatever the invocation's form: an unqualified or
+receiver-qualified method call, a call with explicit type arguments, a
+class instance creation, or a `this(...)` or `super(...)` call, and
+whether the declaration comes from source or the classpath.
 
-This includes record creations with implicit, compact or explicit canonical constructors and calls to `Object` methods on arrays, type variables, captures and intersections.
+This includes record creations with implicit, compact or explicit
+canonical constructors and calls to `Object` methods on arrays, type
+variables, captures and intersections.
 
 ## REQ-9778
 
@@ -915,9 +1350,14 @@ This includes record creations with implicit, compact or explicit canonical cons
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-When Java code in a static context, as JLS 8.1.3 defines one, refers to `this`, `super`, an instance member or an inner class instance of an enclosing class, by a simple name or a type-qualified one, Vlie MUST report an error.
+When Java code in a static context, as JLS 8.1.3 defines one, refers to
+`this`, `super`, an instance member or an inner class instance of an
+enclosing class, by a simple name or a type-qualified one, Vlie MUST
+report an error.
 
-A static context includes a static method, a static initializer, a static field initializer and a static nested class, so `static { int x = n; }` with an instance field `n` is rejected.
+A static context includes a static method, a static initializer, a
+static field initializer and a static nested class, so
+`static { int x = n; }` with an instance field `n` is rejected.
 
 ## REQ-9779
 
@@ -925,11 +1365,24 @@ A static context includes a static method, a static initializer, a static field 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs, crates/vlie-stubs/src/jdk_modules.rs, crates/vlie-stubs/src/jdk_modules/descriptor.rs, tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_004.java, tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_negative_002.java, crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_module_path_chain_through_plain_requires.java, tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_module_path_owner_read_by_add_reads.java]
+- tests: [crates/vlie-analysis/src/module_graph.rs,
+  crates/vlie-stubs/src/jdk_modules.rs,
+  crates/vlie-stubs/src/jdk_modules/descriptor.rs,
+  tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_004.java,
+  tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_negative_002.java,
+  crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_module_path_chain_through_plain_requires.java,
+  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_module_path_owner_read_by_add_reads.java]
 
-A JDK type MUST be visible from Java code in a named module only when that module reads the JDK module declaring it, directly or through `requires transitive`, and that module exports the type's package to it, as JLS 7.7 specifies.
+A JDK type MUST be visible from Java code in a named module only when
+that module reads the JDK module declaring it, directly or through
+`requires transitive`, and that module exports the type's package to it,
+as JLS 7.7 specifies.
 
-With no command-line overrides, a named module that requires only `java.base` can't use `java.sql.Connection` or `sun.nio.ch.DirectBuffer`. It doesn't read `java.sql`, and `java.base` doesn't export `sun.nio.ch` to it.
+With no command-line overrides, a named module that requires only
+`java.base` can't use `java.sql.Connection` or
+`sun.nio.ch.DirectBuffer`. It doesn't read `java.sql`, and `java.base`
+doesn't export `sun.nio.ch` to it.
 
 ## REQ-9780
 
@@ -939,9 +1392,13 @@ With no command-line overrides, a named module that requires only `java.base` ca
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-Java expression typing MUST treat an expression as a constant expression exactly when JLS 15.29 makes it one, and use its value wherever the JLS does, including narrowing in an assignment context, case-label checks and duplicate case labels.
+Java expression typing MUST treat an expression as a constant expression
+exactly when JLS 15.29 makes it one, and use its value wherever the JLS
+does, including narrowing in an assignment context, case-label checks
+and duplicate case labels.
 
-`byte b = K;` with `static final int K = 10;` and `char c = 'a' + 1;` must be accepted, and `byte b = 100 + 100;` rejected.
+`byte b = K;` with `static final int K = 10;` and `char c = 'a' + 1;`
+must be accepted, and `byte b = 100 + 100;` rejected.
 
 ## REQ-9781
 
@@ -951,9 +1408,12 @@ Java expression typing MUST treat an expression as a constant expression exactly
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs]
 
-Vlie MUST apply the reachability, return and exception-checking rules of JLS 14.22, 8.4.7 and 11.2 to every Java method, constructor, initializer and lambda body, including those of member, local and anonymous classes.
+Vlie MUST apply the reachability, return and exception-checking rules of
+JLS 14.22, 8.4.7 and 11.2 to every Java method, constructor, initializer
+and lambda body, including those of member, local and anonymous classes.
 
-An unreachable statement in an anonymous class's method was never reported, because only top-level bodies were analyzed.
+An unreachable statement in an anonymous class's method was never
+reported, because only top-level bodies were analyzed.
 
 ## REQ-9782
 
@@ -961,11 +1421,16 @@ An unreachable statement in an anonymous class's method was never reported, beca
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/java/08-type-compatibility/LambdaSwitchTarget.java]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/08-type-compatibility/LambdaSwitchTarget.java]
 
-When a Java lambda expression or method reference isn't congruent with the function type of its target, as JLS 15.27.3 and 15.13.2 define congruence, Vlie MUST report an error.
+When a Java lambda expression or method reference isn't congruent with
+the function type of its target, as JLS 15.27.3 and 15.13.2 define
+congruence, Vlie MUST report an error.
 
-The return values and the thrown types of a lambda body count toward congruence, so `Supplier<Integer> s = () -> { return; };` and `Runnable r = () -> { return 1; };` are rejected.
+The return values and the thrown types of a lambda body count toward
+congruence, so `Supplier<Integer> s = () -> { return; };` and
+`Runnable r = () -> { return 1; };` are rejected.
 
 ## REQ-9783
 
@@ -975,9 +1440,14 @@ The return values and the thrown types of a lambda body count toward congruence,
 - verification: static
 - tests: [crates/vlie-testsuite/tests/it/counterparts.rs]
 
-The javac counterpart a Java code's descriptor and theme specification name MUST be the diagnostic key javac 25 reports for the input that code's rule describes.
+The javac counterpart a Java code's descriptor and theme specification
+name MUST be the diagnostic key javac 25 reports for the input that
+code's rule describes.
 
-The oracle pairs Vlie codes with javac keys through this mapping, so a wrong counterpart either hides a disagreement or reports a false one: J11005 named `infer.arg.length.mismatch` where javac reports `arg.length.mismatch`.
+The oracle pairs Vlie codes with javac keys through this mapping, so a
+wrong counterpart either hides a disagreement or reports a false one:
+J11005 named `infer.arg.length.mismatch` where javac reports
+`arg.length.mismatch`.
 
 ## REQ-9784
 
@@ -985,11 +1455,17 @@ The oracle pairs Vlie codes with javac keys through this mapping, so a wrong cou
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs, crates/vlie-stubs/src/jdk_modules.rs]
+- tests: [crates/vlie-analysis/src/module_graph.rs,
+  crates/vlie-stubs/src/jdk_modules.rs]
 
-When a module rule needs a fact Vlie doesn't have, a file with no logical path, a name that doesn't resolve or a module whose descriptor can't be read, the module analysis MUST NOT report that rule's diagnostic for it.
+When a module rule needs a fact Vlie doesn't have, a file with no
+logical path, a name that doesn't resolve or a module whose descriptor
+can't be read, the module analysis MUST NOT report that rule's
+diagnostic for it.
 
-A known unnamed compilation uses the JDK descriptors in its view. An unattributed sibling source root in a named workspace with no module path lacks a known module membership.
+A known unnamed compilation uses the JDK descriptors in its view. An
+unattributed sibling source root in a named workspace with no module
+path lacks a known module membership.
 
 ## REQ-9785
 
@@ -997,11 +1473,25 @@ A known unnamed compilation uses the JDK descriptors in its view. An unattribute
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/module_graph.rs, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java, tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_negative_001.java, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_compiled_into_patched_module_negative.java, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_type_patched_by_another_compilation_negative.java, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_name_obscured_by_variable_negative.java, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_package_a_patch_archive_adds.java, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_package_a_patch_archive_adds_add_exports_negative.java, tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_star_import_of_package_own_sources_hold_negative.java]
+- tests: [crates/vlie-analysis/src/module_graph.rs,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_002.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotReadFromUnnamed_002.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_negative_001.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_compiled_into_patched_module_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_type_patched_by_another_compilation_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_name_obscured_by_variable_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_package_a_patch_archive_adds.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_package_a_patch_archive_adds_add_exports_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_star_import_of_package_own_sources_hold_negative.java]
 
-A type of a named module, project or JDK, MUST be visible from Java code in the unnamed module only when the compilation resolves the module and the module exports the package to all modules or to the unnamed module through `--add-exports`, as JLS 7.7.5 and javac's strong encapsulation require.
+A type of a named module, project or JDK, MUST be visible from Java code
+in the unnamed module only when the compilation resolves the module and
+the module exports the package to all modules or to the unnamed module
+through `--add-exports`, as JLS 7.7.5 and javac's strong encapsulation
+require.
 
-Classpath code using `sun.nio.ch.DirectBuffer` is rejected by javac 25, because `java.base` doesn't export `sun.nio.ch`.
+Classpath code using `sun.nio.ch.DirectBuffer` is rejected by javac 25,
+because `java.base` doesn't export `sun.nio.ch`.
 
 ## REQ-9787
 
@@ -1011,9 +1501,15 @@ Classpath code using `sun.nio.ch.DirectBuffer` is rejected by javac 25, because 
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/lib.rs]
 
-Vlie MUST NOT report a Java syntax error that javac 25's parser reports after another syntax error whose position is the same or later.
+Vlie MUST NOT report a Java syntax error that javac 25's parser reports
+after another syntax error whose position is the same or later.
 
-javac's parser checks a few constructs only once it has read them whole, so in `var a = 1,;` it reports `expected <identifier>` after the comma first, and drops the `restricted.type.not.allowed.compound` it would report at `var`, an earlier position. The position is the offset in the file, so a compound declaration on the line after a syntax error is reported even when it starts at a smaller column.
+javac's parser checks a few constructs only once it has read them whole,
+so in `var a = 1,;` it reports `expected <identifier>` after the comma
+first, and drops the `restricted.type.not.allowed.compound` it would
+report at `var`, an earlier position. The position is the offset in the
+file, so a compound declaration on the line after a syntax error is
+reported even when it starts at a smaller column.
 
 ## REQ-9789
 
@@ -1023,9 +1519,15 @@ javac's parser checks a few constructs only once it has read them whole, so in `
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs]
 
-The project comparison with javac MUST compile each module of a synced project the way its build compiles it: the module's main and test sources each with their own classpath, the modules they depend on, and, for a module with a `module-info.java` descriptor, as that module.
+The project comparison with javac MUST compile each module of a synced
+project the way its build compiles it: the module's main and test
+sources each with their own classpath, the modules they depend on, and,
+for a module with a `module-info.java` descriptor, as that module.
 
-A source file in a multi-module project cannot compile in isolation because its imports reference sibling classes, upstream modules, and external dependencies; compiling with a narrower setup causes missing-environment failures to masquerade as missed Vlie diagnostics.
+A source file in a multi-module project cannot compile in isolation
+because its imports reference sibling classes, upstream modules, and
+external dependencies; compiling with a narrower setup causes
+missing-environment failures to masquerade as missed Vlie diagnostics.
 
 ## REQ-9790
 
@@ -1035,9 +1537,16 @@ A source file in a multi-module project cannot compile in isolation because its 
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs]
 
-The project comparison with javac MUST pair each javac diagnostic with Vlie's by file, line, and the compiler key named in the diagnostic's descriptor, over javac's complete output with javac attributing past errors and reporting every diagnostic without capping error or warning counts.
+The project comparison with javac MUST pair each javac diagnostic with
+Vlie's by file, line, and the compiler key named in the diagnostic's
+descriptor, over javac's complete output with javac attributing past
+errors and reporting every diagnostic without capping error or warning
+counts.
 
-One javac compiler key can correspond to multiple Vlie diagnostic codes, and by default javac stops at its first failing phase and caps output at its hundredth error where Vlie does not, so a per-code count or a capped run cannot accurately measure diagnostic parity.
+One javac compiler key can correspond to multiple Vlie diagnostic codes,
+and by default javac stops at its first failing phase and caps output at
+its hundredth error where Vlie does not, so a per-code count or a capped
+run cannot accurately measure diagnostic parity.
 
 ## REQ-9791
 
@@ -1047,9 +1556,14 @@ One javac compiler key can correspond to multiple Vlie diagnostic codes, and by 
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs]
 
-The project comparison with javac MUST classify and report any javac diagnostic caused by the comparison harness's own setup—such as an incomplete module path or missing build-generated sources—separately from diagnostics that Vlie misses.
+The project comparison with javac MUST classify and report any javac
+diagnostic caused by the comparison harness's own setup—such as an
+incomplete module path or missing build-generated sources—separately
+from diagnostics that Vlie misses.
 
-Mixing harness setup errors into Vlie's miss count causes environment gaps, such as missing build-generated parser sources, to be misreported as Vlie false negatives.
+Mixing harness setup errors into Vlie's miss count causes environment
+gaps, such as missing build-generated parser sources, to be misreported
+as Vlie false negatives.
 
 ## REQ-9792
 
@@ -1059,9 +1573,12 @@ Mixing harness setup errors into Vlie's miss count causes environment gaps, such
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs]
 
-The project comparison with javac MUST compare each project twice: once at javac's default lint set against Vlie's defaults, and once at `-Xlint:all` against Vlie with every lint enabled.
+The project comparison with javac MUST compare each project twice: once
+at javac's default lint set against Vlie's defaults, and once at
+`-Xlint:all` against Vlie with every lint enabled.
 
-Lints that are off by default can introduce warning false positives that a default-only comparison run never exercises.
+Lints that are off by default can introduce warning false positives that
+a default-only comparison run never exercises.
 
 ## REQ-9793
 
@@ -1072,9 +1589,13 @@ Lints that are off by default can introduce warning false positives that a defau
 - imposed: the owner's instruction of 2026-11-15
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-The repository MUST NOT hold the sources or the binaries of another project that the project comparison with javac needs, such as a JDK, a build tool or a corpus project.
+The repository MUST NOT hold the sources or the binaries of another
+project that the project comparison with javac needs, such as a JDK, a
+build tool or a corpus project.
 
-The owner set this on 2026-11-15 when the comparison moved into the repository, because the repository carries Vlie and nothing it only borrows.
+The owner set this on 2026-11-15 when the comparison moved into the
+repository, because the repository carries Vlie and nothing it only
+borrows.
 
 ## REQ-9794
 
@@ -1084,9 +1605,13 @@ The owner set this on 2026-11-15 when the comparison moved into the repository, 
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-The project comparison with javac MUST run the javac version `tests/oracle/reference.toml` pins and no other, obtaining that version when it isn't installed.
+The project comparison with javac MUST run the javac version
+`tests/oracle/reference.toml` pins and no other, obtaining that version
+when it isn't installed.
 
-A comparison run with whichever javac a machine has measures that javac, so two machines' results differ for no reason in Vlie; the fixtures' verdicts are recorded with the same pinned version.
+A comparison run with whichever javac a machine has measures that javac,
+so two machines' results differ for no reason in Vlie; the fixtures'
+verdicts are recorded with the same pinned version.
 
 ## REQ-9795
 
@@ -1097,9 +1622,14 @@ A comparison run with whichever javac a machine has measures that javac, so two 
 - imposed: the owner's instruction of 2026-11-15
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-The project comparison with javac MUST fetch each external dependency it needs—such as a JDK or a corpus project—on demand into an untracked local cache whenever the cache does not already hold it.
+The project comparison with javac MUST fetch each external dependency it
+needs—such as a JDK or a corpus project—on demand into an untracked
+local cache whenever the cache does not already hold it.
 
-Because the repository does not vendor external projects, JDKs, or corpus sources, fetching them on demand into a gitignored cache ensures a clean checkout can still run the comparison without committing third-party artifacts.
+Because the repository does not vendor external projects, JDKs, or
+corpus sources, fetching them on demand into a gitignored cache ensures
+a clean checkout can still run the comparison without committing
+third-party artifacts.
 
 ## REQ-9796
 
@@ -1107,11 +1637,22 @@ Because the repository does not vendor external projects, JDKs, or corpus source
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/pom_tests.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs]
+- tests: [crates/vlie-project/src/sync/maven/pom_tests.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
+  crates/vlie-project/src/sync/maven/recovery_tests.rs]
 
-When a Maven module's effective Project Object Model (POM) configures `maven-dependency-plugin` at the plugin level with a parameter `build-classpath` reads, such as `includeArtifactIds`, the Maven sync MUST take that module's classpath from its `dependency:tree`, each artifact at its path in the local repository, and not from `build-classpath`'s report.
+When a Maven module's effective Project Object Model (POM) configures
+`maven-dependency-plugin` at the plugin level with a parameter
+`build-classpath` reads, such as `includeArtifactIds`, the Maven sync
+MUST take that module's classpath from its `dependency:tree`, each
+artifact at its path in the local repository, and not from
+`build-classpath`'s report.
 
-Maven applies plugin-level configuration to every goal of the plugin, the command line's included, and no command-line property overrides it. jetty's three `test-jetty-eeN-osgi` modules filter `copy-dependencies` to one war that way, so `build-classpath` reported that war alone, and their tests lost Pax Exam, JUnit and OSGi: 606 setup lines.
+Maven applies plugin-level configuration to every goal of the plugin,
+the command line's included, and no command-line property overrides it.
+jetty's three `test-jetty-eeN-osgi` modules filter `copy-dependencies`
+to one war that way, so `build-classpath` reported that war alone, and
+their tests lost Pax Exam, JUnit and OSGi: 606 setup lines.
 
 ## REQ-9797
 
@@ -1122,7 +1663,13 @@ Maven applies plugin-level configuration to every goal of the plugin, the comman
 - elaborates: [SPC-0815]
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-When javac reports two diagnostics of different keys on one line and one Vlie code names both keys in its descriptor, the conformance oracle MUST count the second as matched by that code's diagnostic on the line, because javac follows one error with a second that the code already states, such as `illegal.qual.not.icls` after `qualified.new.of.static.class`; a second diagnostic of the same key stays missed, because it may be an independent error.
+When javac reports two diagnostics of different keys on one line and one
+Vlie code names both keys in its descriptor, the conformance oracle MUST
+count the second as matched by that code's diagnostic on the line,
+because javac follows one error with a second that the code already
+states, such as `illegal.qual.not.icls` after
+`qualified.new.of.static.class`; a second diagnostic of the same key
+stays missed, because it may be an independent error.
 
 ## REQ-9798
 
@@ -1133,7 +1680,15 @@ When javac reports two diagnostics of different keys on one line and one Vlie co
 - elaborates: [SPC-0815]
 - tests: [crates/vlie-oracle/src/jdk.rs]
 
-When javac reports a location a warning follows as a diagnostic of a key of its own and Vlie gives that location as a related location of one diagnostic, the conformance oracle MUST count javac's diagnostic as matched when the related location holds its position and the Vlie diagnostic answers javac's diagnostic of another key at its own position, such as `possible.this.escape.location` beside `possible.this.escape`, because both tools then state the same finding; a related location never answers a second diagnostic of the key its own diagnostic answers, which needs a Vlie diagnostic of its own.
+When javac reports a location a warning follows as a diagnostic of a key
+of its own and Vlie gives that location as a related location of one
+diagnostic, the conformance oracle MUST count javac's diagnostic as
+matched when the related location holds its position and the Vlie
+diagnostic answers javac's diagnostic of another key at its own
+position, such as `possible.this.escape.location` beside
+`possible.this.escape`, because both tools then state the same finding;
+a related location never answers a second diagnostic of the key its own
+diagnostic answers, which needs a Vlie diagnostic of its own.
 
 ## REQ-9808
 
@@ -1143,7 +1698,13 @@ When javac reports a location a warning follows as a diagnostic of a key of its 
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs]
 
-When a compilation's model names a Java level the pinned javac doesn't accept, above its own feature version or below 8, `cargo xtask oracle --project` MUST compile it at the nearest level that javac accepts and record in the report the level the model named and the one it compiled at. javac 25 exits with `CMDERR` on `-source 26` before it reads a file, so rxjava, which builds at Java 26, was compared with nothing.
+When a compilation's model names a Java level the pinned javac doesn't
+accept, above its own feature version or below 8,
+`cargo xtask oracle --project` MUST compile it at the nearest level that
+javac accepts and record in the report the level the model named and the
+one it compiled at. javac 25 exits with `CMDERR` on `-source 26` before
+it reads a file, so rxjava, which builds at Java 26, was compared with
+nothing.
 
 ## REQ-9809
 
@@ -1153,7 +1714,12 @@ When a compilation's model names a Java level the pinned javac doesn't accept, a
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/project.rs]
 
-When javac exits from a run of `cargo xtask oracle --project` without compiling, with `CMDERR`, `SYSERR` or `ABNORMAL`, the comparison MUST report that run as failed with javac's `error:` lines and keep the run's whole javac output beside the report. javac prints a command-line error as plain `error:` text even under `-XDrawDiagnostics`, so a run it refused read as a run with no diagnostic.
+When javac exits from a run of `cargo xtask oracle --project` without
+compiling, with `CMDERR`, `SYSERR` or `ABNORMAL`, the comparison MUST
+report that run as failed with javac's `error:` lines and keep the run's
+whole javac output beside the report. javac prints a command-line error
+as plain `error:` text even under `-XDrawDiagnostics`, so a run it
+refused read as a run with no diagnostic.
 
 ## REQ-9901
 
@@ -1161,11 +1727,25 @@ When javac exits from a run of `cargo xtask oracle --project` without compiling,
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/nested.rs, crates/vlie-project/tests/it/trust_gate.rs]
+- tests: [crates/vlie-project/src/sync/nested.rs,
+  crates/vlie-project/tests/it/trust_gate.rs]
 
-When a directory one level below the root of a Maven project holds a Maven reactor root of its own, a `pom.xml` that declares modules and no parent, and no module of the outer reactor lies at or under that directory, `vlie sync` MUST resolve that reactor with Maven and merge its modules into the project model, provided the user has trusted the outer root and the reactor has no VCS root of its own, or has trusted that reactor's own root. Without either grant, `vlie sync` MUST NOT run the reactor's Maven and MUST record the reactor as a build that didn't sync.
+When a directory one level below the root of a Maven project holds a
+Maven reactor root of its own, a `pom.xml` that declares modules and no
+parent, and no module of the outer reactor lies at or under that
+directory, `vlie sync` MUST resolve that reactor with Maven and merge
+its modules into the project model, provided the user has trusted the
+outer root and the reactor has no VCS root of its own, or has trusted
+that reactor's own root. Without either grant, `vlie sync` MUST NOT run
+the reactor's Maven and MUST record the reactor as a build that didn't
+sync.
 
-guava builds its Android flavor from `android/pom.xml`, a reactor the root `pom.xml` doesn't list, so its 1,590 Java files had no module and the comparison never read them. The reactor is code in the repository the user trusted, so it inherits that trust (REQ-0756, REQ-0758); one with a VCS root of its own is another owner's checkout and needs a grant of its own.
+guava builds its Android flavor from `android/pom.xml`, a reactor the
+root `pom.xml` doesn't list, so its 1,590 Java files had no module and
+the comparison never read them. The reactor is code in the repository
+the user trusted, so it inherits that trust (REQ-0756, REQ-0758); one
+with a VCS root of its own is another owner's checkout and needs a grant
+of its own.
 
 ## REQ-9903
 
@@ -1173,13 +1753,30 @@ guava builds its Android flavor from `android/pom.xml`, a reactor the root `pom.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/maven/compilation_tests.rs, crates/vlie-project/src/sync/nested/ownership_tests.rs, crates/vlie-project/src/sync/config.rs, crates/vlie-workspace/src/bootstrap/layout.rs, crates/vlie-oracle/src/oracle/project.rs]
+- tests: [crates/vlie-project/src/sync/maven/compilation_tests.rs,
+  crates/vlie-project/src/sync/nested/ownership_tests.rs,
+  crates/vlie-project/src/sync/config.rs,
+  crates/vlie-workspace/src/bootstrap/layout.rs,
+  crates/vlie-oracle/src/oracle/project.rs]
 
-A file under a source root that the build's Java compiler skips, by Maven's `excludes` or `testExcludes` or by Gradle's source set filter or compile task, MUST be outside the module that root belongs to in the model `vlie sync` writes.
+A file under a source root that the build's Java compiler skips, by
+Maven's `excludes` or `testExcludes` or by Gradle's source set filter or
+compile task, MUST be outside the module that root belongs to in the
+model `vlie sync` writes.
 
-guava's `default-compile` excludes `module-info.java` and compiles at Java 8, so a module that claimed the descriptor compiled as a module javac refuses at 8, and every module downstream lost guava's classes: 31,449 setup lines.
+guava's `default-compile` excludes `module-info.java` and compiles at
+Java 8, so a module that claimed the descriptor compiled as a module
+javac refuses at 8, and every module downstream lost guava's classes:
+31,449 setup lines.
 
-A Maven compiler execution beyond the default ones that names source roots and selects files in them with `<includes>` or `<excludes>` MUST compile only those files, and the default compilations MUST keep the roots it shares. Every compilation edge of the model `vlie sync` writes MUST name a compilation of the same module. guava's `compile-java9` includes only `module-info.java` of the root `main` compiles; taking the whole root left `test` depending on a `main` the model no longer held, and the model failed to load.
+A Maven compiler execution beyond the default ones that names source
+roots and selects files in them with `<includes>` or `<excludes>` MUST
+compile only those files, and the default compilations MUST keep the
+roots it shares. Every compilation edge of the model `vlie sync` writes
+MUST name a compilation of the same module. guava's `compile-java9`
+includes only `module-info.java` of the root `main` compiles; taking the
+whole root left `test` depending on a `main` the model no longer held,
+and the model failed to load.
 
 ## REQ-9949
 
@@ -1187,11 +1784,17 @@ A Maven compiler execution beyond the default ones that names source roots and s
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/parse.rs, crates/vlie-oracle/src/oracle/project.rs]
+- tests: [crates/vlie-oracle/src/oracle/parse.rs,
+  crates/vlie-oracle/src/oracle/project.rs]
 
-The project comparison with javac MUST attribute each javac diagnostic to the one source file javac reported it in, by the source's full path, and never to another file of the run that shares its base name.
+The project comparison with javac MUST attribute each javac diagnostic
+to the one source file javac reported it in, by the source's full path,
+and never to another file of the run that shares its base name.
 
-A run that compiles 300 files named `Example1.java` and gives each of javac's diagnostics to all 300 counts every diagnostic of one file as a miss in the other 299: on checkstyle, 46,305 of the 48,632 javac-only lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
+A run that compiles 300 files named `Example1.java` and gives each of
+javac's diagnostics to all 300 counts every diagnostic of one file as a
+miss in the other 299: on checkstyle, 46,305 of the 48,632 javac-only
+lines at `-Xlint:all` were such copies, and on guava 1,163 of 1,179.
 
 ## REQ-9985
 
@@ -1199,11 +1802,29 @@ A run that compiles 300 files named `Example1.java` and gives each of javac's di
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_queries.rs, crates/vlie-oracle/src/oracle/project.rs, crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven.rs]
+- tests: [crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-oracle/src/oracle/project.rs,
+  crates/vlie-project/src/sync/config.rs,
+  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/maven.rs]
 
-The model `vlie sync` writes MUST give each compilation the home of the Java Development Kit (JDK) whose javac the build compiles it with, where the build picks one: a Gradle compile task's `javaCompiler` (or, without a toolchain, the active fork's executable or Java home, falling back to the running JVM), the Maven compiler plugin's `jdkToolchain` for its `default-compile` or `default-testCompile` execution or for the plugin, or the JDK `maven-toolchains-plugin` selects, matched against `~/.m2/toolchains.xml` as Maven matches a version requirement. A Gradle compilation at source level 8 or older with no `--release`, toolchain or fork takes an installed JDK 8 in place of a newer JVM running Gradle, because the Java EE packages JDK 11 removed, such as `javax.annotation`, exist only on the platform of JDK 8.
+The model `vlie sync` writes MUST give each compilation the home of the
+Java Development Kit (JDK) whose javac the build compiles it with, where
+the build picks one: a Gradle compile task's `javaCompiler` (or, without
+a toolchain, the active fork's executable or Java home, falling back to
+the running JVM), the Maven compiler plugin's `jdkToolchain` for its
+`default-compile` or `default-testCompile` execution or for the plugin,
+or the JDK `maven-toolchains-plugin` selects, matched against
+`~/.m2/toolchains.xml` as Maven matches a version requirement. A Gradle
+compilation at source level 8 or older with no `--release`, toolchain or
+fork takes an installed JDK 8 in place of a newer JVM running Gradle,
+because the Java EE packages JDK 11 removed, such as `javax.annotation`,
+exist only on the platform of JDK 8.
 
-error-prone compiles `check_api` with JDK 21's javac, in which `Types.SignatureGenerator` is a static class, and the comparison, which compiled it with javac 25 against JDK 25's classes, where the class is inner, reported 2,750 setup lines.
+error-prone compiles `check_api` with JDK 21's javac, in which
+`Types.SignatureGenerator` is a static class, and the comparison, which
+compiled it with javac 25 against JDK 25's classes, where the class is
+inner, reported 2,750 setup lines.
 
 ## REQ-9991
 
@@ -1211,11 +1832,21 @@ error-prone compiles `check_api` with JDK 21's javac, in which `Types.SignatureG
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/compilation_tests.rs]
+- tests: [crates/vlie-project/src/sync/config.rs,
+  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/maven/compilation_tests.rs]
 
-The model `vlie sync` writes MUST give each compilation the class directories compilers other than javac write for it, each with its compiler: for Gradle each of a source set's class directories but its Java compile task's, named by its language directory as `kotlinc`, `ajc`, `groovyc` or `scalac`, and for a Maven module the Kotlin plugin builds, its output directory as `kotlinc`'s.
+The model `vlie sync` writes MUST give each compilation the class
+directories compilers other than javac write for it, each with its
+compiler: for Gradle each of a source set's class directories but its
+Java compile task's, named by its language directory as `kotlinc`,
+`ajc`, `groovyc` or `scalac`, and for a Maven module the Kotlin plugin
+builds, its output directory as `kotlinc`'s.
 
-pmd's tests call `pmd-lang-test`'s Kotlin classes, micronaut's `http` module calls `ContinuationArgumentBinder.kt`, and `spring-aspects` calls the aspects ajc compiles, so a comparison that knew only javac's output reported 1,345 setup lines across the three projects.
+pmd's tests call `pmd-lang-test`'s Kotlin classes, micronaut's `http`
+module calls `ContinuationArgumentBinder.kt`, and `spring-aspects` calls
+the aspects ajc compiles, so a comparison that knew only javac's output
+reported 1,345 setup lines across the three projects.
 
 ## REQ-9993
 
@@ -1223,11 +1854,18 @@ pmd's tests call `pmd-lang-test`'s Kotlin classes, micronaut's `http` module cal
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-project/src/resolve.rs, crates/vlie-project/src/sync/config.rs]
+- tests: [crates/vlie-project/src/resolve.rs,
+  crates/vlie-project/src/sync/config.rs]
 
-When a compilation's model names a class directory of a compiler whose sources Vlie doesn't analyze, any compiler but javac and kotlinc, Vlie MUST read that directory's classes on the classpath of that compilation and of each compilation that compiles against it.
+When a compilation's model names a class directory of a compiler whose
+sources Vlie doesn't analyze, any compiler but javac and kotlinc, Vlie
+MUST read that directory's classes on the classpath of that compilation
+and of each compilation that compiles against it.
 
-`spring-aspects` declares its aspects in `.aj` files, which Vlie doesn't parse, and its Java code calls `AnnotationCacheAspect.aspectOf()`, so without ajc's classes every such call is unresolved in the editor although the build compiles it.
+`spring-aspects` declares its aspects in `.aj` files, which Vlie doesn't
+parse, and its Java code calls `AnnotationCacheAspect.aspectOf()`, so
+without ajc's classes every such call is unresolved in the editor
+although the build compiles it.
 
 ## REQ-9995
 
@@ -1235,13 +1873,31 @@ When a compilation's model names a class directory of a compiler whose sources V
 - status: approved
 - revised: 2026-12-01
 - verification: behavioural
-- tests: [crates/vlie-project/src/sync/config.rs, crates/vlie-project/src/sync/gradle.rs, crates/vlie-project/src/sync/maven/lifecycle_tests.rs, crates/vlie-project/src/sync/maven/recovery_tests.rs, crates/vlie-project/src/sync/nested/wire.rs]
+- tests: [crates/vlie-project/src/sync/config.rs,
+  crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
+  crates/vlie-project/src/sync/maven/recovery_tests.rs,
+  crates/vlie-project/src/sync/nested/wire.rs]
 
-The model `vlie sync` writes MUST give each compilation its classpath in the order the build passes it to javac, each entry an archive of the model's pool or a compilation of a module: for Gradle the compile task's `classpath`, and for Maven the module's own main classes first for its tests, then `dependency:build-classpath`'s list with each reactor module in its place.
+The model `vlie sync` writes MUST give each compilation its classpath in
+the order the build passes it to javac, each entry an archive of the
+model's pool or a compilation of a module: for Gradle the compile task's
+`classpath`, and for Maven the module's own main classes first for its
+tests, then `dependency:build-classpath`'s list with each reactor module
+in its place.
 
-For a Kotlin Multiplatform producer, each consumer source set's entry MUST name the producer compilation of the variant that source set compiles against: a shared source set the root source set that owns the metadata archive (`commonMain`, else the first source set by name that has no parent among the target's), a JVM source set the JVM compilation, and an Android source set the Android variant's compilation.
+For a Kotlin Multiplatform producer, each consumer source set's entry
+MUST name the producer compilation of the variant that source set
+compiles against: a shared source set the root source set that owns the
+metadata archive (`commonMain`, else the first source set by name that
+has no parent among the target's), a JVM source set the JVM compilation,
+and an Android source set the Android variant's compilation.
 
-javac reads the first copy of a class the class path holds. guava's tests read `PublicSuffixPatterns` from the `guava` module, which the build lists before `java-allocation-instrumenter`, a jar that bundles an older copy; a comparison that put every jar before the modules read the jar's and reported 16 setup lines.
+javac reads the first copy of a class the class path holds. guava's
+tests read `PublicSuffixPatterns` from the `guava` module, which the
+build lists before `java-allocation-instrumenter`, a jar that bundles an
+older copy; a comparison that put every jar before the modules read the
+jar's and reported 16 setup lines.
 
 ## REQ-9998
 
@@ -1250,8 +1906,17 @@ javac reads the first copy of a class the class path holds. guava's tests read `
 - revised: 2026-12-05
 - verification: behavioural
 - elaborates: [SPC-0815]
-- tests: [crates/vlie-oracle/src/oracle/examples.rs, crates/vlie-oracle/src/oracle/parse.rs]
+- tests: [crates/vlie-oracle/src/oracle/examples.rs,
+  crates/vlie-oracle/src/oracle/parse.rs]
 
-The javac examples comparison MUST count a javac diagnostic that has no source position, printed with no file or at line 0 of a file, as a line of its own that a Vlie diagnostic of a code naming its key matches wherever the Vlie diagnostic is, a compilation-level one included.
+The javac examples comparison MUST count a javac diagnostic that has no
+source position, printed with no file or at line 0 of a file, as a line
+of its own that a Vlie diagnostic of a code naming its key matches
+wherever the Vlie diagnostic is, a compilation-level one included.
 
-A position-less diagnostic listed only by its key, as `unattributed` listed them, never counts as matched or missed, so a code for it could not move the figures. javac gives such a line no place to compare, and it sometimes loses the place of a diagnostic it gives one elsewhere, such as `cant.access` for a bad class file a processor generates in a later round.
+A position-less diagnostic listed only by its key, as `unattributed`
+listed them, never counts as matched or missed, so a code for it could
+not move the figures. javac gives such a line no place to compare, and
+it sometimes loses the place of a diagnostic it gives one elsewhere,
+such as `cant.access` for a bad class file a processor generates in a
+later round.

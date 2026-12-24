@@ -62,9 +62,15 @@ states:
 
 ## Status
 
-Theme `11` implements **17** diagnostic codes (`J11001`–`J11017`) and has **0** reserved codes: **15** errors and **2** warnings (`J11008` in the always-on `always` lint category and `J11009` in the opt-in `overloads` lint category), backed by **287** gold fixtures. The table counts each fixture once per code it targets.
+Theme `11` implements **17** diagnostic codes (`J11001`–`J11017`) and
+has **0** reserved codes: **15** errors and **2** warnings (`J11008` in
+the always-on `always` lint category and `J11009` in the opt-in
+`overloads` lint category), backed by **287** gold fixtures. The table
+counts each fixture once per code it targets.
 
-- **Emitting crates:** `vlie-infer` (`J11001`–`J11008`, `J11011`, `J11012`, `J11014`–`J11017`) and `vlie-analysis` (`J11009`, `J11010`, `J11013`).
+- **Emitting crates:** `vlie-infer` (`J11001`–`J11008`, `J11011`,
+  `J11012`, `J11014`–`J11017`) and `vlie-analysis` (`J11009`, `J11010`,
+  `J11013`).
 
 | Code     | Variant                                         | Level   | Lint        | Stage      | Emitting crate  | Fixtures |
 | -------- | ----------------------------------------------- | ------- | ----------- | ---------- | --------------- | -------- |
@@ -88,151 +94,390 @@ Theme `11` implements **17** diagnostic codes (`J11001`–`J11017`) and has **0*
 
 ## Scope
 
-Theme `11` covers Java call-application, method-reference resolution, and overload-declaration diagnostics (`J11001`–`J11017`): wrong argument counts, missing applicable overloads, non-convertible arguments and varargs elements, generic-call arity mismatches blocking inference, ambiguous overloads, wrong explicit type-argument counts or out-of-bounds explicit type arguments, inexact varargs arguments, potentially ambiguous functional overloads, arguments passed to an anonymous class of an interface, unresolved method references, JVM parameter-slot limits, inaccessible varargs element types, and compact-form anonymous-class constructor rejections.
+Theme `11` covers Java call-application, method-reference resolution,
+and overload-declaration diagnostics (`J11001`–`J11017`): wrong argument
+counts, missing applicable overloads, non-convertible arguments and
+varargs elements, generic-call arity mismatches blocking inference,
+ambiguous overloads, wrong explicit type-argument counts or
+out-of-bounds explicit type arguments, inexact varargs arguments,
+potentially ambiguous functional overloads, arguments passed to an
+anonymous class of an interface, unresolved method references, JVM
+parameter-slot limits, inaccessible varargs element types, and
+compact-form anonymous-class constructor rejections.
 
 ## Boundary
 
-- `vlie-infer` emits `J11001`–`J11008`, `J11011`, `J11012`, and `J11014`–`J11017` during type inference, phased overload selection (strict, loose, varargs), and functional-reference checking. javac's umbrella `cant.apply.symbol` reason fragments each map to a distinct code.
-- `vlie-analysis` emits `J11009` (`semantic/java/overloads.rs`, reading member parameter types from type inference per REQ-4661), `J11010` (`semantic/java/generics.rs`), and `J11013` (`semantic/java/compatibility.rs`, tagged with the `Flow` stage so the flow gate suppresses it on bodies with attribution errors).
-- When the receiver has type `Error`, `infer_call` returns the error type before overload selection. It does not search the enclosing scope or report a call-application diagnostic. The receiver carries the root-cause diagnostic (REQ-4656).
+- `vlie-infer` emits `J11001`–`J11008`, `J11011`, `J11012`, and
+  `J11014`–`J11017` during type inference, phased overload selection
+  (strict, loose, varargs), and functional-reference checking. javac's
+  umbrella `cant.apply.symbol` reason fragments each map to a distinct
+  code.
+- `vlie-analysis` emits `J11009` (`semantic/java/overloads.rs`, reading
+  member parameter types from type inference per REQ-4661), `J11010`
+  (`semantic/java/generics.rs`), and `J11013`
+  (`semantic/java/compatibility.rs`, tagged with the `Flow` stage so the
+  flow gate suppresses it on bodies with attribution errors).
+- When the receiver has type `Error`, `infer_call` returns the error
+  type before overload selection. It does not search the enclosing scope
+  or report a call-application diagnostic. The receiver carries the
+  root-cause diagnostic (REQ-4656).
 - `J11002`, `J11003`, and `J11004` are Java-only.
-- Every code except `J11008` and `J11009` has `Error` severity. `J11008` is an always-on warning (javac reports it without a lint category), and `J11009` is a warning in javac's `overloads` lint category, off by default.
-- Unqualified calls, receiver-qualified calls including `Object` methods on arrays, type variables, captures and intersections, `super` and type-qualified calls, calls with explicit type arguments, class and record instance creations (including local declarations and diamonds), and explicit or implicit `this(...)` / `super(...)` constructor invocations flow through the unified JLS 15.12 selection path against both source and classpath declarations (REQ-9777). Implicit `super` calls (at `{` in constructors and at `class` in synthesized default constructors) use the same constructor overload selection path (REQ-5692), except `super` into `java.lang.Enum` with no arguments selects nothing so only `J14021` reports a class directly extending `Enum`.
+- Every code except `J11008` and `J11009` has `Error` severity. `J11008`
+  is an always-on warning (javac reports it without a lint category),
+  and `J11009` is a warning in javac's `overloads` lint category, off by
+  default.
+- Unqualified calls, receiver-qualified calls including `Object` methods
+  on arrays, type variables, captures and intersections, `super` and
+  type-qualified calls, calls with explicit type arguments, class and
+  record instance creations (including local declarations and diamonds),
+  and explicit or implicit `this(...)` / `super(...)` constructor
+  invocations flow through the unified JLS 15.12 selection path against
+  both source and classpath declarations (REQ-9777). Implicit `super`
+  calls (at `{` in constructors and at `class` in synthesized default
+  constructors) use the same constructor overload selection path
+  (REQ-5692), except `super` into `java.lang.Enum` with no arguments
+  selects nothing so only `J14021` reports a class directly extending
+  `Enum`.
 
 ## Behaviour
 
 ### J11001 InvalidArgumentCount
 
-A single method or constructor rejects the argument count after accounting for varargs and requires no type inference (REQ-4650). This includes a non-generic declaration, an erased method on a raw receiver, and a generic declaration with valid explicit type arguments. A class with only a default constructor accepts zero arguments.
+A single method or constructor rejects the argument count after
+accounting for varargs and requires no type inference (REQ-4650). This
+includes a non-generic declaration, an erased method on a raw receiver,
+and a generic declaration with valid explicit type arguments. A class
+with only a default constructor accepts zero arguments.
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/overload.rs`)
-- **javac ref:** `compiler.err.cant.apply.symbol` (with `compiler.misc.arg.length.mismatch`)
-- **Message:** `"Method '{0}' expects {1} but {2} provided. Add or remove arguments to match a valid overload."`
+- **javac ref:** `compiler.err.cant.apply.symbol` (with
+  `compiler.misc.arg.length.mismatch`)
+- **Message:**
+  `"Method '{0}' expects {1} but {2} provided. Add or remove arguments to match a valid overload."`
 
 ### J11002 NoApplicableOverload
 
-When no overload applies, `diagnose_call_application` sets aside candidates that fail only the plain argument-count check. If exactly one candidate remains, its own rejection reason determines the diagnostic. Otherwise the overload set reports `J11002`, including when every overload fails the plain count check (REQ-4651). For example, `arr.wait(1, 2, 3)` matches no arity and reports `J11002`. For `arr.wait("bad")`, only `wait(long)` takes one argument, so the string reports `J11003`.
+When no overload applies, `diagnose_call_application` sets aside
+candidates that fail only the plain argument-count check. If exactly one
+candidate remains, its own rejection reason determines the diagnostic.
+Otherwise the overload set reports `J11002`, including when every
+overload fails the plain count check (REQ-4651). For example,
+`arr.wait(1, 2, 3)` matches no arity and reports `J11002`. For
+`arr.wait("bad")`, only `wait(long)` takes one argument, so the string
+reports `J11003`.
 
-An inaccessible method that applies counts among the rejected candidates when no accessible candidate applies and javac's diagnostic form includes another inaccessible or inapplicable candidate. The overload error takes precedence over the access error (REQ-6861).
+An inaccessible method that applies counts among the rejected candidates
+when no accessible candidate applies and javac's diagnostic form
+includes another inaccessible or inapplicable candidate. The overload
+error takes precedence over the access error (REQ-6861).
 
-Unqualified calls, receiver-qualified calls, class instance creations, and `this(...)` / `super(...)` invocations all use this path across source and classpath declarations. Receiver calls consider every method of the name declared on or inherited by the receiver's type at any depth together in one strict phase (REQ-5807). Multi-candidate sets where lambda or method-reference arguments leave no candidate potentially applicable (JLS 15.12.2.1) by arity or body shape also fire here: a primitive, array, or class parameter is never potentially applicable (REQ-5645), a statement-expression lambda body is both void- and value-compatible (REQ-5646), and each implicitly typed lambda argument neither void- nor value-compatible against a value-returning function type emits `J10007` once alongside `J11002` (REQ-5636, REQ-5520).
+Unqualified calls, receiver-qualified calls, class instance creations,
+and `this(...)` / `super(...)` invocations all use this path across
+source and classpath declarations. Receiver calls consider every method
+of the name declared on or inherited by the receiver's type at any depth
+together in one strict phase (REQ-5807). Multi-candidate sets where
+lambda or method-reference arguments leave no candidate potentially
+applicable (JLS 15.12.2.1) by arity or body shape also fire here: a
+primitive, array, or class parameter is never potentially applicable
+(REQ-5645), a statement-expression lambda body is both void- and
+value-compatible (REQ-5646), and each implicitly typed lambda argument
+neither void- nor value-compatible against a value-returning function
+type emits `J10007` once alongside `J11002` (REQ-5636, REQ-5520).
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
 - **javac ref:** `compiler.err.cant.apply.symbols`
-- **Message:** `"No suitable method '{0}' found for '{0}({1})'. Adjust the argument types, or add a matching overload."`
+- **Message:**
+  `"No suitable method '{0}' found for '{0}({1})'. Adjust the argument types, or add a matching overload."`
 
 ### J11003 ArgumentTypeMismatch
 
-A single non-varargs candidate matches on arity, but an argument's type is not assignable to its formal parameter; `{0}` is the 1-based position of the first offending argument (REQ-4652).
+A single non-varargs candidate matches on arity, but an argument's type
+is not assignable to its formal parameter; `{0}` is the 1-based position
+of the first offending argument (REQ-4652).
 
-- **Receiver and argument capture:** Through an explicit receiver, the receiver is capture-converted (JLS 5.1.10) and projected to the declaring class, so `add(1)` on `List<? extends Number>` fails while `add(1)` on `List<? super Integer>` converts to the lower bound. Each argument is capture-converted at its own position, so `any.addAll(any)` on `List<?>` produces distinct captures and fails (REQ-5643). A generic class constructor meets its arguments uncaptured so diamond selection can inspect each class type parameter by its bound.
-- **Type-variable, intersection, and raw receivers:** A receiver typed by a type variable, intersection, or captured variable exposes the members of each class type in its bound (JLS 4.4, 4.9). An instance member reached through a raw type (raw receiver, raw bound, or unqualified call through a raw supertype, including local and anonymous classes) uses the erasure of its parameter types (JLS 4.8, REQ-2347), as does a constructor of a raw creation including generic constructors (REQ-2348): type variables erase to their leftmost bound (JLS 4.6) while preserving nullability, and generic methods or constructors erase whole without inference.
-- **Generic candidates and poly arguments:** When the lone candidate is a generic method, generic constructor, or diamond constructor, an argument fails here only against a parameter whose declared type mentions none of the method's inference variables (JLS 18.2.1, REQ-5543); parameters mentioning inference variables go to inference (`J10001`, `J10002`, `J10003`). A lone generic candidate whose implicitly typed lambda argument is neither void- nor value-compatible against a value-returning function type fires at the call alongside `J10007` (REQ-5638). A lambda argument whose parameter count rules out the lone arity-matching candidate fires `J11003` at the invocation in verbose/raw mode, `J11002` when other candidates fail on argument count, and `J08026` at the lambda in compact mode (REQ-5683).
-- **Anonymous classes and enums:** An anonymous class creation naming a class selects that class's constructor (with protected constructors accessible from any package) and reports selection failure like a plain creation (REQ-5545, JLS 15.9.5.1); in compact mode, `J11003` at the argument is accompanied by `J11015` at the creation. A diamond anonymous class's members read the inferred supertype (REQ-5641). An enum constant behaves as `new E(args)`, positioned at `(` (or its name when it has no argument list) in verbose mode (REQ-9313).
-- **Diagnostic span:** Compact mode reports at the offending argument. Under `-Xdiags:verbose`, or `-XDrawDiagnostics` without `-Xdiags:` (as read by `JavacOptions::compact_method_diags`), the span is the invocation instead (from `.` on a qualified call, the method name on an unqualified call, or `new` on a creation; REQ-5649).
+- **Receiver and argument capture:** Through an explicit receiver, the
+  receiver is capture-converted (JLS 5.1.10) and projected to the
+  declaring class, so `add(1)` on `List<? extends Number>` fails while
+  `add(1)` on `List<? super Integer>` converts to the lower bound. Each
+  argument is capture-converted at its own position, so
+  `any.addAll(any)` on `List<?>` produces distinct captures and fails
+  (REQ-5643). A generic class constructor meets its arguments uncaptured
+  so diamond selection can inspect each class type parameter by its
+  bound.
+- **Type-variable, intersection, and raw receivers:** A receiver typed
+  by a type variable, intersection, or captured variable exposes the
+  members of each class type in its bound (JLS 4.4, 4.9). An instance
+  member reached through a raw type (raw receiver, raw bound, or
+  unqualified call through a raw supertype, including local and
+  anonymous classes) uses the erasure of its parameter types (JLS 4.8,
+  REQ-2347), as does a constructor of a raw creation including generic
+  constructors (REQ-2348): type variables erase to their leftmost bound
+  (JLS 4.6) while preserving nullability, and generic methods or
+  constructors erase whole without inference.
+- **Generic candidates and poly arguments:** When the lone candidate is
+  a generic method, generic constructor, or diamond constructor, an
+  argument fails here only against a parameter whose declared type
+  mentions none of the method's inference variables (JLS 18.2.1,
+  REQ-5543); parameters mentioning inference variables go to inference
+  (`J10001`, `J10002`, `J10003`). A lone generic candidate whose
+  implicitly typed lambda argument is neither void- nor value-compatible
+  against a value-returning function type fires at the call alongside
+  `J10007` (REQ-5638). A lambda argument whose parameter count rules out
+  the lone arity-matching candidate fires `J11003` at the invocation in
+  verbose/raw mode, `J11002` when other candidates fail on argument
+  count, and `J08026` at the lambda in compact mode (REQ-5683).
+- **Anonymous classes and enums:** An anonymous class creation naming a
+  class selects that class's constructor (with protected constructors
+  accessible from any package) and reports selection failure like a
+  plain creation (REQ-5545, JLS 15.9.5.1); in compact mode, `J11003` at
+  the argument is accompanied by `J11015` at the creation. A diamond
+  anonymous class's members read the inferred supertype (REQ-5641). An
+  enum constant behaves as `new E(args)`, positioned at `(` (or its name
+  when it has no argument list) in verbose mode (REQ-9313).
+- **Diagnostic span:** Compact mode reports at the offending argument.
+  Under `-Xdiags:verbose`, or `-XDrawDiagnostics` without `-Xdiags:` (as
+  read by `JavacOptions::compact_method_diags`), the span is the
+  invocation instead (from `.` on a qualified call, the method name on
+  an unqualified call, or `new` on a creation; REQ-5649).
 
 - **Level:** Error
-- **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/java_call.rs`, `walk/overload.rs`)
-- **javac ref:** `compiler.err.prob.found.req`, `compiler.err.cant.apply.symbol` (with `compiler.misc.no.conforming.assignment.exists` or `compiler.misc.infer.no.conforming.assignment.exists` under `-Xdiags:verbose`)
-- **Message:** `"Argument {0} of '{1}' requires '{2}' but '{3}' was passed. Convert the argument, or pick a matching overload."`
+- **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/java_call.rs`,
+  `walk/overload.rs`)
+- **javac ref:** `compiler.err.prob.found.req`,
+  `compiler.err.cant.apply.symbol` (with
+  `compiler.misc.no.conforming.assignment.exists` or
+  `compiler.misc.infer.no.conforming.assignment.exists` under
+  `-Xdiags:verbose`)
+- **Message:**
+  `"Argument {0} of '{1}' requires '{2}' but '{3}' was passed. Convert the argument, or pick a matching overload."`
 
 ### J11004 VarargsArgumentMismatch
 
-In `diagnose_call_application`, the lone candidate is a varargs method whose fixed parameters all match and the call is not a direct-array invocation (a single trailing argument assignable to the array parameter); each element bound to the `T...` tail is checked and the first non-assignable element is pinpointed (REQ-4653). For a generic method's variable-arity tail, elements follow the same non-inference-variable rule as `J11003`. A signature-polymorphic call reports its first bare lambda or method reference argument at the invocation, because the declared `Object` element is no functional interface; its other arguments never fail here.
+In `diagnose_call_application`, the lone candidate is a varargs method
+whose fixed parameters all match and the call is not a direct-array
+invocation (a single trailing argument assignable to the array
+parameter); each element bound to the `T...` tail is checked and the
+first non-assignable element is pinpointed (REQ-4653). For a generic
+method's variable-arity tail, elements follow the same
+non-inference-variable rule as `J11003`. A signature-polymorphic call
+reports its first bare lambda or method reference argument at the
+invocation, because the declared `Object` element is no functional
+interface; its other arguments never fail here.
 
-- **Varargs representation and propagation invariant:** Java `T...` parameters (on methods, constructors, and record components) are modeled as a `Modifiers::VARARG`-flagged `T[]` (`TypeRef::Array`) rather than bare `T` (see `SPC-0550`), so overload resolution can both expand the varargs tail (`T` per element) and accept a direct `T[]` argument while distinguishing `T...` from plain `T[]` strictly via the flag rather than guessing from array-ness. Every declaration origin (source `...`, bytecode `ACC_VARARGS`, Kotlin `vararg` JVM projection) and every consumer that builds, substitutes, or compares parameter lists must preserve `Modifiers::VARARG`; dropping the flag silently degrades a varargs method into a plain array method.
+- **Varargs representation and propagation invariant:** Java `T...`
+  parameters (on methods, constructors, and record components) are
+  modeled as a `Modifiers::VARARG`-flagged `T[]` (`TypeRef::Array`)
+  rather than bare `T` (see `SPC-0550`), so overload resolution can both
+  expand the varargs tail (`T` per element) and accept a direct `T[]`
+  argument while distinguishing `T...` from plain `T[]` strictly via the
+  flag rather than guessing from array-ness. Every declaration origin
+  (source `...`, bytecode `ACC_VARARGS`, Kotlin `vararg` JVM projection)
+  and every consumer that builds, substitutes, or compares parameter
+  lists must preserve `Modifiers::VARARG`; dropping the flag silently
+  degrades a varargs method into a plain array method.
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
-- **javac ref:** `compiler.err.cant.apply.symbol` (with `compiler.misc.varargs.argument.mismatch`)
-- **Message:** `"Varargs element {0} of '{1}' requires '{2}' but '{3}' was passed. Adjust the argument, or its type."`
+- **javac ref:** `compiler.err.cant.apply.symbol` (with
+  `compiler.misc.varargs.argument.mismatch`)
+- **Message:**
+  `"Varargs element {0} of '{1}' requires '{2}' but '{3}' was passed. Adjust the argument, or its type."`
 
 ### J11005 InferenceArgLengthMismatch
 
-A generic method or constructor whose type arguments are left to inference fails the argument-count check after accounting for varargs (REQ-4654). This failure counts as an inference failure, so the candidate stays in the diagnostic set when plain count mismatches are set aside. The call reports `J11005` if this is the only candidate or the only one remaining. Valid explicit type arguments give a plain count mismatch (`J11001` for a single candidate).
+A generic method or constructor whose type arguments are left to
+inference fails the argument-count check after accounting for varargs
+(REQ-4654). This failure counts as an inference failure, so the
+candidate stays in the diagnostic set when plain count mismatches are
+set aside. The call reports `J11005` if this is the only candidate or
+the only one remaining. Valid explicit type arguments give a plain count
+mismatch (`J11001` for a single candidate).
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`, `walk/overload.rs`)
-- **javac ref:** `compiler.err.cant.apply.symbol` (with `compiler.misc.infer.arg.length.mismatch`)
-- **Message:** `"Cannot infer type arguments: the actual and formal argument lists differ in length. Match the parameter count."`
+- **javac ref:** `compiler.err.cant.apply.symbol` (with
+  `compiler.misc.infer.arg.length.mismatch`)
+- **Message:**
+  `"Cannot infer type arguments: the actual and formal argument lists differ in length. Match the parameter count."`
 
 ### J11006 AmbiguousMethodInvocation
 
-After applicability selection, two or more candidates are applicable and `has_unique_most_specific`, collecting candidates that dominate under JLS 15.12.2.5, finds none or finds several that do not collapse to one choice (REQ-4655).
+After applicability selection, two or more candidates are applicable and
+`has_unique_most_specific`, collecting candidates that dominate under
+JLS 15.12.2.5, finds none or finds several that do not collapse to one
+choice (REQ-4655).
 
-An implicitly typed lambda or inexact method-reference argument is compared by subtyping alone, so two unrelated functional interfaces remain ambiguous, and such an argument never counts as `Error` (REQ-5841). Multiple dominators collapse to one choice only when javac's fold yields one: two methods collapse when they are the same method or are override-equivalent (JLS 8.4.2) after substituting the receiver's type arguments—including subsignature by erasure and matching type-parameter bounds (JLS 8.4.4)—with one overriding the other or one concrete and one abstract; multiple abstract dominators collapse when they share a single declared erasure and one is a subsignature of each other with a return type that is identical, a subtype, or return-type-substitutable (`mergeAbstracts`, REQ-5842). Ambiguity checking is skipped when a non-functional argument or an applicable candidate's parameter is `Error` (REQ-4657).
+An implicitly typed lambda or inexact method-reference argument is
+compared by subtyping alone, so two unrelated functional interfaces
+remain ambiguous, and such an argument never counts as `Error`
+(REQ-5841). Multiple dominators collapse to one choice only when javac's
+fold yields one: two methods collapse when they are the same method or
+are override-equivalent (JLS 8.4.2) after substituting the receiver's
+type arguments—including subsignature by erasure and matching
+type-parameter bounds (JLS 8.4.4)—with one overriding the other or one
+concrete and one abstract; multiple abstract dominators collapse when
+they share a single declared erasure and one is a subsignature of each
+other with a return type that is identical, a subtype, or
+return-type-substitutable (`mergeAbstracts`, REQ-5842). Ambiguity
+checking is skipped when a non-functional argument or an applicable
+candidate's parameter is `Error` (REQ-4657).
 
-Because `J11006` computes the full maximally specific set (JLS 15.12.2.5) and errors whenever no unique dominator exists, any gap in the most-specific relation (varargs arity, generic candidates, inherited or interface overrides, or raw erasure) surfaces directly as a false-positive `J11006` error on valid code rather than a silent pick; every change to overload selection must keep the maximally specific set exact.
+Because `J11006` computes the full maximally specific set (JLS
+15.12.2.5) and errors whenever no unique dominator exists, any gap in
+the most-specific relation (varargs arity, generic candidates, inherited
+or interface overrides, or raw erasure) surfaces directly as a
+false-positive `J11006` error on valid code rather than a silent pick;
+every change to overload selection must keep the maximally specific set
+exact.
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
 - **javac ref:** `compiler.err.ref.ambiguous`
-- **Message:** `"Reference to '{0}' is ambiguous: two overloads match. Add a cast to select one."`
+- **Message:**
+  `"Reference to '{0}' is ambiguous: two overloads match. Add a cast to select one."`
 
 ### J11007 WrongNumberOfMethodTypeArguments
 
-A call supplying explicit type arguments to a generic method that declares a different number of type parameters fires at the call (REQ-4658, JLS 15.12.2.1). Explicit type arguments on a non-generic method are ignored, as JLS 15.12.2.1 permits. Classfile methods are read identically to source methods—arity, varargs flag, and type parameters from the descriptor and `Signature` attribute—so calls such as `Arrays.<String, Integer>asList("")` fire here.
+A call supplying explicit type arguments to a generic method that
+declares a different number of type parameters fires at the call
+(REQ-4658, JLS 15.12.2.1). Explicit type arguments on a non-generic
+method are ignored, as JLS 15.12.2.1 permits. Classfile methods are read
+identically to source methods—arity, varargs flag, and type parameters
+from the descriptor and `Signature` attribute—so calls such as
+`Arrays.<String, Integer>asList("")` fire here.
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`)
-- **javac ref:** `compiler.err.cant.apply.symbol.noargs`, `compiler.err.cant.apply.symbol` (with `compiler.misc.wrong.number.type.args`)
-- **Message:** `"Method '{0}' takes {1} type argument(s) but {2} were given. Match the method's type parameters."`
+- **javac ref:** `compiler.err.cant.apply.symbol.noargs`,
+  `compiler.err.cant.apply.symbol` (with
+  `compiler.misc.wrong.number.type.args`)
+- **Message:**
+  `"Method '{0}' takes {1} type argument(s) but {2} were given. Match the method's type parameters."`
 
 ### J11008 InexactVarargsArgument
 
-A signature-polymorphic call uses the argument types directly, so it never reports an inexact varargs argument.
+A signature-polymorphic call uses the argument types directly, so it
+never reports an inexact varargs argument.
 
-When a single candidate is applicable in the strict or loose phase (fixed-arity invocation) and that candidate is variable-arity with as many parameters as the call has arguments, a final argument of the null type—or of an array type whose element differs from the parameter's element type when that element type is `Object`, `Cloneable`, or `Serializable`—fires at that argument (REQ-4660, JLS 15.12.4.2). A final `null` argument also fires when the element type is parameterized, such as `Class<?>` in `getDeclaredMethod(String, Class<?>...)`, because `null` is a subtype of every class type under javac's `isSubtypeUnchecked` (REQ-4660). Array arguments against parameterized element types and arguments against type-variable element types are skipped.
+When a single candidate is applicable in the strict or loose phase
+(fixed-arity invocation) and that candidate is variable-arity with as
+many parameters as the call has arguments, a final argument of the null
+type—or of an array type whose element differs from the parameter's
+element type when that element type is `Object`, `Cloneable`, or
+`Serializable`—fires at that argument (REQ-4660, JLS 15.12.4.2). A final
+`null` argument also fires when the element type is parameterized, such
+as `Class<?>` in `getDeclaredMethod(String, Class<?>...)`, because
+`null` is a subtype of every class type under javac's
+`isSubtypeUnchecked` (REQ-4660). Array arguments against parameterized
+element types and arguments against type-variable element types are
+skipped.
 
 - **Level:** Warning (`lint = "always"`, on by default)
 - **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
 - **javac ref:** `compiler.warn.inexact.non-varargs.call`
-- **Message:** `"This argument could be the whole varargs array or one element of it. Cast it to '{0}' to pass one element, or to '{1}' to pass the array."`
+- **Message:**
+  `"This argument could be the whole varargs array or one element of it. Cast it to '{0}' to pass one element, or to '{1}' to pass the array."`
 
 ### J11009 PotentiallyAmbiguousOverload
 
-A class, interface, enum, or record whose member methods include two methods of the same name that a call passing an implicitly typed lambda could find both applicable and neither more specific (JLS 15.12.2.1, 15.12.2.5) fires once for the pair (REQ-4661). The check runs in semantic analysis over type declarations, excluding constructors.
+A class, interface, enum, or record whose member methods include two
+methods of the same name that a call passing an implicitly typed lambda
+could find both applicable and neither more specific (JLS 15.12.2.1,
+15.12.2.5) fires once for the pair (REQ-4661). The check runs in
+semantic analysis over type declarations, excluding constructors.
 
-- **Members:** Members are collected in order: the type's declared methods (last declared first), then the superclass closure's members, then each superinterface's members (last named first). A method whose member-view parameter erasures match an earlier one is overridden or hidden and dropped. Private methods, static interface methods, and package-private methods from another package are not inherited (JLS 8.4.8), and `Object` methods never pair. Parameter types are instantiated as members of the checked type, or erased when reached through a raw supertype (JLS 4.8).
-- **Pair test (`vlie_infer::potentially_ambiguous`):** Both methods take the same parameter count (a varargs method with fewer parameters is padded by repeating its component type; a varargs method with more parameters does not pair). At each position, the parameter types (component type for varargs) are either related by subtyping in either direction (JLS 4.10, including primitive subtyping and type-variable bounds, excluding boxing and unchecked conversion; type arguments compare by containment under JLS 4.5.1 with subtype wildcards captured under JLS 5.1.10; records have `Record` as direct superclass; raw supertypes erase their ancestors and non-static member types reached through raw enclosing types are raw), or both are functional interfaces whose function types take the same non-zero number of parameters. At least one position must be of the functional-interface kind. A type variable is never a functional interface. An interface is functional when its declared and inherited abstract methods (excluding `Object`'s `equals(Object)`, `hashCode`, and `toString`, and deduplicating override-equivalent signatures under JLS 8.4.2 / 9.8) reduce to one. Two generic methods with equal type-parameter counts and matching bounds compare with renamed type variables; otherwise type variables remain rigid.
-- **Responsibility:** A pair is silent when a proper supertype already has the same pair (or overridden/hidden counterparts) satisfying the pair test as its own members, regardless of suppression on that supertype, or when a supertype closure cannot be read.
-- **Pairing:** In member order, each unpaired method pairs with the first later method it matches and consumes both, so three mutually ambiguous overloads fire once for the last two.
-- **Suppression:** A declared method annotated `@SuppressWarnings("overloads")` is excluded before pairing so remaining methods pair among themselves; suppression on a supertype method does not exclude it. Enclosing-declaration suppression silences the warning as usual.
-- **Position:** Reported on the first method's name when declared by the checked type, or on the type's declaration keyword (`class`, `interface`, `enum`, or `record`) otherwise. A member with an unresolved type leaves that method name unchecked.
+- **Members:** Members are collected in order: the type's declared
+  methods (last declared first), then the superclass closure's members,
+  then each superinterface's members (last named first). A method whose
+  member-view parameter erasures match an earlier one is overridden or
+  hidden and dropped. Private methods, static interface methods, and
+  package-private methods from another package are not inherited (JLS
+  8.4.8), and `Object` methods never pair. Parameter types are
+  instantiated as members of the checked type, or erased when reached
+  through a raw supertype (JLS 4.8).
+- **Pair test (`vlie_infer::potentially_ambiguous`):** Both methods take
+  the same parameter count (a varargs method with fewer parameters is
+  padded by repeating its component type; a varargs method with more
+  parameters does not pair). At each position, the parameter types
+  (component type for varargs) are either related by subtyping in either
+  direction (JLS 4.10, including primitive subtyping and type-variable
+  bounds, excluding boxing and unchecked conversion; type arguments
+  compare by containment under JLS 4.5.1 with subtype wildcards captured
+  under JLS 5.1.10; records have `Record` as direct superclass; raw
+  supertypes erase their ancestors and non-static member types reached
+  through raw enclosing types are raw), or both are functional
+  interfaces whose function types take the same non-zero number of
+  parameters. At least one position must be of the functional-interface
+  kind. A type variable is never a functional interface. An interface is
+  functional when its declared and inherited abstract methods (excluding
+  `Object`'s `equals(Object)`, `hashCode`, and `toString`, and
+  deduplicating override-equivalent signatures under JLS 8.4.2 / 9.8)
+  reduce to one. Two generic methods with equal type-parameter counts
+  and matching bounds compare with renamed type variables; otherwise
+  type variables remain rigid.
+- **Responsibility:** A pair is silent when a proper supertype already
+  has the same pair (or overridden/hidden counterparts) satisfying the
+  pair test as its own members, regardless of suppression on that
+  supertype, or when a supertype closure cannot be read.
+- **Pairing:** In member order, each unpaired method pairs with the
+  first later method it matches and consumes both, so three mutually
+  ambiguous overloads fire once for the last two.
+- **Suppression:** A declared method annotated
+  `@SuppressWarnings("overloads")` is excluded before pairing so
+  remaining methods pair among themselves; suppression on a supertype
+  method does not exclude it. Enclosing-declaration suppression silences
+  the warning as usual.
+- **Position:** Reported on the first method's name when declared by the
+  checked type, or on the type's declaration keyword (`class`,
+  `interface`, `enum`, or `record`) otherwise. A member with an
+  unresolved type leaves that method name unchecked.
 
 - **Level:** Warning (`lint = "overloads"`, off by default)
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/overloads.rs`)
 - **javac ref:** `compiler.warn.potentially.ambiguous.overload`
-- **Message:** `"'{0}' in '{1}' and '{2}' in '{3}' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters."`
+- **Message:**
+  `"'{0}' in '{1}' and '{2}' in '{3}' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters."`
 
 ### J11010 AnonymousInterfaceWithArguments
 
-`CreationFormCheck` reports a class instance creation with a class body that names an interface and passes constructor arguments, positioned at the first argument, because an anonymous class implementing an interface takes no constructor arguments (REQ-5415, JLS 15.9.5.1).
+`CreationFormCheck` reports a class instance creation with a class body
+that names an interface and passes constructor arguments, positioned at
+the first argument, because an anonymous class implementing an interface
+takes no constructor arguments (REQ-5415, JLS 15.9.5.1).
 
 - **Level:** Error
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/generics.rs`)
 - **javac ref:** `compiler.err.anon.class.impl.intf.no.args`
-- **Message:** `"An anonymous class of an interface takes no constructor arguments. Remove them."`
+- **Message:**
+  `"An anonymous class of an interface takes no constructor arguments. Remove them."`
 
 ### J11011 ExplicitTypeArgumentsOutsideBounds
 
-A method invocation supplying explicit type arguments where an argument falls outside its type parameter's declared bound fires at the invocation—where an inferred argument would report `J10003`—because the method is inapplicable (REQ-5416, JLS 15.12.2.1).
+A method invocation supplying explicit type arguments where an argument
+falls outside its type parameter's declared bound fires at the
+invocation—where an inferred argument would report `J10003`—because the
+method is inapplicable (REQ-5416, JLS 15.12.2.1).
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/call.rs`)
-- **javac ref:** `compiler.err.cant.apply.symbol.noargs`, `compiler.err.cant.apply.symbol` (with `compiler.misc.explicit.param.do.not.conform.to.bounds`)
-- **Message:** `"The explicit type arguments of this call are outside the bounds of the method's type parameters. Use type arguments within the bounds."`
+- **javac ref:** `compiler.err.cant.apply.symbol.noargs`,
+  `compiler.err.cant.apply.symbol` (with
+  `compiler.misc.explicit.param.do.not.conform.to.bounds`)
+- **Message:**
+  `"The explicit type arguments of this call are outside the bounds of the method's type parameters. Use type arguments within the bounds."`
 
 ### J11012 MethodReferenceNoSuchMethod
 
-A method reference whose qualifier has no method of its name (`REQ-5478`).
+A method reference whose qualifier has no method of its name
+(`REQ-5478`).
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
 - **javac ref:** `compiler.err.invalid.mref`
-- **Message:** `"Invalid method reference: '{0}' has no method '{1}'. Reference a method the qualifier has."`
+- **Message:**
+  `"Invalid method reference: '{0}' has no method '{1}'. Reference a method the qualifier has."`
 
 ### J11016 RawConstructorReferenceWithTypeArguments
 
@@ -241,7 +486,8 @@ A raw constructor reference with explicit type arguments (`REQ-5478`).
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
 - **javac ref:** `compiler.err.invalid.mref`
-- **Message:** `"Invalid method reference: the raw constructor reference of '{0}' can't take explicit type arguments. Give the class its type arguments, or drop the explicit ones."`
+- **Message:**
+  `"Invalid method reference: the raw constructor reference of '{0}' can't take explicit type arguments. Give the class its type arguments, or drop the explicit ones."`
 
 ### J11017 StaticMethodReferenceThroughParameterizedType
 
@@ -250,40 +496,86 @@ A static method named through a parameterized type (`REQ-5478`).
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/functional.rs`)
 - **javac ref:** `compiler.err.invalid.mref`
-- **Message:** `"Invalid method reference: the static method '{0}' can't be referenced through the parameterized type '{1}<...>'. Drop the type arguments from the qualifier."`
+- **Message:**
+  `"Invalid method reference: the static method '{0}' can't be referenced through the parameterized type '{1}<...>'. Drop the type arguments from the qualifier."`
 
 ### J11013 TooManyParameters
 
-Semantic analysis reports a method, constructor, or record's implicit canonical constructor whose parameters exceed 255 JVM parameter slots, positioned at its name (REQ-5479, JVMS 4.3.3): `long` and `double` each take two slots, the implicit receiver of an instance method or constructor takes one, the enclosing instance of an inner member class constructor takes one, and an explicit receiver parameter takes zero. A record with an explicit constructor is checked through that constructor rather than an implicit canonical one. Because javac emits this check while writing the class file, the descriptor carries the `Flow` stage so the flow gate suppresses it on bodies with attribution errors.
+Semantic analysis reports a method, constructor, or record's implicit
+canonical constructor whose parameters exceed 255 JVM parameter slots,
+positioned at its name (REQ-5479, JVMS 4.3.3): `long` and `double` each
+take two slots, the implicit receiver of an instance method or
+constructor takes one, the enclosing instance of an inner member class
+constructor takes one, and an explicit receiver parameter takes zero. A
+record with an explicit constructor is checked through that constructor
+rather than an implicit canonical one. Because javac emits this check
+while writing the class file, the descriptor carries the `Flow` stage so
+the flow gate suppresses it on bodies with attribution errors.
 
 - **Level:** Error
 - **Stage:** `Flow` (`vlie-analysis`: `semantic/java/compatibility.rs`)
 - **javac ref:** `compiler.err.limit.parameters`
-- **Message:** `"'{0}' takes more than 255 parameter slots, which a class file can't describe; a 'long' or 'double' takes two, and the instance one. Pass fewer parameters, or group them in an object."`
+- **Message:**
+  `"'{0}' takes more than 255 parameter slots, which a class file can't describe; a 'long' or 'double' takes two, and the instance one. Pass fewer parameters, or group them in an object."`
 
 ### J11014 InaccessibleVarargsType
 
-Once overload selection chooses a member applicable only by variable arity, the class of its varargs element type (erased and stripped of array dimensions) must be accessible at the call site (JLS 15.12.4.2, 6.6.1), because the invocation constructs an array of it; otherwise the call fires at the invocation (REQ-5541). This check runs only after selection, matching javac's `Resolve.varargsAccessible`, and never affects which overload is selected.
+Once overload selection chooses a member applicable only by variable
+arity, the class of its varargs element type (erased and stripped of
+array dimensions) must be accessible at the call site (JLS 15.12.4.2,
+6.6.1), because the invocation constructs an array of it; otherwise the
+call fires at the invocation (REQ-5541). This check runs only after
+selection, matching javac's `Resolve.varargsAccessible`, and never
+affects which overload is selected.
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
-- **javac ref:** `compiler.err.cant.apply.symbol` (with `compiler.misc.inaccessible.varargs.type`)
-- **Message:** `"'{1}' takes its trailing arguments as an array of '{0}', which isn't accessible here, so the call can't create that array. Pass the arguments in an array, or make '{0}' accessible."`
+- **javac ref:** `compiler.err.cant.apply.symbol` (with
+  `compiler.misc.inaccessible.varargs.type`)
+- **Message:**
+  `"'{1}' takes its trailing arguments as an array of '{0}', which isn't accessible here, so the call can't create that array. Pass the arguments in an array, or make '{0}' accessible."`
 
 ### J11015 AnonymousClassConstructorNotFound
 
-Alongside each `J11003` reported at an argument of a non-diamond anonymous class creation (plain or qualified), inference also reports `J11015` at the creation (from `new` through its argument list) when method diagnostics are in javac's compact form (REQ-5629). Inference owns `J11015` directly alongside `J11003` because the argument-placed `J11003` is the compact rewrite itself. The form is compact when the last `-Xdiags:` flag is `compact`, verbose when it is `verbose`, and otherwise compact unless `-XDrawDiagnostics` is set (`Resolve.compactMethodDiags`, REQ-5649).
+Alongside each `J11003` reported at an argument of a non-diamond
+anonymous class creation (plain or qualified), inference also reports
+`J11015` at the creation (from `new` through its argument list) when
+method diagnostics are in javac's compact form (REQ-5629). Inference
+owns `J11015` directly alongside `J11003` because the argument-placed
+`J11003` is the compact rewrite itself. The form is compact when the
+last `-Xdiags:` flag is `compact`, verbose when it is `verbose`, and
+otherwise compact unless `-XDrawDiagnostics` is set
+(`Resolve.compactMethodDiags`, REQ-5649).
 
-javac emits this second error because compact mode moves the first error to the argument (`MethodResolutionDiagHelper`), the anonymous class gets no constructor once its superclass constructor fails (`TypeEnter.getDefaultConstructorHelper`), resolving the anonymous class's constructor fails at the creation (`Attr.visitAnonymousClassDefinition`), and `Log.shouldReport` allows one error per position. Diamond anonymous creations never echo because a failed diamond constructor leaves the class type erroneous in `Attr.visitNewClass`, and `Resolve` logs no error for lookups on an erroneous type. A creation whose first error stays at the creation (multiple candidates, varargs element, arity failure, inference variable, inaccessible constructor, or diamond) reports a single error. An enum constant with a class body follows the same rule, echoed at `(` of its argument list, as does a creation whose lambda argument rules out the lone arity-matching constructor by parameter count alongside `J08026` at the lambda (REQ-5683).
+javac emits this second error because compact mode moves the first error
+to the argument (`MethodResolutionDiagHelper`), the anonymous class gets
+no constructor once its superclass constructor fails
+(`TypeEnter.getDefaultConstructorHelper`), resolving the anonymous
+class's constructor fails at the creation
+(`Attr.visitAnonymousClassDefinition`), and `Log.shouldReport` allows
+one error per position. Diamond anonymous creations never echo because a
+failed diamond constructor leaves the class type erroneous in
+`Attr.visitNewClass`, and `Resolve` logs no error for lookups on an
+erroneous type. A creation whose first error stays at the creation
+(multiple candidates, varargs element, arity failure, inference
+variable, inaccessible constructor, or diamond) reports a single error.
+An enum constant with a class body follows the same rule, echoed at `(`
+of its argument list, as does a creation whose lambda argument rules out
+the lone arity-matching constructor by parameter count alongside
+`J08026` at the lambda (REQ-5683).
 
 - **Level:** Error
 - **Stage:** `Infer` (`vlie-infer`: `walk/overload.rs`)
-- **javac ref:** `compiler.err.cant.resolve.args` (with `kindname.constructor`)
-- **Message:** `"The anonymous class has no constructor taking ({0}), because the constructor of '{1}' it would call rejects an argument. Fix that argument."`
+- **javac ref:** `compiler.err.cant.resolve.args` (with
+  `kindname.constructor`)
+- **Message:**
+  `"The anonymous class has no constructor taking ({0}), because the constructor of '{1}' it would call rejects an argument. Fix that argument."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                         | What the fixture shows                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | -------- | ----------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -590,15 +882,34 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 
 ### Single-selection call diagnosis (`J11001`, `J11005`, `J11008`, `J11010`, `J11011`)
 
-Call diagnosis reads the single `CallSelection` computed per invocation across unqualified calls, receiver calls, class instance creations, anonymous class creations, and `this(...)`/`super(...)`:
+Call diagnosis reads the single `CallSelection` computed per invocation
+across unqualified calls, receiver calls, class instance creations,
+anonymous class creations, and `this(...)`/`super(...)`:
 
-- **`J11001` vs. `J11005` (`REQ-4650`, `REQ-4654`):** A lone arity-rejected candidate that infers nothing (non-generic, erased by a raw type, or given explicit type arguments) reports `J11001` (`compiler.err.cant.apply.symbol` with `compiler.misc.arg.length.mismatch`). A lone generic candidate (or lone remaining candidate once plain-arity failures are set aside) whose type arguments are inferred reports `J11005` (`compiler.misc.infer.arg.length.mismatch`).
-- **`J11008` and `J11011` (`REQ-4658`, `REQ-5416`):** Explicit type-argument arity and bound checks run before argument matching (`Infer.rawInstantiate`), covering method invocations, `new <T>C(...)`, `<T>this(...)`, and `<T>super(...)`; misfitting candidates remain in the selection (inapplicable in all phases) so lone misfits report `J11008`/`J11011` and multi-candidate failures report `J11002`.
-- **`J11010` (`REQ-4660`):** Runs only after typing succeeds and never for a generic call whose inference failed (including target-type `J10002`).
+- **`J11001` vs. `J11005` (`REQ-4650`, `REQ-4654`):** A lone
+  arity-rejected candidate that infers nothing (non-generic, erased by a
+  raw type, or given explicit type arguments) reports `J11001`
+  (`compiler.err.cant.apply.symbol` with
+  `compiler.misc.arg.length.mismatch`). A lone generic candidate (or
+  lone remaining candidate once plain-arity failures are set aside)
+  whose type arguments are inferred reports `J11005`
+  (`compiler.misc.infer.arg.length.mismatch`).
+- **`J11008` and `J11011` (`REQ-4658`, `REQ-5416`):** Explicit
+  type-argument arity and bound checks run before argument matching
+  (`Infer.rawInstantiate`), covering method invocations,
+  `new <T>C(...)`, `<T>this(...)`, and `<T>super(...)`; misfitting
+  candidates remain in the selection (inapplicable in all phases) so
+  lone misfits report `J11008`/`J11011` and multi-candidate failures
+  report `J11002`.
+- **`J11010` (`REQ-4660`):** Runs only after typing succeeds and never
+  for a generic call whose inference failed (including target-type
+  `J10002`).
 
 ## Failure paths
 
-Each call-application failure preserves the closest candidate or enclosing type so completion and downstream type checking survive without cascading errors.
+Each call-application failure preserves the closest candidate or
+enclosing type so completion and downstream type checking survive
+without cascading errors.
 
 | Code     | Recovery                                                                                                                                                                                                                                                                                                   |
 | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

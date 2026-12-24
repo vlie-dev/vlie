@@ -31,13 +31,25 @@ states:
 | Owning crate       | `crates/vlie-service`; index persistence via `crates/vlie-def::persist` and `vlie-store`                                        |
 | Related boundaries | `crates/vlie-analysis` (diagnostics), `crates/vlie-formatter` (formatting), `crates/vlie-lsp` (LSP adapter & capability gating) |
 
-`crates/vlie-service` powers every IDE feature of `vlie-lsp` as well as the persisted workspace indexes shared with `vlie check`. Diagnostic computation lives in `vlie-analysis` rather than `vlie-service`.
+`crates/vlie-service` powers every IDE feature of `vlie-lsp` as well as
+the persisted workspace indexes shared with `vlie check`. Diagnostic
+computation lives in `vlie-analysis` rather than `vlie-service`.
 
 ## Scope
 
-This specification defines the protocol-agnostic service layer in `crates/vlie-service`: its crate boundary, exported IDE feature APIs, shared identity and transaction models, persisted per-file indexes, availability model, and failure behavior.
+This specification defines the protocol-agnostic service layer in
+`crates/vlie-service`: its crate boundary, exported IDE feature APIs,
+shared identity and transaction models, persisted per-file indexes,
+availability model, and failure behavior.
 
-Detailed behavior for individual feature families is owned by their dedicated specifications: diagnostic aggregation and multi-file scheduling in `SPC-0130` and `SPC-0240`, LSP transport and capability registration in `SPC-0260`, symbol indexing in `SPC-0270`, navigation and structure in `SPC-0280`–`SPC-0290`, completion in `SPC-0300`, hover and signature help in `SPC-0310`, semantic tokens in `SPC-0320`, formatting in `SPC-0340`, refactoring transactions and rename in `SPC-0350`–`SPC-0360`, and code actions in `SPC-0370`.
+Detailed behavior for individual feature families is owned by their
+dedicated specifications: diagnostic aggregation and multi-file
+scheduling in `SPC-0130` and `SPC-0240`, LSP transport and capability
+registration in `SPC-0260`, symbol indexing in `SPC-0270`, navigation
+and structure in `SPC-0280`–`SPC-0290`, completion in `SPC-0300`, hover
+and signature help in `SPC-0310`, semantic tokens in `SPC-0320`,
+formatting in `SPC-0340`, refactoring transactions and rename in
+`SPC-0350`–`SPC-0360`, and code actions in `SPC-0370`.
 
 ## Boundary
 
@@ -51,21 +63,72 @@ flowchart LR
  SVC --> STORE["vlie-store (LMDB) & vlie-salsa"]
 ```
 
-- **Protocol-agnostic portable types (`REQ-1225`, `REQ-1229`)**: `vlie-service` has no dependency on `gen-lsp-types`, `async-lsp`, `clap`, or any MCP/protocol crate. Functions accept `&dyn vlie_salsa::Db`, `SourceFile` or `SyntaxDocument`, `FileId`, and `rowan::{TextSize, TextRange}`, and return plain owned structs with byte ranges. Protocol adapters convert byte offsets to negotiated line/character encodings and URIs at the edge.
-- **Read-only over Salsa (`REQ-1230`)**: Every service function reads from an immutable `&dyn Db` snapshot and never mutates database inputs. Edits are returned as `RefactoringTransaction` values (`crates/vlie-service/src/transaction.rs`) validated against current file content hashes and full-parse error counts before a front end applies or sends them.
+- **Protocol-agnostic portable types (`REQ-1225`, `REQ-1229`)**:
+  `vlie-service` has no dependency on `gen-lsp-types`, `async-lsp`,
+  `clap`, or any MCP/protocol crate. Functions accept
+  `&dyn vlie_salsa::Db`, `SourceFile` or `SyntaxDocument`, `FileId`, and
+  `rowan::{TextSize, TextRange}`, and return plain owned structs with
+  byte ranges. Protocol adapters convert byte offsets to negotiated
+  line/character encodings and URIs at the edge.
+- **Read-only over Salsa (`REQ-1230`)**: Every service function reads
+  from an immutable `&dyn Db` snapshot and never mutates database
+  inputs. Edits are returned as `RefactoringTransaction` values
+  (`crates/vlie-service/src/transaction.rs`) validated against current
+  file content hashes and full-parse error counts before a front end
+  applies or sends them.
 - **Unified document, symbol, and spelling models**:
-- `SyntaxDocument` (`document.rs`) lets syntax-only requests serve both workspace `SourceFile`s and read-only `LibraryDocument`s (`library.rs`, backed by source archives or rendered bytecode stubs).
-- `SymbolId` (`symbol.rs`) gives types and members a serializable, cross-revision identity keyed by JVM binary name, erased descriptor, and optional library archive hash.
-- The declaration renderer (`render.rs`) shares type and signature formatting between hover, signature help, and generated library documents.
-- `Spellings` (`spelling.rs`) centralizes Java/Kotlin cross-language symbol spelling (JVM projections, `@JvmName`, Java getter/setter properties) across navigation, references, usages, and rename.
-- **Per-compilation class views**: Document-scoped requests (`hover`, `completion`, `signature_help`, `rename`, `implementation`, `moniker`, `semantic_tokens`) pass the requesting file's `ClassViewKey` (`view_of` / `symbol_view`) because library member indices count one copy's members. Non-document requests (type and call hierarchies, library documents, and `SymbolId::of`/`resolve`) read `ClassViewKey::POOL`; `SymbolId` names library members by the pool's first copy, and find references, code lenses, and call hierarchy match by `(owner, member_index)`.
-- **Diagnostics outside `vlie-service`**: The `vlie-service` library does not depend on `vlie-analysis`; only its tests use it. It reads one flow fact from `vlie-cfg`, which it sits above in the crate graph: which Java locals are effectively final, for semantic tokens (`SPC-0320`). `vlie check` and `vlie-lsp` use `vlie_analysis::diagnostics_for` for source diagnostics and `vlie_analysis::compilation_diagnostics` for compilation reports. Workspace diagnostic pulls use `vlie_analysis::diagnostics_for_streaming` to deliver results in schedule order (`SPC-0130`). `vlie_service::fixes::code_actions` receives already-computed diagnostics from the caller rather than running analysis itself. The driver selects the diagnostics available at the editor's current level. `vlie_service::diagnostics` holds the protocol-agnostic gate over those requests (`REQ-1837`, `REQ-1838`): a `DiagnosticScope` admits a file as `Demand::Open`, `Demand::Requested` (a pull or `vlie check`), or `Demand::PriorReport` (a closed file that still holds a report, `REQ-8804`), `vlie-lsp` builds every diagnostic target through it, and `compute_file_diagnostics` passes through the caller’s `DiagnosticReport` for an admitted file. For a file outside the scope it returns a complete report for the indexing-safe lexer and diet-parser stages.
+- `SyntaxDocument` (`document.rs`) lets syntax-only requests serve both
+  workspace `SourceFile`s and read-only `LibraryDocument`s
+  (`library.rs`, backed by source archives or rendered bytecode stubs).
+- `SymbolId` (`symbol.rs`) gives types and members a serializable,
+  cross-revision identity keyed by JVM binary name, erased descriptor,
+  and optional library archive hash.
+- The declaration renderer (`render.rs`) shares type and signature
+  formatting between hover, signature help, and generated library
+  documents.
+- `Spellings` (`spelling.rs`) centralizes Java/Kotlin cross-language
+  symbol spelling (JVM projections, `@JvmName`, Java getter/setter
+  properties) across navigation, references, usages, and rename.
+- **Per-compilation class views**: Document-scoped requests (`hover`,
+  `completion`, `signature_help`, `rename`, `implementation`, `moniker`,
+  `semantic_tokens`) pass the requesting file's `ClassViewKey`
+  (`view_of` / `symbol_view`) because library member indices count one
+  copy's members. Non-document requests (type and call hierarchies,
+  library documents, and `SymbolId::of`/`resolve`) read
+  `ClassViewKey::POOL`; `SymbolId` names library members by the pool's
+  first copy, and find references, code lenses, and call hierarchy match
+  by `(owner, member_index)`.
+- **Diagnostics outside `vlie-service`**: The `vlie-service` library
+  does not depend on `vlie-analysis`; only its tests use it. It reads
+  one flow fact from `vlie-cfg`, which it sits above in the crate graph:
+  which Java locals are effectively final, for semantic tokens
+  (`SPC-0320`). `vlie check` and `vlie-lsp` use
+  `vlie_analysis::diagnostics_for` for source diagnostics and
+  `vlie_analysis::compilation_diagnostics` for compilation reports.
+  Workspace diagnostic pulls use
+  `vlie_analysis::diagnostics_for_streaming` to deliver results in
+  schedule order (`SPC-0130`). `vlie_service::fixes::code_actions`
+  receives already-computed diagnostics from the caller rather than
+  running analysis itself. The driver selects the diagnostics available
+  at the editor's current level. `vlie_service::diagnostics` holds the
+  protocol-agnostic gate over those requests (`REQ-1837`, `REQ-1838`): a
+  `DiagnosticScope` admits a file as `Demand::Open`, `Demand::Requested`
+  (a pull or `vlie check`), or `Demand::PriorReport` (a closed file that
+  still holds a report, `REQ-8804`), `vlie-lsp` builds every diagnostic
+  target through it, and `compute_file_diagnostics` passes through the
+  caller’s `DiagnosticReport` for an admitted file. For a file outside
+  the scope it returns a complete report for the indexing-safe lexer and
+  diet-parser stages.
 
 ## Behavior
 
 ### Implemented API surface
 
-All modules below live in `crates/vlie-service/src/` and are public modules or have their API re-exported from `crates/vlie-service/src/lib.rs`, except `dependencies`, which is private to the crate and holds the declaration graph behind `usages` (`SPC-0270`):
+All modules below live in `crates/vlie-service/src/` and are public
+modules or have their API re-exported from
+`crates/vlie-service/src/lib.rs`, except `dependencies`, which is
+private to the crate and holds the declaration graph behind `usages`
+(`SPC-0270`):
 
 | Category                     | Module(s)                                                                                                           | Primary public functions and types                                                                                                                                                                                                                                                                                                         |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -81,36 +144,107 @@ All modules below live in `crates/vlie-service/src/` and are public modules or h
 | Library documents & identity | `library`, `symbol`, `spelling`                                                                                     | `library_document`, `library_document_at`, `library_location`, `library_symbol_at`, `library_hover`, `SymbolId`, `Spellings`                                                                                                                                                                                                               |
 | Persisted workspace indexes  | `lib`, `declarations`, `subtype_edges`, `dependencies`, `usages`, `word_filter`, `text_search`, `workspace_symbols` | `content_indexes` (7 per-file LMDB indexes: `ItemTreeIndex`, `TypeIndexPersist`, `WordFilterIndex`, `TrigramIndex`, `OutlineIndex`, `DeclarationHashIndex`, `SubtypeEdgesIndex`), `workspace_indexes` (adds `UsageIndex`), `file_declaration_hash`, `workspace_declaration_fingerprint`, `file_usages`, `usage_counts`, `usage_counts_for` |
 
-`usage_counts_for` aggregates current archives and takes a caller-provided predicate that admits semantic resolution of missing or stale usage lists. The language server admits only open document views as resolution targets during background collection (`REQ-1007`, `SPC-0300`). Semantic resolution can demand inferred types from closed Kotlin declarations (`SPC-0470`).
+`usage_counts_for` aggregates current archives and takes a
+caller-provided predicate that admits semantic resolution of missing or
+stale usage lists. The language server admits only open document views
+as resolution targets during background collection (`REQ-1007`,
+`SPC-0300`). Semantic resolution can demand inferred types from closed
+Kotlin declarations (`SPC-0470`).
 
 ### Declaration targets
 
-The `target` module resolves declaration names against a read-only database snapshot. `resolve_target` accepts one-based line and Unicode scalar column positions (`path:line:column`), a file path and simple name (`path::Name`), a qualified type name (`a.b.Outer.Inner`), a member name (`a.b.Outer#member`), or a unique simple name. Parameter lists distinguish overloads, such as `a.b.Outer#member(int)`. The parser also accepts JVM parameter descriptors. Constructors use `<init>` as their simple and qualified member name. Paths are workspace-relative logical paths. Positions on package names return `NotFound`. Spaces in Kotlin escaped declaration names are significant; parameter-list whitespace is ignored.
+The `target` module resolves declaration names against a read-only
+database snapshot. `resolve_target` accepts one-based line and Unicode
+scalar column positions (`path:line:column`), a file path and simple
+name (`path::Name`), a qualified type name (`a.b.Outer.Inner`), a member
+name (`a.b.Outer#member`), or a unique simple name. Parameter lists
+distinguish overloads, such as `a.b.Outer#member(int)`. The parser also
+accepts JVM parameter descriptors. Constructors use `<init>` as their
+simple and qualified member name. Paths are workspace-relative logical
+paths. Positions on package names return `NotFound`. Spaces in Kotlin
+escaped declaration names are significant; parameter-list whitespace is
+ignored.
 
-A member name without parameters searches all matching member kinds. `#name@field` selects a field or enum constant, `#name@property` selects a Kotlin property, and `#name@property(ReceiverType)` selects an extension property by its receiver. These forms distinguish a field from a same-named method and overloaded extension properties.
+A member name without parameters searches all matching member kinds.
+`#name@field` selects a field or enum constant, `#name@property` selects
+a Kotlin property, and `#name@property(ReceiverType)` selects an
+extension property by its receiver. These forms distinguish a field from
+a same-named method and overloaded extension properties.
 
-Kotlin top-level functions and properties accept both package-qualified names and JVM facade member names, including custom `@file:JvmName` facades. Library metadata supplies the package and public multi-file facade aliases of declarations held by their part classes. JVM forwarding members resolve to their part declaration. Qualified library names are looked up in the class index irrespective of import-completion filtering.
+Kotlin top-level functions and properties accept both package-qualified
+names and JVM facade member names, including custom `@file:JvmName`
+facades. Library metadata supplies the package and public multi-file
+facade aliases of declarations held by their part classes. JVM
+forwarding members resolve to their part declaration. Qualified library
+names are looked up in the class index irrespective of import-completion
+filtering.
 
-Resolution is case-sensitive and reports zero, one, or all matching declarations. An ambiguous result carries the verified canonical target of each candidate. `canonical_target` selects a unique qualified source name or library binary name, adding a parameter list or member-kind selector as needed. Source declarations can fall back to a file-qualified name or position when their qualified name is ambiguous. If no supported spelling resolves uniquely, the service returns `TargetError::Unnameable` (REQ-0723–REQ-0726).
+Resolution is case-sensitive and reports zero, one, or all matching
+declarations. An ambiguous result carries the verified canonical target
+of each candidate. `canonical_target` selects a unique qualified source
+name or library binary name, adding a parameter list or member-kind
+selector as needed. Source declarations can fall back to a
+file-qualified name or position when their qualified name is ambiguous.
+If no supported spelling resolves uniquely, the service returns
+`TargetError::Unnameable` (REQ-0723–REQ-0726).
 
 ### Availability gating
 
-`vlie_salsa::AvailabilityLevel` defines four monotonically rising levels (`REQ-9891`, `REQ-9910`): `Lexical`, `OpenFilesParsed`, `FullyParsed`, and `FullSemantic`, stored outside Salsa so level changes invalidate no memos.
+`vlie_salsa::AvailabilityLevel` defines four monotonically rising levels
+(`REQ-9891`, `REQ-9910`): `Lexical`, `OpenFilesParsed`, `FullyParsed`,
+and `FullSemantic`, stored outside Salsa so level changes invalidate no
+memos.
 
-The LSP executor checks the method before taking a snapshot. Untracked service entry points read `db.availability()` and return successful partial answers immediately (`REQ-1226`, `REQ-1227`). Tracked queries never branch on this untracked value.
+The LSP executor checks the method before taking a snapshot. Untracked
+service entry points read `db.availability()` and return successful
+partial answers immediately (`REQ-1226`, `REQ-1227`). Tracked queries
+never branch on this untracked value.
 
 - At `Lexical`, progressive services return empty results.
-- At `OpenFilesParsed`, the open tree supplies declaration hover, local source signatures, syntax completion, lexical tokens and syntax diagnostics.
-- At `FullyParsed`, `symbol_at` resolves declarations and header names, hover includes written local types, signature help searches workspace declarations, tokens include outlines and diagnostics include resolution. Completion stays syntax-only.
-- At `FullSemantic`, the services can use expression inference, reference indexes, classpath candidates and the full diagnostic pipeline.
+- At `OpenFilesParsed`, the open tree supplies declaration hover, local
+  source signatures, syntax completion, lexical tokens and syntax
+  diagnostics.
+- At `FullyParsed`, `symbol_at` resolves declarations and header names,
+  hover includes written local types, signature help searches workspace
+  declarations, tokens include outlines and diagnostics include
+  resolution. Completion stays syntax-only.
+- At `FullSemantic`, the services can use expression inference,
+  reference indexes, classpath candidates and the full diagnostic
+  pipeline.
 
 ## Failure paths
 
-- **Cancellation**: Salsa signals cancellation by unwinding with `salsa::Cancelled`. Every `catch_unwind` inside `vlie-service` re-throws `salsa::Cancelled` (`fixes.rs::offered`, `inlay_hints.rs::body_hints`, `completion.rs::guarded`) so cancellation always propagates to the caller's executor (`vlie-lsp/src/executor.rs`) or analysis driver (`vlie-analysis/src/driver.rs`) and never turns into a silent partial result. A `Cancelled::PropagatedPanic` is a panic on another thread unless the revision was cancelled, so `completion::completion` probes `unwind_if_revision_cancelled` before treating it as a panic: a cancelled revision unwinds, otherwise the request answers its empty list.
-- **Typed domain errors**: Expected refusals return typed errors rather than panics — `RenameError` (`rename.rs`), `TransactionError` and `AdmitError` (`transaction.rs`), and `TextSearchError` (`text_search.rs`).
+- **Cancellation**: Salsa signals cancellation by unwinding with
+  `salsa::Cancelled`. Every `catch_unwind` inside `vlie-service`
+  re-throws `salsa::Cancelled` (`fixes.rs::offered`,
+  `inlay_hints.rs::body_hints`, `completion.rs::guarded`) so
+  cancellation always propagates to the caller's executor
+  (`vlie-lsp/src/executor.rs`) or analysis driver
+  (`vlie-analysis/src/driver.rs`) and never turns into a silent partial
+  result. A `Cancelled::PropagatedPanic` is a panic on another thread
+  unless the revision was cancelled, so `completion::completion` probes
+  `unwind_if_revision_cancelled` before treating it as a panic: a
+  cancelled revision unwinds, otherwise the request answers its empty
+  list.
+- **Typed domain errors**: Expected refusals return typed errors rather
+  than panics — `RenameError` (`rename.rs`), `TransactionError` and
+  `AdmitError` (`transaction.rs`), and `TextSearchError`
+  (`text_search.rs`).
 - **Local panic containment in `vlie-service`**:
-- `fixes::code_actions` wraps each `FixProvider` offer call in `catch_unwind`, logs a warning on panic, and returns actions from the remaining providers.
-- `completion::completion` catches non-cancellation panics, logs a warning, and returns an empty incomplete `Completions` at the cursor; `inline_completion` inherits the guard.
-- `inlay_hints::body_hints` catches non-cancellation panics per function body and returns an empty hint slice for that body.
-- **Diagnostic stage failures (`REQ-1228`, `SPC-0240`)**. The analysis composer returns the findings of completed stages and marks the report partial when a stage panics. The service scope gate preserves that flag when returning the full report. Cancellation unwinds to the driver.
-- **Request and unit boundaries outside `vlie-service`**. The LSP executor converts a panic that escapes a request to LSP `InternalError`. The analysis driver reports panics outside diagnostic stages as partial file reports (`REQ-9888`).
+- `fixes::code_actions` wraps each `FixProvider` offer call in
+  `catch_unwind`, logs a warning on panic, and returns actions from the
+  remaining providers.
+- `completion::completion` catches non-cancellation panics, logs a
+  warning, and returns an empty incomplete `Completions` at the cursor;
+  `inline_completion` inherits the guard.
+- `inlay_hints::body_hints` catches non-cancellation panics per function
+  body and returns an empty hint slice for that body.
+- **Diagnostic stage failures (`REQ-1228`, `SPC-0240`)**. The analysis
+  composer returns the findings of completed stages and marks the report
+  partial when a stage panics. The service scope gate preserves that
+  flag when returning the full report. Cancellation unwinds to the
+  driver.
+- **Request and unit boundaries outside `vlie-service`**. The LSP
+  executor converts a panic that escapes a request to LSP
+  `InternalError`. The analysis driver reports panics outside diagnostic
+  stages as partial file reports (`REQ-9888`).

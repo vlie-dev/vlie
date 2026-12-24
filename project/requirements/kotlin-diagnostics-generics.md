@@ -12,9 +12,13 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInlineIsFlagged.kt, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedWithoutInlineIsFlagged.kt,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin type parameter is marked reified and its enclosing function is not inline, the syntax analysis MUST report K09001 ReifiedWithoutInline.
+When a Kotlin type parameter is marked reified and its enclosing
+function is not inline, the syntax analysis MUST report K09001
+ReifiedWithoutInline.
 
 ## REQ-6002
 
@@ -22,9 +26,13 @@ When a Kotlin type parameter is marked reified and its enclosing function is not
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnMapIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnUserTypeIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnMapIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/WrongArityOnUserTypeIsFlagged.kt]
 
-When a written Kotlin type whose base resolves supplies a number of type arguments different from the base's declared type parameters, the semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
+When a written Kotlin type whose base resolves supplies a number of type
+arguments different from the base's declared type parameters, the
+semantic analysis MUST report K09002 WrongNumberOfTypeArguments.
 
 ## REQ-6003
 
@@ -32,9 +40,14 @@ When a written Kotlin type whose base resolves supplies a number of type argumen
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/OuterClassTypeArguments.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeArgumentsOnNonGenericIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/OuterClassTypeArguments.kt]
 
-When Kotlin type arguments are written on a base that resolves to a non-generic classifier, the semantic analysis MUST report K09003 TypeArgumentsNotAllowed. It MUST also report type arguments of an outer class written before a nested class that isn't `inner`.
+When Kotlin type arguments are written on a base that resolves to a
+non-generic classifier, the semantic analysis MUST report K09003
+TypeArgumentsNotAllowed. It MUST also report type arguments of an outer
+class written before a nested class that isn't `inner`.
 
 ## REQ-6004
 
@@ -42,9 +55,13 @@ When Kotlin type arguments are written on a base that resolves to a non-generic 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnExtensionPropertyTypeParameterIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnFunctionTypeParameterIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnExtensionPropertyTypeParameterIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/VarianceOnFunctionTypeParameterIsFlagged.kt]
 
-When an in or out variance modifier appears on a type parameter whose nearest declaration is a Kotlin function or property, the syntax analysis MUST report K09004 VarianceOnTypeParameterNotAllowed.
+When an in or out variance modifier appears on a type parameter whose
+nearest declaration is a Kotlin function or property, the syntax
+analysis MUST report K09004 VarianceOnTypeParameterNotAllowed.
 
 ## REQ-6005
 
@@ -52,9 +69,13 @@ When an in or out variance modifier appears on a type parameter whose nearest de
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/LocalVarWithMultipleTypeParametersIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/LocalVariableWithTypeParametersIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/LocalVarWithMultipleTypeParametersIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/LocalVariableWithTypeParametersIsFlagged.kt]
 
-When a Kotlin local variable declared as a block statement has a type-parameter list, the syntax analysis MUST report K09005 LocalVariableWithTypeParameters.
+When a Kotlin local variable declared as a block statement has a
+type-parameter list, the syntax analysis MUST report K09005
+LocalVariableWithTypeParameters.
 
 ## REQ-6006
 
@@ -62,9 +83,14 @@ When a Kotlin local variable declared as a block statement has a type-parameter 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedInWhereClauseIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedOnSecondArgIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedInWhereClauseIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundViolatedOnSecondArgIsFlagged.kt]
 
-When a resolved Kotlin type argument is not a subtype of the resolved declared bound of its type parameter, the semantic analysis MUST report K09006 UpperBoundViolated.
+When a resolved Kotlin type argument is not a subtype of the resolved
+declared bound of its type parameter, the semantic analysis MUST report
+K09006 UpperBoundViolated.
 
 ## REQ-6007
 
@@ -72,9 +98,13 @@ When a resolved Kotlin type argument is not a subtype of the resolved declared b
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflictInParamOutUse.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflictOutParamInUse.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflictInParamOutUse.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ProjectionConflictOutParamInUse.kt]
 
-When a Kotlin use-site in projection targets a declared-out type parameter, or an out projection targets a declared-in one, the semantic analysis MUST report K09007 ProjectionConflict.
+When a Kotlin use-site in projection targets a declared-out type
+parameter, or an out projection targets a declared-in one, the semantic
+analysis MUST report K09007 ProjectionConflict.
 
 ## REQ-6008
 
@@ -82,9 +112,14 @@ When a Kotlin use-site in projection targets a declared-out type parameter, or a
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsAmongMultipleTypeParamsIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsOnClassTypeParamIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsOnFunctionTypeParamIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsAmongMultipleTypeParamsIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsOnClassTypeParamIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TwoClassBoundsOnFunctionTypeParamIsFlagged.kt]
 
-When more than one upper bound of a Kotlin type parameter resolves to a class rather than an interface, the semantic analysis MUST report K09008 ConflictingUpperBounds.
+When more than one upper bound of a Kotlin type parameter resolves to a
+class rather than an interface, the semantic analysis MUST report K09008
+ConflictingUpperBounds.
 
 ## REQ-6009
 
@@ -92,9 +127,14 @@ When more than one upper bound of a Kotlin type parameter resolves to a class ra
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/DirectCyclicTypeParameterBoundIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/IndirectCyclicTypeParameterBoundIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/SelfCyclicTypeParameterBoundIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/DirectCyclicTypeParameterBoundIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/IndirectCyclicTypeParameterBoundIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/SelfCyclicTypeParameterBoundIsFlagged.kt]
 
-When a chain of Kotlin type-parameter bounds naming sibling type parameters returns to its starting parameter, the semantic analysis MUST report K09009 CyclicUpperBound.
+When a chain of Kotlin type-parameter bounds naming sibling type
+parameters returns to its starting parameter, the semantic analysis MUST
+report K09009 CyclicUpperBound.
 
 ## REQ-6010
 
@@ -102,9 +142,14 @@ When a chain of Kotlin type-parameter bounds naming sibling type parameters retu
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintMixedMatchedAndUnmatchedIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintNotATypeParameterOnClassIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintNotATypeParameterOnFunctionIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintMixedMatchedAndUnmatchedIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintNotATypeParameterOnClassIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NameInConstraintNotATypeParameterOnFunctionIsFlagged.kt]
 
-When a Kotlin where-clause constraint names an identifier that is not one of the declaration's own type parameters, the semantic analysis MUST report K09010 NameInConstraintIsNotATypeParameter.
+When a Kotlin where-clause constraint names an identifier that is not
+one of the declaration's own type parameters, the semantic analysis MUST
+report K09010 NameInConstraintIsNotATypeParameter.
 
 ## REQ-6011
 
@@ -112,9 +157,14 @@ When a Kotlin where-clause constraint names an identifier that is not one of the
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBoundIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalInterfaceBoundIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/ClassBoundedByTypeParameterWithAdditionalBoundIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalBoundIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/BoundedByTypeParameterWithAdditionalInterfaceBoundIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ClassBoundedByTypeParameterWithAdditionalBoundIsFlagged.kt]
 
-When a Kotlin type parameter bounded by a sibling type parameter declares any further bound, the semantic analysis MUST report K09011 BoundedByTypeParameterWithAdditionalBounds.
+When a Kotlin type parameter bounded by a sibling type parameter
+declares any further bound, the semantic analysis MUST report K09011
+BoundedByTypeParameterWithAdditionalBounds.
 
 ## REQ-6012
 
@@ -122,9 +172,14 @@ When a Kotlin type parameter bounded by a sibling type parameter declares any fu
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeAmongMultipleBoundsIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeOnClassIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeOnFunctionIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeAmongMultipleBoundsIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeOnClassIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/UpperBoundIsExtensionFunctionTypeOnFunctionIsFlagged.kt]
 
-When a Kotlin type parameter's upper bound is an extension function type, the semantic analysis MUST report K09012 UpperBoundIsExtensionFunctionType.
+When a Kotlin type parameter's upper bound is an extension function
+type, the semantic analysis MUST report K09012
+UpperBoundIsExtensionFunctionType.
 
 ## REQ-6013
 
@@ -132,9 +187,14 @@ When a Kotlin type parameter's upper bound is an extension function type, the se
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassOnPropertyIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassViaImportIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassOnPropertyIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NullableTypeArgumentToKClassViaImportIsFlagged.kt]
 
-When the single type argument of a written kotlin.reflect.KClass type is nullable, the semantic analysis MUST report K09013 NullableTypeParameterInKClassSignature.
+When the single type argument of a written kotlin.reflect.KClass type is
+nullable, the semantic analysis MUST report K09013
+NullableTypeParameterInKClassSignature.
 
 ## REQ-6014
 
@@ -142,9 +202,14 @@ When the single type argument of a written kotlin.reflect.KClass type is nullabl
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClauseNestedTryIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClauseOnClassMethodIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClauseOnFunctionIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClauseNestedTryIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClauseOnClassMethodIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterInCatchClauseOnFunctionIsFlagged.kt]
 
-When a Kotlin catch clause's exception type is a type parameter of an enclosing class or function, the semantic analysis MUST report K09014 TypeParameterInCatchClause.
+When a Kotlin catch clause's exception type is a type parameter of an
+enclosing class or function, the semantic analysis MUST report K09014
+TypeParameterInCatchClause.
 
 ## REQ-6015
 
@@ -152,9 +217,14 @@ When a Kotlin catch clause's exception type is a type parameter of an enclosing 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionPropertyReceiverIsOuterTypeParamIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsOuterTypeParamIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/NamedCompanionExtensionReceiverIsOuterTypeParamIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionPropertyReceiverIsOuterTypeParamIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/CompanionExtensionReceiverIsOuterTypeParamIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/NamedCompanionExtensionReceiverIsOuterTypeParamIsFlagged.kt]
 
-When an extension function or property in a Kotlin companion object has the outer class's type parameter as its receiver type, the semantic analysis MUST report K09015 CompanionExtensionReceiverIsTypeParameter.
+When an extension function or property in a Kotlin companion object has
+the outer class's type parameter as its receiver type, the semantic
+analysis MUST report K09015 CompanionExtensionReceiverIsTypeParameter.
 
 ## REQ-6016
 
@@ -162,9 +232,16 @@ When an extension function or property in a Kotlin companion object has the oute
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/ClassTypeParameterUsedInMethodBodyIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterUsedAsArgumentIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterUsedAsReceiverIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedClassLiteral.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/ClassTypeParameterUsedInMethodBodyIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterUsedAsArgumentIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TypeParameterUsedAsReceiverIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/ReifiedClassLiteral.kt]
 
-When a bare name in a Kotlin function body, alone or as a dot receiver, names an enclosing type parameter and no nearer local or parameter, the type inference MUST report K09016 TypeParameterNotAValue. `T::class` of a `reified` type parameter MUST NOT be reported.
+When a bare name in a Kotlin function body, alone or as a dot receiver,
+names an enclosing type parameter and no nearer local or parameter, the
+type inference MUST report K09016 TypeParameterNotAValue. `T::class` of
+a `reified` type parameter MUST NOT be reported.
 
 ## REQ-6017
 
@@ -172,9 +249,17 @@ When a bare name in a Kotlin function body, alone or as a dot receiver, names an
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaInterfaceIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaSuperclassIsFlagged.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/TripleNestedSelfReferenceIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaInterfaceIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/DoubledSelfReferenceViaSuperclassIsFlagged.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/TripleNestedSelfReferenceIsFlagged.kt]
 
-When a Kotlin class's supertype clause references the class itself with one of its type parameters wrapped in a further type application, the semantic analysis MUST report K09017 ExpansiveInheritance. The analyzer MUST NOT report K09017 for the curiously recurring generic pattern where the type parameter is passed without further wrapping, such as `abstract class Node<T>: Comparable<Node<T>>`.
+When a Kotlin class's supertype clause references the class itself with
+one of its type parameters wrapped in a further type application, the
+semantic analysis MUST report K09017 ExpansiveInheritance. The analyzer
+MUST NOT report K09017 for the curiously recurring generic pattern where
+the type parameter is passed without further wrapping, such as
+`abstract class Node<T>: Comparable<Node<T>>`.
 
 ## REQ-6041
 
@@ -182,6 +267,11 @@ When a Kotlin class's supertype clause references the class itself with one of i
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionInParamInUse.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionOutParamOutUse.kt, tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedByComment.kt]
+- tests:
+  [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionInParamInUse.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionOutParamOutUse.kt,
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedByComment.kt]
 
-When a Kotlin use-site projection repeats the declared in or out variance of its type parameter, the semantic analysis MUST report the warning K09018 RedundantProjection.
+When a Kotlin use-site projection repeats the declared in or out
+variance of its type parameter, the semantic analysis MUST report the
+warning K09018 RedundantProjection.

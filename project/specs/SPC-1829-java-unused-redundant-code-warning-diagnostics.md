@@ -21,29 +21,55 @@ states:
 
 ## Status
 
-- **Implemented codes:** 6 (`J29001`–`J29006`) — all `Warning` level and off by default (`empty`, `cast`, `-XDfind=diamond`, `-XDfind=local`, `-XDfind=lambda`, and `-XDfind=method`).
+- **Implemented codes:** 6 (`J29001`–`J29006`) — all `Warning` level and
+  off by default (`empty`, `cast`, `-XDfind=diamond`, `-XDfind=local`,
+  `-XDfind=lambda`, and `-XDfind=method`).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-parser` (`EmptyIfBody` in `crates/vlie-parser/src/analysis/java/lint.rs` for `J29001`).
-- `vlie-infer` (`check_lints` post-pass in `crates/vlie-infer/src/walk/lint.rs` for `J29002`, `J29003`, `J29004`, and `J29006`).
-- `vlie-analysis` (`PotentialLambdaCheck` in `crates/vlie-analysis/src/semantic/java/redundant.rs` for `J29005`).
+- `vlie-parser` (`EmptyIfBody` in
+  `crates/vlie-parser/src/analysis/java/lint.rs` for `J29001`).
+- `vlie-infer` (`check_lints` post-pass in
+  `crates/vlie-infer/src/walk/lint.rs` for `J29002`, `J29003`, `J29004`,
+  and `J29006`).
+- `vlie-analysis` (`PotentialLambdaCheck` in
+  `crates/vlie-analysis/src/semantic/java/redundant.rs` for `J29005`).
 
 ## Scope
 
-Theme `29` holds the Java diagnostics (`J29001`–`J29006`) that mirror javac 25's warnings about unused or redundant code, such as empty `if` bodies, redundant casts, and `-XDfind` simplification opportunities. Advisory checks for unused or redundant code that javac does not report belong to themes `50`–`52` (unused code, redundant declarations, and redundant syntax and qualifiers). The whole-catalog contract is defined in `SPC-1000`.
+Theme `29` holds the Java diagnostics (`J29001`–`J29006`) that mirror
+javac 25's warnings about unused or redundant code, such as empty `if`
+bodies, redundant casts, and `-XDfind` simplification opportunities.
+Advisory checks for unused or redundant code that javac does not report
+belong to themes `50`–`52` (unused code, redundant declarations, and
+redundant syntax and qualifiers). The whole-catalog contract is defined
+in `SPC-1000`.
 
 ## Boundary
 
-- **Suppression:** A warning in this theme is silenced by its code or by its javac lint category in `@SuppressWarnings` (`SPC-0240`).
-- **Default state and `-Xlint` activation:** `J29001` (`empty`) and `J29002` (`cast`) are off by default and enabled when the compilation's `-Xlint` options enable their category or when configuration names the code (`SPC-1000`).
-- **Hidden `-XDfind` options:** `J29003`–`J29006` mirror javac's four analyzer findings reported only under `-XDfind`, each carrying its `-XDfind=<mode>` category and off by default (`SPC-1000`). A compilation passing `-XDfind=mode(,mode)*` in its compiler arguments enables the corresponding codes (`all` enables every mode; `-mode` removes one, matching javac's `Analyzer.AnalyzerMode.getAnalyzerModes`), unless configuration turns a code off (REQ-6809).
-- **Conservative `-XDfind` reporting:** For `J29003`–`J29006`, Vlie reports only the shapes where it can prove that rewriting to the shorter form preserves types.
+- **Suppression:** A warning in this theme is silenced by its code or by
+  its javac lint category in `@SuppressWarnings` (`SPC-0240`).
+- **Default state and `-Xlint` activation:** `J29001` (`empty`) and
+  `J29002` (`cast`) are off by default and enabled when the
+  compilation's `-Xlint` options enable their category or when
+  configuration names the code (`SPC-1000`).
+- **Hidden `-XDfind` options:** `J29003`–`J29006` mirror javac's four
+  analyzer findings reported only under `-XDfind`, each carrying its
+  `-XDfind=<mode>` category and off by default (`SPC-1000`). A
+  compilation passing `-XDfind=mode(,mode)*` in its compiler arguments
+  enables the corresponding codes (`all` enables every mode; `-mode`
+  removes one, matching javac's
+  `Analyzer.AnalyzerMode.getAnalyzerModes`), unless configuration turns
+  a code off (REQ-6809).
+- **Conservative `-XDfind` reporting:** For `J29003`–`J29006`, Vlie
+  reports only the shapes where it can prove that rewriting to the
+  shorter form preserves types.
 
 ## Behaviour
 
 ### Kind
 
-Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning and takes javac 25's default state and lint category (SPC-1000).
+Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning
+and takes javac 25's default state and lint category (SPC-1000).
 
 ### Summary
 
@@ -58,33 +84,84 @@ Compiler rule. Every diagnostic in this theme mirrors a javac 25 warning and tak
 
 ### J29001 EmptyIfBody
 
-An `IF_STMT` whose `then` statement is an `EMPTY_STMT` and that has no `else` branch fires at the semicolon (REQ-5290, JLS 14.9). An `if` with an `else` branch or a block `{}` never fires, matching javac. The CST validator check `EmptyIfBody` runs only when the code is enabled. Level: Warning. Stage: CST validator (`vlie-parser`). Lint: `empty` (off by default). javac ref: `compiler.warn.empty.if`. Message: `"This 'if' controls only an empty statement, so the condition does nothing. Remove the ';' or the 'if'."`
+An `IF_STMT` whose `then` statement is an `EMPTY_STMT` and that has no
+`else` branch fires at the semicolon (REQ-5290, JLS 14.9). An `if` with
+an `else` branch or a block `{}` never fires, matching javac. The CST
+validator check `EmptyIfBody` runs only when the code is enabled. Level:
+Warning. Stage: CST validator (`vlie-parser`). Lint: `empty` (off by
+default). javac ref: `compiler.warn.empty.if`. Message:
+`"This 'if' controls only an empty statement, so the condition does nothing. Remove the ';' or the 'if'."`
 
 ### J29002 RedundantCast
 
-A cast directly on a signature-polymorphic invocation never fires, even when the method has a fixed result type (`REQ-5291`).
+A cast directly on a signature-polymorphic invocation never fires, even
+when the method has a fixed result type (`REQ-5291`).
 
-A cast whose operand's inferred type equals the cast's target type (with a literal counting as its own primitive type) fires at the cast, tagged `Unnecessary` (REQ-5291, JLS 15.16). The operand's type is its captured type (REQ-6845), matching javac's `Check.checkRedundantCast`, so casting a wildcard-typed value or a member read through a wildcard receiver never fires. An unchecked invocation whose result type is erased converts when cast back to a type variable, so it never fires (REQ-5797). Type comparison ignores nullness annotations (which Java's type system does not model, so a type argument annotated `@Nullable` matches `Types.isSameType`), while a cast whose own target type carries a type annotation — such as `(Iterable<@NonNull E>)` — never fires, matching `Check.checkRedundantCast`'s `ignoreAnnotatedCasts` (REQ-5291). Widening casts, narrowing casts, and casts on lambdas or method references (which supply a target type) never fire. Level: Warning. Tag: `Unnecessary`. Stage: type inference post-pass (`vlie-infer`). Lint: `cast` (off by default). javac ref: `compiler.warn.redundant.cast`. Message: `"This cast to '{0}' is redundant: the expression already has that type. Remove it."`
+A cast whose operand's inferred type equals the cast's target type (with
+a literal counting as its own primitive type) fires at the cast, tagged
+`Unnecessary` (REQ-5291, JLS 15.16). The operand's type is its captured
+type (REQ-6845), matching javac's `Check.checkRedundantCast`, so casting
+a wildcard-typed value or a member read through a wildcard receiver
+never fires. An unchecked invocation whose result type is erased
+converts when cast back to a type variable, so it never fires
+(REQ-5797). Type comparison ignores nullness annotations (which Java's
+type system does not model, so a type argument annotated `@Nullable`
+matches `Types.isSameType`), while a cast whose own target type carries
+a type annotation — such as `(Iterable<@NonNull E>)` — never fires,
+matching `Check.checkRedundantCast`'s `ignoreAnnotatedCasts` (REQ-5291).
+Widening casts, narrowing casts, and casts on lambdas or method
+references (which supply a target type) never fire. Level: Warning. Tag:
+`Unnecessary`. Stage: type inference post-pass (`vlie-infer`). Lint:
+`cast` (off by default). javac ref: `compiler.warn.redundant.cast`.
+Message:
+`"This cast to '{0}' is redundant: the expression already has that type. Remove it."`
 
 ### J29003 RedundantDiamondArguments
 
-A class instance creation without a class body whose explicit type arguments (none a wildcard) produce the exact assignment target type fires at the creation (REQ-5486, JLS 15.9.1). Level: Warning. Tag: `Unnecessary`. Stage: type inference post-pass (`vlie-infer`). Lint: `-XDfind=diamond` (off by default). javac ref: `compiler.warn.diamond.redundant.args`. Message: `"These type arguments are the ones a diamond '<>' infers from the target. Write '<>' instead."`
+A class instance creation without a class body whose explicit type
+arguments (none a wildcard) produce the exact assignment target type
+fires at the creation (REQ-5486, JLS 15.9.1). Level: Warning. Tag:
+`Unnecessary`. Stage: type inference post-pass (`vlie-infer`). Lint:
+`-XDfind=diamond` (off by default). javac ref:
+`compiler.warn.diamond.redundant.args`. Message:
+`"These type arguments are the ones a diamond '<>' infers from the target. Write '<>' instead."`
 
 ### J29004 RedundantLocalType
 
-A single-variable local declaration whose declared type equals its initializer's type — where the initializer is a non-`null` literal, name, field access, binary operation, cast, or class instance creation with explicit type arguments — fires at the variable's name (REQ-5487, JLS 14.4.1). Level: Warning. Tag: `Unnecessary`. Stage: type inference post-pass (`vlie-infer`). Lint: `-XDfind=local` (off by default). javac ref: `compiler.warn.local.redundant.type`. Message: `"This variable's type is its initializer's own. Declare it with 'var' instead."`
+A single-variable local declaration whose declared type equals its
+initializer's type — where the initializer is a non-`null` literal,
+name, field access, binary operation, cast, or class instance creation
+with explicit type arguments — fires at the variable's name (REQ-5487,
+JLS 14.4.1). Level: Warning. Tag: `Unnecessary`. Stage: type inference
+post-pass (`vlie-infer`). Lint: `-XDfind=local` (off by default). javac
+ref: `compiler.warn.local.redundant.type`. Message:
+`"This variable's type is its initializer's own. Declare it with 'var' instead."`
 
 ### J29005 AnonymousClassCouldBeLambda
 
-An anonymous class implementing a functional interface whose body declares a single non-generic method and nothing else, without referencing `this` or `super`, fires at the class body (REQ-5488, JLS 15.27). Level: Warning. Stage: semantic validator (`vlie-analysis`). Lint: `-XDfind=lambda` (off by default). javac ref: `compiler.warn.potential.lambda.found`. Message: `"This anonymous class only implements the one method of functional interface '{0}'. Write a lambda instead."`
+An anonymous class implementing a functional interface whose body
+declares a single non-generic method and nothing else, without
+referencing `this` or `super`, fires at the class body (REQ-5488, JLS
+15.27). Level: Warning. Stage: semantic validator (`vlie-analysis`).
+Lint: `-XDfind=lambda` (off by default). javac ref:
+`compiler.warn.potential.lambda.found`. Message:
+`"This anonymous class only implements the one method of functional interface '{0}'. Write a lambda instead."`
 
 ### J29006 RedundantMethodTypeArguments
 
-A fixed-arity invocation of a generic method whose explicit type arguments are inferred identically from non-poly arguments matching each type parameter's parameter types fires at the invocation (REQ-6756, JLS 18.5.1). Level: Warning. Tag: `Unnecessary`. Stage: type inference post-pass (`vlie-infer`). Lint: `-XDfind=method` (off by default). javac ref: `compiler.warn.method.redundant.typeargs`. Message: `"These type arguments are the ones inference infers from the call's arguments. Remove them."`
+A fixed-arity invocation of a generic method whose explicit type
+arguments are inferred identically from non-poly arguments matching each
+type parameter's parameter types fires at the invocation (REQ-6756, JLS
+18.5.1). Level: Warning. Tag: `Unnecessary`. Stage: type inference
+post-pass (`vlie-infer`). Lint: `-XDfind=method` (off by default). javac
+ref: `compiler.warn.method.redundant.typeargs`. Message:
+`"These type arguments are the ones inference infers from the call's arguments. Remove them."`
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                          | What the fixture shows                                                                                                                                                                                                                                 |
 | -------- | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

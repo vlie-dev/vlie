@@ -28,36 +28,101 @@ states:
 | Implementation | Implemented                                                                             |
 | Owning modules | `crates/vlie-service/src/lenses.rs`, `crates/vlie-lsp/src/{lenses,commands,actions}.rs` |
 
-Reference and implementation code lenses (Java and Kotlin), lazy `codeLens/resolve`, `workspace/codeLens/refresh`, the single command registry (`workspace/executeCommand`), and server-applied edits (`workspace/applyEdit`) via `vlie.applyCodeAction` are all implemented.
+Reference and implementation code lenses (Java and Kotlin), lazy
+`codeLens/resolve`, `workspace/codeLens/refresh`, the single command
+registry (`workspace/executeCommand`), and server-applied edits
+(`workspace/applyEdit`) via `vlie.applyCodeAction` are all implemented.
 
 ## Scope
 
-This specification defines the code lenses `vlie-lsp` displays above Java and Kotlin declarations, the commands advertised through `executeCommandProvider` and dispatched by `workspace/executeCommand`, and how editing commands apply workspace edits through the client. Reference and implementation search semantics live in `SPC-0280` and `SPC-0290`, code actions in `SPC-0370`, and window prompts/notifications in `SPC-0264`.
+This specification defines the code lenses `vlie-lsp` displays above
+Java and Kotlin declarations, the commands advertised through
+`executeCommandProvider` and dispatched by `workspace/executeCommand`,
+and how editing commands apply workspace edits through the client.
+Reference and implementation search semantics live in `SPC-0280` and
+`SPC-0290`, code actions in `SPC-0370`, and window prompts/notifications
+in `SPC-0264`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
 ### Code lenses (`vlie_service::lenses`, `vlie_lsp::lenses`)
 
-- **Registration**: `textDocument/codeLens` (with `resolveProvider: true`) registers at `FullSemantic` (`crates/vlie-lsp/src/registration.rs`). Library documents return an empty list because external uses of library declarations are not indexed.
-- **References lens (`REQ-9837`)**: Placed on the declaration name range of every class, interface, enum, record, annotation, object, method, Kotlin top-level function, constructor, field, and Kotlin property; resolves via `find_references(db, &symbol, false)`.
+- **Registration**: `textDocument/codeLens` (with
+  `resolveProvider: true`) registers at `FullSemantic`
+  (`crates/vlie-lsp/src/registration.rs`). Library documents return an
+  empty list because external uses of library declarations are not
+  indexed.
+- **References lens (`REQ-9837`)**: Placed on the declaration name range
+  of every class, interface, enum, record, annotation, object, method,
+  Kotlin top-level function, constructor, field, and Kotlin property;
+  resolves via `find_references(db, &symbol, false)`.
 - **Implementations lens (`REQ-9939`)**:
-- Always shown (even at count `0`) on declarations that must be implemented: interfaces (`Interface`, `FunInterface`), `abstract` or `sealed` classes, `abstract` methods/properties, and non-`static`, non-`private` interface members, because `0` is informative when an implementation is required.
-- Shown only when at least one implementation/override exists (`vlie_service::implementation::is_implemented`) on optionally overridable declarations: non-`final` Java classes/methods, Kotlin `open` classes/methods/properties, and non-`final` Kotlin `override` methods/properties inside extendable classes. An implementation is whatever go to implementation returns, so the `actual`s of an `expect` declaration count (`SPC-0280`). Nearly every Java class and method is overridable, so displaying `0 implementations` above each would bury useful counts.
+- Always shown (even at count `0`) on declarations that must be
+  implemented: interfaces (`Interface`, `FunInterface`), `abstract` or
+  `sealed` classes, `abstract` methods/properties, and non-`static`,
+  non-`private` interface members, because `0` is informative when an
+  implementation is required.
+- Shown only when at least one implementation/override exists
+  (`vlie_service::implementation::is_implemented`) on optionally
+  overridable declarations: non-`final` Java classes/methods, Kotlin
+  `open` classes/methods/properties, and non-`final` Kotlin `override`
+  methods/properties inside extendable classes. An implementation is
+  whatever go to implementation returns, so the `actual`s of an `expect`
+  declaration count (`SPC-0280`). Nearly every Java class and method is
+  overridable, so displaying `0 implementations` above each would bury
+  useful counts.
 - **Lazy vs. eager counting (`REQ-9839`, `REQ-9841`)**:
-- When the client declares `codeLens.resolveSupport` for `command` (`Negotiated::code_lens_resolve_command`), `textDocument/codeLens` returns each lens with its `range` and a `ResolveData` payload (`ResolveItem::Lens { symbol: SymbolId, counts: LensKind }`), and `codeLens/resolve` computes the locations and attaches the command. Lazy resolution avoids running hundreds of workspace searches before rendering a large file.
-- Otherwise, `textDocument/codeLens` computes counts eagerly in the initial response.
-- Every resolved lens attaches command `vlie.showReferences` with title `"<N> reference(s)"` or `"<N> implementation(s)"`, a descriptive `tooltip`, and arguments `[documentUri, rangeStart, locations]`. Locations that `Converter` cannot map are skipped and logged so the displayed count matches the shown list.
-- **Resolve after edits (`REQ-9942`)**: `codeLens/resolve` reads the lens's document through `on_document`. When the content hash matches the payload, it computes the current count directly. After an edit, the `SymbolId` must resolve and the current list from `vlie_service::lenses::code_lenses` must contain that symbol at the lens's range in the negotiated position encoding. Otherwise the server returns `-32801 ContentModified` and the client requests a fresh lens list. The [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs) `code_lens_resolve_checks_the_declaration_range_after_edits` covers moved and deleted declarations and edits that preserve the range.
-- **Refresh (`REQ-9840`)**: `vlie_lsp::refresh::Refresh` sends `workspace/codeLens/refresh` (coalesced over 50 ms) after `Cause::Indexed`, `Cause::ConfigurationChanged`, `Cause::FilesChanged`, `Cause::DeclarationsChanged`, and `Cause::UsagesCollected` (when background usage collection installs changed counts or persisted handles). Plain body keystrokes do not trigger a refresh.
-- **Run and debug lenses out of scope**: Run and debug lenses for `main` entry points and tests are out of scope because Vlie does not run a JVM or build tool; editor integrations own those lenses.
+- When the client declares `codeLens.resolveSupport` for `command`
+  (`Negotiated::code_lens_resolve_command`), `textDocument/codeLens`
+  returns each lens with its `range` and a `ResolveData` payload
+  (`ResolveItem::Lens { symbol: SymbolId, counts: LensKind }`), and
+  `codeLens/resolve` computes the locations and attaches the command.
+  Lazy resolution avoids running hundreds of workspace searches before
+  rendering a large file.
+- Otherwise, `textDocument/codeLens` computes counts eagerly in the
+  initial response.
+- Every resolved lens attaches command `vlie.showReferences` with title
+  `"<N> reference(s)"` or `"<N> implementation(s)"`, a descriptive
+  `tooltip`, and arguments `[documentUri, rangeStart, locations]`.
+  Locations that `Converter` cannot map are skipped and logged so the
+  displayed count matches the shown list.
+- **Resolve after edits (`REQ-9942`)**: `codeLens/resolve` reads the
+  lens's document through `on_document`. When the content hash matches
+  the payload, it computes the current count directly. After an edit,
+  the `SymbolId` must resolve and the current list from
+  `vlie_service::lenses::code_lenses` must contain that symbol at the
+  lens's range in the negotiated position encoding. Otherwise the server
+  returns `-32801 ContentModified` and the client requests a fresh lens
+  list. The
+  [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
+  `code_lens_resolve_checks_the_declaration_range_after_edits` covers
+  moved and deleted declarations and edits that preserve the range.
+- **Refresh (`REQ-9840`)**: `vlie_lsp::refresh::Refresh` sends
+  `workspace/codeLens/refresh` (coalesced over 50 ms) after
+  `Cause::Indexed`, `Cause::ConfigurationChanged`,
+  `Cause::FilesChanged`, `Cause::DeclarationsChanged`, and
+  `Cause::UsagesCollected` (when background usage collection installs
+  changed counts or persisted handles). Plain body keystrokes do not
+  trigger a refresh.
+- **Run and debug lenses out of scope**: Run and debug lenses for `main`
+  entry points and tests are out of scope because Vlie does not run a
+  JVM or build tool; editor integrations own those lenses.
 
 ### Command registry (`crates/vlie-lsp/src/commands.rs`, `REQ-9870`)
 
-`executeCommandProvider` advertises the exact `COMMANDS` table that `workspace/executeCommand` dispatches; any unregistered command name returns `-32602 InvalidParams`. Editor-specific commands belong to each editor integration under `editors/<editor>/`, not to `vlie-lsp`'s command registry.
+`executeCommandProvider` advertises the exact `COMMANDS` table that
+`workspace/executeCommand` dispatches; any unregistered command name
+returns `-32602 InvalidParams`. Editor-specific commands belong to each
+editor integration under `editors/<editor>/`, not to `vlie-lsp`'s
+command registry.
 
 | Command                    | Arguments                    | Behavior                                                                                                                                                                                                                                                                                                             |
 | -------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -69,17 +134,29 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 | `vlie.applyCodeAction`     | `[ResolveData]`              | Recomputes the validated edit on the current document and sends `workspace/applyEdit` (`REQ-9941`)                                                                                                                                                                                                                   |
 | `vlie.completion.accepted` | `[SymbolId]`                 | Records the symbol in the session recency list (`SPC-0300`) and returns `null`; a missing or malformed argument is refused with `InvalidParams`.                                                                                                                                                                     |
 
-The main-loop handler for `RestartRequested` calls `ServerState::reload` (`REQ-1305`).
+The main-loop handler for `RestartRequested` calls `ServerState::reload`
+(`REQ-1305`).
 
 ### Server-applied edits (`crates/vlie-lsp/src/actions.rs::apply`, `REQ-9871`, `REQ-9872`)
 
-`vlie.applyCodeAction` supports clients that cannot resolve `CodeAction.edit` lazily via `codeAction/resolve` (`REQ-9941`):
+`vlie.applyCodeAction` supports clients that cannot resolve
+`CodeAction.edit` lazily via `codeAction/resolve` (`REQ-9941`):
 
-- Before `FullSemantic`, a valid command returns `null` without sending an edit (`REQ-8807`).
-- Uses the same current-document checks as `codeAction/resolve` (`SPC-0370`). A quick fix follows its diagnostic anchor, a source action matches by kind and title, and a rewrite follows its method symbol. A stale target returns `-32801 ContentModified`.
-- Builds a validated `RefactoringTransaction`, converts it to an LSP `WorkspaceEdit`, and sends `workspace/applyEdit` labeled with the action's title.
-- Sets `metadata: { isRefactoring: true }` when the action kind is a refactoring (`ActionKind::is_refactoring`) and the client declares `workspaceEdit.metadataSupport` (`REQ-9872`).
-- If the client responds with `applied: false`, notifies the user through `window/showMessage` (`Error`) including the client's `failureReason` (`REQ-9871`).
+- Before `FullSemantic`, a valid command returns `null` without sending
+  an edit (`REQ-8807`).
+- Uses the same current-document checks as `codeAction/resolve`
+  (`SPC-0370`). A quick fix follows its diagnostic anchor, a source
+  action matches by kind and title, and a rewrite follows its method
+  symbol. A stale target returns `-32801 ContentModified`.
+- Builds a validated `RefactoringTransaction`, converts it to an LSP
+  `WorkspaceEdit`, and sends `workspace/applyEdit` labeled with the
+  action's title.
+- Sets `metadata: { isRefactoring: true }` when the action kind is a
+  refactoring (`ActionKind::is_refactoring`) and the client declares
+  `workspaceEdit.metadataSupport` (`REQ-9872`).
+- If the client responds with `applied: false`, notifies the user
+  through `window/showMessage` (`Error`) including the client's
+  `failureReason` (`REQ-9871`).
 
 ## Failure paths
 
@@ -91,4 +168,7 @@ The main-loop handler for `RestartRequested` calls `ServerState::reload` (`REQ-1
 | `vlie.applyCodeAction` on a stale/missing fix  | `-32801 ContentModified` (or `-32602 InvalidParams` if document is gone)                                                    |
 | Client rejects `workspace/applyEdit`           | User notified via `window/showMessage` (`Error`) with `failureReason` (`REQ-9871`)                                          |
 
-The [Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs) `code_lens_resolve_rejects_a_removed_document` covers the stale lens response after the document is removed.
+The
+[Java and Kotlin session test](../../crates/vlie-lsp/tests/it/session.rs)
+`code_lens_resolve_rejects_a_removed_document` covers the stale lens
+response after the document is removed.

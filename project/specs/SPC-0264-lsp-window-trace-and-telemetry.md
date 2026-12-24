@@ -32,15 +32,26 @@ states:
 | Implementation | Implemented                                                                                                                                         |
 | Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `sync.rs`, and `crates/vlied/src/main.rs` (`install_lsp_log`) |
 
-All LSP window channels (`window/logMessage`, `window/showMessage`, `window/showMessageRequest`, `window/showDocument`, work-done progress, `$/logTrace`, `$/setTrace`, `telemetry/event`) and the stderr/`ClientLog` tracing pipeline are implemented.
+All LSP window channels (`window/logMessage`, `window/showMessage`,
+`window/showMessageRequest`, `window/showDocument`, work-done progress,
+`$/logTrace`, `$/setTrace`, `telemetry/event`) and the
+stderr/`ClientLog` tracing pipeline are implemented.
 
 ## Scope
 
-This specification defines how `vlie lsp` communicates out-of-band status, failures, prompts, progress, logs, traces, and opt-in telemetry to the editor and user. General LSP transport, middleware, and debug requests live in `SPC-0260`; workspace settings and build-file watching live in `SPC-0266`; and commands live in `SPC-0268`.
+This specification defines how `vlie lsp` communicates out-of-band
+status, failures, prompts, progress, logs, traces, and opt-in telemetry
+to the editor and user. General LSP transport, middleware, and debug
+requests live in `SPC-0260`; workspace settings and build-file watching
+live in `SPC-0266`; and commands live in `SPC-0268`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
@@ -56,30 +67,147 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 | `$/logTrace` & `$/setTrace`                | `trace`, `SharedTrace`, `ClientLog`                          | Follows `initialize.trace` and `$/setTrace` (`Off`, `Messages`, `Verbose`), silent at `Off` (`REQ-9821`)                                                                                                                                                                                                                             |
 | `telemetry/event`                          | `telemetry`, `TelemetryEvent`                                | Off by default; sent only when enabled via `initializationOptions.telemetry` or `vlie.telemetry` (`REQ-9828`, `REQ-9829`)                                                                                                                                                                                                            |
 
-The server logs each snapshot guard breach at `Warning` and limits editor warnings for repeated breaches to one every 60 seconds (`SPC-0260`). Recovered failures go to `window/logMessage`. Lost-feature notices use `window/showMessage` once per condition so editor users see why a feature is disabled. Classpath configuration advisories without a build descriptor are shown as warnings once per active fault in both diagnostic delivery modes (SPC-0262).
+The server logs each snapshot guard breach at `Warning` and limits
+editor warnings for repeated breaches to one every 60 seconds
+(`SPC-0260`). Recovered failures go to `window/logMessage`. Lost-feature
+notices use `window/showMessage` once per condition so editor users see
+why a feature is disabled. Classpath configuration advisories without a
+build descriptor are shown as warnings once per active fault in both
+diagnostic delivery modes (SPC-0262).
 
-With client tracing enabled, `$/logTrace` carries the `idle memory flushed`
-message after the closed-document idle flush and any memory-triggered rebuild
-finish (`SPC-0260`).
+With client tracing enabled, `$/logTrace` carries the
+`idle memory flushed` message after the closed-document idle flush and
+any memory-triggered rebuild finish (`SPC-0260`).
 
 ### Logging and client trace pipeline
 
-- **Stderr log (`crates/vlied/src/main.rs::install_lsp_log`, `REQ-9955`)**: `vlie lsp` installs a `tracing_subscriber` writing plain, non-ANSI text to stderr so stdout remains reserved for JSON-RPC. The stderr layer uses a dynamic filter that omits an event for which `logging::sent_typed` holds: while a session is attached, any `warn` or `error` event except a panic's or the transport's, and any event of target `window::CLIENT_LOG_TARGET`, which the window functions (`log_error`, `log_warning`, `show_warning`, `show_error`) emit. Without an attached session such an event stays on stderr, and `window::send_log` writes it to stderr itself when the client can't take it. `EnvFilter` reads `VLIE_LOG`, then `RUST_LOG`, falling back to `warn` when neither is set or when parsing fails (printing one stderr notice on an unparseable directive).
-- **Typed delivery (`logging.rs::ClientLog`, `REQ-0932`)**: `ClientLog` sends each `warn` and `error` event admitted by the filter to every attached session as `window/logMessage` of type `Warning` or `Error`, whatever the trace level, with the event's fields after its message. A panic's event (target `vlie_lsp::panic`) and the transport's events are not sent this way, and `window::show_warning` also sends a `Warning` log message beside its `window/showMessage`. A typed event is not forwarded as `$/logTrace`. If every send fails, `ClientLog` writes the event to stderr.
-- **Trace forwarding (`logging.rs::ClientLog`, `REQ-9956`)**: Every other tracing event admitted by the filter — except targets starting with `async_lsp`, which would infinitely re-log `$/logTrace` itself — is forwarded to attached sessions whose `SharedTrace` is `Messages` or `Verbose`. Logs forward to `$/logTrace` rather than `window/logMessage` because debug logs would bury `REQ-9822` recovered-failure messages and could not be silenced by the client's trace level. A thread-local `SENDING` guard prevents recursive logging.
-- `ClientLog` skips event formatting entirely when all attached sessions trace at `Off`, and detaches closed sessions via `Attached` drop because `Off` sessions never attempt or fail a send.
+- **Stderr log (`crates/vlied/src/main.rs::install_lsp_log`,
+  `REQ-9955`)**: `vlie lsp` installs a `tracing_subscriber` writing
+  plain, non-ANSI text to stderr so stdout remains reserved for
+  JSON-RPC. The stderr layer uses a dynamic filter that omits an event
+  for which `logging::sent_typed` holds: while a session is attached,
+  any `warn` or `error` event except a panic's or the transport's, and
+  any event of target `window::CLIENT_LOG_TARGET`, which the window
+  functions (`log_error`, `log_warning`, `show_warning`, `show_error`)
+  emit. Without an attached session such an event stays on stderr, and
+  `window::send_log` writes it to stderr itself when the client can't
+  take it. `EnvFilter` reads `VLIE_LOG`, then `RUST_LOG`, falling back
+  to `warn` when neither is set or when parsing fails (printing one
+  stderr notice on an unparseable directive).
+- **Typed delivery (`logging.rs::ClientLog`, `REQ-0932`)**: `ClientLog`
+  sends each `warn` and `error` event admitted by the filter to every
+  attached session as `window/logMessage` of type `Warning` or `Error`,
+  whatever the trace level, with the event's fields after its message. A
+  panic's event (target `vlie_lsp::panic`) and the transport's events
+  are not sent this way, and `window::show_warning` also sends a
+  `Warning` log message beside its `window/showMessage`. A typed event
+  is not forwarded as `$/logTrace`. If every send fails, `ClientLog`
+  writes the event to stderr.
+- **Trace forwarding (`logging.rs::ClientLog`, `REQ-9956`)**: Every
+  other tracing event admitted by the filter — except targets starting
+  with `async_lsp`, which would infinitely re-log `$/logTrace` itself —
+  is forwarded to attached sessions whose `SharedTrace` is `Messages` or
+  `Verbose`. Logs forward to `$/logTrace` rather than
+  `window/logMessage` because debug logs would bury `REQ-9822`
+  recovered-failure messages and could not be silenced by the client's
+  trace level. A thread-local `SENDING` guard prevents recursive
+  logging.
+- `ClientLog` skips event formatting entirely when all attached sessions
+  trace at `Off`, and detaches closed sessions via `Attached` drop
+  because `Off` sessions never attempt or fail a send.
 - `message` formats as `<LEVEL> <message>`.
-- At `Verbose`, `verbose` carries `<target>` followed by `name=value` event fields; at `Messages`, `verbose` is omitted.
-- **Panic logging (`logging.rs::log_panics`, `REQ-8311`)**: A process-wide panic hook logs each real panic once with thread name, location, and message while ignoring `salsa::Cancelled`. Each panic is logged once because the panic hook runs at the originating panic site while Salsa's subsequent propagations unwind via `resume_unwind`, bypassing the hook. When no `tracing` subscriber is installed (for example, in tests), `log_panics` delegates to the prior panic hook.
+- At `Verbose`, `verbose` carries `<target>` followed by `name=value`
+  event fields; at `Messages`, `verbose` is omitted.
+- **Panic logging (`logging.rs::log_panics`, `REQ-8311`)**: A
+  process-wide panic hook logs each real panic once with thread name,
+  location, and message while ignoring `salsa::Cancelled`. Each panic is
+  logged once because the panic hook runs at the originating panic site
+  while Salsa's subsequent propagations unwind via `resume_unwind`,
+  bypassing the hook. When no `tracing` subscriber is installed (for
+  example, in tests), `log_panics` delegates to the prior panic hook.
 
 ### Sync prompts, work-done progress, and telemetry privacy
 
-- **Sync failures and incomplete models (`sync.rs`, `REQ-9822`, `REQ-9823`)**: The server logs each failed sync at `Error` and sends a `window/showMessageRequest` with that severity, the `SyncError` text, and **Show Log** and **Retry** actions. The editor owns **Show Log**. If the client rejects the request while its notice is active, the server sends the error text through `window/showMessage`. **Retry** starts the same folder's sync while that notice is active and the folder remains present, trusted, and idle. A retry in a folder whose trust is revoked logs the trust refusal at `Error`. An incomplete published model logs a warning naming the failed builds. A client declaring `window.showMessage` also receives that warning through `window/showMessage`. Both notices use the same once-per-condition tracking, with separate failure and incomplete keys per folder. A complete model clears both conditions for the folder. An incomplete result clears a failure condition, and a failure clears an incomplete condition. Cancellation preserves the condition. Removing a folder clears its notices and discards its pending outcome. Superseded completions produce no notice. Build compiler capture messages go to the log.
-- **Sync status (`sync.rs`)**: The latest completion for a folder sends `vlie/syncStatus`, including on cancellation and for clients without work-done progress support. The payload and editor handling are defined in `SPC-0880`.
-- **Build-file sync (`workspace.rs`, `window.rs`, `sync.rs`, `REQ-9824`, `REQ-0756`, `REQ-0757`)**: Every build-file sync path checks `ServerState::is_folder_trusted` before prompting or spawning a sync job. For an untrusted folder (either `initializationOptions.trusted: false` or omitted and absent from `trust.toml`), the server logs the refusal via `window/logMessage` (`Error`) and neither prompts nor spawns a build process. For a trusted folder, when a watched build file changes on disk and `vlie.sync` is `"ask"` (default), `window::ask_to_sync` prompts once per `(path, ContentHash)`; accepting `"Sync"` emits `SyncAccepted(root)`, while declining or ignoring leaves the hash recorded so the server does not re-prompt until the file changes again. When `vlie.sync` is `"automatic"` in a trusted folder, `workspace.rs` emits `SyncAccepted(root)` immediately. `sync.rs` forwards `ServerState::client_trust` into `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces the same trust gate before running Gradle or Maven.
-- **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders of the session at `initialized`, and each folder `workspace/didChangeWorkspaceFolders` adds, are checked as they join, and candidates wait for the answer to the latest `workspace/configuration` request, so `vlie.sync` is known. Each request is numbered; a folder or settings change makes a new one, and an answer to an earlier request is ignored whenever it arrives, with its settings. If the latest request fails, or the client has no `workspace/configuration`, the settings in force decide. A folder is a candidate when `vlie_project::needs_first_sync` holds (a `pom.xml`, `build.gradle(.kts)` or `settings.gradle(.kts)` at its root and no `.vlie/project.json`), and it is offered unless a sync of it already runs. With `vlie.sync` `"automatic"` a trusted folder starts its sync at once, with the usual progress. Any other folder, an untrusted one included, gets one `window/showMessageRequest` with message `<folder path> has not been synced; its dependencies are unknown.` and the actions `Sync` and `Not now`. `Sync` runs `sync::request`, the path of `vlie.sync`, which refuses an untrusted folder through `window/logMessage`. It is dropped, with a trace, if the folder has left the workspace, a sync of it runs, or its model has been published meanwhile. Each folder is offered once a session, so `Not now`, a dismissal or a failed sync is not asked again when the folder is added again. The server asks, so every editor gets the offer.
-- **Cancellable progress (`window.rs`, `REQ-9826`)**: `start_progress` sends `window/workDoneProgress/create`, emits `WorkDoneProgressBegin` (`cancellable: true`), and hands `Progress` to the work handler via `ProgressReady`. Receiving `window/workDoneProgress/cancel` flips the token's `AtomicBool`, which long-running loops (such as workspace indexing in `server.rs`) poll between phases. If the client lacks work-done progress support or refuses token creation, the work runs with a silent `Progress`.
-- **Telemetry privacy by type (`window.rs::TelemetryEvent`, `REQ-9828`, `REQ-9829`)**: `TelemetryEvent` contains only four fields — `event: &'static str`, `version: &'static str`, `counts: BTreeMap<&'static str, u64>`, and `durations_ms: BTreeMap<&'static str, u64>` — making it impossible for source text, file paths, symbol names, or project names to enter telemetry payloads. `telemetry/event` covers opt-in client notifications only; the server sends no telemetry to any remote endpoint.
+- **Sync failures and incomplete models (`sync.rs`, `REQ-9822`,
+  `REQ-9823`)**: The server logs each failed sync at `Error` and sends a
+  `window/showMessageRequest` with that severity, the `SyncError` text,
+  and **Show Log** and **Retry** actions. The editor owns **Show Log**.
+  If the client rejects the request while its notice is active, the
+  server sends the error text through `window/showMessage`. **Retry**
+  starts the same folder's sync while that notice is active and the
+  folder remains present, trusted, and idle. A retry in a folder whose
+  trust is revoked logs the trust refusal at `Error`. An incomplete
+  published model logs a warning naming the failed builds. A client
+  declaring `window.showMessage` also receives that warning through
+  `window/showMessage`. Both notices use the same once-per-condition
+  tracking, with separate failure and incomplete keys per folder. A
+  complete model clears both conditions for the folder. An incomplete
+  result clears a failure condition, and a failure clears an incomplete
+  condition. Cancellation preserves the condition. Removing a folder
+  clears its notices and discards its pending outcome. Superseded
+  completions produce no notice. Build compiler capture messages go to
+  the log.
+- **Sync status (`sync.rs`)**: The latest completion for a folder sends
+  `vlie/syncStatus`, including on cancellation and for clients without
+  work-done progress support. The payload and editor handling are
+  defined in `SPC-0880`.
+- **Build-file sync (`workspace.rs`, `window.rs`, `sync.rs`, `REQ-9824`,
+  `REQ-0756`, `REQ-0757`)**: Every build-file sync path checks
+  `ServerState::is_folder_trusted` before prompting or spawning a sync
+  job. For an untrusted folder (either
+  `initializationOptions.trusted: false` or omitted and absent from
+  `trust.toml`), the server logs the refusal via `window/logMessage`
+  (`Error`) and neither prompts nor spawns a build process. For a
+  trusted folder, when a watched build file changes on disk and
+  `vlie.sync` is `"ask"` (default), `window::ask_to_sync` prompts once
+  per `(path, ContentHash)`; accepting `"Sync"` emits
+  `SyncAccepted(root)`, while declining or ignoring leaves the hash
+  recorded so the server does not re-prompt until the file changes
+  again. When `vlie.sync` is `"automatic"` in a trusted folder,
+  `workspace.rs` emits `SyncAccepted(root)` immediately. `sync.rs`
+  forwards `ServerState::client_trust` into
+  `SyncOptions::with_trust_policy` so `vlie_project::sync` enforces the
+  same trust gate before running Gradle or Maven.
+- **First sync (`sync.rs::offer_first_syncs`, `REQ-9953`)**: The folders
+  of the session at `initialized`, and each folder
+  `workspace/didChangeWorkspaceFolders` adds, are checked as they join,
+  and candidates wait for the answer to the latest
+  `workspace/configuration` request, so `vlie.sync` is known. Each
+  request is numbered; a folder or settings change makes a new one, and
+  an answer to an earlier request is ignored whenever it arrives, with
+  its settings. If the latest request fails, or the client has no
+  `workspace/configuration`, the settings in force decide. A folder is a
+  candidate when `vlie_project::needs_first_sync` holds (a `pom.xml`,
+  `build.gradle(.kts)` or `settings.gradle(.kts)` at its root and no
+  `.vlie/project.json`), and it is offered unless a sync of it already
+  runs. With `vlie.sync` `"automatic"` a trusted folder starts its sync
+  at once, with the usual progress. Any other folder, an untrusted one
+  included, gets one `window/showMessageRequest` with message
+  `<folder path> has not been synced; its dependencies are unknown.` and
+  the actions `Sync` and `Not now`. `Sync` runs `sync::request`, the
+  path of `vlie.sync`, which refuses an untrusted folder through
+  `window/logMessage`. It is dropped, with a trace, if the folder has
+  left the workspace, a sync of it runs, or its model has been published
+  meanwhile. Each folder is offered once a session, so `Not now`, a
+  dismissal or a failed sync is not asked again when the folder is added
+  again. The server asks, so every editor gets the offer.
+- **Cancellable progress (`window.rs`, `REQ-9826`)**: `start_progress`
+  sends `window/workDoneProgress/create`, emits `WorkDoneProgressBegin`
+  (`cancellable: true`), and hands `Progress` to the work handler via
+  `ProgressReady`. Receiving `window/workDoneProgress/cancel` flips the
+  token's `AtomicBool`, which long-running loops (such as workspace
+  indexing in `server.rs`) poll between phases. If the client lacks
+  work-done progress support or refuses token creation, the work runs
+  with a silent `Progress`.
+- **Telemetry privacy by type (`window.rs::TelemetryEvent`, `REQ-9828`,
+  `REQ-9829`)**: `TelemetryEvent` contains only four fields —
+  `event: &'static str`, `version: &'static str`,
+  `counts: BTreeMap<&'static str, u64>`, and
+  `durations_ms: BTreeMap<&'static str, u64>` — making it impossible for
+  source text, file paths, symbol names, or project names to enter
+  telemetry payloads. `telemetry/event` covers opt-in client
+  notifications only; the server sends no telemetry to any remote
+  endpoint.
 
 ## Failure paths
 
