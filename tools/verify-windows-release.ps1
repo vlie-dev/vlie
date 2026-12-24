@@ -6,7 +6,7 @@ Verifies the Authenticode signature of a published Vlie Windows archive.
 
 .DESCRIPTION
 Requires and checks the `<archive>.sha256` file beside the archive, extracts
-`vlie.exe`, and requires a valid Authenticode signature with a trusted
+`vlie.exe` and `vlied.exe`, and requires each to have a valid Authenticode signature with a trusted
 RFC 3161 timestamp countersignature from the named signer. Exits non-zero on any failure.
 
 .EXAMPLE
@@ -38,18 +38,20 @@ foreach ($path in $Archive) {
     $stage = Join-Path ([IO.Path]::GetTempPath()) ([IO.Path]::GetRandomFileName())
     try {
         Expand-Archive -LiteralPath $path -DestinationPath $stage
-        $binary = Join-Path $stage 'vlie.exe'
-        $signature = Get-AuthenticodeSignature -LiteralPath $binary
-        if ($signature.Status -ne 'Valid') {
-            throw "${path}: vlie.exe signature status is $($signature.Status): $($signature.StatusMessage)"
+        foreach ($name in 'vlie.exe', 'vlied.exe') {
+            $binary = Join-Path $stage $name
+            $signature = Get-AuthenticodeSignature -LiteralPath $binary
+            if ($signature.Status -ne 'Valid') {
+                throw "${path}: $name signature status is $($signature.Status): $($signature.StatusMessage)"
+            }
+            if (-not $signature.TimeStamperCertificate) {
+                throw "${path}: $name has no trusted timestamp"
+            }
+            if ($signature.SignerCertificate.Subject -notlike "*$Subject*") {
+                throw "${path}: $name signer '$($signature.SignerCertificate.Subject)' does not match '$Subject'"
+            }
+            Write-Output "$path : $name signed by '$($signature.SignerCertificate.Subject)', timestamped by '$($signature.TimeStamperCertificate.Subject)'"
         }
-        if (-not $signature.TimeStamperCertificate) {
-            throw "${path}: vlie.exe has no trusted timestamp"
-        }
-        if ($signature.SignerCertificate.Subject -notlike "*$Subject*") {
-            throw "${path}: signer '$($signature.SignerCertificate.Subject)' does not match '$Subject'"
-        }
-        Write-Output "$path : signed by '$($signature.SignerCertificate.Subject)', timestamped by '$($signature.TimeStamperCertificate.Subject)'"
     } finally {
         Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $stage
     }

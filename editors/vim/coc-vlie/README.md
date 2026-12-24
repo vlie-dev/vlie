@@ -12,8 +12,10 @@ pre-release: `:CocInstall coc-vlie@0.0.2-pre-alpha`.
 
 The extension starts `vlie lsp` for Java and Kotlin files. It looks for the
 server in this order: your `vlie.server.path` setting, the release of this
-exact version (downloaded once from GitHub, checked against its SHA-256 file
-and cached), then `vlie` on `PATH`.
+exact version from its cache or bundled archive, then `vlie` on `PATH`. If the
+bundled archive is missing, the extension can download it from GitHub. The
+extension verifies the archive checksum before installing it and requires
+`vlied` beside `vlie` for every candidate.
 
 See [editors/vim/README.md](https://github.com/vlie-dev/vlie/blob/main/editors/vim/README.md)
 for the settings, commands, trust and the ALE alternative.

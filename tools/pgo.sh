@@ -10,7 +10,7 @@
 #   tools/pgo.sh bolt    <binary>                      lay out an ELF binary with BOLT
 #   tools/pgo.sh compare <baseline> <optimized> [runs] time both on the workload
 #
-# The training workload is `vlie check --no-sync` over the probe projects
+# The training workload is `vlied --oneshot check --no-sync` over the probe projects
 # `pmd`, `vavr`, and `jackson-databind`, prepared under
 # `$VLIE_PGO_CORPUS` (default `tests/.cache/check-corpus`) by
 # `vlie-corpus check-corpus --prepare`. Together they cover the tail (one
@@ -34,7 +34,7 @@ fail() {
   exit 1
 }
 
-# Runs `<binary> check` once over each training project, then the optional
+# Runs `<binary> --oneshot check` once over each training project, then the optional
 # `after` function with the project's name. Exit status 1 means the project
 # has diagnostics, which every corpus project does; anything else is a crash
 # or a failed start and must not feed a profile.
@@ -43,9 +43,9 @@ run_workload() {
   for project in "${PROJECTS[@]}"; do
     [ -d "$corpus/$project" ] || fail "training project $project is missing from $corpus"
     status=0
-    "$binary" check --no-sync "$corpus/$project" > /dev/null || status=$?
+    "$binary" --oneshot check --no-sync "$corpus/$project" > /dev/null || status=$?
     if [ "$status" -gt 1 ]; then
-      fail "$binary check exited $status on $project"
+      fail "$binary --oneshot check exited $status on $project"
     fi
     if [ -n "$after" ]; then
       "$after" "$project"
@@ -127,8 +127,8 @@ collect_static_profile() {
     fi
     rm -f "$work/profile.fdata"
     [ "$attempt" -lt 3 ] || break
-    "$binary" check --no-sync "$corpus/$project" > /dev/null || [ "$?" -le 1 ] \
-      || fail "$binary check crashed on $project"
+    "$binary" --oneshot check --no-sync "$corpus/$project" > /dev/null || [ "$?" -le 1 ] \
+      || fail "$binary --oneshot check crashed on $project"
   done
   fail "the BOLT training run wrote no usable profile for $project"
 }
@@ -155,24 +155,24 @@ bolt() {
   work=$(mktemp -d)
   trap 'rm -rf "$work"' RETURN
   if is_static "$binary"; then
-    "$tool" "$binary" -o "$work/vlie.instrumented" \
+    "$tool" "$binary" -o "$work/vlied.instrumented" \
       -instrument \
       -instrumentation-file="$work/profile.fdata" \
       -instrumentation-sleep-time=1
-    chmod +x "$work/vlie.instrumented"
-    collect() { collect_static_profile "$work/vlie.instrumented" "$work" "$1"; }
-    run_workload "$work/vlie.instrumented" collect
+    chmod +x "$work/vlied.instrumented"
+    collect() { collect_static_profile "$work/vlied.instrumented" "$work" "$1"; }
+    run_workload "$work/vlied.instrumented" collect
   else
-    "$tool" "$binary" -o "$work/vlie.instrumented" \
+    "$tool" "$binary" -o "$work/vlied.instrumented" \
       -instrument \
       -instrumentation-file="$work/profile.fdata" \
       -instrumentation-file-append-pid
-    chmod +x "$work/vlie.instrumented"
-    run_workload "$work/vlie.instrumented"
+    chmod +x "$work/vlied.instrumented"
+    run_workload "$work/vlied.instrumented"
   fi
   compgen -G "$work/profile.fdata*" > /dev/null || fail "the BOLT training run wrote no profile"
   "$merge_fdata" "$work"/profile.fdata* > "$work/merged.fdata"
-  "$tool" "$binary" -o "$work/vlie.bolted" \
+  "$tool" "$binary" -o "$work/vlied.bolted" \
     -data="$work/merged.fdata" \
     -reorder-blocks=ext-tsp \
     -reorder-functions=cdsort \
@@ -182,9 +182,9 @@ bolt() {
     -dyno-stats
   # A BOLTed binary that cannot start must not replace the working one.
   status=0
-  "$work/vlie.bolted" version > /dev/null || status=$?
-  [ "$status" -eq 0 ] || fail "the BOLTed binary exited $status on 'vlie version'"
-  cp "$work/vlie.bolted" "$binary"
+  "$work/vlied.bolted" --build-id > /dev/null || status=$?
+  [ "$status" -eq 0 ] || fail "the BOLTed binary exited $status on 'vlied --build-id'"
+  cp "$work/vlied.bolted" "$binary"
   chmod +x "$binary"
 }
 

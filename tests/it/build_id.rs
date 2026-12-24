@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The build script `vlie` and `vlied` share, run on a scratch package: the
-//! `build_id` follows the source revision (`REQ-0768`).
+//! Runs the root package's build script on a scratch package to check that
+//! the shared `build_id` follows the source revision (`REQ-0768`).
 
 use std::path::Path;
 use std::process::{Command, Output};

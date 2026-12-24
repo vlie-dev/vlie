@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it } from "vitest";
 import { PLATFORMS, archiveName, archivePlatform } from "../scripts/release-assets.ts";
 
 const workflow = readFileSync(
@@ -59,11 +59,19 @@ describe("archives are built on Linux from the natively checked binaries (REQ-09
     expect(pack).toContain("runs-on: ubuntu-24.04");
     expect(pack).toContain("tools/package-server-archive.sh");
     expect(pack).toContain("windows/signing-status dist");
-    expect(pack).toContain("handoff/vlie handoff/signing dist");
+    expect(pack).toContain("handoff handoff/signing dist");
     expect(pack).toContain("tools/release-sbom.py server");
     for (const platform of PLATFORMS.map(archivePlatform)) {
       expect(pack, platform).toContain(`platform: ${platform},`);
     }
+  });
+
+  it("builds both executables and applies release profiles to the engine (REQ-9967)", () => {
+    const build = job("build");
+    expect(build).toContain('cargo build --locked --profile dist -p vlie --target "$TARGET"');
+    expect(build).toContain('--profile dist -p vlied --target "$TARGET"');
+    expect(build).toContain('tools/pgo.sh bolt "$ENGINE"');
+    expect(build).toContain('tools/verify-server-pair.sh "$BIN" "$ENGINE" "$VERSION"');
   });
 
   it("requires an executable server in every non-Windows VSIX", () => {
@@ -79,7 +87,7 @@ describe("archives are built on Linux from the natively checked binaries (REQ-09
     }
     expect(job("build")).toContain("name: binary-${{ matrix.platform }}");
     expect(job("build")).not.toContain("EXE=");
-    expect(job("build")).toContain("Check the version line");
+    expect(job("build")).toContain("Check the version and build identity");
     expect(job("build")).toContain('MACOSX_DEPLOYMENT_TARGET: "11.0"');
     expect(job("build")).toContain("-C target-feature=+crt-static");
   });
@@ -102,6 +110,9 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     const check = job("check-windows");
     expect(check).toContain("runner: windows-11-arm");
     expect(check).toContain("needs: [meta, sign-windows]");
+    expect(check.indexOf("actions/checkout@")).toBeLessThan(
+      check.indexOf("actions/download-artifact@"),
+    );
     expect(check).toContain("windows/unsigned-$PLATFORM/vlie.exe");
     expect(check).not.toContain("zip");
     expect(job("package")).toContain("needs: [meta, build, sign-windows, check-windows]");
@@ -120,8 +131,8 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     expect(verify).toContain("needs: [meta, bundle]");
     expect(verify).toContain("runner: windows-11-arm");
     expect(verify).toContain("Expand-Archive");
-    expect(verify).toContain("'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe'");
-    expect(verify).toContain("foreach ($arguments in 'version', '--version')");
+    expect(verify).toContain("'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe,vlied.exe'");
+    expect(verify).toContain("tools/verify-server-pair.sh");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
     expect(job("release")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
   });
@@ -144,6 +155,7 @@ function pwsh(command: string) {
 describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
   const dir = mkdtempSync(join(tmpdir(), "vlie-verify-"));
   const archive = join(dir, "vlie-0.0.0-win32-x64.zip");
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
   const run = (setup = "") => pwsh(`${setup}& '${script}' -Archive '${archive}' -Subject 'Vlie'`);
   // Only Windows has Get-AuthenticodeSignature. Elsewhere PowerShell searches
   // every installed module before it gives up, which can outlast the test.
@@ -167,24 +179,50 @@ describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
   });
 
   it("rejects a mismatched checksum", () => {
+    writeFileSync(archive, "not a zip");
     writeFileSync(`${archive}.sha256`, `${"0".repeat(64)}  ${archive}\n`);
     const result = run();
     expect(result.status).not.toBe(0);
     expect(result.stderr).toContain("does not match");
   });
 
-  it("rejects an archive whose binary is unsigned", () => {
+  function writeArchive(files: string[]) {
     const stage = join(dir, "stage");
-    mkdirSync(stage);
-    writeFileSync(join(stage, "vlie.exe"), "x");
-    // Python writes the zip, so the test starts PowerShell only for the script.
-    execFileSync("python3", ["-m", "zipfile", "-c", archive, "vlie.exe"], { cwd: stage });
+    mkdirSync(stage, { recursive: true });
+    for (const file of files) {
+      writeFileSync(join(stage, file), "x");
+    }
+    execFileSync("python3", ["-m", "zipfile", "-c", archive, ...files], { cwd: stage });
     const hash = createHash("sha256").update(readFileSync(archive)).digest("hex");
     writeFileSync(`${archive}.sha256`, `${hash}  vlie-0.0.0-win32-x64.zip\n`);
+  }
+
+  it("rejects an archive whose client is unsigned", () => {
+    writeArchive(["vlie.exe", "vlied.exe"]);
     const result = run(unsigned);
     expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("signature status");
-    rmSync(dir, { recursive: true, force: true });
+    expect(result.stderr).toContain("vlie.exe");
+    expect(result.stderr).toContain("NotSigned");
+  });
+
+  it("rejects an unsigned engine even when the client has a valid signature", () => {
+    writeArchive(["vlie.exe", "vlied.exe"]);
+    const result = run(`
+      function Get-AuthenticodeSignature([string]$LiteralPath) {
+        if ((Split-Path -Leaf $LiteralPath) -eq 'vlied.exe') {
+          return [pscustomobject]@{ Status = 'NotSigned' }
+        }
+        [pscustomobject]@{
+          Status = 'Valid'
+          TimeStamperCertificate = [pscustomobject]@{ Subject = 'Timestamp fixture' }
+          SignerCertificate = [pscustomobject]@{ Subject = 'Vlie fixture' }
+        }
+      };
+    `);
+    expect(result.status).not.toBe(0);
+    expect(result.stdout).toContain("vlie.exe signed");
+    expect(result.stderr).toContain("vlied.exe");
+    expect(result.stderr).toContain("NotSigned");
   });
 });
 

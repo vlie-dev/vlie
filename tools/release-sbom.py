@@ -65,16 +65,18 @@ def document(subject, version, components, dependencies):
     }
 
 
-def server(metadata, target_resolve, version, root_name="vlie", linked=None):
-    """Inventory the packages the `vlie` binary links: its normal dependency closure.
+def server(metadata, target_resolve, version, linked=None):
+    """Inventory the packages the binary pair links: its normal dependency closure.
 
-    `linked` is the set of (name, version) pairs `cargo tree -p vlie` resolves; cargo metadata
+    `linked` is the set of (name, version) pairs `cargo tree -p vlied` resolves; cargo metadata
     unifies features across the whole workspace, so it alone overstates the closure.
     """
     packages = {package["id"]: package for package in metadata["packages"]}
     nodes = {node["id"]: node for node in target_resolve["nodes"]}
-    root = next(package["id"] for package in metadata["packages"] if package["name"] == root_name)
-    seen, order, work = {root}, [], [root]
+    roots = [package["id"] for package in metadata["packages"] if package["name"] in {"vlie", "vlied"}]
+    if len(roots) != 2:
+        raise ValueError("the server inventory requires the vlie and vlied workspace packages")
+    seen, order, work = set(roots), [], list(roots)
     while work:
         current = work.pop()
         order.append(current)
@@ -90,9 +92,6 @@ def server(metadata, target_resolve, version, root_name="vlie", linked=None):
     components = []
     for pkg_id in order:
         package = packages[pkg_id]
-        if pkg_id == root:
-            refs[pkg_id] = f"pkg:generic/{quote(root_name)}@{version}"
-            continue
         entry = component("cargo", package["name"], package["version"], package.get("license"))
         if package.get("source") is None:
             entry["properties"] = [{"name": "vlie:source", "value": "workspace"}]
@@ -109,7 +108,11 @@ def server(metadata, target_resolve, version, root_name="vlie", linked=None):
         }
         for pkg_id in order
     ]
-    return document(root_name, version, components, dependencies)
+    dependencies.append({
+        "ref": f"pkg:generic/vlie@{version}",
+        "dependsOn": sorted(refs[root] for root in roots),
+    })
+    return document("vlie", version, components, dependencies)
 
 
 def with_lock_checksums(bom, lock_text):
@@ -181,7 +184,7 @@ def parse_tree(text):
 
 def cargo_linked(target):
     raw = subprocess.check_output(
-        ["cargo", "tree", "--locked", "-p", "vlie", "-e", "normal", "--target", target,
+        ["cargo", "tree", "--locked", "-p", "vlied", "-e", "normal", "--target", target,
          "--prefix", "none", "--format", "{p}"],
         cwd=ROOT,
     )
