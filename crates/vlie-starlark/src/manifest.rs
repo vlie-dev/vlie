@@ -15,6 +15,9 @@ use vlie_ext_abi::API_VERSION;
 /// [`API_VERSION`] in the form a manifest's `api` range is matched against.
 const HOST_API: Version = Version::new(API_VERSION.major, API_VERSION.minor, API_VERSION.patch);
 
+/// The additive Java API remains available to existing manifests.
+const LEGACY_API: Version = Version::new(1, 5, 0);
+
 /// The manifest's file name in an extension's directory.
 pub const MANIFEST_FILE: &str = "vlie-extension.toml";
 
@@ -71,7 +74,7 @@ pub enum ManifestError {
         value: String,
         reason: String,
     },
-    #[error("it needs extension API {needs}, and this Vlie offers {API_VERSION}")]
+    #[error("it needs extension API {needs}, and this Vlie offers {API_VERSION} and 1.5.0")]
     Api { needs: String },
     #[error("kinds {0:?} name none this Vlie runs; it runs `plugin`")]
     Kinds(Vec<String>),
@@ -166,7 +169,7 @@ fn is_binary_name(name: &str) -> bool {
 
 impl Manifest {
     /// Reads and validates `text`, refusing an extension whose API range
-    /// excludes [`API_VERSION`].
+    /// excludes both [`API_VERSION`] and the supported Java API version 1.5.0.
     pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         let raw: RawManifest =
             toml::from_str(text).map_err(|e| ManifestError::Toml(e.message().to_string()))?;
@@ -184,7 +187,7 @@ impl Manifest {
             value: ext.api.clone(),
             reason: e.to_string(),
         })?;
-        if !api.matches(&HOST_API) {
+        if !api.matches(&HOST_API) && !api.matches(&LEGACY_API) {
             return Err(ManifestError::Api { needs: ext.api });
         }
         if ext.kinds.iter().any(|k| k != "plugin") || ext.kinds.is_empty() {

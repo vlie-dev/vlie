@@ -63,6 +63,8 @@ fn class(name: &str, annotations: Vec<AnnotationDecl>, mut fields: Vec<FieldDecl
         f.slot = slot as u32;
     }
     ClassDecl {
+        modality: crate::api::Modality::Open,
+        properties: Vec::new(),
         name: name.into(),
         kind: ClassKind::Class,
         access: Access::Public,
@@ -87,6 +89,7 @@ fn names(members: &[Member]) -> Vec<String> {
     members
         .iter()
         .map(|m| match m {
+            Member::Property(p) => format!("property {}", p.name),
             Member::Method(m) => format!("method {}/{}", m.name, m.params.len()),
             Member::Constructor(c) => format!("constructor/{}", c.params.len()),
             Member::Field(f) => format!("field {}", f.name),
@@ -114,7 +117,7 @@ fn every_bundled_plugin_loads() {
 
 #[test]
 fn a_manifest_for_another_api_is_refused_before_its_code_runs() {
-    let manifest = MANIFEST.replace(">=1.0, <2.0", ">=2.0");
+    let manifest = MANIFEST.replace(">=1.0, <2.0", ">=3.0");
     let result = Extension::from_files(&manifest, "fail(\"never runs\")");
     assert!(matches!(
         result,
@@ -484,13 +487,15 @@ fn lombok_skips_a_method_the_class_declares_and_keeps_final_fields_unset() {
         ],
     );
     cls.methods.push(MethodDecl {
+        modality: crate::api::Modality::Open,
+        receiver: None,
         slot: 3,
         annotations: Vec::new(),
         type_params: Vec::new(),
         throws: Vec::new(),
         name: "geta".into(),
         params: Vec::new(),
-        returns: Type::Primitive("int".into()),
+        returns: Some(Type::Primitive("int".into())),
         access: Access::Public,
         modifiers: Vec::new(),
     });
@@ -545,6 +550,7 @@ fn a_plugin_returns_facts_beside_members() {
         out.facts,
         [
             Fact::Modify {
+                modality: None,
                 slot: None,
                 access: None,
                 is_static: None,
@@ -553,6 +559,7 @@ fn a_plugin_returns_facts_beside_members() {
                 annotations: Vec::new(),
             },
             Fact::Modify {
+                modality: None,
                 slot: Some(0),
                 access: Some(Access::Private),
                 is_static: None,
@@ -594,6 +601,7 @@ fn a_plugin_returns_facts_beside_members() {
                 error: false,
             },
             Fact::Modify {
+                modality: None,
                 slot: Some(0),
                 access: None,
                 is_static: None,
@@ -1076,6 +1084,7 @@ const REVIEWED_SYMBOLS: &[&str] = &[
     "None",
     "True",
     "abs",
+    "add_supertype",
     "all",
     "annotation",
     "any",
@@ -1094,6 +1103,7 @@ const REVIEWED_SYMBOLS: &[&str] = &[
     "fail",
     "field",
     "float",
+    "function_type",
     "getattr",
     "hasattr",
     "hash",
@@ -1109,6 +1119,7 @@ const REVIEWED_SYMBOLS: &[&str] = &[
     "param",
     "plugin",
     "primitive_type",
+    "property",
     "range",
     "report",
     "report_uses",
@@ -1118,6 +1129,9 @@ const REVIEWED_SYMBOLS: &[&str] = &[
     "sorted",
     "str",
     "struct",
+    "synthesize_companion",
+    "synthesize_object",
+    "synthesize_top_level",
     "tuple",
     "type",
     "type_param",
@@ -1140,5 +1154,210 @@ fn the_exposed_symbols_are_a_reviewed_documented_list() {
             .iter()
             .any(|word| symbol.name.to_ascii_lowercase().contains(word));
         assert!(!reaches_out, "`{}` reaches outside the call", symbol.name);
+    }
+}
+
+#[test]
+fn kotlin_api_round_trip() {
+    let source = r#"
+def members(cls):
+    p = cls.properties[0]
+    t = p.type
+    if p.name != "original" or not p.has_initializer or p.modality != "final":
+        fail("property view")
+    if p.access != "internal" or p.modifiers != ["lateinit"] or not p.mutable:
+        fail("property modifiers and visibility")
+    if p.annotations[0].qualified_name != "p.Gen" or p.annotations[0].values["value"] != "property":
+        fail("property annotation view")
+    if cls.methods[0].modality != "abstract" or cls.methods[0].receiver != p.receiver or cls.methods[0].returns != None:
+        fail("method view")
+    return [
+        property("copy", t, access = cls.access, modality = cls.modality,
+                 modifiers = cls.modifiers, mutable = p.mutable,
+                 receiver = p.receiver, annotations = [annotation("Marker")]),
+        add_supertype(class_type("Parent")),
+        synthesize_companion([property("value", t)]),
+        synthesize_object("Singleton", [property("nested", t)]),
+        synthesize_top_level(property("top", t)),
+        modify(slot = cls.properties[0].slot, modality = "open", access = "internal", annotations = [annotation("Marker")]),
+    ]
+PLUGIN = plugin(annotations = ["p.Gen"], members = members)
+"#;
+    let manifest = MANIFEST.replace(">=1.0, <2.0", ">=2.0, <3.0");
+    let ext = Extension::from_files(&manifest, source).unwrap();
+    let mut cls = class("C", vec![], vec![]);
+    assert!(!ext.applies_to(&cls));
+    cls.kind = ClassKind::ValueClass;
+    cls.access = Access::Internal;
+    cls.modality = Modality::Sealed;
+    cls.modifiers = [
+        "data", "inline", "value", "inner", "lateinit", "const", "operator", "infix", "suspend",
+        "expect", "actual",
+    ]
+    .map(SmolStr::new)
+    .to_vec();
+    let ty = Type::Function {
+        receiver: Some(Box::new(string_type())),
+        params: vec![string_type()],
+        ret: Box::new(string_type()),
+        suspend: true,
+        kind: FunctionKind::Reflective,
+        nullable: Nullness::Nullable,
+    };
+    cls.properties.push(PropertyDecl {
+        slot: 7,
+        name: "original".into(),
+        ty: Some(ty.clone()),
+        receiver: Some(string_type()),
+        access: Access::Internal,
+        modality: Modality::Final,
+        modifiers: vec!["lateinit".into()],
+        annotations: vec![AnnotationDecl {
+            name: "Gen".into(),
+            qualified_name: Some("q.Gen".into()),
+            values: vec![("value".into(), AnnotationValue::Str("property".into()))],
+        }],
+        is_var: true,
+        has_initializer: true,
+    });
+    cls.methods.push(MethodDecl {
+        slot: 8,
+        name: "extension".into(),
+        params: vec![],
+        returns: None,
+        receiver: Some(string_type()),
+        modality: Modality::Abstract,
+        access: Access::Public,
+        modifiers: vec![],
+        annotations: vec![],
+        type_params: vec![],
+        throws: vec![],
+    });
+    // A similarly named annotation in another package does not select the class.
+    assert!(!ext.applies_to(&cls));
+    cls.properties[0].annotations[0].qualified_name = Some("p.Gen".into());
+    // A qualified annotation on a property alone makes the class a candidate.
+    assert!(ext.applies_to(&cls));
+    let out = ext.members(&cls).unwrap();
+    let [Member::Property(property)] = &out.members[..] else {
+        panic!("expected property")
+    };
+    assert_eq!(property.name, "copy");
+    assert_eq!(property.ty, ty);
+    assert_eq!(property.receiver, Some(string_type()));
+    assert_eq!(property.annotations[0].name, "Marker");
+    assert_eq!(property.access, Access::Internal);
+    assert_eq!(property.modality, Modality::Sealed);
+    assert_eq!(property.modifiers, cls.modifiers);
+    assert!(property.is_var);
+    let property = |name: &str| {
+        Member::Property(Box::new(PropertyOut {
+            name: name.into(),
+            ty: ty.clone(),
+            receiver: None,
+            access: Access::Public,
+            modality: Modality::Final,
+            modifiers: vec![],
+            annotations: vec![],
+            is_var: false,
+        }))
+    };
+    assert_eq!(
+        out.facts,
+        [
+            Fact::AddSupertype(Type::Class {
+                name: "Parent".into(),
+                args: vec![],
+                nullable: Nullness::Unknown,
+            }),
+            Fact::SynthesizeCompanion(vec![property("value")]),
+            Fact::SynthesizeObject {
+                name: "Singleton".into(),
+                members: vec![property("nested")]
+            },
+            Fact::SynthesizeTopLevel(Box::new(property("top"))),
+            Fact::Modify {
+                slot: Some(7),
+                modality: Some(Modality::Open),
+                access: Some(Access::Internal),
+                is_static: None,
+                is_final: None,
+                ty: None,
+                annotations: vec![AnnotationDecl {
+                    name: "Marker".into(),
+                    qualified_name: None,
+                    values: vec![],
+                }],
+            },
+        ]
+    );
+}
+
+#[test]
+fn kotlin_class_kinds_and_function_constructor_are_visible() {
+    let ext = plugin(
+        r#"    return [method("kind_" + cls.kind, function_type([primitive_type("int")], class_type("String"), receiver = class_type("Receiver"), suspend = True))]"#,
+    );
+    for kind in [
+        ClassKind::Object,
+        ClassKind::CompanionObject,
+        ClassKind::ValueClass,
+        ClassKind::FunInterface,
+        ClassKind::TypeAlias,
+        ClassKind::FileFacade,
+    ] {
+        let mut cls = class("C", vec![annotation("p.Gen")], vec![]);
+        cls.kind = kind;
+        let result = ext.members(&cls).unwrap();
+        let [Member::Method(method)] = &result.members[..] else {
+            panic!("expected method")
+        };
+        assert_eq!(method.name, format!("kind_{}", kind.as_str()));
+        assert_eq!(
+            method.returns,
+            Type::Function {
+                receiver: Some(Box::new(Type::Class {
+                    name: "Receiver".into(),
+                    args: vec![],
+                    nullable: Nullness::Unknown,
+                })),
+                params: vec![Type::Primitive("int".into())],
+                ret: Box::new(string_type()),
+                suspend: true,
+                kind: FunctionKind::Function,
+                nullable: Nullness::Unknown,
+            }
+        );
+    }
+}
+
+#[test]
+fn kotlin_outputs_validate_names_modifiers_and_shapes() {
+    let cls = class("C", vec![annotation("p.Gen")], vec![]);
+    let ext = plugin(
+        r#"    return [property("default", class_type("String")), synthesize_object("switch"), property("é", class_type("String"))]"#,
+    );
+    let output = ext.members(&cls).unwrap();
+    assert!(
+        matches!(&output.members[..], [Member::Property(p), Member::Property(unicode)] if p.name == "default" && unicode.name == "é")
+    );
+    assert!(matches!(&output.facts[..], [Fact::SynthesizeObject { name, .. }] if name == "switch"));
+    for expression in [
+        r#"property("when", class_type("String"))"#,
+        r#"synthesize_object("class")"#,
+        r#"property("x", class_type("String"), modifiers = ["nonsense"])"#,
+        r#"add_supertype(primitive_type("int"))"#,
+        r#"add_supertype(array_type(class_type("String")))"#,
+        r#"add_supertype(class_type("String", nullable = "nullable"))"#,
+        r#"add_supertype(wildcard_type())"#,
+        r#"add_supertype(struct(kind = "other"))"#,
+        r#"synthesize_top_level(constructor())"#,
+        r#"synthesize_top_level(enum_constant("X"))"#,
+    ] {
+        let result = plugin(&format!("    return [{expression}]")).members(&cls);
+        assert!(
+            matches!(result, Err(PluginFailure::Invalid(_))),
+            "{expression}: {result:?}"
+        );
     }
 }
