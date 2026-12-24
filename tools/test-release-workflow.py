@@ -218,6 +218,167 @@ class Versions(unittest.TestCase):
         self.assertIn("### Fixed\n\n- Old fix.\n- New fix", drafted)
 
 
+class ReleaseSmoke(unittest.TestCase):
+    # A stand-in speaks framed JSON-RPC and enforces the client's request order.
+    SERVER = r"""
+import json
+import os
+from pathlib import Path
+import sys
+
+mode = os.environ.get("SMOKE_FAILURE")
+codes = {"JavaSmoke.java": "J08001", "KotlinSmoke.kt": "K08001"}
+if sys.argv[1] == "check":
+    assert sys.argv[2:5] == ["--no-sync", "--format", "json"]
+    assert Path(sys.argv[5]).resolve() == Path.cwd()
+    for name, code in codes.items():
+        assert Path(name).is_file()
+        if mode != "missing-cli" or name != "KotlinSmoke.kt":
+            print(json.dumps({"file": name, "code": code, "severity": "error"}))
+    sys.exit(2 if mode == "cli-exit" else 1)
+
+assert sys.argv[1:] == ["lsp"]
+def read(method):
+    stream = sys.stdin.buffer
+    header = stream.readline()
+    assert header.startswith(b"Content-Length: "), header
+    assert stream.readline() == b"\r\n"
+    request = json.loads(stream.read(int(header.split(b":", 1)[1])))
+    assert request["method"] == method, request
+    return request
+
+def send(message):
+    body = json.dumps({"jsonrpc": "2.0", **message}, ensure_ascii=False).encode("utf-8")
+    sys.stdout.buffer.write(f"Content-Length: {len(body)}\r\n\r\n".encode() + body)
+    sys.stdout.buffer.flush()
+
+def reply(request, result):
+    send({"id": request["id"], "result": result})
+
+def fail(request, code):
+    send({"id": request["id"], "error": {"code": code, "message": "injected error"}})
+
+request = read("initialize")
+if mode == "initialize-cancelled":
+    fail(request, -32802)
+    sys.exit(0)
+if mode == "initialize-crash":
+    sys.exit("injected initialize panic")
+reply(request, {"capabilities": {"diagnosticProvider": {}}})
+read("initialized")
+send({"method": "$/logTrace", "params": {"message": "indexed café"}})
+for name, code in codes.items():
+    doc = read("textDocument/didOpen")["params"]["textDocument"]
+    assert doc["uri"] == Path(name).resolve().as_uri()
+    assert doc["languageId"] == ("java" if name.endswith(".java") else "kotlin")
+    assert doc["text"] == Path(name).read_text(encoding="utf-8")
+    request = read("textDocument/diagnostic")
+    assert request["params"]["textDocument"]["uri"] == doc["uri"]
+    if mode == "pull-error":
+        fail(request, -32603)
+        sys.exit(0)
+    while mode == "pull-always-cancelled" or (mode == "pull-cancelled-once" and name == "JavaSmoke.java"):
+        fail(request, -32802)
+        retry = read("textDocument/diagnostic")
+        assert retry["id"] > request["id"], retry
+        assert retry["params"] == request["params"], retry
+        request = retry
+        if mode == "pull-cancelled-once":
+            break
+    items = [] if mode == "missing-lsp" else [{"code": code, "severity": 1}]
+    reply(request, {"kind": "full", "items": items})
+reply(read("shutdown"), None)
+read("exit")
+sys.exit(3 if mode == "lsp-exit" else 0)
+"""
+
+    def smoke(self, failure=""):
+        with tempfile.TemporaryDirectory() as root:
+            binary = Path(root) / "stand-in vlie"
+            binary.write_text(f"#!/usr/bin/env python3\n{self.SERVER}", encoding="utf-8")
+            binary.chmod(0o755)
+            return subprocess.run(
+                ["bash", TOOLS / "release-smoke.sh", binary],
+                env={**os.environ, "SMOKE_FAILURE": failure},
+                capture_output=True, text=True, timeout=10,
+            )
+
+    def test_requires_cli_diagnostics_and_an_lsp_round_trip(self):
+        result = self.smoke()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("LSP initialize, diagnostics, and shutdown passed", result.stdout)
+
+    def test_fails_when_the_binary_panics_during_initialize(self):
+        result = self.smoke("initialize-crash")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Java and Kotlin CLI diagnostics passed", result.stdout)
+        self.assertIn("injected initialize panic", result.stderr)
+        self.assertIn("initialize: server closed stdout", result.stderr)
+
+    def test_fails_when_diagnostics_or_exit_status_are_wrong(self):
+        for failure, message in (
+            ("missing-cli", "check returned"),
+            ("cli-exit", "check exited 2, expected 1"),
+            ("missing-lsp", "diagnostic pull for JavaSmoke.java"),
+            ("lsp-exit", "lsp exited 3, expected 0"),
+        ):
+            with self.subTest(failure=failure):
+                result = self.smoke(failure)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(message, result.stderr)
+
+    def test_retries_a_server_cancelled_pull_with_a_fresh_id(self):
+        result = self.smoke("pull-cancelled-once")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("LSP initialize, diagnostics, and shutdown passed", result.stdout)
+
+    def test_fails_when_the_server_keeps_cancelling_pulls(self):
+        result = self.smoke("pull-always-cancelled")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("textDocument/diagnostic: server cancelled all 5 attempts", result.stderr)
+
+    def test_other_lsp_errors_remain_fatal(self):
+        for failure, method, code in (
+            ("initialize-cancelled", "initialize", -32802),
+            ("pull-error", "textDocument/diagnostic", -32603),
+        ):
+            with self.subTest(failure=failure):
+                result = self.smoke(failure)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(f"{method}: unexpected response", result.stderr)
+                self.assertIn(str(code), result.stderr)
+
+    def test_build_and_download_verification_gate_publication(self):
+        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        sections = re.split(r"^  ([a-z-]+):\n", workflow, flags=re.MULTILINE)
+        jobs = dict(zip(sections[1::2], sections[2::2]))
+        build = jobs["build"]
+        self.assertEqual(build.count("- platform:"), 8)
+        self.assertIn(
+            "if: runner.os != 'Windows' && !endsWith(matrix.target, '-musl')\n"
+            '        run: tools/release-smoke.sh "$BIN"',
+            build,
+        )
+        self.assertIn(
+            "if: runner.os == 'Windows'\n"
+            "        shell: pwsh\n"
+            "        run: ./tools/release-smoke.ps1 -Binary $env:BIN",
+            build,
+        )
+        alpine = build.split("- name: Verify static Linux linkage and smoke test in Alpine")[1]
+        alpine = alpine.split("\n      - name: ", 1)[0]
+        self.assertIn("if: endsWith(matrix.target, '-musl')", alpine)
+        self.assertIn("docker run --rm --network none", alpine)
+        self.assertIn("python3 /smoke/release-smoke.py /usr/local/bin/vlie", alpine)
+        self.assertLess(build.index("Lay out the binary with BOLT"), build.index(alpine))
+        self.assertLess(build.index("tools/release-smoke.ps1"), build.index("Keep the unsigned binary"))
+        self.assertLess(build.index("tools/release-smoke.sh"), build.index("Keep the final binary"))
+        self.assertIn('tools/verify-macos-release.sh "$download"', jobs["verify-macos"])
+        self.assertIn("./tools/release-smoke.ps1 -Binary (Join-Path $stage 'vlie.exe')", jobs["verify-windows"])
+        self.assertIn("needs: [meta, build, sign-windows, check-windows]", jobs["package"])
+        self.assertIn("needs: [meta, bundle, verify, verify-macos, verify-windows]", jobs["release"])
+
+
 class MacosVerification(unittest.TestCase):
     """Drives verify-macos-release.sh with stand-ins for the macOS tools."""
 
@@ -248,6 +409,11 @@ esac""",
                 stub = root / name
                 stub.write_text(f"#!/bin/sh\n{body}\n")
                 stub.chmod(0o755)
+            verifier = root / "verify-macos-release.sh"
+            verifier.write_bytes((TOOLS / verifier.name).read_bytes())
+            smoke = root / "release-smoke.sh"
+            smoke.write_text('#!/bin/sh\ntest -x "$1" && test "${STUB_FAIL:-}" != smoke\n')
+            smoke.chmod(0o755)
             archive = root / "vlie-1.2.3-darwin-arm64.tar.gz"
             script = f"#!/bin/sh\n{binary}\n".encode()
             with tarfile.open(archive, "w:gz") as tar:
@@ -257,7 +423,7 @@ esac""",
             digest = checksum or hashlib.sha256(archive.read_bytes()).hexdigest()
             (root / "SHA256SUMS").write_text(f"{digest}  {archive.name}\n")
             return subprocess.run(
-                ["bash", TOOLS / "verify-macos-release.sh", root, "1.2.3", "darwin-arm64", *status],
+                ["bash", verifier, root, "1.2.3", "darwin-arm64", *status],
                 env={
                     **os.environ,
                     "PATH": f"{root}{os.pathsep}{os.environ['PATH']}",
@@ -286,6 +452,7 @@ esac""",
             },
             "no secure timestamp": {"STUB_SIGNATURE": signature.replace("Timestamp=", "Signed=")},
             "has not notarized": {"STUB_FAIL": "notarization"},
+            "release smoke test failed": {"STUB_FAIL": "smoke"},
             "printed 'vlie 9.9.9'": {"binary": "echo 'vlie 9.9.9'"},
             "vlie version did not run": {"binary": "kill -9 $$"},
         }
@@ -302,6 +469,7 @@ esac""",
         self.assertIn("darwin-arm64 not verified", result.stdout.splitlines()[-1])
         self.assertEqual(self.verify("unsigned", checksum="0" * 64).returncode, 1)
         self.assertEqual(self.verify("unsigned", binary="exit 3").returncode, 1)
+        self.assertEqual(self.verify("unsigned", STUB_FAIL="smoke").returncode, 1)
         self.assertEqual(self.verify("null").returncode, 1)
 
 

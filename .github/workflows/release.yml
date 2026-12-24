@@ -292,7 +292,7 @@ jobs:
             tools/pgo.sh compare "target/baseline/$TARGET/dist/$(basename "$BIN")" "$BIN" 5
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify static Linux linkage and execution
+      - name: Verify static Linux linkage and smoke test in Alpine
         if: endsWith(matrix.target, '-musl')
         run: |
           headers=$(readelf -lW "$BIN")
@@ -302,12 +302,10 @@ jobs:
             exit 1
           fi
           docker run --rm --network none \
-            --volume "$PWD/$BIN:/usr/local/bin/vlie:ro" alpine:3.22 sh -eu -c '
-              vlie version
-              mkdir /tmp/vlie-smoke
-              printf "class Smoke {}\n" >/tmp/vlie-smoke/Smoke.java
-              vlie check --no-sync /tmp/vlie-smoke
-            '
+            --volume "$PWD/$BIN:/usr/local/bin/vlie:ro" \
+            --volume "$PWD/tools:/smoke:ro" \
+            python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5 \
+            sh -c 'vlie version && python3 /smoke/release-smoke.py /usr/local/bin/vlie'
 
       - name: Sign and notarize (macOS)
         if: runner.os == 'macOS'
@@ -388,6 +386,15 @@ jobs:
         run: |
           keychain="$RUNNER_TEMP/vlie-signing.keychain-db"
           if [ -f "$keychain" ]; then security delete-keychain "$keychain"; fi
+
+      - name: Smoke test the release binary (glibc and macOS)
+        if: runner.os != 'Windows' && !endsWith(matrix.target, '-musl')
+        run: tools/release-smoke.sh "$BIN"
+
+      - name: Smoke test the release binary (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./tools/release-smoke.ps1 -Binary $env:BIN
 
       # Windows binaries are signed in the `sign-windows` job, which compiles
       # nothing, and checked in `check-windows`.
@@ -901,8 +908,8 @@ jobs:
 
   # Recipients run the same script on the published archives. Each win32 archive
   # is opened on its own architecture, whether it is signed or not, and runs both
-  # version commands from the extracted bytes. A win32 archive recorded as signed
-  # must also verify here before anything is published.
+  # version commands and the release smoke test from the extracted bytes.
+  # An archive recorded as signed must also verify before publication.
   verify-windows:
     name: Verify Windows archive (${{ matrix.platform }})
     needs: [meta, bundle]
@@ -951,6 +958,7 @@ jobs:
           } else {
             Write-Output "::warning title=Unsigned binary::$env:PLATFORM is recorded as '$status', so its signature is not verified"
           }
+          ./tools/release-smoke.ps1 -Binary (Join-Path $stage 'vlie.exe')
 
   release:
     name: Publish

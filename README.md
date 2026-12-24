@@ -36,11 +36,12 @@ single download (`gh attestation verify <asset> --repo vlie-dev/vlie`, GitHub
 CLI 2.68 or later) in their notes.
 
 On macOS, check a download with
-`tools/verify-macos-release.sh <dir> <version> <platform>`, run from a checkout
-of this repository (the script is not a release asset). It confirms the
-checksum, the Developer ID signature, and Apple's notarization. Each release's
-notes record the result for Intel and Apple Silicon; an unsigned binary is
-listed as not verified and fails the signature check.
+`tools/verify-macos-release.sh <dir> <version> <platform>` from a checkout of
+this repository with Python 3 available. It checks the archive checksum,
+verifies the Developer ID signature and Apple notarization of signed binaries,
+and runs the Java and Kotlin CLI and LSP smoke test. The release notes record
+the result for Intel and Apple Silicon and identify unsigned binaries whose
+signatures could not be verified.
 
 Or build from source:
 
@@ -165,6 +166,12 @@ Release maintainers can preview patch, minor, or major releases with
 `python3 tools/release-notes.py prepare` and select a specific version with
 `--version 0.1.0-alpha`. See [the release workflow](WORKFLOW.md#releases) for channel
 validation and applying the version updates.
+
+A manual Release workflow run
+smoke tests all eight native builds and the downloaded macOS and Windows
+archives. To run the same check locally with Python 3, use
+`tools/release-smoke.sh <binary>` on Linux or macOS, or
+`./tools/release-smoke.ps1 -Binary <binary>` on Windows.
 
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are supplied
 alongside the corresponding assets. Server archives include
