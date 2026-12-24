@@ -36,6 +36,7 @@ use crate::importable::{
 use crate::navigation::{NavTarget, def_target, file_package, type_decl};
 use crate::symbol::SymbolId;
 
+mod callables;
 mod cursor;
 mod members;
 mod postfix;
@@ -45,7 +46,9 @@ mod unlowered;
 
 use self::cursor::CursorSyntax;
 use self::members::members as collect_members;
-use self::receiver::{Receiver, named_type, receiver_before, receiver_class, type_qualifier};
+use self::receiver::{
+    Receiver, Value, named_type, receiver_before, receiver_class, receiver_value, type_qualifier,
+};
 
 /// What a completion item inserts.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -181,7 +184,11 @@ impl Locality {
 enum Context<'db> {
     /// After `receiver.` or `receiver?.`, or after `Type.` for statics and
     /// member types.
-    Members { owner: TypeId<'db>, statics: bool },
+    Members {
+        owner: TypeId<'db>,
+        statics: bool,
+        value: Value<'db>,
+    },
     /// After `Type.` where only a type can go: in a type, or after `new`.
     MemberTypes { owner: TypeId<'db> },
     /// After `array.`, in Java.
@@ -189,8 +196,13 @@ enum Context<'db> {
     /// After `value.` where the value's type is unknown, which nothing can
     /// follow that completion could name (REQ-9330).
     Untyped,
-    /// After `receiver::`.
-    MethodReference { owner: TypeId<'db> },
+    /// After `receiver::`, with the value extensions are read for.
+    MethodReference {
+        owner: TypeId<'db>,
+        value: Option<Value<'db>>,
+    },
+    /// After a Kotlin `::` with no qualifier.
+    CallableReference,
     /// After `@`.
     Annotation,
     /// In an import, after the qualifier written so far.
@@ -377,12 +389,27 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         offset: replace.start(),
     };
     let mut gathered: Vec<CompletionItem> = match &context {
-        Context::Members { owner, statics } => {
+        Context::Members {
+            owner,
+            statics,
+            value,
+        } => {
             let mut found = members(&site, *owner, Some(*statics));
             if *statics {
                 found.extend(member_types(&site.access, *owner));
-                if kotlin && let Some(companion) = vlie_def::companion_type_id(db, *owner) {
-                    found.extend(members(&site, companion, Some(false)));
+                if kotlin {
+                    found.extend(object_members(&site, *owner, value, &prefix));
+                }
+            } else {
+                // A smart cast can narrow a value to several classes.
+                for class in receiver::intersected_classes(db, value.ty) {
+                    if class != *owner {
+                        found.extend(members(&site, class, Some(false)));
+                    }
+                }
+                if kotlin && !value.is_super {
+                    let extensions = callables::extensions(&site, value, &prefix);
+                    callables::add_unhidden(&mut found, extensions);
                 }
             }
             found
@@ -390,14 +417,15 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         Context::MemberTypes { owner } => member_types(&site.access, *owner),
         Context::ArrayMembers => array_members(&site),
         Context::Untyped => Vec::new(),
-        Context::MethodReference { owner } => members(&site, *owner, None)
-            .into_iter()
-            .filter(|i| i.kind == CompletionKind::Method)
-            .map(|mut i| {
-                i.snippet = None;
-                i
-            })
-            .collect(),
+        Context::MethodReference { owner, value } => {
+            let mut found = members(&site, *owner, None);
+            if kotlin && let Some(value) = value {
+                let extensions = callables::extensions(&site, value, &prefix);
+                callables::add_unhidden(&mut found, extensions);
+            }
+            references_only(found, kotlin)
+        }
+        Context::CallableReference => callable_references(&site, &root, replace.start(), &prefix),
         Context::Annotation => annotation_types(db, file, kotlin, &prefix),
         Context::Import { qualifier } => imports(db, qualifier),
         Context::Type => {
@@ -418,7 +446,7 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
     let receiver = match &context {
         Context::Members { owner, .. }
         | Context::MemberTypes { owner }
-        | Context::MethodReference { owner } => crate::symbol::type_index_key(db, *owner),
+        | Context::MethodReference { owner, .. } => crate::symbol::type_index_key(db, *owner),
         _ => None,
     };
     let expected_symbol = expected
@@ -452,6 +480,7 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         Context::Members {
             owner,
             statics: false,
+            ..
         },
         Some(dot),
     ) = (&context, before.as_ref())
@@ -550,7 +579,7 @@ fn rank_candidates(
 ) -> (Vec<CompletionItem>, Vec<CompletionItem>) {
     let mut seen = FxHashSet::default();
     gathered.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.cmp(&b.label)));
-    gathered.retain(|i| seen.insert((i.label.clone(), i.kind, i.detail.clone())));
+    gathered.retain(|i| seen.insert((i.label.clone(), i.kind, i.detail.clone(), i.import.clone())));
     if !statement_start {
         gathered.truncate(GATHERED);
         return (Vec::new(), gathered);
@@ -955,28 +984,40 @@ fn context<'db>(
                 return named_type(db, file, &qualifier)
                     .map_or(Context::Type, |owner| Context::MemberTypes { owner });
             }
-            let Some(receiver) = receiver_before(before) else {
-                return Context::Untyped;
-            };
             let kotlin = file.language(db) != Language::Java;
+            let Some(receiver) = receiver_before(before) else {
+                return if kotlin && unqualified_reference(before) {
+                    Context::CallableReference
+                } else {
+                    Context::Untyped
+                };
+            };
+            let value = |owner| receiver_value(db, file, &receiver, owner);
             match (receiver_class(db, file, &receiver, kotlin), before.text()) {
                 (None, _) => Context::Untyped,
                 (Some(Receiver::Package), _) => Context::Type,
                 (Some(Receiver::Array), "::") => {
-                    vlie_def::resolve_type_id(db, "java.lang", "Object")
-                        .map_or(Context::Untyped, |owner| Context::MethodReference { owner })
+                    vlie_def::resolve_type_id(db, "java.lang", "Object").map_or(
+                        Context::Untyped,
+                        |owner| Context::MethodReference { owner, value: None },
+                    )
                 }
                 (Some(Receiver::Array), _) => Context::ArrayMembers,
                 (Some(Receiver::Type(owner) | Receiver::Value(owner)), "::") => {
-                    Context::MethodReference { owner }
+                    Context::MethodReference {
+                        owner,
+                        value: Some(value(owner)),
+                    }
                 }
                 (Some(Receiver::Type(owner)), _) => Context::Members {
                     owner,
                     statics: true,
+                    value: value(owner),
                 },
                 (Some(Receiver::Value(owner)), _) => Context::Members {
                     owner,
                     statics: false,
+                    value: value(owner),
                 },
             }
         }
@@ -998,6 +1039,121 @@ fn context<'db>(
             Context::Name
         }
     }
+}
+
+/// Whether the `::` token starts its callable reference.
+fn unqualified_reference(operator: &SyntaxToken) -> bool {
+    operator.parent().is_some_and(|parent| {
+        parent.kind() == SyntaxKind::KT_CALLABLE_REF
+            && parent
+                .descendants_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| !t.kind().is_trivia())
+                .as_ref()
+                == Some(operator)
+    })
+}
+
+/// What a Kotlin type name reaches as a value: the members and extensions of
+/// its companion object, or the extensions of the object it names.
+fn object_members<'db>(
+    site: &Site<'db>,
+    owner: TypeId<'db>,
+    value: &Value<'db>,
+    prefix: &str,
+) -> Vec<CompletionItem> {
+    let db = site.access.db;
+    let companion = vlie_def::companion_type_id(db, owner);
+    let object = companion.or_else(|| {
+        let kind = crate::navigation::type_decl(db, site.access.view, owner).kind(db);
+        matches!(
+            kind,
+            vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject
+        )
+        .then_some(owner)
+    });
+    let Some(object) = object else {
+        return Vec::new();
+    };
+    let mut found =
+        companion.map_or_else(Vec::new, |companion| members(site, companion, Some(false)));
+    let value = Value::of_class(db, site.access.view, value.func, object);
+    let extensions = callables::extensions(site, &value, prefix);
+    callables::add_unhidden(&mut found, extensions);
+    found
+}
+
+/// The candidates of `found` a `::` can refer to: a Java method, or a Kotlin
+/// function or property.
+fn references_only(found: Vec<CompletionItem>, kotlin: bool) -> Vec<CompletionItem> {
+    found
+        .into_iter()
+        .filter(|item| match item.kind {
+            CompletionKind::Method | CompletionKind::Function => true,
+            CompletionKind::Property | CompletionKind::Field => kotlin,
+            _ => false,
+        })
+        .map(|mut item| {
+            item.snippet = None;
+            item
+        })
+        .collect()
+}
+
+/// What a Kotlin `::name` can refer to: the local functions, the functions
+/// and properties of the classes around the cursor, and the top-level ones
+/// in scope.
+fn callable_references(
+    site: &Site<'_>,
+    root: &SyntaxNode,
+    at: TextSize,
+    prefix: &str,
+) -> Vec<CompletionItem> {
+    let last = significant_token_before(root, at);
+    let gap = TextRange::new(last.as_ref().map_or(at, |t| t.text_range().end()), at);
+    let (db, file) = (site.access.db, site.access.file);
+    // A local variable has no reference, a local function has one.
+    let mut found =
+        crate::cursor_scope::cursor_scope(db, file, root, gap).map_or_else(Vec::new, |cursor| {
+            let mut visible = vlie_resolve::visible_names_at(
+                db,
+                cursor.func,
+                cursor.scope,
+                vlie_resolve::Namespace::Value,
+                None,
+            );
+            visible.retain(|candidate| declares_function(db, cursor.func, candidate));
+            let mut functions = locals(site, root, at, last.as_ref(), &cursor, &visible);
+            for function in &mut functions {
+                function.kind = CompletionKind::Function;
+            }
+            functions
+        });
+    for &class in &site.access.classes {
+        found.extend(members(site, class, None));
+    }
+    found.extend(callables::references(site, prefix));
+    references_only(found, true)
+}
+
+/// Whether the local `candidate`, visible in the body of `func`, is a local
+/// function.
+fn declares_function<'db>(
+    db: &'db dyn Db,
+    func: vlie_hir::FunctionLoc<'db>,
+    candidate: &vlie_resolve::CompletionCandidate<'db>,
+) -> bool {
+    let (func, binding) = match candidate.kind {
+        CompletionCandidateKind::Local(binding) => (func, binding),
+        CompletionCandidateKind::Captured { owner, binding } => (owner, binding),
+        _ => return false,
+    };
+    vlie_hir::function_body(db, func)
+        .source_map
+        .binding_map_back
+        .get(binding)
+        .and_then(Option::as_ref)
+        .is_some_and(|ptr| ptr.kind == SyntaxKind::KT_FUN_DECL)
 }
 
 fn members<'db>(
@@ -1783,6 +1939,8 @@ fn still_declaring(node: &SyntaxNode, last: &SyntaxToken, at: TextSize) -> bool 
 struct Imports {
     named: Vec<String>,
     stars: Vec<String>,
+    /// The names imports give under an alias, with the alias.
+    aliases: Vec<(String, SmolStr)>,
 }
 
 impl Imports {
@@ -1796,14 +1954,45 @@ impl Imports {
         };
         let mut named = Vec::new();
         let mut stars = Vec::new();
+        let mut aliases = Vec::new();
         for import in tree.imports.iter() {
             match import {
+                ImportItem::Named {
+                    path,
+                    alias: Some(alias),
+                    ..
+                } => {
+                    aliases.push((dotted(path), alias.as_str().into()));
+                    named.push(dotted(path));
+                }
                 ImportItem::Named { path, .. } => named.push(dotted(path)),
                 ImportItem::Star { path, .. } => stars.push(dotted(path)),
                 _ => {}
             }
         }
-        Imports { named, stars }
+        Imports {
+            named,
+            stars,
+            aliases,
+        }
+    }
+
+    /// The alias an import gives `fqn`, which the file then calls it by.
+    fn alias(&self, fqn: &str) -> Option<&SmolStr> {
+        self.aliases
+            .iter()
+            .find_map(|(name, alias)| (name == fqn).then_some(alias))
+    }
+
+    /// The packages the imports name something of.
+    fn packages(&self) -> impl Iterator<Item = SmolStr> + '_ {
+        let named = self
+            .named
+            .iter()
+            .map(|name| name.rsplit_once('.').map_or("", |(package, _)| package));
+        named
+            .chain(self.stars.iter().map(String::as_str))
+            .map(SmolStr::new)
     }
 
     /// Whether an import already brings `fqn` into scope.

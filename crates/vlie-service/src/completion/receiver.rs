@@ -8,9 +8,10 @@
 
 use rowan::TextRange;
 use vlie_common::SyntaxKind;
+use vlie_hir::FunctionLoc;
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
-use vlie_types::TypeKind;
+use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
 use super::unlowered;
 use crate::implementation::class_of;
@@ -173,6 +174,90 @@ pub(super) enum Receiver<'db> {
     Package,
 }
 
+/// The receiver as the value an extension is called on.
+#[derive(Copy, Clone)]
+pub(super) struct Value<'db> {
+    /// The body the receiver is in, which extensions are checked from.
+    pub(super) func: Option<FunctionLoc<'db>>,
+    /// The type at the cursor, a smart cast's where one is in force.
+    pub(super) ty: Type<'db>,
+    /// Whether it is `super`, which no extension is called on.
+    pub(super) is_super: bool,
+}
+
+impl<'db> Value<'db> {
+    /// A value of `class` whose type arguments nothing tells.
+    pub(super) fn of_class(
+        db: &'db dyn Db,
+        view: vlie_def::ClassViewKey<'db>,
+        func: Option<FunctionLoc<'db>>,
+        class: TypeId<'db>,
+    ) -> Self {
+        let args = vlie_hir::class_type_params(db, view, class)
+            .iter()
+            .map(|_| TypeArg::Star)
+            .collect();
+        let kind = TypeKind::Applied {
+            base: class,
+            args,
+            outer: None,
+        };
+        Value {
+            func,
+            ty: Type::new(db, kind, Nullability::NotNull),
+            is_super: false,
+        }
+    }
+}
+
+/// The value `receiver`, whose class is `owner`, stands for: with its
+/// inferred type, or without one a value of `owner`.
+pub(super) fn receiver_value<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    receiver: &SyntaxNode,
+    owner: TypeId<'db>,
+) -> Value<'db> {
+    let core = core_range(receiver);
+    let bodies = crate::cursor_scope::bodies_at(db, file, receiver);
+    let is_super = matches!(
+        receiver.kind(),
+        SyntaxKind::SUPER_EXPR | SyntaxKind::KT_SUPER_EXPR
+    );
+    let typed = bodies.iter().find_map(|&func| {
+        let expr = lowered_expr(db, func, core)?;
+        let inference = vlie_infer::inference(db, func);
+        if inference.named_type(expr).is_some() {
+            return None;
+        }
+        let ty = inference.expr_types.get(expr)?;
+        (!ty.has_error(db)).then_some(Value {
+            func: Some(func),
+            ty,
+            is_super,
+        })
+    });
+    typed.unwrap_or_else(|| {
+        let view = crate::navigation::view_of(db, file);
+        Value {
+            is_super,
+            ..Value::of_class(db, view, bodies.first().copied(), owner)
+        }
+    })
+}
+
+/// The classes of the types a smart cast intersects in `ty`, none for any
+/// other type.
+pub(super) fn intersected_classes<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<TypeId<'db>> {
+    match ty.kind(db) {
+        TypeKind::Intersection(parts) => parts
+            .iter()
+            .filter_map(|&part| class_of(db, part))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 /// What the receiver expression stands for: the type it names, the class
 /// of its value, an array, or a package; `None` for a value whose type is
 /// unknown, after which nothing can be offered (REQ-9330).
@@ -200,7 +285,8 @@ pub(super) fn receiver_class<'db>(
             if !kotlin && matches!(ty.capture_upper_bound(db).kind(db), TypeKind::Array(_)) {
                 return Some(Receiver::Array);
             }
-            if let Some(tid) = class_of(db, ty) {
+            let class = class_of(db, ty).or_else(|| intersected_classes(db, ty).first().copied());
+            if let Some(tid) = class {
                 return Some(Receiver::Value(tid));
             }
         }

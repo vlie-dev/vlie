@@ -204,7 +204,7 @@ fn takes(signature: &Signature, index: usize) -> bool {
 /// metadata, because its JVM method can have another name and takes an
 /// extension's receiver and a suspending function's continuation too. The
 /// name is `None` where it is the member's own.
-fn call_parameters<'db>(
+pub(crate) fn call_parameters<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     member: MemberId<'db>,

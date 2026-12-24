@@ -262,9 +262,9 @@ In a Kotlin file, an import added by completion MUST be inserted into the import
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/completion/callables.rs]
 
 After a Kotlin `?.` safe call, completion MUST NOT offer a member that requires a non-nullable receiver.
 
