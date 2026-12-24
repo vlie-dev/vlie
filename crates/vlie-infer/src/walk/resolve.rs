@@ -1732,14 +1732,25 @@ pub(super) fn local_smartcast<'db>(
     if narrowed == base {
         return base;
     }
-    if ctx.captured_mutable_locals.contains(&binding) {
+    let at = ctx.expr_diagnostic_range(expr_id);
+    let read = crate::refinements::LocalRead {
+        scope: ctx.bwsm.scopes.scope_of(expr_id),
+        at: at.start(),
+        narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
+    };
+    if ctx
+        .captured_mutable_locals
+        .is_unstable(binding, &ctx.bwsm.scopes, &read, |lambda| {
+            ctx.in_place_closures.contains(&lambda)
+        })
+    {
         let display = ctx.type_printer().display_type(narrowed);
         let name = ctx.bwsm.body.bindings[binding].name.clone();
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::with_args(
                 vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
-                ctx.expr_diagnostic_range(expr_id),
+                at,
                 [smol_str::SmolStr::new(&display), name],
             ));
     }

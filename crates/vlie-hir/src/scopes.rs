@@ -89,11 +89,16 @@ impl<'db> BodyScopes<'db> {
         self.scopes.iter()
     }
 
+    /// The scope `expr` sits in: the root for an expression the tree
+    /// records no scope for.
+    pub fn scope_of(&self, expr: ExprId<'db>) -> ScopeIdx<'db> {
+        self.expr_scopes.get(&expr).copied().unwrap_or(self.root)
+    }
+
     /// The local that `name` names at `expr`: the one declared last in the
     /// nearest scope declaring the name.
     pub fn local_named(&self, expr: ExprId<'db>, name: &str) -> Option<BindingId<'db>> {
-        let scope = self.expr_scopes.get(&expr).copied().unwrap_or(self.root);
-        let (_, binding) = self.bindings_named(scope, name).next()?;
+        let (_, binding) = self.bindings_named(self.scope_of(expr), name).next()?;
         Some(binding)
     }
 

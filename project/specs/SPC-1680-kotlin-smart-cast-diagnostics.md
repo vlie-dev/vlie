@@ -2,7 +2,7 @@
 id: SPC-1680
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-23
 states:
   [
     REQ-6401,
@@ -21,13 +21,13 @@ states:
 
 ## Status
 
-| Metric            | Value                                                                                        |
-| ----------------- | -------------------------------------------------------------------------------------------- |
-| Theme             | `17` (`smart-casts`, compiler rule)                                                          |
-| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                  |
-| Counterparts      | `0` mapped, `7` unmapped in `kind.rs`                                                        |
-| Gold fixtures     | `20` (`K17001`–`K17006`: 3 each, `K17007`: 2)                                                |
-| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`) |
+| Metric            | Value                                                                                                                     |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `17` (`smart-casts`, compiler rule)                                                                                       |
+| Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                               |
+| Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                     |
+| Gold fixtures     | `58` (`K17001`: 5, `K17002`–`K17004`: 3 each, `K17005`: 10 and 8 near misses, `K17006`: 5 and 2 near misses, `K17007`: 2) |
+| Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                              |
 
 ## Scope
 
@@ -59,8 +59,8 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 - `TypeRefinementMap` (`crates/vlie-infer/src/refinements.rs`) keys local facts by `BindingId` and property facts by receiver identity and property name. `resolve_narrow_target` selects the same key for implicit and explicit reads of a single receiver, including labeled `this` (`SPC-0560`).
 - `resolve::member_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`), invoked for `ResolvedName::Member` and `ResolvedName::Extension` single-segment paths and (through `resolve::explicit_this_smartcast`) for explicit `this.x` `FieldAccess` expressions, checks active narrowings and queries `member_property_stability`. It returns the base type unchanged when the base type has `Nullability::NotNull`, so only `Nullable` and platform (`Unknown`) member properties narrow, and when the expression is an assignment target, which is a write to which no narrowing applies.
-- `resolve::local_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`), invoked for `Path` (`infer_path`) and `LocalRef` (`walk::expr::eval_one`) reads, reports `K17005` when an active narrowing changes a binding present in `captured_mutable_locals`. It is not applied to an assignment target (looking through `Annotated`), so a write to a captured `var` never reports `K17005`.
-- `flow::check_unsafe_implicit_invoke` (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee (`g`), reporting `K12006` when the narrowed type stays `Nullable` and `K17006` when the base type is `Nullable`, the narrowing reaches non-null, and the binding is in `captured_mutable_locals`.
+- `resolve::local_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`), invoked for `Path` (`infer_path`) and `LocalRef` (`walk::expr::eval_one`) reads, reports `K17005` when an active narrowing changes a binding that `captured_mutable_locals` (`CapturedLocals`) holds unstable at the read's start offset. It is not applied to an assignment target (looking through `Annotated`), so a write to a captured `var` never reports `K17005`.
+- `flow::check_unsafe_implicit_invoke` (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee (`g`), reporting `K12006` when the narrowed type stays `Nullable` and `K17006` when the base type is `Nullable`, the narrowing reaches non-null, and `captured_mutable_locals` holds the binding unstable at the call's start offset.
 
 ### Member-property codes
 
@@ -112,18 +112,57 @@ Each member-property code applies at both an unqualified read (`x`) and an expli
 
 #### K17005 CapturedVariableSmartcastImpossible
 
-- **Trigger**: `compute_captured_mutated_locals` (`crates/vlie-infer/src/refinements/writes.rs`) walks the function body once, tracking enclosing `ScopeKind::Lambda` scopes (including local functions lowered to `Expr::Lambda`), and marks a local binding captured when an `Assign`, `CompoundAssign`, or increment/decrement targets it from inside a lambda strictly enclosed by the binding's declaring scope. Any read (`Path` or `LocalRef`) where an active narrowing changes that binding's type reports `K17005`. A `var` declared and reassigned within the same lambda is not marked captured. (REQ-6405)
+- **Trigger**: a read (`Path` or `LocalRef`) where an active narrowing changes the type of a local `var` that a closure reassigns, when the read is unstable as **Position** describes. (REQ-6405, REQ-8517)
+- **Capture scan**: `compute_captured_mutated_locals` (`crates/vlie-infer/src/refinements/writes.rs`) runs once per Kotlin body before the inference walk and returns `CapturedLocals`: each captured binding with where its first capturing closure is entered and whether every capturing write stores the literal `null`. A write is an `Assign`, `CompoundAssign`, or increment/decrement whose target names a mutable local of the body. It captures the local when it can run after the code around it, following kotlinc's `FirLocalVariableAssignmentAnalyzer`:
+  - The write is inside an `Expr::Lambda` (a lambda literal or a local function) that the local's declaring scope strictly encloses. The closure is the outermost such lambda. A lambda passed as a call argument is entered where the call's other arguments end, because kotlinc resolves a call's lambda arguments after the others.
+  - The write stores `null` and is in a member body of a class the body declares, which `vlie_hir::inner_class_bodies` lists at any depth: a method (`InnerMember::Method`) of an anonymous object, any member body of a local class (method, constructor, `init` block, property initializer, accessor), a body inside a class that a lambda of an intermediate member body creates, or a lambda inside any member body. The closure is entered at the outermost lambda of the scanned body around the class's declaration, or else at the declaration or creation of the outermost class around the member.
+  - A write written directly in an anonymous object's `init` block, property initializer (`InnerMember::ClassInit`, `InnerMember::Property`), or accessor (`InnerMember::Accessor`) captures nothing, because kotlinc runs the first two in place and records no capture for an accessor body.
+- **Stored values**: kotlinc keeps a smart cast when every capturing write stores a subtype of the narrowed type. The scan types a stored value only when it is the literal `null`, which keeps a nullable narrowing and breaks every other one. A lambda write that stores any other value counts as breaking every narrowing, so `K17005` reports a lambda that stores a value of the narrowed type, such as `x = 1` on an `Int?` narrowed to `Int`, which kotlinc accepts. A member-body write that stores any other value captures nothing, because only that member body's inference types the value: the scan misses a member body that stores a value of another type, which kotlinc reports. Neither side reports a member body that stores the narrowed type, such as the callback idiom `found = b`.
+- **Name resolution in member bodies**: a write target in a member body counts only when it is a single-segment `Path` that names no local of the member body itself, and `vlie_resolve::captured_local` resolves it, through the capture-site chain innermost body first, to a local of the scanned body. A local of an intermediate member body shadows the scanned body's local. A qualified target such as `this.x` names no local. An unqualified name that a member of the class declares or inherits still resolves to the enclosing local, because Kotlin resolves locals of enclosing bodies before members of implicit receivers. The scan reads only lowered bodies and scope trees (`vlie_hir::function_body`), never a member body's inference, which itself reads the scanned body's inference. Salsa therefore reruns the scan when a member body's HIR changes.
+- **Position**: `CapturedLocals::is_unstable` judges each narrowed read. A read is unstable when it starts after the first capturing closure is entered, or when it is inside a closure that the local's declaring scope encloses and that does not run in place, since such a closure can run after any capturing write. A closure runs in place when it is a lambda argument whose every callee candidate declares `callsInPlace` of any kind for its parameter, or inlines it (an `inline` function whose parameter is neither `noinline` nor `crossinline`); `walk/contracts.rs` records these in `in_place_closures`. Any other narrowed read keeps its smart cast, including a read before the first capturing closure and a read in an in-place lambda such as `run { }` or `forEach { }`. A `var` declared and reassigned within the same lambda, or only read by a closure, is not captured. `walk/class_facts.rs` passes no fact for any captured local into a class declared in the body, wherever the closure is.
+- **In-place lambdas**: a write in a lambda that runs in place still captures the local, so `K17005` reports a read after `run { x = null }`, which kotlinc accepts.
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the local-read expression.
 - **Message template**: `"Smart cast to '{0}' is impossible because '{1}' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that."`
 - **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs` (`CAPTURED_VARIABLE`).
 
 #### K17006 SmartcastImpossibleOnImplicitInvokeReceiver
 
-- **Trigger**: in `flow::check_unsafe_implicit_invoke`, a bare call (`g`) invokes a local binding of nullable function type whose narrowing reaches non-null while the binding is in `captured_mutable_locals`. Member-property callees are not checked. (REQ-6406)
+- **Trigger**: in `flow::check_unsafe_implicit_invoke`, a bare call (`g`) invokes a local binding of nullable function type whose narrowing reaches non-null, at a call that the `K17005` capture scan and position rule judge unstable. Member-property callees are not checked. (REQ-6406, REQ-8517)
 - **Structural separation and reversal**: `K17006` stays separate from `K17005` because `Expr::Call` carries no callee `ExprId` for a bare implicit-invoke call (`g`), so stability is checked in `flow::check_unsafe_implicit_invoke` rather than `resolve::local_smartcast`. Consider folding `K17006` into `K17005` if `Expr::Call` gains a callee `ExprId` for bare calls.
 - **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`); anchored on the call expression.
 - **Message template**: `"Smart cast to '{0}' is impossible for the implicit 'invoke' receiver '{1}' because it is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then call that."`
 - **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]` in `kind.rs`.
+
+### Conditions
+
+Each condition the `K17005` and `K17006` rules have, and so each fixture those codes need (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+
+| Code     | Condition                           | What the fixture shows                                                                                                                               |
+| -------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `K17005` | `lambda-write`                      | a lambda that reassigns the local                                                                                                                    |
+| `K17005` | `nested-lambda-write`               | a lambda nested in another lambda that reassigns the local                                                                                           |
+| `K17005` | `local-function-write`              | a local function that reassigns the local                                                                                                            |
+| `K17005` | `anonymous-object-method-write`     | a method of an anonymous object, created after the guard, that reassigns the local; an edit that drops the write clears it                           |
+| `K17005` | `nested-anonymous-object-write`     | a method of an anonymous object nested in another object's method or `init` block                                                                    |
+| `K17005` | `closure-in-anonymous-object-write` | a lambda or local function inside an anonymous object's `init` block, property initializer or getter                                                 |
+| `K17005` | `anonymous-object-in-closure-write` | the `init` block of an anonymous object that a lambda creates                                                                                        |
+| `K17005` | `local-class-member-write`          | a method, `init` block, constructor, property initializer or getter of a local class                                                                 |
+| `K17005` | `same-named-member-write`           | an unqualified write in an object method when the object declares or inherits a member of the same name                                              |
+| `K17005` | `read-in-earlier-closure`           | a narrowed read in a lambda, a `noinline` lambda argument or a local function written before the lambda or anonymous object that reassigns the local |
+| `K17005` | `anonymous-object-in-place-write`   | near miss: a write directly in an anonymous object's `init` block, property initializer, getter or setter                                            |
+| `K17005` | `shadowed-in-member-body`           | near miss: an object method writes its own local, a local of an enclosing object method, or `this.x`                                                 |
+| `K17005` | `read-before-closure`               | near miss: a narrowed read before the lambda, local function, anonymous object or local class that reassigns the local                               |
+| `K17005` | `read-in-in-place-closure`          | near miss: a read in `run { }`, `forEach { }`, or the lambda of a source `inline` function or method, before the reassigning lambda                  |
+| `K17005` | `read-in-later-argument`            | near miss: a read in a call argument after a lambda argument that reassigns the local                                                                |
+| `K17005` | `value-stored-in-member-body`       | near miss: a member body that stores a value of the narrowed type, by assignment, `+=` or `++`                                                       |
+| `K17005` | `read-only-capture`                 | near miss: a lambda that only reads the local                                                                                                        |
+| `K17005` | `local-of-the-closure`              | near miss: a `var` declared and reassigned inside the same lambda                                                                                    |
+| `K17006` | `lambda-write`                      | a lambda that reassigns the callee local, with and without an `&&` guard                                                                             |
+| `K17006` | `local-function-write`              | a local function that reassigns the callee local                                                                                                     |
+| `K17006` | `anonymous-object-method-write`     | a method of an anonymous object that reassigns the callee local                                                                                      |
+| `K17006` | `read-in-earlier-closure`           | an implicit invoke in a lambda or local function written before the closure that reassigns the callee local                                          |
+| `K17006` | `read-before-closure`               | near miss: an implicit invoke before the lambda that reassigns the callee local                                                                      |
+| `K17006` | `read-in-in-place-closure`          | near miss: an implicit invoke in `run { }` before the lambda that reassigns the callee local                                                         |
 
 ## Failure paths
 

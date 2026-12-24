@@ -50,11 +50,11 @@ pub use collector::{
 pub use decl_provider::{
     CompanionFact, DeclKind, DeclProvider, ErrorDecl, ItemLoc, KotlinBuiltinDecl, MemberDecl,
     MemberDeclKind, MembersNamed, SourceLocation, SourceTypeDecl, SupertypeTypeArg, TypeDecl,
-    TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, is_kotlin_builtin,
-    is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name, kotlin_builtin_names,
-    kotlin_builtin_type_id, kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view,
-    kotlin_inherited_name, kotlin_mapped_name, navigate_class_item, same_mapped_type,
-    shown_java_members,
+    TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,
+    is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name,
+    kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
+    kotlin_builtin_type_id_in_view, kotlin_inherited_name, kotlin_mapped_name, navigate_class_item,
+    same_mapped_type, shown_java_members,
 };
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, DeclaredMember, FileTypes, NestedLookup,

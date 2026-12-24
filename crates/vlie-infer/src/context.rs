@@ -527,10 +527,11 @@ pub(crate) struct InferenceContext<'db> {
     /// target is the function type's result (JLS 15.27.3), so a generic call
     /// there joins the inference that gives the lambda its type (JLS 18.2.1).
     pub(crate) lambda_results: FxHashSet<ExprId<'db>>,
-    /// K17005/K17006: local `var` bindings captured and reassigned by a nested
-    /// lambda or local function somewhere in the body — globally unstable for
-    /// smart-cast narrowing. Precomputed once from the body.
-    pub(crate) captured_mutable_locals: FxHashSet<BindingId<'db>>,
+    /// K17005/K17006: the local `var`s a closure of the body reassigns (a
+    /// lambda, a local function, or a member of a class the body declares),
+    /// each unstable for smart casts from where that closure starts.
+    /// Precomputed once from the body and its classes' member bodies.
+    pub(crate) captured_mutable_locals: crate::refinements::CapturedLocals<'db>,
     /// Body-driven constraints collected for a [`TypeKind::Postponed`] PCLA
     /// variable: every concrete type an argument-vs-expected-type check
     /// observed against it, keyed by the variable's identity. Legitimate
@@ -567,6 +568,12 @@ pub(crate) struct InferenceContext<'db> {
     /// Kotlin `callsInPlace` invocation kinds used to invalidate writes
     /// before entering a lambda that can run more than once.
     pub(crate) in_place_lambdas: FxHashMap<ExprId<'db>, vlie_def::InvocationKind>,
+    /// The lambda arguments the Kotlin callee runs in place, as
+    /// kotlinc's capture analysis treats them: its parameter carries a
+    /// `callsInPlace` contract of any kind, or is a function parameter of an
+    /// `inline` function that is neither `noinline` nor `crossinline`. A
+    /// smart cast in one stays as stable as around the call (K17005).
+    pub(crate) in_place_closures: FxHashSet<ExprId<'db>>,
     /// Argument expressions recorded into `postponed_bindings` as a
     /// legitimate call back into a postponed receiver's own member set (a
     /// `TypeKind::Postponed` value consumed exactly the way builder
@@ -855,9 +862,9 @@ impl<'db> InferenceContext<'db> {
             vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
         );
         let captured_mutable_locals = if is_kotlin {
-            crate::refinements::compute_captured_mutated_locals(&bwsm.body, &bwsm.scopes)
+            crate::refinements::compute_captured_mutated_locals(db, func, &bwsm)
         } else {
-            FxHashSet::default()
+            crate::refinements::CapturedLocals::default()
         };
         let mut implicit_lambda_labels = FxHashMap::default();
         if is_kotlin {
@@ -947,6 +954,7 @@ impl<'db> InferenceContext<'db> {
             lambda_receiver_scopes: FxHashMap::default(),
             implicit_params: FxHashMap::default(),
             in_place_lambdas: FxHashMap::default(),
+            in_place_closures: FxHashSet::default(),
             postponed_consumed_args: FxHashSet::default(),
             nested_calls: FxHashMap::default(),
             nested_method_refs: FxHashMap::default(),

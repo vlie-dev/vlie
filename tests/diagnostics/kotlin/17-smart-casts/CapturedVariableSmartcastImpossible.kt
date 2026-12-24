@@ -7,7 +7,7 @@ fun f(p: Box?): Int {
     val reset = { x = null }
     if (x != null) {
         return x.size
-            // ^ K17005
+            // ^ K17005 lambda-write
     }
     reset()
     return 0

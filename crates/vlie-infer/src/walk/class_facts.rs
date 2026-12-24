@@ -23,7 +23,7 @@ pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
         // A local a closure reassigns has no stable type in the class.
         .filter(|(target, _)| {
             !matches!(target, NarrowTarget::Local(local)
-                if ctx.captured_mutable_locals.contains(local))
+                if ctx.captured_mutable_locals.contains(*local))
         })
         .collect();
     if !facts.is_empty() {
