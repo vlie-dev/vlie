@@ -1017,8 +1017,9 @@ In `if (x instanceof String s)`, the binding `s` MUST have type `String` and be 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-service/src/inlay_hints.rs, crates/vlie-service/tests/kotlin_property_types.rs]
 
 For a Java `var` or Kotlin `val` or `var` declaration without a written type, the server MUST return an inlay hint with the inferred type, such as `: String` for `var x = "hello"`.
 

@@ -35,7 +35,7 @@ pub fn inner_method_info<'a>(
 }
 
 /// The methods and other bodies of the class `class` declared in `body`.
-fn inner_class_members<'a>(
+pub(crate) fn inner_class_members<'a>(
     body: &'a Body<'_>,
     class: crate::InnerClass,
 ) -> Option<(&'a [crate::AnonMethodInfo], &'a crate::InnerBodies)> {

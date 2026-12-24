@@ -2,7 +2,7 @@
 id: SPC-0710
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1371,
@@ -60,7 +60,7 @@ pub struct ItemTree {
 
 The collector records delegated supertypes separately and stores type-use annotations with the annotated header ranges. Annotation arguments preserve numeric spelling and decoded constant strings, booleans, enum constants, class literals, nested annotations and arrays.
 
-Constructor property extraction routes use-site annotations to their targets. Explicit getter and setter records and initializer blocks have file-local identities. A `var` has a setter even when the source omits the accessor. Extension properties retain type parameters and context parameters.
+Constructor property extraction routes use-site annotations to their targets. Explicit getter and setter records and initializer blocks have file-local identities. A getter record retains its written return type. The property record uses that type when its header omits a type and it has no initializer or delegate. A `var` has a setter even when the source omits the accessor. Extension properties retain type parameters and context parameters.
 
 ### Extracted declarations
 

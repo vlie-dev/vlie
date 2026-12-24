@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-2200,
@@ -77,12 +77,13 @@ flowchart TD
 ### Salsa queries (`crates/vlie-infer/src/lib.rs`)
 
 - **`inference(db, func: FunctionLoc) -> Arc<InferenceResult>`**:
-- The untracked dispatcher selects `inference_cyclic` for bodies declaring anonymous or local classes and for Kotlin expression bodies with omitted results. Other bodies use `inference_acyclic` (`lru = 128`). Calls from within the inference graph always use `inference_cyclic`.
+- The untracked dispatcher selects `inference_cyclic` for bodies declaring anonymous or local classes and for the bodies that supply omitted Kotlin function or property types for declarations addressed directly by their item-tree location. Other bodies use `inference_acyclic` (`lru = 128`). Calls from within the inference graph always use `inference_cyclic`.
 - Both queries use `returns(clone)` and `unsafe(non_salsa_values)` for foreign `la_arena::Idx<T>` indices. Only `inference_cyclic` uses `cycle_initial = infer_body_cycle_initial`. It has no LRU because evicting a fixpoint memo can trigger spurious `PropagatedPanic` (REQ-1065).
 - `infer_body_cycle_initial` increments `counters::CYCLE_SEEDS` (`vlie_infer::cycle_initials`) and returns an empty `InferenceResult` so mutually recursive bodies converge without panicking (REQ-2210). Because `Error` types compare equal under structural `PartialEq`, cycle recovery terminates without repeated iterations (REQ-7921).
 - Returns an owned `Arc<InferenceResult>`, never arena-borrowed data from the walk (REQ-8556).
 - **`fn_inferred_return_type(db, func: FunctionLoc) -> Option<Type>`**:
-- The private uncapped `implicit_return` fixpoint stores the return type and a flag proving the dependency graph below this function is acyclic. The seed (`implicit_return_cycle_initial`) increments `counters::CYCLE_SEEDS` and has neither a type nor a proof. A typed tail with proven acyclic callees establishes the flag. Otherwise a local visited set tracks a search through direct `InferenceResult::implicit_returns_read` edges, skipping proven acyclic branches. A path back to the starting function, which the views of one shared file name alike (`FunctionLoc::declared`), gives `None` and `K10001 KRecursionInImplicitTypes`. A function that only calls into a cycle is not itself recursive; `K10001` reports at its call instead (`SPC-1610`). No return memo stores the transitive closure.
+- The private uncapped `implicit_return` fixpoint stores the implicit type, how the body supplies it, and an acyclicity proof. Functions use the implicit types their bodies read. A property forwards the implicit type read by its value expression when the value is such a read. For a computed value such as `"p" + label`, the expression supplies its own result type. The seed (`implicit_return_cycle_initial`) increments `counters::CYCLE_SEEDS` and has neither a type nor a proof. A typed tail with proven acyclic callees establishes the flag. Otherwise a local visited set tracks a search through direct `InferenceResult::implicit_returns_read` edges, skipping proven acyclic branches. A path back to the starting function, which the views of one shared file name alike (`FunctionLoc::declared`), gives `None` and `K10001 KRecursionInImplicitTypes`. A function that only calls into a cycle is not itself recursive; `K10001` reports at its call instead (`SPC-1610`). No return memo stores the transitive closure.
+- The same fixpoint gives an implicitly typed Kotlin property the type of its initializer, delegate value, or getter. `property_type_from_body` exposes the result to the editor. A recursive property has no inferred type.
 - Wrapped by `inferred_member_return_type`, which converts Kotlin inferred return types to JVM types via `java_view::kotlin_type_for_java` when read from a `SourceView::Jvm` view.
 - **`type_diagnostics(db, file: SourceFile) -> Arc<[Diagnostic]>`**:
 - Tracked with `lru = 128` and `returns(clone)`.
@@ -150,7 +151,7 @@ After `walk_body` finishes and before `fixup`, `inference_inner` runs eleven pos
 8. `check_final_field_assignments`: Invalid assignments to `final` fields (`J21006`).
 9. `check_guard_assignments`: Assignments to outer variables inside switch guards (`J21008`).
 10. `check_dsl_scopes`: Kotlin names read through an implicit receiver that a DSL marker hides (`K06004`, `SPC-0560`).
-11. `record_implicit_return_calls`: The expressions of a Kotlin body typed by a function that omits its return type, for `K10001` at call sites (`SPC-1610`): calls, operators, callable references and uses of locals that hold one's value. It also adds each referenced function to `implicit_returns_read`. It runs last, on the completed call and reference resolutions.
+11. `record_implicit_return_calls`: Records the Kotlin expressions that read an omitted function or property type for `K10001` (SPC-1610). These include calls, operators, callable references, property reads, and local reads that forward an implicit type. It uses completed resolution and records the referenced function bodies in `implicit_returns_read`.
 
 ### Phase 4: Fixup and compact `InferenceResult`
 

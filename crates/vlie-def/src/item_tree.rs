@@ -574,6 +574,7 @@ pub struct PropertyItem {
     pub name: Name,
     pub visibility: Visibility,
     pub modifiers: Modifiers,
+    /// The type written on the property or its getter when it has no value.
     /// `None` when the type is inferred.
     pub type_ref: Option<TypeRef>,
     /// `true` = `var`, `false` = `val`.
@@ -623,6 +624,8 @@ pub struct PropertyAccessor {
     pub setter: bool,
     /// An accessor with an explicit implementation.
     pub has_body: bool,
+    /// A getter's written return type.
+    pub return_type: Option<TypeRef>,
     /// The accessor's declared or inherited visibility.
     pub visibility: Visibility,
     /// Annotations written directly on the accessor.

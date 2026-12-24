@@ -59,6 +59,8 @@ pub struct BodySourceMap<'db> {
     /// a parameter, a pattern or the name itself, so it doesn't locate the
     /// name.
     pub binding_names: la_arena::ArenaMap<BindingId<'db>, TextRange>,
+    /// Name of the untyped property whose initializer or getter this body types.
+    pub implicit_property_name: Option<TextRange>,
     /// Diagnostics emitted during body lowering, using the unified diagnostic type.
     pub diagnostics: Vec<Diagnostic>,
     /// Unresolved jump labels from Kotlin non-local returns / labeled jumps where the

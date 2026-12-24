@@ -104,14 +104,46 @@ fn infer_body_cycle_initial<'db>(
     Arc::new(empty_inference_result())
 }
 
-/// The omitted return type of a Kotlin expression body. Direct edges live
-/// only in the body's inference result, even for long chains of calls.
+/// The omitted type of a Kotlin expression body.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
 struct ImplicitReturn<'db> {
     ty: Option<vlie_types::Type<'db>>,
+    source: ImplicitTypeSource<'db>,
     /// The body has a tail type and every dependency is proven acyclic.
     /// Neither a return seed nor an empty inference seed proves this.
     acyclic: bool,
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
+enum ImplicitTypeSource<'db> {
+    Function,
+    /// The implicit type a property's value forwards, if it forwards one.
+    Property(Option<FunctionLoc<'db>>),
+}
+
+impl<'db> ImplicitTypeSource<'db> {
+    fn reads<'a>(&'a self, inference: &'a InferenceResult<'db>) -> &'a [FunctionLoc<'db>] {
+        match self {
+            Self::Function => inference.implicit_returns_read(),
+            Self::Property(read) => read.as_slice(),
+        }
+    }
+
+    fn extend_reads(
+        self,
+        db: &'db dyn Db,
+        body: FunctionLoc<'db>,
+        pending: &mut Vec<FunctionLoc<'db>>,
+    ) {
+        match self {
+            Self::Function => {
+                pending.extend_from_slice(inference_cyclic(db, body).implicit_returns_read());
+            }
+            Self::Property(read) => {
+                pending.extend(read);
+            }
+        }
+    }
 }
 
 fn implicit_return_cycle_initial<'db>(
@@ -123,6 +155,7 @@ fn implicit_return_cycle_initial<'db>(
     counters::CYCLE_SEEDS.incr();
     ImplicitReturn {
         ty: None,
+        source: ImplicitTypeSource::Function,
         acyclic: false,
     }
 }
@@ -137,18 +170,46 @@ fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitRetu
     let Some(body_expr) = bwsm.body.body_expr else {
         return ImplicitReturn {
             ty: Some(vlie_types::Type::new_error(db)),
+            source: ImplicitTypeSource::Function,
             acyclic: true,
         };
     };
     let inference = inference_cyclic(db, func);
     let tail = inference.expr_types.get(body_expr);
-    let reads = inference.implicit_returns_read();
+    let source = if is_property_body(db, func) {
+        let mut value = body_expr;
+        while let Some(tail) = walk::block_value(&bwsm.body, value) {
+            value = tail;
+        }
+        let forwarded = inference
+            .implicit_return_read(value)
+            .filter(|read| !read.smart_cast)
+            .map(|read| read.function);
+        ImplicitTypeSource::Property(forwarded)
+    } else {
+        ImplicitTypeSource::Function
+    };
+    let reads = source.reads(&inference);
     let acyclic = tail.is_some() && reads.iter().all(|&f| implicit_return(db, f).acyclic);
     let recursive = !acyclic && reaches_self(db, func, reads);
     ImplicitReturn {
         ty: (!recursive).then(|| tail.unwrap_or_else(|| vlie_types::Type::new_error(db))),
+        source,
         acyclic,
     }
+}
+
+fn is_property_body<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
+    if let Some(step) = func.inner_step(db) {
+        return matches!(
+            step.member,
+            vlie_hir::InnerMember::Property(_) | vlie_hir::InnerMember::Accessor { .. }
+        );
+    }
+    db.lookup_file(func.file(db)).is_some_and(|file| {
+        func.property_item(db, vlie_def::queries::item_tree(db, file))
+            .is_some()
+    })
 }
 
 /// Walk only branches that lack an acyclicity proof. The visited set is
@@ -163,18 +224,23 @@ fn reaches_self<'db>(db: &'db dyn Db, func: FunctionLoc<'db>, reads: &[FunctionL
         if callee == func || callee.declared(db) == declared {
             return true;
         }
-        if visited.insert(callee) && !implicit_return(db, callee).acyclic {
-            pending.extend_from_slice(inference_cyclic(db, callee).implicit_returns_read());
+        if visited.insert(callee) {
+            let node = implicit_return(db, callee);
+            if !node.acyclic {
+                node.source.extend_reads(db, callee, &mut pending);
+            }
         }
     }
     false
 }
 
-/// Whether `func`'s omitted return type depends on a cycle: it is recursive
-/// itself, or reads the type of a function that does. Only edges without an
-/// acyclicity proof are walked, and the visited set is local to the call.
-fn reads_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
-    let mut pending = vec![func];
+/// Whether the omitted Kotlin type supplied by `body` depends on a cycle.
+/// This includes a body that reaches a cycle without being on it.
+fn implicit_type_depends_on_cycle<'db>(db: &'db dyn Db, body: FunctionLoc<'db>) -> bool {
+    if implicit_return(db, body).acyclic {
+        return false;
+    }
+    let mut pending = vec![body];
     let mut visited = rustc_hash::FxHashSet::default();
     while let Some(next) = pending.pop() {
         if !visited.insert(next) {
@@ -187,7 +253,54 @@ fn reads_cycle<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool {
         if node.ty.is_none() {
             return true;
         }
-        pending.extend_from_slice(inference_cyclic(db, next).implicit_returns_read());
+        node.source.extend_reads(db, next, &mut pending);
+    }
+    false
+}
+
+/// Whether the read at `range` sees a recursive implicit type or closes a
+/// cycle while its own property's value is being typed. A property's value
+/// can have a type of its own even when part of that value reads it recursively.
+pub fn implicit_read_reports_cycle<'db>(
+    db: &'db dyn Db,
+    reader: FunctionLoc<'db>,
+    range: rowan::TextRange,
+    read: vlie_hir::ImplicitReturnRead<'db>,
+) -> bool {
+    if implicit_type_depends_on_cycle(db, read.function) {
+        return true;
+    }
+    // At this point any chain of forwarded types terminates. A property
+    // value is also present in the enclosing class initialization body.
+    let reader = reader.declared(db);
+    let class_init =
+        reader.inner_path(db).is_none() && reader.owner(db) == vlie_hir::BodyOwner::ClassInit;
+    if !class_init && !is_property_body(db, reader) {
+        return false;
+    }
+    let mut next = Some(read.function);
+    while let Some(body) = next {
+        let ImplicitTypeSource::Property(forwarded) = implicit_return(db, body).source else {
+            break;
+        };
+        let declared = body.declared(db);
+        if declared == reader {
+            return true;
+        }
+        if class_init
+            && reader.file(db) == declared.file(db)
+            && reader.item_loc(db) == declared.item_loc(db)
+        {
+            let value = function_body(db, body);
+            if value
+                .body
+                .body_expr
+                .is_some_and(|expr| value.source_map.expr_range(expr).contains_range(range))
+            {
+                return true;
+            }
+        }
+        next = forwarded;
     }
     false
 }
@@ -222,6 +335,15 @@ pub fn fn_inferred_return_type<'db>(
     func: FunctionLoc<'db>,
 ) -> Option<vlie_types::Type<'db>> {
     implicit_return(db, func).ty
+}
+
+/// The type of a Kotlin property inferred from the value or getter body at
+/// `body`. A recursive implicit type has no result.
+pub fn property_type_from_body<'db>(
+    db: &'db dyn Db,
+    body: FunctionLoc<'db>,
+) -> Option<vlie_types::Type<'db>> {
+    implicit_return(db, body).ty
 }
 
 /// The return type the body of the expression-bodied function at
@@ -610,8 +732,8 @@ fn inference_inner<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<Inferenc
     // marker hides (K06004), which needs the receivers of the function
     // literals and the completed call and path resolutions.
     walk::check_dsl_scopes(&mut ctx);
-    // Post-pass: the calls whose callee has an omitted return type, which
-    // K10001 reports at when that type depends on a cycle.
+    // Post-pass: the expressions that read omitted function or property
+    // types, which K10001 reports at when the read reaches a cycle.
     walk::record_implicit_return_calls(&mut ctx);
     Arc::new(ctx.fixup())
 }
@@ -857,18 +979,18 @@ fn poisoned_call_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagnostic> {
         let mut poisoned = rustc_hash::FxHashMap::default();
         for (call, read) in calls {
             let callee = read.function;
-            if !reads_cycle(db, callee) {
+            let range = bwsm.source_map.expr_range(call);
+            if !implicit_read_reports_cycle(db, func, range, read) {
                 continue;
             }
             // A call names the function it calls, a local one included.
             let name = match &bwsm.body.exprs[call] {
                 vlie_hir::Expr::Call { method_name, .. } => Some(method_name.clone()),
-                _ => function_name(db, callee),
+                _ => implicit_declaration_name(db, callee),
             };
             if let Some(name) = &name {
                 named.insert(call, name.clone());
             }
-            let range = bwsm.source_map.expr_range(call);
             if let Some(name) = name
                 && !range.is_empty()
             {
@@ -964,12 +1086,15 @@ fn poisoned_condition_diagnostics<'db>(
     out
 }
 
-/// The declared name of `func`, a function of any source file.
-fn function_name(db: &dyn Db, func: FunctionLoc<'_>) -> Option<smol_str::SmolStr> {
+/// The name of the declaration whose body at `func` gives it its type.
+fn implicit_declaration_name(db: &dyn Db, func: FunctionLoc<'_>) -> Option<smol_str::SmolStr> {
     let file = db.lookup_file(func.file(db))?;
     let tree = vlie_def::queries::item_tree(db, file);
-    let item = func.function_item(db, tree)?;
-    Some(smol_str::SmolStr::new(item.name.as_str()))
+    let name = func
+        .function_item(db, tree)
+        .map(|item| &item.name)
+        .or_else(|| func.property_item(db, tree).map(|property| &property.name))?;
+    Some(smol_str::SmolStr::new(name.as_str()))
 }
 
 fn empty_inference_result<'db>() -> InferenceResult<'db> {

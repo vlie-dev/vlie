@@ -1,16 +1,15 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The Kotlin expressions of a body whose type comes from a function with an
-//! omitted return type.
+//! The Kotlin expressions whose type comes from a function or property
+//! with an omitted type.
 //!
 //! The implicit-return graph decides which of those types depend on a
-//! cycle; K10001 reports at each expression that reads such a type, as
+//! cycle. K10001 reports at each expression that reads such a type, as
 //! kotlinc's `RECURSION_IN_IMPLICIT_TYPES` does: a call, an operator that
-//! stands for one, a callable reference, and a read or call of a local that
-//! holds one of them. This pass runs once the resolutions are complete, so
-//! what it records is a function of the body alone and not of the order the
-//! walk met the expressions in.
+//! stands for one, a callable reference, a property read, and a read or call
+//! of a local that holds one of them. This pass runs after name resolution
+//! for the body is complete, so the results are independent of walk order.
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::Language;
@@ -21,8 +20,8 @@ use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::context::InferenceContext;
 
-/// Record, for each expression of a Kotlin body typed by a function whose
-/// return type the source omits, that function.
+/// Record the function or property body that gives each Kotlin expression
+/// its type when it reads an implicit type.
 pub(crate) fn record_implicit_return_calls(ctx: &mut InferenceContext<'_>) {
     if ctx.fim().language == Language::Java {
         return;
@@ -71,7 +70,60 @@ pub(crate) fn record_implicit_return_calls(ctx: &mut InferenceContext<'_>) {
         }
     }
     let references = record_references(ctx);
+    record_property_reads(ctx, &safe_calls, &compound_targets);
     record_local_values(ctx, &safe_calls, &compound_targets, references);
+}
+
+/// Record references that read the inferred type of a source property.
+fn record_property_reads<'db>(
+    ctx: &mut InferenceContext<'db>,
+    safe_calls: &FxHashMap<ExprId<'db>, ExprId<'db>>,
+    compound_targets: &FxHashSet<ExprId<'db>>,
+) {
+    let reads = ctx
+        .in_progress
+        .path_resolutions
+        .iter()
+        .filter_map(|(expr, resolved)| match resolved {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => Some((expr, (*owner, *member_index))),
+            _ => None,
+        })
+        .chain(
+            ctx.in_progress
+                .field_resolutions
+                .iter()
+                .filter_map(|(expr, resolved)| Some((expr, (*resolved)?))),
+        );
+    let reads: Vec<_> = reads
+        .filter(|(expr, _)| !ctx.is_assignment_target(*expr) && !compound_targets.contains(expr))
+        .filter_map(|(expr, (owner, index))| {
+            let (file, loc, index, property) =
+                super::extension_property::source_property(ctx, owner, index)?;
+            if super::property::read_type_ref(ctx, Some(owner), file.file_id(ctx.db), property)
+                .is_some()
+            {
+                return None;
+            }
+            let function = super::property::declared_typing_body(ctx, file, &loc, index, property)?;
+            let site = safe_calls.get(&expr).copied().unwrap_or(expr);
+            let smart_cast = ctx.smart_cast_reads.contains(&expr);
+            Some((
+                site,
+                ImplicitReturnRead {
+                    function,
+                    smart_cast,
+                },
+            ))
+        })
+        .collect();
+    ctx.implicit_return_calls.extend(reads);
 }
 
 /// The record of an expression that `function` types itself.

@@ -2,7 +2,7 @@
 id: SPC-0700
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states:
   [
     REQ-3005,
@@ -54,7 +54,7 @@ Semantic phases read declarations through `vlie-def`'s query boundary rather tha
 
 Data classes expose `componentN` and `copy` for their constructor properties. Enums expose `values`, `valueOf` and `entries`. These declarations use the source class or corresponding constructor property for navigation.
 
-Kotlin declarations preserve primary constructor properties, explicit accessors, initializer blocks and type-alias modifiers. Property records distinguish the availability of a setter from an explicit setter declaration. Function types retain context parameters, receiver and suspension. A definitely non-null type wraps its underlying type. Source declarations distinguish value classes and functional interfaces and supply implicit Kotlin supertypes for classes, enums and annotations.
+Kotlin declarations preserve primary constructor properties, explicit accessors, initializer blocks and type-alias modifiers. The declaration model records a getter's written return type and exposes it as the property signature when there is no written property type, initializer, or delegate. Property records distinguish the availability of a setter from an explicit setter declaration. Function types retain context parameters, receiver and suspension. A definitely non-null type wraps its underlying type. Source declarations distinguish value classes and functional interfaces and supply implicit Kotlin supertypes for classes, enums and annotations.
 
 ```mermaid
 flowchart LR

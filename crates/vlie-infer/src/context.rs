@@ -443,14 +443,12 @@ pub(crate) struct InferenceContext<'db> {
     /// an excluded type declares them, they are `Object`'s, static or not
     /// public (ADR-0688). Empty outside such a lookup.
     pub(crate) hidden_members: FxHashSet<(vlie_salsa::TypeId<'db>, u32)>,
-    /// The Kotlin functions whose omitted return type the walk has read, so
-    /// the result records the implicit-return graph's edges out of this body
-    /// (see [`InferenceContext::implicit_return_type`]). A cell, because the
-    /// readers hold the context shared.
+    /// Function and property bodies whose omitted types the Kotlin walk reads.
+    /// The context is shared when a reader records a body.
     implicit_returns_read: std::cell::RefCell<FxHashSet<FunctionLoc<'db>>>,
-    /// The calls whose chosen callee has an omitted return type, which
-    /// [`crate::walk::record_implicit_return_calls`] fills once the call
-    /// resolutions are complete.
+    /// Expressions that read omitted types, with the function or property
+    /// body that supplies each. [`crate::walk::record_implicit_return_calls`]
+    /// fills it after resolution.
     pub(crate) implicit_return_calls: FxHashMap<ExprId<'db>, vlie_hir::ImplicitReturnRead<'db>>,
     /// The `invoke` operator each Kotlin call of a value reaches. The call
     /// itself resolves to the value its callee names.

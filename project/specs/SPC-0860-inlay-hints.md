@@ -2,7 +2,7 @@
 id: SPC-0860
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-24
 states: [REQ-8481, REQ-8482, REQ-8483, REQ-9935, REQ-9936, REQ-9937, REQ-9938]
 ---
 
@@ -35,16 +35,17 @@ To stay within the `REQ-9882` 50 ms p95 latency budget and avoid re-inferring un
 
 ### Type hints (`HintKind::Type`)
 
-A binding whose declaration writes no explicit type receives a type hint after its name (`: <Type>`, `REQ-8481`, `REQ-8482`):
+A declaration with an inferred type receives a type hint after its name (`: <Type>`, `REQ-8481`, `REQ-8482`):
 
-| Language | Emitted declarations                                                                                                                                                                                |
-| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Java     | `var` locals, `var` loop variables, bare or `var` lambda parameters                                                                                                                                 |
-| Kotlin   | Local `val` / `var`, loop variables, destructuring entries, lambda parameters (and `it: <Type>` after a lambda's `{` when inference records a single-parameter `TypeKind::Function` for the lambda) |
+| Language | Emitted declarations                                                                                                                                                                                                                 |
+| -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Java     | `var` locals, `var` loop variables, bare or `var` lambda parameters                                                                                                                                                                  |
+| Kotlin   | Local `val` / `var`, top-level and member properties, loop variables, destructuring entries, lambda parameters (and `it: <Type>` after a lambda's `{` when inference records a single-parameter `TypeKind::Function` for the lambda) |
 
 Inference, formatting, and suppression rules:
 
-- Type hints read `InferenceResult::binding_types` directly rather than performing a use-site lookup, because hover's use-site lookup leaves unread locals untyped and can report a smart-cast type rather than the declaration's type.
+- Local type hints read `InferenceResult::binding_types`, which records declaration types for unread locals as well as locals that have a smart-cast type at a use.
+- Property type hints use the cycle-safe type of the initializer, delegate value, or expression-bodied getter (SPC-0560). The property name range in HIR anchors the hint, including when the requested range reaches the name alone. A getter-only property with a written getter return type has no inferred hint.
 - Kotlin body lowering resolves written types through `vlie_def::kotlin_type_ref`, preserving function types and generic arguments so nested lambda parameters receive inferred types.
 - Types render through `vlie_infer::TypePrinter::new(db).with_kotlin_style(kotlin).with_max_depth(6)` via `display_parts`, which shares `display_type`'s formatting so hints match hover while keeping each named type part navigable via its `SymbolId`. Adjacent punctuation parts without a `SymbolId` are coalesced.
 - Any type containing `TypeKind::Error` or `TypeKind::InferVar` is suppressed (`shown`).

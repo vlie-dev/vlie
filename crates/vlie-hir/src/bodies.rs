@@ -41,6 +41,55 @@ pub fn file_functions<'db>(
     out
 }
 
+/// The individual property values in `class_init` that supply omitted types.
+/// These bodies type the properties in isolation. The class initialization
+/// remains the body that analyzes the constructor's execution order.
+pub fn class_init_property_values<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    class_init: FunctionLoc<'db>,
+) -> Vec<FunctionLoc<'db>> {
+    if let Some(step) = class_init.inner_step(db) {
+        if step.member != InnerMember::ClassInit {
+            return Vec::new();
+        }
+        let parent = class_init.parent(db);
+        let body = function_body(db, parent);
+        let Some((_, members)) = crate::lower::inner_class_members(&body.body, step.class) else {
+            return Vec::new();
+        };
+        return (0..)
+            .zip(members.properties.iter())
+            .filter(|(_, property)| property.implicit_value)
+            .map(|(index, _)| {
+                parent.child(
+                    db,
+                    InnerStep {
+                        class: step.class,
+                        member: InnerMember::Property(index),
+                    },
+                )
+            })
+            .collect();
+    }
+    if class_init.owner(db) != BodyOwner::ClassInit {
+        return Vec::new();
+    }
+    let file_id = class_init.file(db);
+    let Some((file, loc)) = db.lookup_file(file_id).zip(class_init.item_loc(db)) else {
+        return Vec::new();
+    };
+    let Some(class) = vlie_def::navigate_class_item(item_tree(db, file), loc) else {
+        return Vec::new();
+    };
+    (0..)
+        .zip(class.members.iter())
+        .filter(|(_, member)| {
+            matches!(member, MemberItem::Property(p) if p.stored_type_ref().is_none() && p.has_value())
+        })
+        .map(|(index, _)| FunctionLoc::of_member(db, file_id, loc.clone(), index))
+        .collect()
+}
+
 /// Each body the item tree of `file` declares, a Java field's initializer
 /// included, with the declaration in `root`, the file's syntax tree, that it
 /// is lowered from. A Kotlin class's initialization is one body with a node
