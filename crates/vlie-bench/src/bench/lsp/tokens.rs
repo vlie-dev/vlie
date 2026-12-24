@@ -8,11 +8,14 @@
 //! diagnostics have arrived, so the file is analyzed and no earlier request
 //! has asked for the new text's tokens. A warm request repeats it on the
 //! same text. Every request is timed to its last byte.
+//!
+//! A cold full request is also given the time of its computation alone,
+//! which the server logs under the answer's result id ([`LOG_FILTER`]).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
 use super::{REQUEST_TIMEOUT, file_uri, source_files};
@@ -26,35 +29,32 @@ const TOLERANCE: usize = 100;
 /// The lines a range request asks for.
 const RANGE_LINES: usize = 100;
 
+/// How long the line with a computation's time may trail its answer.
+const LOG_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// The server's log filter, in `VLIE_LOG`, under which it logs what each
+/// full request's computation took.
+pub(super) const LOG_FILTER: &str = "warn,vlie_lsp::semantic=debug";
+
 pub(super) const FULL_COLD: &str = "semanticTokens/full, cold";
-const FULL_WARM: &str = "semanticTokens/full, warm";
+pub(super) const COMPUTE_COLD: &str = "semanticTokens/full, computation";
+pub(super) const FULL_WARM: &str = "semanticTokens/full, warm";
 const DELTA_COLD: &str = "semanticTokens/full/delta, cold";
 pub(super) const DELTA_WARM: &str = "semanticTokens/full/delta, warm";
 const RANGE_COLD: &str = "semanticTokens/range, cold";
 const RANGE_WARM: &str = "semanticTokens/range, warm";
 
-/// What a row's p95 is judged against, in seconds.
-#[derive(Copy, Clone, Debug, PartialEq)]
-pub(super) enum Budget {
-    /// A latency the request must complete within.
-    Latency(f64),
-    /// A time the computation alone must stay under. The protocol latency
-    /// holds the computation, so it can prove the budget met, never missed.
-    Computation(f64),
-}
-
-/// Every row measured, with its budgets: REQ-1380's and REQ-8385's for a
-/// cold full request, REQ-1381's for a cached delta.
-pub(super) const ROWS: &[(&str, &[Budget])] = &[
-    (
-        FULL_COLD,
-        &[Budget::Latency(0.030), Budget::Computation(0.020)],
-    ),
-    (FULL_WARM, &[]),
-    (DELTA_COLD, &[]),
-    (DELTA_WARM, &[Budget::Latency(0.005)]),
-    (RANGE_COLD, &[]),
-    (RANGE_WARM, &[]),
+/// Every row measured, with its budget at p95 in seconds, if it has one:
+/// REQ-1380's for a cold full request, REQ-8385's for its computation,
+/// REQ-1381's for a cached delta.
+pub(super) const ROWS: &[(&str, Option<f64>)] = &[
+    (FULL_COLD, Some(0.030)),
+    (COMPUTE_COLD, Some(0.020)),
+    (FULL_WARM, None),
+    (DELTA_COLD, None),
+    (DELTA_WARM, Some(0.005)),
+    (RANGE_COLD, None),
+    (RANGE_WARM, None),
 ];
 
 /// Each row's latencies in seconds.
@@ -100,8 +100,9 @@ pub(super) fn sample(
     let mut samples = Samples::new();
     for round in 0..rounds {
         document.edit()?;
-        let (took, _) = document.full()?;
+        let (took, id) = document.full()?;
         samples.push((FULL_COLD, took));
+        samples.push((COMPUTE_COLD, document.computation(&id)?));
         let (took, mut id) = document.full()?;
         samples.push((FULL_WARM, took));
 
@@ -172,6 +173,25 @@ impl Document<'_> {
         Ok((took.as_secs_f64(), self.result_id(&answer)?))
     }
 
+    /// The seconds the server logged for computing the answer `id`. The line
+    /// travels apart from the answer, so it may arrive after it.
+    fn computation(&mut self, id: &str) -> Result<f64> {
+        let line = format!("semantic tokens {id} computed in ");
+        let took = |message: &Value| {
+            let message = message["params"]["message"].as_str()?;
+            let (_, took) = message.split_once(&line)?;
+            took.strip_suffix(" us")?.parse::<u32>().ok()
+        };
+        let logged = self
+            .client
+            .wait_notification(LOG_TIMEOUT, |m| took(m).is_some())
+            .with_context(|| format!("no computation time for the tokens of {}", self.uri))?;
+        match took(&logged.value) {
+            Some(micros) => Ok(f64::from(micros) / 1e6),
+            None => bail!("no computation time for the tokens of {}", self.uri),
+        }
+    }
+
     fn delta(&mut self, previous: &str) -> Result<(f64, String)> {
         let (took, answer) = self.request(
             "textDocument/semanticTokens/full/delta",
@@ -207,4 +227,228 @@ impl Document<'_> {
 }
 
 #[cfg(test)]
-mod tests;
+mod tests {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::net::{TcpListener, TcpStream};
+    use std::sync::mpsc;
+
+    use super::*;
+
+    /// How the scripted server departs from a good one.
+    #[derive(Copy, Clone)]
+    enum Fault {
+        None,
+        /// An error reply to this method.
+        Error(&'static str),
+        /// This result for this method.
+        Answer(&'static str, &'static str),
+        /// No line says what a full answer's computation took.
+        Unlogged,
+    }
+
+    /// The pause between the two halves of every tokens answer.
+    const PAUSE: Duration = Duration::from_millis(30);
+
+    /// The next message's body, or `None` once the client hangs up.
+    fn read(input: &mut BufReader<TcpStream>) -> Option<Value> {
+        let mut length = 0;
+        loop {
+            let mut line = String::new();
+            if input.read_line(&mut line).ok()? == 0 {
+                return None;
+            }
+            if line == "\r\n" {
+                break;
+            }
+            if let Some(value) = line.strip_prefix("Content-Length: ") {
+                length = value.trim().parse().ok()?;
+            }
+        }
+        let mut body = vec![0; length];
+        input.read_exact(&mut body).ok()?;
+        serde_json::from_slice(&body).ok()
+    }
+
+    /// Whether the client sent more while its request is still unanswered.
+    fn sent_more(input: &BufReader<TcpStream>) -> bool {
+        std::thread::sleep(Duration::from_millis(5));
+        let stream = input.get_ref();
+        stream.set_nonblocking(true).unwrap();
+        let pending = stream.peek(&mut [0]).is_ok_and(|read| read > 0);
+        stream.set_nonblocking(false).unwrap();
+        pending || !input.buffer().is_empty()
+    }
+
+    /// A client of a server that answers each tokens request in two halves with
+    /// a new result id, and the messages that server received. A request sent
+    /// before the diagnostics are answered is recorded as `early`.
+    fn server(fault: Fault) -> (Client, mpsc::Receiver<Value>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (mut stream, _) = listener.accept().unwrap();
+        let (log, received) = mpsc::channel();
+        std::thread::spawn(move || {
+            let mut input = BufReader::new(stream.try_clone().unwrap());
+            let mut answered = 0;
+            while let Some(message) = read(&mut input) {
+                let _ = log.send(message.clone());
+                if message["id"].is_null() {
+                    continue;
+                }
+                let method = message["method"].as_str().unwrap_or_default();
+                let diagnostic = method == "textDocument/diagnostic";
+                if diagnostic && sent_more(&input) {
+                    let _ = log.send(json!({"method": "early"}));
+                }
+                answered += 1;
+                let id = answered.to_string();
+                let result = if method.ends_with("/delta") {
+                    json!({"resultId": id, "edits": []})
+                } else {
+                    json!({"resultId": id, "data": [0, 0, 1, 0, 0]})
+                };
+                let mut reply = json!({"jsonrpc": "2.0", "id": message["id"], "result": result});
+                match fault {
+                    Fault::Error(failing) if failing == method => {
+                        reply = json!({"jsonrpc": "2.0", "id": message["id"],
+                            "error": {"code": -32603, "message": "failed"}});
+                    }
+                    Fault::Answer(failing, answer) if failing == method => {
+                        reply["result"] = serde_json::from_str(answer).unwrap();
+                    }
+                    _ => {}
+                }
+                let reply = reply.to_string();
+                let frame = format!("Content-Length: {}\r\n\r\n{reply}", reply.len());
+                let (head, tail) = frame.as_bytes().split_at(frame.len() - reply.len() / 2);
+                if stream.write_all(head).is_err() {
+                    return;
+                }
+                if !diagnostic {
+                    std::thread::sleep(PAUSE);
+                }
+                if stream.write_all(tail).is_err() {
+                    return;
+                }
+                // The line with a full answer's computation time trails it.
+                if method == "textDocument/semanticTokens/full" {
+                    if matches!(fault, Fault::Unlogged) {
+                        return;
+                    }
+                    let note = json!({"jsonrpc": "2.0", "method": "$/logTrace", "params":
+                        {"message": format!("DEBUG semantic tokens {id} computed in 1500 us")}})
+                    .to_string();
+                    if write!(stream, "Content-Length: {}\r\n\r\n{note}", note.len()).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        let client = Client::over(
+            client.try_clone().unwrap(),
+            client,
+            Box::new(|_| Value::Null),
+        );
+        (client, received)
+    }
+
+    /// Sample `rounds` rounds of a 200-line file of `language`, with the
+    /// messages the server received.
+    fn run(language: &str, fault: Fault, rounds: usize) -> (Result<Samples>, Vec<Value>) {
+        let file = std::env::temp_dir().join(format!(
+            "vlie-bench-sequence-{}-{:?}.{language}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        std::fs::write(&file, "//\n".repeat(200)).unwrap();
+        let (mut client, received) = server(fault);
+        let samples = sample(&mut client, &file, "", rounds);
+        std::fs::remove_file(&file).unwrap();
+        let log = received.try_iter().collect();
+        (samples, log)
+    }
+
+    /// A round is three one-space edits, each followed by its diagnostics, with
+    /// cold then warm full, delta and range requests, each timed to its last
+    /// byte, and each delta naming the answer before it.
+    #[test]
+    fn a_round_edits_waits_for_diagnostics_and_chains_result_ids() {
+        for (language, id) in [("java", "java"), ("kt", "kotlin")] {
+            let (samples, log) = run(language, Fault::None, 2);
+            let samples = samples.unwrap();
+            let rows: Vec<&str> = samples.iter().map(|s| s.0).collect();
+            let round: Vec<&str> = ROWS.iter().map(|r| r.0).collect();
+            assert_eq!(rows, [round.clone(), round].concat());
+            assert!(
+                samples.iter().all(|&(row, took)| if row == COMPUTE_COLD {
+                    took == 0.0015
+                } else {
+                    took >= PAUSE.as_secs_f64()
+                }),
+                "{samples:?}"
+            );
+
+            assert_eq!(log[0]["params"]["textDocument"]["languageId"], id);
+            let methods: Vec<&str> = log[1..]
+                .iter()
+                .filter_map(|m| m["method"].as_str())
+                .map(|m| m.trim_start_matches("textDocument/"))
+                .collect();
+            let edit = ["didChange", "diagnostic"];
+            let one = [
+                &edit[..],
+                &["semanticTokens/full", "semanticTokens/full"],
+                &edit,
+                &["semanticTokens/full/delta", "semanticTokens/full/delta"],
+                &edit,
+                &["semanticTokens/range", "semanticTokens/range"],
+            ]
+            .concat();
+            assert_eq!(methods, [one.clone(), one].concat());
+
+            let typed: Vec<&str> = log
+                .iter()
+                .filter_map(|m| m["params"]["contentChanges"][0]["text"].as_str())
+                .collect();
+            assert_eq!(typed, [" ", "", " ", "", " ", ""]);
+
+            // The server numbers its answers, one per request.
+            let mut answered = 0;
+            let mut last_tokens = String::new();
+            for message in log.iter().filter(|m| !m["id"].is_null()) {
+                answered += 1;
+                if let Some(previous) = message["params"]["previousResultId"].as_str() {
+                    assert_eq!(previous, last_tokens);
+                }
+                if message["method"]
+                    .as_str()
+                    .is_some_and(|m| m.contains("semanticTokens/full"))
+                {
+                    last_tokens = answered.to_string();
+                }
+            }
+        }
+    }
+
+    /// An error or a malformed answer fails the session: it is no sample.
+    #[test]
+    fn a_bad_answer_fails_the_sampling() {
+        const FULL: &str = "textDocument/semanticTokens/full";
+        const DELTA: &str = "textDocument/semanticTokens/full/delta";
+        const RANGE: &str = "textDocument/semanticTokens/range";
+        for fault in [
+            Fault::Unlogged,
+            Fault::Error("textDocument/diagnostic"),
+            Fault::Error(FULL),
+            Fault::Error(DELTA),
+            Fault::Error(RANGE),
+            Fault::Answer(FULL, r#"{"resultId": "1", "data": []}"#),
+            Fault::Answer(FULL, r#"{"data": [0, 0, 1, 0, 0]}"#),
+            Fault::Answer(DELTA, r#"{"resultId": "1"}"#),
+            Fault::Answer(DELTA, r#"{"resultId": 1, "edits": []}"#),
+            Fault::Answer(RANGE, "null"),
+        ] {
+            assert!(run("java", fault, 1).0.is_err());
+        }
+    }
+}

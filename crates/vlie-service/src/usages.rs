@@ -266,7 +266,11 @@ mod tests {
                     id,
                     Arc::from(*text),
                     ContentHash::of(text),
-                    Language::Java,
+                    if path.ends_with(".kt") {
+                        Language::Kotlin
+                    } else {
+                        Language::Java
+                    },
                     (*path).into(),
                 );
                 db.insert_file(id, file);
@@ -327,37 +331,46 @@ mod tests {
         assert_eq!(labels(&db), ["beta", "alpha"]);
     }
 
-    /// REQ-1380: the reference index a request reads holds no usage context,
-    /// which only the usage list computes, and both walks find the same uses
-    /// of a symbol named more than once.
+    /// REQ-1380: the index a request reads computes no usage context, which
+    /// only the usage list does, in Java and in Kotlin: the class of the
+    /// receiver and the one an argument or a typed local expects. Both walks
+    /// find the same uses of a symbol named more than once.
     #[test]
     fn only_the_usage_list_computes_contexts() {
-        let user = "package q;\nclass User { void f() { int n = p.Lib.twice(p.Lib.twice(1)); } }";
-        let mut db = VlieDatabase::new();
-        let files = open(&mut db, &[("p/Lib.java", LIB), ("q/User.java", user)]);
+        use crate::references::CONTEXT_BODIES;
 
-        let index = crate::references::file_references(&db, files[1]);
-        let (walked, contexts) = file_references_with_contexts(&db, files[1]);
-        assert!(*index == walked);
-        let uses: Vec<TextRange> = index
-            .iter()
-            .filter(|(symbol, _)| matches!(symbol, DefKind::Function(_)))
-            .flat_map(|(_, uses)| uses.iter().map(|&(range, _)| range))
-            .collect();
-        assert_eq!(uses.len(), 2);
-        assert!(
-            uses.iter()
-                .all(|range| contexts.get(range).is_some_and(|c| c.receiver.is_some()))
+        let lib = "package p;\npublic class Lib { public static Lib same(Lib v) { return v; } }";
+        let java =
+            "package q;\nclass User { void f() { p.Lib x = p.Lib.same(p.Lib.same(null)); } }";
+        let kotlin = "package q\nfun use() { val x: p.Lib = p.Lib.same(p.Lib.same(p.Lib())) }";
+        let mut db = VlieDatabase::new();
+        let files = open(
+            &mut db,
+            &[
+                ("p/Lib.java", lib),
+                ("q/User.java", java),
+                ("q/Use.kt", kotlin),
+            ],
         );
-        let listed = file_usages(&db, files[1]);
-        assert_eq!(
-            listed
+
+        for &file in &files[1..] {
+            let before = CONTEXT_BODIES.get();
+            let index = crate::references::file_references(&db, file);
+            assert_eq!(CONTEXT_BODIES.get(), before);
+            let (walked, contexts) = file_references_with_contexts(&db, file);
+            assert!(CONTEXT_BODIES.get() > before);
+            assert!(*index == walked);
+            assert!(contexts.values().any(|c| c.expected.is_some()));
+
+            let listed = file_usages(&db, file);
+            let calls: Vec<(Option<&str>, Option<&str>)> = listed
                 .usages
                 .iter()
-                .filter(|u| u.receiver.as_deref() == Some("p/Lib"))
-                .count(),
-            2
-        );
+                .filter(|u| u.key.starts_with("p/Lib#same("))
+                .map(|u| (u.receiver.as_deref(), u.expected.as_deref()))
+                .collect();
+            assert_eq!(calls, [(Some("p/Lib"), Some("p/Lib")); 2]);
+        }
     }
 
     /// ADR-0452: a warm find references reads stored usages and runs no

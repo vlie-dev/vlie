@@ -306,6 +306,7 @@ fn session(
     let uri = file_uri(file);
     let mut command = Command::new(binary);
     command.arg("lsp");
+    command.env("VLIE_LOG", tokens::LOG_FILTER);
     let mut client = Client::spawn(command, None, Box::new(reply_to))?;
     let initialized = client.request(
         "initialize",
