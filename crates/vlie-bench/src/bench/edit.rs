@@ -143,14 +143,14 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
 
     let label = args
         .label
-        .unwrap_or_else(|| format!("edit-{}", conditions.cache));
+        .unwrap_or_else(|| default_label(&conditions.cache, args.all_diagnostics));
     let record = Record {
         kind: "edit".to_string(),
         label,
         conditions,
         projects,
     };
-    report(&record);
+    report(&record, args.all_diagnostics);
     let path = record.save(&root)?;
     println!();
     println!("saved {}", path.display());
@@ -161,6 +161,18 @@ pub(crate) fn run(args: EditArgs) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The name a run is saved under when `--label` gives none. It names the
+/// diagnostic mode, so a run with every diagnostic on never overwrites one
+/// with the project's configuration.
+fn default_label(cache: &str, all_diagnostics: bool) -> String {
+    let mode = if all_diagnostics {
+        "-all-diagnostics"
+    } else {
+        ""
+    };
+    format!("edit-{cache}{mode}")
 }
 
 /// Whether `minimum` seconds is within [`EDIT_BUDGET`].
@@ -395,10 +407,18 @@ fn rerun_figures(edit: &str, work: &[WorkCount]) -> Vec<Figure> {
         .collect()
 }
 
-fn report(record: &Record) {
+fn report(record: &Record, all_diagnostics: bool) {
     println!();
     println!("Editor path — minimum of runs");
     println!("{}", record.conditions.describe());
+    println!(
+        "diagnostics: {}",
+        if all_diagnostics {
+            "every one enabled"
+        } else {
+            "as the project configures them"
+        }
+    );
     println!();
     println!(
         "{:<18} {:>9} {:>9} {:>9} {:>11} {:>11} {:>11} {:>11}",
@@ -528,6 +548,12 @@ mod tests {
             over_budget(&record, &edited),
             vec!["slow (B.java): body:file 80.0 ms, budget 50 ms".to_string()]
         );
+    }
+
+    #[test]
+    fn the_default_label_names_the_diagnostic_mode() {
+        assert_eq!(default_label("warm", false), "edit-warm");
+        assert_eq!(default_label("warm", true), "edit-warm-all-diagnostics");
     }
 
     #[test]
