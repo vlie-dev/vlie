@@ -437,7 +437,7 @@ impl<'db> Hinter<'_, 'db> {
             let Some(found) = decl.member(self.db, member.index) else {
                 continue;
             };
-            let params = crate::hover::parameters(self.db, view, member);
+            let params = crate::render::parameters(self.db, view, member);
             let kind = crate::symbol::member_symbol(member.owner, &found);
             let callee = SymbolId::of(
                 self.db,

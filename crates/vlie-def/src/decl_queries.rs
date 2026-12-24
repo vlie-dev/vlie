@@ -1233,6 +1233,14 @@ impl<'db> ClassViewKey<'db> {
         }
     }
 
+    /// The same library copies viewed through the JVM projection of Kotlin source.
+    pub fn jvm(self) -> Self {
+        Self {
+            source: SourceView::Jvm,
+            ..self
+        }
+    }
+
     /// This key with each source file as its language declares it, and the
     /// same library copies: the view a member [`declared_member`] maps is
     /// read in.

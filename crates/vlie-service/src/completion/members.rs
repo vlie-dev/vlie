@@ -19,9 +19,9 @@ use vlie_parser::SyntaxNode;
 use vlie_resolve::FileImportMap;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId, WellKnownType};
 
-use crate::hover::{param_text, parameters, type_ref_text};
 use crate::implementation::all_supertypes;
 use crate::navigation::{def_target, is_type_declaration, type_decl};
+use crate::render::{param_text, parameters, type_ref_text};
 use crate::symbol::SymbolId;
 
 use self::signature::{Signature, WrittenParam};

@@ -348,6 +348,7 @@ Signature help MUST respond within 50 ms, because it fires on every keystroke in
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/library/tests.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/tests/signature_help.rs]
 
 When a Java symbol is hovered from a Kotlin file, hover MUST render it in Kotlin style with platform-type nullability shown as `T!`.
 
@@ -397,6 +398,7 @@ A comment-only edit MUST NOT invalidate the `ItemTree`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/library/tests.rs, crates/vlie-service/src/signature/tests.rs, crates/vlie-service/tests/signature_help.rs]
 
 Hover MUST render a signature in the language of the file being hovered, Kotlin style in a `.kt` file and Java style in a `.java` file.
 

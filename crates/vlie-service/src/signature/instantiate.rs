@@ -13,7 +13,7 @@ use vlie_hir::{ExprId, InferenceResult, MemberId};
 use vlie_salsa::{Db, SourceFile, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
-use crate::hover::{TypeArgument, TypeArguments};
+use crate::render::{TypeArgument, TypeArguments};
 
 /// What the call at the cursor says about its callee's type parameters.
 #[derive(Default)]
@@ -140,8 +140,7 @@ fn argument<'db>(db: &'db dyn Db, ty: Type<'db>, kotlin: bool) -> Option<TypeArg
         .with_max_depth(16)
         .display_type(ty);
     Some(TypeArgument {
-        // Declared types show no platform marker either.
-        text: text.replace('!', ""),
+        text: if kotlin { text } else { text.replace('!', "") },
         compound: matches!(
             ty.kind(db),
             TypeKind::Function { .. } | TypeKind::Intersection(_)

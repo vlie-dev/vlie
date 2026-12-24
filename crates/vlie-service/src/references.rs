@@ -516,7 +516,7 @@ pub(crate) mod tests {
 
     /// ADR-0679: go to definition on a Java call of a Kotlin property's
     /// setter, which kotlinc appends after the class's members, lands on
-    /// the property, and hover there shows the property.
+    /// the property, and hover there shows its Java-style declaration.
     #[test]
     fn definition_on_a_java_setter_call_lands_on_the_kotlin_property() {
         let kt = "package p\nclass Box {\n  fun clear() {}\n  var size: Int = 0\n}";
@@ -536,7 +536,7 @@ pub(crate) mod tests {
         );
         let hover = crate::hover(db.db(), java_file, at(java, "setSize", 0)).unwrap();
         assert!(
-            hover.markdown.contains("var size: Int"),
+            hover.markdown.contains("void setSize(int"),
             "{}",
             hover.markdown
         );

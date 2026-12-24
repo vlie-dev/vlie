@@ -161,7 +161,7 @@ fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
             .collect();
         names.extend(properties.iter().cloned());
         if let Some(receiver) = property_receiver(db, member) {
-            let short = compact(&crate::hover::type_ref_text(&receiver, true));
+            let short = compact(&crate::render::source_type_text(&receiver, true));
             let qualified = compact(&qualified_type(db, owner, &receiver, true));
             names.extend(
                 properties
@@ -174,7 +174,7 @@ fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
         let params = crate::moniker::param_type_refs(db, ClassViewKey::POOL, owner, m.index);
         let types = params
             .iter()
-            .map(|ty| crate::hover::type_ref_text(ty, kotlin))
+            .map(|ty| crate::render::source_type_text(ty, kotlin))
             .collect::<Vec<_>>()
             .join(",");
         let qualified = params
@@ -238,7 +238,7 @@ fn qualified_type<'db>(
 ) -> String {
     match ty.unannotated() {
         vlie_def::TypeRef::Named { qualifier, .. } => {
-            let short = crate::hover::type_ref_text(ty, kotlin);
+            let short = crate::render::source_type_text(ty, kotlin);
             let prefix = crate::moniker::resolve_in(db, owner, ty)
                 .map(|id| {
                     let fqn = id.fqn(db);
@@ -261,7 +261,7 @@ fn qualified_type<'db>(
         vlie_def::TypeRef::Array { element, .. } if !kotlin => {
             format!("{}[]", qualified_type(db, owner, element, kotlin))
         }
-        _ => crate::hover::type_ref_text(ty, kotlin),
+        _ => crate::render::source_type_text(ty, kotlin),
     }
 }
 
