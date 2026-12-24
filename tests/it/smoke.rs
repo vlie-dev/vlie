@@ -2243,7 +2243,7 @@ fn check_watch_reports_full_and_dependent_diagnostics_and_exits_on_interrupt() {
         }
     }
 
-    let tmp = tempfile::TempDir::new().unwrap();
+    let tmp = configured_java_project();
     let dep = tmp.path().join("Dep.java");
     let use_file = tmp.path().join("Use.java");
     std::fs::write(&dep, "class Dep {\n  static int value() { return 1; }\n}\n").unwrap();
