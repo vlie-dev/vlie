@@ -543,7 +543,7 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
             },
             quiet,
         ),
-        Some(Commands::Trust { revoke }) => project_cli::trust(revoke),
+        Some(Commands::Trust { revoke, grant }) => project_cli::trust(revoke, grant),
         Some(Commands::Doctor { project }) => doctor::run(&project, config.as_deref(), format),
         Some(Commands::Check {
             project_dir,
@@ -746,8 +746,13 @@ fn run(args: &[OsString], handoff: &Handoff) -> i32 {
                 }
             }
 
-            let rendered =
-                vlied::output::render(format, &outcome.diagnostics, color, vlie::version());
+            let rendered = vlied::output::render_with_skipped_extensions(
+                format,
+                &outcome.diagnostics,
+                color,
+                vlie::version(),
+                &outcome.skipped_extensions,
+            );
             match output {
                 Some(path) => {
                     if let Err(e) = std::fs::write(&path, rendered.as_bytes()) {

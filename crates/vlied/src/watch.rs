@@ -100,6 +100,7 @@ pub fn run_check_watch(
     }
     let source_roots = loaded.source_roots.clone();
     let files_indexed = loaded.files_indexed.clone();
+    let skipped_extensions = loaded.skipped_extensions.clone();
     let (mut session, senders) = WatchSession::new(loaded, project_dir, options.only);
 
     let initial_files = session.scope(&files_indexed);
@@ -126,7 +127,13 @@ pub fn run_check_watch(
     }
 
     emit_watch_output(
-        &crate::output::render(options.format, &initial, options.color, version()),
+        &crate::output::render_with_skipped_extensions(
+            options.format,
+            &initial,
+            options.color,
+            version(),
+            &skipped_extensions,
+        ),
         options.output_path,
         stdout,
     )?;

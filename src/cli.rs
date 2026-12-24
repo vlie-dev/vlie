@@ -98,11 +98,14 @@ pub enum Commands {
         #[arg(long)]
         kotlin: bool,
     },
-    /// List or revoke trusted workspaces.
+    /// List, grant or revoke trusted workspaces.
     Trust {
         /// Revoke trust for DIR (default: current directory).
         #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = ".")]
         revoke: Option<PathBuf>,
+        /// Grant trust for DIR (default: current directory) without running a build.
+        #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = ".", conflicts_with = "revoke")]
+        grant: Option<PathBuf>,
     },
     /// Diagnose workspace setup.
     #[command(long_about = "Diagnose workspace setup. Supports --format text and --format json.")]

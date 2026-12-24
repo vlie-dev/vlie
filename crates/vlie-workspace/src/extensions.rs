@@ -108,14 +108,55 @@ fn project_extension_dirs(root: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// The extensions `project_root` loads, and those refused: the bundled
-/// ones, each replaced by an in-project extension of the same id, and the
-/// other in-project ones. Two in-project extensions with one id are both
-/// refused, because neither is the project's evident choice.
-pub fn collect_extensions(project_root: &Path) -> (StarlarkHost, Vec<RefusedExtension>) {
+/// Whether workspace-supplied extensions may be evaluated.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ExtensionTrust {
+    /// The workspace is trusted.
+    Trusted,
+    /// The workspace is untrusted.
+    Untrusted,
+}
+
+impl From<bool> for ExtensionTrust {
+    fn from(trusted: bool) -> Self {
+        if trusted {
+            Self::Trusted
+        } else {
+            Self::Untrusted
+        }
+    }
+}
+
+/// The extensions available to the workspace and the sources omitted.
+pub struct CollectedExtensions {
+    /// Loaded Starlark host ready for analysis.
+    pub host: StarlarkHost,
+    /// Extensions refused because loading failed.
+    pub refused: Vec<RefusedExtension>,
+    /// Extension directories skipped for lack of trust.
+    pub skipped: Vec<PathBuf>,
+}
+
+/// The extensions omitted when installing workspace inputs.
+pub struct ExtensionReport {
+    /// Extensions refused because loading failed.
+    pub refused: Vec<RefusedExtension>,
+    /// Extension directories skipped for lack of trust.
+    pub skipped: Vec<PathBuf>,
+}
+
+/// Collect bundled extensions and, for trusted workspaces, project extensions.
+/// A trusted project extension replaces a bundled extension of the same ID.
+/// Two project extensions with the same ID are both refused.
+pub fn collect_extensions(project_root: &Path, trust: ExtensionTrust) -> CollectedExtensions {
     let mut refused = Vec::new();
     let mut by_id: BTreeMap<SmolStr, Vec<ExtensionSource>> = BTreeMap::new();
+    let mut skipped = Vec::new();
     for dir in project_extension_dirs(project_root) {
+        if trust == ExtensionTrust::Untrusted {
+            skipped.push(dir);
+            continue;
+        }
         match read_project_extension(&dir) {
             Ok((id, source)) => by_id.entry(id).or_default().push(source),
             Err(reason) => refused.push(RefusedExtension {
@@ -176,18 +217,28 @@ pub fn collect_extensions(project_root: &Path) -> (StarlarkHost, Vec<RefusedExte
             });
         }
     }
-    (host, refused)
+    CollectedExtensions {
+        host,
+        refused,
+        skipped,
+    }
 }
 
-/// Sets `db`'s extension host from the extensions `project_root` loads and
-/// `config`'s `[extensions]` table, and returns the extensions refused, each
-/// also logged, for the caller to show (REQ-1459).
+/// Sets the extension host and structural input from trusted workspace
+/// extensions, bundled extensions, and the configuration's `[extensions]`
+/// table. Returns refused extensions and directories skipped for lack of
+/// trust, for the caller to report (REQ-1459).
 pub fn apply_extensions(
     db: &mut VlieDatabase,
     config: &Config,
     project_root: &Path,
-) -> Vec<RefusedExtension> {
-    let (host, refused) = collect_extensions(project_root);
+    trust: ExtensionTrust,
+) -> ExtensionReport {
+    let CollectedExtensions {
+        host,
+        refused,
+        skipped,
+    } = collect_extensions(project_root, trust);
     for r in &refused {
         tracing::warn!(reason = %r, "extension refused");
     }
@@ -198,7 +249,24 @@ pub fn apply_extensions(
     let config = read_extension_config(project_root, &config_names);
     let input = ExtensionConfigFiles::new(db, config.root, config.files, config.imported);
     db.set_extension_config_files(input);
-    refused
+    ExtensionReport { refused, skipped }
+}
+
+/// Explain that skipped extensions can affect generated member diagnostics.
+pub fn skipped_extensions_notice(skipped: &[PathBuf], policy: vlie_project::TrustPolicy) -> String {
+    let advice = match policy {
+        vlie_project::TrustPolicy::UserList => "Run `vlie trust --grant` in the workspace.",
+        vlie_project::TrustPolicy::ClientUntrusted => "Grant workspace trust in your editor.",
+        vlie_project::TrustPolicy::ClientTrusted => "",
+    };
+    format!(
+        "Workspace extensions skipped until trusted: {}. {advice} Diagnostics about generated members may be wrong until then.",
+        skipped
+            .iter()
+            .map(|path| path.to_string_lossy().escape_debug().to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    )
 }
 
 /// The configuration file names the loaded extensions read, each with the
@@ -669,9 +737,31 @@ always = true
     #[test]
     fn a_project_without_extensions_loads_the_bundled_ones() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let (host, refused) = collect_extensions(tmp.path());
+        let CollectedExtensions {
+            host,
+            refused,
+            skipped,
+        } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
+        assert!(skipped.is_empty());
         assert!(refused.is_empty());
         assert_eq!(host.extensions().len(), vlie_starlark::BUNDLED.len());
+        let bundled = StarlarkHost::from_sources(&StarlarkHost::bundled_sources()).unwrap();
+        assert_eq!(host.extensions(), bundled.extensions());
+    }
+
+    #[test]
+    fn untrusted_extensions_leave_bundled_extensions_active() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        write_extension(tmp.path(), "my-lombok", MANIFEST);
+        let dir = tmp.path().join(PROJECT_EXTENSIONS_DIR).join("my-lombok");
+        std::fs::write(dir.join("main.star"), "invalid entry").unwrap();
+        let CollectedExtensions {
+            host,
+            refused,
+            skipped,
+        } = collect_extensions(tmp.path(), ExtensionTrust::Untrusted);
+        assert!(refused.is_empty());
+        assert_eq!(skipped, [dir]);
         let bundled = StarlarkHost::from_sources(&StarlarkHost::bundled_sources()).unwrap();
         assert_eq!(host.extensions(), bundled.extensions());
     }
@@ -680,7 +770,12 @@ always = true
     fn an_in_project_extension_replaces_the_bundled_one_of_its_id() {
         let tmp = tempfile::TempDir::new().unwrap();
         write_extension(tmp.path(), "my-lombok", MANIFEST);
-        let (host, refused) = collect_extensions(tmp.path());
+        let CollectedExtensions {
+            host,
+            refused,
+            skipped,
+        } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
+        assert!(skipped.is_empty());
         assert!(refused.is_empty(), "{refused:?}");
         assert_eq!(host.extensions().len(), vlie_starlark::BUNDLED.len());
         assert!(
@@ -696,7 +791,12 @@ always = true
         write_extension(tmp.path(), "a", &MANIFEST.replace("lombok", "dup"));
         write_extension(tmp.path(), "b", &MANIFEST.replace("lombok", "dup"));
         write_extension(tmp.path(), "c", &MANIFEST.replace(">=1.0, <2.0", ">=9.0"));
-        let (host, refused) = collect_extensions(tmp.path());
+        let CollectedExtensions {
+            host,
+            refused,
+            skipped,
+        } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
+        assert!(skipped.is_empty());
         assert_eq!(host.extensions().len(), vlie_starlark::BUNDLED.len());
         assert_eq!(refused.len(), 3, "{refused:?}");
         assert!(refused.iter().any(|r| r.reason.contains("API")));
@@ -723,7 +823,12 @@ always = true
             ),
         ] {
             std::fs::write(dir.join("main.star"), entry).unwrap();
-            let (host, refused) = collect_extensions(tmp.path());
+            let CollectedExtensions {
+                host,
+                refused,
+                skipped,
+            } = collect_extensions(tmp.path(), ExtensionTrust::Trusted);
+            assert!(skipped.is_empty());
             assert_eq!(
                 host.extensions().len(),
                 vlie_starlark::BUNDLED.len(),

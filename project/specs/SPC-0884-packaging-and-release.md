@@ -102,7 +102,8 @@ disabled.
 `tools/release-smoke.ps1 -Binary <binary>` use Python 3 to run the same
 probe against a temporary project. The probe requires
 `vlie check --no-sync` to exit 1 with the expected type-mismatch error
-for each Java and Kotlin source (`J08001` and `K08001`). The stdio
+for each Java and Kotlin source (`J08001` and `K08001`), excluding any
+JSON skipped-extension notice from diagnostic comparison. The stdio
 client requires a successful LSP `initialize`, sends `initialized`,
 waits for the workspace indexing trace, then opens both files and pulls
 their diagnostics. When a document pull returns

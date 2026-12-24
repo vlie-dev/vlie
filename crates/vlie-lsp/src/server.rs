@@ -386,7 +386,7 @@ impl ServerState {
         self.trust_config_dir = trust_config_dir;
     }
 
-    /// Whether `root` is trusted for build execution: an explicit
+    /// Whether `root` is trusted for build and extension execution: an explicit
     /// `initializationOptions.trusted` overrides the per-user trust list;
     /// omitting it falls back to [`vlie_project::is_workspace_trusted`].
     pub(crate) fn is_folder_trusted(&self, root: &Path) -> bool {
@@ -755,7 +755,7 @@ impl ServerState {
 
     /// A scan ended without installing, so the database it would have
     /// replaced stays: apply what the watchers reported while it ran, and
-    /// start the scanner the indexing stopped (REQ-8633, REQ-1095).
+    /// start the scanner and trust monitor the indexing stopped (REQ-8633, REQ-1095).
     fn scan_left_database(&mut self) {
         if self.initialize_project_configs() {
             crate::watch::refresh_config_watch(self);
@@ -823,7 +823,9 @@ impl ServerState {
         self.project_configs.clear();
         self.db.set_diagnostics_configs(Vec::new());
         let root = roots.first().cloned();
-        self.initialize_project_configs();
+        if self.initialize_project_configs() {
+            crate::watch::refresh_config_watch(self);
+        }
         self.reapply_open_documents();
         crate::workspace::resync_after_indexing(self);
         crate::workspace::replay_buffered(self);
@@ -995,6 +997,24 @@ impl ServerState {
         changed
     }
 
+    /// Reload the first folder's extensions if its trust decision changed.
+    pub(crate) fn refresh_extension_trust(&mut self) -> bool {
+        let Some(root) = self.roots.first() else {
+            return false;
+        };
+        if self.shutting_down
+            || self.project_config().is_none()
+            || self.watch.extension_trust() == self.is_folder_trusted(root)
+        {
+            return false;
+        }
+        let changed = self.apply_project_config(0);
+        if changed {
+            crate::watch::refresh_config_watch(self);
+        }
+        changed
+    }
+
     /// Load the `.vlie.toml` for the workspace folder at `index` (REQ-9944,
     /// REQ-9950). The first workspace folder supplies project-wide settings.
     /// A malformed configuration file is shown once and defaults apply.
@@ -1023,14 +1043,26 @@ impl ServerState {
         };
         let previous = self.project_configs.get(index).map(|(_, config)| config);
         let lint_changed = previous.is_none_or(|old| old.lint != config.lint);
-        let workspace_changed = index == 0 && previous.is_none_or(|old| old != &config);
+        let trusted = index == 0 && self.is_folder_trusted(&root);
+        let workspace_changed = index == 0
+            && (previous.is_none_or(|old| old != &config)
+                || self.watch.extension_trust() != trusted);
         if lint_changed || workspace_changed {
             self.internal_change();
             self.before_db_mutation(Update::Configuration);
         }
         if workspace_changed {
             vlie_workspace::apply_language_versions(&mut self.db, &config);
-            for refused in vlie_workspace::apply_extensions(&mut self.db, &config, &root) {
+            // Apply the shared extension loading rules under the client trust
+            // policy, with refusals in the server's log (REQ-1457, REQ-1459).
+            let vlie_workspace::ExtensionReport { refused, skipped } =
+                vlie_workspace::apply_extensions(&mut self.db, &config, &root, trusted.into());
+            self.watch.set_extension_trust(trusted);
+            if !skipped.is_empty() {
+                let notice = vlie_workspace::skipped_extensions_notice(&skipped, self.client_trust);
+                window::show_once(self, &format!("extension-trust:{}", root.display()), notice);
+            }
+            for refused in refused {
                 tracing::warn!("{refused}");
             }
         }

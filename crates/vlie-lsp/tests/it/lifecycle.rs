@@ -11,6 +11,7 @@
 )]
 
 mod document_sync;
+mod extension_trust;
 mod watched_files;
 
 use std::collections::BTreeSet;

@@ -784,12 +784,17 @@ the floor is serialized or written.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs,
+  tests/it/trust_cli.rs, crates/vlie-corpus/src/check_corpus/check.rs]
 
-The `json` output format MUST keep its schema, one diagnostic object per
-line, unchanged across minor versions.
+The `json` output format MUST keep its diagnostic object schema
+unchanged across minor versions, with one diagnostic object per line.
+When workspace extensions are skipped for lack of trust, it MUST also
+emit one notice object with a `skipped_extensions` array of directory
+paths and a `message`. Consumers MUST recognize the notice by the
+`skipped_extensions` field rather than interpreting it as a diagnostic.
 
 ## REQ-3213
 

@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-24
 states:
   [
+    REQ-0792,
     REQ-8810,
     REQ-8811,
     REQ-8812,
@@ -85,17 +86,17 @@ the configuration files found for them. The extension requirements
 | A failed call fails that class only (`REQ-8814`, `REQ-1448`)                                                                     | `ExtensionFailure` in the tracked query discards the plugin's members and facts for the class; `ExtensionFailedCheck` reports `J33058` at the class name                                                                                                                                               | `a_failing_extension_reports_at_its_class_and_nothing_else_changes`, `a_failing_plugin_adds_nothing_and_records_its_failure`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | A failed load refuses that extension only (`REQ-8814`)                                                                           | `collect_extensions` evaluates each entry file and returns a `RefusedExtension` naming the directory and the reason; `vlie check` prints it as a warning and `vlie lsp` logs it                                                                                                                        | `an_extension_that_fails_to_evaluate_is_refused_and_named`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
-A plugin is disabled by `[extensions].disable` and activated by the
-rules in `SPC-0330`; an in-project extension replaces a bundled one with
-the same `id`.
+Workspace-supplied Starlark requires explicit workspace trust before
+evaluation (REQ-0792). A plugin is disabled by `[extensions].disable`
+and activated by the rules in `SPC-0330`; a trusted in-project extension
+replaces a bundled one with the same `id`.
 
 ## Accepted exposures
 
-- **Repository-supplied code runs without a trust prompt.** A
-  repository's `.vlie/extensions/` plugin evaluates on that repository's
-  classes. The sandbox, not a prompt, bounds it: it reaches only the
-  inputs above, and any result it gives is an in-process diagnostic or
-  member.
+- **Trusted repository-supplied code influences analysis.** A trusted
+  repository’s `.vlie/extensions/` plugin evaluates on that repository’s
+  classes and can generate diagnostics and members. The sandbox bounds
+  its inputs.
 - **Configuration imports read outside the project.** When a manifest
   sets `plugin.config_import`, the host reads files that `import` lines
   name by absolute, `~/`, `<ENV>`, and `archive!/entry` path

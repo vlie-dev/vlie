@@ -29,15 +29,24 @@ pub(crate) fn resolve_dir(dir: PathBuf) -> PathBuf {
     }
 }
 
-/// Run `vlie trust`: list the trusted roots, or revoke the trust of the
-/// root of `revoke`.
+/// Run `vlie trust`: list trusted roots, grant trust without a build, or
+/// revoke trust for a root.
 ///
 /// Listing reads the list where the user's configuration puts it and names
 /// no workspace, so no configuration directory, or no list in it yet, is an
 /// empty list and exits 0; only a list that can't be read or parsed fails.
-/// Revoking changes the list for one workspace, so it fails with no
+/// Granting and revoking change the list for one workspace, so it fails with no
 /// configuration directory and with a list that lies inside that workspace.
-pub(crate) fn trust(revoke: Option<PathBuf>) -> i32 {
+pub(crate) fn trust(revoke: Option<PathBuf>, grant: Option<PathBuf>) -> i32 {
+    if let Some(dir) = grant {
+        return match vlie_project::trust_workspace(&resolve_dir(dir)) {
+            Ok(root) => {
+                report(format_args!("Granted trust for {}", root.display()));
+                0
+            }
+            Err(e) => report_failure(format_error_chain(&e)),
+        };
+    }
     match revoke {
         Some(dir) => {
             let target = resolve_dir(dir);

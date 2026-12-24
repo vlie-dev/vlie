@@ -105,9 +105,11 @@ let g:ale_linters = {'java': ['vlie_lsp'], 'kotlin': ['vlie_lsp']}
 ## Trust and project sync
 
 A project sync runs the project's build, so the server syncs only
-folders you have trusted. Trust one by running `vlie sync --trust` in
-the project directory, list trusted folders with `vlie trust`, and take
-trust back with `vlie trust --revoke`.
+folders you have trusted. Workspace-supplied extensions also require
+trust. Grant trust with `vlie trust --grant` in the project directory
+without running a build, or trust and sync with `vlie sync --trust`.
+List trusted folders with `vlie trust`, and revoke trust with
+`vlie trust --revoke`.
 
 ## Developing
 

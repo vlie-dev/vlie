@@ -231,14 +231,22 @@ load the Starlark host and install its structural `ActiveExtensions`
 Salsa input for both `vlie check` (`crates/vlied/src/lib.rs`) and
 `vlie lsp` (`crates/vlie-lsp/src/server.rs`):
 
-| Source         | Location                                         | Loading                                                                    |
-| -------------- | ------------------------------------------------ | -------------------------------------------------------------------------- |
-| Bundled        | `extensions/<id>/` compiled into `vlie-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)           |
-| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`     | Read at startup, `vlie check`, and config reload; sorted by directory path |
+| Source         | Location                                         | Loading                                                                                                   |
+| -------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
+| Bundled        | `extensions/<id>/` compiled into `vlie-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                          |
+| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`     | Read in trusted workspaces at startup, `vlie check`, and config or trust reload; sorted by directory path |
 
-No user-level directory is read. An in-project extension with the same
-`id` as a bundled extension replaces the bundled one; two in-project
-extensions declaring the same `id` are both refused.
+No user-level extension directory is read. The loader checks workspace
+trust before reading or evaluating any in-project extension, including
+processors (REQ-0792). CLI checks consult the per-user list; the
+language server uses the first folder’s client trust policy or the
+per-user list when the client supplies no decision. Untrusted extension
+directories are named in a single notice, and bundled extensions remain
+available. The notice explains that diagnostics about generated members
+may be wrong until trust is granted and names the grant method for the
+active trust policy. In a trusted workspace, an in-project extension
+with the same `id` as a bundled extension replaces the bundled one; two
+in-project extensions declaring the same `id` are both refused.
 `StarlarkHost::load_source` also refuses an id already installed on the
 host and retains the first extension and its descriptor. Refused
 manifests and duplicate IDs are logged and returned as

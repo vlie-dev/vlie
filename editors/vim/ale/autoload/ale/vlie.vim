@@ -154,12 +154,14 @@ endfunction
 
 " Turns `vlie check --format json` into ALE problems for one buffer: NDJSON
 " records of 0-based lines and UTF-16 columns become 1-based lines and byte
-" columns. A line that isn't a record is the command's own error text, shown
-" once at the top of the file.
+" columns. A skipped-extension record becomes a workspace warning; its
+" matching stderr line is ignored. Other command error text is shown once
+" at the top of the file when there are no buffer diagnostics.
 function! ale#vlie#Handle(buffer, lines) abort
     let l:root = ale#vlie#FindProjectRoot(a:buffer)
     let l:problems = []
-    let l:failure = ''
+    let l:failures = []
+    let l:notices = []
 
     for l:line in a:lines
         if empty(trim(l:line))
@@ -172,10 +174,13 @@ function! ale#vlie#Handle(buffer, lines) abort
             let l:record = 0
         endtry
 
+        if type(l:record) is v:t_dict && has_key(l:record, 'skipped_extensions')
+            call add(l:notices, l:record.message)
+            continue
+        endif
+
         if type(l:record) isnot v:t_dict || !has_key(l:record, 'range')
-            if empty(l:failure)
-                let l:failure = trim(l:line)
-            endif
+            call add(l:failures, trim(l:line))
 
             continue
         endif
@@ -203,9 +208,15 @@ function! ale#vlie#Handle(buffer, lines) abort
         \})
     endfor
 
-    if empty(l:problems) && !empty(l:failure)
-        return [{'lnum': 1, 'col': 1, 'type': 'E', 'text': 'vlie check: ' . l:failure}]
+    for l:notice in l:notices
+        call filter(l:failures, {_, text -> text isnot# 'warning: ' . l:notice && text isnot# l:notice})
+    endfor
+    if empty(l:problems) && !empty(l:failures)
+        call add(l:problems, {'lnum': 1, 'col': 1, 'type': 'E', 'text': 'vlie check: ' . l:failures[0]})
     endif
+    for l:notice in l:notices
+        call add(l:problems, {'lnum': 1, 'col': 1, 'type': 'W', 'text': l:notice})
+    endfor
 
     return l:problems
 endfunction

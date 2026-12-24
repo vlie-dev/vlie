@@ -361,8 +361,9 @@ At `initialize`, the server negotiates position encoding
 (SPC-0880).
 
 The server also reads `initializationOptions.trusted`. `true` grants
-editor trust to workspace folders, `false` refuses build sync, and
-omission uses the per-user list in SPC-0160 (REQ-0756).
+editor trust to workspace folders, `false` refuses build sync and
+workspace extension evaluation, and omission uses the per-user list in
+SPC-0160 (REQ-0756, REQ-0792).
 
 After `initialized`, the server requests the client's `vlie`
 configuration (`workspace/configuration`) and starts cancellable
