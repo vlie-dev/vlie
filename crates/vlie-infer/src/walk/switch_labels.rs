@@ -401,6 +401,7 @@ fn label_value<'db>(
             v.to_bits()
         })),
         Some(Constant::String(s)) => Some(LabelValue::String(s)),
+        Some(Constant::Unsigned(_)) => None,
         None => match named(ctx, label, selector) {
             Named::EnumConstant { owner, name, .. } => Some(LabelValue::EnumConstant(owner, name)),
             _ => None,

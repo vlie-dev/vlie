@@ -175,7 +175,8 @@ fn field_constant_cycle_recover<'db>(
 /// members: a classpath field reads the `ConstantValue` attribute of the
 /// copy `from`'s compilation reads, whose members `member_index` counts
 /// (ADR-0571), and a source field or `const val` when its initializer is a
-/// constant expression, memoized per field.
+/// constant expression, memoized per declared field. Java readers of Kotlin
+/// unsigned properties get the signed JVM field value.
 pub fn field_constant<'db>(
     db: &'db dyn Db,
     from: vlie_salsa::FileId,
@@ -184,7 +185,36 @@ pub fn field_constant<'db>(
 ) -> Option<Constant> {
     match owner.origin(db) {
         DeclOrigin::Bytecode => {
-            vlie_def::type_decl_from(db, from, owner).member_constant(db, member_index)
+            let decl = vlie_def::type_decl_from(db, from, owner);
+            if db
+                .lookup_file(from)
+                .is_some_and(|file| file.language(db) != Language::Java)
+            {
+                decl.kotlin_member_constant(db, from, owner, member_index)
+            } else {
+                decl.member_constant(db, member_index)
+            }
+        }
+        DeclOrigin::Source(file)
+            if db
+                .lookup_file(file)
+                .is_some_and(|file| file.language(db) != Language::Java)
+                && let Some(reader) = db.lookup_file(from)
+                && reader.language(db) == Language::Java =>
+        {
+            // Fields moved to an outer class or facade keep their initializer
+            // in the Kotlin declaration. Use that declaration as the memo key.
+            let view = vlie_def::ClassViewKey::of_file(db, from);
+            let vlie_def::DeclaredMember::Member { owner, index } =
+                vlie_def::declared_member(db, view, owner, member_index)
+            else {
+                return None;
+            };
+            let value = source_field_constant(db, owner, index)?;
+            Some(match value {
+                Constant::Unsigned(unsigned) => unsigned.jvm_value(),
+                other => other,
+            })
         }
         DeclOrigin::Source(_) | DeclOrigin::Anonymous { .. } | DeclOrigin::Local { .. } => {
             source_field_constant(db, owner, member_index)

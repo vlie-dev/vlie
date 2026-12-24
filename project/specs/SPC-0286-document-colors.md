@@ -2,7 +2,7 @@
 id: SPC-0286
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-24
 states: [REQ-9844, REQ-9845]
 ---
 
@@ -70,7 +70,7 @@ In `crates/vlie-lsp`:
 - Package `android.graphics`, class path `["Color"]`, with `method_name` equal to `"rgb"` or `"argb"`.
 - **Constant evaluation**:
 - **Java**: Evaluates each argument through `vlie_resolve::constant::constant_value(db, func, arg)`, accepting `Byte`, `Short`, `Char`, `Int`, `Long`, `Float`, and `Double` constants (including `static final` constant variables and constant expressions). Integer channels widen to float when the resolved Android overload takes float channels.
-- **Kotlin / KotlinScript**: Folds numeric literals, unary signs, arithmetic, `const val` initializers, and `.toInt()` conversions using JVM numeric operations. Each argument has a budget of 128 expression visits to bound cyclic and repeated constant references.
+- **Kotlin / KotlinScript**: Evaluates arguments through `vlie_resolve::constant::kotlin_constant_value`. It reads `const val` references from source and classpath libraries and folds signed and unsigned numeric expressions, including unsigned literals, companion limits, arithmetic, bitwise functions, and explicit conversions. All four unsigned widths contribute integer values. Cyclic constant references produce no value.
 - **Accepted argument forms (`color_of`)**:
 - **Packed (`ColorForm::Packed`)**: A single integer value unpacked as `0xAARRGGBB` into `[r, g, b, a]` channels divided by `255.0`.
 - **Channels (`ColorForm::Channels`)**: Three or four channels that are either all integers in `0..=255` or all floats in `0.0..=1.0`. Order is `[r, g, b]` or `[r, g, b, a]` unless `method_name == "argb"` (`alpha_first = true`), which expects `[a, r, g, b]`. Omitted alpha defaults to `1.0`. Named arguments are placed in channel order before evaluation.

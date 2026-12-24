@@ -408,9 +408,9 @@ When a Java simple type name is used and two type-import-on-demand declarations 
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-cfg/tests/cfg.rs, crates/vlie-testsuite/tests/layers.rs, tests/diagnostics/java/20-reachability-and-returns/ConstantConditionReadsKotlinUnsigned.java]
 
 Java reachability and definite assignment MUST treat a condition as constant exactly when it is a constant expression under JLS 15.29, including constant variables and folded operators, and never when it is not one, such as `false && x`.
 

@@ -208,7 +208,11 @@ pub fn unary_result(op: UnaryOperator, operand: Operand) -> OperatorResult {
     result.map_or(OperatorResult::NotApplicable, OperatorResult::Primitive)
 }
 
-/// The value of a constant expression (JLS 15.29), with its type.
+mod unsigned;
+
+pub use unsigned::{UnsignedConstant, UnsignedType};
+
+/// The typed value of a Java or Kotlin constant expression.
 ///
 /// Equality and hashing compare floating-point values by their bits, so a
 /// value is equal to itself, `NaN` included, and `0.0` differs from `-0.0`;
@@ -221,6 +225,7 @@ pub enum Constant {
     Char(u16),
     Int(i32),
     Long(i64),
+    Unsigned(UnsignedConstant),
     Float(f32),
     Double(f64),
     String(JvmString),
@@ -236,6 +241,7 @@ impl PartialEq for Constant {
             (C::Char(a), C::Char(b)) => a == b,
             (C::Int(a), C::Int(b)) => a == b,
             (C::Long(a), C::Long(b)) => a == b,
+            (C::Unsigned(a), C::Unsigned(b)) => a == b,
             (C::Float(a), C::Float(b)) => a.to_bits() == b.to_bits(),
             (C::Double(a), C::Double(b)) => a.to_bits() == b.to_bits(),
             (C::String(a), C::String(b)) => a == b,
@@ -256,6 +262,7 @@ impl std::hash::Hash for Constant {
             Constant::Char(v) => v.hash(state),
             Constant::Int(v) => v.hash(state),
             Constant::Long(v) => v.hash(state),
+            Constant::Unsigned(v) => v.hash(state),
             Constant::Float(v) => v.to_bits().hash(state),
             Constant::Double(v) => v.to_bits().hash(state),
             Constant::String(v) => v.hash(state),
@@ -268,11 +275,13 @@ impl Constant {
     pub fn operand(&self) -> Operand {
         match self {
             Constant::String(_) => Operand::String,
-            other => Operand::Primitive(other.primitive().unwrap_or(PrimitiveType::Int)),
+            other => other
+                .primitive()
+                .map_or(Operand::Reference, Operand::Primitive),
         }
     }
 
-    /// The constant's primitive type, `None` for a `String`.
+    /// The constant's Java primitive type, if it has one.
     pub fn primitive(&self) -> Option<PrimitiveType> {
         Some(match self {
             Constant::Boolean(_) => PrimitiveType::Boolean,
@@ -283,7 +292,7 @@ impl Constant {
             Constant::Long(_) => PrimitiveType::Long,
             Constant::Float(_) => PrimitiveType::Float,
             Constant::Double(_) => PrimitiveType::Double,
-            Constant::String(_) => return None,
+            Constant::String(_) | Constant::Unsigned(_) => return None,
         })
     }
 
@@ -382,6 +391,7 @@ impl Constant {
             Constant::Float(f) => java_float_text(f64::from(*f), true).into(),
             Constant::Double(d) => java_float_text(*d, false).into(),
             Constant::String(s) => s.clone(),
+            Constant::Unsigned(v) => v.jvm_value().java_string(),
             other => other.as_i64().unwrap_or(0).to_string().into(),
         }
     }
@@ -473,6 +483,9 @@ pub fn fold_unary(op: UnaryOperator, c: &Constant) -> Option<Constant> {
 /// nothing (`ConstFold`), and `==` between strings compares references.
 pub fn fold_binary(op: BinaryOperator, l: &Constant, r: &Constant) -> Option<Constant> {
     use BinaryOperator as B;
+    if matches!(l, Constant::Unsigned(_)) || matches!(r, Constant::Unsigned(_)) {
+        return None;
+    }
     match binary_result(op, l.operand(), r.operand()) {
         OperatorResult::String => {
             return Some(Constant::String(l.java_string().concat(&r.java_string())));

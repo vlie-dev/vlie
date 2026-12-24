@@ -3,20 +3,26 @@
 
 //! The constant evaluator for Kotlin: the values of literals, `const val`
 //! properties, and the operators and members of the built-in types that
-//! kotlinc evaluates at compile time.
+//! can be evaluated from their operands.
 //!
-//! Like the evaluator for Java, it reads HIR and name resolution alone. An
-//! expression of an unsigned type has no value here.
+//! Like the evaluator for Java, it reads HIR and name resolution alone.
+//! A folded value serves editor features independently of the compiler's
+//! rules for which expressions can initialize a `const val`.
 
+mod literals;
+
+use literals::{is_of_integer_literals, is_unsigned_literal_operator_tree, unsigned_literal};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_def::{Item, MemberItem, Modifiers, PropertyItem, TypeRef, queries::item_tree};
 use vlie_hir::{BinaryOp, BodyWithSourceMap, Expr, ExprId, FunctionLoc, LiteralKind, UnaryOp};
-use vlie_salsa::{Db, FileId, TypeId};
+use vlie_salsa::{Db, FileId, JvmString, TypeId};
 use vlie_types::PrimitiveType;
-use vlie_types::constant::{BinaryOperator, Constant, UnaryOperator, fold_binary, fold_unary};
+use vlie_types::constant::{
+    BinaryOperator, Constant, UnaryOperator, UnsignedConstant, UnsignedType, fold_binary,
+    fold_unary,
+};
 
-use super::ConstType;
 use crate::import_map::{FileImportMap, file_import_map};
 use crate::types::{PathResolution, ResolvedName};
 
@@ -72,16 +78,32 @@ pub(super) fn property<'db>(
     let value = Evaluator::new(db, func, &bwsm, &fim).eval(init)?;
     match declared {
         None => Some(value),
-        Some(ConstType::String) => matches!(value, Constant::String(_)).then_some(value),
-        Some(ConstType::Primitive(target)) if value.primitive() == Some(target) => Some(value),
+        Some(KotlinConstType::Unsigned(target)) => {
+            let Constant::Unsigned(value) = value else {
+                return None;
+            };
+            // Only a literal with the `u` suffix takes its width from the
+            // expected type. An operation keeps the type of its overload.
+            if target == value.ty()
+                || unsigned_literal(&bwsm, init).is_some_and(|v| v <= target.max_value())
+            {
+                Some(Constant::Unsigned(target.from_bits(value.magnitude())))
+            } else {
+                None
+            }
+        }
+        Some(KotlinConstType::String) => matches!(value, Constant::String(_)).then_some(value),
+        Some(KotlinConstType::Primitive(target)) if value.primitive() == Some(target) => {
+            Some(value)
+        }
         // Operators on integer literals compute in their own type, and a
         // declared `Long` widens the result: `2147483647 + 1` overflows.
-        Some(ConstType::Primitive(PrimitiveType::Long)) => (value.primitive()
+        Some(KotlinConstType::Primitive(PrimitiveType::Long)) => (value.primitive()
             == Some(PrimitiveType::Int)
             && is_of_integer_literals(&bwsm, init, true))
         .then(|| value.cast(PrimitiveType::Long))
         .flatten(),
-        Some(ConstType::Primitive(target)) => {
+        Some(KotlinConstType::Primitive(target)) => {
             let narrows = matches!(target, PrimitiveType::Byte | PrimitiveType::Short);
             (narrows && value.fits(target) && is_of_integer_literals(&bwsm, init, false))
                 .then(|| value.cast(target))
@@ -90,13 +112,19 @@ pub(super) fn property<'db>(
     }
 }
 
-/// The type of a `const val` as declared: a built-in value type with a JVM
-/// primitive, or `String`.
+/// The declared type of a Kotlin constant property.
+enum KotlinConstType {
+    Primitive(PrimitiveType),
+    Unsigned(UnsignedType),
+    String,
+}
+
+/// Resolve the built-in type of a Kotlin constant property.
 fn declared_type<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
     written: &TypeRef,
-) -> Option<ConstType> {
+) -> Option<KotlinConstType> {
     let fqn = crate::resolve_type_ref_to_id(db, fim, written)?.fqn(db);
     let [name] = &fqn.class_path[..] else {
         return None;
@@ -105,37 +133,11 @@ fn declared_type<'db>(
         return None;
     }
     if name.as_str() == "String" {
-        return Some(ConstType::String);
+        return Some(KotlinConstType::String);
     }
-    PrimitiveType::from_kotlin_name(name.as_str()).map(ConstType::Primitive)
-}
-
-/// Whether `expr` is an integer literal without a suffix, or an operator on
-/// such literals alone, whose type kotlinc takes from what is expected of it.
-/// A `Byte` or a `Short` takes a signed literal, and only a `Long` the result
-/// of a `binary` operator.
-fn is_of_integer_literals<'db>(
-    bwsm: &BodyWithSourceMap<'db>,
-    expr: ExprId<'db>,
-    binary: bool,
-) -> bool {
-    match &bwsm.body.exprs[expr] {
-        Expr::Literal(literal) => matches!(literal.kind, LiteralKind::Int(_)),
-        Expr::UnaryOp {
-            expr,
-            op: UnaryOp::Neg | UnaryOp::Plus,
-        } => is_of_integer_literals(bwsm, *expr, binary),
-        Expr::BinaryOp {
-            lhs,
-            rhs,
-            op: BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod,
-        } => {
-            binary
-                && is_of_integer_literals(bwsm, *lhs, true)
-                && is_of_integer_literals(bwsm, *rhs, true)
-        }
-        _ => false,
-    }
+    PrimitiveType::from_kotlin_name(name.as_str())
+        .map(KotlinConstType::Primitive)
+        .or_else(|| UnsignedType::from_kotlin_name(name.as_str()).map(KotlinConstType::Unsigned))
 }
 
 struct Evaluator<'a, 'db> {
@@ -180,6 +182,11 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                     Ok(v) => Some(Constant::Int(v)),
                     Err(_) => Some(Constant::Long(v)),
                 },
+                LiteralKind::UInt(v) => Some(Constant::Unsigned(match u32::try_from(v) {
+                    Ok(v) => UnsignedConstant::Int(v),
+                    Err(_) => UnsignedConstant::Long(v),
+                })),
+                LiteralKind::ULong(v) => Some(Constant::Unsigned(UnsignedConstant::Long(v))),
                 _ => super::literal(&literal.kind),
             },
             Expr::UnaryOp { expr, op } => {
@@ -193,6 +200,15 @@ impl<'a, 'db> Evaluator<'a, 'db> {
             Expr::BinaryOp { lhs, rhs, op } => {
                 let (left, right) = (self.eval(*lhs)?, self.eval(*rhs)?);
                 match op {
+                    BinaryOp::Eq | BinaryOp::Ne
+                        if matches!(left, Constant::Unsigned(_))
+                            || matches!(right, Constant::Unsigned(_)) =>
+                    {
+                        let Constant::Unsigned(left) = left else {
+                            return None;
+                        };
+                        left.fold_binary(super::binary_operator(*op)?, &right)
+                    }
                     // `==` compares two values of one type.
                     BinaryOp::Eq | BinaryOp::Ne => {
                         let comparable = left.primitive() == right.primitive();
@@ -203,12 +219,12 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 }
             }
             Expr::StringConcat(parts) => {
-                let mut text = Constant::String("".into());
+                let mut text = JvmString::from("");
                 for &part in parts.iter() {
                     let part = self.eval(part)?;
-                    text = fold_binary(BinaryOperator::Add, &text, &part)?;
+                    text = text.concat(&kotlin_string(&part));
                 }
-                Some(text)
+                Some(Constant::String(text))
             }
             Expr::Call {
                 receiver: Some(receiver),
@@ -220,8 +236,21 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 match args.as_ref() {
                     [] => unary_member(method_name, &receiver),
                     [argument] => {
-                        let argument = self.eval(*argument)?;
-                        binary_member(method_name, &receiver, &argument)
+                        let value = self.eval(*argument)?;
+                        let contextual = unsigned_literal(bwsm, *argument).or_else(|| {
+                            if let (
+                                Constant::Unsigned(UnsignedConstant::Long(_)),
+                                Constant::Unsigned(UnsignedConstant::Int(bits)),
+                            ) = (&receiver, &value)
+                                && matches!(method_name.as_str(), "and" | "or" | "xor")
+                                && is_unsigned_literal_operator_tree(bwsm, *argument)
+                            {
+                                Some(u64::from(*bits))
+                            } else {
+                                None
+                            }
+                        });
+                        binary_member(method_name, &receiver, &value, contextual)
                     }
                     _ => None,
                 }
@@ -246,8 +275,15 @@ impl<'a, 'db> Evaluator<'a, 'db> {
         };
         let class = TypeRef::named(Vec::new(), vlie_def::Name::new(class.as_str()));
         match declared_type(self.db, self.fim, &class)? {
-            ConstType::Primitive(of) => companion_constant(of, name),
-            ConstType::String => None,
+            KotlinConstType::Primitive(of) => companion_constant(of, name),
+            KotlinConstType::Unsigned(of) => match name {
+                "MIN_VALUE" => Some(Constant::Unsigned(of.from_bits(0))),
+                "MAX_VALUE" => Some(Constant::Unsigned(of.from_bits(of.max_value()))),
+                "SIZE_BYTES" => Some(Constant::Int((of.bits() / 8) as i32)),
+                "SIZE_BITS" => Some(Constant::Int(of.bits() as i32)),
+                _ => None,
+            },
+            KotlinConstType::String => None,
         }
     }
 
@@ -332,11 +368,17 @@ fn companion_constant(of: PrimitiveType, name: &str) -> Option<Constant> {
 fn operator(op: BinaryOperator, left: &Constant, right: &Constant) -> Option<Constant> {
     use BinaryOperator as B;
     let is_char = |c: &Constant| matches!(c, Constant::Char(_));
-    let is_string = |c: &Constant| matches!(c, Constant::String(_));
     match op {
         // `String.plus` takes anything; nothing else adds a string.
-        B::Add if is_string(left) => fold_binary(op, left, right),
-        B::Add if is_string(right) => None,
+        B::Add if let Constant::String(text) = left => {
+            Some(Constant::String(text.concat(&kotlin_string(right))))
+        }
+        B::Add if matches!(right, Constant::String(_)) => None,
+        B::Add | B::Sub | B::Mul | B::Div | B::Rem | B::Lt | B::Le | B::Gt | B::Ge
+            if let Constant::Unsigned(left) = left =>
+        {
+            left.fold_binary(op, right)
+        }
         // `Char` adds and subtracts an `Int`, and subtracts a `Char`.
         B::Add | B::Sub if is_char(left) || is_char(right) => match (left, right) {
             (Constant::Char(_), Constant::Int(_)) => {
@@ -357,10 +399,27 @@ fn operator(op: BinaryOperator, left: &Constant, right: &Constant) -> Option<Con
     }
 }
 
-/// The value of `receiver.name()` for a member kotlinc evaluates.
+/// Kotlin string conversion prints unsigned values in their source range.
+fn kotlin_string(value: &Constant) -> JvmString {
+    match value {
+        Constant::Unsigned(value) => value.magnitude().to_string().into(),
+        other => other.java_string(),
+    }
+}
+
+/// The value of `receiver.name()` for a supported built-in member.
 fn unary_member(name: &str, receiver: &Constant) -> Option<Constant> {
     use PrimitiveType as P;
+    if let Some(target) = name
+        .strip_prefix("to")
+        .and_then(UnsignedType::from_kotlin_name)
+    {
+        return target.convert(receiver);
+    }
     let number = |target| {
+        if let Constant::Unsigned(value) = receiver {
+            return value.to_signed(target);
+        }
         (receiver.primitive()? != P::Boolean)
             .then(|| receiver.cast(target))
             .flatten()
@@ -373,8 +432,11 @@ fn unary_member(name: &str, receiver: &Constant) -> Option<Constant> {
         "toChar" => number(P::Char),
         "toFloat" => number(P::Float),
         "toDouble" => number(P::Double),
-        "toString" => Some(Constant::String(receiver.java_string())),
+        "toString" => Some(Constant::String(kotlin_string(receiver))),
         "not" => fold_unary(UnaryOperator::Not, receiver),
+        "inv" if let Constant::Unsigned(value) = receiver => {
+            value.fold_unary(UnaryOperator::BitNot)
+        }
         "inv" => matches!(receiver, Constant::Int(_) | Constant::Long(_))
             .then(|| fold_unary(UnaryOperator::BitNot, receiver))?,
         "unaryMinus" | "unaryPlus" if matches!(receiver, Constant::Char(_)) => None,
@@ -386,7 +448,12 @@ fn unary_member(name: &str, receiver: &Constant) -> Option<Constant> {
 
 /// The value of `receiver.name(argument)`, or of the infix call
 /// `receiver name argument`, for a member kotlinc evaluates.
-fn binary_member(name: &str, receiver: &Constant, argument: &Constant) -> Option<Constant> {
+fn binary_member(
+    name: &str,
+    receiver: &Constant,
+    argument: &Constant,
+    unsigned_literal: Option<u64>,
+) -> Option<Constant> {
     use BinaryOperator as B;
     let is_whole = matches!(receiver, Constant::Int(_) | Constant::Long(_));
     let is_same = receiver.primitive() == argument.primitive();
@@ -403,6 +470,9 @@ fn binary_member(name: &str, receiver: &Constant, argument: &Constant) -> Option
                 "shr" => B::Shr,
                 _ => B::UShr,
             };
+            if let Constant::Unsigned(value) = receiver {
+                return value.fold_binary(op, argument);
+            }
             (is_whole && matches!(argument, Constant::Int(_)))
                 .then(|| fold_binary(op, receiver, argument))?
         }
@@ -412,6 +482,13 @@ fn binary_member(name: &str, receiver: &Constant, argument: &Constant) -> Option
                 "or" => B::BitOr,
                 _ => B::BitXor,
             };
+            if let Constant::Unsigned(value) = receiver {
+                let ty = value.ty();
+                let contextual = unsigned_literal
+                    .filter(|bits| *bits <= ty.max_value())
+                    .map(|bits| Constant::Unsigned(ty.from_bits(bits)));
+                return value.fold_binary(op, contextual.as_ref().unwrap_or(argument));
+            }
             (is_same && (is_whole || is_boolean)).then(|| fold_binary(op, receiver, argument))?
         }
         _ => None,
@@ -437,7 +514,7 @@ mod tests {
 
     /// The built-in types a declared type or a call names, which the test
     /// database has no library for.
-    const BUILTINS: &str = "package kotlin\nclass Int\nclass Long\nclass Byte\nclass Short\nclass Char\nclass Boolean\nclass Double\nclass Float\nclass String\n";
+    const BUILTINS: &str = "package kotlin\nclass Int\nclass Long\nclass Byte\nclass Short\nclass Char\nclass Boolean\nclass Double\nclass Float\nclass String\nclass UByte\nclass UShort\nclass UInt\nclass ULong\n";
 
     /// The value of the `const val` `name` of the Kotlin file `source`, a
     /// member of `class` or a top-level one.
@@ -511,14 +588,122 @@ mod tests {
     }
 
     #[test]
+    fn unsigned_operators_and_conversions_preserve_width_and_value() {
+        use Constant as C;
+        use UnsignedConstant as U;
+        for (written, expected) in [
+            (" = 1u", C::Unsigned(U::Int(1))),
+            (" = 4294967296u", C::Unsigned(U::Long(4_294_967_296))),
+            (": UByte = (255u)", C::Unsigned(U::Byte(255))),
+            (": UShort = 65535u", C::Unsigned(U::Short(65_535))),
+            (": ULong = 1u", C::Unsigned(U::Long(1))),
+            (" = 1uL", C::Unsigned(U::Long(1))),
+            (" = 1u.toLong()", C::Long(1)),
+            (" = 0xFFu shl 24", C::Unsigned(U::Int(0xFF00_0000))),
+            (" = UInt.MAX_VALUE", C::Unsigned(U::Int(u32::MAX))),
+            (" = ULong.MIN_VALUE", C::Unsigned(U::Long(0))),
+            (" = UShort.SIZE_BITS", C::Int(16)),
+            (" = UInt.MAX_VALUE.toLong()", C::Long(4_294_967_295)),
+            (" = ULong.MAX_VALUE.toLong()", C::Long(-1)),
+            (" = UInt.MAX_VALUE.toInt()", C::Int(-1)),
+            (
+                " = ULong.MAX_VALUE.toDouble()",
+                C::Double(18_446_744_073_709_551_616.0),
+            ),
+            (
+                " = 9_223_372_586_610_589_697uL.toFloat()",
+                C::Float(f32::from_bits(0x5F00_0000)),
+            ),
+            (" = (-1).toUInt()", C::Unsigned(U::Int(u32::MAX))),
+            (" = (-1).toULong()", C::Unsigned(U::Long(u64::MAX))),
+            (" = 4.5.toUInt()", C::Unsigned(U::Int(4))),
+            (" = 1u.toUByte() + 2uL", C::Unsigned(U::Long(3))),
+            (" = UInt.MAX_VALUE + 1u", C::Unsigned(U::Int(0))),
+            (
+                " = ULong.MAX_VALUE - 1u",
+                C::Unsigned(U::Long(u64::MAX - 1)),
+            ),
+            (" = 0xffffffffu * 2u", C::Unsigned(U::Int(4_294_967_294))),
+            (" = UInt.MAX_VALUE / 2u", C::Unsigned(U::Int(2_147_483_647))),
+            (" = ULong.MAX_VALUE % 7u", C::Unsigned(U::Long(1))),
+            (" = UInt.MAX_VALUE shr 31", C::Unsigned(U::Int(1))),
+            (
+                " = ULong.MAX_VALUE xor 1uL",
+                C::Unsigned(U::Long(u64::MAX - 1)),
+            ),
+            (" = 0xffu and 0x7fu", C::Unsigned(U::Int(127))),
+            (
+                " = 0xff000000u or 0xff0000u",
+                C::Unsigned(U::Int(0xFFFF_0000)),
+            ),
+            (" = 1u.inv()", C::Unsigned(U::Int(4_294_967_294))),
+            (" = 0u.toUByte().inv()", C::Unsigned(U::Byte(255))),
+            (" = 3u.toUByte() and 1u", C::Unsigned(U::Byte(1))),
+            (" = 3u.toUShort() or 4u", C::Unsigned(U::Short(7))),
+            (" = 3uL and (1u or 2u)", C::Unsigned(U::Long(3))),
+            (" = 0uL or (1u shl 2)", C::Unsigned(U::Long(4))),
+            (" = 0uL or 1u.plus(2u)", C::Unsigned(U::Long(3))),
+            (
+                " = 0xFFFF0000uL xor (1u + 2u)",
+                C::Unsigned(U::Long(0xFFFF_0003)),
+            ),
+            (" = 0uL or (0xFFFFFFFFu + 1u)", C::Unsigned(U::Long(0))),
+            (" = 3uL xor 1u", C::Unsigned(U::Long(2))),
+            (" = 0u.toUShort().inv()", C::Unsigned(U::Short(65_535))),
+            (
+                " = 241u.toUByte() and 15u.toUByte()",
+                C::Unsigned(U::Byte(1)),
+            ),
+            (
+                " = 1uL shl 127",
+                C::Unsigned(U::Long(9_223_372_036_854_775_808)),
+            ),
+            (" = 0x8000000000000000uL shr 63", C::Unsigned(U::Long(1))),
+            (" = UByte.MAX_VALUE.toByte()", C::Byte(-1)),
+            (" = UShort.MAX_VALUE.toShort()", C::Short(-1)),
+            (" = 1.0e30.toULong()", C::Unsigned(U::Long(u64::MAX))),
+            (" = (-1.0).toUInt()", C::Unsigned(U::Int(0))),
+            (" = 1u < 2uL", C::Boolean(true)),
+            (" = UInt.MAX_VALUE > 1u", C::Boolean(true)),
+            (" = 2uL >= 2u", C::Boolean(true)),
+            (" = 2u <= 2uL", C::Boolean(true)),
+            (" = 1u == 1u", C::Boolean(true)),
+            (" = 1u != 2u", C::Boolean(true)),
+            (r#" = "${UInt.MAX_VALUE}""#, C::String("4294967295".into())),
+            (
+                r#" = "argb=" + UInt.MAX_VALUE"#,
+                C::String("argb=4294967295".into()),
+            ),
+        ] {
+            assert_eq!(top_level(written), Some(expected), "{written}");
+        }
+    }
+
+    #[test]
     fn what_kotlinc_does_not_evaluate_has_no_value() {
         for written in [
             " = 1 / 0",
+            " = 1u / 0u",
+            " = 1uL % 0u",
+            " = 1 + 1u",
+            " = 1u + 1",
+            " = 1u == 1uL",
+            " = 1u == 1",
+            " = -1u",
+            " = 1u.toUByte() and (1u + 2u)",
+            " = 1u.toUShort() and (1u or 2u)",
+            " = 3uL and 1u.inv()",
+            " = 1u ushr 1",
+            " = 1u.toUByte() and 256u",
+            " = 1u.toUByte() and 1uL",
+            ": UByte = 256u",
+            ": UByte = 1uL",
+            ": UInt = 1",
+            ": ULong = 1u + 2u",
             " = 1 + 'a'",
             " = 'a' * 2",
             " = 1 + \"a\"",
             " = -'a'",
-            " = 1u",
             " = if (true) 1 else 2",
             " = listOf(1)",
             ": Byte = 200",
