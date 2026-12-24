@@ -609,7 +609,7 @@ While the project index is still building, an unresolved-symbol diagnostic SHOUL
 - revised: 2026-12-24
 - verification: judgement
 - verifier: person
-- tests: [tests/diagnostics/java/33-compilation/IncompleteClasspath.java, tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java, tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt, crates/vlie-analysis/src/configuration.rs, tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/src/delivery.rs, src/lib.rs, crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-workspace/src/bootstrap.rs]
+- tests: [tests/diagnostics/java/33-compilation/IncompleteClasspath.java, tests/diagnostics/java/33-compilation/MissingPlatformLibrary.java, tests/diagnostics/java/33-compilation/MissingKotlinStdlib.kt, crates/vlie-analysis/src/configuration.rs, tests/it/smoke.rs, tests/it/sync_cli.rs, crates/vlie-lsp/tests/it/session.rs, crates/vlie-lsp/tests/it/session/diagnostics.rs, crates/vlie-lsp/src/delivery.rs, src/lib.rs, crates/vlie-testsuite/tests/disabled_checks.rs, crates/vlie-workspace/src/bootstrap.rs]
 
 A missing stdlib class or missing dependency class SHOULD be reported as a project or classpath configuration problem, not as an error in user code.
 
