@@ -41,6 +41,157 @@ fn infer_diagnostics_at(
         .collect()
 }
 
+fn checked_exception_db(source: &str) -> (TestDb, vlie_salsa::SourceFile) {
+    let (mut db, file) = TestDb::single_java(source);
+    db.add_java("package java.lang; public class Object {}");
+    db.add_java("package java.lang; public class Throwable extends Object {}");
+    db.add_java("package java.lang; public class Exception extends Throwable {}");
+    db.add_java("package java.lang; public class RuntimeException extends Exception {}");
+    db.add_java(
+        "package java.lang; public interface AutoCloseable { void close() throws Exception; }",
+    );
+    db.seal_workspace();
+    (db, file)
+}
+
+#[test]
+fn checked_exception_walk_preserves_scoped_diagnostics() {
+    use vlie_common::DiagnosticKind as K;
+
+    let source = "
+        class T {
+            void f() throws First {
+                try { raiseFirst(); } catch (Exception e) { throw e; }
+                try { unresolved(); } catch (Second e) {}
+                try (Resource r = new Resource()) {}
+                try {
+                    AllowsSecond outer = () -> {
+                        Plain inner = () -> raiseSecond();
+                        raiseSecond();
+                    };
+                    raiseSecond();
+                } catch (Second e) {}
+                raiseSecond();
+                raiseFirst();
+            }
+            void raiseFirst() throws First {}
+            void raiseSecond() throws Second {}
+        }
+        class First extends Exception {}
+        class Second extends Exception {}
+        class Resource implements AutoCloseable {
+            public void close() throws Second {}
+        }
+        interface AllowsSecond { void run() throws Second; }
+        interface Plain { void run(); }";
+    let (db, file) = checked_exception_db(source);
+    let func = FunctionLoc::of_member(
+        db.db(),
+        file.file_id(db.db()),
+        vlie_def::ItemLoc::top_level(0),
+        0,
+    );
+    let result = crate::inference(db.db(), func);
+    let diagnostics: Vec<_> = result
+        .diagnostics
+        .iter()
+        .filter(|d| {
+            matches!(
+                d.kind,
+                K::UnreportedCheckedException
+                    | K::UnreportedExceptionImplicitClose
+                    | K::ExceptionNeverThrownInTry
+            )
+        })
+        .map(|d| {
+            let start = usize::from(d.range.start());
+            let tail = &source[start..];
+            let start = start + tail.len() - tail.trim_start().len();
+            (d.kind, start, d.args[0].as_str())
+        })
+        .collect();
+    assert_eq!(
+        diagnostics,
+        [
+            (
+                K::UnreportedExceptionImplicitClose,
+                source.find("r = new Resource()").unwrap(),
+                "Second",
+            ),
+            (
+                K::UnreportedCheckedException,
+                source.find("() -> raiseSecond()").unwrap() + "() -> ".len(),
+                "Second",
+            ),
+            (
+                K::UnreportedCheckedException,
+                source.rfind("raiseSecond();").unwrap(),
+                "Second",
+            ),
+        ]
+    );
+}
+
+#[test]
+fn checked_exception_walk_reports_deep_throw_on_default_stack() {
+    use vlie_common::{DiagnosticKind, depth};
+    use vlie_hir::{HirNode, WalkStep, function_body, walk_body};
+
+    // Each unbraced while expands to a loop and a block in HIR. This makes
+    // the HIR path deeper than the parser's statement nesting.
+    let nesting = depth::MAX_DEPTH as usize * 2 / 3;
+    let prefix = format!(
+        "class T {{ void f(boolean flag, Exception e) {{ {}",
+        "while (flag) ".repeat(nesting),
+    );
+    let throw_start = prefix.trim_end().len();
+    let source = format!("{prefix}throw e; }} }}");
+    // Warm parsing and lowering on the analysis stack before running inference
+    // on a fresh thread with the platform's default stack size.
+    let (db, file) = std::thread::Builder::new()
+        .stack_size(depth::stack_size())
+        .spawn(move || {
+            let (db, file) = checked_exception_db(&source);
+            let func = vlie_hir::file_functions(db.db(), file)[0];
+            let bwsm = function_body(db.db(), func);
+            let mut level = 0;
+            let mut reached = false;
+            walk_body(&bwsm.body, |step| match step {
+                WalkStep::Enter(HirNode::Expr(expr)) => {
+                    level += 1;
+                    if matches!(bwsm.body.exprs[expr], vlie_hir::Expr::Throw(_)) {
+                        assert!(level > depth::MAX_DEPTH);
+                        reached = true;
+                    }
+                }
+                WalkStep::Exit(HirNode::Expr(_)) => level -= 1,
+                _ => {}
+            });
+            assert!(reached, "lowering must retain the innermost throw");
+            drop(bwsm);
+            (db, file)
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    std::thread::Builder::new()
+        .name("checked-exception-inference".into())
+        .spawn(move || {
+            let func = vlie_hir::file_functions(db.db(), file)[0];
+            let result = crate::inference(db.db(), func);
+            let throws: Vec<_> = result
+                .diagnostics
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::UnreportedCheckedException)
+                .map(|d| usize::from(d.range.start()))
+                .collect();
+            assert_eq!(throws, [throw_start]);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 #[test]
 fn java_method_reference_argument_does_not_contradict_the_callees_bounds() {
     // vavr's `Collections.tabulate(n, f, empty(), Array::of)`: `C` is bounded
