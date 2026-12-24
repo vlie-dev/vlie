@@ -24,6 +24,10 @@ states:
     REQ-8832,
     REQ-0756,
     REQ-9953,
+    REQ-0907,
+    REQ-0908,
+    REQ-0910,
+    REQ-0961,
   ]
 ---
 
@@ -31,10 +35,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                               |
-| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `src/main.rs`, `grammars/`, `editors/vscode/`, `editors/zed/`, `.github/workflows/vscode.yml`, `.github/workflows/zed.yml`, and `.github/workflows/grammars.yml`. |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                                                                                   |
+| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `src/main.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/vscode.yml`, `.github/workflows/clients.yml`, `.github/workflows/zed.yml`, and `.github/workflows/grammars.yml`. |
 
 ## Scope
 
@@ -160,7 +164,7 @@ Apart from `coc-vlie` and the Zed extension, each integration below starts `vlie
 - Vim uses the `coc-vlie` extension for coc.nvim, which resolves the binary and downloads the matching release, or ALE linters over `vlie check` and `vlie lsp` (`SPC-0886`). The coc.nvim extension opens the Vlie output channel for **Show Log**.
 - Sublime Text loads the `LSP-vlie` package through LSP and selects Java and Kotlin syntax scopes. The package supplies a restart command in the command palette and shares the workspace version.
 
-`mise run ci:clients` runs each part's contract test. The path-filtered `.github/workflows/clients.yml` workflow runs the same tests for changes to the clients, grammars or shared contract.
+`mise run ci:clients` runs each part's contract test. The `clients` job in `.github/workflows/clients.yml` runs the thin-client contract tests whenever CI selects that workflow, including selections for the shared installed-client checks below. It also runs on the nightly schedule and manual dispatch.
 
 ### Versioning and monorepo CI
 
@@ -169,8 +173,31 @@ Apart from `coc-vlie` and the Zed extension, each integration below starts `vlie
 - Release preparation selects a shared version for the server and editor manifests and checks any requested channel against that version (`SPC-0884`).
 - A single tag `v<version>` releases the server and the VS Code package matrix together on GitHub, using the grammar assets from that commit.
 - **Single-repository layout and read-only mirrors**: Server, editor plugins, and `grammars/` share one repository so contract changes in `SPC-0880` land with plugin updates in one pull request, and plugins read `grammars/` at the exact commit with no cross-repo tag skew or read token. A plugin whose registry installs only a repository's root (starting with Neovim for `lazy.nvim`) is published to a read-only mirror built from `editors/<editor>/` via `git subtree split`, whereas Visual Studio Code Marketplace, Open VSX, Zed's registry, MELPA, and npm accept subdirectory packages and need no mirror.
-- **Monorepo `mise` and CI tool pinning**: Root `mise.toml` runs the repository in `mise` monorepo mode (`monorepo_root = true`, `config_roots = ["grammars", "editors/*"]`), holding shared tool pins (`node`, `java`, `kotlin`) while each part's `mise.toml` declares only its own tasks (invocable via `//grammars:<task>`, `//vscode:<task>`, or `ci:*`) and any differing tool versions. `grammars/mise.toml` and `editors/vscode/mise.toml` pin no tools of their own and inherit Node.js, JDK, and Kotlin from root `mise.toml`. Because part tasks inherit the root toolchain, any part CI workflow using `mise` (such as `.github/workflows/grammars.yml`, which installs via pinned `jdx/mise-action`) sets `MISE_TASK_RUN_AUTO_INSTALL=false` and runs `mise install` only for the tools that part uses so it does not install the server's Rust toolchain. `.github/workflows/vscode.yml` runs without `mise` and repeats root `mise.toml`'s pinned Node.js version.
-- On merge groups and Dependabot pull requests, `.github/workflows/ci.yml` runs the VS Code and grammar checks only for changes to their own directory, `grammars/`, their workflow files, the shared tool pins, or, for VS Code, this specification and `.github/workflows/release.yml`, which the extension's tests verify (`REQ-9988`). The Zed check runs for changes to `editors/zed/`, `grammars/tree-sitter/`, `tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and `rust-toolchain.toml`, this specification, `SPC-0888`, and `.github/workflows/{ci,zed,release}.yml`.
+- **Monorepo `mise` and CI tool pinning**: Root `mise.toml` runs the repository in `mise` monorepo mode (`monorepo_root = true`, `config_roots = ["grammars", "editors/*"]`), holding shared tool pins (`node`, `java`, `kotlin`) while each part's `mise.toml` declares only its own tasks (invocable via `//grammars:<task>`, `//vscode:<task>`, or `ci:*`) and any differing tool versions. `grammars/mise.toml` and `editors/vscode/mise.toml` pin no tools of their own and inherit Node.js, JDK, and Kotlin from root `mise.toml`. The grammar workflow sets `MISE_TASK_RUN_AUTO_INSTALL=false` and installs only the tools its tasks use. The installed-client jobs use pinned `jdx/mise-action` with `install: false`, explicitly install their build and editor tools, and invoke them with `mise exec`. They install the Rust toolchain with rustup to build the server. `.github/workflows/vscode.yml` runs its five static and stub-server stages without `mise` and repeats root `mise.toml`'s pinned Node.js version. Its installed-client job uses mise.
+- On every pull request and merge group, `.github/workflows/ci.yml` selects both the VS Code and thin-client workflows for changes under `editors/` or `crates/vlie-lsp/`, including their ordinary checks as well as the installed-client checks. On pull requests it also selects both when either workflow file changes. On merge groups and Dependabot pull requests, their component-specific filters also select the workflows for shared grammar, specification, tool-pin, and relevant workflow changes. The grammar workflow is selected on merge groups and Dependabot pull requests for changes to `grammars/`, `mise.toml`, or its own or the CI workflow file (`REQ-9988`). The Zed check runs for changes to `editors/zed/`, `grammars/tree-sitter/`, `tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and `rust-toolchain.toml`, this specification, `SPC-0888`, and `.github/workflows/{ci,zed,release}.yml`.
+
+### Installed-client end-to-end checks
+
+The `client-e2e` jobs in `.github/workflows/vscode.yml` and
+`.github/workflows/clients.yml` build the release-profile server and run on
+Linux through the required CI workflow for pull requests and merge groups
+touching `editors/` or `crates/vlie-lsp/`, and on Linux, macOS, and Windows
+nightly. Manual dispatch selects a single runner, defaulting to Linux. Both
+open fresh copies of the Maven and Gradle projects in `editors/vscode/test/e2e/`.
+Each has a pinned Commons Lang dependency and one deliberate Java type mismatch. Maven and Gradle use the
+mise pins and the prepared local Maven repository. The Maven invocation is
+offline during the editor scenarios, and Gradle resolves offline from Maven Local.
+
+VS Code installs a local bundled VSIX in an isolated extension directory,
+accepts workspace trust and the first-sync explanation, and waits for
+successful sync progress. Neovim loads the shipped Lua client and its pinned
+nvim-lspconfig dependency, signals fixture trust, requests a sync, and waits
+for its successful progress end. The Neovim client omits the diagnostic pull
+capability when it cannot refresh diagnostics, so Vlie delivers updated
+diagnostics through push notifications. Both require a dependency hover and
+definition and exactly the deliberate diagnostic through the editor's
+diagnostic API. The installed-package scenario supplies pre-publication
+evidence for REQ-0961.
 
 ## Failure paths
 

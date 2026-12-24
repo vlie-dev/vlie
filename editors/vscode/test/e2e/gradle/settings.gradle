@@ -1,0 +1,6 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+rootProject.name = 'vlie-editor-e2e'
+// Resolve only from the prepared local Maven repository.
+gradle.startParameter.offline = true

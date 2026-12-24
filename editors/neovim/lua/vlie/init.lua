@@ -27,6 +27,15 @@ function M.register()
         'build.gradle', 'build.gradle.kts', 'pom.xml', '.git'),
       single_file_support = true,
       handlers = { ['window/showMessageRequest'] = show_message_request },
+      -- Pull diagnostics require refresh support when a project sync changes
+      -- the classpath or another file changes. Older Neovim pulls only on edits.
+      before_init = function(params)
+        local capabilities = params.capabilities
+        local diagnostics = capabilities.workspace and capabilities.workspace.diagnostics
+        if not (diagnostics and diagnostics.refreshSupport) then
+          capabilities.textDocument.diagnostic = nil
+        end
+      end,
     },
   }
 

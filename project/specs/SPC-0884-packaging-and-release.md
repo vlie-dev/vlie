@@ -187,7 +187,7 @@ Packaging and publishing constraints for these artifacts:
 - **Naming, cleanup, and isolation invariants:**
 - `-local` appears only in the output `.vsix` file name, never in `package.json`'s `version`, because VS Code and the Marketplace require plain `X.Y.Z` and changing the version would break the shared-version check (`REQ-6000, REQ-6018`).
 - `editors/vscode/server/` is removed in a `finally` block on both success and failure so a later `vsce package` cannot pick up a stale binary, and `editors/vscode/.gitignore` ignores `*.vsix` and `server/`.
-- Local packaging stays separate from CI dry runs so the release workflow never accepts unsigned or unreleased binaries; revisit only if frequent releases make local builds unused for a month.
+- Local packaging produces the bundled VSIX for the installed-client checks in SPC-0880. Release publication uses the separate release workflow and its signed release assets.
 
 ### SBOMs and attestations
 

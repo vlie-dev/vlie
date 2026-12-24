@@ -1,13 +1,19 @@
 # Runs the Visual Studio Code extension's five stages nightly on `main` (when
 # new commits touched the extension, the grammars it copies, or the contract it
 # relies on) and on manual `workflow_dispatch` (REQ-9988). It calls the npm
-# scripts `mise.toml`'s tasks wrap, so the runner needs no mise trust.
+# scripts `mise.toml`'s tasks wrap; the installed-client job uses mise.
 name: VS Code extension
 
 on:
   schedule:
     - cron: "25 2 * * *"
   workflow_dispatch:
+    inputs:
+      runner:
+        description: Runner for the installed-client checks
+        type: choice
+        default: ubuntu-24.04
+        options: [ubuntu-24.04, macos-15, windows-2025]
   workflow_call:
 
 permissions:
@@ -15,7 +21,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: vscode-${{ github.ref }}
+  group: vscode-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -78,7 +84,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # The release `mise.toml` pins; this workflow runs without mise.
+          # The stages job runs without mise and repeats its Node.js pin.
           node-version: 26.14.0
           cache: npm
           cache-dependency-path: editors/vscode/package-lock.json
@@ -99,3 +105,59 @@ jobs:
           npm run -s check-package
           npm run -s settings -- --check
           npm run -s assets -- --check
+
+  client-e2e:
+    name: Real server (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-24.04","macos-15","windows-2025"]' || format('["{0}"]', inputs.runner || 'ubuntu-24.04')) }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: .
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: editor-e2e-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install java maven gradle node python github:EmbarkStudios/cargo-about
+      - uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        id: repository
+        with:
+          path: ~/.m2/repository
+          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'editors/vscode/test/e2e/prepare.py') }}
+      - name: Prepare offline dependency repository
+        env:
+          VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
+        run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
+      # The local packager generates license notices offline from the lockfile.
+      - run: cargo fetch --locked
+      - run: cargo build --release --locked --bin vlie
+
+      - name: Build and package the installed extension
+        working-directory: editors/vscode
+        run: |
+          mise exec node -- npm ci
+          server=../../target/release/vlie
+          if [ "$RUNNER_OS" = Windows ]; then server="$server.exe"; fi
+          mise exec node python github:EmbarkStudios/cargo-about -- npm run package:local -- --server "$server" --out out/e2e
+      - name: Open Maven and Gradle in the installed VSIX
+        working-directory: editors/vscode
+        run: |
+          vsix=$(find out/e2e -name '*.vsix' -print -quit)
+          if [ "$RUNNER_OS" = Linux ]; then
+            mise exec node java maven gradle -- xvfb-run -a node scripts/e2e.ts "$vsix"
+          else
+            mise exec node java maven gradle -- node scripts/e2e.ts "$vsix"
+          fi
