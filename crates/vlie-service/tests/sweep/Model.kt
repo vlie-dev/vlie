@@ -58,6 +58,21 @@ fun <T, R> Result<T>.map(f: (T) -> R): Result<R> = when (this) {
 
 fun String.shout(times: Int = 1): String = uppercase().repeat(times)
 
+data class Money(val cents: Long) : Comparable<Money> {
+    operator fun plus(other: Money): Money = Money(cents + other.cents)
+    override operator fun compareTo(other: Money): Int = cents.compareTo(other.cents)
+}
+
+operator fun Money.unaryMinus() = Money(-cents)
+
+operator fun Money.get(index: Int): Char = cents.toString()[index]
+
+fun settle(debt: Money, paid: Money): Money {
+    var total = debt + paid
+    if (total > debt && total[ 0 ] != '-') total += paid
+    return -total
+}
+
 val emoji = "π and 😀"
 
 object Registry {

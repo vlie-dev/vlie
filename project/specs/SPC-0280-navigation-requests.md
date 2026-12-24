@@ -110,6 +110,14 @@ candidates:
   Kotlin `init` block has no body of its own: the `ClassInit` body
   lowers it with the primary constructor's parameters, typed, and the
   class's properties in scope.
+- **Operators**: `navigation::use_at` takes the identifier or the Kotlin
+  operator that starts at the cursor, and otherwise the one that holds
+  or ends at it. So the start of every range find references reports
+  selects its own token, in `a+b` and `a[i]` too, and the end of a name
+  before a space or a parenthesis still selects the name. Rename alone
+  prefers the name (`SPC-0360`). At an operator, `symbol_at` returns the
+  function its expression calls by convention (`SPC-0290`), and
+  `name_at`, hover and monikers use the operator's range.
 - **Annotation and expression-level type-name invariants**:
   `in_annotation` handles Java annotations only:
 - `ANNOTATION` is intentionally omitted from `is_name_reference` so
@@ -248,7 +256,8 @@ candidates:
   workspace files and `library_symbol_at` on library documents.
 - **`callHierarchy/incomingCalls` (`REQ-9847`)**: Runs
   `find_references(db, symbol, false)`, keeps `ReferenceKind::Read` hits
-  (including method and callable references), groups them by closest
+  (including method and callable references) and
+  `ReferenceKind::Operator` hits, groups them by closest
   `enclosing_declaration` (methods, constructors, fields, properties, or
   classes with initializers), and streams via `partialResultToken` when
   provided. Backing `incomingCalls` with `find_references` rather than a
@@ -258,10 +267,11 @@ candidates:
   accessor bodies are not lowered as bodies.
 - **`callHierarchy/outgoingCalls` (`REQ-9848`)**: The service reads
   `file_references(db, source)` within the callable's `full_range`. It
-  includes reads of functions, constructors, and properties, plus
-  `ReferenceKind::Write` for `DefKind::Property`. It groups ranges by
-  callee in source order, including library callees. A library caller
-  has no analyzed body and returns an empty list.
+  includes reads of functions, constructors, and properties, the
+  functions Kotlin operators call, plus `ReferenceKind::Write` for
+  `DefKind::Property`. It groups ranges by callee in source order,
+  including library callees. A library caller has no analyzed body and
+  returns an empty list.
 
 ### Monikers (`vlie_service::moniker`, `REQ-9852`)
 

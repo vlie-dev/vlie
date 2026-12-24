@@ -87,7 +87,7 @@ pub use item_tree::{
     TypeParam, TypeRef, Variance, Visibility, WildcardBound,
 };
 /// Kotlin call-argument-to-parameter mapping.
-pub use kotlin_args::{TrailingLambda, map_kotlin_call_args};
+pub use kotlin_args::{LastArgument, map_kotlin_call_args};
 pub use module_imports::{archive_module_named, module_import_packages};
 pub use module_units::{SymbolUnit, symbol_units, unit_files};
 pub use source_callables::{

@@ -6,7 +6,9 @@
 //! The edits are find references' results with the declaration, so a
 //! member's overrides and the members it overrides are renamed with it
 //! (REQ-8604). Renaming a class renames its constructors too, and the file
-//! of a top-level class the file is named after (REQ-8754).
+//! of a top-level class the file is named after (REQ-8754). A Kotlin
+//! function an operator calls keeps its name, because the operator finds it
+//! by that name.
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
@@ -15,8 +17,12 @@ use vlie_def::{MemberDeclKind, Modifiers};
 use vlie_hir::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
-use crate::navigation::{def_location, def_name, def_target, symbol_at, symbol_view, type_decl};
-use crate::references::{find_references, find_references_with_members};
+use crate::navigation::{
+    def_location, def_name, def_target, named_symbol_at, symbol_at, symbol_view, type_decl,
+};
+use crate::references::{
+    ReferenceKind, ResolvedReference, find_references, find_references_with_members,
+};
 use crate::spelling::{Spellings, UseSite};
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
@@ -25,6 +31,12 @@ use crate::transaction::{RefactoringTransaction, TransactionError};
 /// partial edit is never made (REQ-6047).
 pub(crate) const UNANALYZED: RenameError = RenameError::NotRenamable {
     reason: "before the workspace is analyzed",
+};
+
+/// The refusal of a function that an operator calls, at any of its names and
+/// at the operator (REQ-9929).
+const CALLED_BY_OPERATOR: RenameError = RenameError::NotRenamable {
+    reason: "a function an operator calls by its name",
 };
 
 /// Why a rename is refused.
@@ -102,16 +114,9 @@ pub fn rename(
             conflicting_with: existing,
         });
     }
-    let mut ranges = Vec::new();
-    for member in std::iter::once(symbol).chain(record_component_family(db, view, &symbol)) {
-        find_references_with_members(db, &member, true, &mut |batch| {
-            ranges.extend(
-                batch
-                    .iter()
-                    .map(|(r, resolved)| (r.file, r.range, *resolved)),
-            );
-        });
-    }
+    let mut ranges: Vec<_> = renamed_references(db, view, symbol)
+        .map(|(r, resolved)| (r.file, r.range, resolved))
+        .collect();
     // Find references includes only the selected declaration. Add the
     // declarations of every override, including siblings in other modules.
     for other in &family {
@@ -237,7 +242,13 @@ fn renamable<'db>(
     if !crate::semantic(db) {
         return Err(UNANALYZED);
     }
-    let symbol = symbol_at(db, file, offset).ok_or(RenameError::NoSymbol)?;
+    let Some(symbol) = named_symbol_at(db, file, offset) else {
+        // An operator has no name of its own to edit.
+        return Err(match symbol_at(db, file, offset) {
+            Some(_) => CALLED_BY_OPERATOR,
+            None => RenameError::NoSymbol,
+        });
+    };
     let view = symbol_view(db, file);
     match &symbol {
         DefKind::Local { .. }
@@ -276,7 +287,34 @@ fn renamable<'db>(
         let owner = DefKind::Type(member.owner);
         return Ok((owner, vec![owner]));
     }
+    // `a + b` calls a function of the name `plus` and no other. Only a
+    // function of such a name is searched for the operators that call it.
+    let is_convention = def_name(db, view, &symbol)
+        .is_some_and(|name| vlie_resolve::ConventionName::from_name(&name).is_some());
+    if is_convention
+        && renamed_references(db, view, symbol).any(|(r, _)| r.kind == ReferenceKind::Operator)
+    {
+        return Err(CALLED_BY_OPERATOR);
+    }
     Ok((symbol, family))
+}
+
+/// The declarations and uses that a rename of `symbol` edits, with those of
+/// the record members it stands for, each with the member it names.
+fn renamed_references<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    symbol: DefKind<'db>,
+) -> impl Iterator<Item = ResolvedReference<'db>> {
+    std::iter::once(symbol)
+        .chain(record_component_family(db, view, &symbol))
+        .flat_map(move |member| {
+            let mut found = Vec::new();
+            find_references_with_members(db, &member, true, &mut |batch| {
+                found.extend_from_slice(batch);
+            });
+            found
+        })
 }
 
 /// A plugin can point at the source that caused a member to exist. Editing

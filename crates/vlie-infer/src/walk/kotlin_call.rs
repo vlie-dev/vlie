@@ -10,9 +10,10 @@ mod diagnostics;
 mod selection;
 
 pub(super) use diagnostics::{
-    declared_param_refs, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
-    diagnose_kt_named_arguments, diagnose_kt_spread_errors, kotlin_overload_ambiguity,
-    kt_argument_mapping, kt_candidate_params, required_parameters,
+    KotlinChoice, declared_param_refs, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
+    diagnose_kt_named_arguments, diagnose_kt_spread_errors, kotlin_choice,
+    kotlin_overload_ambiguity, kt_argument_mapping, kt_arguments_are_judged, kt_candidate_params,
+    mentions_function_type, report_kotlin_overload, required_parameters,
 };
 pub(super) use selection::{KotlinSelection, select_reference};
 
@@ -97,7 +98,11 @@ pub(super) fn receiver_members<'db>(
                     .collect();
                 let overridden = met.iter().any(|(declaring, params, m)| {
                     *declaring != class
-                        && *params == erased
+                        && params.len() == erased.len()
+                        && params
+                            .iter()
+                            .zip(&erased)
+                            .all(|(a, b)| is_same_parameter(ctx, *a, *b))
                         && m.candidate.varargs == candidate.varargs
                 });
                 if !overridden {
@@ -107,6 +112,24 @@ pub(super) fn receiver_members<'db>(
         }
     }
     met.into_iter().map(|(_, _, member)| member).collect()
+}
+
+/// Whether the erased parameter types `a` and `b` are one Kotlin type: an
+/// override can state another nullability than the platform type it
+/// overrides, and `IntRange.contains(Int)` overrides the
+/// `contains(java.lang.Integer)` its type argument gives `ClosedRange`.
+fn is_same_parameter<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> bool {
+    let primitive = |ty| crate::kotlin_view::primitive_of(ctx.db, ty);
+    match (a.kind(ctx.db), b.kind(ctx.db)) {
+        (TypeKind::Applied { base: a, .. }, TypeKind::Applied { base: b, .. })
+            if vlie_def::same_mapped_type(ctx.db, ctx.view.target_platform(ctx.db), *a, *b) =>
+        {
+            true
+        }
+        (a_kind, b_kind) => {
+            a_kind == b_kind || (primitive(a).is_some() && primitive(a) == primitive(b))
+        }
+    }
 }
 
 /// Whether a Kotlin call through a receiver may recover through a declaration
@@ -237,6 +260,19 @@ pub(super) fn apply_argument_mapping<'db>(
     call: vlie_hir::ExprId<'db>,
     args: &[vlie_hir::ExprId<'db>],
 ) {
+    let last_argument = super::call::last_argument_of(ctx, call);
+    map_arguments(ctx, candidate, call, args, last_argument);
+}
+
+/// [`apply_argument_mapping`] for a call whose last argument is passed as
+/// `last_argument` says.
+pub(super) fn map_arguments<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &mut Candidate<'db>,
+    call: vlie_hir::ExprId<'db>,
+    args: &[vlie_hir::ExprId<'db>],
+    last_argument: vlie_def::LastArgument,
+) {
     if candidate.params.is_empty() {
         return;
     }
@@ -249,12 +285,9 @@ pub(super) fn apply_argument_mapping<'db>(
         return;
     }
     let arg_names = super::call::call_arg_names(ctx, call);
-    let Some(mapping) = vlie_def::map_kotlin_call_args(
-        &params,
-        args.len(),
-        &arg_names,
-        super::call::trailing_lambda_of(ctx, call),
-    ) else {
+    let Some(mapping) =
+        vlie_def::map_kotlin_call_args(&params, args.len(), &arg_names, last_argument)
+    else {
         return;
     };
     let vararg = params.iter().position(|param| param.is_vararg);

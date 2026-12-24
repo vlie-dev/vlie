@@ -121,9 +121,28 @@ pub(super) fn receiver_accepts<'db>(
     SubtypeChecker::new(ctx.db, ctx.view).is_subtype(value, class)
 }
 
+/// Whether the extension function `name`, found for the class of `receiver`,
+/// takes a value of that type: null where the value may be null, and a value
+/// of no class type, which name lookup finds every extension for.
+pub(super) fn takes_value<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+    receiver: Type<'db>,
+) -> bool {
+    if matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
+        && receiver.nullability(ctx.db) != Nullability::Nullable
+    {
+        return true;
+    }
+    match Candidate::extension_function(ctx, name) {
+        Some(function) => super::delegate::receiver_solution(ctx, &function, receiver).is_some(),
+        None => receiver_type_args(ctx, name, receiver).is_some(),
+    }
+}
+
 /// The extension `name` as a candidate of a call on a value, its receiver
-/// left out of its parameters: a file's facade class lists it first, as the
-/// method Java calls takes it.
+/// left out of its parameters: a file's facade class and a class file list it
+/// first, as the method Java calls takes it.
 pub(super) fn candidate<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -153,14 +172,12 @@ fn declared_candidate<'db>(
         return Some(candidate);
     };
     let decl = ctx.type_decl(owner);
-    if !decl.is_kotlin_file_facade(ctx.db) {
-        return Some(candidate);
-    }
-    // A class file without Kotlin metadata doesn't say which parameters are
-    // the source's own.
     let declared = match decl.kotlin_member(member_index).and_then(|m| m.function()) {
         Some(function) => function.value_parameters.len(),
-        None => candidate.params.len().saturating_sub(1),
+        // A class file without Kotlin metadata doesn't say which parameters
+        // are the source's own.
+        None if decl.is_kotlin_file_facade(ctx.db) => candidate.params.len().saturating_sub(1),
+        None => return Some(candidate),
     };
     if candidate.params.len() > declared {
         candidate.params.remove(0);
@@ -432,8 +449,22 @@ fn overload<'db>(
             member_index: member.index,
         },
     };
-    let own = declared_candidate(ctx, &name)?.type_params;
-    let (declared, declaring) = super::call::declared_extension_receiver(ctx, &name)?;
+    Some(ExtensionOverload {
+        member,
+        receiver_type_args: receiver_type_args(ctx, &name, receiver)?,
+    })
+}
+
+/// The argument a receiver of type `receiver` decides for each type parameter
+/// of the extension `name`, `None` when it is no extension that takes the
+/// receiver. One whose receiver type can't be told takes any.
+fn receiver_type_args<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+    receiver: Type<'db>,
+) -> Option<Box<[Option<Type<'db>>]>> {
+    let own = declared_candidate(ctx, name)?.type_params;
+    let (declared, declaring) = super::call::declared_extension_receiver(ctx, name)?;
     let names: Vec<(&str, u16)> = own
         .iter()
         .flat_map(|own| own.names.iter())
@@ -447,7 +478,7 @@ fn overload<'db>(
         ),
         None => crate::context::resolve_type_ref_impl(ctx.db, imports, &declared),
     };
-    let receiver_type_args = if formal.has_error(ctx.db) {
+    let type_args = if formal.has_error(ctx.db) {
         names.iter().map(|_| None).collect()
     } else {
         super::delegate::solve_receiver(ctx, formal, own.as_ref(), receiver)?
@@ -455,8 +486,5 @@ fn overload<'db>(
             .map(|(ty, informed)| informed.then_some(ty))
             .collect()
     };
-    Some(ExtensionOverload {
-        member,
-        receiver_type_args,
-    })
+    Some(type_args)
 }

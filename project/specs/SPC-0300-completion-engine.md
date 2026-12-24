@@ -594,7 +594,8 @@ collecting external telemetry:
   place and calls `file_usages` for missing or stale lists only for
   files admitted by its caller. Background collection admits open
   document views; counts from unopened files with missing or stale
-  archives are omitted. It counts each logical path once and builds
+  archives are omitted. It counts each logical path once, leaves out the
+  operators that call a function without writing its name, and builds
   three maps keyed by moniker identifier or binary name.
 - `by_receiver`: member uses grouped by receiver class (or enclosing
   class for unqualified calls)

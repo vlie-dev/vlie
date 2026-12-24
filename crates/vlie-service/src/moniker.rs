@@ -18,7 +18,7 @@ use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
-use crate::navigation::{def_target, identifier_at, symbol_at, type_decl};
+use crate::navigation::{def_target, symbol_at, type_decl, use_at};
 
 /// Whether a moniker is unique across projects or only in its document.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -62,7 +62,7 @@ pub fn moniker(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<Monike
     let (identifier, visibility) = identity(db, crate::navigation::symbol_view(db, file), &symbol)?;
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let token = identifier_at(&root, offset)?;
+    let token = use_at(&root, offset)?;
     let at_declaration = def_target(db, &symbol).is_some_and(|t| {
         vlie_salsa::same_declaring_file(db, t.file, file.file_id(db))
             && t.focus_range == token.text_range()

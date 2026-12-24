@@ -280,6 +280,13 @@ pub(super) fn observe_inference(db: &TestDb, sf: vlie_salsa::SourceFile, out: &m
                 render_def(db, def)
             ));
         }
+        for (expr, def) in inference.operator_resolutions() {
+            out.push(format!(
+                "operator {slot}.{}: {}",
+                expr.into_raw().into_u32(),
+                render_def(db, def)
+            ));
+        }
         if sf.language(db.db()) == vlie_salsa::Language::Kotlin {
             let ret = vlie_infer::fn_inferred_return_type(db.db(), *func);
             out.push(format!(

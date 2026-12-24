@@ -525,7 +525,7 @@ pub(super) fn infer_path<'db>(
             else {
                 return ctx.error_ty();
             };
-            let base = member_type_from_index_via_receiver(ctx, receiver, member_index, ty);
+            let base = member_type_on_extension_receiver(ctx, receiver, member_index, ty);
             member_smartcast(ctx, expr_id, name, receiver, member_index, base)
         }
         ResolvedName::Member {
@@ -1083,11 +1083,35 @@ pub(super) fn check_member_visible<'db>(
     member_index: u32,
     expr_id: ExprId<'db>,
 ) {
+    let range = ctx.access_range(expr_id);
+    check_member_visible_at(ctx, owner, member_index, range);
+}
+
+/// K04002 at `range` for a Kotlin operator that calls `function`, a member
+/// or a top-level function its visibility hides from the code under
+/// inference.
+pub(super) fn check_function_visible<'db>(
+    ctx: &mut InferenceContext<'db>,
+    function: &ResolvedName<'db>,
+    range: rowan::TextRange,
+) {
+    if let Some((owner, member_index)) = super::call::called_member(ctx, function) {
+        check_member_visible_at(ctx, owner, member_index, range);
+    }
+}
+
+/// [`check_member_visible`] for a use reported at `range`.
+fn check_member_visible_at<'db>(
+    ctx: &mut InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    range: rowan::TextRange,
+) {
     // A member of a Kotlin file's facade is a top-level declaration.
     if let DeclOrigin::Source(decl_file_id) = owner.origin(ctx.db)
         && ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
     {
-        check_top_level_visible(ctx, decl_file_id, member_index, expr_id);
+        check_top_level_visible_at(ctx, decl_file_id, member_index, range);
         return;
     }
     let Some((visibility, member_name)) = member_visibility_and_name(ctx, owner, member_index)
@@ -1098,7 +1122,7 @@ pub(super) fn check_member_visible<'db>(
     if !access_denied(ctx, owner, visibility, constructor) {
         return;
     }
-    report_inaccessible_member(ctx, expr_id, owner, visibility, member_name);
+    report_inaccessible_member_at(ctx, range, owner, visibility, member_name);
 }
 
 /// K04002 (Java: J04001) for a use of the Kotlin top-level function or
@@ -1114,6 +1138,17 @@ pub(super) fn check_top_level_visible<'db>(
     file: vlie_common::FileId,
     item_index: u32,
     expr_id: ExprId<'db>,
+) {
+    let range = ctx.access_range(expr_id);
+    check_top_level_visible_at(ctx, file, item_index, range);
+}
+
+/// [`check_top_level_visible`] for a use reported at `range`.
+fn check_top_level_visible_at(
+    ctx: &mut InferenceContext<'_>,
+    file: vlie_common::FileId,
+    item_index: u32,
+    range: rowan::TextRange,
 ) {
     let Some(source) = ctx.db.lookup_file(file) else {
         return;
@@ -1135,17 +1170,15 @@ pub(super) fn check_top_level_visible<'db>(
         }
         _ => return,
     };
-    let (kind, owner, range) = if super::flow::is_java(ctx) {
+    let (kind, owner) = if super::flow::is_java(ctx) {
         (
             vlie_common::DiagnosticKind::InaccessibleMember,
             vlie_def::source_facade_name(ctx.db, source).unwrap_or_default(),
-            ctx.expr_diagnostic_range(expr_id),
         )
     } else {
         (
             vlie_common::DiagnosticKind::KInvisibleReference,
             vlie_resolve::declaring_file_name(ctx.db, file),
-            ctx.selected_name_range(expr_id),
         )
     };
     ctx.in_progress
@@ -1379,6 +1412,18 @@ pub(super) fn report_inaccessible_member<'db>(
     visibility: vlie_def::Visibility,
     member_name: SmolStr,
 ) {
+    let range = ctx.access_range(expr_id);
+    report_inaccessible_member_at(ctx, range, owner, visibility, member_name);
+}
+
+/// [`report_inaccessible_member`] for a use reported at `range`.
+fn report_inaccessible_member_at<'db>(
+    ctx: &mut InferenceContext<'db>,
+    range: rowan::TextRange,
+    owner: TypeId<'db>,
+    visibility: vlie_def::Visibility,
+    member_name: SmolStr,
+) {
     let owner_fqn = owner.fqn(ctx.db);
     let visibility_word = visibility_word(visibility);
     let owner_name = owner_fqn
@@ -1389,16 +1434,10 @@ pub(super) fn report_inaccessible_member<'db>(
     // Java and Kotlin carry fully separate diagnostic sets even for the same
     // condition — this walk is shared, so the emitted code must still match
     // the source file's language (previously always emitted the Java code).
-    let (kind, range) = if matches!(ctx.fim().language, vlie_common::Language::Java) {
-        (
-            vlie_common::DiagnosticKind::InaccessibleMember,
-            ctx.expr_diagnostic_range(expr_id),
-        )
+    let kind = if matches!(ctx.fim().language, vlie_common::Language::Java) {
+        vlie_common::DiagnosticKind::InaccessibleMember
     } else {
-        (
-            vlie_common::DiagnosticKind::KInvisibleReference,
-            ctx.selected_name_range(expr_id),
-        )
+        vlie_common::DiagnosticKind::KInvisibleReference
     };
     ctx.in_progress
         .diagnostics
@@ -2057,6 +2096,27 @@ pub(super) fn member_type_from_index_via_receiver<'db>(
     InferTy::Resolved(substitute_class_type_params(ctx, owner, raw_ty, &solved))
 }
 
+/// [`member_type_from_index_via_receiver`] for a member that an extension's
+/// body reads without a receiver: `receiver_ty`'s own arguments replace the
+/// type parameters of its class too, since no written receiver is left to
+/// give them.
+pub(super) fn member_type_on_extension_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    receiver_ty: Type<'db>,
+) -> InferTy<'db> {
+    let declared = member_type_from_index_via_receiver(ctx, owner, member_index, receiver_ty);
+    match (declared, receiver_ty.kind(ctx.db)) {
+        (InferTy::Resolved(declared), TypeKind::Applied { base, args, .. })
+            if *base == owner && !args.is_empty() =>
+        {
+            InferTy::Resolved(substitute_receiver_args(ctx, owner, declared, args))
+        }
+        (declared, _) => declared,
+    }
+}
+
 /// The enclosing type of `owner` as the supertype of `receiver` it is, when
 /// `owner` isn't `receiver`'s own class: the one the clause naming the inner
 /// supertype gives (`extends Out<Long>.A`), which a member typed by an
@@ -2425,22 +2485,21 @@ pub(super) fn implicit_self_type_args_for_owner<'db>(
     // The innermost enclosing class of which the method is a member is the
     // one searched (JLS 15.12.1), so an anonymous or inner class calling a
     // method its enclosing class inherits reads that class's arguments.
-    implicit_receiver_candidates(ctx)
+    super::receivers::body_receivers(ctx)
         .into_iter()
         .find_map(|self_ty| owner_args_seen_from(ctx, self_ty, owner))
 }
 
 /// The type an unqualified access to a member of `owner` is made on (JLS
-/// 15.12.1, 15.11): the innermost enclosing class that is `owner` or has it
-/// among its supertypes, applied to its own type parameters, or the class
-/// enclosing `ctx.func` when none is.
+/// 15.12.1, 15.11): the receiver of the extension around the access or the
+/// innermost enclosing class, applied to its own type parameters, that is
+/// `owner` or has it among its supertypes, or the class enclosing `ctx.func`
+/// when none is.
 pub(super) fn implicit_receiver_for_owner<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
 ) -> Type<'db> {
-    let candidates = implicit_receiver_candidates(ctx);
-    let innermost = candidates[0];
-    candidates
+    super::receivers::body_receivers(ctx)
         .into_iter()
         .find(|self_ty| {
             let TypeKind::Applied { base, .. } = self_ty.kind(ctx.db) else {
@@ -2451,7 +2510,7 @@ pub(super) fn implicit_receiver_for_owner<'db>(
                     .iter()
                     .any(|s| matches!(s.kind(ctx.db), TypeKind::Applied { base, .. } if *base == owner))
         })
-        .unwrap_or(innermost)
+        .unwrap_or_else(|| enclosing_class_type_with_identity_args(ctx))
 }
 
 /// `owner`'s type arguments as `self_ty`, or one of its supertypes, gives
@@ -5452,19 +5511,22 @@ pub(super) fn infer_index<'db>(
     index: ExprId<'db>,
 ) -> InferTy<'db> {
     let base_ty = ctx.expr_ty(base);
-    let InferTy::Resolved(t) = base_ty else {
-        if super::flow::is_java(ctx) || matches!(base_ty, InferTy::Var(_)) {
-            return InferTy::Resolved(object_type(ctx.db, ctx.view));
-        }
-        // A number has only the `get` of an extension.
-        return super::operator_call::infer_operator_call(
+    let get = |ctx: &mut InferenceContext<'db>| {
+        super::operator_call::infer_operator_call(
             ctx,
             expr_id,
             base,
             vlie_resolve::ConventionName::Get,
             &[index],
         )
-        .unwrap_or_else(|| ctx.error_ty());
+        .unwrap_or_else(|| ctx.error_ty())
+    };
+    let InferTy::Resolved(t) = base_ty else {
+        if super::flow::is_java(ctx) || matches!(base_ty, InferTy::Var(_)) {
+            return InferTy::Resolved(object_type(ctx.db, ctx.view));
+        }
+        // A number has only the `get` of an extension.
+        return get(ctx);
     };
     if let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, t) {
         return InferTy::Resolved(element);
@@ -5484,7 +5546,7 @@ pub(super) fn infer_index<'db>(
             ));
         return ctx.error_ty();
     }
-    super::call::infer_call_combine(ctx, expr_id, Some(base), "get", &[index], &[])
+    get(ctx)
 }
 
 /// The owners of the type variables rigid inside the function under

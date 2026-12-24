@@ -1,0 +1,142 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+package p
+
+class Specific
+class General
+interface Left
+interface Right
+class Both : Left, Right
+
+open class Base {
+    open operator fun plus(o: Base): General = General()
+    open operator fun get(i: Int): Base = this
+}
+
+class Derived : Base() {
+    override fun plus(o: Base): General = General()
+    operator fun plus(o: Derived): Specific = Specific()
+    operator fun minus(o: Left): Specific = Specific()
+    operator fun minus(o: Right): Specific = Specific()
+    fun times(o: Derived): Specific = Specific()
+}
+
+operator fun Derived.times(o: Derived): General = General()
+
+class Row<T>(var value: T) {
+    operator fun get(column: Int): T = value
+    operator fun set(column: Int, value: T) {}
+}
+
+fun selected(d: Derived, b: Base, both: Both) {
+    val overridden = d + b
+    val mostSpecific = d + d
+    val inherited = d[0]
+    val extension = d * d
+    val ambiguous = d - both
+    val missing = d / d
+}
+
+fun Row<String>.ofTheReceiver() {
+    val read = this[0]
+    val implicit = value
+}
+
+fun written(p: String?, c: Boolean) {
+    var text = p
+    text = "x"
+    val narrowed = text
+    text = p
+    val declared = text
+    var joined: Any = "x"
+    if (c) joined = 1 else joined = "y"
+    val either = joined
+}
+
+## Inference: Base.plus
+  255..265    " General()"          Call                General
+
+## Inference: Base.get
+  307..312    " this"               This                Base
+
+## Inference: Derived.plus
+  382..392    " General()"          Call                General
+
+## Inference: Derived.plus
+  438..449    " Specific()"         Call                Specific
+
+## Inference: Derived.minus
+  493..504    " Specific()"         Call                Specific
+
+## Inference: Derived.minus
+  549..560    " Specific()"         Call                Specific
+
+## Inference: Derived.times
+  598..609    " Specific()"         Call                Specific
+
+## Inference: times
+  662..672    " General()"          Call                General
+
+## Inference: Row.<init>
+  (no expressions)
+
+## Inference: Row.get
+  741..747    " value"              Path                T0
+
+## Inference: Row.set
+  791..794    " {}"                 Block               Unit
+
+## Inference: selected
+  866..868    " d"                  Path                Derived
+  870..872    " b"                  Path                Base
+  866..872    " d + b"              BinaryOp            General
+  895..897    " d"                  Path                Derived
+  899..901    " d"                  Path                Derived
+  895..901    " d + d"              BinaryOp            Specific
+  921..923    " d"                  Path                Derived
+  924..925    "0"                   Literal             Int
+  921..926    " d[0]"               Index               Base
+  946..948    " d"                  Path                Derived
+  950..952    " d"                  Path                Derived
+  946..952    " d * d"              BinaryOp            General
+  972..974    " d"                  Path                Derived
+  976..981    " both"               Path                Both
+  972..981    " d - both"           BinaryOp            <error>
+  999..1001   " d"                  Path                Derived
+  1003..1005  " d"                  Path                Derived
+  999..1005   " d / d"              BinaryOp            <error>
+  843..1007   " {"                  Block               Unit
+
+## Inference: ofTheReceiver
+  1057..1062  " this"               This                Row<String>
+  1063..1064  "0"                   Literal             Int
+  1057..1065  " this[0]"            Index               String
+  1084..1090  " value"              Path                String
+  1040..1092  " {"                  Block               Unit
+
+## Inference: written
+  1146..1148  " p"                  Path                String?
+  1148..1157  ""                    Path                String?
+  <no range>  <?>                   Literal             String
+  1159..1163  " \"x\""              StringConcat        String
+  1148..1163  ""                    Assign              Unit
+  1182..1187  " text"               Path                String
+  1187..1196  ""                    Path                String?
+  1198..1200  " p"                  Path                String?
+  1187..1200  ""                    Assign              Unit
+  1219..1224  " text"               Path                String?
+  <no range>  <?>                   Literal             String
+  1246..1250  " \"x\""              StringConcat        String
+  1259..1260  "c"                   Path                Boolean
+  1261..1268  " joined"             Path                Any
+  1270..1272  " 1"                  Literal             Int
+  1261..1272  " joined = 1"         Assign              Unit
+  1277..1284  " joined"             Path                Any
+  <no range>  <?>                   Literal             String
+  1286..1290  " \"y\""              StringConcat        String
+  1277..1290  " joined = \"y\""     Assign              Unit
+  1250..1290  ""                    If                  Unit
+  1307..1314  " joined"             Path                Any
+  1129..1316  " {"                  Block               Unit

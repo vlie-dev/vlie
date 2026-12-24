@@ -132,17 +132,20 @@ flowchart TD
   the implicit types their bodies read. A property forwards the implicit
   type read by its value expression when the value is such a read. For a
   computed value such as `"p" + label`, the expression supplies its own
-  result type. The seed (`implicit_return_cycle_initial`) increments
-  `counters::CYCLE_SEEDS` and has neither a type nor a proof. A typed
-  tail with proven acyclic callees establishes the flag. Otherwise a
-  local visited set tracks a search through direct
-  `InferenceResult::implicit_returns_read` edges, skipping proven
-  acyclic branches. A path back to the starting function, which the
-  views of one shared file name alike (`FunctionLoc::declared`), gives
-  `None` and `K10001 KRecursionInImplicitTypes`. A function that only
-  calls into a cycle is not itself recursive; `K10001` reports at its
-  call instead (`SPC-1610`). No return memo stores the transitive
-  closure.
+  result type. A property whose value's type has an unknown type nested
+  in it, such as the function type of `{ label }`, depends on every
+  implicit type its body reads, so `val label = { label }` has no type
+  rather than one that gains a layer in each iteration. The seed
+  (`implicit_return_cycle_initial`) increments `counters::CYCLE_SEEDS`
+  and has neither a type nor a proof. A typed tail with proven acyclic
+  callees establishes the flag. Otherwise a local visited set tracks a
+  search through direct `InferenceResult::implicit_returns_read` edges,
+  skipping proven acyclic branches. A path back to the starting
+  function, which the views of one shared file name alike
+  (`FunctionLoc::declared`), gives `None` and
+  `K10001 KRecursionInImplicitTypes`. A function that only calls into a
+  cycle is not itself recursive; `K10001` reports at its call instead
+  (`SPC-1610`). No return memo stores the transitive closure.
 - A Kotlin function that writes no return type and has no expression
   body returns `Unit`, a top-level function and a member alike.
 - The same fixpoint gives an implicitly typed Kotlin property the type
@@ -431,7 +434,7 @@ During fixup:
   `anonymous_creation_throws`, `anonymous_supertypes`,
   `serializable_functions`, `implicit_returns_read`,
   `implicit_return_calls`, `compound_assign_operators`,
-  `lambdas_called_in_place`, `lambda_receivers`,
+  `operator_resolutions`, `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params` (the type of the
   implicit parameter `it` of each Kotlin lambda converted to a
   functional interface), `class_facts`, `class_implicit_params` (what a
@@ -444,6 +447,13 @@ During fixup:
   resolved to construct such an interface (`Runnable { }`) is one; a
   factory function with the interface's name is an ordinary call.
   `InferenceResult::discards_lambda_value(expr)` reads it.
+- **`operator_resolutions` contract (`SparseMap<ExprId, DefId>`)**: The
+  function a Kotlin operator calls whose result is not the expression's
+  type: `compareTo`, `inc`, `dec`, `set` and the function of a compound
+  assignment (`SPC-0560`). It stays apart from `call_resolutions`, whose
+  readers take the function's return type for the expression's.
+  `InferenceResult::operator_resolution(expr)` reads it, and navigation
+  joins the two (`SPC-0290`).
 - **`compound_assign_operators` contract
   (`SparseMap<ExprId, CompoundAssignOperator>`)**: For a Kotlin compound
   assignment `x op= e`, `vlie-infer` (`walk/assign_operator.rs`)
@@ -454,10 +464,11 @@ During fixup:
   and mutable split. For any other type it looks up the assignment
   operator (`plusAssign`, …) and the value operator (`plus`, …) among
   the target type's members and the extension functions in scope, and
-  records `Assign` when the assignment operator alone applies to `e`, or
-  both apply and the value operator's result isn't assignable to `x`;
-  `Value` when the value operator alone applies and its result is
-  assignable. An ambiguous or unresolved assignment records nothing.
+  records `Assign` when the assignment operator applies to `e` and the
+  value operator doesn't, its result isn't assignable to `x`, or `x`
+  can't be reassigned; `Value` when the value operator alone applies and
+  its result is assignable. An ambiguous or unresolved assignment, or
+  one with an operand of an unknown type, records nothing (`SPC-0560`).
   `InferenceResult::compound_assign_operator(expr)` reads it, and flow
   lowers the write it implies (`SPC-0620`).
 - **`type_names` contract (`SparseMap<ExprId, TypeName>`)**:

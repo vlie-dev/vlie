@@ -1,0 +1,27 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=c94a7c86df0bcb05 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@5:16 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@6:24 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@8:15 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@9:16 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@12:20 TYPECHECKER_HAS_RUN_INTO_RECURSIVE_PROBLEM@16:18
+// The type of each value holds the property's own type, so it has none.
+fun <T> box(value: T): Array<out T> = TODO()
+
+val lambda = { lambda } //~ K10001 lambda
+val function = fun() = function //~ K10001 anonymous-function
+
+val first = { second } //~ K10001 mutual-first
+val second = { first } //~ K10001 mutual-second
+
+class C {
+    val member = { member } //~ K10001 member
+}
+
+fun read() {
+    val copy = { lambda } //~ K10001 read
+}
+
+## Diagnostics
+  (count: 6)
+K10001    KRecursionInImplicitTypes            The implicit return type of 'lambda' depends on itself. Declare an explicit return type.  5:16..5:22    "lambda"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'function' depends on itself. Declare an explicit return type.  6:24..6:32    "function"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'second' depends on itself. Declare an explicit return type.  8:15..8:21    "second"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'first' depends on itself. Declare an explicit return type.  9:16..9:21    "first"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'member' depends on itself. Declare an explicit return type.  12:20..12:26  "member"
+K10001    KRecursionInImplicitTypes            The implicit return type of 'lambda' depends on itself. Declare an explicit return type.  16:18..16:24  "lambda"

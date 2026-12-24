@@ -468,7 +468,7 @@ diagnostics! {
     KEnumEntryAsType = "K06003" => kotlinc["ENUM_ENTRY_AS_TYPE"], "Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead.";
     /// A use-site name, callee, or member reference resolves to no candidate
     /// during the inference walk.
-    KUnresolvedReference = "K06004" => kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION"], "Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.";
+    KUnresolvedReference = "K06004" => kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD"], "Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.";
     /// A classifier (class/interface/enum) name is used in value position where a
     /// value is required.
     KResolutionToClassifier = "K06005" => kotlinc["RESOLUTION_TO_CLASSIFIER"], "Resolution to the classifier '{0}' is not appropriate here. Use a value, a constructor call '{0}(...)', or the companion object.";
@@ -479,7 +479,7 @@ diagnostics! {
     KFunctionExpected = "K06007" => kotlinc["FUNCTION_EXPECTED"], "Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke()' operator is found. Remove the call parentheses, or provide an 'invoke' operator.";
     /// A call has two or more equally-applicable candidates with no single
     /// most-specific one.
-    KOverloadResolutionAmbiguity = "K06008" => kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY"], "Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload.";
+    KOverloadResolutionAmbiguity = "K06008" => kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY"], "Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload.";
     /// A class without a companion object is used as a value (`A.member`).
     KNoCompanionObject = "K06009" => kotlinc["NO_COMPANION_OBJECT"], "Classifier '{0}' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance.";
     /// A bare package name appears in expression (value) position.
@@ -749,6 +749,8 @@ diagnostics! {
     KCompareToOperatorReturnsInt = "K18003" => kotlinc["COMPARE_TO_TYPE_MISMATCH"], "Operator 'compareTo' must return 'Int', not '{0}'. Change the declared return type to 'Int'.";
     /// An `infix` function is not a member or extension taking one value parameter.
     KInapplicableInfixModifier = "K18004" => kotlinc["INAPPLICABLE_INFIX_MODIFIER"], "'infix' function '{0}' must be a member or extension function that takes a single value parameter.";
+    /// An operator's call fits only a function without the `operator` modifier.
+    KOperatorModifierRequired = "K18005" => kotlinc["OPERATOR_MODIFIER_REQUIRED"], "'{0}' is called as an operator but isn't declared 'operator'. Add the modifier, or call it by name.";
 
     // ════════════════════════════════════════════════════════════
     // Java syntax analysis

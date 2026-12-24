@@ -7,14 +7,16 @@
 use smol_str::SmolStr;
 use vlie_stubs::KotlinValueParam;
 
-/// Whether a Kotlin call expression wrote its final argument as a trailing
-/// lambda outside parentheses (`f { ... }` or `f(a) { ... }`).
+/// Which parameter the last argument of a Kotlin call is passed to.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum TrailingLambda {
-    /// Every argument is written inside the parentheses.
-    Absent,
-    /// The last argument is a lambda written after the parentheses.
-    Present,
+pub enum LastArgument {
+    /// The one the order of the arguments gives it, or the one it names.
+    InOrder,
+    /// The last one, whatever the other arguments leave unfilled: the argument
+    /// is a lambda written after the parentheses (`f { ... }` or
+    /// `f(a) { ... }`), or the value that an indexed assignment stores
+    /// (`a[i] = value`).
+    ToLastParameter,
 }
 
 /// Maps each of the `arg_count` arguments of a Kotlin call to its 0-based
@@ -30,7 +32,7 @@ pub fn map_kotlin_call_args(
     params: &[KotlinValueParam],
     arg_count: usize,
     arg_names: &[Option<SmolStr>],
-    trailing_lambda: TrailingLambda,
+    last_argument: LastArgument,
 ) -> Option<Vec<Option<usize>>> {
     let param_count = params.len();
     if param_count == 0 {
@@ -40,8 +42,8 @@ pub fn map_kotlin_call_args(
     let mut mapping = vec![None; arg_count];
     let mut param_filled = vec![false; param_count];
 
-    let paren_end = match trailing_lambda {
-        TrailingLambda::Present => {
+    let paren_end = match last_argument {
+        LastArgument::ToLastParameter => {
             if arg_count == 0 {
                 return None;
             }
@@ -67,7 +69,7 @@ pub fn map_kotlin_call_args(
             }
             arg_count - 1
         }
-        TrailingLambda::Absent => arg_count,
+        LastArgument::InOrder => arg_count,
     };
 
     let mut next_param = 0usize;
@@ -136,7 +138,7 @@ mod tests {
         let params = [param("a", false, false), param("b", false, false)];
         let names = [Some(SmolStr::new("b")), Some(SmolStr::new("a"))];
         assert_eq!(
-            map_kotlin_call_args(&params, 2, &names, TrailingLambda::Absent),
+            map_kotlin_call_args(&params, 2, &names, LastArgument::InOrder),
             Some(vec![Some(1), Some(0)])
         );
     }
@@ -145,7 +147,7 @@ mod tests {
     fn maps_trailing_lambda_after_default_or_vararg() {
         let defaulted = [param("tag", true, false), param("block", false, false)];
         assert_eq!(
-            map_kotlin_call_args(&defaulted, 1, &[None], TrailingLambda::Present),
+            map_kotlin_call_args(&defaulted, 1, &[None], LastArgument::ToLastParameter),
             Some(vec![Some(1)])
         );
 
@@ -155,7 +157,7 @@ mod tests {
                 &vararg_then_block,
                 3,
                 &[None, None, None],
-                TrailingLambda::Present,
+                LastArgument::ToLastParameter,
             ),
             Some(vec![None, None, Some(1)])
         );
@@ -166,7 +168,7 @@ mod tests {
                 &vararg_then_block,
                 3,
                 &[None, None, None],
-                TrailingLambda::Absent,
+                LastArgument::InOrder,
             ),
             None
         );
@@ -177,7 +179,7 @@ mod tests {
                 &vararg_then_default_block,
                 2,
                 &[None, None],
-                TrailingLambda::Absent,
+                LastArgument::InOrder,
             ),
             Some(vec![None, None])
         );
@@ -191,7 +193,7 @@ mod tests {
                 &params,
                 1,
                 &[Some(SmolStr::new("missing"))],
-                TrailingLambda::Absent,
+                LastArgument::InOrder,
             ),
             None
         );
@@ -200,7 +202,7 @@ mod tests {
                 &params,
                 2,
                 &[Some(SmolStr::new("b")), None],
-                TrailingLambda::Present,
+                LastArgument::ToLastParameter,
             ),
             None
         );
