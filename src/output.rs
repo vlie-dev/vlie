@@ -11,6 +11,7 @@
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use rustc_hash::FxHashMap;
 use vlie_common::{DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
 
@@ -300,14 +301,16 @@ impl OutputFormat {
 
 /// Resolve each diagnostic action before the check releases its database.
 /// The default edit context uses canonical file URIs and UTF-16 positions,
-/// and `options` are the format settings of `file`.
+/// and `options` are the format settings of `file`. Reuse validated import
+/// edits across diagnostics in this file view through `import_edits`.
 pub(crate) fn quick_fixes(
     db: &vlie_salsa::VlieDatabase,
     file: vlie_salsa::SourceFile,
     diagnostic: &vlie_common::Diagnostic,
     options: &vlie_formatter::FormatOptions,
+    import_edits: &mut FxHashMap<String, Option<serde_json::Value>>,
 ) -> Vec<serde_json::Value> {
-    use vlie_service::fixes::{ActionKind, code_actions, compute_fix};
+    use vlie_service::fixes::{ActionKind, FixData, code_actions, compute_fix};
     let actions = code_actions(
         db,
         file,
@@ -318,11 +321,22 @@ pub(crate) fn quick_fixes(
         &|| options.imports,
     );
     let context = vlie_lsp::edits::EditContext::default();
+    let resolve = |data: &FixData| {
+        let tx = compute_fix(db, file, data, options).ok()?;
+        let edit = vlie_lsp::edits::to_workspace_edit(db, &tx, &context).ok()?;
+        Some(serde_json::json!(edit))
+    };
     actions
         .into_iter()
         .filter_map(|action| {
-            let tx = compute_fix(db, file, &action.data, options).ok()?;
-            let edit = vlie_lsp::edits::to_workspace_edit(db, &tx, &context).ok()?;
+            let edit = if let FixData::AddImport { fqn } = &action.data {
+                import_edits
+                    .entry(fqn.to_string())
+                    .or_insert_with(|| resolve(&action.data))
+                    .clone()
+            } else {
+                resolve(&action.data)
+            }?;
             Some(serde_json::json!({"title":action.title, "edit":edit}))
         })
         .collect()

@@ -495,6 +495,83 @@ fn check_json_fixes_follow_the_projects_format_settings() {
     assert!(text.contains(r"import p.Single;\n\n"), "{text}");
 }
 
+/// REQ-9801: repeated occurrences of one missing import share the work of
+/// preparing its edit, while each diagnostic carries the edit.
+#[test]
+fn check_json_reuses_identical_import_fixes() {
+    use std::fmt::Write as _;
+
+    const OCCURRENCES: usize = 24;
+    for (extension, language, declaration, package) in [
+        (
+            "java",
+            "java",
+            "package p;\npublic class Single {}\n",
+            "package q;\n",
+        ),
+        ("kt", "kotlin", "package p\nclass Single\n", "package q\n"),
+    ] {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir(root.join("p")).unwrap();
+        std::fs::write(root.join(format!("p/Single.{extension}")), declaration).unwrap();
+        let mut source = format!("{package}class A {{\n");
+        for index in 0..OCCURRENCES {
+            if language == "java" {
+                writeln!(source, "  Object use{index}() {{ return new Single(); }}").unwrap();
+            } else {
+                writeln!(source, "  fun use{index}() = Single()").unwrap();
+            }
+        }
+        source.push_str("}\n");
+        std::fs::write(root.join(format!("A.{extension}")), source).unwrap();
+        let model = serde_json::json!({"version": 2, "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [{"path": ".", "kind": "source", "language": language}],
+            "dependencies": []
+        }]});
+        std::fs::create_dir(root.join(".vlie")).unwrap();
+        std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+
+        let check = |format| {
+            let output = Command::new(crate::vlie_bin())
+                .args(["check", "--no-sync", "--jobs", "1", "--format", format])
+                .arg(root)
+                .env("VLIE_PHASES", "1")
+                .env("VLIE_STORE", "0")
+                .output()
+                .expect("run vlie check");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{language}: {stderr}");
+            let lexed = stderr
+                .split_whitespace()
+                .find_map(|field| field.strip_prefix("files_lexed="))
+                .expect("lexing work count")
+                .parse::<usize>()
+                .unwrap();
+            (output.stdout, lexed)
+        };
+        let (_, diagnostics_lexed) = check("compact");
+        let (json, with_fixes_lexed) = check("json");
+        let diagnostics: Vec<serde_json::Value> = std::str::from_utf8(&json)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(diagnostics.len(), OCCURRENCES, "{language}");
+        let first = &diagnostics[0]["fixes"];
+        assert_eq!(first.as_array().unwrap().len(), 1);
+        assert_eq!(first[0]["title"], "Import 'p.Single'");
+        assert!(first[0]["edit"]["changes"].is_object());
+        assert!(diagnostics.iter().all(|d| d["fixes"] == *first));
+        assert!(
+            with_fixes_lexed <= diagnostics_lexed + 2,
+            "{language} import fixes lexed the file {} extra times",
+            with_fixes_lexed.saturating_sub(diagnostics_lexed),
+        );
+    }
+}
+
 /// REQ-3313: the import fix of `vlie check --format json` places the import
 /// by the file's `static_imports` setting.
 #[test]

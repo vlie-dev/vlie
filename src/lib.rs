@@ -1277,6 +1277,7 @@ impl Reporter<'_> {
         let path = relativize(self.vfs.file_path(file_id), self.project_root);
         let source = sf.content(self.db).clone();
         let language = sf.language(self.db);
+        let mut import_edits = rustc_hash::FxHashMap::default();
         for diagnostic in report.diagnostics.iter().cloned() {
             let base = vlie_salsa::diagnostic_level(self.db, file_id, diagnostic.kind);
             let Some(severity) = reported_severity(
@@ -1299,7 +1300,7 @@ impl Reporter<'_> {
                         self.vfs.file_path(file_id),
                         language,
                     );
-                    output::quick_fixes(self.db, sf, &diagnostic, &options)
+                    output::quick_fixes(self.db, sf, &diagnostic, &options, &mut import_edits)
                 } else {
                     Vec::new()
                 },
