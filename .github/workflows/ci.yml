@@ -328,7 +328,7 @@ jobs:
           fetch_kotlinx kotlinx-serialization-core-jvm "$KOTLINX_SERIALIZATION_VERSION" "$KOTLINX_SERIALIZATION_SHA256"
       - name: Save the Kotlin libraries
         if: github.ref == 'refs/heads/main' && steps.kotlin-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/kotlin
           key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLIN_STDLIB_SOURCES_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
@@ -469,7 +469,7 @@ jobs:
           fi
       - name: Save the Maven repository of the sync tests
         if: steps.maven-repository.outputs.filled == 'true'
-        uses: actions/cache/save@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
