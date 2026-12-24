@@ -2,11 +2,11 @@
 
 Two ways to use Vlie in Vim:
 
-- [coc.nvim](#cocnvim) with the `coc-vlie` extension gives every language
-  server feature: completion, navigation, rename, code actions, inlay hints and
-  formatting.
-- [ALE](#ale) is the lighter setup: diagnostics from `vlie check` on save, or
-  from `vlie lsp`.
+- [coc.nvim](#cocnvim) with the `coc-vlie` extension gives every
+  language server feature: completion, navigation, rename, code actions,
+  inlay hints and formatting.
+- [ALE](#ale) is the lighter setup: diagnostics from `vlie check` on
+  save, or from `vlie lsp`.
 
 Use one of them for Java and Kotlin, not both.
 
@@ -18,38 +18,43 @@ With [coc.nvim](https://github.com/neoclide/coc.nvim) 0.0.82 or later:
 :CocInstall coc-vlie
 ```
 
-This installs the newest stable release. A suffixed pre-release uses npm's `next` tag.
-Coc.nvim installs it by full version, for example `:CocInstall coc-vlie@0.0.2-pre-alpha`.
+This installs the newest stable release. A suffixed pre-release uses
+npm's `next` tag. Coc.nvim installs it by full version, for example
+`:CocInstall coc-vlie@0.0.2-pre-alpha`.
 
-Vim must set the `kotlin` filetype for `.kt` files. Recent Vim releases do.
+Vim must set the `kotlin` filetype for `.kt` files. Recent Vim releases
+do.
 
 ### The server
 
-The extension starts the first of these that runs:
+The extension starts the first usable pair it finds. Keep a matching
+`vlied` beside any `vlie` you install yourself.
 
 1. the `vlie.server.path` setting;
-2. the release with the extension's own version, downloaded once from GitHub,
-   checked against its SHA-256 file and cached;
+2. the matching release pair in the cache or bundled with the extension.
+   If the bundle is absent, it downloads the matching archive from
+   GitHub. It verifies the SHA-256 checksum before installing either
+   archive;
 3. `vlie` on `PATH`.
 
 ### Settings
 
 Set them in `:CocConfig`:
 
-| Setting                           | Default | Meaning                                              |
-| --------------------------------- | ------- | ---------------------------------------------------- |
-| `vlie.enable`                     | `true`  | Start the server for Java and Kotlin files.          |
-| `vlie.server.path`                | `""`    | The `vlie` binary to start (user settings only).     |
-| `vlie.server.download`            | `true`  | Download the matching release when it isn't cached.  |
-| `vlie.server.env`                 | `{}`    | Environment for the server (user settings only).     |
-| `vlie.sync`                       | `"ask"` | Ask before a project sync, or run it `"automatic"`.  |
-| `vlie.formatOnSave`               | `false` | Format a document before saving it.                  |
-| `vlie.inlayHints.types`           | `true`  | Show inferred types.                                 |
-| `vlie.inlayHints.parameterNames`  | `true`  | Show parameter names before literal arguments.       |
-| `vlie.inlayHints.lambdaReceivers` | `true`  | Show what `this` is in a Kotlin lambda.              |
-| `vlie.inlayHints.lambdaReturns`   | `true`  | Show which Kotlin lambda a result belongs to.        |
-| `vlie.captureBuildDiagnostics`    | `true`  | Capture the build's own javac diagnostics on a sync. |
-| `vlie.telemetry`                  | `false` | Send telemetry events to the editor.                 |
+| Setting                           | Default | Meaning                                                      |
+| --------------------------------- | ------- | ------------------------------------------------------------ |
+| `vlie.enable`                     | `true`  | Start the server for Java and Kotlin files.                  |
+| `vlie.server.path`                | `""`    | The `vlie` binary to start (user settings only).             |
+| `vlie.server.download`            | `true`  | Download the matching release if neither cached nor bundled. |
+| `vlie.server.env`                 | `{}`    | Environment for the server (user settings only).             |
+| `vlie.sync`                       | `"ask"` | Ask before a project sync, or run it `"automatic"`.          |
+| `vlie.formatOnSave`               | `false` | Format a document before saving it.                          |
+| `vlie.inlayHints.types`           | `true`  | Show inferred types.                                         |
+| `vlie.inlayHints.parameterNames`  | `true`  | Show parameter names before literal arguments.               |
+| `vlie.inlayHints.lambdaReceivers` | `true`  | Show what `this` is in a Kotlin lambda.                      |
+| `vlie.inlayHints.lambdaReturns`   | `true`  | Show which Kotlin lambda a result belongs to.                |
+| `vlie.captureBuildDiagnostics`    | `true`  | Capture the build's own javac diagnostics on a sync.         |
+| `vlie.telemetry`                  | `false` | Send telemetry events to the editor.                         |
 
 ### Commands
 
@@ -67,8 +72,8 @@ Reference code lenses open their results in coc.nvim's list.
 
 ## ALE
 
-With [ALE](https://github.com/dense-analysis/ale) installed and `vlie` on
-`PATH`, add this directory of a Vlie checkout to your `runtimepath`:
+With [ALE](https://github.com/dense-analysis/ale) installed and `vlie`
+on `PATH`, add this directory of a Vlie checkout to your `runtimepath`:
 
 ```vim
 set runtimepath+=/path/to/vlie/editors/vim/ale
@@ -83,8 +88,8 @@ let g:ale_lint_on_insert_leave = 0
 let g:ale_lint_on_save = 1
 ```
 
-To run `vlie lsp` as ALE's language server, with diagnostics as you type and
-ALE's definition, references, hover and completion commands:
+To run `vlie lsp` as ALE's language server, with diagnostics as you type
+and ALE's definition, references, hover and completion commands:
 
 ```vim
 let g:ale_linters = {'java': ['vlie_lsp'], 'kotlin': ['vlie_lsp']}
@@ -99,17 +104,18 @@ let g:ale_linters = {'java': ['vlie_lsp'], 'kotlin': ['vlie_lsp']}
 
 ## Trust and project sync
 
-A project sync runs the project's build, so the server syncs only folders you
-have trusted. Trust one by running `vlie sync --trust` in the project
-directory, list trusted folders with `vlie trust`, and take trust back with
-`vlie trust --revoke`.
+A project sync runs the project's build, so the server syncs only
+folders you have trusted. Trust one by running `vlie sync --trust` in
+the project directory, list trusted folders with `vlie trust`, and take
+trust back with `vlie trust --revoke`.
 
 ## Developing
 
-With [mise](https://mise.jdx.dev), `mise run ci` in this directory runs every
-check: coc-vlie's format, lint, types, unit tests and package, then both ALE
-modes and the packed extension in headless Vim against a server built from the
-checkout. `test/run.sh <vlie>` runs the Vim tests alone.
+With [mise](https://mise.jdx.dev), `mise run ci` in this directory runs
+every check: coc-vlie's format, lint, types, unit tests and package,
+then both ALE modes and the packed extension in headless Vim against a
+server built from the checkout. `test/run.sh <vlie>` runs the Vim tests
+alone.
 
 After a server setting changes, record its schema again:
 

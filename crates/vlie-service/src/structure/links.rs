@@ -379,7 +379,7 @@ fn accepts(
     }
     let types = decl.member_param_type_refs(db, m.member_index);
     types.iter().zip(written).all(|(ty, expected)| {
-        let actual = crate::hover::type_ref_text(ty, false);
+        let actual = crate::render::type_ref_text(ty, false);
         let simple = expected.rsplit('.').next().unwrap_or(expected);
         actual.split('<').next() == Some(simple)
     })

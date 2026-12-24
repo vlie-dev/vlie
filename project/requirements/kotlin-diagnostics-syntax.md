@@ -13,7 +13,9 @@ revised: 2026-12-22
 - revised: 2026-12-19
 - verification: behavioural
 
-When a parenthesized Kotlin production reaches the point where its closing parenthesis is required and a different token is present, the parser MUST report K01001 ExpectedRParen.
+When a parenthesized Kotlin production reaches the point where its
+closing parenthesis is required and a different token is present, the
+parser MUST report K01001 ExpectedRParen.
 
 ## REQ-5552
 
@@ -22,7 +24,9 @@ When a parenthesized Kotlin production reaches the point where its closing paren
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin index or annotation-array bracket group reaches the point where its closing bracket is required and a different token is present, the parser MUST report K01002 ExpectedRBracket.
+When a Kotlin index or annotation-array bracket group reaches the point
+where its closing bracket is required and a different token is present,
+the parser MUST report K01002 ExpectedRBracket.
 
 ## REQ-5553
 
@@ -31,7 +35,8 @@ When a Kotlin index or annotation-array bracket group reaches the point where it
 - revised: 2026-12-19
 - verification: behavioural
 
-When a brace-opened Kotlin block ends without its closing brace, the parser MUST report K01003 ExpectedRBrace.
+When a brace-opened Kotlin block ends without its closing brace, the
+parser MUST report K01003 ExpectedRBrace.
 
 ## REQ-5554
 
@@ -40,7 +45,9 @@ When a brace-opened Kotlin block ends without its closing brace, the parser MUST
 - revised: 2026-12-19
 - verification: behavioural
 
-When a parenthesized Kotlin expression is followed directly by an identifier with no dot, safe call, not-null assertion, or other postfix operator between them, the parser MUST report K01004 ExpectedDot.
+When a parenthesized Kotlin expression is followed directly by an
+identifier with no dot, safe call, not-null assertion, or other postfix
+operator between them, the parser MUST report K01004 ExpectedDot.
 
 ## REQ-5555
 
@@ -49,7 +56,9 @@ When a parenthesized Kotlin expression is followed directly by an identifier wit
 - revised: 2026-12-19
 - verification: behavioural
 
-When a parenthesized named-parameter pattern commits the Kotlin parser to a function type and no arrow follows the parameter list, the parser MUST report K01005 ExpectedArrow.
+When a parenthesized named-parameter pattern commits the Kotlin parser
+to a function type and no arrow follows the parameter list, the parser
+MUST report K01005 ExpectedArrow.
 
 ## REQ-5556
 
@@ -58,7 +67,8 @@ When a parenthesized named-parameter pattern commits the Kotlin parser to a func
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin construct that requires a body block is not followed by an opening brace, the parser MUST report K01006 ExpectedLBrace.
+When a Kotlin construct that requires a body block is not followed by an
+opening brace, the parser MUST report K01006 ExpectedLBrace.
 
 ## REQ-5557
 
@@ -67,7 +77,8 @@ When a Kotlin construct that requires a body block is not followed by an opening
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin if, while, or for keyword is not followed by an opening parenthesis, the parser MUST report K01007 ExpectedLParen.
+When a Kotlin if, while, or for keyword is not followed by an opening
+parenthesis, the parser MUST report K01007 ExpectedLParen.
 
 ## REQ-5558
 
@@ -76,7 +87,9 @@ When a Kotlin if, while, or for keyword is not followed by an opening parenthesi
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin type-argument list reaches the end of the file or an illegal token before its closing angle bracket, the parser MUST report K01008 ExpectedGt.
+When a Kotlin type-argument list reaches the end of the file or an
+illegal token before its closing angle bracket, the parser MUST report
+K01008 ExpectedGt.
 
 ## REQ-5559
 
@@ -85,7 +98,9 @@ When a Kotlin type-argument list reaches the end of the file or an illegal token
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin position that requires a class, function, or type-parameter name holds a token that is not an identifier, the parser MUST report K01009 ExpectedIdentifier.
+When a Kotlin position that requires a class, function, or
+type-parameter name holds a token that is not an identifier, the parser
+MUST report K01009 ExpectedIdentifier.
 
 ## REQ-5560
 
@@ -94,7 +109,8 @@ When a Kotlin position that requires a class, function, or type-parameter name h
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin position that requires a type holds a token outside the type-start set, the parser MUST report K01010 ExpectedType.
+When a Kotlin position that requires a type holds a token outside the
+type-start set, the parser MUST report K01010 ExpectedType.
 
 ## REQ-5561
 
@@ -103,7 +119,8 @@ When a Kotlin position that requires a type holds a token outside the type-start
 - revised: 2026-12-19
 - verification: behavioural
 
-When the body of a Kotlin do loop is not followed by the while keyword, the parser MUST report K01011 ExpectedWhileKeyword.
+When the body of a Kotlin do loop is not followed by the while keyword,
+the parser MUST report K01011 ExpectedWhileKeyword.
 
 ## REQ-5562
 
@@ -112,7 +129,8 @@ When the body of a Kotlin do loop is not followed by the while keyword, the pars
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin when-entry condition is not followed by an arrow, the parser MUST report K01012 ExpectedWhenArrow.
+When a Kotlin when-entry condition is not followed by an arrow, the
+parser MUST report K01012 ExpectedWhenArrow.
 
 ## REQ-5563
 
@@ -121,7 +139,8 @@ When a Kotlin when-entry condition is not followed by an arrow, the parser MUST 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin class or interface keyword is not followed by an identifier, the parser MUST report K01013 ExpectedClassName.
+When a Kotlin class or interface keyword is not followed by an
+identifier, the parser MUST report K01013 ExpectedClassName.
 
 ## REQ-5564
 
@@ -130,7 +149,8 @@ When a Kotlin class or interface keyword is not followed by an identifier, the p
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin typealias keyword is not followed by an identifier, the parser MUST report K01014 ExpectedTypeAliasName.
+When a Kotlin typealias keyword is not followed by an identifier, the
+parser MUST report K01014 ExpectedTypeAliasName.
 
 ## REQ-5565
 
@@ -139,7 +159,8 @@ When a Kotlin typealias keyword is not followed by an identifier, the parser MUS
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin package directive is not followed by a token that can begin a dotted name, the parser MUST report K01015 ExpectedPackageName.
+When a Kotlin package directive is not followed by a token that can
+begin a dotted name, the parser MUST report K01015 ExpectedPackageName.
 
 ## REQ-5566
 
@@ -148,7 +169,8 @@ When a Kotlin package directive is not followed by a token that can begin a dott
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin import keyword is not followed by a token that can begin an import path, the parser MUST report K01016 ExpectedImportPath.
+When a Kotlin import keyword is not followed by a token that can begin
+an import path, the parser MUST report K01016 ExpectedImportPath.
 
 ## REQ-5567
 
@@ -157,7 +179,9 @@ When a Kotlin import keyword is not followed by a token that can begin an import
 - revised: 2026-12-19
 - verification: behavioural
 
-When the colon of a Kotlin secondary constructor is followed by neither this nor super, the parser MUST report K01017 ExpectedConstructorDelegation.
+When the colon of a Kotlin secondary constructor is followed by neither
+this nor super, the parser MUST report K01017
+ExpectedConstructorDelegation.
 
 ## REQ-5568
 
@@ -166,7 +190,8 @@ When the colon of a Kotlin secondary constructor is followed by neither this nor
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin typealias name and its optional type parameters are not followed by an equals sign, the parser MUST report K01018 ExpectedEq.
+When a Kotlin typealias name and its optional type parameters are not
+followed by an equals sign, the parser MUST report K01018 ExpectedEq.
 
 ## REQ-5569
 
@@ -175,7 +200,9 @@ When a Kotlin typealias name and its optional type parameters are not followed b
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin labeled return, break, or continue consumes its at sign and no identifier follows, the parser MUST report K01019 ExpectedLabelName.
+When a Kotlin labeled return, break, or continue consumes its at sign
+and no identifier follows, the parser MUST report K01019
+ExpectedLabelName.
 
 ## REQ-5570
 
@@ -184,7 +211,9 @@ When a Kotlin labeled return, break, or continue consumes its at sign and no ide
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token at the top of a Kotlin declaration is neither a declaration start nor a modifier, the parser MUST report K01020 UnexpectedInDeclaration.
+When a token at the top of a Kotlin declaration is neither a declaration
+start nor a modifier, the parser MUST report K01020
+UnexpectedInDeclaration.
 
 ## REQ-5571
 
@@ -193,7 +222,9 @@ When a token at the top of a Kotlin declaration is neither a declaration start n
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token at the start of a Kotlin block statement cannot begin a statement or an expression, the parser MUST report K01021 UnexpectedInStatement.
+When a token at the start of a Kotlin block statement cannot begin a
+statement or an expression, the parser MUST report K01021
+UnexpectedInStatement.
 
 ## REQ-5572
 
@@ -201,11 +232,18 @@ When a token at the start of a Kotlin block statement cannot begin a statement o
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_empty_initializer.kt, tests/layers/cst/kotlin/EmptyInitializer.kt]
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/UnexpectedInExpression_empty_initializer.kt,
+  tests/layers/cst/kotlin/EmptyInitializer.kt]
 
-When a token in Kotlin expression position is outside the expression-start set, the parser MUST report K01022 UnexpectedInExpression.
+When a token in Kotlin expression position is outside the
+expression-start set, the parser MUST report K01022
+UnexpectedInExpression.
 
-When no required expression starts after `=`, `by`, or a compound assignment operator, the parser MUST report K01022 and produce an empty `ERROR` node. It MUST leave the current token available to the enclosing production.
+When no required expression starts after `=`, `by`, or a compound
+assignment operator, the parser MUST report K01022 and produce an empty
+`ERROR` node. It MUST leave the current token available to the enclosing
+production.
 
 ## REQ-5573
 
@@ -214,7 +252,8 @@ When no required expression starts after `=`, `by`, or a compound assignment ope
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in Kotlin type position cannot begin any type, the parser MUST report K01023 UnexpectedInType.
+When a token in Kotlin type position cannot begin any type, the parser
+MUST report K01023 UnexpectedInType.
 
 ## REQ-5574
 
@@ -223,7 +262,8 @@ When a token in Kotlin type position cannot begin any type, the parser MUST repo
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token inside a Kotlin class body cannot begin a member declaration, the parser MUST report K01024 UnexpectedInClassBody.
+When a token inside a Kotlin class body cannot begin a member
+declaration, the parser MUST report K01024 UnexpectedInClassBody.
 
 ## REQ-5575
 
@@ -232,7 +272,9 @@ When a token inside a Kotlin class body cannot begin a member declaration, the p
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in a Kotlin when body is neither else, a condition start, a closing brace, nor the end of the file, the parser MUST report K01025 UnexpectedInWhenBody.
+When a token in a Kotlin when body is neither else, a condition start, a
+closing brace, nor the end of the file, the parser MUST report K01025
+UnexpectedInWhenBody.
 
 ## REQ-5576
 
@@ -241,7 +283,8 @@ When a token in a Kotlin when body is neither else, a condition start, a closing
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in a Kotlin when-entry condition cannot begin a condition, the parser MUST report K01026 UnexpectedInWhenEntry.
+When a token in a Kotlin when-entry condition cannot begin a condition,
+the parser MUST report K01026 UnexpectedInWhenEntry.
 
 ## REQ-5577
 
@@ -250,7 +293,8 @@ When a token in a Kotlin when-entry condition cannot begin a condition, the pars
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in a Kotlin value-parameter list cannot begin or continue a parameter, the parser MUST report K01027 UnexpectedInParameterList.
+When a token in a Kotlin value-parameter list cannot begin or continue a
+parameter, the parser MUST report K01027 UnexpectedInParameterList.
 
 ## REQ-5578
 
@@ -259,7 +303,9 @@ When a token in a Kotlin value-parameter list cannot begin or continue a paramet
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in a Kotlin primary-constructor parameter list cannot begin or continue a class parameter, the parser MUST report K01028 UnexpectedInClassParameterList.
+When a token in a Kotlin primary-constructor parameter list cannot begin
+or continue a class parameter, the parser MUST report K01028
+UnexpectedInClassParameterList.
 
 ## REQ-5579
 
@@ -268,7 +314,8 @@ When a token in a Kotlin primary-constructor parameter list cannot begin or cont
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in a Kotlin type-parameter list cannot begin a type parameter, the parser MUST report K01029 UnexpectedInTypeParameterList.
+When a token in a Kotlin type-parameter list cannot begin a type
+parameter, the parser MUST report K01029 UnexpectedInTypeParameterList.
 
 ## REQ-5580
 
@@ -277,7 +324,8 @@ When a token in a Kotlin type-parameter list cannot begin a type parameter, the 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in a Kotlin type-argument list cannot begin a type argument, the parser MUST report K01030 UnexpectedInTypeArgumentList.
+When a token in a Kotlin type-argument list cannot begin a type
+argument, the parser MUST report K01030 UnexpectedInTypeArgumentList.
 
 ## REQ-5581
 
@@ -286,7 +334,9 @@ When a token in a Kotlin type-argument list cannot begin a type argument, the pa
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in a Kotlin annotation argument list cannot continue the value argument, the parser MUST report K01031 UnexpectedInAnnotationArgument.
+When a token in a Kotlin annotation argument list cannot continue the
+value argument, the parser MUST report K01031
+UnexpectedInAnnotationArgument.
 
 ## REQ-5582
 
@@ -295,7 +345,8 @@ When a token in a Kotlin annotation argument list cannot continue the value argu
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token cannot continue a Kotlin import path, the parser MUST report K01032 UnexpectedInImport.
+When a token cannot continue a Kotlin import path, the parser MUST
+report K01032 UnexpectedInImport.
 
 ## REQ-5583
 
@@ -304,7 +355,8 @@ When a token cannot continue a Kotlin import path, the parser MUST report K01032
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token cannot begin a Kotlin super-type entry, the parser MUST report K01033 UnexpectedInSuperTypeList.
+When a token cannot begin a Kotlin super-type entry, the parser MUST
+report K01033 UnexpectedInSuperTypeList.
 
 ## REQ-5584
 
@@ -313,7 +365,8 @@ When a token cannot begin a Kotlin super-type entry, the parser MUST report K010
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token cannot continue a Kotlin for-loop header, the parser MUST report K01034 UnexpectedInForHeader.
+When a token cannot continue a Kotlin for-loop header, the parser MUST
+report K01034 UnexpectedInForHeader.
 
 ## REQ-5585
 
@@ -322,7 +375,9 @@ When a token cannot continue a Kotlin for-loop header, the parser MUST report K0
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token cannot continue a component of a Kotlin destructuring declaration, the parser MUST report K01035 UnexpectedInDestructuringPattern.
+When a token cannot continue a component of a Kotlin destructuring
+declaration, the parser MUST report K01035
+UnexpectedInDestructuringPattern.
 
 ## REQ-5586
 
@@ -331,7 +386,9 @@ When a token cannot continue a component of a Kotlin destructuring declaration, 
 - revised: 2026-12-19
 - verification: behavioural
 
-When the token after a Kotlin double colon is not an identifier, the class keyword, or an opening angle bracket, the parser MUST report K01036 UnexpectedAfterCallableRef.
+When the token after a Kotlin double colon is not an identifier, the
+class keyword, or an opening angle bracket, the parser MUST report
+K01036 UnexpectedAfterCallableRef.
 
 ## REQ-5587
 
@@ -340,7 +397,9 @@ When the token after a Kotlin double colon is not an identifier, the class keywo
 - revised: 2026-12-19
 - verification: behavioural
 
-When no expression parses inside a Kotlin string interpolation block and the token is not a closing brace, the parser MUST report K01037 UnexpectedInStringTemplate.
+When no expression parses inside a Kotlin string interpolation block and
+the token is not a closing brace, the parser MUST report K01037
+UnexpectedInStringTemplate.
 
 ## REQ-5588
 
@@ -349,7 +408,8 @@ When no expression parses inside a Kotlin string interpolation block and the tok
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token cannot begin or continue a Kotlin lambda parameter, the parser MUST report K01038 UnexpectedInLambdaParameters.
+When a token cannot begin or continue a Kotlin lambda parameter, the
+parser MUST report K01038 UnexpectedInLambdaParameters.
 
 ## REQ-5589
 
@@ -358,7 +418,9 @@ When a token cannot begin or continue a Kotlin lambda parameter, the parser MUST
 - revised: 2026-12-19
 - verification: behavioural
 
-When the body after a Kotlin if condition fails to parse and the token is not else, a closing brace, or the end of the file, the parser MUST report K01039 UnexpectedInIfBody.
+When the body after a Kotlin if condition fails to parse and the token
+is not else, a closing brace, or the end of the file, the parser MUST
+report K01039 UnexpectedInIfBody.
 
 ## REQ-5590
 
@@ -367,7 +429,8 @@ When the body after a Kotlin if condition fails to parse and the token is not el
 - revised: 2026-12-19
 - verification: behavioural
 
-When the body after a Kotlin while condition fails to parse, the parser MUST report K01040 UnexpectedInWhileBody.
+When the body after a Kotlin while condition fails to parse, the parser
+MUST report K01040 UnexpectedInWhileBody.
 
 ## REQ-5591
 
@@ -376,7 +439,8 @@ When the body after a Kotlin while condition fails to parse, the parser MUST rep
 - revised: 2026-12-19
 - verification: behavioural
 
-When the body after a Kotlin for header fails to parse, the parser MUST report K01041 UnexpectedInForBody.
+When the body after a Kotlin for header fails to parse, the parser MUST
+report K01041 UnexpectedInForBody.
 
 ## REQ-5592
 
@@ -385,7 +449,8 @@ When the body after a Kotlin for header fails to parse, the parser MUST report K
 - revised: 2026-12-19
 - verification: behavioural
 
-When the body after a Kotlin do keyword fails to parse, the parser MUST report K01042 UnexpectedInDoBody.
+When the body after a Kotlin do keyword fails to parse, the parser MUST
+report K01042 UnexpectedInDoBody.
 
 ## REQ-5593
 
@@ -394,7 +459,8 @@ When the body after a Kotlin do keyword fails to parse, the parser MUST report K
 - revised: 2026-12-19
 - verification: behavioural
 
-When a statement inside a Kotlin try block fails to parse, the parser MUST report K01043 UnexpectedInTryBlock.
+When a statement inside a Kotlin try block fails to parse, the parser
+MUST report K01043 UnexpectedInTryBlock.
 
 ## REQ-5594
 
@@ -403,7 +469,8 @@ When a statement inside a Kotlin try block fails to parse, the parser MUST repor
 - revised: 2026-12-19
 - verification: behavioural
 
-When the parameter of a Kotlin catch clause fails to parse, the parser MUST report K01044 UnexpectedInCatchClause.
+When the parameter of a Kotlin catch clause fails to parse, the parser
+MUST report K01044 UnexpectedInCatchClause.
 
 ## REQ-5595
 
@@ -412,7 +479,8 @@ When the parameter of a Kotlin catch clause fails to parse, the parser MUST repo
 - revised: 2026-12-19
 - verification: behavioural
 
-When no primary-expression branch matches in Kotlin primary-expression parsing, the parser MUST report K01045 UnexpectedInPrimaryExpression.
+When no primary-expression branch matches in Kotlin primary-expression
+parsing, the parser MUST report K01045 UnexpectedInPrimaryExpression.
 
 ## REQ-5596
 
@@ -421,7 +489,8 @@ When no primary-expression branch matches in Kotlin primary-expression parsing, 
 - revised: 2026-12-19
 - verification: behavioural
 
-When an is inside a Kotlin when condition has no type, or an in has no expression, the parser MUST report K01046 UnexpectedInWhenCondition.
+When an is inside a Kotlin when condition has no type, or an in has no
+expression, the parser MUST report K01046 UnexpectedInWhenCondition.
 
 ## REQ-5597
 
@@ -430,7 +499,8 @@ When an is inside a Kotlin when condition has no type, or an in has no expressio
 - revised: 2026-12-19
 - verification: behavioural
 
-When the bound after a colon in a Kotlin where clause fails to parse as a type, the parser MUST report K01047 UnexpectedInTypeConstraintList.
+When the bound after a colon in a Kotlin where clause fails to parse as
+a type, the parser MUST report K01047 UnexpectedInTypeConstraintList.
 
 ## REQ-5598
 
@@ -439,7 +509,8 @@ When the bound after a colon in a Kotlin where clause fails to parse as a type, 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token in a Kotlin call argument list cannot begin an argument, the parser MUST report K01048 UnexpectedInCallArguments.
+When a token in a Kotlin call argument list cannot begin an argument,
+the parser MUST report K01048 UnexpectedInCallArguments.
 
 ## REQ-5599
 
@@ -448,7 +519,8 @@ When a token in a Kotlin call argument list cannot begin an argument, the parser
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token inside Kotlin index brackets cannot begin an index expression, the parser MUST report K01049 UnexpectedInIndexArguments.
+When a token inside Kotlin index brackets cannot begin an index
+expression, the parser MUST report K01049 UnexpectedInIndexArguments.
 
 ## REQ-5600
 
@@ -457,7 +529,9 @@ When a token inside Kotlin index brackets cannot begin an index expression, the 
 - revised: 2026-12-19
 - verification: behavioural
 
-When the token after a Kotlin at sign and its optional use-site target is not an identifier, the parser MUST report K01050 AnnotationWithoutName.
+When the token after a Kotlin at sign and its optional use-site target
+is not an identifier, the parser MUST report K01050
+AnnotationWithoutName.
 
 ## REQ-5601
 
@@ -466,7 +540,8 @@ When the token after a Kotlin at sign and its optional use-site target is not an
 - revised: 2026-12-19
 - verification: behavioural
 
-When no fallback expression parses after a Kotlin elvis operator, the parser MUST report K01051 UnexpectedInElvisExpression.
+When no fallback expression parses after a Kotlin elvis operator, the
+parser MUST report K01051 UnexpectedInElvisExpression.
 
 ## REQ-5602
 
@@ -475,7 +550,9 @@ When no fallback expression parses after a Kotlin elvis operator, the parser MUS
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin is or not-is operator has no type after it, or an in or not-in operator has no operand after it, the parser MUST report K01052 UnexpectedInCheckExpression.
+When a Kotlin is or not-is operator has no type after it, or an in or
+not-in operator has no operand after it, the parser MUST report K01052
+UnexpectedInCheckExpression.
 
 ## REQ-5603
 
@@ -484,7 +561,8 @@ When a Kotlin is or not-is operator has no type after it, or an in or not-in ope
 - revised: 2026-12-19
 - verification: behavioural
 
-When no target type parses after a Kotlin as or safe-as operator, the parser MUST report K01053 UnexpectedInAsExpression.
+When no target type parses after a Kotlin as or safe-as operator, the
+parser MUST report K01053 UnexpectedInAsExpression.
 
 ## REQ-5604
 
@@ -493,7 +571,8 @@ When no target type parses after a Kotlin as or safe-as operator, the parser MUS
 - revised: 2026-12-19
 - verification: behavioural
 
-When no end expression parses after a Kotlin range operator, closed or open-ended, the parser MUST report K01054 UnexpectedInRangeExpression.
+When no end expression parses after a Kotlin range operator, closed or
+open-ended, the parser MUST report K01054 UnexpectedInRangeExpression.
 
 ## REQ-5605
 
@@ -502,7 +581,9 @@ When no end expression parses after a Kotlin range operator, closed or open-ende
 - revised: 2026-12-19
 - verification: behavioural
 
-When a statement inside a Kotlin lambda body fails to parse and the token is not a closing brace or the end of the file, the parser MUST report K01055 UnexpectedInLambdaBody.
+When a statement inside a Kotlin lambda body fails to parse and the
+token is not a closing brace or the end of the file, the parser MUST
+report K01055 UnexpectedInLambdaBody.
 
 ## REQ-5606
 
@@ -511,7 +592,9 @@ When a statement inside a Kotlin lambda body fails to parse and the token is not
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token at the member level of a Kotlin anonymous object body cannot begin a member, the parser MUST report K01056 UnexpectedInObjectLiteral.
+When a token at the member level of a Kotlin anonymous object body
+cannot begin a member, the parser MUST report K01056
+UnexpectedInObjectLiteral.
 
 ## REQ-5607
 
@@ -520,7 +603,8 @@ When a token at the member level of a Kotlin anonymous object body cannot begin 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token inside a Kotlin collection literal cannot begin an element expression, the parser MUST report K01057 UnexpectedInCollectionLiteral.
+When a token inside a Kotlin collection literal cannot begin an element
+expression, the parser MUST report K01057 UnexpectedInCollectionLiteral.
 
 ## REQ-5608
 
@@ -529,7 +613,8 @@ When a token inside a Kotlin collection literal cannot begin an element expressi
 - revised: 2026-12-19
 - verification: behavioural
 
-When a token cannot begin a Kotlin function-type parameter type, the parser MUST report K01058 UnexpectedInFunctionType.
+When a token cannot begin a Kotlin function-type parameter type, the
+parser MUST report K01058 UnexpectedInFunctionType.
 
 ## REQ-5609
 
@@ -538,7 +623,9 @@ When a token cannot begin a Kotlin function-type parameter type, the parser MUST
 - revised: 2026-12-19
 - verification: behavioural
 
-When either side of the ampersand in a Kotlin definitely-non-null type fails to parse as a user type, the parser MUST report K01059 UnexpectedInDefinitelyNonNullType.
+When either side of the ampersand in a Kotlin definitely-non-null type
+fails to parse as a user type, the parser MUST report K01059
+UnexpectedInDefinitelyNonNullType.
 
 ## REQ-5610
 
@@ -547,7 +634,9 @@ When either side of the ampersand in a Kotlin definitely-non-null type fails to 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin receiver type precedes a function-type parameter list with no dot between them, the parser MUST report K01060 ExpectedDotBeforeFunType.
+When a Kotlin receiver type precedes a function-type parameter list with
+no dot between them, the parser MUST report K01060
+ExpectedDotBeforeFunType.
 
 ## REQ-5611
 
@@ -556,7 +645,8 @@ When a Kotlin receiver type precedes a function-type parameter list with no dot 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin member-access dot is not followed by an identifier, the parser MUST report K01061 ExpectedIdentAfterDot.
+When a Kotlin member-access dot is not followed by an identifier, the
+parser MUST report K01061 ExpectedIdentAfterDot.
 
 ## REQ-5612
 
@@ -565,7 +655,8 @@ When a Kotlin member-access dot is not followed by an identifier, the parser MUS
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin safe-call operator is not followed by an identifier, the parser MUST report K01062 ExpectedIdentAfterSafeDot.
+When a Kotlin safe-call operator is not followed by an identifier, the
+parser MUST report K01062 ExpectedIdentAfterSafeDot.
 
 ## REQ-5613
 
@@ -574,7 +665,8 @@ When a Kotlin safe-call operator is not followed by an identifier, the parser MU
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin try block is followed by neither a catch nor a finally clause, the parser MUST report K01063 ExpectedCatchOrFinally.
+When a Kotlin try block is followed by neither a catch nor a finally
+clause, the parser MUST report K01063 ExpectedCatchOrFinally.
 
 ## REQ-5614
 
@@ -583,7 +675,9 @@ When a Kotlin try block is followed by neither a catch nor a finally clause, the
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin super token stands alone as a value instead of being the receiver of a qualified access, the syntax analysis MUST report K01064 SuperIsNotAnExpression.
+When a Kotlin super token stands alone as a value instead of being the
+receiver of a qualified access, the syntax analysis MUST report K01064
+SuperIsNotAnExpression.
 
 ## REQ-5615
 
@@ -591,9 +685,15 @@ When a Kotlin super token stands alone as a value instead of being the receiver 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/01-syntax/AnnotatedAssignmentStatementIsClean.kt, tests/diagnostics/kotlin/01-syntax/AssignmentInIfConditionIsFlagged.kt, tests/diagnostics/kotlin/01-syntax/AssignmentInWhileConditionIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/01-syntax/AnnotatedAssignmentStatementIsClean.kt,
+  tests/diagnostics/kotlin/01-syntax/AssignmentInIfConditionIsFlagged.kt,
+  tests/diagnostics/kotlin/01-syntax/AssignmentInWhileConditionIsFlagged.kt]
 
-When a Kotlin assignment appears in a value-required position such as a condition, initializer, argument, or operand, the syntax analysis MUST report K01065 AssignmentInExpressionContext. An expression annotation preserves the assignment's statement or value context.
+When a Kotlin assignment appears in a value-required position such as a
+condition, initializer, argument, or operand, the syntax analysis MUST
+report K01065 AssignmentInExpressionContext. An expression annotation
+preserves the assignment's statement or value context.
 
 ## REQ-5616
 
@@ -601,9 +701,13 @@ When a Kotlin assignment appears in a value-required position such as a conditio
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-common/src/diagnostics/tests.rs, tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt, tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
+- tests: [crates/vlie-common/src/diagnostics/tests.rs,
+  tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment.kt,
+  tests/diagnostics/kotlin/01-syntax/WrappedLhsInAssignment_forbid_feature.kt]
 
-When the left-hand side of a Kotlin assignment, in statement or expression position, is parenthesized, the syntax analysis MUST report K01066 WrappedLhsInAssignment.
+When the left-hand side of a Kotlin assignment, in statement or
+expression position, is parenthesized, the syntax analysis MUST report
+K01066 WrappedLhsInAssignment.
 
 ## REQ-5617
 
@@ -612,7 +716,8 @@ When the left-hand side of a Kotlin assignment, in statement or expression posit
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin if with no else branch appears in a value-required position, the syntax analysis MUST report K01067 InvalidIfAsExpression.
+When a Kotlin if with no else branch appears in a value-required
+position, the syntax analysis MUST report K01067 InvalidIfAsExpression.
 
 ## REQ-5618
 
@@ -621,7 +726,8 @@ When a Kotlin if with no else branch appears in a value-required position, the s
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin throw keyword is not followed by an expression, the parser MUST report K01068 ThrowRequiresExpression.
+When a Kotlin throw keyword is not followed by an expression, the parser
+MUST report K01068 ThrowRequiresExpression.
 
 ## REQ-5619
 
@@ -630,7 +736,9 @@ When a Kotlin throw keyword is not followed by an expression, the parser MUST re
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin call argument list has a slot with no expression before a comma or the closing parenthesis, the parser MUST report K01069 EmptyCallArgument once for each empty slot.
+When a Kotlin call argument list has a slot with no expression before a
+comma or the closing parenthesis, the parser MUST report K01069
+EmptyCallArgument once for each empty slot.
 
 ## REQ-5620
 
@@ -639,7 +747,8 @@ When a Kotlin call argument list has a slot with no expression before a comma or
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin parenthesized primary expression encloses no expression, the parser MUST report K01070 EmptyParenthesizedExpression.
+When a Kotlin parenthesized primary expression encloses no expression,
+the parser MUST report K01070 EmptyParenthesizedExpression.
 
 ## REQ-5621
 
@@ -648,7 +757,8 @@ When a Kotlin parenthesized primary expression encloses no expression, the parse
 - revised: 2026-12-19
 - verification: behavioural
 
-When the expression body of a Kotlin function is a class or interface declaration, the parser MUST report K01071 ExpressionBodyIsDeclaration.
+When the expression body of a Kotlin function is a class or interface
+declaration, the parser MUST report K01071 ExpressionBodyIsDeclaration.
 
 ## REQ-5622
 
@@ -656,9 +766,13 @@ When the expression body of a Kotlin function is a class or interface declaratio
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs, tests/diagnostics/kotlin/01-syntax/SpaceBeforeReturnLabel.kt, tests/diagnostics/kotlin/01-syntax/LabelOnNextLineIsAnnotation.kt]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/01-syntax/SpaceBeforeReturnLabel.kt,
+  tests/diagnostics/kotlin/01-syntax/LabelOnNextLineIsAnnotation.kt]
 
-When a space or comment separates a Kotlin `return`, `break`, `continue`, `this`, or `super` from the `@` of its label on the same line, the parser MUST report K01072 SpaceBeforeLabel.
+When a space or comment separates a Kotlin `return`, `break`,
+`continue`, `this`, or `super` from the `@` of its label on the same
+line, the parser MUST report K01072 SpaceBeforeLabel.
 
 ## REQ-6951
 
@@ -668,4 +782,7 @@ When a space or comment separates a Kotlin `return`, `break`, `continue`, `this`
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/01-syntax/StatementsOnOneLine.kt]
 
-When a Kotlin statement, or a declaration after a property, starts on the line where the one before it ends with no `;` between them, the parser MUST report K01073 MissingStatementSeparator once at the first token of the second.
+When a Kotlin statement, or a declaration after a property, starts on
+the line where the one before it ends with no `;` between them, the
+parser MUST report K01073 MissingStatementSeparator once at the first
+token of the second.

@@ -17,23 +17,74 @@ states: [REQ-9833, REQ-9908, REQ-9807, REQ-5627]
 
 ## Scope
 
-This specification defines how Vlie handles Kotlin script code outside ordinary compilation units: Kotlin notebook code cells (`REQ-9833`) and Gradle Kotlin DSL scripts such as `build.gradle.kts` and `settings.gradle.kts` (`REQ-9908`). Gradle Groovy scripts and notebook cell execution (owned by the notebook kernel) are out of scope. Kotlin script grammar rules belong to the parser specification (`SPC-0190`), core Kotlin semantic layers to `SPC-0210`, build-tool synchronization to `SPC-0160`, and general LSP lifecycle and capabilities to `SPC-0260`.
+This specification defines how Vlie handles Kotlin script code outside
+ordinary compilation units: Kotlin notebook code cells (`REQ-9833`) and
+Gradle Kotlin DSL scripts such as `build.gradle.kts` and
+`settings.gradle.kts` (`REQ-9908`). Gradle Groovy scripts and notebook
+cell execution (owned by the notebook kernel) are out of scope. Kotlin
+script grammar rules belong to the parser specification (`SPC-0190`),
+core Kotlin semantic layers to `SPC-0210`, build-tool synchronization to
+`SPC-0160`, and general LSP lifecycle and capabilities to `SPC-0260`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
-Vlie classifies Kotlin scripts, parses them with the Kotlin parser, and formats the declarations it recognizes.
+Vlie classifies Kotlin scripts, parses them with the Kotlin parser, and
+formats the declarations it recognizes.
 
-- **Language recognition**: `vlie_common::Language::KotlinScript` (`crates/vlie-common/src/language.rs`) maps the `.kts` extension and participates in string-template lexing.
-- **Parsing**: `vlie_parser::parse_text` (`crates/vlie-parser/src/queries.rs`) is the one place that picks a parser for a language. It routes `Language::KotlinScript` to `parse_kotlin_script`, whose `parse_script_file` accepts statements and expressions beside declarations at the top level. All of them are children of `KT_SOURCE_FILE`, so the item tree collects a script's declarations as it does a source file's, and linked label editing binds a top-level label as it does one in a function (`SPC-0282`). An unmatched `}` is reported as `K01021` and parsing resumes after it. A diet parse keeps the statements and skips the bodies of the declarations beside them. A `#!` line may open a script or a source file.
-- `vlie fmt` includes `.kts` files in recursive discovery and formats a script's statements and declarations (`SPC-0340`).
-- **`Language::KotlinScript` handling across crates**: `Language::is_kotlin` covers source files and scripts. The Kotlin syntax checks, HIR lowering, inference, name resolution, semantic checks and quick fixes apply to both. A script has no JVM file facade, so `source_facade` answers `None` for it and its own properties resolve to `ResolvedName::ScriptProperty` (`SPC-0600`). Names inside a script's top-level statements are not resolved; those in its declarations are.
-- **Notebook notifications**: `crates/vlie-lsp/src/notebooks.rs` registers no-op handlers for `notebookDocument/didOpen`, `didChange`, `didSave`, and `didClose`, and `vlie-lsp` does not advertise `notebookDocumentSync` in server capabilities.
-- **Gradle build scripts**: `crates/vlie-lsp/src/disk_sync.rs` classifies a file named `build.gradle`, `build.gradle.kts`, `settings.gradle`, `settings.gradle.kts` or `pom.xml` as a build file (`is_build_file`), by file name alone, and `disk_sync::files_changed` checks it before any other rule, so a change to `build.gradle.kts` or `settings.gradle.kts` is a sync trigger, a prompt or an automatic sync as `vlie.sync` says (`SPC-0264`), and is never synced as a source file. Any other `.kts` file is a source (`disk_sync::is_source`). In `crates/vlie-project/src/sync/gradle.rs`, `drop_kotlin_dsl_roots` explicitly drops `generated-sources/kotlin-dsl` accessor roots during Gradle sync to avoid false positives while Gradle's Kotlin DSL runtime classpath is absent.
+- **Language recognition**: `vlie_common::Language::KotlinScript`
+  (`crates/vlie-common/src/language.rs`) maps the `.kts` extension and
+  participates in string-template lexing.
+- **Parsing**: `vlie_parser::parse_text`
+  (`crates/vlie-parser/src/queries.rs`) is the one place that picks a
+  parser for a language. It routes `Language::KotlinScript` to
+  `parse_kotlin_script`, whose `parse_script_file` accepts statements
+  and expressions beside declarations at the top level. All of them are
+  children of `KT_SOURCE_FILE`, so the item tree collects a script's
+  declarations as it does a source file's, and linked label editing
+  binds a top-level label as it does one in a function (`SPC-0282`). An
+  unmatched `}` is reported as `K01021` and parsing resumes after it. A
+  diet parse keeps the statements and skips the bodies of the
+  declarations beside them. A `#!` line may open a script or a source
+  file.
+- `vlie fmt` includes `.kts` files in recursive discovery and formats a
+  script's statements and declarations (`SPC-0340`).
+- **`Language::KotlinScript` handling across crates**:
+  `Language::is_kotlin` covers source files and scripts. The Kotlin
+  syntax checks, HIR lowering, inference, name resolution, semantic
+  checks and quick fixes apply to both. A script has no JVM file facade,
+  so `source_facade` answers `None` for it and its own properties
+  resolve to `ResolvedName::ScriptProperty` (`SPC-0600`). Names inside a
+  script's top-level statements are not resolved; those in its
+  declarations are.
+- **Notebook notifications**: `crates/vlie-lsp/src/notebooks.rs`
+  registers no-op handlers for `notebookDocument/didOpen`, `didChange`,
+  `didSave`, and `didClose`, and `vlie-lsp` does not advertise
+  `notebookDocumentSync` in server capabilities.
+- **Gradle build scripts**: `crates/vlie-lsp/src/disk_sync.rs`
+  classifies a file named `build.gradle`, `build.gradle.kts`,
+  `settings.gradle`, `settings.gradle.kts` or `pom.xml` as a build file
+  (`is_build_file`), by file name alone, and `disk_sync::files_changed`
+  checks it before any other rule, so a change to `build.gradle.kts` or
+  `settings.gradle.kts` is a sync trigger, a prompt or an automatic sync
+  as `vlie.sync` says (`SPC-0264`), and is never synced as a source
+  file. Any other `.kts` file is a source (`disk_sync::is_source`). In
+  `crates/vlie-project/src/sync/gradle.rs`, `drop_kotlin_dsl_roots`
+  explicitly drops `generated-sources/kotlin-dsl` accessor roots during
+  Gradle sync to avoid false positives while Gradle's Kotlin DSL runtime
+  classpath is absent.
 
 ## Failure paths
 
-Malformed inputs, unresolved symbols, and missing classpath entries degrade gracefully via error sentinel values and targeted diagnostics without panicking. Salsa cancellation unwinds cleanly across query boundaries, and isolated unit panics are caught at the analysis driver boundary.
+Malformed inputs, unresolved symbols, and missing classpath entries
+degrade gracefully via error sentinel values and targeted diagnostics
+without panicking. Salsa cancellation unwinds cleanly across query
+boundaries, and isolated unit panics are caught at the analysis driver
+boundary.

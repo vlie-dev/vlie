@@ -6,7 +6,7 @@
 /// A semantic version of the extension interface.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ApiVersion {
-    /// Raised by a change that removes or renames part of the interface.
+    /// Raised for a new major interface, which may remove or rename parts.
     /// Versions with different majors are incompatible.
     pub major: u64,
     /// Raised by a change that only adds to the interface.
@@ -16,10 +16,10 @@ pub struct ApiVersion {
 }
 
 /// The extension interface version this Vlie declares. A minor version adds
-/// a field, a kind or a constructor; a major one removes or renames one.
+/// a field, a kind or a constructor; a major one may remove or rename one.
 pub const API_VERSION: ApiVersion = ApiVersion {
-    major: 1,
-    minor: 5,
+    major: 2,
+    minor: 0,
     patch: 0,
 };
 

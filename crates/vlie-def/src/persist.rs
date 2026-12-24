@@ -21,7 +21,7 @@
 //! persistence code of its own.
 
 use std::marker::PhantomData;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
 use rkyv::api::high::{HighDeserializer, HighSerializer, HighValidator};
@@ -36,6 +36,12 @@ use vlie_salsa::{Db, Persisted, PersistedReader, SourceFile};
 use vlie_store::{Store, StoreError, Table};
 
 use crate::ItemTree;
+
+mod workspace;
+
+pub use workspace::{
+    workspace_store_dir, workspace_store_dir_for_toolchain, workspace_store_dir_in,
+};
 
 /// One index computed from one file and stored under its path and content
 /// hash.
@@ -68,15 +74,15 @@ pub trait PerFileIndex: 'static {
     const PER_COMPILATION: bool = false;
 
     /// Whether [`Self::is_current`] depends on workspace state beyond the
-    /// file's own content hash (such as a workspace declaration fingerprint)
-    /// and therefore must check the stored value before [`persist`] can skip
-    /// writing it.
+    /// file's own content hash (such as the fingerprint of the declarations
+    /// it reaches) and therefore must check the stored value before
+    /// [`persist`] can skip writing it.
     const NEEDS_CURRENT_CHECK: bool = false;
 
     /// Whether a stored value still answers for the database as it is, for a
     /// value that depends on more than its file's content, such as a usage
-    /// list resolved under one workspace declaration fingerprint. [`persist`]
-    /// writes the current value over a stored one that isn't.
+    /// list resolved under other files' declarations. [`persist`] writes the
+    /// current value over a stored one that isn't.
     fn is_current(_db: &dyn Db, _file: SourceFile) -> bool {
         true
     }
@@ -261,21 +267,49 @@ impl PerFileIndex for TypeIndexPersist {
     }
 }
 
-/// The directory of a workspace's store.
-pub fn workspace_store_dir(project_root: &Path) -> PathBuf {
-    project_root.join(".vlie").join("cache").join("index")
-}
-
-/// The workspace store at `project_root`, with the tables of `indexes`
-/// brought to this build, or `None` when it can't be opened.
+/// Open the workspace's model- and toolchain-salted store in the user's cache.
 ///
-/// A store that can't be opened costs the warm start and nothing else, so
-/// the failure is logged and analysis goes on without it.
+/// The tables of `indexes` are brought to this build, or `None` is returned
+/// when the store cannot be opened.
 pub fn open_workspace_store(
     project_root: &Path,
     indexes: &[&dyn StoredIndex],
 ) -> Option<Arc<Store>> {
-    let opened = Store::shared(&workspace_store_dir(project_root)).and_then(|store| {
+    open_workspace_store_in(project_root, &vlie_common::user_cache_dir(), indexes)
+}
+
+/// The workspace store at `project_root` under `cache`, with the tables of `indexes`
+/// brought to this build, or `None` when it can't be opened.
+///
+/// A store that can't be opened costs the warm start and nothing else, so
+/// the failure is logged and analysis goes on without it.
+pub fn open_workspace_store_in(
+    project_root: &Path,
+    cache: &Path,
+    indexes: &[&dyn StoredIndex],
+) -> Option<Arc<Store>> {
+    open_workspace_store_for_model_in(
+        project_root,
+        cache,
+        vlie_project::load_workspace_model_fingerprint(project_root),
+        indexes,
+    )
+}
+
+/// Open the workspace store under an explicit Vlie cache base, using the
+/// model captured during discovery.
+pub fn open_workspace_store_for_model_in(
+    project_root: &Path,
+    cache: &Path,
+    model: u64,
+    indexes: &[&dyn StoredIndex],
+) -> Option<Arc<Store>> {
+    let jdk = vlie_stubs::detect_jdk();
+    let stdlib = vlie_stubs::detect_kotlin_stdlib();
+    let directory =
+        workspace::directory_for_model(project_root, cache, model, jdk.path(), stdlib.as_deref());
+    let opened = Store::shared_retained(&directory).and_then(|store| {
+        Store::remove_legacy_workspace_store(project_root);
         for index in indexes {
             store.use_table_version(index.table(), index.version())?;
         }
@@ -376,6 +410,19 @@ type StoreEntryKey = (
 );
 
 impl Presence {
+    /// Whether the probe found a usable handle different from the file's current one.
+    pub fn needs_attach(&self, db: &dyn Db, file: SourceFile) -> bool {
+        let entry = StoreEntry::of(db, file);
+        let hash = entry.content_hash;
+        let mask = self.mask(entry);
+        mask != 0
+            && !file.persisted(db).is_some_and(|handle| {
+                handle.content_hash == hash
+                    && handle.tables_mask == mask
+                    && !handle.reader.is_corrupt()
+            })
+    }
+
     fn mask(&self, entry: StoreEntry) -> u16 {
         self.0
             .get(&(entry.path, entry.compilation, entry.content_hash))
@@ -625,7 +672,10 @@ mod tests {
         let mut warm = VlieDatabase::new();
         warm.set_availability(AvailabilityLevel::FullyParsed);
         let a = file(&warm, 7, "p/A.java", text);
+        let presence = probe(&warm, &store, &[a], &indexes);
+        assert!(presence.needs_attach(&warm, a));
         assert_eq!(load(&mut warm, &store, &[a], &indexes), 1);
+        assert!(!presence.needs_attach(&warm, a));
         let loaded = crate::queries::item_tree(&warm, a).clone();
         assert_eq!(loaded.file, FileId::new(7));
         assert_eq!(loaded.items, expected.items);
@@ -635,6 +685,7 @@ mod tests {
         let mut changed = VlieDatabase::new();
         changed.set_availability(AvailabilityLevel::FullyParsed);
         let b = file(&changed, 1, "p/A.java", "package p; class B {}");
+        assert!(!presence.needs_attach(&changed, b));
         assert_eq!(load(&mut changed, &store, &[b], &indexes), 0);
     }
 

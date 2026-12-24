@@ -619,18 +619,301 @@ fn rename_updates_whole_words_in_doc_comments_and_strings() {
     assert_eq!(starts(&tx, id), [0, 1, 2].map(|i| at(text, "Box", i)));
 }
 
-/// REQ-9916: renaming a Kotlin operator function edits the calls that spell
-/// its name, and no operand of an operator that spells another declaration
-/// of the name.
+/// REQ-9929, REQ-9861, REQ-6047: an operator finds its function by its name,
+/// so a rename of one an operator calls is refused, for an extension and an
+/// override of the function too, and changes nothing. An editor learns so
+/// before it asks for a name, at each name of the function and at the
+/// operator.
 #[test]
-fn an_operator_function_renames_without_the_operands_of_its_operator() {
-    let kt = "class Money { operator fun plus(o: Money): Money = o }\n\
+fn a_function_an_operator_calls_keeps_its_name() {
+    let kt = "open class Money { open operator fun plus(o: Money): Money = o\n\
+              operator fun minus(o: Money): Money = o }\n\
+              class Coin : Money() { override operator fun plus(o: Money): Money = o }\n\
+              operator fun Money.get(i: Int): Money = this\n\
               class H(val plus: Money)\n\
-              fun f(a: Money, h: H) { a + h.plus\n a.plus(a) }\n\
-              fun g(plus: Money, a: Money) { a + plus }";
+              fun f(a: Money, h: H) { a + h.plus\n a.plus(a)\n a.minus(a)\n a[1] }";
     let mut db = TestDb::new();
     let (file, id) = db.add_file_at("src/Money.kt", kt, Language::Kotlin);
     db.seal_workspace();
-    let edit = rename(db.db(), file, at(kt, "plus", 0), "add").unwrap();
-    assert_eq!(starts(&edit, id), [at(kt, "plus", 0), at(kt, "plus(a)", 0)]);
+    for function in [
+        "plus(o",
+        "plus(o: Money): Money = o }",
+        "plus(a)",
+        "get(i",
+        "+ h.plus",
+        "1] }",
+    ] {
+        let offset = at(kt, function, 0);
+        let refused = rename(db.db(), file, offset, "add").unwrap_err();
+        assert!(
+            matches!(refused, RenameError::NotRenamable { reason } if reason.contains("operator")),
+            "{function}: {refused}"
+        );
+        assert_eq!(
+            prepare_rename(db.db(), file, offset),
+            Err(refused),
+            "{function}"
+        );
+    }
+    // One no operator calls is renamed at each call that spells it.
+    let edit = rename(db.db(), file, at(kt, "minus", 0), "less").unwrap();
+    assert_eq!(starts(&edit, id), [0, 1].map(|i| at(kt, "minus", i)));
+    let (_, name) = prepare_rename(db.db(), file, at(kt, "minus", 1)).unwrap();
+    assert_eq!(name, "minus");
+    // An operand that spells another declaration of the name follows that.
+    let edit = rename(db.db(), file, at(kt, "plus: Money", 0), "more").unwrap();
+    assert_eq!(
+        starts(&edit, id),
+        [at(kt, "plus: Money", 0), at(kt, "plus\n", 0)]
+    );
+}
+
+/// REQ-9861, REQ-9929: a name keeps its rename where an operator touches it:
+/// an editor that selects `a` in `a+b` or `a[1]` asks at the end of `a`.
+#[test]
+fn a_name_that_touches_an_operator_is_renamed() {
+    let kt = "class V { operator fun plus(o: V) = o\n operator fun get(i: Int) = this }\n\
+              fun f(left: V, right: V) { left+right\n left[1] }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("src/V.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    for touching in ["+right", "[1]"] {
+        let end = at(kt, touching, 0);
+        let (range, name) = prepare_rename(db.db(), file, end).unwrap();
+        assert_eq!((range.end(), name.as_str()), (end, "left"));
+        let edit = rename(db.db(), file, end, "first").unwrap();
+        assert_eq!(starts(&edit, id), [0, 1, 2].map(|i| at(kt, "left", i)));
+    }
+}
+
+#[test]
+fn property_override_rename_includes_interface_and_child() {
+    let kt = "interface Named { val name: String }\nclass User(override val name: String) : Named\nfun show(n: Named) = n.name\nfun showUser(u: User) = u.name";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_kotlin(kt);
+    db.seal_workspace();
+    for declaration in [0, 1] {
+        let edit = rename(db.db(), file, at(kt, "name", declaration), "title").unwrap();
+        assert_eq!(
+            texts(&edit, id, kt),
+            vec![("name".to_owned(), "title".to_owned()); 4]
+        );
+    }
+}
+
+#[test]
+fn property_override_rename_includes_java_accessors() {
+    let java = "package p; public interface Named { String getName(); void setName(String value); default String copy() { setName(getName()); return getName(); } }";
+    let kt = "package p\ninterface Other { var name: String }\nclass User(override var name: String) : Named, Other { fun label() = \"$name\" }\nfun a(n: Other) = n.name\nfun b(n: User) = n.name";
+    let mut db = TestDb::new();
+    let (java_file, java_id) = db.add_java(java);
+    let (file, id) = db.add_kotlin(kt);
+    db.seal_workspace();
+    for (source, offset, new_name) in [
+        (file, at(kt, "name", 1), "title"),
+        (java_file, at(java, "getName", 0), "getTitle"),
+        (java_file, at(java, "setName", 0), "setTitle"),
+    ] {
+        let edit = rename(db.db(), source, offset, new_name).unwrap();
+        assert_eq!(
+            texts(&edit, id, kt),
+            vec![("name".to_owned(), "title".to_owned()); 5]
+        );
+        assert_eq!(
+            texts(&edit, java_id, java),
+            [
+                ("getName", "getTitle"),
+                ("setName", "setTitle"),
+                ("setName", "setTitle"),
+                ("getName", "getTitle"),
+                ("getName", "getTitle")
+            ]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        );
+    }
+}
+
+#[test]
+fn property_override_rename_anonymous_and_accessors() {
+    let kt = "package p\ninterface Named { val name: String }\nclass User(override var name: String) : Named\nfun make() = object : Named { override val name = \"x\"; fun read() = name }";
+    let java = "package p; class J { Named make() { return new Named() { public String getName() { return \"x\"; } }; } void use(User u) { u.setName(\"x\"); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_kotlin(kt);
+    let (java_file, java_id) = db.add_java(java);
+    db.seal_workspace();
+    for (source, offset, new_name) in [
+        (file, at(kt, "name", 0), "title"),
+        (file, at(kt, "name", 2), "title"),
+        (java_file, at(java, "getName", 0), "getTitle"),
+    ] {
+        let edit = rename(db.db(), source, offset, new_name).unwrap();
+        assert_eq!(
+            texts(&edit, id, kt),
+            vec![("name".to_owned(), "title".to_owned()); 4]
+        );
+        assert_eq!(
+            texts(&edit, java_id, java),
+            [("getName", "getTitle"), ("setName", "setTitle")]
+                .map(|(a, b)| (a.to_owned(), b.to_owned()))
+        );
+    }
+}
+
+#[test]
+fn property_override_rename_exact_accessors_and_receiver() {
+    let kt = "package p\ninterface Named { val iOSVersion: String; var name: String; val url: String }\nclass User(override val iOSVersion: String, override var name: String, override val url: String) : Named { val String.name: String get() = this }";
+    let java = "package p; class J implements Named { public String getIOSVersion() { return \"\"; } public String getName() { return \"\"; } public void setName(String v) {} public void setName(CharSequence v) {} public String getUrl() { return \"\"; } public String getURL() { return \"\"; } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_kotlin(kt);
+    let (java_file, java_id) = db.add_java(java);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(kt, "name", 0), "title").unwrap();
+    assert_eq!(
+        texts(&edit, id, kt),
+        vec![("name".to_owned(), "title".to_owned()); 2]
+    );
+    assert_eq!(
+        texts(&edit, java_id, java),
+        [("getName", "getTitle"), ("setName", "setTitle")]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    for (old, new) in [("iOSVersion", "version"), ("url", "link")] {
+        let edit = rename(db.db(), file, at(kt, old, 0), new).unwrap();
+        assert_eq!(
+            texts(&edit, java_id, java),
+            [(
+                vlie_def::jvm_names::getter_name(old),
+                vlie_def::jvm_names::getter_name(new)
+            )]
+        );
+    }
+    let edit = rename(
+        db.db(),
+        java_file,
+        at(java, "getIOSVersion", 0),
+        "getVersion",
+    )
+    .unwrap();
+    assert_eq!(
+        texts(&edit, id, kt),
+        vec![("iOSVersion".to_owned(), "version".to_owned()); 2]
+    );
+    let edit = rename(db.db(), java_file, at(java, "getURL", 0), "fetch").unwrap();
+    assert!(texts(&edit, id, kt).is_empty());
+    assert_eq!(
+        texts(&edit, java_id, java),
+        [("getURL".into(), "fetch".into())]
+    );
+    for (old, new) in [
+        ("getName", "getURL"),
+        ("setName", "setURL"),
+        ("getName", "fetch"),
+        ("setName", "store"),
+    ] {
+        assert!(
+            matches!(
+                rename(db.db(), java_file, at(java, old, 0), new),
+                Err(RenameError::NotRenamable { .. })
+            ),
+            "{old} -> {new}"
+        );
+    }
+}
+
+#[test]
+fn property_override_rename_validates_derived_names_and_ignores_java_local() {
+    let kt = "package p\ninterface Named { var isOpen: Boolean }";
+    let java = "package p; class J implements Named { public boolean isOpen() { return true; } public void setOpen(boolean value) {} public void setTaken(boolean value) {} void copy(boolean isShut) { setOpen(isShut); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_kotlin(kt);
+    let (java_file, java_id) = db.add_java(java);
+    db.seal_workspace();
+    let edit = rename(db.db(), java_file, at(java, "setOpen", 0), "setShut").unwrap();
+    assert_eq!(texts(&edit, id, kt), [("isOpen".into(), "isShut".into())]);
+    assert_eq!(
+        texts(&edit, java_id, java),
+        [
+            ("isOpen", "isShut"),
+            ("setOpen", "setShut"),
+            ("setOpen", "setShut")
+        ]
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    assert!(matches!(
+        rename(db.db(), file, at(kt, "isOpen", 0), "isTaken"),
+        Err(RenameError::Conflict { .. })
+    ));
+    assert!(matches!(
+        rename(db.db(), java_file, at(java, "isOpen", 0), "getClass"),
+        Err(RenameError::InvalidName(_))
+    ));
+}
+
+#[test]
+fn property_override_rename_val_to_var_uses_setter_spelling() {
+    let kt = "package p\ninterface Named { val name: String }\nclass User(override var name: String) : Named";
+    let java = "package p; class J { void use(User u) { u.setName(\"x\"); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_kotlin(kt);
+    let (_, java_id) = db.add_java(java);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(kt, "name", 0), "title").unwrap();
+    assert_eq!(
+        texts(&edit, id, kt),
+        vec![("name".to_owned(), "title".to_owned()); 2]
+    );
+    assert_eq!(
+        texts(&edit, java_id, java),
+        [("setName".into(), "setTitle".into())]
+    );
+}
+
+#[test]
+fn property_override_rename_refuses_library_accessor() {
+    let Some(image) = vlie_stubs::detect_jdk().path().map(|p| p.to_path_buf()) else {
+        assert!(std::env::var_os("CI").is_none(), "JDK unavailable");
+        return;
+    };
+    let Some(ct_sym) = vlie_stubs::jdk_release_view(&image, 17) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "JDK release view unavailable"
+        );
+        return;
+    };
+    let mut db = TestDb::new();
+    let kt = "class User(override val name: String) : java.io.File(\"\")";
+    let (file, _) = db.add_kotlin(kt);
+    let classpath = vlie_salsa::ClasspathInput::new(
+        db.db(),
+        vec![vlie_salsa::JarEntry::at_release(ct_sym, [7; 16], 17)].into(),
+    );
+    db.db_mut().set_classpath(classpath);
+    db.seal_workspace();
+    assert!(matches!(
+        rename(db.db(), file, at(kt, "name", 0), "title"),
+        Err(RenameError::NotRenamable {
+            reason: "a library declaration or its override"
+        })
+    ));
+}
+
+#[test]
+fn property_override_rename_matches_inferred_and_array_setters() {
+    let kt = "package p\nopen class Base { open var name = \"x\"; open var labels: Array<String> = arrayOf(\"x\") }";
+    let java = "package p; class J extends Base { public void setName(String v) {} public void setName(int v) {} public void setLabels(String[] v) {} public void setLabels(int[] v) {} }";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_kotlin(kt);
+    let (_, java_id) = db.add_java(java);
+    db.seal_workspace();
+    for (old, new, setter, replacement) in [
+        ("name", "title", "setName", "setTitle"),
+        ("labels", "tags", "setLabels", "setTags"),
+    ] {
+        let edit = rename(db.db(), file, at(kt, old, 0), new).unwrap();
+        assert_eq!(
+            texts(&edit, java_id, java),
+            [(setter.into(), replacement.into())]
+        );
+    }
 }

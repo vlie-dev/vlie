@@ -1,14 +1,13 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The background usage collection (ADR-0452, SPC-0300): once indexing
-//! ends and after each save, the server resolves the usage lists the store
-//! lacks on a snapshot, off the main loop, writes them back, and sets the
-//! summed counts as the `CompletionStats` input on the main loop, so each
-//! completion request reads the counts of its own revision and never waits.
-//! An edit cancels a running collection, and the collection runs again once
-//! edits pause, on the debounce that publishes diagnostics after an edit,
-//! so a client that never saves still gets one (ADR-0763, REQ-3988).
+//! Background usage collection (SPC-0300) reads current archives and
+//! resolves missing lists only for open files on a snapshot after indexing,
+//! document opens and closes, and saves. It writes saved open-file lists
+//! back and installs the summed `CompletionStats` input on the main loop,
+//! so each completion request reads counts of its own revision without waiting.
+//! Edits schedule collection on the diagnostic debounce so a client that
+//! never saves still gets fresh counts (REQ-3988).
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -68,6 +67,13 @@ impl IndexWrite {
         }
     }
 
+    fn open_views(&self) -> FxHashSet<FileId> {
+        self.overlays
+            .iter()
+            .flat_map(|(_, views)| views.iter().copied())
+            .collect()
+    }
+
     pub(crate) fn persist(&self, db: &VlieDatabase) {
         let mut unsaved = FxHashSet::default();
         // Whether every unsaved buffer declares what its saved text does, so
@@ -99,14 +105,9 @@ impl IndexWrite {
                 });
             }
         }
-        // A disk event can arrive between collection and shutdown. Its
-        // usage list must be current too, or the next start resolves it again.
-        // A usage list resolved against unsaved declarations would be stale
-        // at the next start, so the lists already stored stay instead.
-        let indexes: Vec<_> = vlie_service::workspace_indexes()
-            .into_iter()
-            .filter(|index| declarations_saved || index.content_only())
-            .collect();
+        let indexes = vlie_service::content_indexes();
+        let open = self.open_views();
+        let usage = [vlie_def::persist::erased::<vlie_service::usages::UsageIndex>()];
         for folder in &self.stores {
             let files: Vec<_> = folder
                 .files
@@ -114,7 +115,20 @@ impl IndexWrite {
                 .filter(|id| !unsaved.contains(*id))
                 .filter_map(|&id| db.lookup_file(id))
                 .collect();
-            match vlie_def::persist::persist(db, &folder.store, &files, &indexes) {
+            let result = vlie_def::persist::persist(db, &folder.store, &files, &indexes).and_then(
+                |written| {
+                    if !declarations_saved {
+                        return Ok(written);
+                    }
+                    let files: Vec<_> = files
+                        .into_iter()
+                        .filter(|file| open.contains(&file.file_id(db)))
+                        .collect();
+                    vlie_def::persist::persist(db, &folder.store, &files, &usage)
+                        .map(|usages| written + usages)
+                },
+            );
+            match result {
                 Ok(written) => tracing::debug!(written, "workspace indexes flushed"),
                 Err(error) => tracing::warn!(%error, "workspace index flush failed"),
             }
@@ -129,9 +143,9 @@ enum Collection {
     Idle,
     /// The latest runs, and no edit landed since it started.
     Running,
-    /// An edit landed while the latest ran. The edit cancelled it, and an
-    /// edit is no change it runs again after, so it never delivers.
-    Cancelled,
+    /// An edit requires a collection after the debounce, whether or not a
+    /// collection was running.
+    Pending,
 }
 
 impl Collector {
@@ -165,7 +179,7 @@ impl Collector {
         }
     }
 
-    /// Persist each saved file’s content and usage indexes after collection.
+    /// Remember the folder whose saved content and open-file usage indexes are persisted.
     pub(crate) fn add_store(
         &mut self,
         root: &std::path::Path,
@@ -184,11 +198,9 @@ impl Collector {
         self.collection == Collection::Running
     }
 
-    /// A document edit landed, which cancels a running collection.
+    /// An edit requires fresh counts once edits pause.
     pub(crate) fn edited(&mut self) {
-        if self.collection == Collection::Running {
-            self.collection = Collection::Cancelled;
-        }
+        self.collection = Collection::Pending;
     }
 }
 
@@ -204,11 +216,36 @@ struct Refreshed {
 }
 
 impl IndexWrite {
+    /// Collect counts and persist indexes on the worker's snapshot.
+    fn collect(&self, snapshot: &VlieDatabase) -> UsageCollected {
+        // Subtype warmup walks every item tree. Keep fully persisted
+        // workspaces lazy until a hierarchy request actually needs them.
+        if self.stores.is_empty()
+            || self.stores.iter().any(|folder| {
+                folder.files.iter().any(|&id| {
+                    snapshot
+                        .lookup_file(id)
+                        .is_some_and(|file| file.persisted(snapshot).is_none())
+                })
+            })
+        {
+            vlie_service::hierarchy::warm_subtypes(snapshot);
+        }
+        let open = self.open_views();
+        let counts = vlie_service::usages::usage_counts_for(snapshot, |file| {
+            open.contains(&file.file_id(snapshot))
+        });
+        self.persist(snapshot);
+        UsageCollected(Arc::new(counts), self.refreshed(snapshot))
+    }
+
     /// Probe each folder's store for the files whose handle misses a table
     /// the collection may have written, on the job's thread, so the main
     /// loop only attaches the result (REQ-6049).
     fn refreshed(&self, db: &VlieDatabase) -> Vec<Refreshed> {
         let indexes = vlie_service::workspace_indexes();
+        let content_indexes = vlie_service::content_indexes();
+        let open = self.open_views();
         self.stores
             .iter()
             .map(|folder| {
@@ -216,12 +253,14 @@ impl IndexWrite {
                     .files
                     .iter()
                     .filter_map(|&id| Some((id, db.lookup_file(id)?)))
-                    .filter(|&(_, file)| {
+                    .filter(|&(id, file)| {
                         !file.persisted(db).is_some_and(|handle| {
                             handle.content_hash == file.content_hash(db)
-                                && indexes
+                                && content_indexes
                                     .iter()
                                     .all(|index| handle.has_table(index.table().bit()))
+                                && (!open.contains(&id)
+                                    || handle.has_table(vlie_store::Table::Usage.bit()))
                         })
                     })
                     .unzip();
@@ -236,112 +275,213 @@ impl IndexWrite {
     }
 }
 
-/// Start a collection on a snapshot of the current revision. An edit
-/// cancels it, and [`edits_paused`] or the edit's save collects again; an
-/// internal change collects again on its newer revision, since neither
-/// follows it.
+/// Start a collection on a snapshot of the current revision. Edits schedule
+/// a new collection through the debounce or save. An internal change retries
+/// on the newer revision.
 pub(crate) fn collect(state: &mut ServerState) {
     if state.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
         return;
     }
     state.usages.collection = Collection::Running;
-    let write = IndexWrite::new(state);
     let reruns = crate::executor::Reruns::AFTER_INTERNAL;
-    crate::executor::spawn_job(state, "usage collection", reruns, move |snapshot| {
-        // Subtype warmup walks every item tree. Keep fully persisted
-        // workspaces lazy until a hierarchy request actually needs them.
-        if write.stores.is_empty()
-            || write.stores.iter().any(|folder| {
-                folder.files.iter().any(|&id| {
-                    snapshot
-                        .lookup_file(id)
-                        .is_some_and(|file| file.persisted(snapshot).is_none())
-                })
-            })
-        {
-            vlie_service::hierarchy::warm_subtypes(snapshot);
-        }
-        let counts = vlie_service::usages::usage_counts(snapshot);
-        write.persist(snapshot);
-        UsageCollected(Arc::new(counts), write.refreshed(snapshot))
+    crate::executor::spawn_prepared(state, "usage collection", reruns, |state| {
+        let write = IndexWrite::new(state);
+        move |snapshot: &VlieDatabase| write.collect(snapshot)
     });
 }
 
-/// Edits paused after the last one: collect again when an edit cancelled
-/// the latest collection, so the workspace's usages are collected without
-/// waiting for a save (REQ-3988).
+/// Collect fresh open-file usages once the diagnostic debounce settles.
 pub(crate) fn edits_paused(state: &mut ServerState) {
-    if state.usages.collection == Collection::Cancelled {
+    if state.usages.collection == Collection::Pending {
         collect(state);
     }
 }
 
+/// Install a delivered result only when its revision is still wanted.
+fn deliver(state: &mut ServerState, UsageCollected(counts, refreshed): UsageCollected) -> bool {
+    if state.usages.collection != Collection::Running {
+        return false;
+    }
+    state.usages.collection = Collection::Idle;
+    let attachments: Vec<_> = refreshed
+        .into_iter()
+        .filter_map(|refreshed| {
+            if !state
+                .usages
+                .stores
+                .iter()
+                .any(|folder| Arc::ptr_eq(&folder.store, &refreshed.store))
+            {
+                return None;
+            }
+            let files: Vec<_> = refreshed
+                .files
+                .iter()
+                .filter_map(|&id| state.db.lookup_file(id))
+                .filter(|&file| refreshed.presence.needs_attach(&state.db, file))
+                .collect();
+            (!files.is_empty()).then_some((refreshed.store, files, refreshed.presence))
+        })
+        .collect();
+    let counts_changed = state
+        .db
+        .completion_stats()
+        .is_none_or(|stats| stats.counts(&state.db) != &counts);
+    if !counts_changed && attachments.is_empty() {
+        return true;
+    }
+    state.internal_change();
+    state.before_db_mutation(Update::UsageCounts);
+    for (store, files, presence) in attachments {
+        vlie_def::persist::attach(&mut state.db, &store, &files, &presence);
+    }
+    if counts_changed {
+        match state.db.completion_stats() {
+            Some(stats) => {
+                stats.set_counts(&mut state.db).to(counts);
+            }
+            None => {
+                let stats = CompletionStats::new(&state.db, counts);
+                state.db.set_completion_stats(stats);
+            }
+        }
+    }
+    // Evict full CST and HIR body memos while the database is already mutable.
+    state.db.gc_sweep();
+    crate::refresh::request(state, crate::refresh::Cause::UsagesCollected);
+    true
+}
+
 /// Register the collection's result, the latest collection's alone.
 pub fn register(router: &mut Router<ServerState>) {
-    crate::executor::on_job::<UsageCollected>(
-        router,
-        |state, UsageCollected(counts, refreshed)| {
-            // A collection whose snapshot an edit cancelled can still deliver,
-            // when it ended before the cancellation reached it.
-            state.usages.collection = Collection::Idle;
-            state.internal_change();
-            state.before_db_mutation(Update::UsageCounts);
-            for Refreshed {
-                store,
-                files,
-                presence,
-            } in refreshed
-            {
-                // A scan installed since the job started replaced the stores.
-                if !state
-                    .usages
-                    .stores
-                    .iter()
-                    .any(|folder| Arc::ptr_eq(&folder.store, &store))
-                {
-                    continue;
-                }
-                let files: Vec<_> = files
-                    .iter()
-                    .filter_map(|&id| state.db.lookup_file(id))
-                    .collect();
-                vlie_def::persist::attach(&mut state.db, &store, &files, &presence);
-            }
-            match state.db.completion_stats() {
-                Some(stats) => {
-                    stats.set_counts(&mut state.db).to(counts);
-                }
-                None => {
-                    let stats = CompletionStats::new(&state.db, counts);
-                    state.db.set_completion_stats(stats);
-                }
-            }
-            // Evict full CST / HIR body memos populated during background usage
-            // collection while we already hold `&mut state.db` (REQ-9897).
-            state.db.gc_sweep();
-            crate::refresh::request(state, crate::refresh::Cause::UsagesCollected);
-        },
-    );
+    crate::executor::on_job_if::<UsageCollected>(router, deliver);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// REQ-3988: an edit that lands while a collection runs leaves it
-    /// cancelled, for the pause after the edit to run again, and an edit
-    /// with no collection running, or after one delivered, leaves none.
+    /// An edit schedules fresh counts after the debounce, whether or not a
+    /// collection was running (REQ-3988).
     #[test]
-    fn an_edit_during_a_collection_leaves_it_to_run_again() {
+    fn an_edit_schedules_collection_after_the_pause() {
         let mut collector = Collector::default();
         collector.edited();
-        assert_eq!(collector.collection, Collection::Idle);
+        assert_eq!(collector.collection, Collection::Pending);
         collector.collection = Collection::Running;
         collector.edited();
-        assert_eq!(collector.collection, Collection::Cancelled);
+        assert_eq!(collector.collection, Collection::Pending);
         collector.edited();
-        assert_eq!(collector.collection, Collection::Cancelled);
+        assert_eq!(collector.collection, Collection::Pending);
         collector.clear();
         assert_eq!(collector.collection, Collection::Idle);
+    }
+
+    #[tokio::test]
+    async fn a_finished_collection_after_an_edit_leaves_the_debounce_pending() {
+        let mut state = ServerState::for_test();
+        state
+            .db
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        state.usages.collection = Collection::Running;
+        state.usages.edited();
+        let before = state.internal_changes;
+        assert!(!deliver(
+            &mut state,
+            UsageCollected(Arc::new(UsageCounts::default()), vec![])
+        ));
+        assert!(state.db.completion_stats().is_none());
+        assert_eq!(state.internal_changes, before);
+        assert_eq!(state.usages.collection, Collection::Pending);
+        let jobs = state.jobs.started("usage collection");
+        edits_paused(&mut state);
+        assert_eq!(state.jobs.started("usage collection"), jobs + 1);
+        assert_eq!(state.usages.collection, Collection::Running);
+    }
+
+    #[tokio::test]
+    async fn unchanged_usage_counts_do_not_change_the_database_revision() {
+        let mut state = ServerState::for_test();
+        let counts = Arc::new(UsageCounts::default());
+        let stats = CompletionStats::new(&state.db, counts.clone());
+        state.db.set_completion_stats(stats);
+        state.usages.collection = Collection::Running;
+        let before = (state.internal_changes, state.db_mutations);
+        assert!(deliver(&mut state, UsageCollected(counts, vec![])));
+        assert_eq!((state.internal_changes, state.db_mutations), before);
+        assert_eq!(state.usages.collection, Collection::Idle);
+    }
+
+    /// Only User is a collection target. Its omitted-return dependency can
+    /// require the full CST, while an explicit return type needs only the header.
+    #[tokio::test]
+    async fn open_kotlin_usage_collection_reads_implicit_return_dependencies() {
+        use crate::idle::tests::{full_parses, log_queries};
+        use crate::server::OpenDocument;
+
+        for (callee, expected_parses) in [
+            ("class K { fun f(): Int { return 1 } }", 1),
+            ("class K { fun f() = 1 }", 2),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            let path = root.path().join("User.kt");
+            let text = "class User { fun g(k: K) { k.f() } }";
+            std::fs::write(&path, "class User { fun g(k: K) {} }").unwrap();
+            std::fs::write(root.path().join("K.kt"), callee).unwrap();
+            std::fs::write(
+                root.path().join("Unrelated.java"),
+                "class Unrelated { int f() { return 1; } }",
+            )
+            .unwrap();
+            let mut state = ServerState::for_test();
+            let report =
+                vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, root.path());
+            state
+                .db
+                .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+            let store = vlie_def::persist::open_workspace_store(
+                root.path(),
+                &vlie_service::workspace_indexes(),
+            )
+            .unwrap();
+            state
+                .usages
+                .add_store(root.path(), store, report.files_indexed);
+            let file = state.vfs.lookup(&path).unwrap();
+            let source = state.db.lookup_file(file).unwrap();
+            source.set_content(&mut state.db).to(Arc::from(text));
+            source
+                .set_content_hash(&mut state.db)
+                .to(vlie_common::ContentHash::of(text));
+            state.vfs.set_overlay(file, text);
+            state
+                .open
+                .insert(path.clone(), OpenDocument { file, version: 1 });
+            let logs = log_queries(&mut state);
+            let UsageCollected(counts, _) = IndexWrite::new(&state).collect(&state.db);
+            assert_eq!(counts.overall.get("K#f()"), Some(&1), "{callee}");
+            assert_eq!(
+                logs.lock()
+                    .as_ref()
+                    .unwrap()
+                    .iter()
+                    .filter(|event| event.contains("file_usages("))
+                    .count(),
+                1,
+                "{callee}"
+            );
+            assert_eq!(full_parses(&logs), expected_parses, "{callee}");
+            // The unsaved overlay has no usage archive. Closing it restores the
+            // saved text and removes its usage counts from the next collection.
+            state.did_close(gen_lsp_types::DidCloseTextDocumentParams {
+                text_document: gen_lsp_types::TextDocumentIdentifier {
+                    uri: crate::uri::from_path(&path),
+                },
+            });
+            assert!(state.open.is_empty());
+            let UsageCollected(closed, _) = IndexWrite::new(&state).collect(&state.db);
+            assert!(closed.overall.is_empty());
+            assert_eq!(full_parses(&logs), 0);
+        }
     }
 }

@@ -6,10 +6,12 @@ public class J {
 }
 // ===== file: Use.kt =====
 import J.One
-val qualified: J.One = J.One { println(it.length) }
-val imported: One = One { println(it.length) }
+val qualified: J.One = J.One { println(it.length) } //~ K46001
+val imported: One = One { println(it.length) } //~ K46001
 val two = J.Two { } //~ K14035
 
 ## Diagnostics
-  (count: 1)
+  (count: 3)
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  8:40..8:49    "it.length"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  9:35..9:44    "it.length"
 K14035    KObjectOrInterfaceInstantiated       An 'object' or 'interface' cannot be instantiated with a call. Remove the call, or reference the 'Two' directly.  10:11..10:20  "J.Two { }"

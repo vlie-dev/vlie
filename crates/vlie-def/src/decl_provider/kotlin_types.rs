@@ -30,6 +30,22 @@ impl TypeDecl {
         receiver.as_ref().map(declared)
     }
 
+    /// Context receiver and parameter types supplied by the calling scope.
+    pub fn kotlin_context_parameter_types(&self, index: u32) -> Vec<TypeRef> {
+        let Some(function) = self
+            .kotlin_member(index)
+            .and_then(|member| member.function())
+        else {
+            return Vec::new();
+        };
+        function
+            .context_receivers
+            .iter()
+            .chain(function.context_parameters.iter().map(|param| &param.ty))
+            .map(declared)
+            .collect()
+    }
+
     /// Kotlin return or property type before JVM erasure and suspend lowering.
     pub fn kotlin_return_type(&self, index: u32) -> Option<TypeRef> {
         match self.kotlin_member(index)? {
@@ -270,7 +286,8 @@ fn argument(arg: &KotlinTypeProjection) -> TypeRef {
     }
 }
 
-pub(crate) fn declared(ty: &KotlinType) -> TypeRef {
+/// Converts a decoded Kotlin metadata type to its source-level declaration type.
+pub fn declared(ty: &KotlinType) -> TypeRef {
     let path = match &ty.classifier {
         KotlinClassifier::Class(name)
         | KotlinClassifier::TypeAlias(name)
@@ -404,6 +421,35 @@ mod tests {
     use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
 
     use super::*;
+    #[test]
+    fn lowered_suspend_metadata_recovers_result_and_omits_continuation() {
+        let invariant = |ty| KotlinTypeProjection::Type {
+            variance: KotlinVariance::Invariant,
+            ty,
+        };
+        let mut continuation = KotlinType::class("kotlin.coroutines.Continuation");
+        continuation
+            .arguments
+            .push(invariant(KotlinType::class("kotlin.String")));
+        let mut any = KotlinType::class("kotlin.Any");
+        any.nullable = true;
+        let mut function = KotlinType::class("kotlin.Function1");
+        function.suspend = true;
+        function.arguments = vec![invariant(continuation), invariant(any)];
+        let TypeRef::Function {
+            params,
+            ret,
+            suspend,
+            ..
+        } = declared(&function)
+        else {
+            panic!("function")
+        };
+        assert!(suspend);
+        assert!(params.is_empty());
+        assert_eq!(*ret, declared(&KotlinType::class("kotlin.String")));
+    }
+
     #[test]
     fn nested_metadata_retains_nullable_arguments() {
         let mut list = KotlinType::class("kotlin.collections.List");

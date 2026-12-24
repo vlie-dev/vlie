@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# mise reads GitHub's release API to install some tools. `mise-action` keeps its
+# token to its own step, and unauthenticated calls from a shared runner get 403.
+env:
+  MISE_GITHUB_TOKEN: ${{ github.token }}
+
 jobs:
   clients:
     runs-on: ubuntu-24.04
@@ -44,12 +49,12 @@ jobs:
         with:
           key: editor-e2e-release
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.5
           install: false
       - run: mise install java maven gradle python neovim@0.11.5
-      - uses: actions/cache@668228422ae6a00e4ad889ee87cd7109ec5666a7 # v5.0.4
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: repository
         with:
           path: ~/.m2/repository
@@ -58,7 +63,7 @@ jobs:
         env:
           VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
         run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
-      - run: cargo build --release --locked --bin vlie
+      - run: cargo build --release --locked -p vlie -p vlied
 
       - name: Install pinned Neovim LSP configuration
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

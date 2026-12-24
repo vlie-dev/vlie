@@ -20,4 +20,5 @@ starlark = "=0.14.3"
 thiserror = "2"
 toml = "1"
 tracing = { workspace = true }
+unicode-ident = "1"
 vlie-ext-abi = { path = "../vlie-ext-abi" }

@@ -41,6 +41,7 @@ states:
     REQ-8883,
     REQ-9952,
     REQ-9954,
+    REQ-9967,
     REQ-9960,
     REQ-0965,
     REQ-9961,
@@ -83,6 +84,8 @@ states:
     REQ-0756,
     REQ-0757,
     REQ-0758,
+    REQ-0762,
+    REQ-0768,
   ]
 ---
 
@@ -90,28 +93,120 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `mcp`, `bench`, and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                     |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/usage.rs`, `src/terminal.rs`, `src/lib.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`), `vlie-mcp`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/streams.rs`), `vlie-mcp`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
-This specification defines the `vlie` single-binary command-line surface: its subcommands, flags, environment variables, file discovery, exit codes, and release archives. Diagnostic output schemas live in `SPC-0760`, `.vlie.toml` configuration in `SPC-0770`, build-system sync internals in `SPC-0160`, and LSP protocol and editor settings behavior in `SPC-0260` and `SPC-0266`. Which subcommands, flags, and exit codes may change between releases is set by `SPC-0785`.
+This specification defines the `vlie` command-line surface and the two
+binaries that serve it: its subcommands, flags, environment variables,
+file discovery, exit codes, and release archives. Diagnostic output
+schemas live in `SPC-0760`, `.vlie.toml` configuration in `SPC-0770`,
+build-system sync internals in `SPC-0160`, and LSP protocol and editor
+settings behavior in `SPC-0260` and `SPC-0266`. Which subcommands,
+flags, and exit codes may change between releases is set by `SPC-0785`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
-Vlie ships as one binary produced by the root `vlie` package (`Cargo.toml`, `src/main.rs`); no separate `vlie-cli` crate exists. Shipping one binary with subcommands simplifies distribution, versioning, and LSP server caching compared to separate `vlie-fmt`/`vlie-check`/`vlie-lsp` binaries or plugin-dispatched commands, at the cost that every user downloads and loads the full engine for any single subcommand and all subcommands share one release cadence.
+Vlie is two binaries (`REQ-6222`). `vlie`, the root package, is a thin
+client that links no engine crate: its only dependencies are `clap` and
+`serde_json`, and on Windows it declares the `kernel32` functions it
+calls itself (`src/handoff/console.rs`). `vlied`, in `crates/vlied`, is
+the engine and links every analysis crate; it depends on the root
+package's library for the command line the two share (`src/cli.rs`), so
+both parse one surface, report usage errors in one form and take one
+color decision. No `vlie-cli` crate exists. An installation is the pair,
+side by side in one directory, built from one build.
 
-The binary installs `mimalloc` wrapped in a lightweight atomic allocation counter (`CountingAlloc`) as its global allocator, resets `SIGPIPE` to `SIG_DFL` on Unix so ordinary CLI output piped into tools such as `head` terminates cleanly, prints any `vlie_common::depth::stack_size_warning` to stderr, and runs all work on a dedicated worker thread sized by `vlie_common::depth::stack_size` (`REQ-9954`) whose `run() -> i32` return value supplies the process exit code to `fn main`. Configuration loading, file discovery, and output formatting run in pure Rust without starting a JVM (`REQ-3201`).
+### The client
+
+`vlie` parses the command line. It answers `--help`, `--version`, bare
+`vlie` and `vlie version` itself, and reports usage errors itself, so
+none of these needs an engine. Every other command it runs as
+`vlied --oneshot`, the handoff, and its own arguments unchanged, in the
+same working directory, with the same environment and standard streams,
+and it exits with the engine's exit code. No daemon is connected to or
+started, so each command is one self-contained run (`REQ-0762`).
+
+- **Finding the engine.** The engine is the file `vlied` (`vlied.exe` on
+  Windows) beside the client's own executable, `std::env::current_exe()`
+  with the file name replaced; on Unix a symlink to `vlie` is resolved
+  first. `PATH` is not searched.
+- **Matching builds (`REQ-0768`).** Each binary embeds its own
+  `build_id`, `<version>+<commit>.<profile>.store<format>`: the package
+  version, the source commit, the Cargo profile's directory name and the
+  store format version (`SPC-0175`). The root package’s `build.rs`
+  computes the identity, and each executable embeds the constant from
+  the `vlie` library it links. The commit is `VLIE_BUILD_COMMIT` when
+  the build sets it, else `HEAD` of the Git checkout; with neither, the
+  build fails. The script reruns when `HEAD`, the branch it names or the
+  packed refs change. `vlied --build-id` prints the engine's. Before
+  each command `vlie` runs `vlied --build-id` with standard input
+  closed, and goes on only when the answer equals its own. It then
+  states its own identity to the engine it starts
+  (`--client-build-id=<id>`), and that engine refuses another one before
+  it runs anything, so a file replaced between the two starts doesn't
+  run the command.
+- **Broken installation.** A missing engine, one that can't run or
+  reports no build, and one of another build each print
+  `vlie: broken installation: <reason>` on stderr, naming the engine's
+  path (and, for a mismatch, both builds), and exit `2` without running
+  the command.
+- **Unix.** The client `exec`s the engine, which keeps the process ID,
+  standard streams, signals and exit status.
+- **Windows.** The client spawns the engine, waits, and exits with its
+  exit code. The console delivers Ctrl+C and Ctrl+Break to both
+  processes, but either can arrive while the engine is still starting.
+  The client therefore also sets an event the engine inherits
+  (`--interrupt-event`), which stays set until the engine reads it:
+  `vlie check --watch` then ends cleanly with exit `0`, and any other
+  command ends with `STATUS_CONTROL_C_EXIT`, as an uncaught interrupt
+  ends it (`REQ-8265`). The engine also inherits a handle of the
+  client's process (`--client-process`) and ends itself when that
+  process ends, so killing the client ends the run; this takes effect
+  once the engine has parsed its command line. Processes the engine
+  starts, such as a build tool's daemon, are not ended.
+
+### The engine
+
+`vlied --oneshot [handoff] <command> …` runs one command in-process and
+exits. The handoff is what `vlie` states about itself; a run without it,
+as `bench` and profilers start, skips the checks it drives.
+`vlied --build-id` prints the build identity and exits `0`. Any other
+invocation, including `--build-id` with further arguments and
+`--oneshot` without a command, prints
+`usage: vlied --oneshot <command> ... | vlied --build-id` on stderr and
+exits `2`.
+
+The engine installs `mimalloc` wrapped in a lightweight atomic
+allocation counter (`CountingAlloc`) as its global allocator, resets
+`SIGPIPE` to `SIG_DFL` on Unix so piping output into tools such as
+`head` terminates cleanly, prints any
+`vlie_common::depth::stack_size_warning` to stderr, and runs all work on
+a dedicated worker thread sized by `vlie_common::depth::stack_size`
+(`REQ-9954`) whose `run() -> i32` return value supplies the process exit
+code to `fn main`. A result that can't be written to stdout is reported
+on stderr and exits `2`; a status line that can't be written to stderr
+is dropped (`crates/vlied/src/streams.rs`). Configuration loading, file
+discovery, and output formatting run in pure Rust without starting a JVM
+(`REQ-3201`).
 
 ### Subcommands
 
-`clap` parses subcommands through the `Commands` enum in `src/main.rs`, keeping `vlie --help` at or under 1,200 characters (`REQ-0721`). Invoking `vlie` with no subcommand prints the same version line as `vlie version` (`REQ-9962`).
+`clap` parses subcommands through the `Commands` enum in `src/cli.rs`,
+keeping `vlie --help` at or under 1,200 characters (`REQ-0721`).
+Invoking `vlie` with no subcommand prints the same version line as
+`vlie version` (`REQ-9962`).
 
 | Subcommand         | Summary                                                                                                                                                                       |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -130,32 +225,48 @@ The binary installs `mimalloc` wrapped in a lightweight atomic allocation counte
 
 ### Global flags and environment variables
 
-Global options on `Cli` are accepted before or after any subcommand (`vlie --help` prints at most 1,200 characters per `REQ-0721`):
+Global options on `Cli` are accepted before or after any subcommand
+(`vlie --help` prints at most 1,200 characters per `REQ-0721`):
 
-| Option              | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                  |
-| ------------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--format <FORMAT>` | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, or `agent` (`OutputFormat` in `src/output.rs`); also enables JSON output for `vlie version`.                                                                                                                                                                                            |
-| `--config <PATH>`   |       | auto    | Explicit `.vlie.toml` path; when omitted, `vlie check` searches upward from `PROJECT_DIR`.                                                                                                                                                                                                                                                        |
-| `--color <COLOR>`   |       | `auto`  | Color decision for every command: `auto` colors when stdout is a terminal, `always` forces color, `never` forbids it. A non-empty `NO_COLOR` acts as `never` under `auto`. Resolved once in `src/main.rs` from `vlie::terminal::TerminalState` before clap renders anything, so help and command output share one decision, which is passed down. |
-| `--quiet`           | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`.                                                                                                                                  |
-| `--verbose`         | `-v`  | off     | Show verbose status or build-system output (used by `vlie sync`). Conflicts with `-q`.                                                                                                                                                                                                                                                            |
-| `--help`            | `-h`  | —       | Print help and exit `0`.                                                                                                                                                                                                                                                                                                                          |
-| `--version`         | `-V`  | —       | Print `vlie <version>` and exit `0` (`REQ-9962`).                                                                                                                                                                                                                                                                                                 |
+| Option              | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                                                         |
+| ------------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--format <FORMAT>` | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, or `agent` (`OutputFormat` in `src/cli.rs`, rendered by `crates/vlied/src/output.rs`); also enables JSON output for `vlie version`.                                                                                                                                                                                            |
+| `--config <PATH>`   |       | auto    | Explicit `.vlie.toml` path; when omitted, `vlie check` searches upward from `PROJECT_DIR`.                                                                                                                                                                                                                                                                                               |
+| `--color <COLOR>`   |       | `auto`  | Color decision for every command: `auto` colors when stdout is a terminal, `always` forces color, `never` forbids it. A non-empty `NO_COLOR` acts as `never` under `auto`. Decided in `src/cli.rs` from `vlie::terminal::TerminalState`, once in each of the two processes and alike, before clap renders anything, so help and command output share one decision, which is passed down. |
+| `--quiet`           | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`.                                                                                                                                                                         |
+| `--verbose`         | `-v`  | off     | Show verbose status or build-system output (used by `vlie sync`). Conflicts with `-q`.                                                                                                                                                                                                                                                                                                   |
+| `--help`            | `-h`  | —       | Print help and exit `0`.                                                                                                                                                                                                                                                                                                                                                                 |
+| `--version`         | `-V`  | —       | Print `vlie <version>` and exit `0` (`REQ-9962`).                                                                                                                                                                                                                                                                                                                                        |
 
-ANSI color in `vlie check` and `vlie check --watch` follows `--color`: under `auto` it is on only when stdout is a terminal, `NO_COLOR` is empty or unset, and `--output` is not set; `--color always` forces it, including into the `--output` file. Help follows the same decision, whatever `CLICOLOR_FORCE` says, and usage errors are always plain text. `sync`, `fmt`, and `trust` write no color, progress bars, or box drawing: `sync` runs Gradle with `--console=plain` and strips escape sequences from the build-tool text it relays, so piped output of every command carries no escape sequence unless `--color always` is given (`REQ-0736`).
+ANSI color in `vlie check` and `vlie check --watch` follows `--color`:
+under `auto` it is on only when stdout is a terminal, `NO_COLOR` is
+empty or unset, and `--output` is not set; `--color always` forces it,
+including into the `--output` file. Help follows the same decision,
+whatever `CLICOLOR_FORCE` says, and usage errors are always plain text.
+`sync`, `fmt`, and `trust` write no color, progress bars, or box
+drawing: `sync` runs Gradle with `--console=plain` and strips escape
+sequences from the build-tool text it relays, so piped output of every
+command carries no escape sequence unless `--color always` is given
+(`REQ-0736`).
 
-No command prompts. A question a command could ask, trusting a build, is a refusal with exit `2` that names the option that answers it (`vlie sync --trust`), so no command waits on stdin. `vlie fmt --stdin`, `vlie lsp`, and `vlie mcp` read stdin as their input or protocol channel (`REQ-0735`).
+No command prompts. A question a command could ask, trusting a build, is
+a refusal with exit `2` that names the option that answers it
+(`vlie sync --trust`), so no command waits on stdin. `vlie fmt --stdin`,
+`vlie lsp`, and `vlie mcp` read stdin as their input or protocol channel
+(`REQ-0735`).
 
-The top-level help fits the 1,200-character bound (`REQ-0721`). Each verb's own `--help` carries the full description of every option it accepts, global ones included.
+The top-level help fits the 1,200-character bound (`REQ-0721`). Each
+verb's own `--help` carries the full description of every option it
+accepts, global ones included.
 
 | Environment variable    | Scope                                     | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                          |
 | ----------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NO_COLOR`              | all                                       | A non-empty value turns `--color auto` off; `--color always` still forces color. Help follows it too.                                                                                                                                                                                                                                                                                                                     |
 | `XDG_CONFIG_HOME`       | `check`, `sync`, `trust`, `doctor`, `lsp` | Base directory for Vlie's per-user trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`; defaults to `$HOME/.config/vlie/trust.toml`, or `%USERPROFILE%\.config\vlie\trust.toml` on Windows; ignored if it resolves inside the workspace; no workspace is trusted when unset and no home directory is known).                                                                                                                   |
 | `VLIE_JOBS`             | `check`, `lsp`                            | Sets the worker count for multi-file diagnostics: `check` uses the count as given, and `lsp` treats it as a maximum under its background budget, which it also sizes from this value (`SPC-0260`). `0` selects automatic detection. Non-numeric values are ignored. The environment value overrides `[analysis].jobs`, and `vlie check --jobs` takes precedence over both.                                                |
-| `VLIE_STACK_SIZE`       | `check`, `lsp`, `sync`, all               | Analysis thread stack size in MiB, read once at startup: default `256`, valid range `64`–`4096`. Out-of-range or non-integer values warn on stderr and fall back to `256` (`REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. |
+| `VLIE_STACK_SIZE`       | every command the engine runs             | Analysis thread stack size in MiB, read once at startup: default `256`, valid range `64`–`4096`. Out-of-range or non-integer values warn on stderr and fall back to `256` (`REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. |
 | `VLIE_LOG` / `RUST_LOG` | `lsp` only                                | `tracing` filter directive for stderr and client trace (`VLIE_LOG` takes precedence; defaults to `warn` if unset or unparseable). Not read by `check` or `sync`; `sync` logs at `warn`, or `info` under `--verbose`.                                                                                                                                                                                                      |
-| `VLIE_STORE`            | `check`                                   | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`.vlie/cache/index`).                                                                                                                                                                                                                                                                                                                            |
+| `VLIE_STORE`            | `check`                                   | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`$XDG_CACHE_HOME/vlie/index/<project-key>-<salt>`).                                                                                                                                                                                                                                                                                              |
 | `VLIE_STORE`            | `bench workspace`                         | The benchmark requires the workspace store and exits `2` when `VLIE_STORE=0`.                                                                                                                                                                                                                                                                                                                                             |
 | `VLIE_PHASES`           | `check`, `lsp`                            | When set, enables phase-span timing (`vlie_common::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                              |
 | `VLIE_TIMINGS`          | `check`                                   | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there.                                                                                                                                                                                                                                                                         |
@@ -164,7 +275,11 @@ The top-level help fits the 1,200-character bound (`REQ-0721`). Each verb's own 
 
 ### `vlie check [OPTIONS] [PROJECT_DIR]`
 
-`vlie check` accepts a single optional positional argument `PROJECT_DIR` (default `.`; a path that is missing or is not a directory exits `2` with `Error:` on stderr before any sync or analysis, except under `--dump-cst`, which reads only `--file`), plus the global `--format`, `--config`, `--color`, `--quiet`, and `--verbose` options.
+`vlie check` accepts a single optional positional argument `PROJECT_DIR`
+(default `.`; a path that is missing or is not a directory exits `2`
+with `Error:` on stderr before any sync or analysis, except under
+`--dump-cst`, which reads only `--file`), plus the global `--format`,
+`--config`, `--color`, `--quiet`, and `--verbose` options.
 
 | Option                      | Short | Default | Current behavior                                                                                                                                                                                                 |
 | --------------------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -179,57 +294,233 @@ The top-level help fits the 1,200-character bound (`REQ-0721`). Each verb's own 
 
 `--dump-cst` invariants:
 
-- **Early exit:** `vlie check --dump-cst --file <PATH>` reads `<PATH>` as UTF-8 (a leading byte-order mark is dropped, and a binary file is undecodable), parses it with the full parse of its language (Java, Kotlin, or Kotlin script by extension), streams one JSON object on stdout without building an in-memory tree, so a deeply nested tree needs no stack proportional to its depth, and returns before the build-file freshness check, workspace bootstrap, and analysis. A file that cannot be read or decoded, or whose extension names another language, exits `2` with `Error:` on stderr.
-- **Tree shape:** Every node is `{"kind", "start", "end", "children"}`, where `kind` is the `SyntaxKind` name, `start` and `end` are UTF-8 byte offsets into the decoded text, and a token is a leaf with empty `children`. The root's range covers the file.
-- **Syntax errors:** A file with syntax errors still exits `0`, and the parser's error nodes appear in the tree.
+- **Early exit:** `vlie check --dump-cst --file <PATH>` reads `<PATH>`
+  as UTF-8 (a leading byte-order mark is dropped, and a binary file is
+  undecodable), parses it with the full parse of its language (Java,
+  Kotlin, or Kotlin script by extension), streams one JSON object on
+  stdout without building an in-memory tree, so a deeply nested tree
+  needs no stack proportional to its depth, and returns before the
+  build-file freshness check, workspace bootstrap, and analysis. A file
+  that cannot be read or decoded, or whose extension names another
+  language, exits `2` with `Error:` on stderr.
+- **Tree shape:** Every node is `{"kind", "start", "end", "children"}`,
+  where `kind` is the `SyntaxKind` name, `start` and `end` are UTF-8
+  byte offsets into the decoded text, and a token is a leaf with empty
+  `children`. The root's range covers the file.
+- **Syntax errors:** A file with syntax errors still exits `0`, and the
+  parser's error nodes appear in the tree.
 
 `--min-severity` invariants and rationale:
 
-- **Default scoping:** `vlie check` applies no default severity floor (`min_severity = None`), and `vlie lsp` applies no CLI severity floor.
-- **Stage-level and output-level gating:** `--min-severity` avoids constructing, cloning, serializing, piping, and parsing high-volume discarded diagnostics (warnings can exceed errors by 1–2 orders of magnitude on real projects), staying result-neutral relative to downstream filtering by gating both at stage execution (`DiagnosticsConfig::runs` / `vlie_salsa::check_enabled`) and before formatting (`reported_severity`).
+- **Default scoping:** `vlie check` applies no default severity floor
+  (`min_severity = None`), and `vlie lsp` applies no CLI severity floor.
+- **Stage-level and output-level gating:** `--min-severity` avoids
+  constructing, cloning, serializing, piping, and parsing high-volume
+  discarded diagnostics (warnings can exceed errors by 1–2 orders of
+  magnitude on real projects), staying result-neutral relative to
+  downstream filtering by gating both at stage execution
+  (`DiagnosticsConfig::runs` / `vlie_salsa::check_enabled`) and before
+  formatting (`reported_severity`).
 
-#### Batch check execution (`run_check_scoped` in `src/lib.rs`)
+#### Batch check execution (`run_check_scoped` in `crates/vlied/src/lib.rs`)
 
-0. **Pre-answer build-file freshness check (`vlie_project::ensure_model_current`):** Unless `--no-sync` is passed, compares xxHash3 digests of current build files against `build_files` in `.vlie/project.json` (`SPC-0160`). Legacy models without `build_files` proceed directly. For a Maven or Gradle build descriptor with no model, a trusted workspace runs its first sync through the same locked path. An untrusted workspace continues with an incomplete classpath (`SPC-0150`) and emits one hint on stderr, including under `--quiet`: `vlie: <tool> project has no synced model; run 'vlie sync --trust' to resolve its dependencies`. With `--format agent`, the hint is a JSON record on stderr (`SPC-0760`). When hashes differ in a trusted workspace, runs a `.vlie/sync.lock`-serialized sync and reports it on stderr (or warns and uses the last synced model or analyzes with an incomplete classpath on a failed or cached-failed sync, exiting by `vlie check`'s own outcome). The warning carries the sync's own reason, and when the failure couldn't be recorded for the next check, the reason it couldn't. When hashes differ in an untrusted workspace, prints the refusal on stderr and exits `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a failure to take `.vlie/sync.lock` routes to the general failure exit (`project_cli::report_sync_failure`, exit `2`, `REQ-3227`).
-1. **Workspace and store bootstrap:** Calls `vlie_workspace::bootstrap_workspace` to discover and intern source files, opens the workspace LMDB store (unless `VLIE_STORE=0`) and attaches cached item trees and per-file type names, and calls `vlie_workspace::bootstrap_classpath` (logging each `ClasspathWarning` it returns, an unreadable toolchain JDK or a dependency archive left off the classpath such as `JAR not found: <path>`, via `tracing::warn!`, delivering it immediately to the caller's warning sink so `src/main.rs` prints `warning: <message>` on stderr even if `.vlie.toml` subsequently fails to load, and retaining it in `CheckOutcome::warnings`, apart from the diagnostics on stdout).
-2. **Configuration and concurrency:** Loads `.vlie.toml`, applies language versions, extensions (logging refused-extension warnings via `tracing::warn!`, delivering them immediately to the caller's warning sink, and recording them in `CheckOutcome::warnings`), and `DiagnosticsConfig` (with `min_severity`) to Salsa, resolves worker threads via `vlie_analysis::resolve_jobs`, scales Salsa LRU memo capacities with worker count via `vlie_analysis::set_memo_capacity(&mut db, jobs.threads, memo_scale)` (so concurrent workers do not evict each other's hot entries and turn memo hits into re-parses), applies optional `[analysis].diet_trees`, starts prefetching classpath archive indexes on a dedicated I/O pool, warms workspace-wide queries (`module_graph`, `workspace_type_index`, `classpath_module_names`), and runs `db.gc_sweep`.
+0. **Pre-answer build-file freshness check
+   (`vlie_project::ensure_model_current`):** Unless `--no-sync` is
+   passed, compares xxHash3 digests of current build files against
+   `build_files` in `.vlie/project.json`, or their modification times
+   against `synced_at` for a model without them (`SPC-0160`). Under
+   `--no-sync` the same comparison runs and starts nothing. A run that
+   answers from a stale model (`--no-sync`, a failed or a cached-failed
+   sync) reports `J33063` once, on a changed build file (`REQ-1132`).
+   For a Maven or Gradle build descriptor with no model, a trusted
+   workspace runs its first sync through the same locked path. An
+   untrusted workspace continues with an incomplete classpath
+   (`SPC-0150`) and emits one hint on stderr, including under `--quiet`:
+   `vlie: <tool> project has no synced model; run 'vlie sync --trust' to resolve its dependencies`.
+   With `--format agent`, the hint is a JSON record on stderr
+   (`SPC-0760`). When the model is stale in a trusted workspace, runs a
+   `.vlie/sync.lock`-serialized sync and reports it on stderr (or warns
+   and uses the last synced model or analyzes with an incomplete
+   classpath on a failed or cached-failed sync, exiting by
+   `vlie check`'s own outcome). The warning carries the sync's own
+   reason, and when the failure couldn't be recorded for the next check,
+   the reason it couldn't. When it is stale in an untrusted workspace
+   and `--no-sync` is not passed, prints the refusal on stderr and exits
+   `2` (`REQ-0669`, `REQ-0678`, `REQ-0757`); a failure to take
+   `.vlie/sync.lock` routes to the general failure exit
+   (`project_cli::report_sync_failure`, exit `2`, `REQ-3227`).
+1. **Workspace and store bootstrap:** Calls
+   `vlie_workspace::bootstrap_workspace` to discover and intern source
+   files, opens the workspace LMDB store (unless `VLIE_STORE=0`) and
+   attaches cached item trees and per-file type names, and calls
+   `vlie_workspace::bootstrap_classpath` (logging each
+   `ClasspathWarning` it returns, an unreadable toolchain JDK or a
+   dependency archive left off the classpath such as
+   `JAR not found: <path>`, via `tracing::warn!`, delivering it
+   immediately to the caller's warning sink so
+   `crates/vlied/src/main.rs` prints `warning: <message>` on stderr even
+   if `.vlie.toml` subsequently fails to load, and retaining it in
+   `CheckOutcome::warnings`, apart from the diagnostics on stdout).
+2. **Configuration and concurrency:** Loads `.vlie.toml`, applies
+   language versions, extensions (logging refused-extension warnings via
+   `tracing::warn!`, delivering them immediately to the caller's warning
+   sink, and recording them in `CheckOutcome::warnings`), and
+   `DiagnosticsConfig` (with `min_severity`) to Salsa, resolves worker
+   threads via `vlie_analysis::resolve_jobs`, scales Salsa LRU memo
+   capacities with worker count via
+   `vlie_analysis::set_memo_capacity(&mut db, jobs.threads, memo_scale)`
+   (so concurrent workers do not evict each other's hot entries and turn
+   memo hits into re-parses), applies optional `[analysis].diet_trees`,
+   starts prefetching classpath archive indexes on a dedicated I/O pool,
+   warms workspace-wide queries (`module_graph`, `workspace_type_index`,
+   `classpath_module_names`), and runs `db.gc_sweep`.
 3. **Target selection:**
 
-- Without `--file`: selects files whose module belongs to `.vlie/project.json`'s `working_set` (all indexed files when `working_set` is empty). When `--min-severity error` is active and no non-error rule is promoted to `error`, unbuilt catch-all files are skipped.
-- With `--file <PATH>`: canonicalizes `<PATH>` and filters `files_indexed` regardless of `working_set`. A path matching no indexed file analyzes nothing and exits `0`.
+- Without `--file`: selects files whose module belongs to
+  `.vlie/project.json`'s `working_set` (all indexed files when
+  `working_set` is empty). When `--min-severity error` is active and no
+  non-error rule is promoted to `error`, unbuilt catch-all files are
+  skipped.
+- With `--file <PATH>`: canonicalizes `<PATH>` and filters
+  `files_indexed` regardless of `working_set`. A path matching no
+  indexed file analyzes nothing and exits `0`.
 
-With the targets known, the check joins the classpath prefetch before analysis only when it has no `--file`, the classpath has bytes on disk, and the targets' source bytes times 8 reach the on-disk bytes of every classpath archive. Otherwise the prefetch runs beside analysis (`REQ-8884`, `SPC-0740`).
+With the targets known, the check joins the classpath prefetch before
+analysis only when it has no `--file`, the classpath has bytes on disk,
+and the targets' source bytes times 8 reach the on-disk bytes of every
+classpath archive. Otherwise the prefetch runs beside analysis
+(`REQ-8884`, `SPC-0740`).
 
-1. **Wave-batched analysis:** Runs `vlie_analysis::diagnostics_for` with `Schedule::LongestFirst` in waves of 512 files (`collect_with_timings_sweeping`), collecting completed class files before sweeping memos and purging free memory after each wave. When retained Salsa tables exceed the limits in SPC-0120 and files remain, the check rebuilds the database with the same inputs and reuses the extracted declarations. Multi-compilation views of a file are merged (`[only in ...]`), compilation-level diagnostics (including `-Werror` / `J33002` and the classpath configuration advisories `J33061`–`J33062`) are appended, and item trees are persisted back to the store.
-2. **Reporting:** Writes progress, timing breakdown, and worker-count origin (`REQ-3209`) to stderr, and writes only the formatted diagnostic payload to stdout.
+1. **Wave-batched analysis:** Runs `vlie_analysis::diagnostics_for` with
+   `Schedule::LongestFirst` in waves of 512 files
+   (`collect_with_timings_sweeping`), collecting completed class files
+   before sweeping memos and purging free memory after each wave. When
+   retained Salsa tables exceed the limits in SPC-0120 and files remain,
+   the check rebuilds the database with the same inputs and reuses the
+   extracted declarations. Multi-compilation views of a file are merged
+   (`[only in ...]`), compilation-level diagnostics (including `-Werror`
+   / `J33002` and the classpath configuration advisories
+   `J33061`–`J33062`) are appended, and item trees are persisted back to
+   the store.
+2. **Reporting:** Writes progress, timing breakdown, and worker-count
+   origin (`REQ-3209`) to stderr, and writes only the formatted
+   diagnostic payload to stdout.
 
 #### Concurrency rules
 
-- **Precedence and auto-detection:** Job-count precedence is `--jobs` > `VLIE_JOBS` > `[analysis].jobs` > `std::thread::available_parallelism` (`REQ-3205`, `REQ-3208`). `Jobs::auto` uses `std::thread::available_parallelism` so auto-detection honors container cgroup CPU quotas and thread affinity, falling back to `Jobs::Serial` if the platform call fails.
-- **Zero and one semantics:** Setting `0` on any surface requests auto-detection (`REQ-3206`) so a higher-precedence surface can override a fixed lower-precedence setting. Setting `1` uses a dedicated serial path (`Jobs::Serial`) rather than a one-thread pool (`REQ-3207`), keeping stack traces and flamegraphs free of work-stealing frames and giving jobs-invariance testing a distinct determinism baseline.
-- **Worker-count stderr reporting (`REQ-3209`):** `JobsSource::describe` prints one of four stderr lines so a slow CI run explains its chosen worker count from its own log:
+- **Precedence and auto-detection:** Job-count precedence is `--jobs` >
+  `VLIE_JOBS` > `[analysis].jobs` > `std::thread::available_parallelism`
+  (`REQ-3205`, `REQ-3208`). `Jobs::auto` uses
+  `std::thread::available_parallelism` so auto-detection honors
+  container cgroup CPU quotas and thread affinity, falling back to
+  `Jobs::Serial` if the platform call fails.
+- **Zero and one semantics:** Setting `0` on any surface requests
+  auto-detection (`REQ-3206`) so a higher-precedence surface can
+  override a fixed lower-precedence setting. Setting `1` uses a
+  dedicated serial path (`Jobs::Serial`) rather than a one-thread pool
+  (`REQ-3207`), keeping stack traces and flamegraphs free of
+  work-stealing frames and giving jobs-invariance testing a distinct
+  determinism baseline.
+- **Worker-count stderr reporting (`REQ-3209`):** `JobsSource::describe`
+  prints one of four stderr lines so a slow CI run explains its chosen
+  worker count from its own log:
 - `analysis: <N> job(s) (--jobs)`
 - `analysis: <N> job(s) (VLIE_JOBS)`
 - `analysis: <N> job(s) ([analysis] jobs)`
 - `analysis: <N> job(s) (auto-detected)`
-- **No memory-derived worker cap:** `vlie check` intentionally provides no `--max-memory` flag or `[analysis]` memory-derived cap on worker threads. Salsa memo tables are shared across worker database handles (`Db + Clone + Send`), so only transient per-query allocations scale with worker count (~2.3–5.3 MB per worker against a 334 MB–1.1 GB base footprint; dropping from 16 workers to 1 saves ~80 MB on `pmd`). Reducing worker count therefore cannot make a project whose base footprint exceeds machine RAM fit; single-process memory is managed via `[analysis].diet_trees`, `memo_scale`, wave sweeps and database rebuilds, while memory-bounded concurrency applies to multi-project runs in `check-corpus` (`REQ-7046`). Revisit adding a memory-derived worker cap only if measurements show per-worker transient allocation growing to a significant share of peak RSS (tens or hundreds of MB per worker on large projects) or if Salsa memo tables stop being shared across worker handles.
+- **No memory-derived worker cap:** `vlie check` intentionally provides
+  no `--max-memory` flag or `[analysis]` memory-derived cap on worker
+  threads. Salsa memo tables are shared across worker database handles
+  (`Db + Clone + Send`), so only transient per-query allocations scale
+  with worker count (~2.3–5.3 MB per worker against a 334 MB–1.1 GB base
+  footprint; dropping from 16 workers to 1 saves ~80 MB on `pmd`).
+  Reducing worker count therefore cannot make a project whose base
+  footprint exceeds machine RAM fit; single-process memory is managed
+  via `[analysis].diet_trees`, `memo_scale`, wave sweeps and database
+  rebuilds, while memory-bounded concurrency applies to multi-project
+  runs in `check-corpus` (`REQ-7046`). Revisit adding a memory-derived
+  worker cap only if measurements show per-worker transient allocation
+  growing to a significant share of peak RSS (tens or hundreds of MB per
+  worker on large projects) or if Salsa memo tables stop being shared
+  across worker handles.
 
-#### Watch mode (`run_check_watch` in `src/watch.rs`)
+#### Watch mode (`run_check_watch` in `crates/vlied/src/watch.rs`)
 
-`vlie check --watch` loads the workspace, classpath, and diagnostics configuration as `vlie check` does, then analyzes the working set. A native watcher and a periodic scanner submit disk events to the same debounced pipeline. Each affected file receives full diagnostics, and changes to declarations or workspace membership recheck dependents. Each report honors `--format`, `--output`, and `--quiet`. `--min-severity` sets the diagnostics floor, `--jobs` sets the worker count (over `VLIE_JOBS` and `[analysis].jobs`), and `--file` limits the initial check and every batch to that file while the workspace stays fully indexed. Ctrl+C stops the watcher and scanner and exits the check.
+`vlie check --watch` loads the workspace, classpath, and diagnostics
+configuration as `vlie check` does, then analyzes the working set. A
+native watcher and a periodic scanner submit disk events to the same
+debounced pipeline. Each affected file receives full diagnostics, and
+changes to declarations or workspace membership recheck dependents. Each
+report honors `--format`, `--output`, and `--quiet`. `--min-severity`
+sets the diagnostics floor, `--jobs` sets the worker count (over
+`VLIE_JOBS` and `[analysis].jobs`), and `--file` limits the initial
+check and every batch to that file while the workspace stays fully
+indexed. Ctrl+C stops the watcher and scanner and exits the check.
 
 ### `vlie fmt [OPTIONS] [PATHS]...`
 
-- **Targets**: Files, directories, or quoted globs (default `.`) are formatted in place. `--check` exits `1` when a file would change, `--diff` prints unified diffs, `--no-cache` changes nothing because `vlie fmt` keeps no cache, and `--changed-since <REF>` keeps the files changed since `git merge-base HEAD <REF>` (`REQ-3203`, `REQ-8202`, `REQ-8216`, `REQ-8854`).
-- **`--organize-imports`**: Runs the `OrganizeImports` edit (`SPC-0370`) on every selected Java and Kotlin file, with the file's resolved import layout, and formats the organized text, so `--check` and `--diff` report the import change and the formatting change together and a second run changes nothing. It removes duplicate imports and, in Java, the imports J50001 reports unused, and orders the rest; the analysis reports no unused Kotlin import, so a Kotlin file loses duplicates only. It loads the classpath and runs the analysis with every severity reported and the `[lint]` table ignored, so the project's lint configuration doesn't decide what organizing removes. Every selected file is analyzed: one the workspace scan leaves out, such as a copy of another file's text or a file under a pruned resources directory, is analyzed as its twin when one holds the same text and otherwise alone. A file whose lexing or whole parse reports a finding is left as it is, including its imports. A file with an unresolved name, whether or not `vlie check` would report it there, keeps every unused import and has its imports ordered. A block with a comment between two imports is left alone. A panic while analyzing a file leaves that file as it is. `--organize-imports` cannot be combined with `--stdin`, which exits `2` (`REQ-6221`, `REQ-9931`).
-- **`--stdin`**: Reads one source from standard input and writes the formatted text (or, with `--diff`, the diff) to standard output. With `--check` and no `--diff` it writes nothing and exits `1` when the input would change. It cannot be combined with paths or `--changed-since`. The language comes from `--language <java|kotlin|kts>` or, without it, from the extension of `--stdin-filepath`; with neither, or with an extension that names no Java or Kotlin language, the command exits `2` (`REQ-8851`).
-- **`--stdin-filepath <PATH>`**: The logical path of the standard input. A relative path resolves against the working directory, and the path need not exist. Settings resolve against it exactly as for a file on disk, so the nearest `.vlie.toml` and the `.editorconfig` sections whose globs match the path apply (`REQ-8872`, `SPC-0770`). `--language` overrides the extension for the language but not the path for the settings. Without `--stdin-filepath`, standard input resolves as a file named `stdin.<ext>` of the language in the working directory. `--language` and `--stdin-filepath` without `--stdin` exit `2`.
+- **Targets**: Files, directories, or quoted globs (default `.`) are
+  formatted in place. `--check` exits `1` when a file would change,
+  `--diff` prints unified diffs, `--no-cache` changes nothing because
+  `vlie fmt` keeps no cache, and `--changed-since <REF>` keeps the files
+  changed since `git merge-base HEAD <REF>` (`REQ-3203`, `REQ-8202`,
+  `REQ-8216`, `REQ-8854`).
+- **`--organize-imports`**: Runs the `OrganizeImports` edit (`SPC-0370`)
+  on every selected Java and Kotlin file, with the file's resolved
+  import layout, and formats the organized text, so `--check` and
+  `--diff` report the import change and the formatting change together
+  and a second run changes nothing. It removes duplicate imports and, in
+  Java, the imports J50001 reports unused, and orders the rest; the
+  analysis reports no unused Kotlin import, so a Kotlin file loses
+  duplicates only. It loads the classpath and runs the analysis with
+  every severity reported and the `[lint]` table ignored, so the
+  project's lint configuration doesn't decide what organizing removes.
+  Every selected file is analyzed: one the workspace scan leaves out,
+  such as a copy of another file's text or a file under a pruned
+  resources directory, is analyzed as its twin when one holds the same
+  text and otherwise alone. A file whose lexing or whole parse reports a
+  finding is left as it is, including its imports. A file with an
+  unresolved name, whether or not `vlie check` would report it there,
+  keeps every unused import and has its imports ordered. A block with a
+  comment between two imports is left alone. A panic while analyzing a
+  file leaves that file as it is. `--organize-imports` cannot be
+  combined with `--stdin`, which exits `2` (`REQ-6221`, `REQ-9931`).
+- **`--stdin`**: Reads one source from standard input and writes the
+  formatted text (or, with `--diff`, the diff) to standard output. With
+  `--check` and no `--diff` it writes nothing and exits `1` when the
+  input would change. It cannot be combined with paths or
+  `--changed-since`. The language comes from
+  `--language <java|kotlin|kts>` or, without it, from the extension of
+  `--stdin-filepath`; with neither, or with an extension that names no
+  Java or Kotlin language, the command exits `2` (`REQ-8851`).
+- **`--stdin-filepath <PATH>`**: The logical path of the standard input.
+  A relative path resolves against the working directory, and the path
+  need not exist. Settings resolve against it exactly as for a file on
+  disk, so the nearest `.vlie.toml` and the `.editorconfig` sections
+  whose globs match the path apply (`REQ-8872`, `SPC-0770`).
+  `--language` overrides the extension for the language but not the path
+  for the settings. Without `--stdin-filepath`, standard input resolves
+  as a file named `stdin.<ext>` of the language in the working
+  directory. `--language` and `--stdin-filepath` without `--stdin` exit
+  `2`.
 
 ### `vlie sync [OPTIONS]`
 
-`vlie sync` invokes Gradle or Maven via `vlie_project::sync` (attaching a stderr writer via `SyncOptions::with_progress` so Maven run timings, build-phase lines, and sync warnings stream to stderr) to write `.vlie/project.json` (`REQ-3204`, `SPC-0160`). It also honors the global `--verbose` / `-v` (stream build-system output, and log what the sync did at `info` level on stderr) and `--quiet` / `-q` (suppress progress/success lines on stderr) options.
+`vlie sync` invokes Gradle or Maven via `vlie_project::sync` (attaching
+a stderr writer via `SyncOptions::with_progress` so Maven run timings,
+build-phase lines, and sync warnings stream to stderr) to write
+`.vlie/project.json` (`REQ-3204`, `SPC-0160`). It also honors the global
+`--verbose` / `-v` (stream build-system output, and log what the sync
+did at `info` level on stderr) and `--quiet` / `-q` (suppress
+progress/success lines on stderr) options.
 
-In an untrusted workspace without `--trust`, `vlie sync` refuses immediately on stderr without prompting and exits `2` (`REQ-0669`, `REQ-0756`, `REQ-0757`). A sync that fails and leaves no model, such as a wrapper that exits with an error before writing one, prints `Error: <reason>` with the build tool's own reason and also exits `2`, because exit `1` is reserved for a check that reported diagnostics (`REQ-0729`).
+In an untrusted workspace without `--trust`, `vlie sync` refuses
+immediately on stderr without prompting and exits `2` (`REQ-0669`,
+`REQ-0756`, `REQ-0757`). A sync that fails and leaves no model, such as
+a wrapper that exits with an error before writing one, prints
+`Error: <reason>` with the build tool's own reason and also exits `2`,
+because exit `1` is reserved for a check that reported diagnostics
+(`REQ-0729`).
 
 | Option                  | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------- | ----- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -241,11 +532,38 @@ In an untrusted workspace without `--trust`, `vlie sync` refuses immediately on 
 | `--capture <on\|off>`   |       | `on`    | Whether the sync captures the diagnostics the build's own javac reports into `.vlie/captured.json`; `off` builds no capture plugin, imports the same model, and replaces an earlier capture with a record that says capture is off, stating `Build compiler diagnostics are not captured (capture is off)` on stderr (`REQ-6951`). Any other value exits `2`. The sync `vlie check` starts when a build file changed keeps the mode of the last sync (`REQ-6951`). |
 | `--build-system <TOOL>` |       | auto    | Select `gradle` or `maven`; without it, the tool the workspace was last synced with, else the one its files name. Other values exit `2` before `--trust` can grant trust (`REQ-0729`).                                                                                                                                                                                                                                                                             |
 
-A sync whose model records a failed build (`failed_builds`) writes the model and exits `0`, but prints `Synced N module(s) to .vlie/project.json with failures:`, each failed build's path and error lines (a Gradle build that succeeded with unresolved dependencies is headed `left dependencies unresolved` instead of `failed`, with one line per module naming each unresolved or skipped dependency and the source sets it affects), and a closing line saying the model may be incomplete and to re-run `vlie sync --resync` once the failures are fixed, in place of `Success!` (`REQ-8698`); `--quiet` drops `Success!` and keeps this report, because the failed builds are errors. `vlie check`, `vlie bench workspace` and `vlie fmt` warn with the same entries under `the synced model is incomplete:` when a model they load is incomplete, `check` even under `--quiet` (`REQ-8661`). The sync's warning lines go to stderr through that progress writer, and its structured events through `tracing` at `warn` level.
+A sync whose model records a failed build (`failed_builds`) writes the
+model and exits `0`, but prints
+`Synced N module(s) to .vlie/project.json with failures:`, each failed
+build's path and error lines (a Gradle build that succeeded with
+unresolved dependencies is headed `left dependencies unresolved` instead
+of `failed`, with one line per module naming each unresolved or skipped
+dependency and the source sets it affects), and a closing line saying
+the model may be incomplete and to re-run `vlie sync --resync` once the
+failures are fixed, in place of `Success!` (`REQ-8698`); `--quiet` drops
+`Success!` and keeps this report, because the failed builds are errors.
+`vlie check`, `vlie bench workspace` and `vlie fmt` warn with the same
+entries under `the synced model is incomplete:` when a model they load
+is incomplete, `check` even under `--quiet` (`REQ-8661`). The sync's
+warning lines go to stderr through that progress writer, and its
+structured events through `tracing` at `warn` level.
 
 ### `vlie init [OPTIONS]`
 
-`vlie init` writes `.vlie.toml` in the current directory (`REQ-8862`, `SPC-0770`) and prints `Created .vlie.toml` on stdout, nothing under `--quiet`. The file is the checked-in template `src/init_template.toml`: every table `SPC-0770` documents, and every key of it with a default, appears commented out at that default (a line beginning `# `; notes begin `## `), including the empty `[lint.categories]` and `[lint.rules]` tables. `[lint].severity` has no default, so it appears only in a note. Removing the `# ` from every such line sets each default explicitly. A unit test parses that uncommented template with `vlie_project::config::parse` and compares each table, including `[format]`, `[format.java]` and `[format.kotlin]` separately, with `FormatSettings::default()` and the `vlie_common::config_defaults` constants the resolvers apply, so a changed default or an added key fails it.
+`vlie init` writes `.vlie.toml` in the current directory (`REQ-8862`,
+`SPC-0770`) and prints `Created .vlie.toml` on stdout, nothing under
+`--quiet`. The file is the checked-in template
+`crates/vlied/src/init_template.toml`: every table `SPC-0770` documents,
+and every key of it with a default, appears commented out at that
+default (a line beginning `# `; notes begin `## `), including the empty
+`[lint.categories]` and `[lint.rules]` tables. `[lint].severity` has no
+default, so it appears only in a note. Removing the `# ` from every such
+line sets each default explicitly. A unit test parses that uncommented
+template with `vlie_project::config::parse` and compares each table,
+including `[format]`, `[format.java]` and `[format.kotlin]` separately,
+with `FormatSettings::default()` and the `vlie_common::config_defaults`
+constants the resolvers apply, so a changed default or an added key
+fails it.
 
 | Option                         | Effect                                                                                                                               |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -253,23 +571,50 @@ A sync whose model records a failed build (`failed_builds`) writes the model and
 | `--java-version <N>`           | Sets `[project].java_version = N` (`0`–`255`).                                                                                       |
 | `--kotlin`                     | Sets `[project].kotlin_version` to the latest supported release.                                                                     |
 
-`vlie init` creates the file only when none exists: an existing `.vlie.toml` in the current directory is left untouched and the command exits `2`, as it does when the file cannot be written.
+`vlie init` creates the file only when none exists: an existing
+`.vlie.toml` in the current directory is left untouched and the command
+exits `2`, as it does when the file cannot be written.
 
 ### `vlie trust [OPTIONS]`
 
-`vlie trust` manages the per-user workspace trust list (`trust.toml`) and exists only on the CLI (`REQ-0758`, `SPC-0160`). Errors from `vlie trust` and `vlie sync --trust` print the full `std::error::Error::source` chain on stderr (`format_error_chain`) so underlying filesystem and TOML parse causes are shown.
+`vlie trust` manages the per-user workspace trust list (`trust.toml`)
+and exists only on the CLI (`REQ-0758`, `SPC-0160`). Errors from
+`vlie trust` and `vlie sync --trust` print the full
+`std::error::Error::source` chain on stderr (`format_error_chain`) so
+underlying filesystem and TOML parse causes are shown.
 
 | Invocation                  | Behavior                                                                                                   |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `vlie trust`                | Print each trusted workspace root and its ISO-8601 UTC grant timestamp (`<root>\t<trusted_at>`) on stdout. |
 | `vlie trust --revoke [DIR]` | Remove the canonical root of `DIR` (default: current directory) from the per-user trust list.              |
 
-Listing and revoking differ in what they need. Listing names no workspace and decides no trust, so it prints the list at the configured path wherever that path lies: with no known configuration directory, or no `trust.toml` there yet, it prints nothing and exits `0`, and it fails only on a `trust.toml` it can't read or parse. Revoking changes the list for one workspace, so it exits `2` when no configuration directory is known and when the list's path resolves inside that workspace, and leaves the file as it was.
+Listing and revoking differ in what they need. Listing names no
+workspace and decides no trust, so it prints the list at the configured
+path wherever that path lies: with no known configuration directory, or
+no `trust.toml` there yet, it prints nothing and exits `0`, and it fails
+only on a `trust.toml` it can't read or parse. Revoking changes the list
+for one workspace, so it exits `2` when no configuration directory is
+known and when the list's path resolves inside that workspace, and
+leaves the file as it was.
 
 ### `vlie lsp [OPTIONS]`
 
-- **`vlie lsp`** (no options): Initializes plain-text stderr logging (`VLIE_LOG`, else `RUST_LOG`, else `warn`), enables phase spans if `VLIE_PHASES` is set, and calls `vlie_lsp::serve_stdio` to speak JSON-RPC LSP on stdin/stdout while keeping stdout to protocol messages and writing the log to stderr, except events the server sends the client typed through `window/logMessage` while it is attached (`REQ-8863`, `REQ-9955`). `vlie lsp` takes no transport or client-name options because every in-scope editor client launches stdio child processes and identifies itself via `initialize.clientInfo`. `initialize` returns `serverInfo: {"name": "vlie", "version": "<version>"}` matching `[workspace.package].version` (`REQ-9963`).
-- **`vlie lsp --settings-schema`**: Prints `vlie_lsp::workspace::settings_schema` as pretty JSON Schema on stdout and exits `0` without starting the protocol loop (`REQ-9952`, `SPC-0266`).
+- **`vlie lsp`** (no options): Initializes plain-text stderr logging
+  (`VLIE_LOG`, else `RUST_LOG`, else `warn`), enables phase spans if
+  `VLIE_PHASES` is set, and calls `vlie_lsp::serve_stdio` to speak
+  JSON-RPC LSP on stdin/stdout while keeping stdout to protocol messages
+  and writing the log to stderr, except events the server sends the
+  client typed through `window/logMessage` while it is attached
+  (`REQ-8863`, `REQ-9955`). `vlie lsp` takes no transport or client-name
+  options because every in-scope editor client launches stdio child
+  processes and identifies itself via `initialize.clientInfo`.
+  `initialize` returns
+  `serverInfo: {"name": "vlie", "version": "<version>"}` matching
+  `[workspace.package].version` (`REQ-9963`).
+- **`vlie lsp --settings-schema`**: Prints
+  `vlie_lsp::workspace::settings_schema` as pretty JSON Schema on stdout
+  and exits `0` without starting the protocol loop (`REQ-9952`,
+  `SPC-0266`).
 
 ### `vlie doctor [--project <DIR>]`
 
@@ -278,122 +623,173 @@ directory. It prints a complete report to stdout and exits `0` even when
 individual checks have warnings or errors. Invalid arguments, an invalid
 workspace directory, and output errors exit `2` (`REQ-1985`).
 
-The text report includes the following sections. Each has an `ok`, `warning`,
-or `error` status and findings with a fix hint when action is needed.
+The text report includes the following sections. Each has an `ok`,
+`warning`, or `error` status and findings with a fix hint when action is
+needed.
 
-- **Analysis JDK** gives the runtime image found on disk, its discovery source,
-  and whether Vlie can read it. On macOS, discovery outside `JAVA_HOME` leaves
-  the system-selected default unconfirmed because doctor does not invoke
-  `java_home`.
-- **Sync JDK** describes the initial Maven or Gradle launcher JVM. A configured
-  `JAVA_HOME` must provide a launchable Java executable. Without it, doctor
-  looks for `java` on `PATH` and reports a shim when its JVM home cannot be
-  resolved on disk. A successful check establishes filesystem readiness.
-  Launcher scripts, Gradle JVM retries, and build toolchains can affect the
-  JVM that runs the build.
-- **Kotlin stdlib** gives the discovered fallback JAR and paths of Kotlin
-  stdlib dependencies recorded in the model. It distinguishes missing files
-  from unusable archives by checking for a readable `kotlin.Unit` class.
-- **Build tool** gives the selected root build system and wrapper or system
-  launcher. On Unix, wrapper readiness checks the invoking process's
-  effective execute access. Execution is unverified.
-- **Workspace trust** reports whether the workspace is trusted and the user
-  trust list consulted. An invalid or disallowed trust list is an error.
-- **Model** reports the published model's path, writer version when recorded,
-  freshness, failed builds, and any failure from the last sync run record.
-  A model without writer metadata shows `unknown` in text and `null` in JSON.
-  It distinguishes current, stale, unrecorded hashes, missing, and invalid.
-- **Workspace store** and **Shared library store** give the store directories
-  and byte counts summed over regular files. An absent store has size zero.
-- **Configuration** gives the `.vlie.toml` path and validation result. It
-  honors `--config`; otherwise the nearest file above the workspace is used,
-  or defaults apply.
+- **Analysis JDK** gives the runtime image found on disk, its discovery
+  source, and whether Vlie can read it. On macOS, discovery outside
+  `JAVA_HOME` leaves the system-selected default unconfirmed because
+  doctor does not invoke `java_home`. The workspace store path is marked
+  `platform_default_unconfirmed` as well when the system-selected
+  analysis JDK is unconfirmed.
+- **Sync JDK** describes the initial Maven or Gradle launcher JVM. A
+  configured `JAVA_HOME` must provide a launchable Java executable.
+  Without it, doctor looks for `java` on `PATH` and reports a shim when
+  its JVM home cannot be resolved on disk. A successful check
+  establishes filesystem readiness. Launcher scripts, Gradle JVM
+  retries, and build toolchains can affect the JVM that runs the build.
+- **Kotlin stdlib** gives the discovered fallback JAR and paths of
+  Kotlin stdlib dependencies recorded in the model. It distinguishes
+  missing files from unusable archives by checking for a readable
+  `kotlin.Unit` class.
+- **Build tool** gives the selected root build system and wrapper or
+  system launcher. On Unix, wrapper readiness checks the invoking
+  process's effective execute access. Execution is unverified.
+- **Workspace trust** reports whether the workspace is trusted and the
+  user trust list consulted. An invalid or disallowed trust list is an
+  error.
+- **Model** reports the published model's path, writer version when
+  recorded, freshness, failed builds, and any failure from the last sync
+  run record. A model without writer metadata shows `unknown` in text
+  and `null` in JSON. It distinguishes current, stale, unrecorded (no
+  build-file hashes and no readable sync time), missing, and invalid.
+- **Workspace store** and **Shared library store** give the store
+  directories and byte counts summed over regular files. An absent store
+  has size zero.
+- **Configuration** gives the `.vlie.toml` path and validation result.
+  It honors `--config`; otherwise the nearest file above the workspace
+  is used, or defaults apply.
 
 `--format json` prints one JSON object with `workspace` and the section
-objects `analysis_jdk`, `sync_jdk`, `kotlin_stdlib`, `build_tool`, `trust`,
-`model`, `workspace_store`, `library_store`, and `configuration`. Each
-section contains `status`, `summary`, a nullable `hint`, and structured
-findings. `--format text` selects plain text. Doctor performs no builds or
-filesystem writes. It reads store metadata without opening the stores, and
-inspects model hashes without taking the sync lock.
+objects `analysis_jdk`, `sync_jdk`, `kotlin_stdlib`, `build_tool`,
+`trust`, `model`, `workspace_store`, `library_store`, and
+`configuration`. Each section contains `status`, `summary`, a nullable
+`hint`, and structured findings. `--format text` selects plain text.
+Doctor performs no builds or filesystem writes. It reads store metadata
+without opening the stores, and inspects model hashes without taking the
+sync lock.
 
 ### Hidden `vlie mcp [--root <DIR>]`
 
-`vlie mcp` serves newline-delimited UTF-8 JSON-RPC 2.0 over stdin and stdout.
-It takes the workspace from `--root` or the current directory and resolves it
-to an existing directory before opening the session. MCP client roots have
-no role in workspace selection. The CLI serves the session in process and
-reserves stdout for protocol frames. Clean input EOF cancels outstanding
-evaluations and exits `0` after the evaluator stops. Launch and transport
-errors go to stderr and exit `2`. On Unix the command ignores `SIGPIPE` while
-serving so a closed stdout pipe follows the transport-error path.
+`vlie mcp` serves newline-delimited UTF-8 JSON-RPC 2.0 over stdin and
+stdout. It takes the workspace from `--root` or the current directory
+and resolves it to an existing directory before opening the session. MCP
+client roots have no role in workspace selection. The CLI serves the
+session in process and reserves stdout for protocol frames. Clean input
+EOF cancels outstanding evaluations and exits `0` after the evaluator
+stops. Launch and transport errors go to stderr and exit `2`. On Unix
+the command ignores `SIGPIPE` while serving so a closed stdout pipe
+follows the transport-error path.
 
-`vlie-mcp::serve` accepts a byte reader, writer, and `EvalHost`. It accepts
-`2026-07-28` requests with per-request protocol version and client capabilities
-in `params._meta`, with optional `server/discover`. For `2025-11-25` clients it
-answers `initialize`, accepts `notifications/initialized`, and serves legacy
-`ping`. Discovery, list, and resource-read results carry `ttlMs: 0` and
-`cacheScope: "private"`. Modern ordinary results carry `resultType: "complete"`.
-The session emits no log notifications.
+`vlie-mcp::serve` accepts a byte reader, writer, and `EvalHost`. It
+accepts `2026-07-28` requests with per-request protocol version and
+client capabilities in `params._meta`, with optional `server/discover`.
+For `2025-11-25` clients it answers `initialize`, accepts
+`notifications/initialized`, and serves legacy `ping`. Discovery, list,
+and resource-read results carry `ttlMs: 0` and `cacheScope: "private"`.
+Modern ordinary results carry `resultType: "complete"`. The session
+emits no log notifications.
 
 `tools/list` yields just `vlie_eval`, with `destructiveHint: true` and
-`readOnlyHint: false`. Inputs are a required string `script`, `mode` (defaults
-to and accepts only `read_only`), boolean `verify` (defaults to `false`),
-`max_output_bytes` (256–65,536, defaults to 65,536), and an optional positive
-integer `max_steps` (the host uses its own default when omitted). Calls use the
-selected workspace and their own arguments, with fresh evaluation state.
-`resources/list` yields one plain-text resource, `vlie://api`, whose content
-comes from the host. The CLI host reports that Starlark evaluation and
-bindings are unavailable in this build. Tool attempts return `isError: true`.
+`readOnlyHint: false`. Inputs are a required string `script`, `mode`
+(defaults to and accepts only `read_only`), boolean `verify` (defaults
+to `false`), `max_output_bytes` (256–65,536, defaults to 65,536), and an
+optional positive integer `max_steps` (the host uses its own default
+when omitted). Calls use the selected workspace and their own arguments,
+with fresh evaluation state. `resources/list` yields one plain-text
+resource, `vlie://api`, whose content comes from the host. The CLI host
+reports that Starlark evaluation and bindings are unavailable in this
+build. Tool attempts return `isError: true`.
 
-Malformed JSON uses `-32700`, malformed requests `-32600`, unknown methods
-`-32601`, and invalid protocol parameters (including unknown tools or resources)
-`-32602`. Unsupported modern revisions use MCP-defined `-32022` with the
-supported revisions. Vlie uses `-32000` for input frames over 1 MiB, including
-the newline, and `-32001` for a full evaluation queue. Correctable tool
-argument and script errors return tool results with `isError: true`. Calls
-that need a stopped evaluator return `-32603`.
+Malformed JSON uses `-32700`, malformed requests `-32600`, unknown
+methods `-32601`, and invalid protocol parameters (including unknown
+tools or resources) `-32602`. Unsupported modern revisions use
+MCP-defined `-32022` with the supported revisions. Vlie uses `-32000`
+for input frames over 1 MiB, including the newline, and `-32001` for a
+full evaluation queue. Correctable tool argument and script errors
+return tool results with `isError: true`. Calls that need a stopped
+evaluator return `-32603`.
 
 The session evaluates one call at a time and queues at most eight more.
 It reads cancellation while the evaluator is running. A cancelled queued
-call is skipped, a running host stops cooperatively, and the session suppresses
-the cancelled call's response and further progress. Input EOF and write
-failures cancel all outstanding calls. An unwinding evaluator stops its
-worker and abandons its pending evaluations. The stream session reports the
-worker panic as an I/O error when the input loop ends. Progress requires a
-request's `_meta.progressToken`, increases monotonically, and precedes its
-result.
+call is skipped, a running host stops cooperatively, and the session
+suppresses the cancelled call's response and further progress. Input EOF
+and write failures cancel all outstanding calls. An unwinding evaluator
+stops its worker and abandons its pending evaluations. The stream
+session reports the worker panic as an I/O error when the input loop
+ends. Progress requires a request's `_meta.progressToken`, increases
+monotonically, and precedes its result.
 
 Tool output uses text blocks. Each diagnostic also appears as the same
-object used by CLI NDJSON in `structuredContent.diagnostics` (`SPC-0760`).
-The byte limit counts the complete UTF-8 JSON serialization of the tool
-result, including text, structured content, and truncation metadata. Vlie
-keeps items in order and preserves each diagnostic's text and structured
-representations together. If the first item that cannot fit is text, Vlie
-includes the longest prefix that fits after JSON escaping, ending at a UTF-8
-character boundary. When it omits any content, it sets `truncated: true` and
-reports `omittedResults` and `omittedFiles` in `summary`. The former counts
-items with any omitted content, and the latter counts distinct files among
-omitted diagnostics. If a partial text block is present, `partialResults: 1`
-identifies the item included in the omission count.
+object used by CLI NDJSON in `structuredContent.diagnostics`
+(`SPC-0760`). The byte limit counts the complete UTF-8 JSON
+serialization of the tool result, including text, structured content,
+and truncation metadata. Vlie keeps items in order and preserves each
+diagnostic's text and structured representations together. If the first
+item that cannot fit is text, Vlie includes the longest prefix that fits
+after JSON escaping, ending at a UTF-8 character boundary. When it omits
+any content, it sets `truncated: true` and reports `omittedResults` and
+`omittedFiles` in `summary`. The former counts items with any omitted
+content, and the latter counts distinct files among omitted diagnostics.
+If a partial text block is present, `partialResults: 1` identifies the
+item included in the omission count.
 
 ### `vlie version [OPTIONS]`
 
-`vlie version`, `vlie --version`, `vlie -V`, and bare `vlie` each print one line to stdout — `vlie <version>` (for example `vlie 0.0.1`, read from `CARGO_PKG_VERSION` with no `v` prefix) — and exit `0` (`REQ-9962`). Passing `--json` (`vlie version --json`) or the global `--format json` (`vlie --format json version` / `vlie version --format json`) prints `{"name":"vlie","version":"<version>"}` on stdout and exits `0`.
+`vlie version`, `vlie --version`, `vlie -V`, and bare `vlie` each print
+one line to stdout — `vlie <version>` (for example `vlie 0.0.1`, the
+package version, with no `v` prefix) — and exit `0` (`REQ-9962`).
+Passing `--json` (`vlie version --json`) or the global `--format json`
+(`vlie --format json version` / `vlie version --format json`) prints
+`{"name":"vlie","version":"<version>","build_id":"<build_id>"}` on
+stdout and exits `0`. The client answers all of these without an engine.
 
 ### Hidden `vlie bench workspace`
 
-`vlie bench workspace <PROJECT_DIR> [--runs <N>] [--sample <N>]` is a hidden subcommand (`src/bench.rs`, private module of `src/main.rs`) that re-executes the binary in fresh child processes (`--child timings|retained`) to measure cold and warm time to `FullyParsed`, peak and closed-file RSS, single-body edit re-analysis latency, and per-query retained memory (when built with `--features alloc-stats`), reporting any `ClasspathWarning`s from `bootstrap_classpath` on stderr (`REQ-8661`).
+`vlie bench workspace <PROJECT_DIR> [--runs <N>] [--sample <N>]` is a
+hidden subcommand (`crates/vlied/src/bench.rs`, private module of
+`crates/vlied/src/main.rs`) that re-executes `vlied --oneshot` in fresh
+child processes (`--child timings|retained`) to measure cold and warm
+time to `FullyParsed`, peak and closed-file RSS, single-body edit
+re-analysis latency, and per-query retained memory (when built with
+`--features alloc-stats`), reporting any `ClasspathWarning`s from
+`bootstrap_classpath` on stderr (`REQ-8661`).
 
-The parent clears the workspace index store and isolates the library cache for the benchmark before running the timing children. It reports the indexed file count and compares cold and warm startup with the 50,000-file targets. SPC-0830 defines the cache setup, timing, and verdicts.
+The parent clears the isolated XDG cache base containing both benchmark
+stores before running the timing children. The normal user workspace and
+library stores remain available. It reports the indexed file count and
+compares cold and warm startup with the 50,000-file targets. SPC-0830
+defines the cache setup, timing, and verdicts.
 
 ### File discovery
 
-Workspace file discovery is implemented in `vlie-workspace/src/bootstrap.rs` (`discover_workspace`) and `vlie-vfs`:
+Workspace file discovery is implemented in
+`vlie-workspace/src/bootstrap.rs` (`discover_workspace`) and `vlie-vfs`:
 
-1. **Module union:** `resolve_modules` unions three sources in priority order — synced modules from `.vlie/project.json` (honoring per-root Ant-style `excludes` and each compilation's `source_filter`), convention-detected modules (`src/main/java`, `src/main/kotlin`, `src/test/java`, `src/test/kotlin`), and an unconditional catch-all walk over `PROJECT_DIR`. The first module claiming a canonical path wins its metadata; additional compilations sharing a physical root create views. Byte-identical files across roots are deduplicated by content hash.
-2. **Walk and filtering:** `walk_source_files` walks each root with `walkdir::WalkDir` (without following symlinks, sorted by filename), prunes non-`java`/`kotlin` subdirectories directly under `src/main/` and `src/test/`, and excludes build scripts (`*.gradle`, `*.gradle.kts`, `pom.xml`, `gradle.properties`).
-3. **VFS exclusions:** `Vfs::populate_from_walk_trusted` skips exclusions for paths under trusted synced source roots and otherwise applies `ExclusionSet::default`, which excludes built-in build/tool directories (`build/`, `target/`, `.gradle/`, `node_modules/`, `.idea/`, `.git/`, `out/`, `bin/`, `.vlie/`, `*.class`, `*.jar`, `*.war`) while explicitly admitting generated-source subtrees (`target/generated-sources/`, `target/generated-test-sources/`, `build/generated/`, `build/generated-src/`). Workspace discovery does not load `.gitignore` files or apply `[project].exclude`.
+1. **Module union:** `resolve_modules` unions three sources in priority
+   order — synced modules from `.vlie/project.json` (honoring per-root
+   Ant-style `excludes` and each compilation's `source_filter`),
+   convention-detected modules (`src/main/java`, `src/main/kotlin`,
+   `src/test/java`, `src/test/kotlin`), and an unconditional catch-all
+   walk over `PROJECT_DIR`. The first module claiming a canonical path
+   wins its metadata; additional compilations sharing a physical root
+   create views. Byte-identical files across roots are deduplicated by
+   content hash.
+2. **Walk and filtering:** `walk_source_files` walks each root with
+   `walkdir::WalkDir` (without following symlinks, sorted by filename),
+   prunes non-`java`/`kotlin` subdirectories directly under `src/main/`
+   and `src/test/`, and excludes build scripts (`*.gradle`,
+   `*.gradle.kts`, `pom.xml`, `gradle.properties`).
+3. **VFS exclusions:** `Vfs::populate_from_walk_trusted` skips
+   exclusions for paths under trusted synced source roots and otherwise
+   applies `ExclusionSet::default`, which excludes built-in build/tool
+   directories (`build/`, `target/`, `.gradle/`, `node_modules/`,
+   `.idea/`, `.git/`, `out/`, `bin/`, `.vlie/`, `*.class`, `*.jar`,
+   `*.war`) while explicitly admitting generated-source subtrees
+   (`target/generated-sources/`, `target/generated-test-sources/`,
+   `build/generated/`, `build/generated-src/`). Workspace discovery does
+   not load `.gitignore` files or apply `[project].exclude`.
 
 ### Exit codes
 
@@ -407,9 +803,25 @@ Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 
 `vlie lsp` keeps the protocol's codes in the table below.
 
-**Panics.** The first thing `main` does is install a panic hook that chains the default hook, which prints the panic message, and then exits `2` on a panic in any thread of every command but `vlie lsp`, unless the panicking thread is inside an isolation boundary (`vlie_common::isolation::catch`). The stage and unit boundaries of the analysis driver, which surface recovered panics in partial diagnostic reports (`REQ-9888`), and the per-provider boundary of fix offers (`REQ-1460`) are such boundaries, so the panics they catch keep the run going. `vlie lsp` installs no exit; its request boundary recovers from handler panics.
+**Panics.** Once `vlied` has its command, its `main` first install a
+panic hook that chains the default hook, which prints the panic message,
+and then exits `2` on a panic in any thread of every command but
+`vlie lsp`, unless the panicking thread is inside an isolation boundary
+(`vlie_common::isolation::catch`). The stage and unit boundaries of the
+analysis driver, which surface recovered panics in partial diagnostic
+reports (`REQ-9888`), and the per-provider boundary of fix offers
+(`REQ-1460`) are such boundaries, so the panics they catch keep the run
+going. `vlie lsp` installs no exit; its request boundary recovers from
+handler panics.
 
-**Usage errors.** A usage error from `clap`, from the cross-subcommand `--quiet`/`--verbose` check, or from `vlie fmt`'s own flag checks (`FmtError::Usage`) prints `vlie: <what was wrong>` and the one-line `usage: vlie <command> …` of the invoked command (`src/usage.rs`) on stderr, and exits `2`. The message is built from the `clap::error::ErrorKind` and its structured context, never from `clap`'s formatted text; it carries no diagnostic code and no `error:` prefix (`REQ-0731`). `--help` and `--version` print and exit `0`.
+**Usage errors.** A usage error from `clap`, from the cross-subcommand
+`--quiet`/`--verbose` check, or from `vlie fmt`'s own flag checks
+(`FmtError::Usage`) prints `vlie: <what was wrong>` and the one-line
+`usage: vlie <command> …` of the invoked command (`src/usage.rs`) on
+stderr, and exits `2`. The message is built from the
+`clap::error::ErrorKind` and its structured context, never from `clap`'s
+formatted text; it carries no diagnostic code and no `error:` prefix
+(`REQ-0731`). `--help` and `--version` print and exit `0`.
 
 | Command        | Exit `0`                                                                                                                                            | Exit `1`                                                                                     | Exit `2`                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -426,45 +838,66 @@ Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 
 ### Agent Skills
 
-The repository checks Agent Skill documents at `skills/<name>/SKILL.md` and
-the Markdown files directly under each skill's `references/` directory
-(REQ-6226). Each `SKILL.md` begins with a YAML mapping between `---` delimiters.
-The `name` matches the enclosing directory, the `description` is a nonempty
-string with fewer than 60 whitespace-separated words, and
-`vlie-skill-version` has a value. The body after the closing delimiter contains
-at most 250 lines, including blank lines. Reference files have their own
-Markdown bodies and can hold longer examples.
+The repository checks Agent Skill documents at `skills/<name>/SKILL.md`
+and the Markdown files directly under each skill's `references/`
+directory (REQ-6226). Each `SKILL.md` begins with a YAML mapping between
+`---` delimiters. The `name` matches the enclosing directory, the
+`description` is a nonempty string with fewer than 60
+whitespace-separated words, and `vlie-skill-version` has a value. The
+body after the closing delimiter contains at most 250 lines, including
+blank lines. Reference files have their own Markdown bodies and can hold
+longer examples.
 
-In both locations, the binary's test suite scans fenced `sh` and `console`
-blocks. Each line starting with `vlie` after indentation, or after a `$` prompt
-in a console block, supplies one complete invocation. The checker splits the
-line into shell words and passes the arguments to the binary's clap command.
-Examples can use quoted placeholder values such as `"<project dir>"` where the
-argument accepts a string. Invalid quoting or a clap usage error fails the
-test with the file and line. Help and version requests are valid invocations.
+In both locations, the binary's test suite scans fenced `sh` and
+`console` blocks. Each line starting with `vlie` after indentation, or
+after a `$` prompt in a console block, supplies one complete invocation.
+The checker splits the line into shell words and passes the arguments to
+the binary's clap command. Examples can use quoted placeholder values
+such as `"<project dir>"` where the argument accepts a string. Invalid
+quoting or a clap usage error fails the test with the file and line.
+Help and version requests are valid invocations.
 
 The checker groups fenced examples by language tag. It reports every
 `starlark` block as skipped at its opening fence when the block has no
 registered executor. Cargo and nextest display these skip messages.
 
-The repository ships one skill, `vlie-cli` (`skills/vlie-cli/SKILL.md`). It
-tells a terminal agent when to run `sync`, `init`, `trust`, `doctor`, `check`
-and `fmt`,
-to ask the user before trusting a workspace, how to read a diagnostic, and what
-to do after each exit code. It sends the agent to `vlie <command> --help` for
-flags, and its body is at most 120 lines. Users install it by copying the
-`skills/vlie-cli` directory into their agent's skills directory.
+The repository ships one skill, `vlie-cli` (`skills/vlie-cli/SKILL.md`).
+It tells a terminal agent when to run `sync`, `init`, `trust`, `doctor`,
+`check` and `fmt`, to ask the user before trusting a workspace, how to
+read a diagnostic, and what to do after each exit code. It sends the
+agent to `vlie <command> --help` for flags, and its body is at most 120
+lines. Users install it by copying the `skills/vlie-cli` directory into
+their agent's skills directory.
 
 ### Release archives
 
-Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which publishes signed archives and checksums as a GitHub release. Before building, the workflow checks the shared manifest version, the signed tag, the reviewed changelog section, and a successful full CI run on the tagged `main` commit. A `workflow_dispatch` trigger executes the same build, signing, and checksum steps and uploads workflow artifacts without creating a GitHub release. Its `measure` input also builds the plain `dist` binary for `linux-x64-glibc` and reports the wall-time ratio of the two on the training projects in the job summary.
+Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which
+publishes signed archives and checksums as a GitHub release. Before
+building, the workflow checks the shared manifest version, the signed
+tag, the reviewed changelog section, and a successful full CI run on the
+tagged `main` commit. A `workflow_dispatch` trigger executes the same
+build, signing, and checksum steps and uploads workflow artifacts
+without creating a GitHub release. Its `measure` input also builds the
+plain `dist` binary for `linux-x64-glibc` and reports the wall-time
+ratio of the two on the training projects in the job summary.
 
-All eight targets build on runners of their own operating system (the toolchain and runner of each are in `SPC-0884`) and none is cross-compiled. Every binary runs `vlie version` and `vlie --version` after signing on its target architecture before packaging, and macOS signing and notarization require macOS runners. Native jobs train, compile, sign, and check; a Linux `package` job builds the archives from the handed-off binaries (`SPC-0884`). Linux archive names identify the architecture and C library. The VS Code packager maps those archive names to the editor's target identifiers. Each target compiles with `cargo build --locked --profile dist -p vlie --target "$TARGET"` (`REQ-7032`) using a profile collected on that target, and the Linux targets also pass through BOLT (`REQ-7427`, `REQ-8973`; `SPC-0830` defines both passes), signs, verifies that both `vlie version` and `vlie --version` print `vlie <version>` (`REQ-9962`), and the `package` job archives it with `LICENSE` at archive root:
+All eight targets build both executables on runners of their own
+operating system. Each target builds `vlie` with the locked `dist`
+profile and builds `vlied` with the same profile plus PGO. The Linux
+engine builds also use BOLT (`REQ-7032`, `REQ-7427`, `REQ-8973`,
+`SPC-0830`). After signing where configured,
+`tools/verify-server-pair.sh` requires `vlie version` and
+`vlie --version` to print `vlie <version>` and the nonempty build ID
+from `vlie version --json` to equal the one from `vlied --build-id`
+(`REQ-9962`, `REQ-6222`). The Linux `package` job builds each archive
+from the checked pair (`SPC-0884`, `REQ-9967`). Linux archive names
+identify the architecture and C library. The VS Code packager maps them
+to editor targets.
 
-The release workflow runs a Java and Kotlin CLI and LSP smoke test on all eight
-native binaries before packaging and again on both macOS and Windows
-architectures after extraction from the assembled archives. Publication
-requires those checks to pass (`SPC-0884`, `REQ-9960`).
+The release workflow runs a Java and Kotlin CLI and LSP smoke test on
+all eight native pairs before packaging and again on both macOS and
+Windows architectures after extraction from the assembled archives.
+Publication requires those checks to pass (`SPC-0884`, `REQ-9960`).
 
 | Platform            | Rust target                  | Runner             | Archive format | Runtime requirements                        |
 | ------------------- | ---------------------------- | ------------------ | -------------- | ------------------------------------------- |
@@ -477,31 +910,90 @@ requires those checks to pass (`SPC-0884`, `REQ-9960`).
 | `win32-x64`         | `x86_64-pc-windows-msvc`     | `windows-2025`     | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
 | `win32-arm64`       | `aarch64-pc-windows-msvc`    | `windows-11-arm`   | `.zip`         | Static CRT (`+crt-static`), no VC++ redist  |
 
-Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on Windows), accompanied by `<archive>.sha256` and one combined `SHA256SUMS` file (`REQ-9960`). Each archive includes `LICENSE` and `THIRD-PARTY-NOTICES.txt` at its root. The notice file contains the dependency licenses and bundled grammar notices and ships beside the same binary in the platform VSIX (`REQ-0965`). The archive checksums and VSIX checksums share one `SHA256SUMS`. Versions with a stage suffix publish as GitHub pre-releases. A retry can complete a draft before it is published. `build-info.json` records the version, commit SHA, and build identifier derived from the UTC commit date. Each archive has a CycloneDX SBOM `vlie-<version>-<platform>.cdx.json`, each VSIX has `<vsix>.cdx.json`, and signed build-provenance and SBOM attestations bind every archive and VSIX to the workflow run. A manual run attests and verifies without publishing, and the publish step verifies the draft with `tools/verify-release.sh` (`REQ-0964`; see `SPC-0884`).
+Each asset is named `vlie-<version>-<platform>.tar.gz` (or `.zip` on
+Windows), accompanied by `<archive>.sha256` and one combined
+`SHA256SUMS` file (`REQ-9960`). Each archive includes `vlie`, `vlied`,
+`LICENSE`, and `THIRD-PARTY-NOTICES.txt` at its root. Windows uses
+`vlie.exe` and `vlied.exe`. The notice file contains the dependency
+licenses and bundled grammar notices and ships beside both binaries in
+the platform VSIX (`REQ-0965`). The archive checksums and VSIX checksums
+share one `SHA256SUMS`. Versions with a stage suffix publish as GitHub
+pre-releases. A retry can complete a draft before it is published.
+`build-info.json` records the version, commit SHA, and build identifier
+derived from the UTC commit date. Each archive has a CycloneDX SBOM
+`vlie-<version>-<platform>.cdx.json`, each VSIX has `<vsix>.cdx.json`,
+and signed build-provenance and SBOM attestations bind every archive and
+VSIX to the workflow run. A manual run attests and verifies without
+publishing, and the publish step verifies the draft with
+`tools/verify-release.sh` (`REQ-0964`; see `SPC-0884`).
 
 #### Release signing and security
 
-- **macOS (`darwin-*`):** Signs with the Developer ID Application identity imported from `APPLE_CERTIFICATE_P12` (`APPLE_CERTIFICATE_PASSWORD`, `APPLE_TEAM_ID`) into an ephemeral keychain using `--options runtime --timestamp`, verifies strictly, and notarizes via `xcrun notarytool submit --wait` (`APPLE_ID`, `APPLE_APP_PASSWORD`) (`REQ-9961`). The ephemeral keychain is always deleted afterwards. Bare binaries cannot hold stapled tickets, so Gatekeeper checks notarization online on first run.
-- **macOS download verification:** After the distribution is assembled and before the `release` job runs, `verify-macos` downloads it on `macos-15-intel` (`darwin-x64`) and `macos-15` (`darwin-arm64`) and runs `tools/verify-macos-release.sh <dir> <version> <platform>` (`REQ-9961`). The script checks the archive against `SHA256SUMS`, extracts the binary with a `com.apple.quarantine` attribute, requires a strict `codesign` verification, the `runtime` flag, a `Developer ID Application` authority, a secure timestamp, and `codesign --check-notarization --test-requirement='=notarized'`, and requires `vlie version` to print `vlie <version>`. It refuses to run a binary built for the other architecture. The workflow passes the platform's `build-info.json` signing status as a fourth argument. For an `unsigned` binary the script checks the archive checksum, the architecture, `vlie version`, and the CLI and LSP smoke test, without quarantine, and records the platform as not verified; the job adds a workflow warning (`REQ-9964`). Any other status fails. Each job uploads a one-line result, and the `release` job lists both under "macOS verification after download" in the release notes, so a failed check on either architecture stops publication.
-- **Windows (`win32-*`):** The `build` legs compile the two Windows binaries unsigned and upload them. A `sign-windows` job on `windows-2025` compiles nothing, runs in the protected GitHub environment `release-signing` (a stable OIDC subject for the Entra federated credential), and holds `id-token: write`. It logs in with `azure/login` (secrets `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`) and signs both binaries with `Azure/artifact-signing-action`, so the private key stays in Azure Artifact Signing, using SHA-256 and the service's RFC 3161 timestamp (variables `ARTIFACT_SIGNING_ENDPOINT`, `ARTIFACT_SIGNING_ACCOUNT`, `ARTIFACT_SIGNING_PROFILE`). It then requires `Get-AuthenticodeSignature` to report `Valid`, a timestamp countersignature, and a signer subject containing the variable `WINDOWS_SIGNER_SUBJECT` (`REQ-9961`). A `check-windows` leg per architecture (`windows-2025` and `windows-11-arm`) runs `vlie version` and `vlie --version` on the signed binary. The `package` job builds the archive on Linux (`SPC-0884`). No certificate or password is stored in the repository.
-- **Windows verification (`REQ-9961`):** `tools/verify-windows-release.ps1 -Archive <zip> -Subject <signer>` fails unless the `<archive>.sha256` beside the archive exists and matches, and the extracted `vlie.exe` has a `Valid` Authenticode signature, a trusted timestamp, and a signer subject containing `<signer>`. The `verify-windows` job runs it with `WINDOWS_SIGNER_SUBJECT` on the `win32-x64` and `win32-arm64` archives recorded as `signed` in the assembled distribution, then smoke tests the extracted binary regardless of signing status. The `release` job needs both verification legs, so an archive that does not verify blocks publication. The release notes list each platform's signing status, link the workflow run, and state the `verify-windows` result and the signer. Recipients run the same script on a downloaded `signed` archive.
-- **Missing secrets policy:** When all signing secrets and variables for a platform are absent, the binary ships unsigned with a workflow warning naming the platform (`REQ-9964`); when only a subset is set, the job fails.
-- **Workflow hardening:** All GitHub Actions are pinned to commit SHAs, checkouts set `persist-credentials: false`, and only the final `release` job requests `contents: write`. Only the `sign-windows` job, for federated signing, the attestation jobs, and the `npm-coc-vlie` job, for npm trusted publishing after `release` (`SPC-0886`), request `id-token: write`, and only the attestation jobs request `attestations: write`. Releases are published via `gh release` directly rather than a third-party release action so no third-party code holds `contents: write`.
+- **macOS (`darwin-*`)** uses the Developer ID Application identity from
+  `APPLE_CERTIFICATE_P12` (`APPLE_CERTIFICATE_PASSWORD`,
+  `APPLE_TEAM_ID`) to sign both executables with
+  `--options runtime --timestamp` in an ephemeral keychain. It verifies
+  both signatures and submits the two executables together in one zip to
+  `xcrun notarytool submit --wait` (`APPLE_ID`, `APPLE_APP_PASSWORD`,
+  `REQ-9961`). The keychain is always deleted. Gatekeeper checks
+  notarization online because bare executables cannot hold stapled
+  tickets.
+- **macOS download verification** runs
+  `tools/verify-macos-release.sh <dir> <version> <platform> [signing-status]`.
+  It checks `SHA256SUMS`, exact root contents, and the architecture of
+  both executables. For `signed and notarized` it quarantines each
+  executable and checks the signature, hardened runtime, Developer ID
+  Application authority, secure timestamp, and Apple notarization. For
+  `unsigned` it records the platform as unverified. It checks version
+  lines, build identity and the CLI and LSP smoke test in both cases.
+  Unknown statuses fail. Release notes include the results for both
+  architectures (`REQ-9961`, `REQ-9964`).
+- **Windows (`win32-*`)** uploads the unsigned pairs from the native
+  build legs. The `sign-windows` job compiles nothing and runs in the
+  protected `release-signing` environment with `id-token: write`. It
+  authenticates to Azure through the federated credential and signs all
+  four executables with Azure Artifact Signing using SHA-256 and RFC
+  3161 timestamping. It checks signature validity, timestamp
+  countersignatures, and the expected signer subject. The
+  `check-windows` legs check the version lines and the paired build
+  identity on each native architecture before packaging.
+- **Windows download verification** checks `SHA256SUMS` and the exact
+  root entries, then checks the version lines, build identity, and smoke
+  test on the extracted pair for both architectures. For a signed
+  archive, recipients and the `verify-windows` job run
+  `tools/verify-windows-release.ps1 -Archive <zip> -Subject <signer>`.
+  It checks the archive's adjacent `.sha256` and both executables'
+  Authenticode signatures, trusted timestamps, and expected signer
+  subjects. The release job requires both verification legs and records
+  the result and signer in the release notes (`REQ-9961`).
+- **Missing signing configuration** produces an unsigned pair and a
+  warning when every signing setting for that platform is absent. A
+  partial configuration fails (`REQ-9964`).
+- **Workflow hardening:** All GitHub Actions are pinned to commit SHAs,
+  checkouts set `persist-credentials: false`, and only the final
+  `release` job requests `contents: write`. Only the `sign-windows` job,
+  for federated signing, the attestation jobs, and the `npm-coc-vlie`
+  job, for npm trusted publishing after `release` (`SPC-0886`), request
+  `id-token: write`, and only the attestation jobs request
+  `attestations: write`. Releases are published via `gh release`
+  directly rather than a third-party release action so no third-party
+  code holds `contents: write`.
 
-#### Verifying a downloaded macOS binary
+#### Verifying a downloaded macOS pair
 
-Download `vlie-<version>-<platform>.tar.gz` and `SHA256SUMS` from the release. From a repository checkout, run `tools/verify-macos-release.sh <dir> <version> <platform>` on a Mac of the matching architecture. Without the script, run these in `<dir>`:
-
-```sh
-grep -F "  vlie-<version>-<platform>.tar.gz" SHA256SUMS | shasum -a 256 -c
-tar -xzf vlie-<version>-<platform>.tar.gz
-codesign --verify --strict --verbose=2 vlie
-codesign --display --verbose=4 vlie
-codesign --verify --strict --check-notarization --test-requirement='=notarized' vlie
-```
-
-The display output must show `flags` containing `runtime`, `Authority=Developer ID Application`, and a `Timestamp`. A binary that the release notes list as unsigned fails these signature checks.
+Download `vlie-<version>-<platform>.tar.gz` and `SHA256SUMS` from the
+release. On a Mac of the matching architecture with Python 3 and `jq`
+available, run
+`tools/verify-macos-release.sh <dir> <version> <platform>` from a
+repository checkout. Use `unsigned` as the fourth argument when the
+release notes record that signing status.
 
 ## Failure paths
 
-Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. When analysis panics in a diagnostic stage, `vlie check` preserves the successful stages and labels the affected file’s report partial in every output format (`SPC-0760`).
+A missing or mismatched engine exits `2` as above. Invalid CLI
+arguments, unreadable configuration files, missing toolchains, or
+unavailable external tools return structured non-zero exit statuses and
+actionable error messages rather than panicking. When analysis panics in
+a diagnostic stage, `vlie check` preserves the successful stages and
+labels the affected file’s report partial in every output format
+(`SPC-0760`).

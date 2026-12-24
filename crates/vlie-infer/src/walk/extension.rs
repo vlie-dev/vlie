@@ -9,6 +9,8 @@
 //! calls an operator, a delegate and a value's `invoke` stand for select one
 //! of them here.
 
+use std::cell::Cell;
+
 use vlie_common::FileId;
 use vlie_def::{FunctionItem, Item, KotlinValueParam, MemberItem};
 use vlie_hir::{ExprId, FunctionLoc, MemberId};
@@ -18,7 +20,8 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use super::call::ReceiverCall;
 use super::candidate::{Candidate, Site};
-use super::overload::{Applicability, CallSelection};
+use super::kotlin_call::{ArityFallback, KotlinSelection};
+use super::overload::Applicability;
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
 
@@ -38,11 +41,21 @@ pub(super) fn source_function<'a, 'db>(
         ResolvedName::Member {
             owner,
             member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
         } => {
             let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
                 return None;
             };
             let tree = ctx.declarations(ctx.db.lookup_file(file)?);
+            if ctx.type_decl(owner).is_kotlin_file_facade(ctx.db) {
+                return match tree.items.get(member_index as usize)? {
+                    Item::Function(function) => Some((file, function)),
+                    _ => None,
+                };
+            }
             let class = vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db))?;
             match class.members.get(member_index as usize)? {
                 MemberItem::Method(function) => Some((file, function)),
@@ -108,10 +121,41 @@ pub(super) fn receiver_accepts<'db>(
     SubtypeChecker::new(ctx.db, ctx.view).is_subtype(value, class)
 }
 
+/// Whether the extension function `name`, found for the class of `receiver`,
+/// takes a value of that type: null where the value may be null, and a value
+/// of no class type, which name lookup finds every extension for.
+pub(super) fn takes_value<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+    receiver: Type<'db>,
+) -> bool {
+    if matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
+        && receiver.nullability(ctx.db) != Nullability::Nullable
+    {
+        return true;
+    }
+    match Candidate::extension_function(ctx, name) {
+        Some(function) => super::delegate::receiver_solution(ctx, &function, receiver).is_some(),
+        None => receiver_type_args(ctx, name, receiver).is_some(),
+    }
+}
+
 /// The extension `name` as a candidate of a call on a value, its receiver
-/// left out of its parameters: a file's facade class lists it first, as the
-/// method Java calls takes it.
+/// left out of its parameters: a file's facade class and a class file list it
+/// first, as the method Java calls takes it.
 pub(super) fn candidate<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &ResolvedName<'db>,
+) -> Option<Candidate<'db>> {
+    if matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. }) {
+        return super::bare_call::candidate(ctx, expr, name);
+    }
+    declared_candidate(ctx, name)
+}
+
+/// The signature of a declared extension, excluding its receiver parameter.
+fn declared_candidate<'db>(
     ctx: &InferenceContext<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<Candidate<'db>> {
@@ -128,14 +172,12 @@ pub(super) fn candidate<'db>(
         return Some(candidate);
     };
     let decl = ctx.type_decl(owner);
-    if !decl.is_kotlin_file_facade(ctx.db) {
-        return Some(candidate);
-    }
-    // A class file without Kotlin metadata doesn't say which parameters are
-    // the source's own.
     let declared = match decl.kotlin_member(member_index).and_then(|m| m.function()) {
         Some(function) => function.value_parameters.len(),
-        None => candidate.params.len().saturating_sub(1),
+        // A class file without Kotlin metadata doesn't say which parameters
+        // are the source's own.
+        None if decl.is_kotlin_file_facade(ctx.db) => candidate.params.len().saturating_sub(1),
+        None => return Some(candidate),
     };
     if candidate.params.len() > declared {
         candidate.params.remove(0);
@@ -167,6 +209,50 @@ pub(super) fn library_value_parameters<'db>(
     declaration.member_kotlin_value_params(ctx.db, member_index)
 }
 
+/// The first extension level with a function that accepts the supplied arguments,
+/// or, if recovery is allowed, the nearest level with a compatible receiver.
+/// A search that encountered no receiver-compatible declaration needs no
+/// recovery lookup.
+pub(super) fn call_names<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+    fallback: ArityFallback,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    let receiver_matched = Cell::new(false);
+    let mut names = super::call::extensions_in_scope_matching(
+        ctx,
+        call.expr_id,
+        call.method_name,
+        receiver,
+        &|name| {
+            receiver_matched.set(true);
+            if let ResolvedName::Local(binding) = *name {
+                return super::call::local_extension_result(
+                    ctx,
+                    binding,
+                    call.expr_id,
+                    call.arg_tys,
+                )
+                .is_some();
+            }
+            if let Some(candidate) = candidate(ctx, call.expr_id, name) {
+                return super::bare_call::takes_arguments(ctx, call, candidate);
+            }
+            super::call::value_callee_type(ctx, call.expr_id, name).is_some()
+        },
+    );
+    if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
+        return super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver);
+    }
+    let local_function =
+        |name: &ResolvedName<'db>| super::call::is_local_function_declaration(ctx, name);
+    if names.iter().any(local_function) {
+        names.retain(|name| local_function(name));
+    }
+    names
+}
+
 /// The function that the Kotlin call `call` on a value of type `receiver`
 /// means, as an extension in scope, with the call's type. `None` when no
 /// extension of the name takes the value and the arguments.
@@ -174,8 +260,9 @@ pub(super) fn type_extension_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
+    diagnose: bool,
 ) -> Option<(ResolvedName<'db>, InferTy<'db>)> {
-    let names = super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver);
+    let names = call_names(ctx, call, receiver, ArityFallback::Refused);
     if let [name @ ResolvedName::Local(binding)] = &names[..] {
         let result =
             super::call::local_extension_result(ctx, *binding, call.expr_id, call.arg_tys)?;
@@ -189,7 +276,7 @@ pub(super) fn type_extension_call<'db>(
     let candidates = names
         .iter()
         .filter_map(|name| {
-            let mut candidate = candidate(ctx, name)?;
+            let mut candidate = candidate(ctx, call.expr_id, name)?;
             super::kotlin_call::apply_argument_mapping(
                 ctx,
                 &mut candidate,
@@ -199,9 +286,41 @@ pub(super) fn type_extension_call<'db>(
             Some(candidate)
         })
         .collect();
-    let selection =
-        CallSelection::of_candidates(ctx, candidates, call.arg_tys, call.args, &type_args);
-    let function = selection.applicable_candidate()?.name.clone();
+    let selection = KotlinSelection::of_candidates(
+        ctx,
+        candidates,
+        call.expr_id,
+        call.arg_tys,
+        call.args,
+        &type_args,
+    );
+    let selected = selection.applicable_candidate()?;
+    let function = selected.name.clone();
+    if diagnose {
+        super::kotlin_call::kotlin_overload_ambiguity(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            &selection,
+            call.arg_tys,
+            Some(receiver),
+        );
+        super::call::check_ambiguous_context_argument(
+            ctx,
+            call.expr_id,
+            selection.context_parameters(&function),
+        );
+        super::call::check_self_recursion(ctx, call.expr_id, &function);
+    }
+    if let ResolvedName::Local(binding) = function {
+        let result = super::call::local_extension_result(ctx, binding, call.expr_id, call.arg_tys)?;
+        return Some((function, InferTy::Resolved(result)));
+    }
+
+    if matches!(function, ResolvedName::Captured { .. }) {
+        return Some((function, InferTy::Resolved(selected.result.read(ctx))));
+    }
+
     let result = super::call::infer_call_result(
         ctx,
         call.expr_id,
@@ -330,8 +449,22 @@ fn overload<'db>(
             member_index: member.index,
         },
     };
-    let own = candidate(ctx, &name)?.type_params;
-    let (declared, declaring) = super::call::declared_extension_receiver(ctx, &name)?;
+    Some(ExtensionOverload {
+        member,
+        receiver_type_args: receiver_type_args(ctx, &name, receiver)?,
+    })
+}
+
+/// The argument a receiver of type `receiver` decides for each type parameter
+/// of the extension `name`, `None` when it is no extension that takes the
+/// receiver. One whose receiver type can't be told takes any.
+fn receiver_type_args<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+    receiver: Type<'db>,
+) -> Option<Box<[Option<Type<'db>>]>> {
+    let own = declared_candidate(ctx, name)?.type_params;
+    let (declared, declaring) = super::call::declared_extension_receiver(ctx, name)?;
     let names: Vec<(&str, u16)> = own
         .iter()
         .flat_map(|own| own.names.iter())
@@ -345,7 +478,7 @@ fn overload<'db>(
         ),
         None => crate::context::resolve_type_ref_impl(ctx.db, imports, &declared),
     };
-    let receiver_type_args = if formal.has_error(ctx.db) {
+    let type_args = if formal.has_error(ctx.db) {
         names.iter().map(|_| None).collect()
     } else {
         super::delegate::solve_receiver(ctx, formal, own.as_ref(), receiver)?
@@ -353,8 +486,5 @@ fn overload<'db>(
             .map(|(ty, informed)| informed.then_some(ty))
             .collect()
     };
-    Some(ExtensionOverload {
-        member,
-        receiver_type_args,
-    })
+    Some(type_args)
 }

@@ -5,10 +5,19 @@ use vlie_hir::Expr;
 use vlie_salsa::TestDb;
 use vlie_types::Nullability;
 
+/// REQ-2252: an update reads the variable at its smart cast type and leaves
+/// it with the type of the value it writes.
 #[test]
-fn updates_clear_the_fact_after_typing_the_operand() {
-    for update in ["x++", "x--", "++x", "--x", "x += 1", "x -= 1"] {
-        let source = format!("fun f(n: Int?) {{ var x = n; x!!; {update}; x }}");
+fn updates_replace_the_fact_after_typing_the_operand() {
+    let updates = ["x++", "x--", "++x", "--x", "x += 1", "x -= 1"];
+    let number = updates.map(|update| (update, "Int", Nullability::NotNull));
+    let nullable = ["x += 1", "x -= 1"].map(|update| (update, "V", Nullability::Nullable));
+    for (update, class, written) in number.into_iter().chain(nullable) {
+        let source = format!(
+            "fun f(n: {class}?) {{ var x = n; x!!; {update}; x }}\n\
+             class V {{ operator fun plus(i: Int): V? = null\n\
+             operator fun minus(i: Int): V? = null }}"
+        );
         let (mut db, file) = TestDb::single_kotlin(&source);
         db.seal_workspace();
         let db = db.db();
@@ -44,8 +53,8 @@ fn updates_clear_the_fact_after_typing_the_operand() {
                 .get(tail)
                 .expect("the final read's type")
                 .nullability(db),
-            Nullability::Nullable,
-            "{update}"
+            written,
+            "{class} {update}"
         );
     }
 }

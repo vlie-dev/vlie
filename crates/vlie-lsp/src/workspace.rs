@@ -97,7 +97,14 @@ pub(crate) fn files_changed(
         return;
     }
     let mut sources = Vec::new();
+    let mut changed = Vec::new();
     for vlie_vfs::RawFileEvent { path, kind } in vlie_vfs::coalesce(events) {
+        // Checked whatever the sync setting and the trust say, so the model's
+        // staleness shows until a sync (REQ-1132).
+        changed.push(path.clone());
+        if crate::staleness::is_published_model(&path) {
+            continue;
+        }
         if is_build_file(&path) {
             let Some(root) = folder_holding(&state.roots, &path) else {
                 continue;
@@ -127,12 +134,9 @@ pub(crate) fn files_changed(
             .file_name()
             .is_some_and(|name| name == vlie_project::CONFIG_FILE_NAME)
         {
-            // The server reads the first folder's configuration only
-            // (#766), so any `.vlie.toml` event loads it again; an
-            // unchanged one costs the read and nothing else (REQ-9950).
-            if let Some(root) = state.roots.first().cloned()
-                && state.apply_project_config(&root)
-            {
+            let changed = state.reload_project_configs(|root| config_reaches(&path, root));
+            crate::watch::refresh_config_watch(state);
+            if changed {
                 crate::delivery::configuration_changed(state);
             }
             continue;
@@ -146,6 +150,28 @@ pub(crate) fn files_changed(
         sources.push((path, kind));
     }
     crate::disk_sync::sync_paths(state, sources);
+    crate::staleness::changed(state, changed.iter().map(PathBuf::as_path));
+}
+
+/// A changed configuration can affect a folder only if it lies on the
+/// folder's ancestor chain and no nearer configuration shadows it. This
+/// includes deletion, when the nearest remaining config may be farther up.
+fn config_reaches(path: &Path, root: &Path) -> bool {
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    let parent = Vfs::canonical_path(parent);
+    // Walk the same lexical ancestors as `load_from`, including a client's
+    // symlinked workspace path, and compare them in the VFS's canonical form.
+    for directory in root.ancestors() {
+        if Vfs::canonical_path(directory) == parent {
+            return true;
+        }
+        if directory.join(vlie_project::CONFIG_FILE_NAME).is_file() {
+            return false;
+        }
+    }
+    false
 }
 
 fn is_source(path: &Path) -> bool {
@@ -404,6 +430,7 @@ pub fn register(router: &mut Router<ServerState>) {
             for file in params.files {
                 if let Some(path) = path_of(&file.uri) {
                     sync_path(state, &path, ChangeKind::Created);
+                    crate::staleness::changed(state, [path.as_path()]);
                 }
             }
             ControlFlow::Continue(())
@@ -412,6 +439,7 @@ pub fn register(router: &mut Router<ServerState>) {
             for file in params.files {
                 if let Some(path) = path_of(&file.uri) {
                     sync_path(state, &path, ChangeKind::Deleted);
+                    crate::staleness::changed(state, [path.as_path()]);
                 }
             }
             ControlFlow::Continue(())
@@ -424,6 +452,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 };
                 sync_path(state, &old, ChangeKind::Deleted);
                 sync_path(state, &new, ChangeKind::Created);
+                crate::staleness::changed(state, [old.as_path(), new.as_path()]);
             }
             ControlFlow::Continue(())
         })
@@ -481,6 +510,72 @@ mod tests {
             Some(PathBuf::from("/w"))
         );
         assert_eq!(folder_holding(&roots, Path::new("/x/pom.xml")), None);
+    }
+
+    /// REQ-9950: unrelated and unchanged events cause no database write;
+    /// the nearer nested config shadows a change to its parent.
+    #[tokio::test]
+    async fn only_folders_reached_by_a_changed_config_are_updated() {
+        let workspace = tempfile::tempdir().unwrap();
+        let first = workspace.path().join("first");
+        let nested = first.join("nested");
+        let second = workspace.path().join("second");
+        for root in [&nested, &second] {
+            std::fs::create_dir_all(root).unwrap();
+        }
+        let root_config = first.join(".vlie.toml");
+        let nested_config = nested.join(".vlie.toml");
+        std::fs::write(&root_config, "[lint.rules]\nJ50001 = \"warning\"\n").unwrap();
+        std::fs::write(&nested_config, "[lint.rules]\nJ50001 = \"off\"\n").unwrap();
+        let mut state = ServerState::for_test();
+        state.roots = vec![first, second.clone(), nested];
+        assert!(state.reload_project_configs(|_| true));
+        let before = state.db.diagnostics_configs().to_vec();
+        let changes = state.internal_changes;
+        files_changed(&mut state, [(root_config.clone(), ChangeKind::Modified)]);
+        assert_eq!(state.internal_changes, changes);
+        let unrelated = second.join("subdir/.vlie.toml");
+        std::fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
+        std::fs::write(&unrelated, "[lint]\nenabled = false\n").unwrap();
+        files_changed(&mut state, [(unrelated, ChangeKind::Created)]);
+        assert_eq!(state.internal_changes, changes);
+        std::fs::write(&root_config, "[lint.rules]\nJ50001 = \"error\"\n").unwrap();
+        files_changed(&mut state, [(root_config, ChangeKind::Modified)]);
+        let after = state.db.diagnostics_configs();
+        assert!(after[0].1 != before[0].1, "the first config did not change");
+        assert!(after[1..] == before[1..], "an unaffected config changed");
+        assert_eq!(state.internal_changes, changes + 1);
+    }
+
+    /// A client may name a workspace through a symlink. Its ancestor
+    /// configuration applies to files stored under the canonical VFS root.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_symlinked_workspace_uses_the_clients_config_ancestors() {
+        let workspace = tempfile::tempdir().unwrap();
+        let physical = workspace.path().join("physical/project");
+        let logical = workspace.path().join("logical/project");
+        std::fs::create_dir_all(&physical).unwrap();
+        std::fs::create_dir_all(logical.parent().unwrap()).unwrap();
+        std::os::unix::fs::symlink(&physical, &logical).unwrap();
+        let config = logical.parent().unwrap().join(".vlie.toml");
+        std::fs::write(&config, "[lint.rules]\nJ50001 = \"off\"\n").unwrap();
+        let first = workspace.path().join("first");
+        std::fs::create_dir_all(&first).unwrap();
+        let mut state = ServerState::for_test();
+        state.roots = vec![first, logical];
+        assert!(state.reload_project_configs(|_| true));
+        let file = Vfs::canonical_path(&physical.join("A.java"));
+        let kind = vlie_common::DiagnosticKind::UnusedImport;
+        let level = |state: &ServerState| {
+            vlie_salsa::diagnostics_config_for_path(&state.db, &file)
+                .unwrap()
+                .resolve_severity(&state.db, kind, kind.default_severity())
+        };
+        assert_eq!(level(&state), None);
+        std::fs::write(&config, "[lint.rules]\nJ50001 = \"warning\"\n").unwrap();
+        files_changed(&mut state, [(config, ChangeKind::Modified)]);
+        assert_eq!(level(&state), Some(vlie_common::Severity::Warning));
     }
 
     #[test]

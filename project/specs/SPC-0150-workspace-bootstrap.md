@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states:
   [
     REQ-1110,
@@ -37,11 +37,22 @@ states:
 
 ## Scope
 
-This specification defines how a workspace on disk is discovered, scanned, and installed as Salsa inputs in `vlie-workspace`: project detection, source-root union and deduplication, multi-compilation views, module and compiler-option assignment, source-path handling, classpath-incomplete gating, target-version configuration, and classpath/toolchain wiring. Incremental change application after bootstrap is specified in SPC-0140, and project sync model schemas live in SPC-0160.
+This specification defines how a workspace on disk is discovered,
+scanned, and installed as Salsa inputs in `vlie-workspace`: project
+detection, source-root union and deduplication, multi-compilation views,
+module and compiler-option assignment, source-path handling,
+classpath-incomplete gating, target-version configuration, and
+classpath/toolchain wiring. Incremental change application after
+bootstrap is specified in SPC-0140, and project sync model schemas live
+in SPC-0160.
 
 ## Boundary
 
-`vlie-workspace` sits as the bridge layer above `vlie-vfs`, `vlie-salsa`, and `vlie-project` so `vlie-vfs` and `vlie-salsa` remain independent (REQ-1000). It exposes a two-phase scan-and-apply pipeline so callers can perform filesystem and archive I/O off the Salsa database thread, alongside synchronous convenience wrappers:
+`vlie-workspace` sits as the bridge layer above `vlie-vfs`,
+`vlie-salsa`, and `vlie-project` so `vlie-vfs` and `vlie-salsa` remain
+independent (REQ-1000). It exposes a two-phase scan-and-apply pipeline
+so callers can perform filesystem and archive I/O off the Salsa database
+thread, alongside synchronous convenience wrappers:
 
 | Entry point                                                             | Phase                 | Effect                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------------------------------------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -58,11 +69,31 @@ This specification defines how a workspace on disk is discovered, scanned, and i
 | `apply_validated_changes`                                               | Incremental update    | `apply_disk_changes` followed, when a file arrived or left or an edit may have formed or broken a group of copies that decode to the same text, by `reconcile_membership` over a fresh `Discovery`, for a caller with no main loop, such as `vlie check --watch`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `discover_sources` / `DiscoveredWorkspace::source_files`                | Off-loop scan         | The source files `discover_workspace` would index under each root, after its pruning and deduplication of files that decode alike, as the background scanner's discovery walk (SPC-0140).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-`vlie check`, `vlie fmt`, and `vlie lsp` run this bootstrap pipeline on startup and after `vlie sync`, populating the Salsa workspace with every recognized Java and Kotlin source file of the detected project (REQ-8723). `vlie-workspace` reads only files on disk (`.vlie/project.json`, `.vlie.toml`, source files, and archives) and never spawns Gradle, Maven, or build wrapper scripts; any pre-answer build sync runs beforehand through `vlie_project::ensure_model_current` under the workspace trust gate (`SPC-0160`). Both `apply_workspace_scan` and `apply_classpath` merge across multiple workspace roots so multi-root LSP workspaces accumulate files, modules, compilations, and classpath entries cleanly.
+`vlie check`, `vlie fmt`, and `vlie lsp` run this bootstrap pipeline on
+startup and after `vlie sync`, populating the Salsa workspace with every
+recognized Java and Kotlin source file of the detected project
+(REQ-8723). `vlie-workspace` reads only files on disk
+(`.vlie/project.json`, `.vlie.toml`, source files, and archives) and
+never spawns Gradle, Maven, or build wrapper scripts; any pre-answer
+build sync runs beforehand through `vlie_project::ensure_model_current`
+under the workspace trust gate (`SPC-0160`). Both `apply_workspace_scan`
+and `apply_classpath` merge across multiple workspace roots so
+multi-root LSP workspaces accumulate files, modules, compilations, and
+classpath entries cleanly.
 
 ## Behaviour
 
-Bootstrap walks each compilation’s `kmp_depends_on` graph and includes inherited source roots once. Shared files have a view in the declaring source set and each refining compilation. A refining view reads the file in its compilation's own context, its classpath, language settings and `actual` classes, and declares nothing: the declaring source set's view names every declaration (`SPC-0700`). A declaration's signature therefore resolves against the declaring source set's class path, whichever compilation reads it (`SPC-0720`). A Common view omits the JDK platform. Friend access runs from the requesting compilation to the named friend and does not imply the reverse edge. Compilation Kotlin arguments take precedence over module defaults.
+Bootstrap walks each compilation’s `kmp_depends_on` graph and includes
+inherited source roots once. Shared files have a view in the declaring
+source set and each refining compilation. A refining view reads the file
+in its compilation's own context, its classpath, language settings and
+`actual` classes, and declares nothing: the declaring source set's view
+names every declaration (`SPC-0700`). A declaration's signature
+therefore resolves against the declaring source set's class path,
+whichever compilation reads it (`SPC-0720`). A Common view omits the JDK
+platform. Friend access runs from the requesting compilation to the
+named friend and does not imply the reverse edge. Compilation Kotlin
+arguments take precedence over module defaults.
 
 ```mermaid
 flowchart LR
@@ -74,97 +105,457 @@ flowchart LR
 
 ### Source-root union and deduplication
 
-`resolve_modules` (`crates/vlie-workspace/src/bootstrap.rs`) unions up to three sources of source roots in priority order, with first writer winning for per-path metadata (`path_versions`, `path_modules`, `path_compilations`, `path_placements`):
+`resolve_modules` (`crates/vlie-workspace/src/bootstrap.rs`) unions up
+to three sources of source roots in priority order, with first writer
+winning for per-path metadata (`path_versions`, `path_modules`,
+`path_compilations`, `path_placements`):
 
-1. **Synced project model (`.vlie/project.json`)**: Uses the build tool's resolved modules, source roots (filtering out resource roots with `language: None`), per-root exclude patterns, per-compilation flags, and declared generated-source roots (such as `target/generated-sources/`), so generated sources are indexed like any other source root (REQ-7421).
-2. **Convention detection**: Falls back to `vlie_project::detect_project` (Gradle/Maven build layout heuristics) when no synced model exists or the synced model lists no source roots; falls back further to walking `workspace_root` directly when no build files exist.
-3. **Unconditional catch-all**: Always walks `workspace_root` last (skipping build/VCS output directories) so partial syncs or unrecognized layouts never drop recognized Java or Kotlin files (REQ-1110). Even in unsynced workspaces, `crates/vlie-vfs/src/exclusion.rs` lets `vlie_common::GENERATED_SOURCE_DIRS` (`target/generated-sources/`, `target/generated-test-sources/`, `build/generated/`, `build/generated-src/`) override the built-in `target/` and `build/` exclusions so generated sources are indexed.
+1. **Synced project model (`.vlie/project.json`)**: Uses the build
+   tool's resolved modules, source roots (filtering out resource roots
+   with `language: None`), per-root exclude patterns, per-compilation
+   flags, and declared generated-source roots (such as
+   `target/generated-sources/`), so generated sources are indexed like
+   any other source root (REQ-7421).
+2. **Convention detection**: Falls back to
+   `vlie_project::detect_project` (Gradle/Maven build layout heuristics)
+   when no synced model exists or the synced model lists no source
+   roots; falls back further to walking `workspace_root` directly when
+   no build files exist.
+3. **Unconditional catch-all**: Always walks `workspace_root` last
+   (skipping build/VCS output directories) so partial syncs or
+   unrecognized layouts never drop recognized Java or Kotlin files
+   (REQ-1110). Even in unsynced workspaces,
+   `crates/vlie-vfs/src/exclusion.rs` lets
+   `vlie_common::GENERATED_SOURCE_DIRS` (`target/generated-sources/`,
+   `target/generated-test-sources/`, `build/generated/`,
+   `build/generated-src/`) override the built-in `target/` and `build/`
+   exclusions so generated sources are indexed.
 
-To avoid indexing republished copies of the same file (for example, Guava's `LocalCache.java` under `guava/src` and multiple `guava-gwt/target/` directories), discovery deduplicates identical files using a 64-bit hash of the decoded content that `vlie_vfs::DiskReader::read` returns with each root's encoding, with the file's undecodable byte record, so `vlie-workspace` never reads source text from the filesystem itself (`earlier_copy_owner`, REQ-1008, REQ-7029):
+To avoid indexing republished copies of the same file (for example,
+Guava's `LocalCache.java` under `guava/src` and multiple
+`guava-gwt/target/` directories), discovery deduplicates identical files
+using a 64-bit hash of the decoded content that
+`vlie_vfs::DiskReader::read` returns with each root's encoding, with the
+file's undecodable byte record, so `vlie-workspace` never reads source
+text from the filesystem itself (`earlier_copy_owner`, REQ-1008,
+REQ-7029):
 
-- The hash key mixes the decoded content with the parent directory when the filename is `module-info.java` and with the module's `JavaModulePlacement` (`SourcePath` or `Patch`), so identical descriptors in distinct `--module-source-path` or `--patch-module` directories are preserved (REQ-1117).
-- Unreadable files are treated as new so I/O failures surface downstream rather than silently dropping files.
-- The scan records each kept file a copy was left out for (`WorkspaceScan::copy_keepers`), and `apply_workspace_scan` stores them in `Workspace::copy_keepers`, an input no query reads: an edit to a kept file may end the match and bring its copy back, so `apply_disk_changes` asks for a reconciliation when one changes (`SPC-0140`).
-- A file over the VFS size limit is left out of the scan by its size before it is read (`DiskReader::fits`), and `apply_workspace_scan` interns no file whose read reports it over the limit or fails, so an oversized file never gets a `FileId` (`REQ-1089`).
-- The walk records each directory it couldn't read for a reason other than the directory's absence (`WorkspaceScan::unread`, `Discovery::leaves_unknown`). What lies under one is unknown, not gone, so a reconciliation keeps the members it holds and leaves its arrivals waiting (`REQ-8266`).
-- A duplicate is skipped only when `shares_copy` confirms the current compilation can safely rely on the keeper's copy: either side has no compilation (catch-all or unstated edges), or the current compilation reaches the keeper in the compilation dependency graph and every direct dependent of the current compilation also directly depends on the keeper (preserving 1-hop visibility).
+- The hash key mixes the decoded content with the parent directory when
+  the filename is `module-info.java` and with the module's
+  `JavaModulePlacement` (`SourcePath` or `Patch`), so identical
+  descriptors in distinct `--module-source-path` or `--patch-module`
+  directories are preserved (REQ-1117).
+- Unreadable files are treated as new so I/O failures surface downstream
+  rather than silently dropping files.
+- `WorkspaceScan::model_fingerprint` captures the loaded project model
+  and convention roots for the salted persistent workspace store
+  (SPC-0175). `BootstrapReport` carries the same fingerprint to the
+  batch and benchmark callers, and the language server uses it on the
+  background scan.
+- The scan records each kept file a copy was left out for
+  (`WorkspaceScan::copy_keepers`), and `apply_workspace_scan` stores
+  them in `Workspace::copy_keepers`, an input no query reads: an edit to
+  a kept file may end the match and bring its copy back, so
+  `apply_disk_changes` asks for a reconciliation when one changes
+  (`SPC-0140`).
+- A file over the VFS size limit is left out of the scan by its size
+  before it is read (`DiskReader::fits`), and `apply_workspace_scan`
+  interns no file whose read reports it over the limit or fails, so an
+  oversized file never gets a `FileId` (`REQ-1089`).
+- The walk records each directory it couldn't read for a reason other
+  than the directory's absence (`WorkspaceScan::unread`,
+  `Discovery::leaves_unknown`). What lies under one is unknown, not
+  gone, so a reconciliation keeps the members it holds and leaves its
+  arrivals waiting (`REQ-8266`).
+- A duplicate is skipped only when `shares_copy` confirms the current
+  compilation can safely rely on the keeper's copy: either side has no
+  compilation (catch-all or unstated edges), or the current compilation
+  reaches the keeper in the compilation dependency graph and every
+  direct dependent of the current compilation also directly depends on
+  the keeper (preserving 1-hop visibility).
 
 ### Multi-compilation views and module assignment
 
-`apply_workspace_scan` populates the workspace, module, and compilation Salsa inputs from the resolved roots:
+`apply_workspace_scan` populates the workspace, module, and compilation
+Salsa inputs from the resolved roots:
 
-- **`Workspace`**: Stores `Workspace { files: Arc<[FileId]> }` in deterministic discovery order, accessed through `Db::workspace` and installed via `Db::set_workspace`. Deterministic ordering ensures earlier declarations win within the same visibility rank.
-- **`ModuleAssignments`**: An additive standalone Salsa singleton modeled on `LanguageVersions` rather than extending unpopulated `vlie_salsa::SourceRoot` or `ProjectConfig` scaffolding. It maps each `FileId` to its module ID (the synced module's `id` or a convention module's root directory), records inter-module `dependencies` edges, and stores `declared_modules` (REQ-6964). In `apply_workspace_scan`, `path_modules` entries resolve through `vfs.lookup(path)` rather than matching canonicalized `vfs.file_path(file_id)` so `ModuleAssignments` never silently ends up empty and leaves cross-module checks inert. Files discovered only by the catch-all remain unassigned (REQ-1111). Sealed-type hierarchy checks use this map to verify same-module inheritors (REQ-7904). Revisit this standalone singleton if a unified project-model Salsa input supersedes the parallel per-concern singletons (`ModuleAssignments`, `FileCompilations`, `LanguageVersions`, `CompilerOptions`), or if cross-module analyses need richer graph structure beyond file-to-module membership and `dependencies`/`declared_modules` maps.
-- **Own-project dependency**: A module dependency on the module itself (a `module_deps` entry whose id is the module's) gives each compilation in that entry's scope an edge to the module's named compilation, `main` by default, when the module has a compilation of that name. A compilation never gets an edge to itself.
-- **`FileCompilations`**: Maps each `SourceFile` (`FileId`) to at most one `CompilationId` (`(module, compilation)`) and records each compilation's archive list, intra-module `depends_on` edges, platform archive, and `--patch-module` archives (`PatchArchive { module, path }`).
-- **Secondary compilation views**: When multiple compilations share a physical source root (for example, a Kotlin Multiplatform common source set or a root compiled under two tasks or multi-release variants), the first compilation owns the primary `FileId` and each subsequent compilation receives a distinct secondary `FileId`/`SourceFile` view via `Vfs::add_view`, with its own `CompilationId`, `TargetVersions`, and `ModulePlacement`. Modeling shared roots as per-compilation views avoids threading `CompilationId` through query call sites, maintaining separate Salsa databases, or unioning classpaths (which would hide target-specific errors). Views of a Kotlin Multiplatform source set share the identities of its declarations, while two compilations that share a root and refine no common owner of it each declare its classes. `ClasspathInput` remains a single ordered pool across compilations so each library class has one `TypeId`. Revisit this per-file compilation view design if single-compilation workspace benchmark overhead exceeds 5%.
-- **Unknown-module semantics**: Module-comparing diagnostics treat an unknown or unassigned module as non-firing (REQ-1112): `K14036 SealedInheritorInDifferentModule` fires only when both sides resolve to different known modules, and `J05001 DuplicateClass` treats two declarations as belonging to the same compilation unless they carry different known compilations or, when either lacks a compilation, different known modules.
-- **Scoped type visibility**: `vlie-def` scopes declaration visibility by module dependencies and compilation edges recorded in `ModuleAssignments` and `FileCompilations`. Unassigned catch-all files and modules without complete dependency edges (`deps: None`) fall back to workspace-wide visibility.
-- **Generated-source provenance (`REQ-7423`)**: `apply_workspace_scan` records synced source roots marked `generated: true` in `ModuleAssignments::generated_roots`, and `ModuleAssignments::is_declared_generated` tells whether one of them holds a file. `vlie_salsa::is_generated(db, source)` (a memoized query over the file's path and `generated_roots`) is true for such a file and for a file under a conventional generated-source directory (`vlie_common::is_generated_source_path`), so unsynced workspaces classify the same layouts. The directories are matched below the workspace root: `apply_workspace_scan` records each canonical root in `ModuleAssignments::workspace_roots`, `ModuleAssignments::below_workspace_root` strips the outermost one that holds the path, and a workspace checked out under such a directory is therefore not generated for that. A path outside every root is matched whole. `vlie_salsa::source_origin(db, file)` gives `SourceOrigin::Generated` or `Written`. Provenance is per path, so every compilation view of a file agrees, and a file that arrives after bootstrap under a generated root is classified on arrival. Editor services (rename) refuse a generated declaration through `is_generated`.
-- **Three tiers**: a generated file is indexed (item tree, type index, resolution) and analyzed like any source file; its non-configurable compiler errors are always reported; its configurable diagnostics, lints and compiler warnings, run only where `[lint].generated` is on (`SPC-0250`, `SPC-0770`). Compilation-wide diagnostics and class-file diagnostics have no source owner, so their checks take no file's provenance. `-Werror`'s `J33002` follows the warnings the compilation reports, so a warning that is off in a generated file does not raise it (`SPC-1833`).
+- **`Workspace`**: Stores `Workspace { files: Arc<[FileId]> }` in
+  deterministic discovery order, accessed through `Db::workspace` and
+  installed via `Db::set_workspace`. Deterministic ordering ensures
+  earlier declarations win within the same visibility rank.
+- **`ModuleAssignments`**: An additive standalone Salsa singleton
+  modeled on `LanguageVersions` rather than extending unpopulated
+  `vlie_salsa::SourceRoot` or `ProjectConfig` scaffolding. It maps each
+  `FileId` to its module ID (the synced module's `id` or a convention
+  module's root directory), records inter-module `dependencies` edges,
+  and stores `declared_modules` (REQ-6964). In `apply_workspace_scan`,
+  `path_modules` entries resolve through `vfs.lookup(path)` rather than
+  matching canonicalized `vfs.file_path(file_id)` so `ModuleAssignments`
+  never silently ends up empty and leaves cross-module checks inert.
+  Files discovered only by the catch-all remain unassigned (REQ-1111).
+  Sealed-type hierarchy checks use this map to verify same-module
+  inheritors (REQ-7904). Revisit this standalone singleton if a unified
+  project-model Salsa input supersedes the parallel per-concern
+  singletons (`ModuleAssignments`, `FileCompilations`,
+  `LanguageVersions`, `CompilerOptions`), or if cross-module analyses
+  need richer graph structure beyond file-to-module membership and
+  `dependencies`/`declared_modules` maps.
+- **Own-project dependency**: A module dependency on the module itself
+  (a `module_deps` entry whose id is the module's) gives each
+  compilation in that entry's scope an edge to the module's named
+  compilation, `main` by default, when the module has a compilation of
+  that name. A compilation never gets an edge to itself.
+- **`FileCompilations`**: Maps each `SourceFile` (`FileId`) to at most
+  one `CompilationId` (`(module, compilation)`) and records each
+  compilation's archive list, intra-module `depends_on` edges, platform
+  archive, and `--patch-module` archives
+  (`PatchArchive { module, path }`).
+- **Secondary compilation views**: When multiple compilations share a
+  physical source root (for example, a Kotlin Multiplatform common
+  source set or a root compiled under two tasks or multi-release
+  variants), the first compilation owns the primary `FileId` and each
+  subsequent compilation receives a distinct secondary
+  `FileId`/`SourceFile` view via `Vfs::add_view`, with its own
+  `CompilationId`, `TargetVersions`, and `ModulePlacement`. Modeling
+  shared roots as per-compilation views avoids threading `CompilationId`
+  through query call sites, maintaining separate Salsa databases, or
+  unioning classpaths (which would hide target-specific errors). Views
+  of a Kotlin Multiplatform source set share the identities of its
+  declarations, while two compilations that share a root and refine no
+  common owner of it each declare its classes. `ClasspathInput` remains
+  a single ordered pool across compilations so each library class has
+  one `TypeId`. Revisit this per-file compilation view design if
+  single-compilation workspace benchmark overhead exceeds 5%.
+- **Unknown-module semantics**: Module-comparing diagnostics treat an
+  unknown or unassigned module as non-firing (REQ-1112):
+  `K14036 SealedInheritorInDifferentModule` fires only when both sides
+  resolve to different known modules, and `J05001 DuplicateClass` treats
+  two declarations as belonging to the same compilation unless they
+  carry different known compilations or, when either lacks a
+  compilation, different known modules.
+- **Scoped type visibility**: `vlie-def` scopes declaration visibility
+  by module dependencies and compilation edges recorded in
+  `ModuleAssignments` and `FileCompilations`. Unassigned catch-all files
+  and modules without complete dependency edges (`deps: None`) fall back
+  to workspace-wide visibility.
+- **Generated-source provenance (`REQ-7423`)**: `apply_workspace_scan`
+  records synced source roots marked `generated: true` in
+  `ModuleAssignments::generated_roots`, and
+  `ModuleAssignments::is_declared_generated` tells whether one of them
+  holds a file. `vlie_salsa::is_generated(db, source)` (a memoized query
+  over the file's path and `generated_roots`) is true for such a file
+  and for a file under a conventional generated-source directory
+  (`vlie_common::is_generated_source_path`), so unsynced workspaces
+  classify the same layouts. The directories are matched below the
+  workspace root: `apply_workspace_scan` records each canonical root in
+  `ModuleAssignments::workspace_roots`,
+  `ModuleAssignments::below_workspace_root` strips the outermost one
+  that holds the path, and a workspace checked out under such a
+  directory is therefore not generated for that. A path outside every
+  root is matched whole. `vlie_salsa::source_origin(db, file)` gives
+  `SourceOrigin::Generated` or `Written`. Provenance is per path, so
+  every compilation view of a file agrees, and a file that arrives after
+  bootstrap under a generated root is classified on arrival. Editor
+  services (rename) refuse a generated declaration through
+  `is_generated`.
+- **Three tiers**: a generated file is indexed (item tree, type index,
+  resolution) and analyzed like any source file; its non-configurable
+  compiler errors are always reported; its configurable diagnostics,
+  lints and compiler warnings, run only where `[lint].generated` is on
+  (`SPC-0250`, `SPC-0770`). Compilation-wide diagnostics and class-file
+  diagnostics have no source owner, so their checks take no file's
+  provenance. `-Werror`'s `J33002` follows the warnings the compilation
+  reports, so a warning that is off in a generated file does not raise
+  it (`SPC-1833`).
 
-Gold fixtures specify explicit module assignments via a `// MODULE: <id>` directive following a `// ===== file: ... =====` header.
+Gold fixtures specify explicit module assignments via a
+`// MODULE: <id>` directive following a `// ===== file: ... =====`
+header.
 
 ### Source path
 
-`ProjectConfig` omits a dedicated `source_path` field: `-sourcepath` and `--source-path` live in `java_compiler_args` as `JavacOptions::source_path`, distinguishing `None` (option absent) from `Some(vec![])` (empty option value). When a synced module's `javac` options specify `-sourcepath` or `--source-path`, `JavacOptions` resolves each entry against the module directory. After walking all compiled source roots and before running the catch-all, bootstrap walks each source-path entry and admits any Java file not already claimed by a compiled root:
+`ProjectConfig` omits a dedicated `source_path` field: `-sourcepath` and
+`--source-path` live in `java_compiler_args` as
+`JavacOptions::source_path`, distinguishing `None` (option absent) from
+`Some(vec![])` (empty option value). When a synced module's `javac`
+options specify `-sourcepath` or `--source-path`, `JavacOptions`
+resolves each entry against the module directory. After walking all
+compiled source roots and before running the catch-all, bootstrap walks
+each source-path entry and admits any Java file not already claimed by a
+compiled root:
 
-- The file is added to the workspace after compiled files (so compiled declarations take precedence), assigned to its module, and assigned to no compilation.
-- The `SourcePaths` Salsa input records both the set of source-path files and each module's logical source-path roots (REQ-9509).
-- Source-path files resolve as types for the module's compiled files — including types declared under a package or name mismatched to their file path (for example, `q.A` in `p/A.java`).
-- Source-path files emit no diagnostics in `all_diagnostics` (including cases where `javac` under default `-implicit:class` attributes them), are excluded from `J05001` and `J05003` duplicate checks, and contribute no descriptors to `module_graph`: a `module-info.java` at a source-path root triggers `J25047`, while compiled files remain in the unnamed module for access checks.
+- The file is added to the workspace after compiled files (so compiled
+  declarations take precedence), assigned to its module, and assigned to
+  no compilation.
+- The `SourcePaths` Salsa input records both the set of source-path
+  files and each module's logical source-path roots (REQ-9509).
+- Source-path files resolve as types for the module's compiled files —
+  including types declared under a package or name mismatched to their
+  file path (for example, `q.A` in `p/A.java`).
+- Source-path files emit no diagnostics in `all_diagnostics` (including
+  cases where `javac` under default `-implicit:class` attributes them),
+  are excluded from `J05001` and `J05003` duplicate checks, and
+  contribute no descriptors to `module_graph`: a `module-info.java` at a
+  source-path root triggers `J25047`, while compiled files remain in the
+  unnamed module for access checks.
 
 ### Classpath-incomplete and default-build gating
 
-- **`ClasspathCompleteness`**: A Salsa input tracked via `VlieDatabase::handles`, marks files owned by the catch-all and files owned by convention-detected Maven or Gradle modules when the workspace has no loadable synced model. The same root claims classify files admitted after the initial scan. Membership merges across workspace roots and is recomputed on re-index, so files claimed by a synced module, including a nested build (REQ-9762), regain full classpath diagnostics. At the shared diagnostic emission boundary in `vlie_analysis::all_diagnostics_inner`, only the 12 unresolved-symbol and import diagnostics (`UnresolvedImport`, `PackageDoesNotExist`, `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`, `UnresolvedName`, `UnresolvedMethod`, `UnresolvedField`, `UnresolvedTypeRef`, `KUnresolvedImport`, `KUnresolvedTypeRef`, `KUnresolvedReference`, `KUnresolvedReferenceWrongReceiver`) are suppressed identically across `vlie check` and `vlie lsp` (REQ-1113, REQ-1115), while syntax, structural, and intra-file semantic diagnostics plus navigation and outline remain active (REQ-1114). Keeping catch-all files rather than excluding them preserves navigation and local checks for partial syncs and unrecognized layouts (REQ-1110), accepting the trade-off that genuine unresolved references in classpath-incomplete files go unreported.
-- **Configuration advisories:** `J33061` reports the number of classpath-incomplete source files per workspace root. `J33062` reports missing JVM JDK or Kotlin stdlib libraries once per workspace, aggregating all affected compilations. Both are compilation-level warnings (SPC-1833, REQ-7514). Workspace scans record the root build descriptor and convention module descriptors when present, preferring the synced model’s build system for the root descriptor and allowing configuration warnings to be reported there before a build is synced.
-- **`DefaultBuild` interaction**: When a workspace has a synced project model, files not claimed by any synced module (including catch-all-only files) are also placed in `DefaultBuild::unbuilt` (REQ-9760). In `vlie_analysis::all_diagnostics_inner`, `ClasspathCompleteness` filters the unresolved-symbol and missing-import-target kinds first, and `DefaultBuild` then drops remaining default-`Error` diagnostics (retaining warnings only). In an unsynced workspace, only `ClasspathCompleteness` applies, so syntax, structural, and non-classpath semantic errors remain active alongside warnings.
+- **`ClasspathCompleteness`**: A Salsa input tracked via
+  `VlieDatabase::handles`, marks files owned by the catch-all and files
+  owned by convention-detected Maven or Gradle modules when the
+  workspace has no loadable synced model. The same root claims classify
+  files admitted after the initial scan. Membership merges across
+  workspace roots and is recomputed on re-index, so files claimed by a
+  synced module, including a nested build (REQ-9762), regain full
+  classpath diagnostics. At the shared diagnostic emission boundary in
+  `vlie_analysis::all_diagnostics_inner`, only the 12 unresolved-symbol
+  and import diagnostics (`UnresolvedImport`, `PackageDoesNotExist`,
+  `StaticImportNotFromClassOrInterface`, `UnresolvedQualifierSegment`,
+  `UnresolvedName`, `UnresolvedMethod`, `UnresolvedField`,
+  `UnresolvedTypeRef`, `KUnresolvedImport`, `KUnresolvedTypeRef`,
+  `KUnresolvedReference`, `KUnresolvedReferenceWrongReceiver`) are
+  suppressed identically across `vlie check` and `vlie lsp` (REQ-1113,
+  REQ-1115), while syntax, structural, and intra-file semantic
+  diagnostics plus navigation and outline remain active (REQ-1114).
+  Keeping catch-all files rather than excluding them preserves
+  navigation and local checks for partial syncs and unrecognized layouts
+  (REQ-1110), accepting the trade-off that genuine unresolved references
+  in classpath-incomplete files go unreported.
+- **Configuration advisories:** `J33061` reports the number of
+  classpath-incomplete source files per workspace root. `J33062` reports
+  missing JVM JDK or Kotlin stdlib libraries once per workspace,
+  aggregating all affected compilations. Both are compilation-level
+  warnings (SPC-1833, REQ-7514). Workspace scans record the root build
+  descriptor and convention module descriptors when present, preferring
+  the synced model’s build system for the root descriptor and allowing
+  configuration warnings to be reported there before a build is synced.
+- **`DefaultBuild` interaction**: When a workspace has a synced project
+  model, files not claimed by any synced module (including
+  catch-all-only files) are also placed in `DefaultBuild::unbuilt`
+  (REQ-9760). In `vlie_analysis::all_diagnostics_inner`,
+  `ClasspathCompleteness` filters the unresolved-symbol and
+  missing-import-target kinds first, and `DefaultBuild` then drops
+  remaining default-`Error` diagnostics (retaining warnings only). In an
+  unsynced workspace, only `ClasspathCompleteness` applies, so syntax,
+  structural, and non-classpath semantic errors remain active alongside
+  warnings.
 
 ### Target language versions, compiler options, and configuration
 
-- **`LanguageVersions`**: `apply_workspace_scan` records per-file `TargetVersions` (Java version, `--release` flag, `--enable-preview`, `-XDforcePreview`, compiler JDK version, and Kotlin version) only where a root's versions differ from the workspace's `default_versions`. `apply_language_versions` (`config.rs`) overlays `[project]` defaults from `.vlie.toml` so unoverridden files inherit workspace configuration.
-- **`CompilerOptions`**: Stores per-module (`by_module`) and per-compilation (`by_compilation`) parsed `JavacOptions`, build descriptors, and fingerprinted annotation-processor archives (`processor_archives`, fingerprinted across both module-level and compilation-level options). Every module of a project model has a `by_module` entry, parsed from its `compiler.java_compiler_args` or empty where the model records none, so it is a build module whose compilations keep their own level, compiler, and build descriptor. Entries in `CompilerOptions::by_compilation` are populated only when a compilation has its own `java_compiler_args`, a Gradle-inferred module path, or missing manifest `Class-Path` entries. Per-compilation options receive `--system` from that compilation's own toolchain JDK when targeting Java 9 or later against a non-workspace toolchain (REQ-9985), and resolve relative `-processorpath` entries against the owning build module's directory (`module_dir`). Bootstrap resolves build descriptors against the canonical workspace root when available and records unpinned Maven and Gradle compilers separately from the JDK used to read class files.
-- **Gradle module-path inference (REQ-6962)**: Mirrors Gradle 7+ `JavaCompile`'s default `modularity.inferModulePath` behavior, which Gradle does not expose in task compiler arguments (Maven builds are untouched because `maven-compiler-plugin` emits explicit `--module-path`). When `config.build_system == Some("gradle")`, a compilation has a `module-info.java` at the root of any of its `source_roots`, and its parsed `JavacOptions::module_path` is empty, bootstrap infers `JavacOptions::module_path` from the compilation's classpath entries in classpath order via `vlie_stubs::declared_archive_module`. Only entries declaring a module are kept: an archive or class directory holding `module-info.class` (at root, or under `META-INF/versions/N/` for a multi-release archive) or an archive with manifest attribute `Automatic-Module-Name`; plain archives whose automatic module name comes solely from the filename stay on the classpath. When inference yields a non-empty module path for a compilation without its own `java_compiler_args`, bootstrap creates a per-compilation entry in `CompilerOptions::by_compilation` and excludes inferred module-path entries from manifest `Class-Path` missing-entry checks (`missing_manifest_class_path`). All downstream readers (`module_graph`, `J33021` option checks, and archive ranking) read `JavacOptions::module_path` rather than re-inferring. Gradle builds setting `modularity.inferModulePath = false` without explicit `--module-path` are still inferred because sync does not record that property, and generated `module-info.java` files absent from disk before a build are not detected.
-- **`ModulePlacements`**: Stores JPMS `SourcePath` and `--patch-module` placements per `FileId`. Explicit `ModuleConfig::java_module` entries take precedence; when `ModuleConfig::java_module` states no placement, `root_module_placement` derives `ModulePlacement::Patch { name }` from the build module's `JavacOptions::patch_modules` (`--patch-module <module>=<dir>(:<dir>)*` in `java_compiler_args`, resolved against the workspace root) (REQ-6796). `ModulePlacement::SourcePath` comes exclusively from `ModuleConfig::java_module` or the gold harness (`--module-source-path` directory patterns do not derive placements), and `--patch-module` options inside `@argfile` arguments are not read from `java_compiler_args`.
-- **`ExternalDiagnostics`**: Stores captured `javac` diagnostics and processor-generated class files from sync capture when present in `.vlie/`.
-- **Source paths** use the canonical root for both ordinary source roots and source-path entries. The walk skips nested symlinks, so it can reuse the path of each regular file without resolving every ancestor again during discovery.
-- **Encodings**: Registers each source root's `-encoding` as a `SourceEncoding` on `Vfs` before reading and interning files.
-- **Extensions**: `collect_extensions` / `apply_extensions` (`extensions.rs`) load Starlark scripts configured in `.vlie.toml` `[extensions]` into the `Extensions` Salsa input.
+- **`LanguageVersions`**: `apply_workspace_scan` records per-file
+  `TargetVersions` (Java version, `--release` flag, `--enable-preview`,
+  `-XDforcePreview`, compiler JDK version, and Kotlin version) only
+  where a root's versions differ from the workspace's
+  `default_versions`. `apply_language_versions` (`config.rs`) overlays
+  `[project]` defaults from `.vlie.toml` so unoverridden files inherit
+  workspace configuration.
+- **`CompilerOptions`**: Stores per-module (`by_module`) and
+  per-compilation (`by_compilation`) parsed `JavacOptions`, build
+  descriptors, and fingerprinted annotation-processor archives
+  (`processor_archives`, fingerprinted across both module-level and
+  compilation-level options). Every module of a project model has a
+  `by_module` entry, parsed from its `compiler.java_compiler_args` or
+  empty where the model records none, so it is a build module whose
+  compilations keep their own level, compiler, and build descriptor.
+  Entries in `CompilerOptions::by_compilation` are populated only when a
+  compilation has its own `java_compiler_args`, a Gradle-inferred module
+  path, or missing manifest `Class-Path` entries. Per-compilation
+  options receive `--system` from that compilation's own toolchain JDK
+  when targeting Java 9 or later against a non-workspace toolchain
+  (REQ-9985), and resolve relative `-processorpath` entries against the
+  owning build module's directory (`module_dir`). Bootstrap resolves
+  build descriptors against the canonical workspace root when available
+  and records unpinned Maven and Gradle compilers separately from the
+  JDK used to read class files.
+- **Gradle module-path inference (REQ-6962)**: Mirrors Gradle 7+
+  `JavaCompile`'s default `modularity.inferModulePath` behavior, which
+  Gradle does not expose in task compiler arguments (Maven builds are
+  untouched because `maven-compiler-plugin` emits explicit
+  `--module-path`). When `config.build_system == Some("gradle")`, a
+  compilation has a `module-info.java` at the root of any of its
+  `source_roots`, and its parsed `JavacOptions::module_path` is empty,
+  bootstrap infers `JavacOptions::module_path` from the compilation's
+  classpath entries in classpath order via
+  `vlie_stubs::declared_archive_module`. Only entries declaring a module
+  are kept: an archive or class directory holding `module-info.class`
+  (at root, or under `META-INF/versions/N/` for a multi-release archive)
+  or an archive with manifest attribute `Automatic-Module-Name`; plain
+  archives whose automatic module name comes solely from the filename
+  stay on the classpath. When inference yields a non-empty module path
+  for a compilation without its own `java_compiler_args`, bootstrap
+  creates a per-compilation entry in `CompilerOptions::by_compilation`
+  and excludes inferred module-path entries from manifest `Class-Path`
+  missing-entry checks (`missing_manifest_class_path`). All downstream
+  readers (`module_graph`, `J33021` option checks, and archive ranking)
+  read `JavacOptions::module_path` rather than re-inferring. Gradle
+  builds setting `modularity.inferModulePath = false` without explicit
+  `--module-path` are still inferred because sync does not record that
+  property, and generated `module-info.java` files absent from disk
+  before a build are not detected.
+- **`ModulePlacements`**: Stores JPMS `SourcePath` and `--patch-module`
+  placements per `FileId`. Explicit `ModuleConfig::java_module` entries
+  take precedence; when `ModuleConfig::java_module` states no placement,
+  `root_module_placement` derives `ModulePlacement::Patch { name }` from
+  the build module's `JavacOptions::patch_modules`
+  (`--patch-module <module>=<dir>(:<dir>)*` in `java_compiler_args`,
+  resolved against the workspace root) (REQ-6796).
+  `ModulePlacement::SourcePath` comes exclusively from
+  `ModuleConfig::java_module` or the gold harness
+  (`--module-source-path` directory patterns do not derive placements),
+  and `--patch-module` options inside `@argfile` arguments are not read
+  from `java_compiler_args`.
+- **`ExternalDiagnostics`**: Stores captured `javac` diagnostics and
+  processor-generated class files from sync capture when present in
+  `.vlie/`.
+- **Source paths** use the canonical root for both ordinary source roots
+  and source-path entries. The walk skips nested symlinks, so it can
+  reuse the path of each regular file without resolving every ancestor
+  again during discovery.
+- **Encodings**: Registers each source root's `-encoding` as a
+  `SourceEncoding` on `Vfs` before reading and interning files.
+- **Extensions**: `collect_extensions` / `apply_extensions`
+  (`extensions.rs`) load Starlark scripts configured in `.vlie.toml`
+  `[extensions]` into the `Extensions` Salsa input.
 
 ### Repository group identity
 
-`discover_common_dir` and `discover_repo_group` (`repo_group.rs`) name the Git repository a workspace root belongs to without starting `git`, so sibling worktrees of one repository share one `RepoGroupId`. From the canonical root and then each ancestor, discovery looks for a `.git` entry. On Unix it stops at a filesystem boundary; on other platforms it runs to the filesystem root.
+`discover_common_dir` and `discover_repo_group` (`repo_group.rs`) name
+the Git repository a workspace root belongs to without starting `git`,
+so sibling worktrees of one repository share one `RepoGroupId`. From the
+canonical root and then each ancestor, discovery looks for a `.git`
+entry. On Unix it stops at a filesystem boundary; on other platforms it
+runs to the filesystem root.
 
-- **`.git` directory**: A directory holding `HEAD`, `objects/` and `refs/` is the common directory. Any other `.git` directory is skipped and the walk continues, as `git` does.
-- **`.git` file**: Its first line, `gitdir: <path>`, is resolved against the directory holding the file; the path need not be UTF-8 on Unix. When `<gitdir>/commondir` exists, the common directory is the path it names, relative to `<gitdir>`; when it does not exist, `<gitdir>` itself is. An unreadable `commondir`, a malformed file, or a target that is not a Git directory ends the search with no repository. Linked worktrees thus share their repository's common directory, and a submodule has its own.
-- **No repository**: A root with no enclosing repository has no group. `repo_group_id` then gives it a group of its own, named by its canonical path.
-- **Id**: `RepoGroupId` is the BLAKE3 hash of the canonical common directory, shown as 64 lowercase hex digits. It is local to one machine.
-- **Cache path**: `RepoGroupId::cache_dir(cache_root)` and `vlie_common::repo_group_cache_dir` compute `<cache_root>/repos/<hex id>`. They only compute the path; nothing stores a cache there.
+- **`.git` directory**: A directory holding `HEAD`, `objects/` and
+  `refs/` is the common directory. Any other `.git` directory is skipped
+  and the walk continues, as `git` does.
+- **`.git` file**: Its first line, `gitdir: <path>`, is resolved against
+  the directory holding the file; the path need not be UTF-8 on Unix.
+  When `<gitdir>/commondir` exists, the common directory is the path it
+  names, relative to `<gitdir>`; when it does not exist, `<gitdir>`
+  itself is. An unreadable `commondir`, a malformed file, or a target
+  that is not a Git directory ends the search with no repository. Linked
+  worktrees thus share their repository's common directory, and a
+  submodule has its own.
+- **No repository**: A root with no enclosing repository has no group.
+  `repo_group_id` then gives it a group of its own, named by its
+  canonical path.
+- **Id**: `RepoGroupId` is the BLAKE3 hash of the canonical common
+  directory, shown as 64 lowercase hex digits. It is local to one
+  machine.
+- **Cache path**: `RepoGroupId::cache_dir(cache_root)` and
+  `vlie_common::repo_group_cache_dir` compute
+  `<cache_root>/repos/<hex id>`. They only compute the path; nothing
+  stores a cache there.
 
 ### Classpath and toolchain platforms
 
-`scan_classpath` assembles the `JarEntry` pool for `ClasspathInput`. The pool's order is the prefetch priority (`SPC-0740`): the JDK platform archives come first, then the Kotlin stdlib, then the dependencies in a stable order.
+`scan_classpath` assembles the `JarEntry` pool for `ClasspathInput`. The
+pool's order is the prefetch priority (`SPC-0740`): the JDK platform
+archives come first, then the Kotlin stdlib, then the dependencies in a
+stable order.
 
-1. **Workspace JDK**: Opens the detected JDK's `ct.sym` at the synced project's target release when available, or falls back to the detected JDK runtime image (`jrt` / `modules`).
-2. **Per-compilation `--release` views**: Loads additional `ct.sym` release views named by individual compilations. `ct.sym` views are never wired as `--system`.
-3. **Alternate toolchain JDKs**: For a compilation without `--release` whose toolchain specifies a JDK home of a different feature version than the detected JDK, `scan_classpath` attempts to open that JDK's runtime image first. When `check_jdk_readable` fails, `toolchain_platform` returns an `UnreadableToolchain { home: PathBuf, reason: String }` warning (deduplicated per toolchain `home`, printed as `warning: ...` by `vlie check`, and logged via `tracing::warn!` by `vlie lsp`) and falls back in order to the detected JDK's `ct.sym` at the compilation's `-source` level, else at the toolchain JDK's own `jdk_feature_version(home)`, else to the detected JDK's runtime image — never silently producing an empty platform or aborting bootstrap (REQ-6038, REQ-6039).
-4. **Libraries and patches**: Adds the Kotlin standard library, resolved dependency JARs (with `.with_sources` source JAR associations), unanalyzed module outputs, and `--patch-module` archive files (archive files only, resolved against the module directory via `patch_archives`). Each multi-release dependency or patch has one entry per distinct release its readers request. The release is the compilation's `--release` or, in its absence, the feature version of its toolchain JDK or detected host. Plain archives and class directories share one entry with `release: None` (SPC-0740). A Kotlin Multiplatform composite metadata archive has one entry per source set it holds, most specific first, each with the same path and content hash (SPC-0730).
+1. **Workspace JDK**: Opens the detected JDK's `ct.sym` at the synced
+   project's target release when available, or falls back to the
+   detected JDK runtime image (`jrt` / `modules`).
+2. **Per-compilation `--release` views**: Loads additional `ct.sym`
+   release views named by individual compilations. `ct.sym` views are
+   never wired as `--system`.
+3. **Alternate toolchain JDKs**: For a compilation without `--release`
+   whose toolchain specifies a JDK home of a different feature version
+   than the detected JDK, `scan_classpath` attempts to open that JDK's
+   runtime image first. When `check_jdk_readable` fails,
+   `toolchain_platform` returns an
+   `UnreadableToolchain { home: PathBuf, reason: String }` warning
+   (deduplicated per toolchain `home`, printed as `warning: ...` by
+   `vlie check`, and logged via `tracing::warn!` by `vlie lsp`) and
+   falls back in order to the detected JDK's `ct.sym` at the
+   compilation's `-source` level, else at the toolchain JDK's own
+   `jdk_feature_version(home)`, else to the detected JDK's runtime image
+   — never silently producing an empty platform or aborting bootstrap
+   (REQ-6038, REQ-6039).
+4. **Libraries and patches**: Adds the Kotlin standard library, resolved
+   dependency JARs (with `.with_sources` source JAR associations),
+   unanalyzed module outputs, and `--patch-module` archive files
+   (archive files only, resolved against the module directory via
+   `patch_archives`). Each multi-release dependency or patch has one
+   entry per distinct release its readers request. The release is the
+   compilation's `--release` or, in its absence, the feature version of
+   its toolchain JDK or detected host. Plain archives and class
+   directories share one entry with `release: None` (SPC-0740). A Kotlin
+   Multiplatform composite metadata archive has one entry per source set
+   it holds, most specific first, each with the same path and content
+   hash (SPC-0730).
 
 ### Kotlin Multiplatform metadata dependencies
 
-`kmp_metadata::kmp_source_sets` records, in `vlie_salsa::Compilation::kmp_source_sets`, the source sets of each composite metadata archive on a compilation's classpath that the compilation reads, most specific first. Only a compilation whose target is common records them. A platform compilation compiles against the platform artifacts its build resolves, and a composite archive declares none of them, so the platform compilation reads none of the archive's source sets.
+`kmp_metadata::kmp_source_sets` records, in
+`vlie_salsa::Compilation::kmp_source_sets`, the source sets of each
+composite metadata archive on a compilation's classpath that the
+compilation reads, most specific first. Only a compilation whose target
+is common records them. A platform compilation compiles against the
+platform artifacts its build resolves, and a composite archive declares
+none of them, so the platform compilation reads none of the archive's
+source sets.
 
-- **Depending platforms**: The platform compilations of a common compilation are the module's compilations that the project model marks `kmp_default_source_set` (SPC-0160), whose target is not common, and whose `kmp_depends_on` closure holds the common compilation. Only the default source set of a target compilation, such as `jvmMain`, `jsMain` or `androidDebug`, resolves dependencies of its own; a source set the build links into several compilations, such as `androidMain` under every Android variant, or an intermediate source set such as `jvmAndAndroidMain`, is not one. A visited set bounds the walk.
-- **Visible source sets**: Each archive's dependency record gives the library's `group:module`. For each depending platform, the variants its `kmp_variants` record names for that library feed `ProjectStructure::visible_source_sets` (SPC-0730). A platform whose record omits the library resolves it to no variant. A platform with no `kmp_variants` record is left out, so the recorded platforms decide; when no platform has a record, or the archive has no coordinates, the compilation reads the source sets that every published variant a consumer resolves on its own includes (SPC-0730).
-- The classpath scan opens each composite archive once to list its source sets, and the module sync opens each once more, through one `CompositeArchives` cache, to read its structure. An open reads only the archive's entry list and its structure document.
+- **Depending platforms**: The platform compilations of a common
+  compilation are the module's compilations that the project model marks
+  `kmp_default_source_set` (SPC-0160), whose target is not common, and
+  whose `kmp_depends_on` closure holds the common compilation. Only the
+  default source set of a target compilation, such as `jvmMain`,
+  `jsMain` or `androidDebug`, resolves dependencies of its own; a source
+  set the build links into several compilations, such as `androidMain`
+  under every Android variant, or an intermediate source set such as
+  `jvmAndAndroidMain`, is not one. A visited set bounds the walk.
+- **Visible source sets**: Each archive's dependency record gives the
+  library's `group:module`. For each depending platform, the variants
+  its `kmp_variants` record names for that library feed
+  `ProjectStructure::visible_source_sets` (SPC-0730). A platform whose
+  record omits the library resolves it to no variant. A platform with no
+  `kmp_variants` record is left out, so the recorded platforms decide;
+  when no platform has a record, or the archive has no coordinates, the
+  compilation reads the source sets that every published variant a
+  consumer resolves on its own includes (SPC-0730).
+- The classpath scan opens each composite archive once to list its
+  source sets, and the module sync opens each once more, through one
+  `CompositeArchives` cache, to read its structure. An open reads only
+  the archive's entry list and its structure document.
 
 ## Failure paths
 
-- **Unreadable project structure**: An archive whose project structure document is missing or malformed is not a composite archive to bootstrap. It has plain entries, and a malformed document fails the archive's index (SPC-0730).
-- **Missing or partial sync**: Source coverage is preserved because convention detection and the unconditional catch-all always run after `.vlie/project.json`. Loading the model never runs a build tool (REQ-8722).
-- **Malformed or newer model**: A `.vlie/project.json` that can't be read or parsed logs a `tracing` warning naming the error and suggesting `vlie sync --resync`, and bootstrap proceeds as unsynced, with convention detection and no synced classpath. A model whose `version` is newer than `PROJECT_CONFIG_VERSION` logs a warning naming both versions and loads with every field this Vlie knows (REQ-1127).
-- **Incomplete model**: A model with a non-empty `failed_builds` loads, logs a `tracing` warning listing each failed build's path and error, and returns it in `BootstrapReport::model_warning` for the caller to print (REQ-8661).
-- **Unlisted nested build reactors**: Files discovered only by the catch-all (such as an unlisted same-kind sub-build or a failed nested sync) have no dependency classpath beyond the JDK and Kotlin stdlib; `ClasspathCompleteness` suppresses unresolved-symbol noise on those files while retaining syntax and local semantic diagnostics.
-- **Unreadable toolchain JDK**: Returns a `ClasspathWarning::UnreadableToolchain { home, reason }` from `scan_classpath`, `apply_classpath`, and `bootstrap_classpath` and degrades cleanly through the `toolchain_platform` fallback chain without aborting bootstrap.
-- **Missing dependency archive**: Leaves the archive off `ClasspathInput` and returns a `ClasspathWarning::UnresolvedArchive` naming it, without aborting bootstrap.
-- **Undecodable source files**: Decoding errors recorded by `Vfs::disk_reader` are stored on the `SourceFile`'s `undecodable` field so downstream syntax and encoding diagnostics report them without panicking.
+- **Unreadable project structure**: An archive whose project structure
+  document is missing or malformed is not a composite archive to
+  bootstrap. It has plain entries, and a malformed document fails the
+  archive's index (SPC-0730).
+- **Missing or partial sync**: Source coverage is preserved because
+  convention detection and the unconditional catch-all always run after
+  `.vlie/project.json`. Loading the model never runs a build tool
+  (REQ-8722).
+- **Malformed or newer model**: A `.vlie/project.json` that can't be
+  read or parsed logs a `tracing` warning naming the error and
+  suggesting `vlie sync --resync`, and bootstrap proceeds as unsynced,
+  with convention detection and no synced classpath. A model whose
+  `version` is newer than `PROJECT_CONFIG_VERSION` logs a warning naming
+  both versions and loads with every field this Vlie knows (REQ-1127).
+- **Incomplete model**: A model with a non-empty `failed_builds` loads,
+  logs a `tracing` warning listing each failed build's path and error,
+  and returns it in `BootstrapReport::model_warning` for the caller to
+  print (REQ-8661).
+- **Unlisted nested build reactors**: Files discovered only by the
+  catch-all (such as an unlisted same-kind sub-build or a failed nested
+  sync) have no dependency classpath beyond the JDK and Kotlin stdlib;
+  `ClasspathCompleteness` suppresses unresolved-symbol noise on those
+  files while retaining syntax and local semantic diagnostics.
+- **Unreadable toolchain JDK**: Returns a
+  `ClasspathWarning::UnreadableToolchain { home, reason }` from
+  `scan_classpath`, `apply_classpath`, and `bootstrap_classpath` and
+  degrades cleanly through the `toolchain_platform` fallback chain
+  without aborting bootstrap.
+- **Missing dependency archive**: Leaves the archive off
+  `ClasspathInput` and returns a `ClasspathWarning::UnresolvedArchive`
+  naming it, without aborting bootstrap.
+- **Undecodable source files**: Decoding errors recorded by
+  `Vfs::disk_reader` are stored on the `SourceFile`'s `undecodable`
+  field so downstream syntax and encoding diagnostics report them
+  without panicking.

@@ -1,0 +1,74 @@
+[package]
+name = "vlied"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The Vlie engine, which the vlie client runs"
+
+[[bin]]
+name = "vlied"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anstream = "1"
+clap = { version = "4", features = ["derive"] }
+# The command line `vlie` and `vlied` share.
+vlie = { path = "../.." }
+globset = "0.4"
+mimalloc = { workspace = true }
+# `mi_collect`, which the language server calls to give freed pages back
+# once it drops memos (ADR-0871).
+libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+serde = { version = "1", features = ["derive"] }
+similar = "3"
+serde_json = { workspace = true }
+thiserror = "2"
+toml = "1"
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+vlie-analysis = { path = "../vlie-analysis" }
+vlie-common = { path = "../vlie-common" }
+vlie-def = { path = "../vlie-def" }
+vlie-formatter = { path = "../vlie-formatter" }
+vlie-hir = { path = "../vlie-hir" }
+vlie-infer = { path = "../vlie-infer" }
+vlie-ipc = { path = "../vlie-ipc" }
+vlie-lsp = { path = "../vlie-lsp" }
+vlie-mcp = { path = "../vlie-mcp" }
+vlie-parser = { path = "../vlie-parser" }
+vlie-project = { path = "../vlie-project" }
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-service = { path = "../vlie-service" }
+vlie-store = { path = "../vlie-store" }
+vlie-stubs = { path = "../vlie-stubs" }
+vlie-vfs = { path = "../vlie-vfs" }
+vlie-workspace = { path = "../vlie-workspace" }
+xxhash-rust = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# `vlie check --watch` ends on the console's Ctrl+C (REQ-8265).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+
+[dev-dependencies]
+parking_lot = { workspace = true }
+salsa = "0.28"
+tempfile = "3"
+zip = { workspace = true }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
+
+[features]
+## Forward `vlie-common`'s allocation counters, for `VLIE_ALLOC_STATS=1`.
+alloc-stats = ["vlie-common/alloc-stats"]

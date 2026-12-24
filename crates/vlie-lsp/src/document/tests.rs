@@ -66,11 +66,10 @@ fn open(state: &mut ServerState, path: &str, text: &str) {
     });
 }
 
-/// When `didOpen` mutates the database while a background usage collection
-/// is running, the collection restarts as a new job; an open that leaves
-/// the database unchanged starts none.
+/// Opening and closing a document start collections; a duplicate unchanged
+/// open starts none.
 #[tokio::test]
-async fn did_open_restarts_usage_collection_only_when_it_mutates() {
+async fn document_open_and_close_collect_usages() {
     const KIND: &str = "usage collection";
     let mut state = ServerState::for_test();
     state
@@ -85,6 +84,10 @@ async fn did_open_restarts_usage_collection_only_when_it_mutates() {
 
     open(&mut state, "/w/New.java", "class New {}\n");
     assert_eq!(state.jobs.started(KIND), started + 1);
+
+    close(&mut state, uri::from_path(Path::new("/w/New.java")));
+    assert_eq!(state.jobs.started(KIND), started + 2);
+    assert!(state.usages.is_running());
 }
 
 /// REQ-8271: opening a file with the exact decoded text clears its Salsa

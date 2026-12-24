@@ -59,13 +59,46 @@ states:
 
 ## Scope
 
-`vlie-hir` defines Vlie's language-neutral High-level Intermediate Representation (HIR) for Java and Kotlin executable bodies (`REQ-8362`) and performs one-way dehydration from full Rowan CSTs (`full_cst`) and `ItemTree`s into arena-allocated `Body` values. Using one shared HIR rather than running semantic consumers directly on per-language CSTs avoids duplicating desugaring, name resolution, type inference, CFG construction, and analysis across Java and Kotlin in `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`, and `vlie-service`. The shared `Body` carries single-language constructs where needed (such as Kotlin `SafeCall`/`Elvis`/`NotNullAssert`/`when` subjects and Java `Synchronized`/`Yield` and loop/statement metadata tables), while language-specific diagnostics recover original CST shape via `BodySourceMap` (`parenthesized`, `statement_keywords`, `invocation_sites`, `selection_sites`, or `CstPtr::to_node`) rather than duplicating CST syntax into HIR nodes. This unified representation holds while shared variants outnumber per-language variants and downstream analyses remain predominantly language-neutral.
+`vlie-hir` defines Vlie's language-neutral High-level Intermediate
+Representation (HIR) for Java and Kotlin executable bodies (`REQ-8362`)
+and performs one-way dehydration from full Rowan CSTs (`full_cst`) and
+`ItemTree`s into arena-allocated `Body` values. Using one shared HIR
+rather than running semantic consumers directly on per-language CSTs
+avoids duplicating desugaring, name resolution, type inference, CFG
+construction, and analysis across Java and Kotlin in `vlie-resolve`,
+`vlie-infer`, `vlie-cfg`, `vlie-analysis`, and `vlie-service`. The
+shared `Body` carries single-language constructs where needed (such as
+Kotlin `SafeCall`/`Elvis`/`NotNullAssert`/`when` subjects and Java
+`Synchronized`/`Yield` and loop/statement metadata tables), while
+language-specific diagnostics recover original CST shape via
+`BodySourceMap` (`parenthesized`, `statement_keywords`,
+`invocation_sites`, `selection_sites`, or `CstPtr::to_node`) rather than
+duplicating CST syntax into HIR nodes. This unified representation holds
+while shared variants outnumber per-language variants and downstream
+analyses remain predominantly language-neutral.
 
-HIR covers executable bodies—methods, constructors, initializers, Java field initializers, Java enum constant creations, Java implicit default constructors, annotation element values, anonymous and local class members, Kotlin class initialization sequences, and Kotlin property accessors—while declaration structure belongs to `vlie-def`. `vlie-hir` also defines `BodySourceMap`, `BodyScopes` (defined in `crates/vlie-hir/src/scopes.rs` and re-exported by `crates/vlie-resolve/src/scopes.rs` to keep the crate dependency strictly one-way from `vlie-resolve` to `vlie-hir`, `REQ-2539`), `DefId`/`MemberId`, the non-recursive traversal primitives (`walk.rs`), local and anonymous class signature lookup (`local_anon_lookup.rs`), and the compact `InferenceResult` side-table types populated downstream by `vlie-infer`. Lowering leaves names, calls, field accesses, and type references unresolved as text for `vlie-resolve` and `vlie-infer`.
+HIR covers executable bodies—methods, constructors, initializers, Java
+field initializers, Java enum constant creations, Java implicit default
+constructors, annotation element values, anonymous and local class
+members, Kotlin class initialization sequences, and Kotlin property
+accessors—while declaration structure belongs to `vlie-def`. `vlie-hir`
+also defines `BodySourceMap`, `BodyScopes` (defined in
+`crates/vlie-hir/src/scopes.rs` and re-exported by
+`crates/vlie-resolve/src/scopes.rs` to keep the crate dependency
+strictly one-way from `vlie-resolve` to `vlie-hir`, `REQ-2539`),
+`DefId`/`MemberId`, the non-recursive traversal primitives (`walk.rs`),
+local and anonymous class signature lookup (`local_anon_lookup.rs`), and
+the compact `InferenceResult` side-table types populated downstream by
+`vlie-infer`. Lowering leaves names, calls, field accesses, and type
+references unresolved as text for `vlie-resolve` and `vlie-infer`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
@@ -88,7 +121,8 @@ This specification governs the owning workspace crate(s) listed in `## Status`. 
 
 ### Salsa queries and `FunctionLoc` addressing
 
-`vlie-hir` exposes three Salsa tracked queries (`crates/vlie-hir/src/lib.rs`):
+`vlie-hir` exposes three Salsa tracked queries
+(`crates/vlie-hir/src/lib.rs`):
 
 ```rust
 #[salsa::tracked(lru = 128, returns(clone), unsafe(non_salsa_values))]
@@ -101,9 +135,16 @@ pub fn body_sites<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<BodySites
 pub fn decl_name_ranges(db: &dyn Db, file: SourceFile) -> Arc<[TextRange]>;
 ```
 
-`vlie_infer::inference` dispatches to bounded `inference_acyclic` or uncapped `inference_cyclic`, returning `Arc<InferenceResult<'db>>` using the types defined in `vlie-hir::inference`. Kotlin omitted function and property types use a separate uncapped `implicit_return` fixpoint (`REQ-1065`, `SPC-0540`).
+`vlie_infer::inference` dispatches to bounded `inference_acyclic` or
+uncapped `inference_cyclic`, returning `Arc<InferenceResult<'db>>` using
+the types defined in `vlie-hir::inference`. Kotlin omitted function and
+property types use a separate uncapped `implicit_return` fixpoint
+(`REQ-1065`, `SPC-0540`).
 
-`FunctionLoc` (`#[salsa::interned]`) addresses every lowerable body, and the address is injective: `function_body` lowers exactly one body per address, so a `ScopeIdx` that `function_body(db, func)` mints always indexes that body's scope tree (`REQ-9107`):
+`FunctionLoc` (`#[salsa::interned]`) addresses every lowerable body, and
+the address is injective: `function_body` lowers exactly one body per
+address, so a `ScopeIdx` that `function_body(db, func)` mints always
+indexes that body's scope tree (`REQ-9107`):
 
 ```rust
 #[salsa::interned(debug)]
@@ -115,21 +156,100 @@ pub struct FunctionLoc {
 }
 ```
 
-- **Item-tree members** (`BodyOwner::Member(index)`, `inner_path: None`): `item_loc` and `index` identify a method, constructor, initializer block, Java field initializer, or enum constant creation (`REQ-9313`, `vlie_hir::is_enum_constant`); a top-level function, or the value of a top-level Kotlin property, is member 0 of itself.
-- **Implicit default constructors** (`BodyOwner::DefaultConstructor`): Addresses a Java class's implicit default constructor (`super`) without colliding with declared or plugin-synthesized members.
-- **Kotlin class initialization** (`BodyOwner::ClassInit`, `FunctionLoc::class_init`): Addresses what creating an instance of a Kotlin class or object runs of its own: superclass constructor arguments, `by` delegates of supertypes, property initializers and delegates, and `init` blocks, lowered as one body with the primary constructor's parameters, and their default values, as parameters. `FunctionLoc::member` is `None` for it, and its address never names a member's body.
-- **Kotlin accessors** (`BodyOwner::Accessor { property, setter }`, `FunctionLoc::accessor`): Address the getter or setter with a body of the property at `property` of the class, or of a top-level property when `property` is 0.
-- **Annotation element-value bodies** use `FunctionLoc::annotations` and `BodyOwner::Annotations(Annotated::{Member, RecordComponents, Package})` to resolve the values in the scope of the annotated declaration (JLS 6.3). `Annotated::Package` holds a Java package declaration's annotations and a Kotlin file's `@file:` annotations. Top-level types, Kotlin top-level functions, properties and typealiases, and `Annotated::Package` use the file scope (`item_loc: None`, tested by `FunctionLoc::in_file_scope`). A member type's annotations use its enclosing class's scope. Annotations on members, method and constructor parameters, and record components use the declaring class's scope, as do annotation-interface element `default` values.
-- **Inner bodies** (`inner_path: Some(...)`): Each `InnerStep { class: InnerClass, member: InnerMember }` descends into an anonymous class (`InnerClass::Anonymous(i)`) or local class (`InnerClass::Local(i)`) declared in the parent body, addressing its `Method(i)`, `Field(i)`, `Initializer(i)` or `DefaultConstructor`, and in Kotlin its `ClassInit`, `Accessor { property, setter }` or `Property(i)`, the value of one property, which inference types on its own when an omitted property type depends on it. A constant of a Java local enum is a `Field(i)`, numbered after the enum's fields, whose body is its creation. `Annotations` holds the element values on the parts of the class that are no body of their own: a Kotlin primary constructor's parameters and the properties, a Java record's components and an enum's constants. `FunctionLoc::child` extends a path and `FunctionLoc::parent` pops the last step.
-- **Bodies without an address**: A body built outside `function_body`, such as the Java field-initializer body constant evaluation lowers, mints scopes of its own; `vlie-resolve` entry points therefore take the `&BodyWithSourceMap<'db>` whose arena minted the scope they resolve in rather than re-deriving it via `function_body(db, func)`.
+- **Item-tree members** (`BodyOwner::Member(index)`,
+  `inner_path: None`): `item_loc` and `index` identify a method,
+  constructor, initializer block, Java field initializer, or enum
+  constant creation (`REQ-9313`, `vlie_hir::is_enum_constant`); a
+  top-level function, or the value of a top-level Kotlin property, is
+  member 0 of itself.
+- **Implicit default constructors** (`BodyOwner::DefaultConstructor`):
+  Addresses a Java class's implicit default constructor (`super`)
+  without colliding with declared or plugin-synthesized members.
+- **Kotlin class initialization** (`BodyOwner::ClassInit`,
+  `FunctionLoc::class_init`): Addresses what creating an instance of a
+  Kotlin class or object runs of its own: superclass constructor
+  arguments, `by` delegates of supertypes, property initializers and
+  delegates, and `init` blocks, lowered as one body with the primary
+  constructor's parameters, and their default values, as parameters.
+  `FunctionLoc::member` is `None` for it, and its address never names a
+  member's body.
+- **Kotlin accessors** (`BodyOwner::Accessor { property, setter }`,
+  `FunctionLoc::accessor`): Address the getter or setter with a body of
+  the property at `property` of the class, or of a top-level property
+  when `property` is 0.
+- **Annotation element-value bodies** use `FunctionLoc::annotations` and
+  `BodyOwner::Annotations(Annotated::{Member, RecordComponents, Package})`
+  to resolve the values in the scope of the annotated declaration (JLS
+  6.3). `Annotated::Package` holds a Java package declaration's
+  annotations and a Kotlin file's `@file:` annotations. Top-level types,
+  Kotlin top-level functions, properties and typealiases, and
+  `Annotated::Package` use the file scope (`item_loc: None`, tested by
+  `FunctionLoc::in_file_scope`). A member type's annotations use its
+  enclosing class's scope. Annotations on members, method and
+  constructor parameters, and record components use the declaring
+  class's scope, as do annotation-interface element `default` values.
+- **Inner bodies** (`inner_path: Some(...)`): Each
+  `InnerStep { class: InnerClass, member: InnerMember }` descends into
+  an anonymous class (`InnerClass::Anonymous(i)`) or local class
+  (`InnerClass::Local(i)`) declared in the parent body, addressing its
+  `Method(i)`, `Field(i)`, `Initializer(i)` or `DefaultConstructor`, and
+  in Kotlin its `ClassInit`, `Accessor { property, setter }` or
+  `Property(i)`, the value of one property, which inference types on its
+  own when an omitted property type depends on it. A constant of a Java
+  local enum is a `Field(i)`, numbered after the enum's fields, whose
+  body is its creation. `Annotations` holds the element values on the
+  parts of the class that are no body of their own: a Kotlin primary
+  constructor's parameters and the properties, a Java record's
+  components and an enum's constants. `FunctionLoc::child` extends a
+  path and `FunctionLoc::parent` pops the last step.
+- **Bodies without an address**: A body built outside `function_body`,
+  such as the Java field-initializer body constant evaluation lowers,
+  mints scopes of its own; `vlie-resolve` entry points therefore take
+  the `&BodyWithSourceMap<'db>` whose arena minted the scope they
+  resolve in rather than re-deriving it via `function_body(db, func)`.
 - **File enumerators**:
-- `file_functions(db, file)` enumerates, at every nesting depth, functions, methods, constructors and Java initializer blocks, then the bodies of the members of anonymous and local classes in breadth-first order (`REQ-9781`). A Java file adds default constructors. A Kotlin file adds each class initialization that runs anything, each accessor with a body, each enum entry's creation and each top-level property's value (`REQ-6891`); its `init` blocks are part of the class initialization and not listed apart.
-- `class_init_property_values(db, class_init)` enumerates the independent value bodies that give implicitly typed member properties their types, including members of local and anonymous classes. The initializer, delegate or expression-bodied getter that supplies an omitted type records the property name range in `BodySourceMap::implicit_property_name`.
-- `declared_bodies(db, file, root)`: Pairs each body the item tree declares, Java field initializers included, with the syntax node it is lowered from, without lowering any. A class initialization has one node per part. Together with `InnerBodies::sites`, which gives the same for the members of a class a body declares, it is how editor requests find the bodies at a position.
-- `file_field_initializers(db, file)`: Enumerates Java field initializers and enum constant creations at all depths, including anonymous and local class fields (empty for Kotlin).
-- `file_annotation_bodies(db, file)`: Enumerates the annotation element-value bodies of a Java or Kotlin file's package or file annotations, types, members, and record components. `annotation_sites(db, file, root)` pairs each of them with the syntax node that carries the annotations. Excluded from `file_functions` and `vlie_infer::type_diagnostics` so inference does not duplicate or conflict with semantic annotation element-value checks.
+- `file_functions(db, file)` enumerates, at every nesting depth,
+  functions, methods, constructors and Java initializer blocks, then the
+  bodies of the members of anonymous and local classes in breadth-first
+  order (`REQ-9781`). A Java file adds default constructors. A Kotlin
+  file adds each class initialization that runs anything, each accessor
+  with a body, each enum entry's creation and each top-level property's
+  value (`REQ-6891`); its `init` blocks are part of the class
+  initialization and not listed apart.
+- `class_init_property_values(db, class_init)` enumerates the
+  independent value bodies that give implicitly typed member properties
+  their types, including members of local and anonymous classes. The
+  initializer, delegate or expression-bodied getter that supplies an
+  omitted type records the property name range in
+  `BodySourceMap::implicit_property_name`.
+- `declared_bodies(db, file, root)`: Pairs each body the item tree
+  declares, Java field initializers included, with the syntax node it is
+  lowered from, without lowering any. A class initialization has one
+  node per part. Together with `InnerBodies::sites`, which gives the
+  same for the members of a class a body declares, it is how editor
+  requests find the bodies at a position.
+- `file_field_initializers(db, file)`: Enumerates Java field
+  initializers and enum constant creations at all depths, including
+  anonymous and local class fields (empty for Kotlin).
+- `file_annotation_bodies(db, file)`: Enumerates the annotation
+  element-value bodies of a Java or Kotlin file's package or file
+  annotations, types, members, and record components.
+  `annotation_sites(db, file, root)` pairs each of them with the syntax
+  node that carries the annotations. Excluded from `file_functions` and
+  `vlie_infer::type_diagnostics` so inference does not duplicate or
+  conflict with semantic annotation element-value checks.
 
-No HIR structure retains a Rowan `SyntaxNode` (`REQ-2600`), and lowered `Body` values are immutable across revisions (`REQ-2622`).
+No HIR structure retains a Rowan `SyntaxNode` (`REQ-2600`), and lowered
+`Body` values are immutable across revisions (`REQ-2622`).
+
+Lowering reuses one local `DeclarationNodeTable` (SPC-0710) when
+resolving several item-tree IDs in the same full CST. Kotlin property
+lowering uses it for the property and the enclosing class that supplies
+its primary constructor parameters. `JavaFieldInitLowering`
+(`lower/java_field_init.rs`) owns one table for the file-level flow pass
+and uses it for every class, written constructor, and plugin cause. Its
+local and anonymous class pass uses the same table to find the file's
+top-level classes. The context stays local to the consuming query.
 
 ### `Body`, arenas, and IDs
 
@@ -156,19 +276,49 @@ pub struct Body<'db> {
 }
 ```
 
-Arena indices (`ExprId`, `PatId`, `StmtId`, `BindingId`, `LabelId`, `MatchArmId`, `CatchClauseId`) are 32-bit `la_arena::Idx` handles. Arenas grow monotonically during lowering. `validate_body` verifies that every referenced arena index lies in bounds (`REQ-2601`). `body_expr: None` stays distinct from `Some(Expr::Missing)` so consumers and corpus checks distinguish bodyless declarations from CST error recovery.
+Arena indices (`ExprId`, `PatId`, `StmtId`, `BindingId`, `LabelId`,
+`MatchArmId`, `CatchClauseId`) are 32-bit `la_arena::Idx` handles.
+Arenas grow monotonically during lowering. `validate_body` verifies that
+every referenced arena index lies in bounds (`REQ-2601`).
+`body_expr: None` stays distinct from `Some(Expr::Missing)` so consumers
+and corpus checks distinguish bodyless declarations from CST error
+recovery.
 
-The three `ExprSet` tables preserve syntactic distinctions across lowering for `vlie-cfg` (reachability `J20001` and `K20003`) and `vlie-infer`. An `ExprSet` holds its expressions sorted and deduplicated, and `ExprSet::contains` answers by binary search, so a pass that asks about each loop or statement of a body costs its size up to a logarithmic factor (`REQ-8530`):
+The three `ExprSet` tables preserve syntactic distinctions across
+lowering for `vlie-cfg` (reachability `J20001` and `K20003`) and
+`vlie-infer`. An `ExprSet` holds its expressions sorted and
+deduplicated, and `ExprSet::contains` answers by binary search, so a
+pass that asks about each loop or statement of a body costs its size up
+to a logarithmic factor (`REQ-8530`):
 
-- `for_update_exprs`: Marks `ForUpdate` statement-expressions in basic `for` loops (exempt from JLS 14.21 unreachable-statement errors).
-- `loop_condition_tests`: Distinguishes synthetic `if (!cond) break` loop tests from source `if` statements (which allow JLS 14.21 conditional compilation). Kotlin `while`, `do-while` and `for` use the same test. A Kotlin `for` tests `hasNext()` before `next()`, so exhaustion can exit before the first iteration. A label directly on a Kotlin loop supplies its `LabelId`, including for the loop inside the lowered `for` block.
-- `statement_exprs`: Records every Java expression statement's expression (including unbraced `if`/`else`/loop bodies, basic `for` init and update items, and switch-statement rule expressions, but not switch-expression rules), so `vlie-infer` can tell a discarded value from one a context reads (such as `void` result typing for signature-polymorphic invocations, JLS 15.12.3).
+- `for_update_exprs`: Marks `ForUpdate` statement-expressions in basic
+  `for` loops (exempt from JLS 14.21 unreachable-statement errors).
+- `loop_condition_tests`: Distinguishes synthetic `if (!cond) break`
+  loop tests from source `if` statements (which allow JLS 14.21
+  conditional compilation). Kotlin `while`, `do-while` and `for` use the
+  same test. A Kotlin `for` tests `hasNext()` before `next()`, so
+  exhaustion can exit before the first iteration. A label directly on a
+  Kotlin loop supplies its `LabelId`, including for the loop inside the
+  lowered `for` block.
+- `statement_exprs`: Records every Java expression statement's
+  expression (including unbraced `if`/`else`/loop bodies, basic `for`
+  init and update items, and switch-statement rule expressions, but not
+  switch-expression rules), so `vlie-infer` can tell a discarded value
+  from one a context reads (such as `void` result typing for
+  signature-polymorphic invocations, JLS 15.12.3).
 
-`local_declarations` maps each local whose pattern is a plain binding to the `Stmt::Let` that declares it, recorded as lowering allocates the statement, so a reader of one local's declaration, such as the constant evaluator (`SPC-0600`), finds it without scanning the body's statements (`REQ-8530`).
+`local_declarations` maps each local whose pattern is a plain binding to
+the `Stmt::Let` that declares it, recorded as lowering allocates the
+statement, so a reader of one local's declaration, such as the constant
+evaluator (`SPC-0600`), finds it without scanning the body's statements
+(`REQ-8530`).
 
 ### Expressions, operators, and literals
 
-Java integer literals retain their two's-complement bits at the declared width. The decimal magnitude `9223372036854775808L` is legal only under unary minus (JLS 3.10.1). Lowering preserves its high bit so wrapping negation produces `Long.MIN_VALUE` during constant evaluation.
+Java integer literals retain their two's-complement bits at the declared
+width. The decimal magnitude `9223372036854775808L` is legal only under
+unary minus (JLS 3.10.1). Lowering preserves its high bit so wrapping
+negation produces `Long.MIN_VALUE` during constant evaluation.
 
 Defined in `crates/vlie-hir/src/expr.rs`:
 
@@ -208,92 +358,488 @@ Defined in `crates/vlie-hir/src/expr.rs`:
 | `StringConcat(Box<[ExprId]>)` / `Spread(ExprId)` / `Annotated { expr, annotations }`          | Kotlin string templates, spread `*expr`, and annotated expressions.                                                                                                                                                                                                                        |
 | `SuspendPoint`, `Dynamic`, `Opaque { expr, repr }`, `Foreign(CstPtr)`                         | Reserved / unrecognized CST fallback nodes.                                                                                                                                                                                                                                                |
 
-`BinaryOp` variants are `Add`, `Sub`, `Mul`, `Div`, `Mod`, `And`, `Or`, `BitAnd`, `BitOr`, `Xor`, `Shl`, `Shr`, `UShr`, `Eq`, `Ne`, `RefEq`, `RefNe`, `Lt`, `Gt`, `Le`, `Ge`, `In`, and `NotIn`. `RefEq` and `RefNe` are Kotlin's `===` and `!==`; Java's `==` is `Eq`. `And`/`Or` stay distinct from `BitAnd`/`BitOr` in HIR (`&&`/`||` vs. Java `&`, `|`, `&=`, `|=`, `REQ-2608`) rather than splitting during inference because `vlie-cfg` needs short-circuit control-flow edges while taking no `InferenceResult` (`REQ-2700`).
+`BinaryOp` variants are `Add`, `Sub`, `Mul`, `Div`, `Mod`, `And`, `Or`,
+`BitAnd`, `BitOr`, `Xor`, `Shl`, `Shr`, `UShr`, `Eq`, `Ne`, `RefEq`,
+`RefNe`, `Lt`, `Gt`, `Le`, `Ge`, `In`, and `NotIn`. `RefEq` and `RefNe`
+are Kotlin's `===` and `!==`; Java's `==` is `Eq`. `And`/`Or` stay
+distinct from `BitAnd`/`BitOr` in HIR (`&&`/`||` vs. Java `&`, `|`,
+`&=`, `|=`, `REQ-2608`) rather than splitting during inference because
+`vlie-cfg` needs short-circuit control-flow edges while taking no
+`InferenceResult` (`REQ-2700`).
 
 ### Statements, patterns, bindings, and `DefId`
 
 - `Stmt<'db>` (`crates/vlie-hir/src/stmt.rs`):
-- `Let { pat, type_ref, initializer, delegate, is_mutable }` — `delegate` holds Kotlin `by <expr>` property delegates (for both local `val x by d` properties and class-member `by` properties lowered in the class's initialization body (`function_body` at `FunctionLoc::class_init`) and typed like a local delegate) separately from `initializer` (`REQ-7905`). Keeping `delegate` distinct from `initializer` prevents a delegate expression's own type (such as `Lazy<Int>`) from mis-typing the binding or corrupting declared-vs-initializer checks. Both `initializer` and `delegate` lower against the pre-declaration scope before the binding's own scope is pushed. Every `Stmt::Let` consumer (`each_child`, `validate_body`, `vlie-cfg`, `vlie-infer`, `vlie-gold::hir::StmtDebug`) traverses `delegate`, and `vlie-cfg` treats `delegate` as evaluating and definitely assigning the binding.
+- `Let { pat, type_ref, initializer, delegate, is_mutable }` —
+  `delegate` holds Kotlin `by <expr>` property delegates (for both local
+  `val x by d` properties and class-member `by` properties lowered in
+  the class's initialization body (`function_body` at
+  `FunctionLoc::class_init`) and typed like a local delegate) separately
+  from `initializer` (`REQ-7905`). Keeping `delegate` distinct from
+  `initializer` prevents a delegate expression's own type (such as
+  `Lazy<Int>`) from mis-typing the binding or corrupting
+  declared-vs-initializer checks. Both `initializer` and `delegate`
+  lower against the pre-declaration scope before the binding's own scope
+  is pushed. Kotlin local declaration scopes carry their lexical block
+  continuation flag, which the scope index uses to group local
+  overloads. `BodySites` records the written lexical block ranges of
+  Kotlin local declarations and local classes for call lookup. Every
+  `Stmt::Let` consumer (`each_child`, `validate_body`, `vlie-cfg`,
+  `vlie-infer`, `vlie-gold::hir::StmtDebug`) traverses `delegate`, and
+  `vlie-cfg` treats `delegate` as evaluating and definitely assigning
+  the binding.
 - `Expr(ExprId<'db>)`.
-- `Pat<'db>` (`crates/vlie-hir/src/pat.rs`): `Missing`, `Wild`, `Bind { binding, subpat }`, `Literal(ExprId)`, `TypeTest { type_ref, binding, negated }` (`negated` for Kotlin `!is T`), `Destructure { type_ref, fields }`, `Or(Box<[PatId]>)`, `Path(Path)`.
+- `Pat<'db>` (`crates/vlie-hir/src/pat.rs`): `Missing`, `Wild`,
+  `Bind { binding, subpat }`, `Literal(ExprId)`,
+  `TypeTest { type_ref, binding, negated }` (`negated` for Kotlin
+  `!is T`), `Destructure { type_ref, fields }`, `Or(Box<[PatId]>)`,
+  `Path(Path)`.
 - Auxiliary records (`crates/vlie-hir/src/binding.rs`):
 - `Binding { name, is_mutable, annotations }`
 - `Label { name }`
-- `MatchArm { pat, guard, body, falls_through }` — for Java colon-form switch groups, `body` holds only that group's own statements and `falls_through` is `true` for every group except the last.
+- `MatchArm { pat, guard, body, falls_through }` — for Java colon-form
+  switch groups, `body` holds only that group's own statements and
+  `falls_through` is `true` for every group except the last.
 - `CatchClause { binding, exception_types, body }`
 - `AnnotationRef { name, qualifier, arguments }`
-- `DefId<'db>` (`crates/vlie-hir/src/def_id.rs`): Plain struct deriving `Clone, PartialEq, Eq, Hash` (not `#[salsa::interned]`, because `DefKind<'db>` already wraps Salsa-interned handles `TypeId<'db>` and `FunctionLoc<'db>` or small keys `u32`/`u16`/`BindingId`, avoiding a second Salsa interning table and indirection overhead). `DefKind<'db>` variants are `Type(TypeId)`, `Function(MemberId)`, `Field(MemberId)`, `Property(MemberId)`, `Constructor(MemberId)`, `Local { body_owner, binding }`, `TypeParam { owner, index }`, and `Package(vlie_salsa::Name)`, where `MemberId<'db>` pairs `owner: TypeId<'db>` with `index: u32`. The interned package name keeps `size_of::<DefId<'db>>` at most 16 bytes. Equality and hashing compare `DefKind` structurally. `DefKind::Local` is valid only within the inference revision (and Salsa-tracked queries directly invalidated by that body's `function_body`/`inference`) that produced it (`REQ-2621`), and persistent or cross-request structures (`SymbolId`, `FileUsages`) exclude `DefKind::Local`.
+- `DefId<'db>` (`crates/vlie-hir/src/def_id.rs`): Plain struct deriving
+  `Clone, PartialEq, Eq, Hash` (not `#[salsa::interned]`, because
+  `DefKind<'db>` already wraps Salsa-interned handles `TypeId<'db>` and
+  `FunctionLoc<'db>` or small keys `u32`/`u16`/`BindingId`, avoiding a
+  second Salsa interning table and indirection overhead). `DefKind<'db>`
+  variants are `Type(TypeId)`, `Function(MemberId)`, `Field(MemberId)`,
+  `Property(MemberId)`, `Constructor(MemberId)`,
+  `Local { body_owner, binding }`, `TypeParam { owner, index }`, and
+  `Package(vlie_salsa::Name)`, where `MemberId<'db>` pairs
+  `owner: TypeId<'db>` with `index: u32`. The interned package name
+  keeps `size_of::<DefId<'db>>` at most 16 bytes. Equality and hashing
+  compare `DefKind` structurally. `DefKind::Local` is valid only within
+  the inference revision (and Salsa-tracked queries directly invalidated
+  by that body's `function_body`/`inference`) that produced it
+  (`REQ-2621`), and persistent or cross-request structures (`SymbolId`,
+  `FileUsages`) exclude `DefKind::Local`.
 
 ### Source map (`BodySourceMap`)
 
-`CstPtr { range: TextRange, kind: SyntaxKind }` (`crates/vlie-hir/src/source_map.rs`) holds no syntax-tree reference and resolves back to a `SyntaxNode` in `O(depth)` by descending via `child_or_token_at_range`.
+`CstPtr { range: TextRange, kind: SyntaxKind }`
+(`crates/vlie-hir/src/source_map.rs`) holds no syntax-tree reference and
+resolves back to a `SyntaxNode` in `O(depth)` by descending via
+`child_or_token_at_range`.
 
 `BodySourceMap<'db>` stores:
 
-- Bidirectional forward/back maps for expressions, patterns, statements, and bindings (`expr_map`/`expr_map_back`, `pat_map`/`pat_map_back`, `stmt_map`/`stmt_map_back`, `binding_map`/`binding_map_back`). Synthetic nodes map to `None`; every source-backed node maps to its `CstPtr` (`REQ-2602`, `REQ-8139`). For an annotated Java name such as `@A C.f`, the receiver `C` maps to its `NAME_REF` and the complete field access maps to the enclosing `NAME_EXPR`. Each intermediate selection in a longer chain owns its corresponding `NAME_REF`.
-- `binding_names`: Identifier `TextRange` of each source-declared binding (`binding_name_range`).
-- `unresolved_jump_labels`: Kotlin labeled jumps (`return@forEach`, etc.) targeting an enclosing inline call site for inference to resolve.
-- `trailing_lambda_calls`: Kotlin `Expr::Call` nodes whose final argument was written as a trailing lambda outside parentheses.
-- `fun_receivers`: the receiver type that each Kotlin `Expr::Lambda` of a local extension function, or of a `fun` expression with a receiver, declares. The body walk gives the function's type that receiver.
-- `implicit_return_anchor`: the end of the parameter list of the Kotlin function a body is, when that function has an expression body and no return type, which is where the return type would be written. It is `None` for any other body, and for a function whose recovered syntax has no parameter list.
-- `implicit_return_funs`: each Kotlin `Expr::Lambda` of a local `fun` or a `fun` expression with an expression body and no return type, mapped to the end of its parameter list, or to `None` when recovered syntax has none. The entry stays without the offset, so inference still reads the body as the function's type.
-- `block_braces`: the offset of the `{` of each `Expr::Block` written with braces (a lambda literal's body records none).
-- Diagnostic positioning and semantic metadata maps: `report_sites` (where a synthetic node such as enhanced-`for` `next`, implicit `super`, or TWR `close` reports diagnostics), `catch_keywords`, `statement_keywords`, `binding_pattern_heads` (JLS 14.11.1 fall-through into pattern bindings), `member_names`, `conflicting_pattern_variables` (JLS 6.3.1), `invocation_sites`, `selection_sites`, `method_selection_sites`, `resource_closes` (`ResourceClose::{Declared, Expression}`), and `parenthesized`.
-- Java lowering unwraps `PAREN_EXPR` to its inner `ExprId` and records the outermost parenthesized `TextRange` in `BodySourceMap::parenthesized` rather than adding an `Expr::Paren` HIR node, so flow, constant evaluation, inference, and shared Kotlin/Java walkers never need to unwrap parentheses for the single `Attr.visitParens` rule (`J01107`).
-- `diagnostics`: Reserved exclusively for internal recursion-depth limit diagnostics (`J90002` `JInternalLimit` / `K90002` `KInternalLimit`) emitted by `LoweringCtx::depth_exceeded` (`REQ-9889`).
+- Bidirectional forward/back maps for expressions, patterns, statements,
+  and bindings (`expr_map`/`expr_map_back`, `pat_map`/`pat_map_back`,
+  `stmt_map`/`stmt_map_back`, `binding_map`/`binding_map_back`).
+  Synthetic nodes map to `None`; every source-backed node maps to its
+  `CstPtr` (`REQ-2602`, `REQ-8139`). For an annotated Java name such as
+  `@A C.f`, the receiver `C` maps to its `NAME_REF` and the complete
+  field access maps to the enclosing `NAME_EXPR`. Each intermediate
+  selection in a longer chain owns its corresponding `NAME_REF`.
+- `binding_names`: Identifier `TextRange` of each source-declared
+  binding (`binding_name_range`).
+- `unresolved_jump_labels`: Kotlin labeled jumps (`return@forEach`,
+  etc.) targeting an enclosing inline call site for inference to
+  resolve.
+- `trailing_lambda_calls`: Kotlin `Expr::Call` nodes whose final
+  argument was written as a trailing lambda outside parentheses.
+- `fun_receivers`: the receiver type that each Kotlin `Expr::Lambda` of
+  a local extension function, or of a `fun` expression with a receiver,
+  declares. The body walk gives the function's type that receiver.
+- `implicit_return_anchor`: the end of the parameter list of the Kotlin
+  function a body is, when that function has an expression body and no
+  return type, which is where the return type would be written. It is
+  `None` for any other body, and for a function whose recovered syntax
+  has no parameter list.
+- `implicit_return_funs`: each Kotlin `Expr::Lambda` of a local `fun` or
+  a `fun` expression with an expression body and no return type, mapped
+  to the end of its parameter list, or to `None` when recovered syntax
+  has none. The entry stays without the offset, so inference still reads
+  the body as the function's type.
+- `block_braces`: the offset of the `{` of each `Expr::Block` written
+  with braces (a lambda literal's body records none).
+- Diagnostic positioning and semantic metadata maps: `report_sites`
+  (where a synthetic node such as enhanced-`for` `next`, implicit
+  `super`, or TWR `close` reports diagnostics), `catch_keywords`,
+  `statement_keywords`, `binding_pattern_heads` (JLS 14.11.1
+  fall-through into pattern bindings), `member_names`,
+  `conflicting_pattern_variables` (JLS 6.3.1), `invocation_sites`,
+  `selection_sites`, `method_selection_sites`, `resource_closes`
+  (`ResourceClose::{Declared, Expression}`), and `parenthesized`.
+- Java lowering unwraps `PAREN_EXPR` to its inner `ExprId` and records
+  the outermost parenthesized `TextRange` in
+  `BodySourceMap::parenthesized` rather than adding an `Expr::Paren` HIR
+  node, so flow, constant evaluation, inference, and shared Kotlin/Java
+  walkers never need to unwrap parentheses for the single
+  `Attr.visitParens` rule (`J01107`).
+- `diagnostics`: Reserved exclusively for internal recursion-depth limit
+  diagnostics (`J90002` `JInternalLimit` / `K90002` `KInternalLimit`)
+  emitted by `LoweringCtx::depth_exceeded` (`REQ-9889`).
 
 ### Non-recursive HIR traversal (`walk.rs`)
 
-`crates/vlie-hir/src/walk.rs` provides `HirNode::{Expr, Stmt}`, `each_child`, `each_pat_expr`, and `walk_body` so analyses traverse arbitrarily deep HIR trees (including pattern-embedded expressions) using an explicit worklist without risking stack overflow.
+`crates/vlie-hir/src/walk.rs` provides `HirNode::{Expr, Stmt}`,
+`each_child`, `each_pat_expr`, and `walk_body` so analyses traverse
+arbitrarily deep HIR trees (including pattern-embedded expressions)
+using an explicit worklist without risking stack overflow.
 
 ### Lowering driver and language lowering
 
-`lower::lower_function_body(db, func)` (`crates/vlie-hir/src/lower/entry.rs`) dispatches:
+`lower::lower_function_body(db, func)`
+(`crates/vlie-hir/src/lower/entry.rs`) dispatches:
 
-1. `func.inner_step(db)` -> `lower_inner_member` (anonymous/local class methods, fields, initializers, local default constructors).
-2. `func.annotated(db)` -> `lower_annotation_body` (annotation element-value bodies).
-3. `BodyOwner::DefaultConstructor` -> `lower_java::lower_default_constructor`.
-4. `BodyOwner::ClassInit` -> the Kotlin class initialization lowering, over `class_init_parts` with the primary constructor's parameters. `BodyOwner::Accessor` -> the accessor's own lowering.
-5. Otherwise resolves the `ItemTree` member/top-level function via `vlie_def::declaration_node`, creates `LoweringCtx`, and dispatches to `lower_java` (methods, constructors, initializers, field initializers, enum constants) or `lower_kotlin` (both `Language::Kotlin` and `Language::KotlinScript`). If the CST node is missing, returns `empty_body_with_source_map` (`body_expr: None`).
+1. `func.inner_step(db)` -> `lower_inner_member` (anonymous/local class
+   methods, fields, initializers, local default constructors).
+2. `func.annotated(db)` -> `lower_annotation_body` (annotation
+   element-value bodies).
+3. `BodyOwner::DefaultConstructor` ->
+   `lower_java::lower_default_constructor`.
+4. `BodyOwner::ClassInit` -> the Kotlin class initialization lowering,
+   over `class_init_parts` with the primary constructor's parameters.
+   `BodyOwner::Accessor` -> the accessor's own lowering.
+5. Otherwise resolves the `ItemTree` member/top-level function via
+   `DeclarationNodeTable::get`, creates `LoweringCtx`, and dispatches to
+   `lower_java` (methods, constructors, initializers, field
+   initializers, enum constants) or `lower_kotlin` (both
+   `Language::Kotlin` and `Language::KotlinScript`). If the CST node is
+   missing, returns `empty_body_with_source_map` (`body_expr: None`).
 
-Lowering records lexical scopes in `BodyScopes` (`crates/vlie-hir/src/scopes.rs`, re-exported by `vlie-resolve::scopes`) for functions, blocks, Java post-declaration regions (`ScopeKind::Declaration`), `for` loops, lambdas, `when` subjects, `catch` clauses, try-with-resources headers, and Java pattern scopes (`REQ-8366`). Because `vlie-hir` has no access to name resolution or resolved types, `ScopeData` stores unresolved `PatternIntroduction` rules evaluated downstream by `vlie-resolve`.
+The accessor, default-constructor, class-init, and Java annotation
+declaration paths resolve single IDs with `vlie_def::declaration_node`.
 
-`BodyScopes` is read-only once built and carries an index of its tree (`crates/vlie-hir/src/scope_index.rs`) that lowering builds with it, once every binding is lowered. One iterative depth-first walk from the parentless scopes numbers each scope as an interval holding exactly the intervals of the scopes it encloses, so a scope reparented during lowering is numbered under its new parent. Per binding name the index keeps the scopes declaring it in walk order (with the binding of the name a scope declares last), and separately the lambda scopes and the scopes that open a block of their own (every kind but `Pattern` and `Declaration`), each entry linked to the nearest entry around it. A list of more than one entry also records the walk positions where its innermost open entry changes, with the entry active from there. `BodyScopes::bindings_named(scope, name)`, `BodyScopes::lambda_scopes(scope)` and `BodyScopes::block_scope(scope)` find the entry active at `scope`'s position by one binary search over those changes (a single entry is checked against its interval), then follow the links outward, nearest first, whatever the depth of the tree and however many closed sibling entries precede `scope`; each search adds the positions it inspects, and each entry it steps to, to the `scope_probes` counter. Inference reads the receivers and the implicit parameter `it` of the function literals around a name from its lambda scopes, and Java's pattern variable redeclaration check reads the scopes declaring a binding's name and the nearest block around it. `BodyScopes::local_named(expr, name)` is the first binding `bindings_named` finds at the scope of `expr`, the local a simple name there refers to, which flow and inference refinements resolve names through. `BodyScopes::is_try_resource` is a lookup in the set of `try` resource bindings built with the scopes. `BodyScopes::encloses` and `BodyScopes::strictly_encloses` compare two intervals. Outside `vlie-hir` a scope's parent is read with `ScopeData::parent`, which `BodyScopes::enclosing` steps through too and which counts each step as `scope_steps`: a walk outward that the index doesn't answer costs the depth of the tree, and the body-scaling test (`SPC-0830`) shows one in a per-body pass. Scope indices are relative to their own arena: the same raw index can name a scope of another body, so a caller passes only scopes of the body whose index it reads, and an index beyond the arena finds nothing. `BodyScopes::without_bindings_of` builds the tree with the bindings of some scopes removed, and its index with it.
+Lowering records lexical scopes in `BodyScopes`
+(`crates/vlie-hir/src/scopes.rs`, re-exported by `vlie-resolve::scopes`)
+for functions, blocks, Java post-declaration regions
+(`ScopeKind::Declaration`), `for` loops, lambdas, `when` subjects,
+`catch` clauses, try-with-resources headers, and Java pattern scopes
+(`REQ-8366`). Because `vlie-hir` has no access to name resolution or
+resolved types, `ScopeData` stores unresolved `PatternIntroduction`
+rules evaluated downstream by `vlie-resolve`.
+
+`BodyScopes` is read-only once built and carries an index of its tree
+(`crates/vlie-hir/src/scope_index.rs`) that lowering builds with it,
+once every binding is lowered. One iterative depth-first walk from the
+parentless scopes numbers each scope as an interval holding exactly the
+intervals of the scopes it encloses, so a scope reparented during
+lowering is numbered under its new parent. Per binding name the index
+keeps the scopes declaring it in walk order (with the binding of the
+name a scope declares last), and separately the lambda scopes and the
+scopes that open a block of their own (every kind but `Pattern` and
+`Declaration`), each entry linked to the nearest entry around it. A list
+of more than one entry also records the walk positions where its
+innermost open entry changes, with the entry active from there.
+`BodyScopes::bindings_named(scope, name)`,
+`BodyScopes::lambda_scopes(scope)` and `BodyScopes::block_scope(scope)`
+find the entry active at `scope`'s position by one binary search over
+those changes (a single entry is checked against its interval), then
+follow the links outward, nearest first, whatever the depth of the tree
+and however many closed sibling entries precede `scope`; each search
+adds the positions it inspects, and each entry it steps to, to the
+`scope_probes` counter. Inference reads the receivers of the function
+literals around a name from its lambda scopes, and Java's pattern
+variable redeclaration check reads the scopes declaring a binding's name
+and the nearest block around it. `BodyScopes::local_named(expr, name)`
+is the first binding `bindings_named` finds at the scope of `expr`, the
+local a simple name there refers to, which flow and inference
+refinements resolve names through. `BodyScopes::is_try_resource` is a
+lookup in the set of `try` resource bindings built with the scopes.
+`BodyScopes::encloses` and `BodyScopes::strictly_encloses` compare two
+intervals. Outside `vlie-hir` a scope's parent is read with
+`ScopeData::parent`, which `BodyScopes::enclosing` steps through too and
+which counts each step as `scope_steps`: a walk outward that the index
+doesn't answer costs the depth of the tree, and the body-scaling test
+(`SPC-0830`) shows one in a per-body pass. Scope indices are relative to
+their own arena: the same raw index can name a scope of another body, so
+a caller passes only scopes of the body whose index it reads, and an
+index beyond the arena finds nothing. `BodyScopes::without_bindings_of`
+builds the tree with the bindings of some scopes removed, and its index
+with it.
 
 #### Java lowering highlights
 
-When a switch case lacks its colon, the parser can still attach statements to the case. The first statement starts the body and ends the label list. Lowering keeps an empty statement in that body and never treats it as a constant expression.
+When a switch case lacks its colon, the parser can still attach
+statements to the case. The first statement starts the body and ends the
+label list. Lowering keeps an empty statement in that body and never
+treats it as a constant expression.
 
-- **Declarations and type-use annotations**: `LOCAL_VAR_DECL` lowers to one `Stmt::Let` per declarator, skipping `MODIFIER_LIST`, type nodes, and type-use annotations when locating initializers (`REQ-2619`). Type-use annotations on `new @A T @B [n]`, `@A T::m`, and `(@A T) expr` are ignored as metadata (`REQ-2620`) so metadata never becomes a synthetic initializer or operand that misleads definite assignment or type checking; every Java grammar position accepting type-use annotations applies this guard. Local `CLASS_DECL`/`INTERFACE_DECL`/`ENUM_DECL`/`RECORD_DECL` declarations register in `Body.local_classes` without emitting a statement (`REQ-8138`).
-- **Implicit `super` and default constructors**: `lower_java::insert_implicit_super_call` prepends a synthetic `super` call with `report_sites` at the body's `{` whenever a Java constructor body contains no explicit `this(...)` or `super(...)` invocation. `lower_java::lower_default_constructor` synthesizes a body containing a single `super` call with `report_sites` at the `class` keyword for any Java `class` (excluding enums, records, and interfaces) without a declared or plugin-synthesized constructor, addressed via `BodyOwner::DefaultConstructor` or `InnerMember::DefaultConstructor` so `ItemTree` remains source-faithful while reusing inference's overload, access, deprecation, and checked-exception passes. A Java local class (excluding local interfaces, enums, and records) declaring no constructor gets an `InnerMember::DefaultConstructor` body whose `super` reports at the `class` keyword; an anonymous class gets no default constructor body because its constructor is selected at the `new` creation site (reported at `new` and at the class body's `{`).
-- **Annotation element values**: `lower/annotations.rs` selects a declaration's annotations in both languages, a Kotlin declaration's use-site targets included. `lower_annotation_values` lowers element values (including array elements, recursive nested-annotation values, and annotation-interface `default` values) as `Stmt::Expr` inside a synthetic `Expr::Block`, omitting annotation names and `key = value` element keys (which stay on `vlie-service::navigation::in_annotation` header-path resolution). Multi-declarator fields attach annotations only to the first declarator's body. The annotations on what a body itself declares (locals, lambda parameters, local classes, the members of an inner class and a try resource) lower into that body's `annotation_values`. No statement refers to those expressions, so the control-flow graph never contains them; inference types them after the body and reports nothing on them, because the semantic element-value checks do.
-- **Java pattern-variable scopes (JLS 6.3.1–6.3.3)**: `lower_java/introduction.rs` computes bindings introduced when-true and when-false across `instanceof` patterns, `!`, `&&`, and `||`, pushing `ScopeKind::Pattern` scopes for conditional operands, branches, loops, switch guards, and switch bodies, and recording JLS 6.3.1 conflicts in `BodySourceMap::conflicting_pattern_variables`. Statement-level introductions (after `if`, `while`, `do`, `for`, and labeled statements) are recorded as `PatternIntroduction` on `ScopeData::introduced_by` and evaluated on demand by `vlie-resolve::completion::introduction_in_force`.
-- **Java switch lowering (`lower_java/switch.rs`)**: Both statement and expression switches lower to `Expr::Match` without diagnostics (`REQ-2612`). `lower_switch_body` pushes a `ScopeKind::Block` scope around the entire switch body because colon-form `SWITCH_CASE` nodes have no `BLOCK` CST node of their own (preventing case-local declarations from leaking into the enclosing block and shadowing declarations after the switch). Arrow-form rules (`case P -> body`) lower directly with `falls_through: false` (`REQ-2623`). Colon-form groups merge label-only prefixes (`case 1: case 2:`) into `Pat::Or` and lower each group's statements **once** into its own `MatchArm` with `falls_through: i + 1 < n` (`REQ-2625`); lowering never duplicates later groups' statements into earlier arms, because duplicating statements breaks `vlie-cfg`'s one-to-one `expr_block_map` invariant, disagrees with constant-aware JLS 14.22 completion, and would create duplicate `BindingId`s for switch-block locals. An empty statement `;` inside a colon-form switch group is lowered as a `Stmt` (rather than dropped as in ordinary blocks) so the group counts as non-empty for `J19007` and `case 1: break; ;` reports `J20001` at `;`, matching javac's `JCCase.stats`. Local variables declared in a group open a `ScopeKind::Declaration` scope carried forward to subsequent groups in the switch block (JLS 6.3), while pattern variables stay confined to their own group.
-- **Kotlin `when` lowering** represents an `else` entry with `Pat::Wild`, a single condition with its own pattern and comma-separated conditions with `Pat::Or` in source order. `is T` and `!is T` are a `Pat::TypeTest`, `negated` for the latter. An expression condition is a `Pat::Literal`, including in a subjectless `when`. An `in` or `!in` condition is a `Pat::Literal` of `Expr::WhenIn`, which holds the subject, the operand and the negation.
-- **Java loops and `assert`**: A basic `for` lowers to `{ init; loop { if (!cond) break; body } step { update } }` and `do body while (cond)` to `loop { body } step { if (!cond) break }`, so a `continue` runs the update list and the condition test (`REQ-6893`). An enhanced `for` lowers to `{ let $iter = ForEach(source, Start); loop { if (!ForEach($iter, HasNext)) break; let x = ForEach($iter, Next); body } }`: lowering has no types, so the three operations say neither that the source is an array nor that it is an `Iterable`, and inference gives `$iter` the array's own type or the iterator's (`REQ-6899`). An `assert` stays an `Expr::Assert` instead of an `if` that throws, because a run without assertions evaluates neither of its expressions (`REQ-6895`).
-- **Java try-with-resources (`lower_java/stmt/exception.rs`)**: Lowers `try (R r = init; ...) { body } catch ... finally ...` per JLS 14.20.3 to one nested `Try` per resource, `{ R r = init; try { rest } finally { if (r != null) r.close(); } }`, where `rest` is the next resource's block and at last `body`. Resources close in reverse order (`REQ-2617`), each of them whatever the close of a later one throws, and a resource whose initializer throws isn't closed. `Try::resource` names the resource: when both the body and the close throw, the body's exception goes on with the close's added to its suppressed exceptions (`Throwable.addSuppressed`), where an ordinary `finally` replaces it (`REQ-6897`). An outer `Try` carries the user's `catch` and `finally` clauses when present (`REQ-2618`). Nesting `Expr::Try` rather than a resource-list variant lets definite assignment, reachability, flow, checked-exception analysis, and inference handle the statement as ordinary `Try` and `Call` nodes. `ScopeKind::TryResource` is popped before lowering user `catch` and `finally` clauses so resource variables stay in scope only in the resource list, try body, and implicit closes (JLS 6.3). Expression resources (`try (ac)`) bind to a synthetic `<resource>` variable; each implicit `close` is recorded in `BodySourceMap::resource_closes` (`ResourceClose::{Declared, Expression}`) and `report_sites` (`J23005`). Consumers identify implicit `close` calls exclusively via `BodySourceMap::resource_closes` and never by checking for a missing source pointer in `expr_map_back`.
-- **Java enum constants (`REQ-9313`)**: Each Java enum constant is a body of its own addressed by `(enum ItemLoc, constant member_index)`, listed in `file_field_initializers` (per JLS 8.9.3, implicit `public static final` field) and walked by `inner_bodies` (`bodies.rs`) so methods, fields, and initializer blocks inside a constant's class body are inferred and checked; keeping one body per constant preserves incremental edit isolation and stable `DeclOrigin::Anonymous` identities. `lower_enum_constant` lowers `FIRST(1)` to `Expr::New` and `SECOND { ... }` to `Expr::NewAnonymous`, with `BodySourceMap::invocation_sites` mapping the creation to the `(` of `ARG_LIST` (or `NAME` when absent), matching `JavacParser.enumeratorDeclaration`. Inference resolves the creation directly to the enclosing enum (regardless of shadowing), evaluates arguments in a static context, exempts `is_enum_constant` bodies from `J14008`, and treats `DeclOrigin::Anonymous` declared at an `ENUM_CONSTANT` as extending the enum.
+- **Declarations and type-use annotations**: `LOCAL_VAR_DECL` lowers to
+  one `Stmt::Let` per declarator, skipping `MODIFIER_LIST`, type nodes,
+  and type-use annotations when locating initializers (`REQ-2619`).
+  Type-use annotations on `new @A T @B [n]`, `@A T::m`, and
+  `(@A T) expr` are ignored as metadata (`REQ-2620`) so metadata never
+  becomes a synthetic initializer or operand that misleads definite
+  assignment or type checking; every Java grammar position accepting
+  type-use annotations applies this guard. Local
+  `CLASS_DECL`/`INTERFACE_DECL`/`ENUM_DECL`/`RECORD_DECL` declarations
+  register in `Body.local_classes` without emitting a statement
+  (`REQ-8138`).
+- **Implicit `super` and default constructors**:
+  `lower_java::insert_implicit_super_call` prepends a synthetic `super`
+  call with `report_sites` at the body's `{` whenever a Java constructor
+  body contains no explicit `this(...)` or `super(...)` invocation.
+  `lower_java::lower_default_constructor` synthesizes a body containing
+  a single `super` call with `report_sites` at the `class` keyword for
+  any Java `class` (excluding enums, records, and interfaces) without a
+  declared or plugin-synthesized constructor, addressed via
+  `BodyOwner::DefaultConstructor` or `InnerMember::DefaultConstructor`
+  so `ItemTree` remains source-faithful while reusing inference's
+  overload, access, deprecation, and checked-exception passes. A Java
+  local class (excluding local interfaces, enums, and records) declaring
+  no constructor gets an `InnerMember::DefaultConstructor` body whose
+  `super` reports at the `class` keyword; an anonymous class gets no
+  default constructor body because its constructor is selected at the
+  `new` creation site (reported at `new` and at the class body's `{`).
+- **Annotation element values**: `lower/annotations.rs` selects a
+  declaration's annotations in both languages, a Kotlin declaration's
+  use-site targets included. `lower_annotation_values` lowers element
+  values (including array elements, recursive nested-annotation values,
+  and annotation-interface `default` values) as `Stmt::Expr` inside a
+  synthetic `Expr::Block`, omitting annotation names and `key = value`
+  element keys (which stay on `vlie-service::navigation::in_annotation`
+  header-path resolution). Multi-declarator fields attach annotations
+  only to the first declarator's body. The annotations on what a body
+  itself declares (locals, lambda parameters, local classes, the members
+  of an inner class and a try resource) lower into that body's
+  `annotation_values`. No statement refers to those expressions, so the
+  control-flow graph never contains them; inference types them after the
+  body and reports nothing on them, because the semantic element-value
+  checks do.
+- **Java pattern-variable scopes (JLS 6.3.1–6.3.3)**:
+  `lower_java/introduction.rs` computes bindings introduced when-true
+  and when-false across `instanceof` patterns, `!`, `&&`, and `||`,
+  pushing `ScopeKind::Pattern` scopes for conditional operands,
+  branches, loops, switch guards, and switch bodies, and recording JLS
+  6.3.1 conflicts in `BodySourceMap::conflicting_pattern_variables`.
+  Statement-level introductions (after `if`, `while`, `do`, `for`, and
+  labeled statements) are recorded as `PatternIntroduction` on
+  `ScopeData::introduced_by` and evaluated on demand by
+  `vlie-resolve::completion::introduction_in_force`.
+- **Java switch lowering (`lower_java/switch.rs`)**: Both statement and
+  expression switches lower to `Expr::Match` without diagnostics
+  (`REQ-2612`). `lower_switch_body` pushes a `ScopeKind::Block` scope
+  around the entire switch body because colon-form `SWITCH_CASE` nodes
+  have no `BLOCK` CST node of their own (preventing case-local
+  declarations from leaking into the enclosing block and shadowing
+  declarations after the switch). Arrow-form rules (`case P -> body`)
+  lower directly with `falls_through: false` (`REQ-2623`). Colon-form
+  groups merge label-only prefixes (`case 1: case 2:`) into `Pat::Or`
+  and lower each group's statements **once** into its own `MatchArm`
+  with `falls_through: i + 1 < n` (`REQ-2625`); lowering never
+  duplicates later groups' statements into earlier arms, because
+  duplicating statements breaks `vlie-cfg`'s one-to-one `expr_block_map`
+  invariant, disagrees with constant-aware JLS 14.22 completion, and
+  would create duplicate `BindingId`s for switch-block locals. An empty
+  statement `;` inside a colon-form switch group is lowered as a `Stmt`
+  (rather than dropped as in ordinary blocks) so the group counts as
+  non-empty for `J19007` and `case 1: break; ;` reports `J20001` at `;`,
+  matching javac's `JCCase.stats`. Local variables declared in a group
+  open a `ScopeKind::Declaration` scope carried forward to subsequent
+  groups in the switch block (JLS 6.3), while pattern variables stay
+  confined to their own group.
+- **Kotlin `when` lowering** represents an `else` entry with
+  `Pat::Wild`, a single condition with its own pattern and
+  comma-separated conditions with `Pat::Or` in source order. `is T` and
+  `!is T` are a `Pat::TypeTest`, `negated` for the latter. An expression
+  condition is a `Pat::Literal`, including in a subjectless `when`. An
+  `in` or `!in` condition is a `Pat::Literal` of `Expr::WhenIn`, which
+  holds the subject, the operand and the negation.
+- **Java loops and `assert`**: A basic `for` lowers to
+  `{ init; loop { if (!cond) break; body } step { update } }` and
+  `do body while (cond)` to `loop { body } step { if (!cond) break }`,
+  so a `continue` runs the update list and the condition test
+  (`REQ-6893`). An enhanced `for` lowers to
+  `{ let $iter = ForEach(source, Start); loop { if (!ForEach($iter, HasNext)) break; let x = ForEach($iter, Next); body } }`:
+  lowering has no types, so the three operations say neither that the
+  source is an array nor that it is an `Iterable`, and inference gives
+  `$iter` the array's own type or the iterator's (`REQ-6899`). An
+  `assert` stays an `Expr::Assert` instead of an `if` that throws,
+  because a run without assertions evaluates neither of its expressions
+  (`REQ-6895`).
+- **Java try-with-resources (`lower_java/stmt/exception.rs`)**: Lowers
+  `try (R r = init; ...) { body } catch ... finally ...` per JLS 14.20.3
+  to one nested `Try` per resource,
+  `{ R r = init; try { rest } finally { if (r != null) r.close(); } }`,
+  where `rest` is the next resource's block and at last `body`.
+  Resources close in reverse order (`REQ-2617`), each of them whatever
+  the close of a later one throws, and a resource whose initializer
+  throws isn't closed. `Try::resource` names the resource: when both the
+  body and the close throw, the body's exception goes on with the
+  close's added to its suppressed exceptions
+  (`Throwable.addSuppressed`), where an ordinary `finally` replaces it
+  (`REQ-6897`). An outer `Try` carries the user's `catch` and `finally`
+  clauses when present (`REQ-2618`). Nesting `Expr::Try` rather than a
+  resource-list variant lets definite assignment, reachability, flow,
+  checked-exception analysis, and inference handle the statement as
+  ordinary `Try` and `Call` nodes. `ScopeKind::TryResource` is popped
+  before lowering user `catch` and `finally` clauses so resource
+  variables stay in scope only in the resource list, try body, and
+  implicit closes (JLS 6.3). Expression resources (`try (ac)`) bind to a
+  synthetic `<resource>` variable; each implicit `close` is recorded in
+  `BodySourceMap::resource_closes`
+  (`ResourceClose::{Declared, Expression}`) and `report_sites`
+  (`J23005`). Consumers identify implicit `close` calls exclusively via
+  `BodySourceMap::resource_closes` and never by checking for a missing
+  source pointer in `expr_map_back`.
+- **Java enum constants (`REQ-9313`)**: Each Java enum constant is a
+  body of its own addressed by `(enum ItemLoc, constant member_index)`,
+  listed in `file_field_initializers` (per JLS 8.9.3, implicit
+  `public static final` field) and walked by `inner_bodies`
+  (`bodies.rs`) so methods, fields, and initializer blocks inside a
+  constant's class body are inferred and checked; keeping one body per
+  constant preserves incremental edit isolation and stable
+  `DeclOrigin::Anonymous` identities. `lower_enum_constant` lowers
+  `FIRST(1)` to `Expr::New` and `SECOND { ... }` to
+  `Expr::NewAnonymous`, with `BodySourceMap::invocation_sites` mapping
+  the creation to the `(` of `ARG_LIST` (or `NAME` when absent),
+  matching `JavacParser.enumeratorDeclaration`. Inference resolves the
+  creation directly to the enclosing enum (regardless of shadowing),
+  evaluates arguments in a static context, exempts `is_enum_constant`
+  bodies from `J14008`, and treats `DeclOrigin::Anonymous` declared at
+  an `ENUM_CONSTANT` as extending the enum.
 
 #### Kotlin lowering highlights
 
-Lambda destructuring reads the `KT_DESTRUCTURING_COMPONENT` nodes in source order. The synthetic lambda parameter supplies the receiver for each component access. The entry's name supplies the binding and its source range, and an optional type or `var` applies to that binding. An explicit selected property supplies the field name. A positional access uses the entry's original index, including skipped underscore entries.
+Lambda destructuring reads the `KT_DESTRUCTURING_COMPONENT` nodes in
+source order. The synthetic lambda parameter supplies the receiver for
+each component access. The entry's name supplies the binding and its
+source range, and an optional type or `var` applies to that binding. An
+explicit selected property supplies the field name. A positional access
+uses the entry's original index, including skipped underscore entries.
 
-- **Bodies and ordering**: `lower_kotlin::lower_function_body` checks `KT_FUNCTION_BODY`, `EXPRESSION_BODY_STUB`, direct `= expr`, `KT_BLOCK`, or an `ERROR` child (lowered to `Some(Expr::Missing)` mapped to that node). Top-level functions after classes with `val`/`var` primary-constructor parameters lower normally (`REQ-8519`).
-- **Calls and operators (`REQ-9307`)**: Call shaping follows the callee's syntax alone: `g(...)` lowers to `Call { receiver: None, method_name: "g" }` (with resolution and inference falling back to value lookup plus `invoke` when `g` is a function-typed local or property), `a.b(...)` to `Call { receiver: Some(a), method_name: "b" }`, `a?.b(...)` (`KT_SAFE_ACCESS_EXPR`) to `SafeCall { receiver, call: Call }`, nested `f<T> { ... }` unwraps `KT_CALL_EXPR` without `KT_VALUE_ARG_LIST` in `call_target`, trailing lambdas append to `args` (`f(a) { ... }`, which parses as an outer `KT_CALL_EXPR` holding the lambda around an inner one holding the parenthesized arguments, lowers as one `Call` whose head `call_head` finds in the inner node, so its `args` are the parenthesized arguments followed by the lambda, `REQ-2265`), named arguments populate `arg_names`, infix calls lower to receiver `Call`, `a..b` lowers to `Call("rangeTo")` and `a..<b` to `Call("rangeUntil")`, `type_args` holds the call's own `KT_TYPE_ARG_LIST`, multi-index access lowers to `Call("get")`, and arbitrary callable expressions lower to an explicit `invoke` call; a parenthesized selector `a.(f)(x)` lowers to `f.invoke(a, x)`, with `a` the receiver argument. A trailing lambda keeps its annotations and label (`f @Ann here@{ ... }`). A `return@f` to the function around it lowers to a plain `Return`. Binary arithmetic (`+`, `-`, etc.) lowers to `BinaryOp` and unary `+` to `UnaryOp::Plus`, and each is desugared to operator conventions during inference.
-- **Destructuring, local functions, delegates, `when`**: Destructuring declarations (`val (a, b) = x`, `for ((a, b) in xs)`, lambda destructuring parameters) evaluate the value once into a synthetic `$destructured` binding, as `$iter` is one, and each component is a `Stmt::Let` of a `componentN` call (or field access for name-based destructuring) on its own `Expr::LocalRef` to it, reported at the value through `report_sites`; `_` emits nothing. Local `fun` lowers to `Stmt::Let` of `Expr::Lambda` (`REQ-8138`), whose name is in scope in its own body. A local or anonymous function keeps its written return type in `return_type` and its receiver type, its type parameters with their `where` bounds, its parameters' default values and its `vararg` parameter in `Lambda::signature` (`REQ-6885`). `BodySourceMap::implicit_return_funs` holds each local `fun` and `fun` expression with an expression body and no declared return type, with the end of its parameter list, or `None` when it has no parameter list. A member or top-level function of that shape, or a method of a local or anonymous class, records the same position in the `BodySourceMap::implicit_return_anchor` of its own body. Local `val x by d` and class-member `by` properties set `Stmt::Let::delegate` (`REQ-7905`). Property delegate lambdas resolve names in the lowering body's scopes (`REQ-8527`). Subject-less `when` uses `Literal(Bool(true))` as its scrutinee; `when (val x = e)` wraps a `Stmt::Let` and a `LocalRef` to it in a synthetic block, and its scope closes with the `when`; `KT_WHEN_GUARD` lowers to `MatchArm::guard`.
-- **Loops (`lower_kotlin/stmt.rs`)**: Every loop lowers to `Expr::Loop` and leaves it through one exit test `if (!cond) break`, recorded in `loop_condition_tests`. `while (c) body` lowers to `loop { if (!c) break; body }` and `do body while (c)` to `loop { body } step { if (!c) break }`, with `c` lowered inside the scopes of the body's block so that it reads the locals the body declares. `for (x in c) body` lowers to `{ val $iter = c.iterator(); loop { if (!$iter.hasNext()) break; val x = $iter.next(); body } }`, calling the operator functions Kotlin's `for` is defined by: `$iter` is a synthetic binding that no scope publishes, so no name lookup finds it and a source local spelled `` `$iter` `` keeps naming itself; each step call reads it through `Expr::LocalRef` and reports at `c` through `report_sites`, so `c` is evaluated once, before the loop, and the code after a `for` loop is reachable through the exit test. The loop variable is in scope in the body and keeps its written type as the `Stmt::Let`'s `type_ref`. A destructuring `for` binds the one `$iter.next()` call and takes the components from that. `label@` written directly on a loop is that loop's `Expr::Loop::label`, the target `break@label` and `continue@label` jump to, and one written on a lambda or an anonymous function, annotated or not, is its `Expr::Lambda::label`, the target of `return@label`.
-- **Kotlin class initialization (`class_init.rs`, `lower_kotlin/members.rs`)**: `class_init_parts` lists the parts of a class or object that creating an instance runs, in the order they run: each primary constructor parameter with a default value, each supertype with constructor arguments or a delegate, then each property that gets its value there and each `init` block in source order. A property gets its value there when it has an initializer or a delegate, or a backing field that only an `init` block can fill, and not when it is abstract, `lateinit` or computed by its accessors. The parts lower into the one body of `BodyOwner::ClassInit`, each `init` block as a block of its own whose `{` `BodySourceMap::block_braces` records (`REQ-6891`). A property's binding is in no scope, since name lookup finds the member; `Body::properties` gives it to the analysis of what the initialization assigns, sorted by name so that `Body::property_named` and `Body::is_property` find one by binary search (`REQ-8530`). A superclass or `this(...)` constructor call is an `Expr::Call` recorded in `Body::constructor_delegations` with the class it constructs. The superclass arguments of an object literal belong to the expression that creates it.
-- **Other Kotlin member bodies**: An accessor lowers with its parameters and, when it reads `field`, `Body::backing_field`. An enum entry lowers to the call of its enum's constructor, or to `Expr::NewAnonymous` when it has a class body. A secondary constructor lowers to the call it delegates to, then its block. A parameter's default value lowers in the scope of the parameters before it and itself, into `Body::param_defaults`, or `FunctionSignature::param_defaults` for a local or anonymous function.
-- **Identifiers**: A name written in backticks lowers to the name between them (`vlie_parser::identifier_name`), so `` `when` `` and `when` are one name to resolution.
+- **Bodies and ordering**: `lower_kotlin::lower_function_body` checks
+  `KT_FUNCTION_BODY`, `EXPRESSION_BODY_STUB`, direct `= expr`,
+  `KT_BLOCK`, or an `ERROR` child (lowered to `Some(Expr::Missing)`
+  mapped to that node). Top-level functions after classes with
+  `val`/`var` primary-constructor parameters lower normally
+  (`REQ-8519`).
+- **Calls and operators (`REQ-9307`)**: Call shaping follows the
+  callee's syntax alone: `g(...)` lowers to
+  `Call { receiver: None, method_name: "g" }` (with resolution and
+  inference falling back to value lookup plus `invoke` when `g` is a
+  function-typed local or property), `a.b(...)` to
+  `Call { receiver: Some(a), method_name: "b" }`, `a?.b(...)`
+  (`KT_SAFE_ACCESS_EXPR`) to `SafeCall { receiver, call: Call }`, nested
+  `f<T> { ... }` unwraps `KT_CALL_EXPR` without `KT_VALUE_ARG_LIST` in
+  `call_target`, trailing lambdas append to `args` (`f(a) { ... }`,
+  which parses as an outer `KT_CALL_EXPR` holding the lambda around an
+  inner one holding the parenthesized arguments, lowers as one `Call`
+  whose head `call_head` finds in the inner node, so its `args` are the
+  parenthesized arguments followed by the lambda, `REQ-2265`), named
+  arguments populate `arg_names`, infix calls lower to receiver `Call`,
+  `a..b` lowers to `Call("rangeTo")` and `a..<b` to
+  `Call("rangeUntil")`, `type_args` holds the call's own
+  `KT_TYPE_ARG_LIST`, multi-index access lowers to `Call("get")`, and
+  arbitrary callable expressions lower to an explicit `invoke` call; a
+  parenthesized selector `a.(f)(x)` lowers to `f.invoke(a, x)`, with `a`
+  the receiver argument. A trailing lambda keeps its annotations and
+  label (`f @Ann here@{ ... }`). A `return@f` to the function around it
+  lowers to a plain `Return`. Binary arithmetic (`+`, `-`, etc.) lowers
+  to `BinaryOp` and unary `+` to `UnaryOp::Plus`, and each is desugared
+  to operator conventions during inference.
+- **Destructuring, local functions, delegates, `when`**: Destructuring
+  declarations (`val (a, b) = x`, `for ((a, b) in xs)`, lambda
+  destructuring parameters) evaluate the value once into a synthetic
+  `$destructured` binding, as `$iter` is one, and each component is a
+  `Stmt::Let` of a `componentN` call (or field access for name-based
+  destructuring) on its own `Expr::LocalRef` to it, reported at the
+  value through `report_sites`; `_` emits nothing. Local `fun` lowers to
+  `Stmt::Let` of `Expr::Lambda` (`REQ-8138`), whose name is in scope in
+  its own body. A local or anonymous function keeps its written return
+  type in `return_type` and its receiver type, its type parameters with
+  their `where` bounds, its parameters' default values and its `vararg`
+  parameter in `Lambda::signature` (`REQ-6885`).
+  `BodySourceMap::implicit_return_funs` holds each local `fun` and `fun`
+  expression with an expression body and no declared return type, with
+  the end of its parameter list, or `None` when it has no parameter
+  list. A member or top-level function of that shape, or a method of a
+  local or anonymous class, records the same position in the
+  `BodySourceMap::implicit_return_anchor` of its own body. Local
+  `val x by d` and class-member `by` properties set
+  `Stmt::Let::delegate` (`REQ-7905`). Property delegate lambdas resolve
+  names in the lowering body's scopes (`REQ-8527`). Subject-less `when`
+  uses `Literal(Bool(true))` as its scrutinee; `when (val x = e)` wraps
+  a `Stmt::Let` and a `LocalRef` to it in a synthetic block, and its
+  scope closes with the `when`; `KT_WHEN_GUARD` lowers to
+  `MatchArm::guard`.
+- **Loops (`lower_kotlin/stmt.rs`)**: Every loop lowers to `Expr::Loop`
+  and leaves it through one exit test `if (!cond) break`, recorded in
+  `loop_condition_tests`. `while (c) body` lowers to
+  `loop { if (!c) break; body }` and `do body while (c)` to
+  `loop { body } step { if (!c) break }`, with `c` lowered inside the
+  scopes of the body's block so that it reads the locals the body
+  declares. `for (x in c) body` lowers to
+  `{ val $iter = c.iterator(); loop { if (!$iter.hasNext()) break; val x = $iter.next(); body } }`,
+  calling the operator functions Kotlin's `for` is defined by: `$iter`
+  is a synthetic binding that no scope publishes, so no name lookup
+  finds it and a source local spelled `` `$iter` `` keeps naming itself;
+  each step call reads it through `Expr::LocalRef` and reports at `c`
+  through `report_sites`, so `c` is evaluated once, before the loop, and
+  the code after a `for` loop is reachable through the exit test. The
+  loop variable is in scope in the body and keeps its written type as
+  the `Stmt::Let`'s `type_ref`. A destructuring `for` binds the one
+  `$iter.next()` call and takes the components from that. `label@`
+  written directly on a loop is that loop's `Expr::Loop::label`, the
+  target `break@label` and `continue@label` jump to, and one written on
+  a lambda or an anonymous function, annotated or not, is its
+  `Expr::Lambda::label`, the target of `return@label`.
+- **Kotlin class initialization (`class_init.rs`,
+  `lower_kotlin/members.rs`)**: `class_init_parts` lists the parts of a
+  class or object that creating an instance runs, in the order they run:
+  each primary constructor parameter with a default value, each
+  supertype with constructor arguments or a delegate, then each property
+  that gets its value there and each `init` block in source order. A
+  property gets its value there when it has an initializer or a
+  delegate, or a backing field that only an `init` block can fill, and
+  not when it is abstract, `lateinit` or computed by its accessors. The
+  parts lower into the one body of `BodyOwner::ClassInit`, each `init`
+  block as a block of its own whose `{` `BodySourceMap::block_braces`
+  records (`REQ-6891`). A property's binding is in no scope, since name
+  lookup finds the member; `Body::properties` gives it to the analysis
+  of what the initialization assigns, sorted by name so that
+  `Body::property_named` and `Body::is_property` find one by binary
+  search (`REQ-8530`). A superclass or `this(...)` constructor call is
+  an `Expr::Call` recorded in `Body::constructor_delegations` with the
+  class it constructs. The superclass arguments of an object literal
+  belong to the expression that creates it.
+- **Other Kotlin member bodies**: An accessor lowers with its parameters
+  and, when it reads `field`, `Body::backing_field`. An enum entry
+  lowers to the call of its enum's constructor, or to
+  `Expr::NewAnonymous` when it has a class body. A secondary constructor
+  lowers to the call it delegates to, then its block. A parameter's
+  default value lowers in the scope of the parameters before it and
+  itself, into `Body::param_defaults`, or
+  `FunctionSignature::param_defaults` for a local or anonymous function.
+- **Identifiers**: A name written in backticks lowers to the name
+  between them (`vlie_parser::identifier_name`), so `` `when` `` and
+  `when` are one name to resolution.
 
 ### Anonymous and local classes
 
-Each Java anonymous class or Kotlin object literal receives a canonical `TypeId` minted by `local_anon_lookup::anonymous_class_type_id` with `DeclOrigin::Anonymous { file, top_level, nesting, member_index, inner, anon_index }` (`REQ-2604`), and each local class receives one from `local_class_type_id` with `DeclOrigin::Local`.
+Each Java anonymous class or Kotlin object literal receives a canonical
+`TypeId` minted by `local_anon_lookup::anonymous_class_type_id` with
+`DeclOrigin::Anonymous { file, top_level, nesting, member_index, inner, anon_index }`
+(`REQ-2604`), and each local class receives one from
+`local_class_type_id` with `DeclOrigin::Local`.
 
-- `AnonymousClassInfo` records `base_type`, `other_supertypes` (Kotlin multi-supertype object expressions), `diamond`, `qualified`, `declaration_site`, `methods` (`Box<[AnonMethodInfo]>`), and `bodies` (`InnerBodies { fields, initializers, properties, class_init, annotations }`, where `class_init` holds the range of each part of a Kotlin class's initialization and `annotations` that of each annotation `InnerMember::Annotations` lowers).
-- `LocalClassInfo` records `name`, `declaration_site`, `methods`, `bodies`, `parent_local_index`, `parent_anonymous_index` (for member types inside local or anonymous classes), `type_params`, `superclass`, `interfaces`, and `kind`.
-- A Java local enum's members come from its `ENUM_BODY`, any other class's from its `CLASS_BODY`.
-- `local_anon_lookup.rs` extracts member items, fields, methods, nested types, and method type parameters (`DeclOrigin::InnerMethodTypeParams`) directly from the CST on demand, since `ItemTree` never descends into bodies and `vlie_def::type_decl` returns the error sentinel for `DeclOrigin::Anonymous` and `DeclOrigin::Local`.
+- `AnonymousClassInfo` records `base_type`, `other_supertypes` (Kotlin
+  multi-supertype object expressions), `diamond`, `qualified`,
+  `declaration_site`, `methods` (`Box<[AnonMethodInfo]>`), and `bodies`
+  (`InnerBodies { fields, initializers, properties, class_init, annotations }`,
+  where `class_init` holds the range of each part of a Kotlin class's
+  initialization and `annotations` that of each annotation
+  `InnerMember::Annotations` lowers).
+- `LocalClassInfo` records `name`, `declaration_site`, `methods`,
+  `bodies`, `parent_local_index`, `parent_anonymous_index` (for member
+  types inside local or anonymous classes), `type_params`, `superclass`,
+  `interfaces`, and `kind`.
+- A Java local enum's members come from its `ENUM_BODY`, any other
+  class's from its `CLASS_BODY`.
+- `local_anon_lookup.rs` extracts member items, fields, methods, nested
+  types, and method type parameters
+  (`DeclOrigin::InnerMethodTypeParams`) directly from the CST on demand,
+  since `ItemTree` never descends into bodies and `vlie_def::type_decl`
+  returns the error sentinel for `DeclOrigin::Anonymous` and
+  `DeclOrigin::Local`.
 
 ### `InferenceResult` side tables
 
@@ -311,28 +857,137 @@ pub struct InferenceResult<'db> {
 }
 ```
 
-Because `inference_cyclic` retains body results without an LRU (`REQ-1065`), `InferenceResult<'db>` stays compact (`<= 128` bytes inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in `crates/vlie-hir/src/tests.rs`):
+Because `inference_cyclic` retains body results without an LRU
+(`REQ-1065`), `InferenceResult<'db>` stays compact (`<= 128` bytes
+inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
+`crates/vlie-hir/src/tests.rs`):
 
-- `ExprTypeMap<'db>` stores `Box<[Option<Type<'db>>]>` (4 bytes per slot) with trailing `None` entries trimmed and zero heap allocation when empty.
-- `SparseMap<K, V>` and `SparseSet<K>` store sorted, deduplicated contiguous `Box<[(K, V)]>` and `Box<[K]>` slices keyed by `SparseKey::key_u32` (arena `RawIdx` or `u32`), binary-searched in `O(log n)` (fitting typical 0–32-entry bodies in 1–2 cache lines), allocating zero bytes when empty, keeping the last value on duplicate keys, and providing deterministic `PartialEq` for Salsa backdating.
-- Rare side tables (`call_candidates`, a sparse map from a failed or ambiguous call to its owned candidate declaration IDs, `method_ref_resolutions`, `constructor_resolutions`, `type_ref_resolutions` stored as a sorted `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`, `final_bindings`, `record_component_types`, `anonymous_creation_throws`, `anonymous_supertypes`, `serializable_functions`, `compound_assign_operators`, `implicit_return_calls`, the sparse map from a Kotlin expression to the function or property body that supplies its implicit type, `lambdas_called_in_place`, `lambda_receivers`, `discarded_lambda_values`, `class_facts`, `smart_casts`, `value_callees`, and `implicit_returns_read`, the Kotlin function and property bodies whose omitted types the walk reads, stored as a `Box<[FunctionLoc<'db>]>` deduplicated and sorted by interned id) live behind `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever all rare tables are empty (`InferenceExtras::is_empty`, checked by `InferenceResult::new`), so a body that reads one implicit return type keeps the allocation alive on that table alone.
+- `ExprTypeMap<'db>` stores `Box<[Option<Type<'db>>]>` (4 bytes per
+  slot) with trailing `None` entries trimmed and zero heap allocation
+  when empty.
+- `SparseMap<K, V>` and `SparseSet<K>` store sorted, deduplicated
+  contiguous `Box<[(K, V)]>` and `Box<[K]>` slices keyed by
+  `SparseKey::key_u32` (arena `RawIdx` or `u32`), binary-searched in
+  `O(log n)` (fitting typical 0–32-entry bodies in 1–2 cache lines),
+  allocating zero bytes when empty, keeping the last value on duplicate
+  keys, and providing deterministic `PartialEq` for Salsa backdating.
+- The rare side tables (`method_type_args`, `call_candidates`, a sparse
+  map from a failed or ambiguous call to its owned candidate declaration
+  IDs, `method_ref_resolutions`, `constructor_resolutions`,
+  `type_ref_resolutions` stored as a sorted
+  `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by
+  `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`,
+  `final_bindings`, `record_component_types`,
+  `anonymous_creation_throws`, `anonymous_supertypes`,
+  `serializable_functions`, `compound_assign_operators`,
+  `operator_resolutions`, `lambdas_called_in_place`, `lambda_receivers`,
+  `discarded_lambda_values`, `converted_lambda_params`, `class_facts`,
+  `class_implicit_params`, `smart_casts`, `value_callees`,
+  `implicit_return_calls`, the sparse map from a Kotlin expression to
+  the function or property body that supplies its implicit type, and
+  `implicit_returns_read`, the Kotlin function and property bodies whose
+  omitted types the walk reads, stored as a `Box<[FunctionLoc<'db>]>`
+  deduplicated and sorted by interned id) live behind
+  `extras: Option<Box<InferenceExtras<'db>>>`, stored as `None` whenever
+  every table is empty (`InferenceExtras::is_empty`, checked by
+  `InferenceResult::new`), so a body that reads one implicit return type
+  keeps the allocation alive on that table alone.
 
 ### HIR diagnostics
 
-HIR lowering owns no structural or language-rule diagnostics (`REQ-2624`) and reserves `BodySourceMap::diagnostics` exclusively for internal recursion-depth limit diagnostics: `LoweringCtx::depth_exceeded` (`crates/vlie-hir/src/lower/ctx.rs`, `REQ-9889`) records at most one `J90002` (`JInternalLimit`) or `K90002` (`KInternalLimit`) per body when expression nesting exceeds the thread's recursion budget, and `vlie_analysis::hir::hir_diagnostics` (`crates/vlie-analysis/src/hir.rs`) drains it into `all_diagnostics` (also read by `crates/vlie-corpus/src/corpus/check/hir.rs`). Jump-context checks (`J19001`–`J19005`, `K19001`–`K19002`), undefined labels (`J06002`), empty `when` (`K22004`), and valueless `yield` (`J01064`) live in `vlie-parser` syntax analysis to avoid duplicating CST checks, while resolved-call-aware Kotlin non-local jump checks (`K19010`/`K19011`) live in flow analysis. Tolerating `Expr::Missing` for lowering diagnostics would hide real lowering bugs behind unrelated diagnostics, so any cleanly parsed construct without an HIR form is either rejected by syntax or semantic checks or fixed as a lowering bug.
+HIR lowering owns no structural or language-rule diagnostics
+(`REQ-2624`) and reserves `BodySourceMap::diagnostics` exclusively for
+internal recursion-depth limit diagnostics:
+`LoweringCtx::depth_exceeded` (`crates/vlie-hir/src/lower/ctx.rs`,
+`REQ-9889`) records at most one `J90002` (`JInternalLimit`) or `K90002`
+(`KInternalLimit`) per body when expression nesting exceeds the thread's
+recursion budget, and `vlie_analysis::hir::hir_diagnostics`
+(`crates/vlie-analysis/src/hir.rs`) drains it into `all_diagnostics`
+(also read by `crates/vlie-corpus/src/corpus/check/hir.rs`).
+Jump-context checks (`J19001`–`J19005`, `K19001`–`K19002`), undefined
+labels (`J06002`), empty `when` (`K22004`), and valueless `yield`
+(`J01064`) live in `vlie-parser` syntax analysis to avoid duplicating
+CST checks, while resolved-call-aware Kotlin non-local jump checks
+(`K19010`/`K19011`) live in flow analysis. Tolerating `Expr::Missing`
+for lowering diagnostics would hide real lowering bugs behind unrelated
+diagnostics, so any cleanly parsed construct without an HIR form is
+either rejected by syntax or semantic checks or fixed as a lowering bug.
 
 ### `BodyOwner`, `body_sites`, and split inference dispatch
 
-- **`FunctionLoc` and `BodyOwner`:** `FunctionLoc` stores `item_loc: Option<ItemLoc>` (`None` for file-scope annotation bodies) and `owner: BodyOwner` (`Member(u32)`, `DefaultConstructor`, `ClassInit`, `Accessor { property, setter }`, or `Annotations(Annotated)`). `DeclOrigin::Anonymous` and `DeclOrigin::Local` carry `owner` alongside `top_level`, `nesting`, and `inner`.
-- **`body_sites`:** A separate Salsa tracked query, for every address including a class initialization, records `BodySites::java` and `BodySites::kotlin` (owned diagnostic ranges, offsets, names, type references, and the scope of each local class) on demand from the lowered body and CST, so `vlie-infer` holds zero `full_cst` dependencies and does not compete for `full_cst` LRU capacity.
-- **Inference dispatch:** `inference` routes cyclic-eligible bodies (those declaring local/anonymous classes or Kotlin expression bodies without declared return types) to fixpoint `inference_cyclic` (no LRU) and all other bodies to `inference_acyclic` (`lru = 128`).
+- **`FunctionLoc` and `BodyOwner`:** `FunctionLoc` stores
+  `item_loc: Option<ItemLoc>` (`None` for file-scope annotation bodies)
+  and `owner: BodyOwner` (`Member(u32)`, `DefaultConstructor`,
+  `ClassInit`, `Accessor { property, setter }`, or
+  `Annotations(Annotated)`). `DeclOrigin::Anonymous` and
+  `DeclOrigin::Local` carry `owner` alongside `top_level`, `nesting`,
+  and `inner`.
+- **`body_sites`:** A separate Salsa tracked query, for every address
+  including a class initialization, records `BodySites::java` and
+  `BodySites::kotlin` (owned diagnostic ranges, offsets, names, type
+  references, and the scope of each local class) on demand from the
+  lowered body and CST, so `vlie-infer` holds zero `full_cst`
+  dependencies and does not compete for `full_cst` LRU capacity.
+  `KotlinSites::implicit_it` links each name `it`, and each bare call
+  `it(..)`, to the innermost lambda around it that is written without a
+  parameter list (`ParameterlessLambda::Own`), and
+  `KotlinSites::parameterless_lambda_around` gives the next one around
+  such a lambda, a step counted as `scope_steps`. A link that leaves the
+  body of a local or anonymous class's member is
+  `ParameterlessLambda::Enclosing`, and `KotlinSites::class_lambdas` of
+  the declaring body links each class it declares to the innermost such
+  lambda around the class, where the member's link goes on. Whether a
+  lambda takes an implicit parameter depends on its expected type, so
+  lowering declares no binding for `it` and inference reads the links
+  (`SPC-0560`).
+- **Inference dispatch:** `inference` routes cyclic-eligible bodies
+  (those declaring local/anonymous classes or Kotlin expression bodies
+  without declared return types) to fixpoint `inference_cyclic` (no LRU)
+  and all other bodies to `inference_acyclic` (`lru = 128`).
 
 ## Failure paths
 
-- `SyntaxKind::ERROR` nodes lower via `alloc_expr_with_ptr` to `Expr::Missing` mapped to that node's `CstPtr` (`REQ-2606`, `REQ-7607`).
-- A member access whose source selects no name, a `.` with no identifier after it or a keyword the parser reported in the identifier's place, lowers to `Expr::FieldAccess` with the name `vlie_hir::MISSING_NAME` (`<missing>`), which no Java or Kotlin identifier spells: its receiver is lowered and inferred as written, and field-access inference gives the access the error type and reports no failed member lookup, as javac's parser gives such a selection its reserved error name (`REQ-4106`).
-- A binary, unary, postfix, or Kotlin `in` expression whose operator token is absent lowers to `Expr::Missing` mapped to that expression's CST node, with no default operator substituted (`REQ-2607`); lowering checks the operator token before it lowers an operand, so no operand is left unreachable in the arena. Every `Expr::Missing` and `Pat::Missing` is allocated through `alloc_expr_with_ptr` / `alloc_pat_with_ptr` at the enclosing recovery node, so each carries a `CstPtr` in `BodySourceMap` (`REQ-7607`). A `Missing` that stands in for an absent child (an absent operand, body, receiver, or loop parameter) is recorded in `expr_map_back` / `pat_map_back` only, through `LoweringCtx::absent_expr` / `absent_pat`, so the forward `expr_map` / `pat_map` entry of that node stays with the expression that owns it, or with none, and position lookups such as completion scope never land on a stand-in; a `Missing` that is itself the result for its node (an `ERROR` node or an absent operator) also owns the forward entry. A present operator with an absent operand keeps the operator and lowers the operand to `Missing` at the parser's `ERROR` node, or, where the parser adds none (Java at end of file), at the enclosing expression's node.
-- A Kotlin function with a CST `ERROR` where a body is expected lowers to `Some(Expr::Missing)` mapped to that error node.
-- Abstract, interface, native, `expect`, and Kotlin primary-constructor declarations lower with `body_expr: None` (`REQ-2605`).
-- A declaration whose CST node cannot be located yields `empty_body_with_source_map` (`body_expr: None`).
-- `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index bounds (`REQ-2601`) and that every `Expr::SafeCall`'s `call` is an `Expr::Call` or `Expr::FieldAccess` (`REQ-2603`); `lower_kt_safe_access_expr` always builds a `FieldAccess` on the receiver, so `a?.` with no member name lowers to `SafeCall` over a `FieldAccess` named `MISSING_NAME`; corpus checking (`crates/vlie-corpus/src/corpus/check/hir.rs`) additionally verifies that `Expr::Missing` maps to a CST `SyntaxKind::ERROR` node.
+- `SyntaxKind::ERROR` nodes lower via `alloc_expr_with_ptr` to
+  `Expr::Missing` mapped to that node's `CstPtr` (`REQ-2606`,
+  `REQ-7607`).
+- A member access whose source selects no name, a `.` with no identifier
+  after it or a keyword the parser reported in the identifier's place,
+  lowers to `Expr::FieldAccess` with the name `vlie_hir::MISSING_NAME`
+  (`<missing>`), which no Java or Kotlin identifier spells: its receiver
+  is lowered and inferred as written, and field-access inference gives
+  the access the error type and reports no failed member lookup, as
+  javac's parser gives such a selection its reserved error name
+  (`REQ-4106`).
+- A binary, unary, postfix, or Kotlin `in` expression whose operator
+  token is absent lowers to `Expr::Missing` mapped to that expression's
+  CST node, with no default operator substituted (`REQ-2607`); lowering
+  checks the operator token before it lowers an operand, so no operand
+  is left unreachable in the arena. Every `Expr::Missing` and
+  `Pat::Missing` is allocated through `alloc_expr_with_ptr` /
+  `alloc_pat_with_ptr` at the enclosing recovery node, so each carries a
+  `CstPtr` in `BodySourceMap` (`REQ-7607`). A `Missing` that stands in
+  for an absent child (an absent operand, body, receiver, or loop
+  parameter) is recorded in `expr_map_back` / `pat_map_back` only,
+  through `LoweringCtx::absent_expr` / `absent_pat`, so the forward
+  `expr_map` / `pat_map` entry of that node stays with the expression
+  that owns it, or with none, and position lookups such as completion
+  scope never land on a stand-in; a `Missing` that is itself the result
+  for its node (an `ERROR` node or an absent operator) also owns the
+  forward entry. A present operator with an absent operand keeps the
+  operator and lowers the operand to `Missing` at the parser's `ERROR`
+  node, or, where the parser adds none (Java at end of file), at the
+  enclosing expression's node.
+- A Kotlin function with a CST `ERROR` where a body is expected lowers
+  to `Some(Expr::Missing)` mapped to that error node.
+- Abstract, interface, native, `expect`, and Kotlin primary-constructor
+  declarations lower with `body_expr: None` (`REQ-2605`).
+- A declaration whose CST node cannot be located yields
+  `empty_body_with_source_map` (`body_expr: None`).
+- `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index
+  bounds (`REQ-2601`) and that every `Expr::SafeCall`'s `call` is an
+  `Expr::Call` or `Expr::FieldAccess` (`REQ-2603`);
+  `lower_kt_safe_access_expr` always builds a `FieldAccess` on the
+  receiver, so `a?.` with no member name lowers to `SafeCall` over a
+  `FieldAccess` named `MISSING_NAME`; corpus checking
+  (`crates/vlie-corpus/src/corpus/check/hir.rs`) additionally verifies
+  that `Expr::Missing` maps to a CST `SyntaxKind::ERROR` node.

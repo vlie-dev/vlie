@@ -4,7 +4,7 @@
 use vlie_hir::{BinaryOp, Expr, ExprId, MatchArm, Pat, PatId, Stmt, StmtId};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
-use crate::context::InferenceContext;
+use crate::context::{Expected, InferenceContext};
 use crate::refinements::{NarrowTarget, Narrowing, extract_narrowings};
 use crate::subtype_checker::SubtypeChecker;
 
@@ -91,14 +91,19 @@ pub(super) fn post_binary_op<'db>(
     // desugar to a member call on the left operand, so a nullable left
     // operand is an unsafe operator call. `==`/`!=` (null-safe `equals`) and
     // the bitwise/`in` infix forms are excluded.
-    if let Some(convention) = super::operator_call::left_receiver_convention(op) {
+    let on_left = super::operator_call::left_receiver_convention(op);
+    if let Some(convention) = on_left {
         check_unsafe_operator(ctx, expr_id, convention, lhs, &lhs_ty);
     }
-    if !is_java(ctx)
-        && let Some(ty) = kotlin_operator_call(ctx, expr_id, lhs, rhs, op)
-    {
-        ctx.in_progress.record_expr(expr_id, ty);
-        return;
+    if !is_java(ctx) {
+        if let Some(ty) = kotlin_operator_call(ctx, expr_id, lhs, rhs, op) {
+            ctx.in_progress.record_expr(expr_id, ty);
+            return;
+        }
+        // A comparison is `Boolean` whatever its `compareTo` returns.
+        if let Some(convention @ vlie_resolve::ConventionName::CompareTo) = on_left {
+            super::operator_call::record_function(ctx, expr_id, lhs, convention, &[rhs]);
+        }
     }
     let ty = binary_op_combine(ctx, expr_id, lhs_ty, rhs_ty, op);
     ctx.in_progress.record_expr(expr_id, ty);
@@ -1228,7 +1233,7 @@ pub(super) fn schedule_if<'db>(
     // like `if (invocation.getArgument(4))` infer `Boolean` and, in Java,
     // unbox (javac `Attr.visitIf`, JDK-8055984).
     let bool_ty = InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean));
-    super::drive::sched_child_with_expected(stack, condition, Some(bool_ty));
+    super::drive::sched_child_with_expected(stack, condition, Expected::Type(bool_ty));
 }
 
 /// Stage (A) of [`schedule_if`]: the condition is typed.
@@ -1308,7 +1313,7 @@ pub(super) fn post_assert_condition<'db>(
             holds,
         },
     );
-    super::drive::sched_child_with_expected(stack, message, None);
+    super::drive::sched_child_with_expected(stack, message, Expected::Nothing);
 }
 
 /// The step of an `assert` once its message is typed, which needs a value
@@ -1447,13 +1452,13 @@ pub(super) fn eval_stmt_one<'db>(
                 },
             );
             if let Some(i) = initializer {
-                sched_child_with_expected(stack, i, declared_ty);
+                sched_child_with_expected(stack, i, declared_ty.into());
             }
             if let Some(d) = delegate {
                 // What `getValue` returns decides the delegate's type
                 // arguments too, which its own typing doesn't see.
                 let expected = ctx.table.fresh_var();
-                sched_child_with_expected(stack, d, Some(expected));
+                sched_child_with_expected(stack, d, Expected::Type(expected));
             }
         }
         Stmt::Expr(e) => {
@@ -3418,4 +3423,47 @@ pub(super) fn clear_narrowings_for_target<'db>(
     if let Some(key) = super::resolve_narrow_target(ctx, target) {
         ctx.refinements.clear_target(&key);
     }
+}
+
+/// Drop what is known of `target`, which an assignment in Kotlin writes a
+/// value of type `stored` to, and smart cast a local variable to that type
+/// when it is narrower than the declared one, or else to a non-null value
+/// when the value is one. A variable that a closure reassigns keeps its
+/// declared type, and so does one written `null` or a value whose type isn't
+/// known.
+pub(super) fn narrow_to_assigned<'db>(
+    ctx: &mut InferenceContext<'db>,
+    target: ExprId<'db>,
+    stored: Option<InferTy<'db>>,
+) {
+    let Some(key) = super::resolve_narrow_target(ctx, target) else {
+        return;
+    };
+    ctx.refinements.clear_target(&key);
+    let (NarrowTarget::Local(local), Some(stored)) = (&key, stored) else {
+        return;
+    };
+    let Some(&InferTy::Resolved(declared)) = ctx.binding_types.get(local) else {
+        return;
+    };
+    let stored = super::overload::arg_type(ctx, &stored);
+    if ctx.captured_mutable_locals.contains(*local)
+        || stored == declared
+        || crate::kotlin_view::non_null(ctx.db, ctx.view, stored).is_nothing(ctx.db)
+        || matches!(stored.kind(ctx.db), TypeKind::Error)
+        || declared.has_error(ctx.db)
+    {
+        return;
+    }
+    let narrowing = if !stored.has_error(ctx.db)
+        && !super::kotlin_call::mentions_function_type(ctx.db, stored)
+        && SubtypeChecker::new(ctx.db, ctx.view).is_subtype(stored, declared)
+    {
+        Narrowing::IsType(stored)
+    } else if stored.nullability(ctx.db) == Nullability::NotNull {
+        Narrowing::NotNull
+    } else {
+        return;
+    };
+    ctx.refinements.narrow_target(key, narrowing);
 }

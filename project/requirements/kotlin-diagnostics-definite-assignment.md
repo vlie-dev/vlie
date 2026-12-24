@@ -12,9 +12,32 @@ revised: 2026-12-20
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadBeforeAssign.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadOnOnePath.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedWhenCondition.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadInDeadCodeAfterReturn.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadAssignedInDeadCodeIsClean.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInsideAnExpression.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DivergingInitializer.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterInfiniteLoop.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeInEachKindOfBody.kt, crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsClean.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadBeforeAssign.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadOnOnePath.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedWhenCondition.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadInDeadCodeAfterReturn.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadAssignedInDeadCodeIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInsideAnExpression.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DivergingInitializer.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterInfiniteLoop.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeInEachKindOfBody.kt,
+  crates/vlie-cfg/tests/cfg.rs,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/InPlaceLambdaAssignmentInitializesValIsFlagged.kt]
 
-When a read of a Kotlin local is not preceded by an assignment on every path, the flow analysis MUST report K21001 UninitializedVariable. A read after a jump retains the facts at the jump. A property read that reports K10001 under the cycle rule in REQ-6051 MUST be excluded from K21001.
+When a read of a Kotlin local is not preceded by an assignment on every
+path, the flow analysis MUST report K21001 UninitializedVariable. A read
+after a jump retains the facts at the jump. A property read that reports
+K10001 under the cycle rule in REQ-6051 MUST be excluded from K21001.
 
 ## REQ-6602
 
@@ -22,9 +45,27 @@ When a read of a Kotlin local is not preceded by an assignment on every path, th
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ParamReassigned.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassigned.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValCompoundReassignment.kt, tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignmentOperatorMutatesReceiver.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValCompoundAssignmentWithoutApplicableAssignOperator.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReassignValInDeadCodeAfterReturn.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DivergingInitializer.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterInfiniteLoop.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt, crates/vlie-cfg/tests/cfg.rs, tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ParamReassigned.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValReassigned.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValCompoundReassignment.kt,
+  tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/AssignmentOperatorMutatesReceiver.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ValCompoundAssignmentWithoutApplicableAssignOperator.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReassignValInDeadCodeAfterReturn.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterThrowBreakAndContinue.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DoWhileConditionAfterJump.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JumpInAConditionOrOperand.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DivergingInitializer.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterInfiniteLoop.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt,
+  crates/vlie-cfg/tests/cfg.rs,
+  tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt]
 
-When Kotlin code writes to a val that is already definitely assigned, or writes to any parameter, the flow analysis MUST report K21002 ValReassignment. A write after a jump retains the facts at the jump.
+When Kotlin code writes to a val that is already definitely assigned, or
+writes to any parameter, the flow analysis MUST report K21002
+ValReassignment. A write after a jump retains the facts at the jump.
 
 ## REQ-6603
 
@@ -32,6 +73,24 @@ When Kotlin code writes to a val that is already definitely assigned, or writes 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignWrongArity.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignUnrelatedExtension.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignWrongArgument.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignNonOperator.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignExtensionIsClean.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/LiteralLhs.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/CallResultLhs.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignToCall.kt, tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignOperatorOnCallAndThisIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignWrongArity.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignUnrelatedExtension.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignWrongArgument.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignNonOperator.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignExtensionIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/LiteralLhs.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CallResultLhs.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignToCall.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/CompoundAssignOperatorOnCallAndThisIsClean.kt]
 
-When the left side of a Kotlin simple assignment (`=`) is a literal, call result, operator expression, `this`, `if`, or `when`, the syntax analysis MUST report K21003 VariableExpected. When the left side of a Kotlin augmented assignment (`+=`, `-=`, `*=`, `/=`, `%=`) is a definitely non-lvalue expression whose resolved type provably lacks a matching `*Assign` member or in-scope extension operator, type inference MUST report K21003 VariableExpected; augmented assignments with an applicable `*Assign` operator MUST be accepted. A same-named source declaration MUST qualify as an operator and accept the receiver and right operand to satisfy the assignment.
+When the left side of a Kotlin simple assignment (`=`) is a literal,
+call result, operator expression, `this`, `if`, or `when`, the syntax
+analysis MUST report K21003 VariableExpected. When the left side of a
+Kotlin augmented assignment (`+=`, `-=`, `*=`, `/=`, `%=`) is a
+definitely non-lvalue expression whose resolved type provably lacks a
+matching `*Assign` member or in-scope extension operator, type inference
+MUST report K21003 VariableExpected; augmented assignments with an
+applicable `*Assign` operator MUST be accepted. A same-named source
+declaration MUST qualify as an operator and accept the receiver and
+right operand to satisfy the assignment.

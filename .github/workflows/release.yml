@@ -201,17 +201,18 @@ jobs:
         if: runner.os == 'Windows'
         run: echo "RUSTFLAGS=-C target-feature=+crt-static" >> "$GITHUB_ENV"
 
-      - name: Locate the binary
+      - name: Locate the binaries
         run: |
-          exe=vlie
-          if [ "$RUNNER_OS" = "Windows" ]; then exe=vlie.exe; fi
-          echo "BIN=target/$TARGET/dist/$exe" >> "$GITHUB_ENV"
+          suffix=
+          if [ "$RUNNER_OS" = "Windows" ]; then suffix=.exe; fi
+          echo "BIN=target/$TARGET/dist/vlie$suffix" >> "$GITHUB_ENV"
+          echo "ENGINE=target/$TARGET/dist/vlied$suffix" >> "$GITHUB_ENV"
 
-      # Every binary is built with profile-guided optimization from a profile
+      # The engine is built with profile-guided optimization from a profile
       # that this leg collects on its own target (REQ-8973, REQ-7427). The
       # passes live here and in tools/pgo.sh, so developer builds never run them.
-      # The training workload is `vlie check` over the probe projects `pmd`,
-      # `vavr`, and `jackson-databind`: the tail, heavy generics, and a typical
+      # The training workload is `vlied --oneshot check` over `pmd`, `vavr`,
+      # and `jackson-databind`: the tail, heavy generics, and a typical
       # classpath-backed project, which exercise the Salsa query and allocation
       # paths that dominate real use. A model names absolute jar paths, so each
       # leg prepares the projects itself. The projects are pinned commits and
@@ -221,7 +222,7 @@ jobs:
       - name: Install the profile tools
         run: rustup component add llvm-tools
 
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.5
           install: false
@@ -237,27 +238,28 @@ jobs:
             "target/$TARGET/release/vlie-corpus" check-corpus --project "$project" --prepare
           done
 
-      - name: Build the instrumented binary
+      - name: Build the instrumented engine
         run: |
           RUSTFLAGS="${RUSTFLAGS:-} -C profile-generate" cargo build --locked \
-            --profile dist -p vlie --target "$TARGET" --target-dir target/pgo-instrumented
+            --profile dist -p vlied --target "$TARGET" --target-dir target/pgo-instrumented
 
       - name: Collect and merge the profile
         run: |
           set -euo pipefail
-          tools/pgo.sh train "target/pgo-instrumented/$TARGET/dist/$(basename "$BIN")" "$RUNNER_TEMP/pgo-raw"
+          tools/pgo.sh train "target/pgo-instrumented/$TARGET/dist/$(basename "$ENGINE")" "$RUNNER_TEMP/pgo-raw"
           tools/pgo.sh merge "$RUNNER_TEMP/pgo-raw" "$RUNNER_TEMP/vlie.profdata"
           rm -rf target/pgo-instrumented
 
       # BOLT reads the relocations the linker keeps with `--emit-relocs`, so the
       # ELF targets link with it and the others don't.
-      - name: Build
+      - name: Build the client and engine
         run: |
+          cargo build --locked --profile dist -p vlie --target "$TARGET"
           flags="-C profile-use=$RUNNER_TEMP/vlie.profdata"
           if [ "$RUNNER_OS" = "Linux" ]; then
             flags="$flags -C link-arg=-Wl,--emit-relocs"
           fi
-          RUSTFLAGS="${RUSTFLAGS:-} $flags" cargo build --locked --profile dist -p vlie --target "$TARGET"
+          RUSTFLAGS="${RUSTFLAGS:-} $flags" cargo build --locked --profile dist -p vlied --target "$TARGET"
 
       # BOLT applies to ELF binaries only, so the macOS and Windows legs skip it.
       - name: Install BOLT
@@ -275,9 +277,9 @@ jobs:
           echo "LLVM_BOLT=/usr/lib/llvm-20/bin/llvm-bolt" >> "$GITHUB_ENV"
           echo "MERGE_FDATA=/usr/lib/llvm-20/bin/merge-fdata" >> "$GITHUB_ENV"
 
-      - name: Lay out the binary with BOLT
+      - name: Lay out the engine with BOLT
         if: runner.os == 'Linux'
-        run: tools/pgo.sh bolt "$BIN"
+        run: tools/pgo.sh bolt "$ENGINE"
 
       # A manual run with `measure` builds the plain `dist` binary of one leg
       # and times both on the training projects. The ratio goes to the job
@@ -286,23 +288,26 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.measure && matrix.platform == 'linux-x64-glibc'
         run: |
           set -euo pipefail
-          cargo build --locked --profile dist -p vlie --target "$TARGET" --target-dir target/baseline
+          cargo build --locked --profile dist -p vlied --target "$TARGET" --target-dir target/baseline
           {
             echo "### PGO and BOLT against plain dist ($PLATFORM)"
-            tools/pgo.sh compare "target/baseline/$TARGET/dist/$(basename "$BIN")" "$BIN" 5
+            tools/pgo.sh compare "target/baseline/$TARGET/dist/$(basename "$ENGINE")" "$ENGINE" 5
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify static Linux linkage and smoke test in Alpine
         if: endsWith(matrix.target, '-musl')
         run: |
-          headers=$(readelf -lW "$BIN")
-          dynamic=$(readelf -dW "$BIN")
-          if grep -qw INTERP <<< "$headers" || grep -qw NEEDED <<< "$dynamic"; then
-            echo "::error::$PLATFORM contains a dynamic dependency"
-            exit 1
-          fi
+          for binary in "$BIN" "$ENGINE"; do
+            headers=$(readelf -lW "$binary")
+            dynamic=$(readelf -dW "$binary")
+            if grep -qw INTERP <<< "$headers" || grep -qw NEEDED <<< "$dynamic"; then
+              echo "::error::$PLATFORM: $binary contains a dynamic dependency"
+              exit 1
+            fi
+          done
           docker run --rm --network none \
             --volume "$PWD/$BIN:/usr/local/bin/vlie:ro" \
+            --volume "$PWD/$ENGINE:/usr/local/bin/vlied:ro" \
             --volume "$PWD/tools:/smoke:ro" \
             python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5 \
             sh -c 'vlie version && python3 /smoke/release-smoke.py /usr/local/bin/vlie'
@@ -352,14 +357,19 @@ jobs:
             echo "::error::no Developer ID Application identity for team $APPLE_TEAM_ID in the certificate"
             exit 1
           fi
-          codesign --force --options runtime --timestamp \
-            --keychain "$keychain" --sign "$identity" "$BIN"
-          codesign --verify --strict --verbose=2 "$BIN"
+          for binary in "$BIN" "$ENGINE"; do
+            codesign --force --options runtime --timestamp \
+              --keychain "$keychain" --sign "$identity" "$binary"
+            codesign --verify --strict --verbose=2 "$binary"
+          done
 
           # notarytool takes a zip, and a bare binary can't hold a stapled
           # ticket, so Gatekeeper checks the notarization online on first run.
           submission="$RUNNER_TEMP/vlie-notarize.zip"
-          ditto -c -k --keepParent "$BIN" "$submission"
+          stage=$(mktemp -d)
+          trap 'rm -rf "$stage"' EXIT
+          cp -p "$BIN" "$ENGINE" "$stage/"
+          ditto -c -k "$stage" "$submission"
           # notarytool exits nonzero on a rejected or timed-out submission, and
           # its JSON still names the submission whose log explains why.
           result=$(xcrun notarytool submit "$submission" \
@@ -398,38 +408,30 @@ jobs:
 
       # Windows binaries are signed in the `sign-windows` job, which compiles
       # nothing, and checked in `check-windows`.
-      - name: Keep the unsigned binary (Windows)
+      - name: Keep the unsigned binaries (Windows)
         if: runner.os == 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: unsigned-${{ matrix.platform }}
-          path: ${{ env.BIN }}
+          path: |
+            ${{ env.BIN }}
+            ${{ env.ENGINE }}
           if-no-files-found: error
 
       # A plugin parses this line, and a binary that can't start on its own
       # platform must never reach a release (REQ-9962). It runs after signing,
       # because codesign and signtool rewrite the binary.
-      - name: Check the version line
+      - name: Check the version and build identity
         if: runner.os != 'Windows'
-        run: |
-          expected="vlie $VERSION"
-          for args in version --version; do
-            actual=$("$BIN" "$args" | tr -d '\r')
-            if [ "$actual" != "$expected" ]; then
-              echo "::error::vlie $args printed '$actual', expected '$expected'"
-              exit 1
-            fi
-          done
+        run: tools/verify-server-pair.sh "$BIN" "$ENGINE" "$VERSION"
 
-      # Native legs hand the final binary to the Linux `package` job, which
-      # builds the archive, so a native leg trains, compiles, signs, and runs the
-      # binary and nothing else. A retry of one leg rebuilds only that target.
-      - name: Keep the final binary
+      # Native legs hand the final pair to the Linux package job.
+      - name: Keep the final binaries
         if: runner.os != 'Windows'
         run: |
           set -euo pipefail
           mkdir -p handoff
-          cp "$BIN" handoff/
+          cp "$BIN" "$ENGINE" handoff/
           printf '%s\n' "$SIGNING_STATUS" > handoff/signing
       - if: runner.os != 'Windows'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -485,12 +487,12 @@ jobs:
           }
       - name: Log in to Azure
         if: steps.windows-signing.outputs.sign == 'true'
-        uses: azure/login@514eba5804f0f7e4d1ff10eb33856fe14bc5f3f2 # v2.3.2
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
-      # The action runs on x64 Windows only; it signs the ARM64 binary too, since
+      # The action runs on x64 Windows only; it signs the ARM64 pair too, since
       # Authenticode signing does not execute the file.
       - name: Sign
         if: steps.windows-signing.outputs.sign == 'true'
@@ -514,13 +516,16 @@ jobs:
           $ErrorActionPreference = 'Stop'
           $status = 'unsigned'
           if ($env:SIGN -eq 'true') {
-            $binaries = @(Get-ChildItem -Recurse -Filter vlie.exe windows)
-            if ($binaries.Count -ne 2) { throw "expected 2 binaries, found $($binaries.Count)" }
+            $binaries = foreach ($platform in 'win32-x64', 'win32-arm64') {
+              foreach ($name in 'vlie.exe', 'vlied.exe') {
+                Join-Path "windows/unsigned-$platform" $name
+              }
+            }
             foreach ($binary in $binaries) {
-              $signature = Get-AuthenticodeSignature -LiteralPath $binary.FullName
+              $signature = Get-AuthenticodeSignature -LiteralPath $binary
               if ($signature.Status -ne 'Valid' -or -not $signature.TimeStamperCertificate -or
                   $signature.SignerCertificate.Subject -notlike "*$env:SIGNER_SUBJECT*") {
-                throw "$($binary.FullName) is not validly signed and timestamped by the expected signer (status $($signature.Status))"
+                throw "$binary is not validly signed and timestamped by the expected signer (status $($signature.Status))"
               }
             }
             $status = 'signed'
@@ -532,8 +537,8 @@ jobs:
           path: windows
           if-no-files-found: error
 
-  # The signed binary has to start on its own architecture (REQ-9962). The job
-  # only runs the binary: the archive is built on Linux from these same bytes.
+  # Both signed executables must start on their own architecture (REQ-9962).
+  # Linux packages the same bytes after these checks.
   check-windows:
     name: Check ${{ matrix.platform }}
     needs: [meta, sign-windows]
@@ -554,23 +559,20 @@ jobs:
       run:
         shell: bash
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: windows-binaries
           path: windows
-      - name: Check the version line
+      - name: Check the version and build identity
         run: |
-          expected="vlie $VERSION"
-          for args in version --version; do
-            actual=$("windows/unsigned-$PLATFORM/vlie.exe" "$args" | tr -d '\r')
-            if [ "$actual" != "$expected" ]; then
-              echo "::error::vlie $args printed '$actual', expected '$expected'"
-              exit 1
-            fi
-          done
+          tools/verify-server-pair.sh "windows/unsigned-$PLATFORM/vlie.exe" \
+            "windows/unsigned-$PLATFORM/vlied.exe" "$VERSION"
 
   # Archives and inventories need no native host, so every platform's archive is
-  # built here from the binary its native job produced and checked.
+  # built here from the pair its native jobs produced and checked.
   package:
     name: Package ${{ matrix.platform }}
     needs: [meta, build, sign-windows, check-windows]
@@ -607,7 +609,7 @@ jobs:
           name: binary-${{ matrix.platform }}
           path: handoff
       - run: rustup toolchain install
-      - uses: jdx/mise-action@924e7c586e33d7d4bae9c14e26c5d22e2beb6e78 # v5.3.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.5
           install: false
@@ -619,14 +621,14 @@ jobs:
           set -euo pipefail
           if [[ "$PLATFORM" == win32-* ]]; then
             mise exec github:EmbarkStudios/cargo-about -- tools/package-server-archive.sh "$PLATFORM" "$VERSION" \
-              "windows/unsigned-$PLATFORM/vlie.exe" windows/signing-status dist "$TARGET"
+              "windows/unsigned-$PLATFORM" windows/signing-status dist "$TARGET"
           else
             mise exec github:EmbarkStudios/cargo-about -- tools/package-server-archive.sh "$PLATFORM" "$VERSION" \
-              handoff/vlie handoff/signing dist "$TARGET"
+              handoff handoff/signing dist "$TARGET"
           fi
           ls -l dist
-      # The inventory of every crate `vlie` links on this target, taken from
-      # the locked `-p vlie` dependency resolution.
+      # The inventory of every crate the pair links on this target, taken from
+      # the locked `-p vlied` dependency resolution.
       - name: Inventory the server
         run: |
           python3 tools/release-sbom.py server --target "$TARGET" --version "$VERSION" \
@@ -708,12 +710,14 @@ jobs:
           done < <(node scripts/archive-platforms.ts)
           for vsix in "$RUNNER_TEMP"/vsix/*.vsix; do
             unzip -p "$vsix" extension/server/THIRD-PARTY-NOTICES.txt >/dev/null
-            if [[ "$vsix" == *-win32-* ]]; then
-              unzip -p "$vsix" extension/server/vlie.exe >/dev/null
-            else
-              mode=$(zipinfo -l "$vsix" extension/server/vlie | awk '$NF == "extension/server/vlie" { print $1 }')
-              [[ "$mode" == -rwx* ]] || { echo "::error::$vsix lacks an executable server"; exit 1; }
-            fi
+            for binary in vlie vlied; do
+              if [[ "$vsix" == *-win32-* ]]; then
+                unzip -p "$vsix" "extension/server/$binary.exe" >/dev/null
+              else
+                mode=$(zipinfo -l "$vsix" "extension/server/$binary" | awk -v file="extension/server/$binary" '$NF == file { print $1 }')
+                [[ "$mode" == -rwx* ]] || { echo "::error::$vsix lacks executable $binary"; exit 1; }
+              fi
+            done
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -948,17 +952,22 @@ jobs:
           $stage = Join-Path $env:RUNNER_TEMP 'extracted'
           Expand-Archive -LiteralPath $archive -DestinationPath $stage
           $entries = @(Get-ChildItem -Force $stage | ForEach-Object Name | Sort-Object)
-          if (($entries -join ',') -ne 'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe') { throw "$name holds '$($entries -join ',')', expected LICENSE, THIRD-PARTY-NOTICES.txt, and vlie.exe at its root" }
-          foreach ($arguments in 'version', '--version') {
-            $line = (& (Join-Path $stage 'vlie.exe') $arguments | Out-String).Trim()
-            if ($line -ne "vlie $($info.version)") { throw "vlie $arguments printed '$line', expected 'vlie $($info.version)'" }
-          }
+          if (($entries -join ',') -ne 'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe,vlied.exe') { throw "$name has unexpected root contents: $($entries -join ',')" }
           if ($status -eq 'signed') {
             & ./tools/verify-windows-release.ps1 -Archive $archive -Subject $env:SIGNER_SUBJECT
           } else {
             Write-Output "::warning title=Unsigned binary::$env:PLATFORM is recorded as '$status', so its signature is not verified"
           }
-          ./tools/release-smoke.ps1 -Binary (Join-Path $stage 'vlie.exe')
+      - name: Check the extracted pair
+        shell: bash
+        env:
+          VERSION: ${{ needs.meta.outputs.version }}
+        run: |
+          stage="$(cygpath -u "$RUNNER_TEMP")/extracted"
+          tools/verify-server-pair.sh "$stage/vlie.exe" "$stage/vlied.exe" "$VERSION"
+      - name: Smoke test the extracted pair
+        shell: pwsh
+        run: ./tools/release-smoke.ps1 -Binary (Join-Path $env:RUNNER_TEMP 'extracted/vlie.exe')
 
   release:
     name: Publish
@@ -1028,8 +1037,8 @@ jobs:
             --dir "$RUNNER_TEMP/published" --pattern 'vlie-*' --pattern SHA256SUMS
           tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/published" "$GITHUB_REPOSITORY"
 
-  # Publishes coc-vlie after the release it downloads its server from is
-  # public: it builds the package, drives that tarball in headless Vim against
+  # Publishes coc-vlie after its matching GitHub release is public. It
+  # bundles the release archives and drives the tarball in headless Vim against
   # the released server, publishes the same file by npm trusted publishing and
   # checks what the registry serves (`tools/publish-coc-vlie.sh`).
   npm-coc-vlie:
@@ -1056,6 +1065,14 @@ jobs:
         with:
           name: server-archives
           path: ${{ runner.temp }}/server-archives
+      - name: Stage the published server archives
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/server-archives"
+          sha256sum --check SHA256SUMS
+          stage="$GITHUB_WORKSPACE/editors/vim/coc-vlie/server"
+          mkdir "$stage"
+          cp -- *.tar.gz *.zip *.tar.gz.sha256 *.zip.sha256 "$stage/"
       - name: Build and test the package
         working-directory: editors/vim/coc-vlie
         run: |
@@ -1063,7 +1080,7 @@ jobs:
           npm exec -- tsc --noEmit
           npm exec -- vitest run
           npm run build
-          npm run -s check-package
+          npm run -s check-package -- --with-server
           npm run -s settings -- --check
           npm pack --pack-destination "$RUNNER_TEMP"
       - name: Test the package in Vim against the released server
@@ -1072,8 +1089,8 @@ jobs:
           archive="vlie-$VERSION-linux-x64-glibc.tar.gz"
           (cd "$RUNNER_TEMP/server-archives" && sha256sum --check "$archive.sha256")
           mkdir "$RUNNER_TEMP/server"
-          tar -xzf "$RUNNER_TEMP/server-archives/$archive" -C "$RUNNER_TEMP/server" vlie
+          tar -xzf "$RUNNER_TEMP/server-archives/$archive" -C "$RUNNER_TEMP/server" vlie vlied
           command -v vim >/dev/null || { sudo apt-get update && sudo apt-get install -y vim-nox; }
-          editors/vim/test/run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"
+          VLIE_COC_USE_BUNDLE=1 editors/vim/test/run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"
       - name: Publish to npm and check the registry
         run: tools/publish-coc-vlie.sh "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz"

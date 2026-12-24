@@ -18,7 +18,7 @@ use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
-use crate::navigation::{def_target, identifier_at, symbol_at, type_decl};
+use crate::navigation::{def_target, symbol_at, type_decl, use_at};
 
 /// Whether a moniker is unique across projects or only in its document.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -62,7 +62,7 @@ pub fn moniker(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<Monike
     let (identifier, visibility) = identity(db, crate::navigation::symbol_view(db, file), &symbol)?;
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let token = identifier_at(&root, offset)?;
+    let token = use_at(&root, offset)?;
     let at_declaration = def_target(db, &symbol).is_some_and(|t| {
         vlie_salsa::same_declaring_file(db, t.file, file.file_id(db))
             && t.focus_range == token.text_range()
@@ -197,6 +197,15 @@ pub(crate) fn param_type_refs<'db>(
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<TypeRef> {
+    if let Some(MemberItem::Method(f)) =
+        crate::navigation::body_member_item(db, vlie_hir::MemberId::new(owner, index))
+    {
+        return f
+            .receiver_type
+            .into_iter()
+            .chain(f.params.iter().map(|p| p.type_ref.clone()))
+            .collect();
+    }
     let DeclOrigin::Source(file) = owner.origin(db) else {
         return type_decl(db, view, owner)
             .member_param_type_refs(db, index)
@@ -287,7 +296,7 @@ pub(crate) fn type_variable_erasure(
 }
 
 /// Append the JVM field descriptor of `ty`, as it reads in `owner`'s scope.
-fn descriptor(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef, out: &mut String) {
+pub(crate) fn descriptor(db: &dyn Db, owner: TypeId<'_>, ty: &TypeRef, out: &mut String) {
     match ty {
         TypeRef::Primitive(p) => out.push(primitive_letter(*p)),
         TypeRef::Array { element, .. } => {
@@ -346,7 +355,10 @@ pub(crate) fn resolve_in<'db>(
     owner: TypeId<'db>,
     ty: &TypeRef,
 ) -> Option<TypeId<'db>> {
-    let DeclOrigin::Source(file) = owner.origin(db) else {
+    let (DeclOrigin::Source(file)
+    | DeclOrigin::Anonymous { file, .. }
+    | DeclOrigin::Local { file, .. }) = owner.origin(db)
+    else {
         // A class file names its types fully qualified.
         let TypeRef::Named {
             qualifier, name, ..
@@ -359,7 +371,14 @@ pub(crate) fn resolve_in<'db>(
     };
     let source = db.lookup_file(file)?;
     let imports = vlie_resolve::file_import_map(db, source);
-    let enclosing = owner.fqn(db).class_path.to_vec();
+    let enclosing = crate::hierarchy::anonymous_target(db, owner)
+        .and_then(|target| {
+            let root = vlie_parser::queries::full_cst(db, source).cst();
+            vlie_parser::positioning::token_at_offset(&root, target.full_range.start())
+                .right_biased()
+        })
+        .map(|token| crate::navigation::enclosing_class_path(&token))
+        .unwrap_or_else(|| owner.fqn(db).class_path.to_vec());
     vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, &imports, ty, &enclosing)
 }
 
@@ -378,7 +397,7 @@ pub(crate) fn primitive_letter(p: PrimitiveType) -> char {
 }
 
 /// A Kotlin primitive's JVM descriptor letter and its box in `java.lang`.
-fn kotlin_primitive(name: &str) -> Option<(char, &'static str)> {
+pub(crate) fn kotlin_primitive(name: &str) -> Option<(char, &'static str)> {
     Some(match name {
         "Boolean" => ('Z', "Boolean"),
         "Byte" => ('B', "Byte"),

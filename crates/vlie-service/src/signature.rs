@@ -12,8 +12,8 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 use crate::access::Access;
-use crate::hover::{TypeArguments, declaration_text, instantiated_text, parameters};
 use crate::navigation::type_decl;
+use crate::render::{TypeArguments, declaration_text, instantiated_text, parameters};
 
 use candidates::{Call, call_resolution};
 
@@ -252,17 +252,46 @@ fn signature<'db>(
         Some(_) => found.map_or_else(String::new, |m| m.name.to_string()),
     };
     let (declared, params) = call_parameters(db, view, member, kotlin);
-    let mut signature = render_signature(&declared.unwrap_or(name), &params, kotlin, arguments);
-    signature.variadic = decl.member(db, member.index).is_some_and(|m| {
-        m.modifiers.contains(vlie_def::Modifiers::VARARG)
-            || match &m.kind {
-                MemberDeclKind::Method { params, .. }
-                | MemberDeclKind::Constructor { params, .. } => params.iter().any(|p| p.is_vararg),
-                _ => false,
-            }
-    });
+    let render_full = match member.owner.origin(db) {
+        vlie_salsa::DeclOrigin::Bytecode => true,
+        vlie_salsa::DeclOrigin::Source(file) => db
+            .lookup_file(file)
+            .is_some_and(|file| (file.language(db) != Language::Java) != kotlin),
+        _ => false,
+    };
+    let mut signature = if render_full {
+        crate::render::member_signature(db, view, member, kotlin, arguments).unwrap_or_else(|| {
+            render_signature(
+                declared.as_deref().unwrap_or(&name),
+                &params,
+                kotlin,
+                arguments,
+            )
+        })
+    } else {
+        render_signature(
+            declared.as_deref().unwrap_or(&name),
+            &params,
+            kotlin,
+            arguments,
+        )
+    };
+    if !render_full {
+        signature.variadic = decl.member(db, member.index).is_some_and(|m| {
+            m.modifiers.contains(vlie_def::Modifiers::VARARG)
+                || match &m.kind {
+                    MemberDeclKind::Method { params, .. }
+                    | MemberDeclKind::Constructor { params, .. } => {
+                        params.iter().any(|p| p.is_vararg)
+                    }
+                    _ => false,
+                }
+        });
+    }
     signature.documentation =
-        crate::hover::source_documentation(db, &symbol).map(|doc| doc.to_string());
+        crate::hover::source_documentation(db, &crate::symbol::declared_symbol(db, view, &symbol))
+            .map(|doc| doc.to_string())
+            .or_else(|| crate::library::library_documentation(db, view, &symbol));
     signature
 }
 
@@ -272,27 +301,18 @@ fn render_signature(
     kotlin: bool,
     arguments: &TypeArguments,
 ) -> Signature {
-    let mut label = format!("{name}(");
-    let mut places = Vec::new();
-    let mut variadic = false;
-    for (i, (param_name, ty)) in params.iter().enumerate() {
-        if i > 0 {
-            label.push_str(", ");
-        }
-        let ty = instantiated_text(ty, kotlin, arguments);
-        let text = declaration_text(param_name.as_deref(), ty, kotlin);
-        let start = label.len() as u32;
-        label.push_str(&text);
-        places.push((start, label.len() as u32));
-        variadic |= text.contains("...") || text.starts_with("vararg ");
-    }
-    label.push(')');
-    Signature {
-        label,
-        parameters: places,
-        variadic,
-        documentation: None,
-    }
+    crate::render::callable(
+        name,
+        params.iter().map(|(name, ty)| {
+            declaration_text(
+                name.as_deref(),
+                instantiated_text(ty, kotlin, arguments),
+                kotlin,
+            )
+        }),
+        "",
+        false,
+    )
 }
 
 #[cfg(test)]

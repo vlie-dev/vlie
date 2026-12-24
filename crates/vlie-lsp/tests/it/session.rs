@@ -332,6 +332,7 @@ pub(crate) fn start() -> (TestClient, tokio::task::JoinHandle<i32>) {
 pub(crate) fn start_with_trust_dir(
     trust_dir: Option<std::path::PathBuf>,
 ) -> (TestClient, tokio::task::JoinHandle<i32>) {
+    let cache = crate::workspace_cache_dir();
     let (client, server) = tokio::io::duplex(1 << 20);
     let (server_read, server_write) = tokio::io::split(server);
     // The server's main loop parses as edits arrive, so it runs on a thread
@@ -343,10 +344,13 @@ pub(crate) fn start_with_trust_dir(
                 .enable_all()
                 .build()
                 .unwrap()
-                .block_on(vlie_lsp::serve_with_trust_config_dir(
+                .block_on(vlie_lsp::serve_with(
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
-                    trust_dir,
+                    |state| {
+                        state.set_workspace_cache_dir(cache);
+                        state.set_trust_config_dir(trust_dir);
+                    },
                 ))
                 .unwrap()
         })
@@ -1036,6 +1040,59 @@ async fn kotlin_references_cross_files() {
     );
 }
 
+/// REQ-9930: find references on a Kotlin operator function answers each
+/// operator that calls it, in a file that never spells its name too.
+#[tokio::test]
+async fn kotlin_references_find_operator_calls() {
+    let v_text = "package p\n\
+                  class V(val x: Int)\n\
+                  operator fun V.plus(o: V) = V(x + o.x)\n\
+                  operator fun V.get(i: Int) = x + i\n\
+                  operator fun V.contains(i: Int) = i == x\n\
+                  operator fun V.unaryMinus() = V(-x)\n";
+    let use_text = "package p\n\
+                    fun use(a: V, b: V) {\n    \
+                    val s = a + b\n    \
+                    val g = a[1]\n    \
+                    val c = 1 in a\n    \
+                    val n = -a\n\
+                    }\n";
+    let (mut client, _workspace, uris) =
+        session_on(&[("V.kt", v_text), ("Use.kt", use_text)], json!({})).await;
+    for (id, (function, operator)) in [
+        ("plus", "+ b"),
+        ("get", "[1]"),
+        ("contains", "in a"),
+        ("unaryMinus", "-a"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let found = client
+            .request(
+                id as i64 + 2,
+                "textDocument/references",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "position": position(v_text, function),
+                    "context": {"includeDeclaration": false}
+                }),
+            )
+            .await;
+        let locations: Vec<(&Value, &Value)> = found["result"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{function}: {found}"))
+            .iter()
+            .map(|l| (&l["uri"], &l["range"]["start"]))
+            .collect();
+        assert_eq!(
+            locations,
+            [(&json!(uris[1]), &position(use_text, operator))],
+            "{function}"
+        );
+    }
+}
+
 /// REQ-9930: the type and call hierarchies round-trip their items on a
 /// Kotlin document.
 #[tokio::test]
@@ -1133,22 +1190,32 @@ fn parses() -> u64 {
 /// scan must find the file under its canonical name, even through a link.
 #[tokio::test]
 async fn warm_restart_reuses_disk_creations_and_renames() {
-    if !in_restart_child("warm_restart_reuses_disk_creations_and_renames") {
+    let Some((folder, phase)) = restart_phase() else {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("workspace");
+        std::fs::create_dir(&root).unwrap();
+        #[cfg(unix)]
+        let folder = {
+            let link = dir.path().join("link");
+            std::os::unix::fs::symlink(&root, &link).unwrap();
+            link
+        };
+        #[cfg(not(unix))]
+        let folder = dir.path().join("workspace");
+        for phase in 0..4 {
+            run_restart_phase(
+                "warm_restart_reuses_disk_creations_and_renames",
+                &folder,
+                phase,
+            );
+        }
         return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap().join("workspace");
-    std::fs::create_dir(&root).unwrap();
-    #[cfg(unix)]
-    let folder = {
-        let link = dir.path().join("link");
-        std::os::unix::fs::symlink(&root, &link).unwrap();
-        link
     };
-    #[cfg(not(unix))]
-    let folder = dir.path().join("workspace");
+    let root = folder.canonicalize().unwrap();
     let indexes = vlie_service::workspace_indexes();
-    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let store =
+        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+            .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
     let text = "class Disk {}";
@@ -1156,65 +1223,69 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
     let renamed = folder.join("Renamed.java");
     let opened = folder.join("Opened.java");
     let uri = vlie_lsp::uri::from_path(&created).0;
-    for previous in [None, Some(&created), Some(&renamed), Some(&opened)] {
-        let before = parses();
-        let (mut client, server) = start();
-        let params = json!({
-            "processId": null, "rootUri": vlie_lsp::uri::from_path(&folder).0,
-            "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    let previous = [None, Some(&created), Some(&renamed), Some(&opened)][phase];
+    let before = parses();
+    let (mut client, server) = start();
+    let params = json!({
+        "processId": null, "rootUri": vlie_lsp::uri::from_path(&folder).0,
+        "capabilities": {"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}}
+    });
+    client.request(1, "initialize", params).await;
+    client.notify("initialized", json!({})).await;
+    usages_collected(&mut client).await;
+    if let Some(path) = previous {
+        assert_eq!(parses(), before, "reparsed {path:?} on restart");
+    }
+    let changed = if previous.is_none() {
+        std::fs::write(&created, text).unwrap();
+        client
+            .notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]}))
+            .await;
+        Some(&created)
+    } else if previous == Some(&created) {
+        std::fs::rename(&created, &renamed).unwrap();
+        let new_uri = vlie_lsp::uri::from_path(&renamed).0;
+        client
+            .notify(
+                "workspace/didRenameFiles",
+                json!({"files": [{"oldUri": uri, "newUri": new_uri}]}),
+            )
+            .await;
+        Some(&renamed)
+    } else if previous == Some(&renamed) {
+        std::fs::remove_file(&renamed).unwrap();
+        let old = vlie_lsp::uri::from_path(&renamed).0;
+        client
+            .notify("workspace/didDeleteFiles", json!({"files": [{"uri": old}]}))
+            .await;
+        // The editor can open a new file before a watcher sees it.
+        let document = json!({
+            "uri": vlie_lsp::uri::from_path(&opened).0, "languageId": "java",
+            "version": 1, "text": text
         });
-        client.request(1, "initialize", params).await;
-        client.notify("initialized", json!({})).await;
-        usages_collected(&mut client).await;
-        if let Some(path) = previous {
-            assert_eq!(parses(), before, "reparsed {path:?} on restart");
-        }
-        let changed = if previous.is_none() {
-            std::fs::write(&created, text).unwrap();
-            client
-                .notify("workspace/didCreateFiles", json!({"files": [{"uri": uri}]}))
-                .await;
-            Some(&created)
-        } else if previous == Some(&created) {
-            std::fs::rename(&created, &renamed).unwrap();
-            let new_uri = vlie_lsp::uri::from_path(&renamed).0;
-            client
-                .notify(
-                    "workspace/didRenameFiles",
-                    json!({"files": [{"oldUri": uri, "newUri": new_uri}]}),
-                )
-                .await;
-            Some(&renamed)
-        } else if previous == Some(&renamed) {
-            std::fs::remove_file(&renamed).unwrap();
-            let old = vlie_lsp::uri::from_path(&renamed).0;
-            client
-                .notify("workspace/didDeleteFiles", json!({"files": [{"uri": old}]}))
-                .await;
-            // The editor can open a new file before a watcher sees it.
-            let document = json!({
-                "uri": vlie_lsp::uri::from_path(&opened).0, "languageId": "java",
-                "version": 1, "text": text
-            });
-            client
-                .notify("textDocument/didOpen", json!({"textDocument": document}))
-                .await;
-            std::fs::write(&opened, text).unwrap();
-            Some(&opened)
+        client
+            .notify("textDocument/didOpen", json!({"textDocument": document}))
+            .await;
+        std::fs::write(&opened, text).unwrap();
+        Some(&opened)
+    } else {
+        None
+    };
+    let response = client.request(2, "shutdown", Value::Null).await;
+    assert!(response.get("error").is_none(), "{response}");
+    client.notify("exit", Value::Null).await;
+    assert_eq!(server.await.unwrap(), 0);
+    if let Some(path) = changed {
+        let key = vlie_store::file_key(
+            &vlie_common::logical_path(&path.canonicalize().unwrap()),
+            vlie_common::ContentHash::of(text).as_bytes(),
+        );
+        let expected = if path == &opened {
+            mask
         } else {
-            None
+            mask & !vlie_store::Table::Usage.bit()
         };
-        let response = client.request(2, "shutdown", Value::Null).await;
-        assert!(response.get("error").is_none(), "{response}");
-        client.notify("exit", Value::Null).await;
-        assert_eq!(server.await.unwrap(), 0);
-        if let Some(path) = changed {
-            let key = vlie_store::file_key(
-                &vlie_common::logical_path(&path.canonicalize().unwrap()),
-                vlie_common::ContentHash::of(text).as_bytes(),
-            );
-            assert_eq!(store.present_masks(&[key], &tables), [mask], "{path:?}");
-        }
+        assert_eq!(store.present_masks(&[key], &tables), [expected], "{path:?}");
     }
 }
 
@@ -1276,20 +1347,25 @@ async fn background_indexing_never_runs_the_syntax_validator() {
 
 #[tokio::test]
 async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
-    if !in_restart_child("warm_restart_reuses_closed_files_and_flushes_saved_edits") {
-        return;
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
+    let phase = restart_phase();
+    let fixture = phase.is_none().then(|| tempfile::tempdir().unwrap());
+    let root = phase.as_ref().map_or_else(
+        || fixture.as_ref().unwrap().path().canonicalize().unwrap(),
+        |(root, _)| root.clone(),
+    );
     let a = root.join("A.java");
     let b = root.join("B.java");
     let original = "class A {}";
     let edited = "class A { int n; }";
     let overlay = "class B { int unsaved; }";
-    std::fs::write(&a, original).unwrap();
-    std::fs::write(&b, "class B {}").unwrap();
+    if phase.is_none() {
+        std::fs::write(&a, original).unwrap();
+        std::fs::write(&b, "class B {}").unwrap();
+    }
     let indexes = vlie_service::workspace_indexes();
-    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let store =
+        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+            .unwrap();
     let key = |path: &std::path::Path, text: &str| {
         vlie_store::file_key(
             &vlie_common::logical_path(path),
@@ -1299,7 +1375,8 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
     let keys = [key(&a, original), key(&b, "class B {}")];
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
-    for warm in [false, true] {
+    if let Some((_, phase)) = phase {
+        let warm = phase == 1;
         let before = parses();
         let (mut client, server) = start();
         let params = json!({
@@ -1310,9 +1387,9 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
         // The indexing trace precedes background work. Wait for the usage
         // pass too, so a late reparse cannot escape the warm assertion.
         usages_collected(&mut client).await;
-        assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
         if warm {
             assert_eq!(parses(), before);
+            assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
             let overlay_document = json!({
                 "uri": vlie_lsp::uri::from_path(&b).0, "languageId": "java",
                 "version": 1, "text": overlay
@@ -1335,12 +1412,32 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
                 .notify("textDocument/didSave", json!({"textDocument":{"uri":uri}}))
                 .await;
         } else {
-            assert!(parses() > before);
+            assert!(parses() > before, "cold indexing runs diet parses");
+            assert_eq!(
+                store.present_masks(&keys, &tables),
+                [mask & !vlie_store::Table::Usage.bit(); 2]
+            );
+            // Opening saved sources makes them eligible for usage persistence.
+            for (path, text) in [(&a, original), (&b, "class B {}")] {
+                client.notify("textDocument/didOpen", json!({"textDocument": {
+                    "uri": vlie_lsp::uri::from_path(path).0, "languageId": "java", "version": 1, "text": text
+                }})).await;
+                usages_collected(&mut client).await;
+            }
+            assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
         }
         let response = client.request(2, "shutdown", Value::Null).await;
         assert!(response.get("error").is_none(), "{response}");
         client.notify("exit", Value::Null).await;
         assert_eq!(server.await.unwrap(), 0);
+        return;
+    }
+    for phase in 0..2 {
+        run_restart_phase(
+            "warm_restart_reuses_closed_files_and_flushes_saved_edits",
+            &root,
+            phase,
+        );
     }
     let content: Vec<_> = vlie_service::content_indexes()
         .iter()
@@ -1359,6 +1456,31 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
             mask & !vlie_store::Table::Usage.bit()
         ]
     );
+}
+
+/// A restart must cross a process boundary: the analysis pool is
+/// process-wide and work from an exited in-memory server can still be
+/// running, incrementing the parser counters of a later session.
+fn restart_phase() -> Option<(std::path::PathBuf, usize)> {
+    let root = std::env::var_os("VLIE_RESTART_ROOT")?;
+    let phase = std::env::var("VLIE_RESTART_PHASE")
+        .unwrap()
+        .parse()
+        .unwrap();
+    Some((root.into(), phase))
+}
+
+/// Run one session in a fresh process, keeping the workspace on disk for
+/// the next session. The parent owns the workspace and cache directories.
+fn run_restart_phase(test: &str, root: &std::path::Path, phase: usize) {
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([&format!("session::{test}"), "--exact", "--nocapture"])
+        .env("VLIE_RESTART_ROOT", root)
+        .env("VLIE_RESTART_CACHE", crate::workspace_cache_dir())
+        .env("VLIE_RESTART_PHASE", phase.to_string())
+        .status()
+        .unwrap();
+    assert!(status.success(), "{test}: restart phase {phase} failed");
 }
 
 /// One server session on `root`: initialize, wait for the usage pass, run
@@ -1409,9 +1531,22 @@ async fn open_and_close(client: &mut TestClient, path: &std::path::Path, text: &
 /// reach the store.
 #[tokio::test]
 async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
-    if !in_restart_child("opened_files_join_in_scan_order_and_excluded_ones_never_join") {
+    if let Some((root, phase)) = restart_phase() {
+        if phase == 0 {
+            restart_session(&root, async |client| {
+                let a = root.join("A.java");
+                std::fs::write(&a, "class A { Z z; }").unwrap();
+                open_and_close(client, &a, "class A { Z z; }").await;
+                open_and_close(client, &root.join("build/Out.java"), "class Out {}").await;
+                open_and_close(client, &root.join("build.gradle.kts"), "plugins { java }").await;
+            })
+            .await;
+        } else {
+            assert_eq!(restart_session(&root, async |_| {}).await, 0);
+        }
         return;
     }
+    let test = "opened_files_join_in_scan_order_and_excluded_ones_never_join";
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let z = root.join("Z.java");
@@ -1423,7 +1558,9 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
     std::fs::write(&output, "class Out {}").unwrap();
     std::fs::write(&script, "plugins { java }").unwrap();
     let indexes = vlie_service::workspace_indexes();
-    let store = vlie_def::persist::open_workspace_store(&root, &indexes).unwrap();
+    let store =
+        vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
+            .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let key = |path: &std::path::Path, text: &str| {
         vlie_store::file_key(
@@ -1432,24 +1569,29 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
         )
     };
 
-    restart_session(&root, async |client| {
-        std::fs::write(&a, "class A { Z z; }").unwrap();
-        open_and_close(client, &a, "class A { Z z; }").await;
-        open_and_close(client, &output, "class Out {}").await;
-        open_and_close(client, &script, "plugins { java }").await;
-    })
-    .await;
+    run_restart_phase(test, &root, 0);
     let masks = store.present_masks(
         &[
             key(&a, "class A { Z z; }"),
+            key(&z, "class Z { A a; }"),
             key(&output, "class Out {}"),
             key(&script, "plugins { java }"),
         ],
         &tables,
     );
-    assert_ne!(masks[0], 0, "the opened source was not indexed");
-    assert_eq!(&masks[1..], [0, 0], "an excluded file reached the store");
-    assert_eq!(restart_session(&root, async |_| {}).await, 0);
+    let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
+    let content_mask = mask & !vlie_store::Table::Usage.bit();
+    assert_eq!(
+        masks[0] & content_mask,
+        content_mask,
+        "the opened source was not indexed"
+    );
+    assert_eq!(
+        masks[1], content_mask,
+        "the unopened source was not indexed"
+    );
+    assert_eq!(&masks[2..], [0, 0], "an excluded file reached the store");
+    run_restart_phase(test, &root, 1);
 }
 
 /// REQ-9895: an unsaved declaration edit at shutdown leaves the stored
@@ -1457,26 +1599,48 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
 /// the next start resolves no unchanged file again.
 #[tokio::test]
 async fn an_unsaved_declaration_edit_keeps_the_saved_usage_lists() {
-    if !in_restart_child("an_unsaved_declaration_edit_keeps_the_saved_usage_lists") {
+    if let Some((root, phase)) = restart_phase() {
+        match phase {
+            0 => {
+                restart_session(&root, async |client| {
+                    client.notify("textDocument/didOpen", json!({"textDocument": {
+                        "uri": vlie_lsp::uri::from_path(&root.join("A.java")).0,
+                        "languageId": "java", "version": 1, "text": "class A { void f() { new B().g(); } }"
+                    }})).await;
+                    usages_collected(client).await;
+                })
+                .await;
+            }
+            1 => {
+                restart_session(&root, async |client| {
+                    let document = json!({
+                        "uri": vlie_lsp::uri::from_path(&root.join("B.java")).0,
+                        "languageId": "java",
+                        "version": 1,
+                        "text": "class B { void g() {} void unsaved() {} }"
+                    });
+                    client
+                        .notify("textDocument/didOpen", json!({"textDocument": document}))
+                        .await;
+                })
+                .await;
+            }
+            2 => assert_eq!(restart_session(&root, async |_| {}).await, 0),
+            _ => panic!("unexpected restart phase {phase}"),
+        }
         return;
     }
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let callee = root.join("B.java");
     std::fs::write(root.join("A.java"), "class A { void f() { new B().g(); } }").unwrap();
-    std::fs::write(&callee, "class B { void g() {} }").unwrap();
-    restart_session(&root, async |_| {}).await;
-    restart_session(&root, async |client| {
-        let document = json!({
-            "uri": vlie_lsp::uri::from_path(&callee).0, "languageId": "java",
-            "version": 1, "text": "class B { void g() {} void unsaved() {} }"
-        });
-        client
-            .notify("textDocument/didOpen", json!({"textDocument": document}))
-            .await;
-    })
-    .await;
-    assert_eq!(restart_session(&root, async |_| {}).await, 0);
+    std::fs::write(root.join("B.java"), "class B { void g() {} }").unwrap();
+    for phase in 0..3 {
+        run_restart_phase(
+            "an_unsaved_declaration_edit_keeps_the_saved_usage_lists",
+            &root,
+            phase,
+        );
+    }
 }
 
 /// REQ-6049: while another process holds the library store's writer, as a
@@ -2925,38 +3089,64 @@ async fn an_inverted_range_answers_without_an_error() {
     }
 }
 
-/// REQ-8546: a range request returns the lines of a block comment that
-/// lie inside the range, though the comment starts before the range and
-/// ends after it.
+/// A document's name and text, a range's first and end line, and the pieces
+/// of the token crossing it as (line, start, length).
+type Case<'a> = (&'a str, &'a str, u64, u64, &'a [(u64, u64, u64)]);
+
+/// REQ-8546: a range request returns every line piece inside the range of a
+/// multi-line token that starts before it, ends after it or both: a block
+/// comment, a Java text block and a Kotlin raw string.
 #[tokio::test]
-async fn a_range_keeps_the_lines_of_a_comment_crossing_its_edges() {
-    let text = "/* one\n two\n three\n four */\nclass A { int x = 1; }\n";
-    let (mut client, _workspace, uris) = session_on(&[("A.java", text)], json!({})).await;
-    let tokens = client
-        .request(
-            2,
-            "textDocument/semanticTokens/range",
-            json!({
-                "textDocument": {"uri": uris[0]},
-                "range": {"start": {"line": 1, "character": 0}, "end": {"line": 3, "character": 0}}
-            }),
-        )
-        .await;
-    let data: Vec<u64> = tokens["result"]["data"]
-        .as_array()
-        .unwrap_or_else(|| panic!("{tokens}"))
-        .iter()
-        .map(|n| n.as_u64().unwrap())
-        .collect();
-    let mut line = 0;
-    let lines: Vec<(u64, u64, u64)> = data
-        .chunks(5)
-        .map(|group| {
+async fn a_range_keeps_the_lines_of_a_token_crossing_its_edges() {
+    let comment = "/* one\n two\n three\n four */\nclass A { int x = 1; }\n";
+    let block = "class A {\n  String s = \"\"\"\n    one\n    two\n    \"\"\";\n}\n";
+    let raw = "class A {\n  val s = \"\"\"\n    one\n    two\n    \"\"\"\n}\n";
+    // Each case: the range's first and end line, and the pieces of the
+    // crossing token as (line, start, length).
+    let cases: [Case; 6] = [
+        ("A.java", comment, 1, 3, &[(1, 0, 4), (2, 0, 6)]),
+        ("A.kt", comment, 1, 3, &[(1, 0, 4), (2, 0, 6)]),
+        ("A.java", block, 2, 4, &[(2, 0, 7), (3, 0, 7)]),
+        ("A.java", block, 0, 3, &[(1, 13, 3), (2, 0, 7)]),
+        ("A.java", block, 3, 6, &[(3, 0, 7), (4, 0, 7)]),
+        ("A.kt", raw, 2, 4, &[(2, 0, 7), (3, 0, 7)]),
+    ];
+    for (name, text, first, end, expected) in cases {
+        let (mut client, _workspace, uris) = session_on(&[(name, text)], json!({})).await;
+        let tokens = client
+            .request(
+                2,
+                "textDocument/semanticTokens/range",
+                json!({
+                    "textDocument": {"uri": uris[0]},
+                    "range": {
+                        "start": {"line": first, "character": 0},
+                        "end": {"line": end, "character": 0}
+                    }
+                }),
+            )
+            .await;
+        let data: Vec<u64> = tokens["result"]["data"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{tokens}"))
+            .iter()
+            .map(|n| n.as_u64().unwrap())
+            .collect();
+        let (mut line, mut start) = (0, 0);
+        let mut strings_or_comments = Vec::new();
+        for group in data.chunks(5) {
+            if group[0] > 0 {
+                start = 0;
+            }
             line += group[0];
-            (line, group[1], group[2])
-        })
-        .collect();
-    assert_eq!(lines, [(1, 0, 4), (2, 0, 6)], "{tokens}");
+            start += group[1];
+            // `comment` and `string` in the legend.
+            if matches!(group[3], 13 | 14) {
+                strings_or_comments.push((line, start, group[2]));
+            }
+        }
+        assert_eq!(strings_or_comments, expected, "{name}: {tokens}");
+    }
 }
 
 /// REQ-9836: inline completion suggests completion's first candidate as
@@ -3095,6 +3285,7 @@ async fn kotlin_completion_ranks_by_usage_after_the_background_collection() {
         ),
     ];
     let (mut client, _workspace, uris) = session_on(&files, json!({})).await;
+    client.notify("textDocument/didOpen", json!({"textDocument": {"uri": uris[2], "languageId": "kotlin", "version": 1, "text": files[2].1}})).await;
     let mut ranked = Vec::new();
     for id in 2..60 {
         let found = client
@@ -5426,6 +5617,7 @@ async fn completion_ranks_by_usage_after_the_background_collection() {
             .filter(|l| l == "alpha" || l == "beta")
             .collect()
     };
+    client.notify("textDocument/didOpen", json!({"textDocument": {"uri": uris[2], "languageId": "java", "version": 1, "text": files[2].1}})).await;
     let mut ranked = Vec::new();
     for id in 2..60 {
         let found = client
@@ -5443,7 +5635,8 @@ async fn completion_ranks_by_usage_after_the_background_collection() {
     }
     assert_eq!(ranked, ["beta", "alpha"]);
     assert!(
-        workspace.path().join(".vlie/cache/index").exists(),
+        vlie_def::persist::workspace_store_dir_in(workspace.path(), &crate::workspace_cache_dir())
+            .exists(),
         "the collection writes the usage lists to the workspace store"
     );
 }
@@ -5857,6 +6050,8 @@ async fn code_lenses_count_references_and_implementations() {
     });
     for files in cases {
         let (mut client, _workspace, uris) = session_on(&files, lazy.clone()).await;
+        usages_collected(&mut client).await;
+        client.server_request("workspace/codeLens/refresh").await;
         let lenses = lenses_of(&mut client, 2, &uris[0]).await;
         // `Shape` and `area`, each counted twice.
         assert_eq!(lenses.len(), 4, "{}: {lenses:?}", files[0].0);
@@ -5879,13 +6074,35 @@ async fn code_lenses_count_references_and_implementations() {
             "{}",
             files[0].0
         );
+        // Open the implementation and let its initial usage collection finish.
+        let kotlin = files[1].0.ends_with(".kt");
+        let language = if kotlin { "kotlin" } else { "java" };
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {
+                    "uri": uris[1], "languageId": language, "version": 1, "text": files[1].1
+                }}),
+            )
+            .await;
+        usages_collected(&mut client).await;
+        // Drain the refresh from the open before changing a usage in the body.
+        client.server_request("workspace/codeLens/refresh").await;
         client.skipped.clear();
+        let changed = if kotlin {
+            files[1].1.replace(
+                "fun self(): Shape = this",
+                "fun self(): Shape { area(); return this }",
+            )
+        } else {
+            files[1].1.replace("return this;", "area(); return this;")
+        };
         client
             .notify(
                 "textDocument/didChange",
                 json!({
-                    "textDocument": {"uri": uris[0], "version": 2},
-                    "contentChanges": [{"text": format!("{}\n", files[0].1)}]
+                    "textDocument": {"uri": uris[1], "version": 2},
+                    "contentChanges": [{"text": changed}]
                 }),
             )
             .await;
@@ -5893,7 +6110,7 @@ async fn code_lenses_count_references_and_implementations() {
         client
             .notify(
                 "textDocument/didSave",
-                json!({"textDocument": {"uri": uris[0]}}),
+                json!({"textDocument": {"uri": uris[1]}}),
             )
             .await;
         let refresh = tokio::time::timeout(
@@ -5910,6 +6127,114 @@ async fn code_lenses_count_references_and_implementations() {
             "{}: {eager:?}",
             files[0].0
         );
+    }
+}
+
+/// REQ-9942: a listed lens resolves after an edit that preserves its
+/// declaration's range, but a moved or deleted declaration requires a new list.
+#[tokio::test]
+async fn code_lens_resolve_checks_the_declaration_range_after_edits() {
+    let lazy = json!({
+        "textDocument": {"codeLens": {"resolveSupport": {"properties": ["command"]}}}
+    });
+    for (name, declarations) in [
+        (
+            "Target.java",
+            "class Target {}\nclass Use { Target value; }\n",
+        ),
+        ("Target.kt", "class Target\nclass Use(val value: Target)\n"),
+    ] {
+        let original = format!("// before\n{declarations}");
+        let (mut client, _workspace, uris) = session_on(&[(name, &original)], lazy.clone()).await;
+        let uri = &uris[0];
+        let lenses = lenses_of(&mut client, 2, uri).await;
+        let lens = lenses
+            .iter()
+            .find(|lens| {
+                lens["range"]["start"] == json!({"line": 1, "character": 6})
+                    && lens["data"]["item"]["counts"] == "references"
+            })
+            .unwrap_or_else(|| panic!("{name}: {lenses:?}"));
+        assert!(lens.get("command").is_none(), "{name}: {lens}");
+
+        let mut responses = Vec::new();
+        for (i, edited) in [
+            format!("// a longer comment\n{declarations}"),
+            format!("// before\n\n{declarations}"),
+            "// before\nclass Absent {}\n".to_owned(),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            client
+                .notify(
+                    "textDocument/didChange",
+                    json!({
+                        "textDocument": {"uri": uri, "version": i + 2},
+                        "contentChanges": [{"text": edited}]
+                    }),
+                )
+                .await;
+            responses.push(
+                client
+                    .request(3 + i as i64, "codeLens/resolve", lens.clone())
+                    .await,
+            );
+        }
+
+        let kept = &responses[0]["result"];
+        assert_eq!(kept["range"], lens["range"], "{name}: {}", responses[0]);
+        assert_eq!(kept["command"]["title"], "1 reference", "{name}: {kept}");
+        assert_eq!(
+            kept["command"]["arguments"][1], lens["range"]["start"],
+            "{name}: {kept}"
+        );
+        assert_eq!(
+            [
+                &responses[1]["error"]["code"],
+                &responses[2]["error"]["code"]
+            ],
+            [&json!(-32801), &json!(-32801)],
+            "{name}: moved: {}, deleted: {}",
+            responses[1],
+            responses[2]
+        );
+    }
+}
+
+/// REQ-9942: a listed lens becomes stale when its document is removed.
+#[tokio::test]
+async fn code_lens_resolve_rejects_a_removed_document() {
+    let lazy = json!({
+        "textDocument": {"codeLens": {"resolveSupport": {"properties": ["command"]}}}
+    });
+    for (name, source) in [
+        ("Target.java", "class Target {}\n"),
+        ("Target.kt", "class Target\n"),
+    ] {
+        let (mut client, workspace, uris) = session_on(&[(name, source)], lazy.clone()).await;
+        let uri = &uris[0];
+        let mut lenses = lenses_of(&mut client, 2, uri).await;
+        let lens = lenses.pop().unwrap_or_else(|| panic!("{name}: no lens"));
+        assert!(lens.get("command").is_none(), "{name}: {lens}");
+
+        std::fs::remove_file(workspace.path().join(name)).unwrap();
+        client
+            .notify(
+                "textDocument/didClose",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        let listed = client
+            .request(
+                3,
+                "textDocument/codeLens",
+                json!({"textDocument": {"uri": uri}}),
+            )
+            .await;
+        assert_eq!(listed.get("result"), Some(&Value::Null), "{name}: {listed}");
+        let resolved = client.request(4, "codeLens/resolve", lens).await;
+        assert_eq!(resolved["error"]["code"], -32801, "{name}: {resolved}");
     }
 }
 
@@ -7432,4 +7757,385 @@ async fn an_invalid_format_table_falls_back_to_the_defaults() {
         response["result"][0]["newText"],
         "class A {\n   int x;\n}\n"
     );
+}
+
+/// The next diagnostics the server publishes on the file whose path ends in
+/// `file` that satisfy `wanted`.
+async fn published_on(
+    client: &mut TestClient,
+    file: &str,
+    wanted: impl Fn(&[Value]) -> bool,
+) -> Vec<Value> {
+    let deadline = deadline();
+    loop {
+        let pushed = client
+            .notification_by("textDocument/publishDiagnostics", deadline)
+            .await;
+        let uri = pushed["params"]["uri"].as_str().unwrap_or_default();
+        if !uri.ends_with(file) {
+            continue;
+        }
+        let diagnostics = pushed["params"]["diagnostics"].as_array().unwrap();
+        if wanted(diagnostics) {
+            return diagnostics.clone();
+        }
+    }
+}
+
+/// Whether `diagnostics` hold the stale-model notice.
+fn stale_notice(diagnostics: &[Value]) -> bool {
+    diagnostics.iter().any(|d| d["code"] == "J33063")
+}
+
+/// A session with `capabilities` over the folder at `root`, indexed.
+async fn stale_session(root: &std::path::Path, capabilities: Value, trusted: bool) -> TestClient {
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(root).0,
+                "capabilities": capabilities,
+                "initializationOptions": {"trusted": trusted},
+                "trace": "messages"
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client.indexed().await;
+    client
+}
+
+/// The codes a pull of the file at `path` answers with.
+async fn pulled_codes(client: &mut TestClient, id: i64, path: &std::path::Path) -> Vec<Value> {
+    let pulled = client
+        .request(
+            id,
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": vlie_lsp::uri::from_path(path).0}}),
+        )
+        .await;
+    pulled["result"]["items"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{pulled}"))
+        .iter()
+        .map(|d| d["code"].clone())
+        .collect()
+}
+
+/// Publish a model recording the hashes of the build files of `root` now, as
+/// `vlie sync` does. Its module claims the sources, so the classpath is
+/// complete and the stale notice is the only thing on a build file.
+fn publish_model(root: &std::path::Path) -> Value {
+    let mut model: vlie_project::ProjectConfig = serde_json::from_value(json!({
+        "version": 3, "build_system": "gradle", "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [{"path": ".", "kind": "source", "language": "java"}]
+        }]
+    }))
+    .unwrap();
+    model.build_files = Some(vlie_project::collect_build_file_hashes(root, Some(&model)));
+    vlie_project::write_project_config(root, &model).unwrap();
+    json!({"changes": [{
+        "uri": vlie_lsp::uri::from_path(&root.join(".vlie/project.json")).0, "type": 2
+    }]})
+}
+
+/// REQ-1132: a build file changed since the last sync carries the stale-model
+/// info diagnostic, in a trusted folder whose user hasn't answered the sync
+/// prompt and in an untrusted one, until a sync publishes matching hashes.
+#[tokio::test]
+async fn a_stale_model_is_reported_on_the_changed_build_file_until_a_sync() {
+    for trusted in [true, false] {
+        let (mut client, workspace) = build_file_session(trusted).await;
+        let root = workspace.path();
+        let build = root.join("build.gradle");
+        std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
+        let synced = publish_model(root);
+        client
+            .notify("workspace/didChangeWatchedFiles", synced)
+            .await;
+
+        std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes": [{"uri": vlie_lsp::uri::from_path(&build).0, "type": 2}]}),
+            )
+            .await;
+        let stale = published_on(&mut client, "/build.gradle", stale_notice).await;
+        assert_eq!(stale.len(), 1, "trusted {trusted}: {stale:?}");
+        assert_eq!(stale[0]["code"], "J33063");
+        assert_eq!(stale[0]["severity"], 3, "information");
+        assert_eq!(
+            stale[0]["message"],
+            "Project model is stale. Run `vlie sync`."
+        );
+        assert!(!root.join("ran.marker").exists());
+
+        let synced = publish_model(root);
+        client
+            .notify("workspace/didChangeWatchedFiles", synced)
+            .await;
+        published_on(&mut client, "/build.gradle", |found| found.is_empty()).await;
+    }
+}
+
+/// REQ-1132: a folder whose model is already stale when the session starts
+/// reports it, and a pull of the build file answers with it.
+#[tokio::test]
+async fn a_pull_of_a_build_file_answers_with_the_stale_model() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    let build = root.join("build.gradle");
+    std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
+    publish_model(root);
+    std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
+    let (mut client, _server) = start();
+    client
+        .request(
+            1,
+            "initialize",
+            json!({
+                "processId": null,
+                "rootUri": vlie_lsp::uri::from_path(root).0,
+                "capabilities": {"textDocument": {"diagnostic": {}}},
+                "trace": "messages"
+            }),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client.indexed().await;
+    let document = json!({"textDocument": {"uri": vlie_lsp::uri::from_path(&build).0}});
+    let deadline = deadline();
+    for id in 2.. {
+        // The check runs off the main loop, so it may land after indexing.
+        let pulled = client
+            .request(id, "textDocument/diagnostic", document.clone())
+            .await;
+        if pulled["result"]["items"][0]["code"] == "J33063" {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{pulled}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let all = client
+        .request(
+            10_000,
+            "workspace/diagnostic",
+            json!({"previousResultIds": []}),
+        )
+        .await;
+    let listed: Vec<&Value> = all["result"]["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|item| {
+            item["uri"]
+                .as_str()
+                .is_some_and(|uri| uri.ends_with("/build.gradle"))
+        })
+        .collect();
+    assert_eq!(listed.len(), 1, "{all}");
+    assert_eq!(listed[0]["items"][0]["code"], "J33063");
+
+    let synced = publish_model(root);
+    client
+        .notify("workspace/didChangeWatchedFiles", synced)
+        .await;
+    let previous = json!({"previousResultIds": [
+        {"uri": listed[0]["uri"], "value": listed[0]["resultId"]}
+    ]});
+    for id in 10_001.. {
+        let all = client
+            .request(id, "workspace/diagnostic", previous.clone())
+            .await;
+        let cleared = all["result"]["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| {
+                item["uri"] == listed[0]["uri"]
+                    && item["items"].as_array().is_some_and(Vec::is_empty)
+            });
+        if cleared {
+            break;
+        }
+        assert!(tokio::time::Instant::now() < deadline, "{all}");
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(pulled_codes(&mut client, 20_000, &build).await.is_empty());
+}
+
+/// REQ-1132: declining the sync prompt leaves the notice on every changed
+/// build file, and an accepted sync, run by the wrapper, clears them.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_declined_prompt_keeps_the_notice_until_an_accepted_sync() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let build = root.join("build.gradle");
+    let settings = root.join("settings.gradle");
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(&build, "plugins { id 'java' }\n").unwrap();
+    std::fs::write(&settings, "rootProject.name = 'a'\n").unwrap();
+    let model = json!({"version": 2, "build_system": "gradle", "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [{"path": ".", "kind": "source", "language": "java"}]
+    }]});
+    std::fs::write(
+        root.join("gradlew"),
+        format!(
+            "#!/bin/sh\n\
+             case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+             mkdir -p .vlie\n\
+             printf '%s' '{model}' > .vlie/sync-output.json\n"
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("gradlew"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    publish_model(root);
+    let capabilities =
+        json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});
+    let mut client = stale_session(root, capabilities, true).await;
+    client.withheld.push("window/showMessageRequest".to_owned());
+
+    std::fs::write(&build, "plugins { id 'application' }\n").unwrap();
+    std::fs::write(&settings, "rootProject.name = 'b'\n").unwrap();
+    let changed = |path: &std::path::Path| json!({"changes": [{"uri": vlie_lsp::uri::from_path(path).0, "type": 2}]});
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(&build))
+        .await;
+    let asked = client.server_request("window/showMessageRequest").await;
+    client.answer(&asked, &Value::Null);
+    client
+        .notify("workspace/didChangeWatchedFiles", changed(&settings))
+        .await;
+    let asked = client.server_request("window/showMessageRequest").await;
+    published_on(&mut client, "/settings.gradle", stale_notice).await;
+    assert_eq!(pulled_codes(&mut client, 2, &build).await, ["J33063"]);
+    assert_eq!(pulled_codes(&mut client, 3, &settings).await, ["J33063"]);
+
+    client.answer(&asked, &json!({"title": "Sync"}));
+    published_on(&mut client, "/settings.gradle", |found| found.is_empty()).await;
+    assert!(pulled_codes(&mut client, 4, &build).await.is_empty());
+    assert!(pulled_codes(&mut client, 5, &settings).await.is_empty());
+}
+
+/// REQ-1132, REQ-8799: a Kotlin build script keeps the notice beside its
+/// source diagnostics while open and gets it back once closed, until the
+/// model matches again.
+#[tokio::test]
+async fn a_kotlin_build_script_keeps_the_notice_across_open_and_close() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    let build = root.join("build.gradle.kts");
+    let text = "val broken = (\n";
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(&build, "plugins { java }\n").unwrap();
+    publish_model(root);
+    std::fs::write(&build, text).unwrap();
+    let capabilities =
+        json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});
+    let mut client = stale_session(root, capabilities, false).await;
+    published_on(&mut client, "/build.gradle.kts", stale_notice).await;
+
+    let uri = vlie_lsp::uri::from_path(&build).0;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "kotlin", "version": 1, "text": text}}),
+        )
+        .await;
+    published_on(&mut client, "/build.gradle.kts", |found| {
+        stale_notice(found) && found.len() > 1
+    })
+    .await;
+    client
+        .notify(
+            "textDocument/didClose",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+    published_on(&mut client, "/build.gradle.kts", |found| found.is_empty()).await;
+    published_on(&mut client, "/build.gradle.kts", stale_notice).await;
+
+    let synced = publish_model(root);
+    client
+        .notify("workspace/didChangeWatchedFiles", synced)
+        .await;
+    published_on(&mut client, "/build.gradle.kts", |found| {
+        !stale_notice(found)
+    })
+    .await;
+}
+
+/// REQ-1132: for a client with no file watchers, the server's own watcher
+/// sees a change to a version catalog of any name and to an included build
+/// outside the folder.
+#[tokio::test]
+async fn the_server_watches_every_build_input_for_a_client_that_cant() {
+    let base = tempfile::tempdir().unwrap();
+    let root = base.path().join("app");
+    let shared = base.path().join("shared");
+    std::fs::create_dir_all(root.join("gradle")).unwrap();
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "includeBuild('../shared')\n\
+         dependencyResolutionManagement { versionCatalogs { \
+         create('c') { from(files('gradle/custom-deps.toml')) } } }\n",
+    )
+    .unwrap();
+    let catalog = root.join("gradle/custom-deps.toml");
+    std::fs::write(&catalog, "[libraries]\n").unwrap();
+    std::fs::write(shared.join("build.gradle"), "plugins { id 'java' }\n").unwrap();
+    publish_model(&root);
+    let mut client = stale_session(&root, json!({}), false).await;
+    // The watchers cover the inputs once the first check has read them, which
+    // a change to a conventional input shows.
+    let properties = root.join("gradle.properties");
+    std::fs::write(&properties, "a=1\n").unwrap();
+    published_on(&mut client, "/gradle.properties", stale_notice).await;
+    publish_model(&root);
+    published_on(&mut client, "/gradle.properties", |found| found.is_empty()).await;
+
+    std::fs::write(&catalog, "[libraries]\n# changed\n").unwrap();
+    published_on(&mut client, "/custom-deps.toml", stale_notice).await;
+    publish_model(&root);
+    published_on(&mut client, "/custom-deps.toml", |found| found.is_empty()).await;
+
+    std::fs::write(shared.join("build.gradle"), "plugins { id 'base' }\n").unwrap();
+    published_on(&mut client, "/shared/build.gradle", stale_notice).await;
+}
+
+/// REQ-1132: a client that watches files is asked for the build inputs its
+/// standing patterns miss.
+#[tokio::test]
+async fn a_client_is_asked_to_watch_custom_and_external_inputs() {
+    let base = tempfile::tempdir().unwrap();
+    let root = base.path().join("app");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("pom.xml"),
+        "<project><parent><relativePath>../company.xml</relativePath></parent></project>",
+    )
+    .unwrap();
+    std::fs::write(base.path().join("company.xml"), "<project/>").unwrap();
+    publish_model(&root);
+    let capabilities =
+        json!({"workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}});
+    let mut client = stale_session(&root, capabilities, false).await;
+    loop {
+        let registration = client.server_request("client/registerCapability").await;
+        if registration.to_string().contains("company.xml") {
+            break;
+        }
+    }
 }

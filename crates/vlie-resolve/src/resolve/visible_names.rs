@@ -267,7 +267,7 @@ fn collect_captured<'db>(
                 map,
                 func,
                 &name,
-                true,
+                super::lookup::Mode::Visible(Namespace::Value),
                 &super::WrittenSupertypes,
                 &|c| super::shared::filter_variables(db, map.file, c),
             );

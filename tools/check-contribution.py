@@ -23,7 +23,8 @@ DEPENDABOT = "dependabot[bot]"
 WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.ya?ml")
 DEPENDENCY_FILE = re.compile(
     r"(?:Cargo\.(?:toml|lock)|fuzz/Cargo\.(?:toml|lock)|crates/[^/]+/Cargo\.toml|"
-    r"(?:editors/(?:vscode|sublime|vim/coc-vlie)|grammars)/package(?:-lock)?\.json)"
+    r"(?:editors/(?:vscode|sublime|vim/coc-vlie)|grammars)/package(?:-lock)?\.json|"
+    r"editors/vscode/test/e2e/maven/pom\.xml)"
 )
 
 

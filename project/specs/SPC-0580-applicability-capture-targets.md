@@ -63,28 +63,50 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §15.12.2, §18.5, and §5.1.10 pipeline; Kotlin two-phase callback scheduling and shared candidate resolution)                                                               |
-| Owning crate and modules | `vlie-infer`: `walk/candidate.rs`, `walk/overload.rs`, `walk/java_call.rs`, `walk/solve.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/entry.rs`, `walk/drive.rs`, `context.rs` |
+| Property                 | Value                                                                                                                                                                                                                       |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Implemented** (Java JLS §15.12.2, §18.5, and §5.1.10 pipeline; Kotlin two-phase callback scheduling and scope-level candidate resolution)                                                                                 |
+| Owning crate and modules | `vlie-infer`: `walk/candidate.rs`, `walk/overload.rs`, `walk/kotlin_call.rs`, `walk/java_call.rs`, `walk/solve.rs`, `walk/resolve.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/entry.rs`, `walk/drive.rs`, `context.rs` |
 
-Java phased applicability, most-specific selection, origin-independent `Candidate` modeling, JLS §5.1.10 capture conversion (`TypeKind::Captured` and `capture_java_type`), JLS §18.5.2 joint invocation checking (`walk/java_call.rs`), and poly target-type framing run on the shared constraint engine (`SPC-0570`).
+Java phased applicability, most-specific selection, origin-independent
+`Candidate` modeling, JLS §5.1.10 capture conversion
+(`TypeKind::Captured` and `capture_java_type`), JLS §18.5.2 joint
+invocation checking (`walk/java_call.rs`), and poly target-type framing
+run on the shared constraint engine (`SPC-0570`).
 
 ## Scope
 
-This specification owns the rules around a generic or overloaded call solved by `SPC-0570`: JLS §15.12.2 phase ordering and applicability, most-specific selection, type-variable reduction, method type-parameter ownership, implicit-self parameterization, JLS §5.1.10 capture conversion, deferred poly expressions and nested generic invocations, block-lambda returns, target-type framing, and array nullability. It is a child of `SPC-0570`.
+This specification owns the rules around a generic or overloaded call
+solved by `SPC-0570`: JLS §15.12.2 phase ordering and applicability,
+most-specific selection, type-variable reduction, method type-parameter
+ownership, implicit-self parameterization, JLS §5.1.10 capture
+conversion, deferred poly expressions and nested generic invocations,
+block-lambda returns, target-type framing, and array nullability. It is
+a child of `SPC-0570`.
 
 ## Boundary
 
-- Candidate sets come from name resolution and member lookup (`SPC-0550`); base subtyping comes from `SubtypeChecker` (`SPC-0510`).
-- Expected-type, return-target, and yield-target frames are managed by the body walker (`walk/entry.rs`, `walk/drive.rs`, `walk/expr.rs`, `walk/flow.rs`).
-- Constraint solving itself runs through `walk/solve.rs` into `infer/` (`SPC-0570`).
+- Candidate sets come from name resolution and member lookup
+  (`SPC-0550`); base subtyping comes from `SubtypeChecker` (`SPC-0510`).
+- Expected-type, return-target, and yield-target frames are managed by
+  the body walker (`walk/entry.rs`, `walk/drive.rs`, `walk/expr.rs`,
+  `walk/flow.rs`).
+- Constraint solving itself runs through `walk/solve.rs` into `infer/`
+  (`SPC-0570`).
 
 ## Behaviour
 
 ### Phased overload applicability (JLS §15.12.2)
 
-`walk/overload.rs` runs applicability per phase and stops at the first phase with at least one applicable candidate (`REQ-2430`). `select_best_candidate` returns `Option<ResolvedName<'db>>` so callers choose between error recovery (e.g., `first_of_call_arity` or first candidate after emitting `J11001`/`J11002`/`J11003`) and strict diagnostic checks (`REQ-2431`). Non-function resolutions (`Local`, `Captured`, `Type`, `Package`) return immediately without overload selection; top-level functions participate in overload selection alongside members.
+For a Java call, `walk/overload.rs` runs applicability per phase and
+stops at the first phase with at least one applicable candidate
+(`REQ-2430`). `select_best_candidate` returns
+`Option<ResolvedName<'db>>` so callers choose between error recovery
+(e.g., `recovery_candidate` or first candidate after emitting
+`J11001`/`J11002`/`J11003`) and strict diagnostic checks (`REQ-2431`).
+Non-function resolutions (`Local`, `Captured`, `Type`, `Package`) return
+immediately without overload selection; top-level functions participate
+in overload selection alongside members.
 
 | Phase                           | Invocation shape                            | Candidates                               | Argument check                                                         |
 | ------------------------------- | ------------------------------------------- | ---------------------------------------- | ---------------------------------------------------------------------- |
@@ -92,102 +114,525 @@ This specification owns the rules around a generic or overloaded call solved by 
 | 2 — loose (§15.12.2.3)          | Fixed arity (`k = n`)                       | All candidates                           | Loose invocation conversion (boxing allowed)                           |
 | 3 — variable arity (§15.12.2.4) | `k >= n - 1`, tail expanded to element type | Variable-arity candidates only           | Loose invocation conversion                                            |
 
-- An ordinary Java variable-arity method competes in phases 1 and 2 when a single array is passed in the varargs slot (`of(arr)` sees both `of(T)` and `of(T...)`), expanding its tail only in phase 3 (`REQ-2433`). No ad-hoc fixed-arity preference is imposed (`REQ-2434`).
-- An unmapped Kotlin `vararg` parameter competes in phase 3 using its element type (`REQ-2435`).
-- For scope-resolved Kotlin candidates with known parameter shapes, the call maps supplied arguments to their value parameters before applicability checks (`SPC-0550`). If the declaration has a vararg, the mapped types account for its arguments individually and the candidate retains variable arity for specificity.
+- An ordinary Java variable-arity method competes in phases 1 and 2 when
+  a single array is passed in the varargs slot (`of(arr)` sees both
+  `of(T)` and `of(T...)`), expanding its tail only in phase 3
+  (`REQ-2433`). No ad-hoc fixed-arity preference is imposed
+  (`REQ-2434`).
+- Kotlin selection checks a vararg parameter using its element type
+  under the same applicability rule as fixed-arity candidates
+  (`REQ-2435`, SPC-0550).
+- For scope-resolved Kotlin candidates with known parameter shapes, the
+  call maps supplied arguments to their value parameters before
+  applicability checks (`SPC-0550`). If the declaration has a vararg,
+  the mapped types account for its arguments individually and the
+  candidate retains variable arity for specificity.
 
 ### Signature-polymorphic calls (JLS §15.12.3)
 
-Variable-arity `MethodHandle` and `VarHandle` methods marked by `DeclProvider::member_polymorphic_signature` (`SPC-0720`) accept zero or more standalone arguments in the strict phase (a non-varargs method matching `is_signature_polymorphic` keeps ordinary `Object[]` parameter checking while still adapting its result once selected). Each argument supplies its own parameter, including primitives and `null`. No varargs array is created and neither `J11008` nor `J09016` applies. Any open poly argument (a generic invocation, a diamond creation, or a conditional or switch holding one) is finalized against `java.lang.Object` so its resolved type is recorded rather than staying open. A `void` argument reports `J01072`. A lambda or method reference without a functional target reports `J11004` at the invocation (`REQ-2433`, `REQ-4653`).
+Variable-arity `MethodHandle` and `VarHandle` methods marked by
+`DeclProvider::member_polymorphic_signature` (`SPC-0720`) accept zero or
+more standalone arguments in the strict phase (a non-varargs method
+matching `is_signature_polymorphic` keeps ordinary `Object[]` parameter
+checking while still adapting its result once selected). Each argument
+supplies its own parameter, including primitives and `null`. No varargs
+array is created and neither `J11008` nor `J09016` applies. Any open
+poly argument (a generic invocation, a diamond creation, or a
+conditional or switch holding one) is finalized against
+`java.lang.Object` so its resolved type is recorded rather than staying
+open. A `void` argument reports `J01072`. A lambda or method reference
+without a functional target reports `J11004` at the invocation
+(`REQ-2433`, `REQ-4653`).
 
-Only a declared `java.lang.Object` result adapts. An expression statement gives the invocation `void`: Java lowering records every statement expression in `Body::statement_exprs`, including an unbraced `if`, `else` or loop body, a `for` initializer and update, and a switch statement rule's expression, and not a switch expression rule's or a conditional operand. A direct cast, including one around a parenthesized call, gives it the erasure of the cast type. Every other context retains `Object`, including assignments and returns. These contexts are separate from generic inference targets (`REQ-2456`). A parameterized cast can still report `J09012`. A declared `boolean` or `void` result remains fixed.
+Only a declared `java.lang.Object` result adapts. An expression
+statement gives the invocation `void`: Java lowering records every
+statement expression in `Body::statement_exprs`, including an unbraced
+`if`, `else` or loop body, a `for` initializer and update, and a switch
+statement rule's expression, and not a switch expression rule's or a
+conditional operand. A direct cast, including one around a parenthesized
+call, gives it the erasure of the cast type. Every other context retains
+`Object`, including assignments and returns. These contexts are separate
+from generic inference targets (`REQ-2456`). A parameterized cast can
+still report `J09012`. A declared `boolean` or `void` result remains
+fixed.
 
 ### Candidate representation and applicability checking
 
-- **Uniform `Candidate` (`walk/candidate.rs`)**: Built once per potentially applicable method, constructor, or top-level function regardless of origin—Java source, bytecode class files, Kotlin declarations via JVM projection (including Kotlin file-facade top-level functions, which enter Java calls as ordinary `Candidate`s with extension receivers prepended as parameter 0), and local or anonymous classes (`DeclOrigin::Local`/`Anonymous`, `Scope::Body`). Materializing one `Candidate` value from `DeclProvider` (`declared_signature`) avoids drift across parallel bytecode rules (varargs flags, generic detection, capture-before-substitution, target typing, and `J10002`/`J10003`/`J11003` reporting) and prevents origin quirks from leaking through a trait, guaranteeing identical verdicts across all origins (`REQ-5843`). Any class-file signature shape or origin discrepancy (such as bridge or vararg flags) is resolved in `Candidate` construction and `DeclProvider` rather than in separate selection, inference, or checking paths. Class-file signatures are memoized per `ClassViewKey` in the declaration queries, so `Candidate` construction costs one receiver substitution per potentially applicable overload. Local and anonymous classes remain body-scoped (with no global `DeclProvider` entry, preserving the Salsa query boundary), with `declared_methods_named` enumerating them via `vlie_hir::local_or_anon_methods` and feeding them into `Candidate::of`. `Candidate` holds `name`, `method_name`, `type_params` (`OwnTypeParams`), receiver-substituted `params` and `result`, `varargs`, `throws`/`thrown`, `accessible`, `is_abstract`, and `cls_subst`. Applicability, most-specific selection, invocation inference, explicit type-argument bound checks, and the check phase read only `Candidate` (`REQ-5843`).
-- **Pre-selection argument classification (`walk/java_call.rs`, `walk/overload.rs`)**: Takes `&InferenceContext` and writes no expression types or diagnostics, so speculative applicability solves cannot leak provisional types or inference variables into `InferenceResult`. Before selecting a Java overload, each argument is classified by form alone (`REQ-5829`): standalone expression, implicitly typed lambda (`value_ok`/`void_ok`/arity), explicitly typed lambda (attributed with its declared parameter types), exact or inexact method reference (`ReferenceSite`), open `NestedCall` (generic invocation or diamond), or conditional/`switch` split into its result leaves (`split_leaves`). No candidate's parameter type is pushed onto an argument before a method is chosen.
+- **Uniform `Candidate` (`walk/candidate.rs`)**: Built once per
+  potentially applicable method, constructor, or top-level function
+  regardless of origin—Java source, bytecode class files, Kotlin
+  declarations via JVM projection (including Kotlin file-facade
+  top-level functions, which enter Java calls as ordinary `Candidate`s
+  with extension receivers prepended as parameter 0), and local or
+  anonymous classes (`DeclOrigin::Local`/`Anonymous`, `Scope::Body`).
+  Materializing one `Candidate` value from `DeclProvider`
+  (`declared_signature`) avoids drift across parallel bytecode rules
+  (varargs flags, generic detection, capture-before-substitution, target
+  typing, and `J10002`/`J10003`/`J11003` reporting) and prevents origin
+  quirks from leaking through a trait, guaranteeing identical verdicts
+  across all origins (`REQ-5843`). Any class-file signature shape or
+  origin discrepancy (such as bridge or vararg flags) is resolved in
+  `Candidate` construction and `DeclProvider` rather than in separate
+  selection, inference, or checking paths. Class-file signatures are
+  memoized per `ClassViewKey` in the declaration queries, so `Candidate`
+  construction costs one receiver substitution per potentially
+  applicable overload. Local and anonymous classes remain body-scoped
+  (with no global `DeclProvider` entry, preserving the Salsa query
+  boundary), with `declared_methods_named` enumerating them via
+  `vlie_hir::local_or_anon_methods` and feeding them into
+  `Candidate::of`. `Candidate` holds `name`, `method_name`,
+  `type_params` (`OwnTypeParams`), receiver-substituted `params` and
+  `result`, `varargs`, `throws`/`thrown`, `accessible`, `is_abstract`,
+  and `cls_subst`. Java applicability, specificity, invocation
+  inference, explicit type-argument checks, and the check phase read
+  `Candidate` (`REQ-5843`). Kotlin selection reads the signature and its
+  declaration metadata through `KotlinCandidate` (SPC-0550).
+- **Pre-selection argument classification (`walk/java_call.rs`,
+  `walk/overload.rs`)**: Takes `&InferenceContext` and writes no
+  expression types or diagnostics, so speculative applicability solves
+  cannot leak provisional types or inference variables into
+  `InferenceResult`. Before selecting a Java overload, each argument is
+  classified by form alone (`REQ-5829`): standalone expression,
+  implicitly typed lambda (`value_ok`/`void_ok`/arity), explicitly typed
+  lambda (attributed with its declared parameter types), exact or
+  inexact method reference (`ReferenceSite`), open `NestedCall` (generic
+  invocation or diamond), or conditional/`switch` split into its result
+  leaves (`split_leaves`). No candidate's parameter type is pushed onto
+  an argument before a method is chosen.
 - **Per-candidate applicability (`walk/overload.rs`, `walk/solve.rs`)**:
-- Per-candidate applicability checks take `&InferenceContext` and write no expression types or diagnostics. Applicability checks of open nested generic invocations against proper formals are memoized for the duration of the body's inference in `ctx.formal_fits` keyed by `(arg: ExprId, formal: Type, phase: u8)` (invalidated if `arg` is re-typed), so fluent chains are checked once per distinct formal rather than re-checked for every enclosing overload.
-- Potential applicability (JLS §15.12.2.1): lambdas and method references match only functional-interface parameters with compatible arity and value/void compatibility (`REQ-2436`). Functional-interface detection (`walk/functional.rs`, `subtype_checker`) follows JLS §9.8, ignoring abstract methods overriding public `Object` methods (`REQ-2437`).
-- Parameters mentioning no candidate type parameter check directly via `SubtypeChecker` (strict in phase 1, loose thereafter).
-- Generic candidates build a fresh `Problem` solved via `solve_for_applicability` (`CompletionMode::Applicability`, `capture_star_arguments = true`, `Minimize::ToReturn`). Explicitly typed lambdas, exact method references, and poly conditional/`switch` leaves add JLS §18.2.1 constraints per result (`REQ-5872`). Nested generic calls and diamonds join via `JoinedKind::Call` minimized to their return-reachable variables (`REQ-5830`).
-- Null-to-primitive rejection (`REQ-2460`) is enforced uniformly in `SubtypeChecker` Rule 3 and Assignability Step 5 (`SPC-0510`) using `Type::java_null_type` (`Never + Unknown`, `SPC-0500`), covering both non-generic overload applicability (`walk/overload.rs`) and `JavaPolicy::reduce_ground` (`infer/java.rs`). An argument whose declared type directly extends a type parameter's bound satisfies it (`REQ-2463`).
-- Speculative per-candidate and per-argument work checks Salsa revision cancellation (`unwind_if_revision_cancelled`).
+- Per-candidate applicability checks take `&InferenceContext` and write
+  no expression types or diagnostics. Applicability checks of open
+  nested generic invocations against proper formals are memoized for the
+  duration of the body's inference in `ctx.formal_fits` keyed by
+  `(arg: ExprId, formal: Type, phase: u8)` (invalidated if `arg` is
+  re-typed), so fluent chains are checked once per distinct formal
+  rather than re-checked for every enclosing overload.
+- Potential applicability (JLS §15.12.2.1): lambdas and method
+  references match only functional-interface parameters with compatible
+  arity and value/void compatibility (`REQ-2436`). Functional-interface
+  detection (`walk/functional.rs`, `subtype_checker`) follows JLS §9.8,
+  ignoring abstract methods overriding public `Object` methods
+  (`REQ-2437`).
+- Parameters mentioning no candidate type parameter check directly via
+  `SubtypeChecker` (strict in phase 1, loose thereafter).
+- Generic candidates build a fresh `Problem` solved via
+  `solve_for_applicability` (`CompletionMode::Applicability`,
+  `capture_star_arguments = true`, `Minimize::ToReturn`). Explicitly
+  typed lambdas, exact method references, and poly conditional/`switch`
+  leaves add JLS §18.2.1 constraints per result (`REQ-5872`). Nested
+  generic calls and diamonds join via `JoinedKind::Call` minimized to
+  their return-reachable variables (`REQ-5830`).
+- Null-to-primitive rejection (`REQ-2460`) is enforced uniformly in
+  `SubtypeChecker` Rule 3 and Assignability Step 5 (`SPC-0510`) using
+  `Type::java_null_type` (`Never + Unknown`, `SPC-0500`), covering both
+  non-generic overload applicability (`walk/overload.rs`) and
+  `JavaPolicy::reduce_ground` (`infer/java.rs`). An argument whose
+  declared type directly extends a type parameter's bound satisfies it
+  (`REQ-2463`).
+- Speculative per-candidate and per-argument work checks Salsa revision
+  cancellation (`unwind_if_revision_cancelled`).
 
 ### Most-specific selection (JLS §15.12.2.5)
 
-- `m1` is more specific than `m2` when each parameter type of `m1` (expanded in phase 3) is more specific than `m2`'s. When `m2` is generic, `solve_as_subtyping` (`Rel::Subtype`, `uncaptured_wildcards = true`, `CompletionMode::Full`) tests JLS §18.5.4 with `m1`'s type parameters kept rigid (`REQ-2438`).
-- The functional-interface specificity clause compares only explicitly typed lambdas and exact method references; implicitly typed lambdas and inexact references compare only by parameter subtyping, reporting `J11006` on unrelated functional interfaces (`REQ-5841`).
-- Multiple maximally specific candidates collapse only when override-equivalent by JLS §8.4.2 / §8.4.4 (after receiver substitution): an overriding or hiding subtype method wins (an interface method never overrides a class method), a single non-abstract method wins, or several abstract methods merge (`mergeAbstracts`) when all tied abstract methods share one declared parameter erasure (so, for example, `I<String>.m(T)` and `J.m(String)` remain ambiguous) and one is a subsignature of all others with a more specific return type (checking `ReturnCheck::Subtype` before `ReturnCheck::Substitutable`); otherwise `J11006` is reported (`REQ-5842`).
-- The `J11006` `unknown_input` `Error`-suppression guard (`REQ-4657`) excludes lambda and method-reference arguments (which carry shapes rather than standalone types) while remaining in force for genuinely erroneous non-functional arguments and parameters.
+- `m1` is more specific than `m2` when each parameter type of `m1`
+  (expanded in phase 3) is more specific than `m2`'s. When `m2` is
+  generic, `solve_as_subtyping` (`Rel::Subtype`,
+  `uncaptured_wildcards = true`, `CompletionMode::Full`) tests JLS
+  §18.5.4 with `m1`'s type parameters kept rigid (`REQ-2438`).
+- The functional-interface specificity clause compares only explicitly
+  typed lambdas and exact method references; implicitly typed lambdas
+  and inexact references compare only by parameter subtyping, reporting
+  `J11006` on unrelated functional interfaces (`REQ-5841`).
+- Multiple maximally specific candidates collapse only when
+  override-equivalent by JLS §8.4.2 / §8.4.4 (after receiver
+  substitution): an overriding or hiding subtype method wins (an
+  interface method never overrides a class method), a single
+  non-abstract method wins, or several abstract methods merge
+  (`mergeAbstracts`) when all tied abstract methods share one declared
+  parameter erasure (so, for example, `I<String>.m(T)` and `J.m(String)`
+  remain ambiguous) and one is a subsignature of all others with a more
+  specific return type (checking `ReturnCheck::Subtype` before
+  `ReturnCheck::Substitutable`); otherwise `J11006` is reported
+  (`REQ-5842`).
+- The `J11006` `unknown_input` `Error`-suppression guard (`REQ-4657`)
+  excludes lambda and method-reference arguments (which carry shapes
+  rather than standalone types) while remaining in force for genuinely
+  erroneous non-functional arguments and parameters.
 
 ### Type variables, parameter ownership, and shared overload resolution
 
-- **Type variables in reduction (JLS §18.2.3)**: A rigid type variable on the left of `S <: T` (where `T` is neither a variable nor proper) reduces through its declared upper bounds; an unbounded type variable has only `Object` as supertype (`U <: T[]` and `U <: Foo<α>` reduce to `false`, `REQ-2439`). Reduction abstains only when a type fact is missing (`Error`), letting nominal subtyping decide otherwise (`REQ-2440`).
+- **Type variables in reduction (JLS §18.2.3)**: A rigid type variable
+  on the left of `S <: T` (where `T` is neither a variable nor proper)
+  reduces through its declared upper bounds; an unbounded type variable
+  has only `Object` as supertype (`U <: T[]` and `U <: Foo<α>` reduce to
+  `false`, `REQ-2439`). Reduction abstains only when a type fact is
+  missing (`Error`), letting nominal subtyping decide otherwise
+  (`REQ-2440`).
 - **Method type-parameter ownership**:
-- Method and function type parameters are owned by location-keyed `DeclOrigin`s (`MethodTypeParams`, `BytecodeMethodTypeParams`, and `InnerMethodTypeParams` for local and anonymous classes, `REQ-2441`). Because Salsa interns `TypeId` on `(origin, fqn)`, location-keyed origins keep unrelated same-named methods distinct and allow `type_decl` to answer their bounds; flattening `(file, top_level, nesting, member_index)` into `DeclOrigin::MethodTypeParams` avoids a `vlie-salsa` to `vlie-hir` dependency, mirroring `Anonymous` and `Local`.
-- Both `vlie_def::method_type_param_owner` (callers) and `walk::resolve::own_type_param_owner` (body walk) mint the same `DeclOrigin::InnerMethodTypeParams { class_origin, member_index }` by mapping `InnerMember::Method(method_index)` to the collector's `member_index` via `vlie_hir::inner_method_member` (matching the same-numbered document-order declaration of matching name and method/constructor kind, relying on synthesized members being appended after declared ones).
-- `MethodTypeParamsDecl` and `BytecodeMethodTypeParamsDecl` serve `vlie_def::type_decl` (with `TypeDecl` equality comparing `type_index` and the declaration kind structurally, so a bound edit changes the value and invalidates its readers). Because `vlie-def` sits below `vlie-hir` and `type_decl` returns `ErrorDecl` for body-declared origins, all bound consumers (`SubtypeChecker`, `member_parameters::erasure`, `infer::java::reduce_type_variable`, `walk::call::resolve_type_param_bounds`) read bounds through `declared_bounds::type_param_bound_classes` and `type_param_bound_siblings` (routing `Local` and `InnerMethodTypeParams` through `declared_bounds_as_written`, which resolves inner-method bounds via `vlie_hir::inner_method_type_params` and `supertypes::body_class_scope_name`, and all other origins through `type_decl`). `InnerMethodTypeParams` exists because `ItemTree` does not index local and anonymous classes directly.
-- Callee placeholders are substituted only in callee parameter, return, and bound types—never in argument types (`REQ-2442`).
-- **One overload implementation**: Call selection (`select_best_candidate`), ambiguity checks (`J11006`, `K06008`), receiver member lookup, and method-reference compile-time declaration search (`ReferenceSite::declaration` in `walk/func.rs`) all share the same phased `Candidate` search (`REQ-2443`, `REQ-5843`).
-- **`ReferenceSite` (`walk/func.rs`)**: Computed once per method reference during body inference and stored in `InferenceContext::reference_sites` (body-local rather than a Salsa query, avoiding expression or `rowan` keys across query boundaries). `method_ref_is_exact`, `exact_method_ref_params`, `exact_method_ref_result`, `exact_method_ref_function_type`, `method_ref_admits_arity`, and `check_method_ref_declaration` all read this single site so access checks, receiver substitution, and raw-search parameterization cannot drift. `ReferenceSite` caches only candidate-independent facts—members accessible from the caller's class and package context (never the unnamed package `""`, `REQ-5837`), arities, and exactness evaluated after substituting the receiver's or qualifier's captured type arguments (`REQ-5838`)—while `ReferenceSite::declaration(ctx, &params) -> Declaration::{Found, Missing, Ambiguous}` runs the JLS §15.13.1 search on demand per function type so nothing candidate-dependent leaks across overload candidates. For a type-qualified reference, the first search checks all parameters (`params`), and the second search runs only when the first parameter is a non-primitive subtype of the qualifier's class (`second_search_runs`, keeping `IntFunction<String> = Integer::toString` unambiguous), substituting `first_param`'s parameterization of a raw qualifier (`second_search_type`, `REQ-5839`). The search reads the function type's parameters as proper types, so `second_search_runs` (`proper_may_be_subclass_of`) decides a type variable rigid in the body through each of its declared bounds as written (`declared_bounds_as_written`), a capture through its upper bound and an intersection through any of its components (JLS 4.10.2, `REQ-5887`). A bound that resolves to nothing, such as a local class's bound naming a local class (itself included) or the enclosing method's type variable, or a class no import provides, rules nothing out, and neither does a type variable whose declaration can't be read: `Objects::equals` waiting in `fn2(Objects::equals)` for `<A, B, C> Fn2<A, B, C> fn2(Fn2<A, B, C>)`, with `A` resolved to an unbounded `S` or to a capture of `?`, finds only the static `equals(Object, Object)`, because `S` is no `Objects`, and its `boolean` result bounds `C`. A first parameter that names a variable inference still decides is not ruled out (`may_be_subclass_of`), and overload applicability of an exact reference (`exact_method_ref_meets`) reads `may_be_subclass_of` alone, because a candidate's uninstantiated type parameters share their owner with the body's own in a recursive call. Returning two maximally specific methods in either search (`search_is_ambiguous`) or matching both searches without a unique static-only or instance-only winner (for example, `Function<Integer, String> = Integer::toString`) yields `Declaration::Ambiguous` and reports `J08045` (`MethodReferenceAmbiguous`).
-- A type variable or intersection contributes one candidate set across its bounds. Exactness, arity, and accessibility use that set. The phased searches compare applicable methods across bounds, including override-equivalent declarations. An ambiguous search supplies no declaration through arity recovery.
-- **Inherited and body-scoped members**: Inherited members on top-level, member, local, and anonymous classes substitute supertype arguments uniformly (`REQ-5868`). `Scope::Body` member signatures resolve a generic method's own type parameters first and then fall back to `body_class_signature_type_name` (the local class's own type parameters and members, sibling local classes, and captured enclosing type variables), while shared receiver substitution (`substitute_type_params`) replaces only type parameters owned by the declaring class `owner`, leaving captured enclosing method and class type parameters untouched.
-- **Implicit-self calls (JLS §15.12.1)**: `implicit_self_type_args_for_owner` walks `parameterized_supertypes` from the enclosing class's identity instantiation and supplies receiver arguments for both overload selection (`Site::ImplicitSelf`) and generic resolution (`REQ-2444`).
+- Method and function type parameters are owned by location-keyed
+  `DeclOrigin`s (`MethodTypeParams`, `BytecodeMethodTypeParams`, and
+  `InnerMethodTypeParams` for local and anonymous classes, `REQ-2441`).
+  Because Salsa interns `TypeId` on `(origin, fqn)`, location-keyed
+  origins keep unrelated same-named methods distinct and allow
+  `type_decl` to answer their bounds; flattening
+  `(file, top_level, nesting, member_index)` into
+  `DeclOrigin::MethodTypeParams` avoids a `vlie-salsa` to `vlie-hir`
+  dependency, mirroring `Anonymous` and `Local`.
+- Both `vlie_def::method_type_param_owner` (callers) and
+  `walk::resolve::own_type_param_owner` (body walk) mint the same
+  `DeclOrigin::InnerMethodTypeParams { class_origin, member_index }` by
+  mapping `InnerMember::Method(method_index)` to the collector's
+  `member_index` via `vlie_hir::inner_method_member` (matching the
+  same-numbered document-order declaration of matching name and
+  method/constructor kind, relying on synthesized members being appended
+  after declared ones).
+- `MethodTypeParamsDecl` and `BytecodeMethodTypeParamsDecl` serve
+  `vlie_def::type_decl` (with `TypeDecl` equality comparing `type_index`
+  and the declaration kind structurally, so a bound edit changes the
+  value and invalidates its readers). Because `vlie-def` sits below
+  `vlie-hir` and `type_decl` returns `ErrorDecl` for body-declared
+  origins, all bound consumers (`SubtypeChecker`,
+  `member_parameters::erasure`, `infer::java::reduce_type_variable`,
+  `walk::call::resolve_type_param_bounds`) read bounds through
+  `declared_bounds::type_param_bound_classes` and
+  `type_param_bound_siblings` (routing `Local` and
+  `InnerMethodTypeParams` through `declared_bounds_as_written`, which
+  resolves inner-method bounds via `vlie_hir::inner_method_type_params`
+  and `supertypes::body_class_scope_name`, and all other origins through
+  `type_decl`). `InnerMethodTypeParams` exists because `ItemTree` does
+  not index local and anonymous classes directly.
+- Callee placeholders are substituted only in callee parameter, return,
+  and bound types—never in argument types (`REQ-2442`).
+- **One overload implementation**: Call selection
+  (`select_best_candidate`), ambiguity checks (`J11006`, `K06008`),
+  receiver member lookup, and method-reference compile-time declaration
+  search (`ReferenceSite::declaration` in `walk/func.rs`) all share the
+  same phased `Candidate` search (`REQ-2443`, `REQ-5843`).
+- **`ReferenceSite` (`walk/func.rs`)**: Computed once per method
+  reference during body inference and stored in
+  `InferenceContext::reference_sites` (body-local rather than a Salsa
+  query, avoiding expression or `rowan` keys across query boundaries).
+  `method_ref_is_exact`, `exact_method_ref_params`,
+  `exact_method_ref_result`, `exact_method_ref_function_type`,
+  `method_ref_admits_arity`, and `check_method_ref_declaration` all read
+  this single site so access checks, receiver substitution, and
+  raw-search parameterization cannot drift. `ReferenceSite` caches only
+  candidate-independent facts—members accessible from the caller's class
+  and package context (never the unnamed package `""`, `REQ-5837`),
+  arities, and exactness evaluated after substituting the receiver's or
+  qualifier's captured type arguments (`REQ-5838`)—while
+  `ReferenceSite::declaration(ctx, &params) -> Declaration::{Found, Missing, Ambiguous}`
+  runs the JLS §15.13.1 search on demand per function type so nothing
+  candidate-dependent leaks across overload candidates. For a
+  type-qualified reference, the first search checks all parameters
+  (`params`), and the second search runs only when the first parameter
+  is a non-primitive subtype of the qualifier's class
+  (`second_search_runs`, keeping
+  `IntFunction<String> = Integer::toString` unambiguous), substituting
+  `first_param`'s parameterization of a raw qualifier
+  (`second_search_type`, `REQ-5839`). The search reads the function
+  type's parameters as proper types, so `second_search_runs`
+  (`proper_may_be_subclass_of`) decides a type variable rigid in the
+  body through each of its declared bounds as written
+  (`declared_bounds_as_written`), a capture through its upper bound and
+  an intersection through any of its components (JLS 4.10.2,
+  `REQ-5887`). A bound that resolves to nothing, such as a local class's
+  bound naming a local class (itself included) or the enclosing method's
+  type variable, or a class no import provides, rules nothing out, and
+  neither does a type variable whose declaration can't be read:
+  `Objects::equals` waiting in `fn2(Objects::equals)` for
+  `<A, B, C> Fn2<A, B, C> fn2(Fn2<A, B, C>)`, with `A` resolved to an
+  unbounded `S` or to a capture of `?`, finds only the static
+  `equals(Object, Object)`, because `S` is no `Objects`, and its
+  `boolean` result bounds `C`. A first parameter that names a variable
+  inference still decides is not ruled out (`may_be_subclass_of`), and
+  overload applicability of an exact reference
+  (`exact_method_ref_meets`) reads `may_be_subclass_of` alone, because a
+  candidate's uninstantiated type parameters share their owner with the
+  body's own in a recursive call. Returning two maximally specific
+  methods in either search (`search_is_ambiguous`) or matching both
+  searches without a unique static-only or instance-only winner (for
+  example, `Function<Integer, String> = Integer::toString`) yields
+  `Declaration::Ambiguous` and reports `J08045`
+  (`MethodReferenceAmbiguous`).
+- A type variable or intersection contributes one candidate set across
+  its bounds. Exactness, arity, and accessibility use that set. The
+  phased searches compare applicable methods across bounds, including
+  override-equivalent declarations. An ambiguous search supplies no
+  declaration through arity recovery.
+- **Inherited and body-scoped members**: Inherited members on top-level,
+  member, local, and anonymous classes substitute supertype arguments
+  uniformly (`REQ-5868`). `Scope::Body` member signatures resolve a
+  generic method's own type parameters first and then fall back to
+  `body_class_signature_type_name` (the local class's own type
+  parameters and members, sibling local classes, and captured enclosing
+  type variables), while shared receiver substitution
+  (`substitute_type_params`) replaces only type parameters owned by the
+  declaring class `owner`, leaving captured enclosing method and class
+  type parameters untouched.
+- **Implicit-self calls (JLS §15.12.1)**:
+  `implicit_self_type_args_for_owner` walks `parameterized_supertypes`
+  from the enclosing class's identity instantiation and supplies
+  receiver arguments for both overload selection (`Site::ImplicitSelf`)
+  and generic resolution (`REQ-2444`).
 
 ### Capture conversion (JLS §5.1.10)
 
-A raw bound can satisfy a parameterized method bound by unchecked conversion (JLS §5.1.9). This includes a target whose arguments are all unbounded wildcards. Such a target is reifiable and produces no unchecked warning. A type variable reaches such a bound through its declared bounds and, transitively, through each type variable those bounds name, each variable read once: a `D` for `<C extends Comparable, D extends C>` meets `Comparable<?>`, while an `E extends R` for `R extends Runnable` does not.
+A raw bound can satisfy a parameterized method bound by unchecked
+conversion (JLS §5.1.9). This includes a target whose arguments are all
+unbounded wildcards. Such a target is reifiable and produces no
+unchecked warning. A type variable reaches such a bound through its
+declared bounds and, transitively, through each type variable those
+bounds name, each variable read once: a `D` for
+`<C extends Comparable, D extends C>` meets `Comparable<?>`, while an
+`E extends R` for `R extends Runnable` does not.
 
-Capture conversion is implemented using `TypeKind::Captured { owner, index, upper, lower, site }` (`vlie-types`) and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`, `walk/mod.rs::capture_at_expression`):
+Capture conversion is implemented using
+`TypeKind::Captured { owner, index, upper, lower, site }` (`vlie-types`)
+and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
+`walk/mod.rs::capture_at_expression`):
 
-- `TypeKind::Captured` values are strictly body-local inference artifacts and are never stored in a declaration signature or allowed to cross a Salsa query boundary.
-- Each top-level wildcard argument on a Java `Applied` type becomes a fresh `TypeKind::Captured` tagged with its positional `CaptureSite` (`Expression(u32)` for expression values, or invocation-local sites for receivers, arguments, and capture-bound resolutions, `REQ-9736`).
-- `? extends T` meets `T` with the parameter's declared bound (`meet_with_declared_bound`); `? super L` takes the declared bound as upper and `L` as lower (collapsing to `upper` when `lower == upper`, e.g., `? super Object` -> `Object`); `?` takes the declared bound (`star_capture_bound`, forming an intersection for multi-bound parameters).
-- The meet compares the two bounds with a subtype checker that holds rigid every type variable in scope at the capture and the captured class's own self-placeholders. The narrower bound wins, and bounds related neither way form their intersection: `? extends T` for `<T extends Node>` against a declared `Node` is `T`, and `? extends B` for an unbounded `B` is `B & Node`.
-- F-bounded type parameters retain a self-placeholder (`Type::capture_self_placeholder`) read back as the capture by `Type::captured_upper` so capture conversion terminates. Because the placeholder is rigid in the meet, `? extends BaseStream<T, ?>` against the declared `BaseStream<T, CAP>` keeps the declared bound, preserving its self-reference.
-- Wildcard-parameterized receivers are captured before supertype substitution (`REQ-2445`), and wildcard arguments are captured before constraining invocation variables (`REQ-2446`).
-- During `retype_poly_argument` (`REQ-5687`), `close` retains captures carried by the candidate's target parameter (`keep_target_captures`), and the speculative result is never recorded as the argument's type.
-- When diamond constructor selection fails with solved class type arguments because a capture closed to its bound, `diamond_selection_lists` retries with the class's type parameters as wildcards (`REQ-5688`).
-- `upward_projection` (`walk/resolve.rs`) implements JLS §4.10.5 upward projection for Java `var` declarations and invocation-internal captures leaving `Solution::types`.
-- Capture conversion inside Kotlin typing follows Kotlin's own variance and projection rules rather than JLS §5.1.10.
+- `TypeKind::Captured` values are strictly body-local inference
+  artifacts and are never stored in a declaration signature or allowed
+  to cross a Salsa query boundary.
+- Each top-level wildcard argument on a Java `Applied` type becomes a
+  fresh `TypeKind::Captured` tagged with its positional `CaptureSite`
+  (`Expression(u32)` for expression values, or invocation-local sites
+  for receivers, arguments, and capture-bound resolutions, `REQ-9736`).
+- `? extends T` meets `T` with the parameter's declared bound
+  (`meet_with_declared_bound`); `? super L` takes the declared bound as
+  upper and `L` as lower (collapsing to `upper` when `lower == upper`,
+  e.g., `? super Object` -> `Object`); `?` takes the declared bound
+  (`star_capture_bound`, forming an intersection for multi-bound
+  parameters).
+- The meet compares the two bounds with a subtype checker that holds
+  rigid every type variable in scope at the capture and the captured
+  class's own self-placeholders. The narrower bound wins, and bounds
+  related neither way form their intersection: `? extends T` for
+  `<T extends Node>` against a declared `Node` is `T`, and `? extends B`
+  for an unbounded `B` is `B & Node`.
+- F-bounded type parameters retain a self-placeholder
+  (`Type::capture_self_placeholder`) read back as the capture by
+  `Type::captured_upper` so capture conversion terminates. Because the
+  placeholder is rigid in the meet, `? extends BaseStream<T, ?>` against
+  the declared `BaseStream<T, CAP>` keeps the declared bound, preserving
+  its self-reference.
+- Wildcard-parameterized receivers are captured before supertype
+  substitution (`REQ-2445`), and wildcard arguments are captured before
+  constraining invocation variables (`REQ-2446`).
+- During `retype_poly_argument` (`REQ-5687`), `close` retains captures
+  carried by the candidate's target parameter (`keep_target_captures`),
+  and the speculative result is never recorded as the argument's type.
+- When diamond constructor selection fails with solved class type
+  arguments because a capture closed to its bound,
+  `diamond_selection_lists` retries with the class's type parameters as
+  wildcards (`REQ-5688`).
+- `upward_projection` (`walk/resolve.rs`) implements JLS §4.10.5 upward
+  projection for Java `var` declarations and invocation-internal
+  captures leaving `Solution::types`.
+- Capture conversion inside Kotlin typing follows Kotlin's own variance
+  and projection rules rather than JLS §5.1.10.
 
 ### Postponed atoms, Java check phase, and nested poly expressions
 
 - **Java check phase (`walk/java_call.rs`, `walk/solve.rs`)**:
-- `InferenceContext` (`context.rs::add_poly_operands`) expands both `call_arguments` and `lambda_results` recursively through Java conditional operands and switch expression results (including block `yield` values) so nested generic calls and diamonds in these positions without a proper target stop at `CompletionMode::Applicability` (`REQ-2465`) and store their open `NestedCall` in `ctx.nested_calls` for joint solving. Variables bounded only from below widen to the enclosing call (`REQ-2450`), nested declared bounds constrain the joint solve (`REQ-5731`), and conflicting pinned variables report incompatible bounds (`REQ-2452`).
-- **Nested-call exclusion rules**: A nested Java generic invocation does not retain a `NestedCall` problem or join the enclosing call's bound set when: (a) its own arguments are already contradictory (it reports its own diagnostic rather than joining), (b) any standalone argument has an unknown or unresolved type (preventing unbounded variables from remaining unconstrained), (c) it is applicable only by an unchecked conversion (JLS §18.5.2.1; it completes standalone with an erased result), (d) its return type mentions none of its own type parameters or it is a non-diamond constructor creation (solved in `Full` mode immediately), (e) its return variable resolves eagerly per JLS §18.5.2.1 (`resolves_eagerly`), or (f) the enclosing formal parameter contains `Error`.
-- **Minimization and propagated-return capture**: `join_call` minimizes nested contexts using `Minimize` modes (`Whole`, `ToReturn`, `ToCheck`, modeling javac's `InferenceContext.min`): applicability joins only return-reachable nested variables (`ToReturn`), the check phase joins return-, deferred-callback-, and `throws`-reachable variables (`ToCheck`), and eager-resolution testing inspects `Whole`, preventing unrelated nested variables from contradicting the enclosing solve. When a propagated nested call's return type meets the enclosing formal, `capture_propagated_return` captures ground wildcards (for example, `Collectors.toList`'s `?`) and `? super` wildcards at `CaptureSite::Argument(k)` while leaving improper covariant wildcards (`Class<? extends α>`) uncaptured so reduction matches javac's `Infer.generateReturnConstraints`; during `finish`, any enclosing type variable resolved to the argument's own `CaptureSite::Argument(k)` is replaced by `?` in the formal before checking the nested argument against it.
+- `InferenceContext` (`context.rs::add_poly_operands`) expands both
+  `call_arguments` and `lambda_results` recursively through Java
+  conditional operands and switch expression results (including block
+  `yield` values) so nested generic calls and diamonds in these
+  positions without a proper target stop at
+  `CompletionMode::Applicability` (`REQ-2465`) and store their open
+  `NestedCall` in `ctx.nested_calls` for joint solving. Variables
+  bounded only from below widen to the enclosing call (`REQ-2450`),
+  nested declared bounds constrain the joint solve (`REQ-5731`), and
+  conflicting pinned variables report incompatible bounds (`REQ-2452`).
+- **Nested-call exclusion rules**: A nested Java generic invocation does
+  not retain a `NestedCall` problem or join the enclosing call's bound
+  set when: (a) its own arguments are already contradictory (it reports
+  its own diagnostic rather than joining), (b) any standalone argument
+  has an unknown or unresolved type (preventing unbounded variables from
+  remaining unconstrained), (c) it is applicable only by an unchecked
+  conversion (JLS §18.5.2.1; it completes standalone with an erased
+  result), (d) its return type mentions none of its own type parameters
+  or it is a non-diamond constructor creation (solved in `Full` mode
+  immediately), (e) its return variable resolves eagerly per JLS
+  §18.5.2.1 (`resolves_eagerly`), or (f) the enclosing formal parameter
+  contains `Error`.
+- **Minimization and propagated-return capture**: `join_call` minimizes
+  nested contexts using `Minimize` modes (`Whole`, `ToReturn`,
+  `ToCheck`, modeling javac's `InferenceContext.min`): applicability
+  joins only return-reachable nested variables (`ToReturn`), the check
+  phase joins return-, deferred-callback-, and `throws`-reachable
+  variables (`ToCheck`), and eager-resolution testing inspects `Whole`,
+  preventing unrelated nested variables from contradicting the enclosing
+  solve. When a propagated nested call's return type meets the enclosing
+  formal, `capture_propagated_return` captures ground wildcards (for
+  example, `Collectors.toList`'s `?`) and `? super` wildcards at
+  `CaptureSite::Argument(k)` while leaving improper covariant wildcards
+  (`Class<? extends α>`) uncaptured so reduction matches javac's
+  `Infer.generateReturnConstraints`; during `finish`, any enclosing type
+  variable resolved to the argument's own `CaptureSite::Argument(k)` is
+  replaced by `?` in the formal before checking the nested argument
+  against it.
 - **Method references in joint inference**:
-- An exact method reference's own parameter and result types (`exact_method_ref_function_type`) directly constrain the enclosing invocation's type variables (JLS §18.2.1, `REQ-6031, REQ-6032`), so conflicting inputs trigger `J10002` and incompatible results trigger `J08001`; in `walk/java_call.rs::finish`, method-reference arguments are re-typed against the instantiated formal parameter (`type_method_ref`) so missing compile-time declarations report `J11003` (generic) or `J08010` (non-generic).
-- When an inexact Java method reference in argument position elides explicit type arguments and denotes a generic method whose return type mentions one of its own type parameters (`ReferencedMethod::joins`, `REQ-5821`, `REQ-5825`), `infer_method_ref_combine` stores it in `ctx.nested_method_refs` and `walk/java_call.rs` joins it via `JoinedKind::MethodRef`. Joining introduces fresh variables with declared bounds for the referenced method's type parameters, constrains each function-type parameter (past an unbound reference's receiver via `actuals`) against the method's parameter, captures and constrains the method's return type against a non-`void` function-type result, and registers those constraints via `InferenceSession::add_stuck` on the function type's input variables (JLS §18.5.2.2) so `STUCK` edges schedule inputs first. A reference passed to a non-generic call, or whose return type names none of its own type parameters, solves from the function type's parameters alone without joining.
+- An exact method reference's own parameter and result types
+  (`exact_method_ref_function_type`) directly constrain the enclosing
+  invocation's type variables (JLS §18.2.1, `REQ-6031, REQ-6032`), so
+  conflicting inputs trigger `J10002` and incompatible results trigger
+  `J08001`; in `walk/java_call.rs::finish`, method-reference arguments
+  are re-typed against the instantiated formal parameter
+  (`type_method_ref`) so missing compile-time declarations report
+  `J11003` (generic) or `J08010` (non-generic).
+- When an inexact Java method reference in argument position elides
+  explicit type arguments and denotes a generic method whose return type
+  mentions one of its own type parameters (`ReferencedMethod::joins`,
+  `REQ-5821`, `REQ-5825`), `infer_method_ref_combine` stores it in
+  `ctx.nested_method_refs` and `walk/java_call.rs` joins it via
+  `JoinedKind::MethodRef`. Joining introduces fresh variables with
+  declared bounds for the referenced method's type parameters,
+  constrains each function-type parameter (past an unbound reference's
+  receiver via `actuals`) against the method's parameter, captures and
+  constrains the method's return type against a non-`void` function-type
+  result, and registers those constraints via
+  `InferenceSession::add_stuck` on the function type's input variables
+  (JLS §18.5.2.2) so `STUCK` edges schedule inputs first. A reference
+  passed to a non-generic call, or whose return type names none of its
+  own type parameters, solves from the function type's parameters alone
+  without joining.
 - **Multi-round callback attribution and check-phase completion**:
-- `attribute_in_order` iteratively solves the joint context (with `Retry::Never`) and uses `Solution::influence` (`InferenceSession::reach`) to attribute waiting implicitly typed lambdas and inexact method references once their input variables are resolved (`REQ-5832`). Callback output variables bounded from above alone wait for the callback rather than resolving prematurely (`REQ-5822`), and when waiting callbacks form an input/output cycle, `attribute_in_order` breaks the cycle by resolving the first waiting callback's inputs from its bounds (`Object` when unbounded, JLS §18.5.2.2, `REQ-5826`).
-- Each lambda body is attributed once; explicitly typed lambdas keep their declared parameter types (`REQ-5833`), captures stay captured through input resolution (`REQ-5835`), inexact raw generic constructor references (`LinkedHashMap::new`) introduce fresh class type variables via `raw_generic_constructor_reference` (`REQ-5836`), and marking a Java invocation unchecked during the check phase (from an unchecked lambda result or poly argument via `mark_if_unchecked` / `ctx.unchecked_checked_args`, `REQ-5840`) erases the invocation's return type per JLS §15.12.2.6 (`walk/call.rs`).
-- Final expression types for the invocation, nested calls and diamonds, and lambda bodies are recorded from the check phase rather than from speculative applicability solves (`REQ-5831`).
-- **Kotlin postponed atoms**: Kotlin calls use `schedule_call`'s plain-then-callback two-phase ordering with `BuilderReceiver` `InferVar`s for partial builder inference. `walk/func.rs::phase_one_instantiation` solves in `Applicability` mode first and falls back to `Full` only for variables that are a callback input or not solely a callback output, leaving callback-output-only upper-bounded variables open for the callback.
+- `attribute_in_order` iteratively solves the joint context (with
+  `Retry::Never`) and uses `Solution::influence`
+  (`InferenceSession::reach`) to attribute waiting implicitly typed
+  lambdas and inexact method references once their input variables are
+  resolved (`REQ-5832`). Callback output variables bounded from above
+  alone wait for the callback rather than resolving prematurely
+  (`REQ-5822`), and when waiting callbacks form an input/output cycle,
+  `attribute_in_order` breaks the cycle by resolving the first waiting
+  callback's inputs from its bounds (`Object` when unbounded, JLS
+  §18.5.2.2, `REQ-5826`).
+- Each lambda body is attributed once; explicitly typed lambdas keep
+  their declared parameter types (`REQ-5833`), captures stay captured
+  through input resolution (`REQ-5835`), inexact raw generic constructor
+  references (`LinkedHashMap::new`) introduce fresh class type variables
+  via `raw_generic_constructor_reference` (`REQ-5836`), and marking a
+  Java invocation unchecked during the check phase (from an unchecked
+  lambda result or poly argument via `mark_if_unchecked` /
+  `ctx.unchecked_checked_args`, `REQ-5840`) erases the invocation's
+  return type per JLS §15.12.2.6 (`walk/call.rs`).
+- Final expression types for the invocation, nested calls and diamonds,
+  and lambda bodies are recorded from the check phase rather than from
+  speculative applicability solves (`REQ-5831`).
+- **Kotlin postponed atoms**: Kotlin calls use `schedule_call`'s
+  plain-then-callback two-phase ordering with `BuilderReceiver`
+  `InferVar`s for partial builder inference.
+  `walk/func.rs::phase_one_instantiation` solves in `Applicability` mode
+  first and falls back to `Full` only for variables that are a callback
+  input or not solely a callback output, leaving callback-output-only
+  upper-bounded variables open for the callback.
 
 ### Block-bodied lambda returns
 
-In Java, a block lambda with multiple `return` expressions adds one `‹e → R›` constraint per result expression (`JoinedLambda::results`) without computing a common type across them (`REQ-5834`). A generic call or diamond among a lambda's result expressions (including conditional and `switch` leaves) propagates its `NestedCall` context via `LambdaResult::Call` into the enclosing invocation's bound set, and a `null` result expression adds no constraint.
+In Java, a block lambda with multiple `return` expressions adds one
+`‹e → R›` constraint per result expression (`JoinedLambda::results`)
+without computing a common type across them (`REQ-5834`). A generic call
+or diamond among a lambda's result expressions (including conditional
+and `switch` leaves) propagates its `NestedCall` context via
+`LambdaResult::Call` into the enclosing invocation's bound set, and a
+`null` result expression adds no constraint.
 
-- **Scoping and language boundary**: Return-statement collection (`collect_reachable_return_values` / `collect_reachable_returns`) stops at nested `Expr::Lambda` bodies so inner `return` statements do not leak into the enclosing lambda. These block-return rules are Java-only; Kotlin lambdas take their result from the block tail expression and labeled `return@` (unlabeled `return` is non-local).
-- **Bare `return;` and divergence (JLS §15.27.2, §14.21)**: A block containing any bare `return;` stays void-compatible (`Unit`) and never becomes `Never`, even though `return;` cannot complete normally. A block with no value `return` that can complete normally is void-compatible (`Unit`); one with no bare `return;` that cannot complete normally (`throw`, infinite loop) is value-compatible and types as `Never` (`REQ-2454`), adding no constraint on the result type (`REQ-5871`). Divergence is read from the last statement's recorded type being `Never` (`lambda_block_divergent_type`, supplemented before attribution by the shared statement completion analysis). Typing a diverging no-return body as `Never` (and having `refine_sam_return_type_arg` ignore `Never`) prevents `Unit` from binding a callee's return-position variable to `void` (avoiding false `J10003`), leaving the variable to its other bounds (declared bound per JLS §18.1.3/§18.4 or assignment target).
-- **Standalone and SAM-refinement block type (`lambda_block_return_value_type`)**: Outside joint invocation constraints (`JoinedLambda::results`), a Java block lambda's own recorded return type ignores `null` (`Never`) when non-null results exist, takes the agreed type (nullability stripped deeply, or after primitive boxing), and otherwise computes `jls_lub` across non-poly reference results.
+- **Scoping and language boundary**: Return-statement collection
+  (`collect_reachable_return_values` / `collect_reachable_returns`)
+  stops at nested `Expr::Lambda` bodies so inner `return` statements do
+  not leak into the enclosing lambda. These block-return rules are
+  Java-only; Kotlin lambdas take their result from the block tail
+  expression and labeled `return@` (unlabeled `return` is non-local).
+- **Bare `return;` and divergence (JLS §15.27.2, §14.21)**: A block
+  containing any bare `return;` stays void-compatible (`Unit`) and never
+  becomes `Never`, even though `return;` cannot complete normally. A
+  block with no value `return` that can complete normally is
+  void-compatible (`Unit`); one with no bare `return;` that cannot
+  complete normally (`throw`, infinite loop) is value-compatible and
+  types as `Never` (`REQ-2454`), adding no constraint on the result type
+  (`REQ-5871`). Divergence is read from the last statement's recorded
+  type being `Never` (`lambda_block_divergent_type`, supplemented before
+  attribution by the shared statement completion analysis). Typing a
+  diverging no-return body as `Never` (and having
+  `refine_sam_return_type_arg` ignore `Never`) prevents `Unit` from
+  binding a callee's return-position variable to `void` (avoiding false
+  `J10003`), leaving the variable to its other bounds (declared bound
+  per JLS §18.1.3/§18.4 or assignment target).
+- **Standalone and SAM-refinement block type
+  (`lambda_block_return_value_type`)**: Outside joint invocation
+  constraints (`JoinedLambda::results`), a Java block lambda's own
+  recorded return type ignores `null` (`Never`) when non-null results
+  exist, takes the agreed type (nullability stripped deeply, or after
+  primitive boxing), and otherwise computes `jls_lub` across non-poly
+  reference results.
 
 ### Target types and array nullability
 
 - **Target framing (Java, JLS §15.12 / §18.5.2.1)**:
-- `Expr::Block` pushes a `None` expected frame for its statements and restores the enclosing frame for its tail (`REQ-2455`).
-- Casts push `None` onto non-poly operands and push the cast type onto lambda or method-reference operands (`REQ-2456`, `REQ-2457`).
-- `return` reads its target from the `return_target` stack (carrying the Java method's declared return type rather than `ctx.return_ty`, because `ctx.return_ty` is an inference variable unified with each returned value that would leak an earlier `return`'s type into later statement-position calls); `yield` reads from the `yield_target` stack (`REQ-2458`). The body-wide expected frame is retained alongside these stacks for constructs that read it (such as Kotlin `K10003` `has_expected_context` gating).
-- Because `return` pushes a real declared return type onto the expected stack, every non-poly child expression (conditions, switch scrutinees, switch `when` guards, operator operands, indices, `instanceof` operands, non-functional cast operands, receivers and outer qualifiers) explicitly pushes a `None` frame (`sched_operand`, `REQ-2456`) so it never inherits the enclosing return or assignment target (for example, `return switch (mode) { ... }` does not type `mode` against the method's return type).
+- `Expr::Block` pushes a `None` expected frame for its statements and
+  restores the enclosing frame for its tail (`REQ-2455`).
+- Casts push `None` onto non-poly operands and push the cast type onto
+  lambda or method-reference operands (`REQ-2456`, `REQ-2457`).
+- `return` reads its target from the `return_target` stack (carrying the
+  Java method's declared return type rather than `ctx.return_ty`,
+  because `ctx.return_ty` is an inference variable unified with each
+  returned value that would leak an earlier `return`'s type into later
+  statement-position calls); `yield` reads from the `yield_target` stack
+  (`REQ-2458`). The body-wide expected frame is retained alongside these
+  stacks for constructs that read it (such as Kotlin `K10003`
+  `has_expected_context` gating).
+- Because `return` pushes a real declared return type onto the expected
+  stack, every non-poly child expression (conditions, switch scrutinees,
+  switch `when` guards, operator operands, indices, `instanceof`
+  operands, non-functional cast operands, receivers and outer
+  qualifiers) explicitly pushes a `None` frame (`sched_operand`,
+  `REQ-2456`) so it never inherits the enclosing return or assignment
+  target (for example, `return switch (mode) { ... }` does not type
+  `mode` against the method's return type).
 - **Target constraints and contradiction handling**:
-- When a Java generic invocation's return target is `void` (`TypeKind::Unit`, such as an expression lambda body for a `void` function type, JLS §15.27.3, `REQ-5746`), `solve_with` adds no return-target constraint (`void_target` guard), mirroring javac's `ExpressionLambdaReturnContext.compatible`.
-- For non-`void` targets, `solve_with` adds `ret -> target` as `Rel::Compatible` (not `Rel::Equal`), which `reduce_with` rewrites to `Rel::Subtype` (yielding an upper bound on a bare return type variable, except when the target is primitive where JLS §18.2.2 reduces to `Rel::Equal` against `box(target)`), while every decomposition path through `reduce_with` and `reduce_type_argument` keeps nested bare type arguments at invariant type-parameter positions as `Rel::Equal` so nested arguments do not loosen alongside bare return variables (`REQ-2459`). Binding the target as a compatibility constraint rather than equality prevents wider enclosing return types from pinning bare return type parameters and violating their declared bounds (for example, `<E extends Subscriber<...>> E subscribeWith(E)` returned from a wider-typed method).
-- In invocation contexts (argument or lambda result, `retry_for` -> `Retry::Never`) and during `attribute_in_order`, `solve_joint` never retries without its target. Only assignment and return contexts use `Retry::WithoutTarget`: when a target contradicts an otherwise consistent argument solve, `solve_joint` retries without the target so the mismatch reports once—either via assignment `J08001` (`target_irreducible` or capture mismatch) or invocation `J10002` (`target_contradicted`) (`REQ-2464`).
-- **Array nullability**: Declared Java arrays default to `Nullability::Unknown` (platform nullability). For a source declaration, `context.rs` reads the outer array nullability from the collected `TypeRef`; dimensioned array creation expressions (`new T[n]`) get `Nullability::NotNull` (`REQ-2461`), while initialized array creation expressions (`new T[]{...}`) receive `Nullability::Unknown` in `Expr::ArrayNew` (`crates/vlie-infer/src/walk/expr.rs`) because `dimensions` is empty after lowering.
+- When a Java generic invocation's return target is `void`
+  (`TypeKind::Unit`, such as an expression lambda body for a `void`
+  function type, JLS §15.27.3, `REQ-5746`), `solve_with` adds no
+  return-target constraint (`void_target` guard), mirroring javac's
+  `ExpressionLambdaReturnContext.compatible`.
+- For non-`void` targets, `solve_with` adds `ret -> target` as
+  `Rel::Compatible` (not `Rel::Equal`), which `reduce_with` rewrites to
+  `Rel::Subtype` (yielding an upper bound on a bare return type
+  variable, except when the target is primitive where JLS §18.2.2
+  reduces to `Rel::Equal` against `box(target)`), while every
+  decomposition path through `reduce_with` and `reduce_type_argument`
+  keeps nested bare type arguments at invariant type-parameter positions
+  as `Rel::Equal` so nested arguments do not loosen alongside bare
+  return variables (`REQ-2459`). Binding the target as a compatibility
+  constraint rather than equality prevents wider enclosing return types
+  from pinning bare return type parameters and violating their declared
+  bounds (for example, `<E extends Subscriber<...>> E subscribeWith(E)`
+  returned from a wider-typed method).
+- In invocation contexts (argument or lambda result, `retry_for` ->
+  `Retry::Never`) and during `attribute_in_order`, `solve_joint` never
+  retries without its target. Only assignment and return contexts use
+  `Retry::WithoutTarget`: when a target contradicts an otherwise
+  consistent argument solve, `solve_joint` retries without the target so
+  the mismatch reports once—either via assignment `J08001`
+  (`target_irreducible` or capture mismatch) or invocation `J10002`
+  (`target_contradicted`) (`REQ-2464`).
+- **Array nullability**: Declared Java arrays default to
+  `Nullability::Unknown` (platform nullability). For a source
+  declaration, `context.rs` reads the outer array nullability from the
+  collected `TypeRef`; dimensioned array creation expressions
+  (`new T[n]`) get `Nullability::NotNull` (`REQ-2461`), while
+  initialized array creation expressions (`new T[]{...}`) receive
+  `Nullability::Unknown` in `Expr::ArrayNew`
+  (`crates/vlie-infer/src/walk/expr.rs`) because `dimensions` is empty
+  after lowering.
 
 ## Failure paths
 
-Unresolved names, cyclic type definitions, and malformed signatures lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading type-mismatch diagnostics while preserving downstream inference progress. Recursive type traversal and constraint solving enforce bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.
+Unresolved names, cyclic type definitions, and malformed signatures
+lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading
+type-mismatch diagnostics while preserving downstream inference
+progress. Recursive type traversal and constraint solving enforce
+bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.

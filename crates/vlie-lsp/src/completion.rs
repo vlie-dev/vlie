@@ -39,7 +39,7 @@ fn kind(kind: CompletionKind) -> CompletionItemKind {
         CompletionKind::Field => CompletionItemKind::Field,
         CompletionKind::Property => CompletionItemKind::Property,
         CompletionKind::Variable | CompletionKind::Parameter => CompletionItemKind::Variable,
-        CompletionKind::Class => CompletionItemKind::Class,
+        CompletionKind::Class | CompletionKind::TypeAlias => CompletionItemKind::Class,
         CompletionKind::Interface => CompletionItemKind::Interface,
         CompletionKind::Enum => CompletionItemKind::Enum,
         CompletionKind::EnumMember => CompletionItemKind::EnumMember,

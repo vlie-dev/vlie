@@ -12,12 +12,28 @@
 //! recorded at the operator expression as at a named call. An operator a
 //! built-in class declares for its operands takes the result that
 //! declaration states without a lookup.
+//!
+//! An operator whose expression doesn't take its type from the function is
+//! resolved without being typed as its call: a comparison is `Boolean`,
+//! `a++` keeps the type of `a`, and an assignment has no value.
+//! [`record_function`] records the function each selects.
+//!
+//! [`super::operator_selection`] selects the function. An operator that
+//! selects no one function is reported where kotlinc reports it and has an
+//! error type.
 
-use vlie_hir::{BinaryOp, ExprId, UnaryOp};
+use rowan::{TextRange, TextSize};
+use vlie_common::SyntaxKind;
+use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
 use vlie_resolve::ConventionName;
 use vlie_types::{InferTy, PrimitiveType, Type, TypeKind};
 
-use crate::context::InferenceContext;
+use crate::context::{Expected, InferenceContext};
+
+use super::drive::{PostStep, Step, push_post, sched_child_with_expected, sched_operand};
+
+use super::call::ReceiverCall;
+use super::operator_selection::{self, Reported, Selected, Selection, is_unknown};
 
 /// The convention the Kotlin binary operator `op` calls, and whether its
 /// left operand receives the call: `a + b` calls `a.plus(b)`, `a in b`
@@ -69,14 +85,104 @@ pub(super) fn unary_convention(op: UnaryOp) -> Option<ConventionName> {
     }
 }
 
+/// Schedule `operand`, the argument of the call that the operator
+/// `operator` stands for, to run after the operand scheduled next, which
+/// receives the call. A callback waits for the receiver's type, which says
+/// what the callback takes. `standalone` is as in [`sched_operand`].
+pub(super) fn schedule_argument<'db>(
+    ctx: &InferenceContext<'db>,
+    stack: &mut Vec<Step<'db>>,
+    operator: ExprId<'db>,
+    operand: ExprId<'db>,
+    standalone: bool,
+) {
+    if super::flow::is_java(ctx) || !super::call::is_callback_argument(ctx, operand) {
+        sched_operand(stack, operand, standalone);
+    } else {
+        push_post(stack, PostStep::OperatorCallback(operator));
+    }
+}
+
+/// The step of the Kotlin operator `operator` once the operand that receives
+/// its call is typed: schedule the callback operand with the type the called
+/// function's parameter gives it, as a named call schedules an argument.
+pub(super) fn post_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    stack: &mut Vec<Step<'db>>,
+    operator: ExprId<'db>,
+) {
+    let (receiver, callback, conventions) = match ctx.bwsm.body.exprs[operator] {
+        Expr::Index { base, index } => (base, index, [Some(ConventionName::Get.as_str()), None]),
+        Expr::BinaryOp { lhs, rhs, op } => {
+            let convention = left_receiver_convention(op).map(ConventionName::as_str);
+            (lhs, rhs, [convention, None])
+        }
+        Expr::CompoundAssign { target, value, op } => {
+            let (assign, plain) = super::assign_operator::operator_names(op).unzip();
+            let names = [assign, plain].map(|name| name.map(ConventionName::as_str));
+            (target, value, names)
+        }
+        _ => return,
+    };
+    // An operator the language defines itself, `a == { it }`, calls no
+    // function that expects anything.
+    if conventions.iter().all(Option::is_none) {
+        sched_child_with_expected(stack, callback, Expected::Nothing);
+        return;
+    }
+    let receiver_ty = ctx.expr_ty(receiver);
+    let args = [callback];
+    let expected = conventions.into_iter().flatten().find_map(|name| {
+        let signature = super::func::resolve_call_signature(
+            ctx,
+            operator,
+            Some(&receiver_ty),
+            name,
+            &args,
+            &[None],
+        )?;
+        let disagree = super::func::positions_candidates_disagree_on(
+            ctx,
+            operator,
+            Some(&receiver_ty),
+            name,
+            &args,
+        );
+        signature
+            .into_iter()
+            .next()
+            .filter(|expected| !matches!(expected, Expected::Unknown))
+            .filter(|_| disagree.first() != Some(&true))
+    });
+    let expected = expected.unwrap_or(Expected::Unknown);
+    sched_child_with_expected(stack, callback, expected);
+}
+
+/// The convention that `expr_id`, a call as lowering writes a range and an
+/// index expression with several indices, calls as an operator. `None` for a
+/// call the source writes as one.
+pub(super) fn lowered_convention<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> Option<ConventionName> {
+    let Expr::Call { method_name, .. } = &ctx.bwsm.body.exprs[expr_id] else {
+        return None;
+    };
+    let syntax = (*ctx.bwsm.source_map.expr_map_back.get(expr_id)?).as_ref()?;
+    matches!(
+        syntax.kind,
+        SyntaxKind::KT_RANGE_EXPR | SyntaxKind::KT_INDEX_EXPR
+    )
+    .then(|| ConventionName::from_name(method_name))
+    .flatten()
+}
+
 /// The type of the Kotlin operator expression `expr_id` as the call
 /// `receiver.convention(args)` it stands for, its resolution recorded at
-/// `expr_id`. `None`, leaving the operator to its own typing, when the
-/// receiver's type is unknown, when the walk types the operator itself
-/// ([`is_built_in`]), or when no function takes the call. The operator keeps
-/// its own checks: what the call path would report for the call it stands
-/// for isn't reported, because the operator's nullable receiver has its own
-/// report (K12005) and a missing convention has kotlinc keys of its own.
+/// `expr_id`: an error type when the call selects no one function, which is
+/// reported at the operator. `None`, leaving the operator to its own typing,
+/// when the receiver's type is unknown or when the walk types the operator
+/// itself ([`is_built_in`]).
 pub(super) fn infer_operator_call<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -84,88 +190,422 @@ pub(super) fn infer_operator_call<'db>(
     convention: ConventionName,
     args: &[ExprId<'db>],
 ) -> Option<InferTy<'db>> {
-    let receiver_ty = ctx.expr_ty(receiver);
-    let arg_tys: Vec<InferTy<'db>> = args.iter().map(|&arg| ctx.expr_ty(arg)).collect();
-    if is_unknown(ctx.db, &receiver_ty)
-        || is_built_in(ctx.db, convention, &receiver_ty, arg_tys.first())
+    let arg_tys = operator_selection::argument_types(ctx, args);
+    infer_with_types(ctx, expr_id, receiver, convention, args, &arg_tys)
+}
+
+/// Type the condition `in container` or `!in container` of a `when` as the
+/// call of `contains` with `subject`, which the entries before this one can
+/// have smart cast: past `null ->` the subject isn't null.
+pub(super) fn infer_when_in<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    subject: ExprId<'db>,
+    container: ExprId<'db>,
+) {
+    let mut subject_ty = operator_selection::argument_types(ctx, &[subject]);
+    if let [InferTy::Resolved(ty)] = &mut subject_ty[..]
+        && let Some(target) = super::resolve_narrow_target(ctx, subject)
     {
+        *ty = ctx.refinements.narrowed_type_target(&target, *ty, ctx.db);
+    }
+    let contains = ConventionName::Contains;
+    infer_with_types(ctx, expr_id, container, contains, &[subject], &subject_ty);
+}
+
+/// [`infer_operator_call`] with arguments of the types `arg_tys`.
+fn infer_with_types<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: ExprId<'db>,
+    convention: ConventionName,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+) -> Option<InferTy<'db>> {
+    // A body typed again, as a lambda's is once its target is known, keeps
+    // only its last selection.
+    ctx.in_progress.call_resolutions.remove(expr_id);
+    let receiver_ty = ctx.call_receiver_ty(expr_id, receiver);
+    if is_unknown(ctx.db, &receiver_ty) || is_built_in(ctx, convention, &receiver_ty, args) {
         return None;
     }
-    let reported = ctx.in_progress.diagnostics.len();
-    let ty = if is_built_in_operand(ctx.db, &receiver_ty) {
-        // A built-in class declares each operator for a few operand types, so
-        // the call means one of those only when it takes the operand, and an
-        // extension or nothing otherwise.
-        let call = super::call::ReceiverCall {
-            expr_id,
-            method_name: convention.as_str(),
-            args,
-            arg_tys: &arg_tys,
-            type_args: &[],
-        };
-        let receiver = super::overload::arg_type(ctx, &receiver_ty);
-        let known = !arg_tys.iter().any(|arg| is_unknown(ctx.db, arg));
-        known
-            .then(|| super::invoke::operator_call(ctx, &call, receiver))
-            .flatten()
-            .or_else(|| Some(ctx.error_ty()))
-    } else {
-        let ty = super::call::infer_call_combine(
-            ctx,
-            expr_id,
-            Some(receiver),
-            convention.as_str(),
-            args,
-            &[],
-        );
-        let resolved = ctx
-            .in_progress
-            .call_resolutions
-            .get(expr_id)
-            .copied()
-            .flatten()
-            .is_some();
-        resolved.then_some(ty)
+    let call = ReceiverCall {
+        expr_id,
+        method_name: convention.as_str(),
+        args,
+        arg_tys,
+        type_args: &[],
     };
+    match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
+        Selection::Unique(function) => Some(function.type_call(ctx, &call, &receiver_ty)),
+        selection => {
+            report_at_operator(ctx, &call, &receiver_ty, &selection);
+            Some(ctx.error_ty())
+        }
+    }
+}
+
+/// Record the function the Kotlin operator `expr_id` calls as
+/// `receiver.convention(args)`, for an operator whose expression doesn't take
+/// its type from it. Nothing is recorded when an operand's type is unknown,
+/// when the operator is one a built-in class declares ([`is_built_in`]), or
+/// when the call selects no one function, which is reported at the operator.
+pub(super) fn record_function<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: ExprId<'db>,
+    convention: ConventionName,
+    args: &[ExprId<'db>],
+) {
+    ctx.operator_resolutions.remove(&expr_id);
+    let receiver_ty = ctx.call_receiver_ty(expr_id, receiver);
+    if is_unknown(ctx.db, &receiver_ty) || is_built_in(ctx, convention, &receiver_ty, args) {
+        return;
+    }
+    let arg_tys = operator_selection::argument_types(ctx, args);
+    let call = ReceiverCall {
+        expr_id,
+        method_name: convention.as_str(),
+        args,
+        arg_tys: &arg_tys,
+        type_args: &[],
+    };
+    match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
+        Selection::Unique(function) => record(ctx, expr_id, &function),
+        selection => report_at_operator(ctx, &call, &receiver_ty, &selection),
+    }
+}
+
+/// Record `function` as the one the Kotlin operator `expr_id` calls.
+pub(super) fn record<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    function: &Selected<'db>,
+) {
+    if let Some(member) = function.member(ctx) {
+        ctx.operator_resolutions.insert(expr_id, member);
+    }
+}
+
+/// The type `function` gives `call` on a value of type `receiver`, for an
+/// operator that stores its result: nothing is recorded or reported for it.
+pub(super) fn result_type<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: &InferTy<'db>,
+    function: Selected<'db>,
+) -> InferTy<'db> {
+    let resolved = ctx.in_progress.call_resolutions.remove(call.expr_id);
+    let reported = ctx.in_progress.diagnostics.len();
+    ctx.push_expected(Expected::Nothing);
+    let ty = function.type_call(ctx, call, receiver);
+    ctx.pop_expected();
     ctx.in_progress.diagnostics.truncate(reported);
+    ctx.in_progress.call_resolutions.remove(call.expr_id);
+    if let Some(resolved) = resolved {
+        ctx.in_progress
+            .call_resolutions
+            .insert(call.expr_id, resolved);
+    }
     ty
 }
 
-/// Whether nothing is known of the type `ty`.
-fn is_unknown<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
-    match ty {
-        InferTy::Resolved(ty) => matches!(ty.kind(db), TypeKind::Error),
-        InferTy::Var(_) => true,
-        _ => false,
+/// Resolve the `inc` or `dec`, `convention`, that the Kotlin operator
+/// `expr_id` calls on `target`, and the `set` that stores its result when
+/// `target` is an index expression. Returns the type of that result, `None`
+/// when no function gives it one.
+pub(super) fn record_increment<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    target: ExprId<'db>,
+    convention: ConventionName,
+) -> Option<InferTy<'db>> {
+    ctx.operator_resolutions.remove(&expr_id);
+    ctx.operator_resolutions.remove(&target);
+    let target_ty = ctx.expr_ty(target);
+    if is_unknown(ctx.db, &target_ty) {
+        return None;
+    }
+    let stored = if is_built_in(ctx, convention, &target_ty, &[]) {
+        target_ty
+    } else {
+        let call = ReceiverCall {
+            expr_id,
+            method_name: convention.as_str(),
+            args: &[],
+            arg_tys: &[],
+            type_args: &[],
+        };
+        match operator_selection::select(ctx, &call, target, &target_ty) {
+            Selection::Unique(function) => {
+                record(ctx, expr_id, &function);
+                result_type(ctx, &call, &target_ty, *function)
+            }
+            selection => {
+                report_at_operator(ctx, &call, &target_ty, &selection);
+                return None;
+            }
+        }
+    };
+    if let Some(write) = IndexedWrite::of(ctx, target, expr_id, stored.clone()) {
+        let at = Reported::at(ctx.expr_diagnostic_range(expr_id));
+        let selection = write.select(ctx);
+        write.settle(ctx, &selection, at);
+    }
+    Some(stored)
+}
+
+/// Resolve the `set` that a Kotlin assignment `target = value` calls when
+/// `target` is an index expression.
+pub(super) fn record_indexed_assignment<'db>(
+    ctx: &mut InferenceContext<'db>,
+    target: ExprId<'db>,
+    value: ExprId<'db>,
+) {
+    ctx.operator_resolutions.remove(&target);
+    let stored = super::integer_literal::given_type(ctx, value);
+    if let Some(write) = IndexedWrite::of(ctx, target, value, stored) {
+        let at = reported(ctx, target);
+        let selection = write.select(ctx);
+        write.settle(ctx, &selection, at);
     }
 }
 
-/// Whether the walk types an operator on `ty` itself for some operands: a
-/// literal, a number, `Boolean`, `Char` or `String`, as a Kotlin class or a
-/// Java type.
-fn is_built_in_operand<'db>(db: &'db dyn vlie_salsa::Db, ty: &InferTy<'db>) -> bool {
-    matches!(ty, InferTy::Resolved(ty) if is_string(db, *ty))
-        || number(db, ty).is_some()
-        || is_unsigned(db, ty)
+/// The base and the indices of the Kotlin index expression `target`, `a[i]`
+/// or `a[i, j]`; `None` for any other expression.
+pub(super) fn index_target<'db>(
+    ctx: &InferenceContext<'db>,
+    target: ExprId<'db>,
+) -> Option<(ExprId<'db>, Vec<ExprId<'db>>)> {
+    match &ctx.bwsm.body.exprs[target] {
+        Expr::Index { base, index } => Some((*base, vec![*index])),
+        Expr::Call {
+            receiver: Some(base),
+            args,
+            ..
+        } if super::call::is_index_call(ctx, target) => Some((*base, args.to_vec())),
+        _ => None,
+    }
 }
 
-/// Whether the call of `convention` on `receiver` with the argument `arg` is
-/// one the walk types itself ([`super::flow::binary_op_combine`],
+/// The `set` call a write through the index expression `target` stands for.
+/// The write stores `value`: for `a[i] += v` and `a[i]++`, which store the
+/// result of the operator they call, that is the write itself.
+pub(super) struct IndexedWrite<'db> {
+    target: ExprId<'db>,
+    base: ExprId<'db>,
+    receiver: InferTy<'db>,
+    args: Vec<ExprId<'db>>,
+    arg_tys: Vec<InferTy<'db>>,
+}
+
+impl<'db> IndexedWrite<'db> {
+    /// The write of `value`, of type `stored`, through `target`. `None` when
+    /// that is no index expression or stores an array's element, which calls
+    /// no function.
+    pub(super) fn of(
+        ctx: &InferenceContext<'db>,
+        target: ExprId<'db>,
+        value: ExprId<'db>,
+        stored: InferTy<'db>,
+    ) -> Option<Self> {
+        let (base, indices) = index_target(ctx, target)?;
+        let receiver = ctx.call_receiver_ty(target, base);
+        if let InferTy::Resolved(ty) = receiver
+            && crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some()
+        {
+            return None;
+        }
+        let mut arg_tys = operator_selection::argument_types(ctx, &indices);
+        arg_tys.push(stored);
+        let mut args = indices;
+        args.push(value);
+        Some(Self {
+            target,
+            base,
+            receiver,
+            args,
+            arg_tys,
+        })
+    }
+
+    fn call(&self) -> ReceiverCall<'_, 'db> {
+        ReceiverCall {
+            expr_id: self.target,
+            method_name: ConventionName::Set.as_str(),
+            args: &self.args,
+            arg_tys: &self.arg_tys,
+            type_args: &[],
+        }
+    }
+
+    /// The function the write calls.
+    pub(super) fn select(&self, ctx: &InferenceContext<'db>) -> Selection<'db> {
+        operator_selection::select(ctx, &self.call(), self.base, &self.receiver)
+    }
+
+    /// Record the function that `selection`, the write's own, selects at the
+    /// write's target, or report that it selects none.
+    pub(super) fn settle(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        selection: &Selection<'db>,
+        at: Reported,
+    ) {
+        match selection {
+            Selection::Unique(function) => record(ctx, self.target, function),
+            selection => {
+                operator_selection::report(ctx, &self.call(), &self.receiver, selection, at);
+            }
+        }
+    }
+}
+
+/// Report that the operator `call` stands for selects no one function, where
+/// kotlinc does.
+pub(super) fn report_at_operator<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: &InferTy<'db>,
+    selection: &Selection<'db>,
+) {
+    let at = reported(ctx, call.expr_id);
+    operator_selection::report(ctx, call, receiver, selection, at);
+}
+
+/// Where kotlinc reports what the operator `expr` calls: a missing `get` or
+/// `set` at the brackets of the index expression, an assignment operator
+/// without its modifier at the whole assignment, and anything else at
+/// [`operator_range`].
+fn reported<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> Reported {
+    let mut at = Reported::at(operator_range(ctx, expr));
+    let whole = ctx.expr_diagnostic_range(expr);
+    if matches!(ctx.bwsm.body.exprs[expr], Expr::CompoundAssign { .. }) {
+        at.modifier = whole;
+    }
+    if let Some((base, _)) = index_target(ctx, expr)
+        && let Some(open) = token_range(ctx, expr, Some(base), "[")
+    {
+        at.unresolved = TextRange::new(open.start(), whole.end());
+    }
+    at
+}
+
+/// Where kotlinc reports the operator of the Kotlin expression `expr`: its
+/// token when it follows an operand, and otherwise the whole expression,
+/// which a prefix operator starts and an index expression is.
+pub(super) fn operator_range<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) -> TextRange {
+    let (before, symbol) = match &ctx.bwsm.body.exprs[expr] {
+        Expr::BinaryOp { lhs, op, .. } => (
+            Some(*lhs),
+            match op {
+                BinaryOp::In => "in",
+                BinaryOp::NotIn => "!in",
+                op => super::flow::binary_symbol(*op),
+            },
+        ),
+        Expr::WhenIn { negated, .. } => (None, if *negated { "!in" } else { "in" }),
+        Expr::CompoundAssign { target, op, .. } => (Some(*target), super::flow::binary_symbol(*op)),
+        Expr::PostIncrement { target } => (Some(*target), "++"),
+        Expr::PostDecrement { target } => (Some(*target), "--"),
+        Expr::Call {
+            receiver,
+            method_name,
+            ..
+        } if !super::call::is_index_call(ctx, expr) => (
+            *receiver,
+            if ConventionName::from_name(method_name) == Some(ConventionName::RangeUntil) {
+                "..<"
+            } else {
+                ".."
+            },
+        ),
+        _ => return ctx.expr_diagnostic_range(expr),
+    };
+    let range = token_range(ctx, expr, before, symbol);
+    match (&ctx.bwsm.body.exprs[expr], range) {
+        // `+=` is the operator and `=` one token with it.
+        (Expr::CompoundAssign { .. }, Some(range)) => {
+            TextRange::at(range.start(), range.len() + TextSize::of('='))
+        }
+        (_, Some(range)) => range,
+        (_, None) => ctx.expr_diagnostic_range(expr),
+    }
+}
+
+/// The range of `symbol` in the Kotlin expression `outer`, after its operand
+/// `before` or at its start: what follows blanks, comments and the
+/// parentheses that close around the operand. `None` when another token does.
+fn token_range<'db>(
+    ctx: &InferenceContext<'db>,
+    outer: ExprId<'db>,
+    before: Option<ExprId<'db>>,
+    symbol: &str,
+) -> Option<TextRange> {
+    let whole = ctx.expr_diagnostic_range(outer);
+    let start = before.map_or(whole.start(), |operand| ctx.expr_range(operand).end());
+    let file = ctx.db.lookup_file(ctx.func.file(ctx.db))?;
+    let text = file.content(ctx.db);
+    let mut rest = text.get(usize::from(start)..usize::from(whole.end()))?;
+    loop {
+        rest = rest.trim_start();
+        rest = if let Some(inner) = rest.strip_prefix(')') {
+            inner
+        } else if rest.starts_with("//") {
+            rest.split_once('\n')?.1
+        } else if rest.starts_with("/*") {
+            after_block_comment(rest)?
+        } else {
+            break;
+        };
+    }
+    let at = whole.end() - TextSize::of(rest);
+    rest.starts_with(symbol)
+        .then(|| TextRange::at(at, TextSize::of(symbol)))
+}
+
+/// What follows the block comment `text` starts with; Kotlin nests them.
+fn after_block_comment(text: &str) -> Option<&str> {
+    let mut depth = 0_usize;
+    let mut rest = text;
+    loop {
+        rest = if let Some(inner) = rest.strip_prefix("/*") {
+            depth += 1;
+            inner
+        } else if let Some(inner) = rest.strip_prefix("*/") {
+            depth -= 1;
+            inner
+        } else {
+            let mut chars = rest.chars();
+            chars.next()?;
+            chars.as_str()
+        };
+        if depth == 0 {
+            return Some(rest);
+        }
+    }
+}
+
+/// Whether the call of `convention` on `receiver` with the arguments `args`
+/// is one the walk types itself ([`super::flow::binary_op_combine`],
 /// [`built_in_sign`]):
 /// a concatenation, arithmetic on two numbers of the same signedness, or on
-/// a `Char`, the sign of a number, and the negation of a `Boolean`. A member
+/// a `Char`, the sign and the increment of a number, the negation of a
+/// `Boolean`, and a comparison of two operands of one such kind. A member
 /// wins over an extension, so no declaration in scope changes its meaning.
-fn is_built_in<'db>(
-    db: &'db dyn vlie_salsa::Db,
+pub(super) fn is_built_in<'db>(
+    ctx: &InferenceContext<'db>,
     convention: ConventionName,
     receiver: &InferTy<'db>,
-    arg: Option<&InferTy<'db>>,
+    args: &[ExprId<'db>],
 ) -> bool {
     use ConventionName as C;
     use PrimitiveType as P;
+    let db = ctx.db;
+    let arg = args.first().map(|&arg| ctx.expr_ty(arg));
     let left = number(db, receiver);
     let is_arithmetic = |ty: Option<P>| ty.is_some_and(|ty| !matches!(ty, P::Boolean | P::Char));
-    match (convention, arg) {
+    match (convention, arg.as_ref()) {
         (C::Plus, _) if matches!(receiver, InferTy::Resolved(ty) if is_string(db, *ty)) => true,
         (C::Plus | C::Minus | C::Times | C::Div | C::Rem, Some(arg)) => {
             let right = number(db, arg);
@@ -181,6 +621,21 @@ fn is_built_in<'db>(
         }
         (C::UnaryPlus | C::UnaryMinus, _) => is_arithmetic(left),
         (C::Not, _) => left == Some(P::Boolean),
+        (C::Inc | C::Dec, _) => {
+            left.is_some_and(|ty| ty != P::Boolean) || is_unsigned(db, receiver)
+        }
+        (C::CompareTo, Some(arg)) => {
+            let text =
+                |ty: &InferTy<'db>| matches!(ty, InferTy::Resolved(ty) if is_string(db, *ty));
+            let right = number(db, arg);
+            (text(receiver) && text(arg))
+                || (is_unsigned(db, receiver) && is_unsigned(db, arg))
+                || if is_arithmetic(left) {
+                    is_arithmetic(right)
+                } else {
+                    left.is_some() && left == right
+                }
+        }
         _ => false,
     }
 }

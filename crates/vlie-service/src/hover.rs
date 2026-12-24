@@ -12,17 +12,17 @@
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
-use rustc_hash::FxHashMap;
 use vlie_common::{Language, SyntaxKind};
-use vlie_def::{FileAstId, MemberDeclKind, MemberItem, PrimitiveType, TypeRef, WildcardBound};
-use vlie_hir::{DefKind, MemberId};
+use vlie_def::FileAstId;
+use vlie_hir::DefKind;
 use vlie_parser::doc_comment::AttachedComment;
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin, SourceFile};
+use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 use vlie_def::ClassViewKey;
 
-use crate::navigation::{def_location, identifier_at, symbol_at, symbol_view, type_decl};
+use crate::navigation::{def_location, symbol_at, symbol_view, type_decl, use_at};
+use crate::render::library_signature;
 
 /// What hover shows for one name.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -58,7 +58,7 @@ pub fn hover_linked(
     }
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let token = identifier_at(&root, offset)?;
+    let token = use_at(&root, offset)?;
     if level == AvailabilityLevel::OpenFilesParsed {
         let (_, node) = crate::navigation::declaration_named(db, file, &token)?;
         let links = DocLinks::new(db, file, &node, uri);
@@ -97,16 +97,25 @@ pub fn hover_linked(
             (signature, file.language(db), None, None)
         }
         _ => {
-            if level < AvailabilityLevel::FullSemantic && def_location(db, &symbol).is_none() {
+            if level < AvailabilityLevel::FullSemantic
+                && crate::navigation::def_target(db, &symbol).is_none()
+            {
                 return None;
             }
-            return declaration_hover(
+            return declaration_hover_with_projection(
                 db,
                 symbol_view(db, file),
                 &symbol,
                 file.language(db),
                 token.text_range(),
                 uri,
+                if hovered_kotlin || !is_kotlin_source_member(db, &symbol) {
+                    None
+                } else {
+                    crate::navigation::projected_in_body(db, file, &token)
+                        .or_else(|| crate::navigation::imported_member(db, file, &token, true))
+                        .map(|raw| (crate::navigation::view_of(db, file), raw))
+                },
             );
         }
     };
@@ -170,6 +179,22 @@ fn written_type(token: &SyntaxToken) -> Option<String> {
     Some(written)
 }
 
+fn is_kotlin_source_member(db: &dyn Db, symbol: &DefKind<'_>) -> bool {
+    let (DefKind::Function(member)
+    | DefKind::Field(member)
+    | DefKind::Property(member)
+    | DefKind::Constructor(member)) = symbol
+    else {
+        return false;
+    };
+    match member.owner.origin(db) {
+        vlie_salsa::DeclOrigin::Source(file) => db
+            .lookup_file(file)
+            .is_some_and(|file| file.language(db) != Language::Java),
+        _ => false,
+    }
+}
+
 /// The documentation of the type or member `symbol` as a document in the
 /// `hovered` language shows it, which a completion item resolves lazily
 /// (SPC-0300): a source declaration's header and comment, or a library
@@ -196,6 +221,18 @@ pub(crate) fn declaration_hover<'db>(
     hovered: Language,
     range: TextRange,
     uri: Option<LinkUri<'_>>,
+) -> Option<HoverResult> {
+    declaration_hover_with_projection(db, view, symbol, hovered, range, uri, None)
+}
+
+fn declaration_hover_with_projection<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+    hovered: Language,
+    range: TextRange,
+    uri: Option<LinkUri<'_>>,
+    projection: Option<(ClassViewKey<'db>, DefKind<'db>)>,
 ) -> Option<HoverResult> {
     match symbol {
         DefKind::Package(name) => {
@@ -234,7 +271,7 @@ pub(crate) fn declaration_hover<'db>(
         DefKind::Local { .. } => return None,
         _ => {}
     }
-    let detail = container(db, symbol);
+    let detail = container(db, view, symbol, hovered);
     let (signature, language, doc) = match source_declaration(db, symbol) {
         Some((node, language)) => {
             let links = def_location(db, symbol)
@@ -244,14 +281,28 @@ pub(crate) fn declaration_hover<'db>(
             // comes from the shared query.
             let doc = match &links {
                 Some(links) => documentation(&node, language, Some(links)),
-                None => source_documentation(db, symbol).map(|doc| doc.to_string()),
+                None => source_documentation(db, symbol)
+                    .map(|doc| doc.to_string())
+                    .or_else(|| documentation(&node, language, None)),
             };
-            (header_text(&node), language, doc)
+            if (language == Language::Java) != (hovered == Language::Java) {
+                (
+                    if let Some((projected_view, projected)) = projection {
+                        library_signature(db, projected_view, &projected, false)?
+                    } else {
+                        library_signature(db, view, symbol, hovered != Language::Java)?
+                    },
+                    hovered,
+                    doc,
+                )
+            } else {
+                (header_text(&node), language, doc)
+            }
         }
         None => (
             library_signature(db, view, symbol, hovered != Language::Java)?,
             hovered,
-            None,
+            crate::library::library_documentation(db, view, symbol),
         ),
     };
     Some(rendered(&signature, language, detail, doc, range))
@@ -331,6 +382,11 @@ pub(crate) fn source_declaration(
     db: &dyn Db,
     symbol: &DefKind<'_>,
 ) -> Option<(SyntaxNode, Language)> {
+    if let DefKind::Function(member) | DefKind::Property(member) = symbol
+        && let Some((file, node)) = crate::navigation::anonymous_member_node(db, *member)
+    {
+        return Some((node, db.lookup_file(file)?.language(db)));
+    }
     let location = def_location(db, symbol)?;
     let source = db.lookup_file(location.file)?;
     let parse = vlie_parser::queries::expanded_cst(db, source);
@@ -352,7 +408,12 @@ pub(crate) fn source_documentation(db: &dyn Db, symbol: &DefKind<'_>) -> Option<
 
 /// The qualified name of what holds the declaration: the type for a
 /// member, the package for a top-level type.
-fn container(db: &dyn Db, symbol: &DefKind<'_>) -> Option<String> {
+fn container<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+    language: Language,
+) -> Option<String> {
     let (tid, own) = match symbol {
         DefKind::Type(tid) => (*tid, true),
         DefKind::Function(m)
@@ -362,6 +423,14 @@ fn container(db: &dyn Db, symbol: &DefKind<'_>) -> Option<String> {
         _ => return None,
     };
     let fqn = tid.fqn(db);
+    let declaration = type_decl(db, view, tid);
+    if language != Language::Java && declaration.is_kotlin_file_facade(db) {
+        let package = declaration
+            .kotlin_class_info()
+            .and_then(|info| info.package_name.as_deref())
+            .unwrap_or(&fqn.package);
+        return (!package.is_empty()).then(|| package.to_owned());
+    }
     let path: &[smol_str::SmolStr] = if own {
         fqn.class_path.split_last().map_or(&[], |(_, outer)| outer)
     } else {
@@ -763,13 +832,17 @@ fn render_doc(lines: &[&str], html: bool, links: Option<&DocLinks<'_>>) -> Strin
     let mut throws = Vec::new();
     let mut see = Vec::new();
     let mut receiver = None;
+    let mut properties = Vec::new();
+    let mut constructors = Vec::new();
+    let mut samples = Vec::new();
+    let mut suppress = Vec::new();
     let mut current: Option<(String, String)> = None;
-    let flush = |current: &mut Option<(String, String)>,
-                 params: &mut Vec<String>,
-                 returns: &mut Option<String>,
-                 throws: &mut Vec<String>,
-                 see: &mut Vec<String>,
-                 receiver: &mut Option<String>| {
+    let mut flush = |current: &mut Option<(String, String)>,
+                     params: &mut Vec<String>,
+                     returns: &mut Option<String>,
+                     throws: &mut Vec<String>,
+                     see: &mut Vec<String>,
+                     receiver: &mut Option<String>| {
         let Some((tag, value)) = current.take() else {
             return;
         };
@@ -792,6 +865,10 @@ fn render_doc(lines: &[&str], html: bool, links: Option<&DocLinks<'_>>) -> Strin
             "throws" | "exception" => throws.push(format!("- `{first}` {}", rest.trim())),
             "see" => see.push(format!("- {value}")),
             "receiver" => *receiver = Some(value.clone()),
+            "property" => properties.push(format!("- `{first}` {}", rest.trim())),
+            "constructor" => constructors.push(value),
+            "sample" => samples.push(format!("- {value}")),
+            "suppress" => suppress.push(value),
             _ => {}
         }
     };
@@ -861,6 +938,16 @@ fn render_doc(lines: &[&str], html: bool, links: Option<&DocLinks<'_>>) -> Strin
     }
     if !see.is_empty() {
         section("See also", see.join("\n"));
+    }
+    for (title, values) in [
+        ("Properties", properties),
+        ("Constructor", constructors),
+        ("Samples", samples),
+        ("Suppress", suppress),
+    ] {
+        if !values.is_empty() {
+            section(title, values.join("\n"));
+        }
     }
     out
 }
@@ -980,335 +1067,6 @@ fn html_to_markdown(text: &str) -> String {
     out.trim().to_owned()
 }
 
-/// A library declaration's signature from its class file: its name and
-/// parameter types, from the copy `view` reads.
-fn library_signature<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    symbol: &DefKind<'db>,
-    kotlin: bool,
-) -> Option<String> {
-    let member = match symbol {
-        DefKind::Type(tid) => {
-            let keyword = match type_decl(db, view, *tid).kind(db) {
-                vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface => "interface",
-                vlie_def::DeclKind::Enum => {
-                    if kotlin {
-                        "enum class"
-                    } else {
-                        "enum"
-                    }
-                }
-                vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject => "object",
-                vlie_def::DeclKind::AnnotationDecl => {
-                    if kotlin {
-                        "annotation class"
-                    } else {
-                        "@interface"
-                    }
-                }
-                vlie_def::DeclKind::Record => "record",
-                _ => "class",
-            };
-            return Some(format!("{keyword} {}", tid.fqn(db).class_path.last()?));
-        }
-        DefKind::Function(m)
-        | DefKind::Field(m)
-        | DefKind::Property(m)
-        | DefKind::Constructor(m) => *m,
-        _ => return None,
-    };
-    let decl = type_decl(db, view, member.owner);
-    let found = decl.member(db, member.index)?;
-    let ty = decl.member_type_ref(db, member.index);
-    match found.kind {
-        MemberDeclKind::Method { .. } | MemberDeclKind::Constructor { .. } => {
-            let params = parameters(db, view, member)
-                .iter()
-                .map(|(name, ty)| param_text(name.as_deref(), ty, kotlin))
-                .collect::<Vec<_>>()
-                .join(", ");
-            // A constructor has no return type, though its class file
-            // gives it `void`.
-            if matches!(found.kind, MemberDeclKind::Constructor { .. }) {
-                let name = member.owner.fqn(db).class_path.last()?.to_string();
-                return Some(format!("{name}({params})"));
-            }
-            let name = found.name.to_string();
-            Some(match (kotlin, ty) {
-                (true, Some(ty)) => format!("fun {name}({params}): {}", type_ref_text(&ty, true)),
-                (false, Some(ty)) => format!("{} {name}({params})", type_ref_text(&ty, false)),
-                (_, None) => format!("{name}({params})"),
-            })
-        }
-        _ => Some(match (kotlin, ty) {
-            (true, Some(ty)) => format!("val {}: {}", found.name, type_ref_text(&ty, true)),
-            (false, Some(ty)) => format!("{} {}", type_ref_text(&ty, false), found.name),
-            (_, None) => found.name.to_string(),
-        }),
-    }
-}
-
-/// Source and library parameters in the selected class view. Missing
-/// names retain their argument slots.
-pub(crate) fn parameters<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    member: MemberId<'db>,
-) -> Vec<(Option<String>, TypeRef)> {
-    if let Some(params) = source_parameters(db, view, member) {
-        return params
-            .iter()
-            .map(|p| (Some(p.name.to_string()), p.type_ref.clone()))
-            .collect();
-    }
-    let decl = type_decl(db, view, member.owner);
-    let names = decl.member_param_names(member.index);
-    let type_refs = decl.member_param_type_refs(db, member.index);
-    // A class file without `MethodParameters` or debug information names
-    // none of its parameters; the class's source archive, where one is
-    // attached, does.
-    let from_source = if names.iter().any(Option::is_some) || type_refs.is_empty() {
-        None
-    } else {
-        source_parameter_names(db, view, member)
-    };
-    type_refs
-        .into_vec()
-        .into_iter()
-        .enumerate()
-        .map(|(i, ty)| {
-            let name = match &from_source {
-                Some(source) => source.get(i).map(ToString::to_string),
-                None => names
-                    .get(i)
-                    .and_then(Option::as_ref)
-                    .map(ToString::to_string),
-            };
-            (name, ty)
-        })
-        .collect()
-}
-
-/// The names a library method's or constructor's source gives its
-/// parameters, `None` where the class has no source archive or the source
-/// has no declaration for the member.
-fn source_parameter_names(
-    db: &dyn Db,
-    view: ClassViewKey<'_>,
-    member: MemberId<'_>,
-) -> Option<Arc<[smol_str::SmolStr]>> {
-    let copy = vlie_def::class_copy_in(db, view, member.owner)?;
-    let names = crate::library::source_parameter_names(db, copy.jar_index, &copy.class_path)?;
-    names.get(member.index as usize)?.clone()
-}
-
-/// A source method's, constructor's or Kotlin top-level function's
-/// parameters as `view` declares them, the view whose members `member`'s
-/// index counts, or `None` for a library member. A Java file's view reads a
-/// Kotlin class through its JVM projection, whose accessors, copies and
-/// facade class have parameters of their own (ADR-0679).
-fn source_parameters(
-    db: &dyn Db,
-    view: ClassViewKey<'_>,
-    member: MemberId<'_>,
-) -> Option<Box<[vlie_def::ParamItem]>> {
-    let DeclOrigin::Source(file) = member.owner.origin(db) else {
-        return None;
-    };
-    let tree = vlie_def::declarations_in(db, view, db.lookup_file(file)?);
-    if let Some(class) = vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
-        return match class.members.get(member.index as usize)? {
-            MemberItem::Method(f) => Some(f.params.clone()),
-            MemberItem::Constructor(c) => Some(c.params.clone()),
-            _ => None,
-        };
-    }
-    // In the declared view, a member of a Kotlin file's facade is the
-    // file's item at its index (ADR-0453).
-    if !type_decl(db, ClassViewKey::POOL, member.owner).is_kotlin_file_facade(db) {
-        return None;
-    }
-    match tree.items.get(member.index as usize)? {
-        vlie_def::Item::Function(f) => Some(f.params.clone()),
-        _ => None,
-    }
-}
-
-/// One parameter as its language writes it: `Type name` in Java and
-/// `name: Type` in Kotlin.
-pub(crate) fn param_text(name: Option<&str>, ty: &TypeRef, kotlin: bool) -> String {
-    declaration_text(name, type_ref_text(ty, kotlin), kotlin)
-}
-
-/// A parameter of type `ty` as the language declares it.
-pub(crate) fn declaration_text(name: Option<&str>, ty: String, kotlin: bool) -> String {
-    match (name, kotlin) {
-        (Some(name), true) => format!("{name}: {ty}"),
-        (Some(name), false) => format!("{ty} {name}"),
-        (None, _) => ty,
-    }
-}
-
-/// A type that stands for a type parameter, as written.
-pub(crate) struct TypeArgument {
-    pub(crate) text: String,
-    /// A function or intersection type, which takes parentheses before a `?`.
-    pub(crate) compound: bool,
-}
-
-impl TypeArgument {
-    pub(crate) fn written(ty: &TypeRef, kotlin: bool) -> TypeArgument {
-        TypeArgument {
-            text: type_ref_text(ty, kotlin),
-            compound: matches!(
-                ty.unannotated(),
-                TypeRef::Function {
-                    nullable: vlie_types::Nullability::NotNull,
-                    ..
-                }
-            ),
-        }
-    }
-}
-
-/// The type arguments that stand for type parameters, by the parameter's
-/// name.
-pub(crate) type TypeArguments = FxHashMap<String, TypeArgument>;
-
-/// A declared type as the language writes it, with short names.
-pub(crate) fn type_ref_text(ty: &TypeRef, kotlin: bool) -> String {
-    instantiated_text(ty, kotlin, &TypeArguments::default())
-}
-
-/// [`type_ref_text`], with each type parameter `arguments` names written as
-/// its argument.
-pub(crate) fn instantiated_text(ty: &TypeRef, kotlin: bool, arguments: &TypeArguments) -> String {
-    let text = |ty: &TypeRef| instantiated_text(ty, kotlin, arguments);
-    let argument = |name: &str, nullable: vlie_types::Nullability| {
-        arguments.get(name).map(|argument| {
-            let out = &argument.text;
-            if !kotlin || nullable != vlie_types::Nullability::Nullable || out.ends_with('?') {
-                out.clone()
-            } else if argument.compound {
-                format!("({out})?")
-            } else {
-                format!("{out}?")
-            }
-        })
-    };
-    match ty {
-        TypeRef::Named {
-            name,
-            type_args,
-            nullable,
-            qualifier,
-            ..
-        } => {
-            // A qualified name is a class, whatever its last segment.
-            if type_args.is_empty()
-                && qualifier.is_empty()
-                && let Some(argument) = argument(name.as_str(), *nullable)
-            {
-                return argument;
-            }
-            let mut out = name.to_string();
-            if !type_args.is_empty() {
-                let args: Vec<String> = type_args.iter().map(&text).collect();
-                out.push('<');
-                out.push_str(&args.join(", "));
-                out.push('>');
-            }
-            if kotlin && *nullable == vlie_types::Nullability::Nullable {
-                out.push('?');
-            }
-            out
-        }
-        TypeRef::TypeVariable { name, nullable } => {
-            if let Some(argument) = argument(name.as_str(), *nullable) {
-                return argument;
-            }
-            let mut out = name.to_string();
-            if kotlin && *nullable == vlie_types::Nullability::Nullable {
-                out.push('?');
-            }
-            out
-        }
-        TypeRef::Array { element, nullable } => {
-            if kotlin {
-                let suffix = if *nullable == vlie_types::Nullability::Nullable {
-                    "?"
-                } else {
-                    ""
-                };
-                format!("Array<{}>{suffix}", text(element))
-            } else {
-                format!("{}[]", text(element))
-            }
-        }
-        TypeRef::Primitive(p) => primitive_text(*p, kotlin).to_owned(),
-        TypeRef::Function {
-            receiver,
-            params,
-            ret,
-            nullable,
-            ..
-        } => {
-            let params: Vec<String> = params.iter().map(&text).collect();
-            let receiver = receiver
-                .as_ref()
-                .map(|r| format!("{}.", text(r)))
-                .unwrap_or_default();
-            let out = format!("{receiver}({}) -> {}", params.join(", "), text(ret));
-            // `(A) -> B?` returns a nullable type; the function takes parentheses.
-            if kotlin && *nullable == vlie_types::Nullability::Nullable {
-                format!("({out})?")
-            } else {
-                out
-            }
-        }
-        TypeRef::Wildcard { bound } => match (bound, kotlin) {
-            (None, true) => "*".to_owned(),
-            (None, false) => "?".to_owned(),
-            (Some((WildcardBound::Extends, t)), true) => {
-                format!("out {}", text(t))
-            }
-            (Some((WildcardBound::Extends, t)), false) => {
-                format!("? extends {}", text(t))
-            }
-            (Some((_, t)), true) => format!("in {}", text(t)),
-            (Some((_, t)), false) => format!("? super {}", text(t)),
-        },
-        TypeRef::Annotated { inner, .. } => text(inner),
-        TypeRef::DefinitelyNonNull(inner) => format!("{} & Any", text(inner)),
-        TypeRef::Intersection(parts) => parts.iter().map(&text).collect::<Vec<_>>().join(" & "),
-        TypeRef::Error => "?".to_owned(),
-    }
-}
-
-fn primitive_text(p: PrimitiveType, kotlin: bool) -> &'static str {
-    match (p, kotlin) {
-        (PrimitiveType::Boolean, false) => "boolean",
-        (PrimitiveType::Byte, false) => "byte",
-        (PrimitiveType::Short, false) => "short",
-        (PrimitiveType::Int, false) => "int",
-        (PrimitiveType::Long, false) => "long",
-        (PrimitiveType::Float, false) => "float",
-        (PrimitiveType::Double, false) => "double",
-        (PrimitiveType::Char, false) => "char",
-        (PrimitiveType::Void, false) => "void",
-        (PrimitiveType::Boolean, true) => "Boolean",
-        (PrimitiveType::Byte, true) => "Byte",
-        (PrimitiveType::Short, true) => "Short",
-        (PrimitiveType::Int, true) => "Int",
-        (PrimitiveType::Long, true) => "Long",
-        (PrimitiveType::Float, true) => "Float",
-        (PrimitiveType::Double, true) => "Double",
-        (PrimitiveType::Char, true) => "Char",
-        (PrimitiveType::Void, true) => "Unit",
-    }
-}
-
 #[cfg(test)]
 mod tests {
 
@@ -1334,14 +1092,149 @@ mod tests {
     use vlie_salsa::TestDb;
 
     use super::*;
+    use crate::render::type_ref_text;
+    use vlie_def::TypeRef;
+
+    /// Java platform types have the same declaration in hover and signature help.
+    #[test]
+    fn kotlin_library_hover_and_signature_help_show_platform_types() {
+        let text = "import p.Box\nfun f(box: Box) { box.put(\"a\", 1) }";
+        let (db, file, _dir) = crate::test_jar::nameless_box_in(text, None, Language::Kotlin);
+        let start = text.find("put(").unwrap() as u32;
+        let hovered = hover(db.db(), file, TextSize::from(start + 1)).unwrap();
+        let expected = "fun put(String!, Int): Unit";
+        assert!(hovered.markdown.contains(expected), "{}", hovered.markdown);
+        let help = crate::signature_help(db.db(), file, TextSize::from(start + 4)).unwrap();
+        assert_eq!(help.signatures[0].label, expected);
+    }
+
+    /// Cross-language source hover keeps Java's platform return type in Kotlin.
+    #[test]
+    fn java_return_type_uses_the_hovered_language() {
+        let mut db = TestDb::new();
+        let java = "package p; public class Lib { public String read() { return null; } }";
+        let java_file = db.add_java(java).0;
+        let kotlin = "import p.Lib\nfun call(lib: Lib) = lib.read()";
+        let kotlin_file = db.add_kotlin(kotlin).0;
+        db.seal_workspace();
+        let java_hover = hover(
+            db.db(),
+            java_file,
+            TextSize::from(java.find("read").unwrap() as u32 + 1),
+        )
+        .unwrap();
+        assert!(
+            java_hover.markdown.contains("String read()"),
+            "{}",
+            java_hover.markdown
+        );
+        let kotlin_hover = hover(
+            db.db(),
+            kotlin_file,
+            TextSize::from(kotlin.find("read").unwrap() as u32 + 1),
+        )
+        .unwrap();
+        assert!(
+            kotlin_hover.markdown.contains("fun read(): String!"),
+            "{}",
+            kotlin_hover.markdown
+        );
+    }
+
+    #[test]
+    fn kotlin_hover_maps_java_lang_names_without_a_jdk_and_respects_shadowing() {
+        let mut db = TestDb::new();
+        db.add_java(
+            "package p; public class Lib { public Integer when() { return null; } public Object get() { return null; } }",
+        );
+        db.add_java("package q; public class Object {}");
+        db.add_java("package q; public class Other { public Object read() { return null; } }");
+        let text = "import p.Lib\nimport q.Other\nfun call(lib: Lib, other: Other) { lib.`when`(); lib.get(); other.read() }";
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        for (name, expected) in [
+            ("when", "fun `when`(): Int!"),
+            ("get", "fun get(): Any!"),
+            ("read", "fun read(): Object!"),
+        ] {
+            let offset = TextSize::from(text.find(name).unwrap() as u32 + 1);
+            let result =
+                hover(db.db(), file, offset).unwrap_or_else(|| panic!("no hover for {name}"));
+            assert!(
+                result.markdown.contains(expected),
+                "{name}: {}",
+                result.markdown
+            );
+        }
+    }
+
+    #[test]
+    fn java_hover_reads_the_resolved_jvm_facade_member() {
+        let mut db = TestDb::new();
+        db.add_file_at("api/Api.kt", "package api\nclass A\nobject Single\nval top: Int = 1\nfun first(n: Int): Int = n\nfun second(s: String, xs: IntArray): String = s\nfun inferred() = 1\nfun A.ext(vararg xs: Int, last: String): A = this", Language::Kotlin);
+        let text = "import api.ApiKt; import api.A; import api.Single; class U { void f(A a) { ApiKt.first(1); ApiKt.second(\"x\", new int[0]); ApiKt.inferred(); ApiKt.getTop(); ApiKt.ext(a, new int[0], \"x\"); } }";
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        for (name, expected) in [
+            ("Single", "class Single"),
+            ("first", "int first(int n)"),
+            ("second", "String second(String s, int[] xs)"),
+            ("inferred", "int inferred()"),
+            ("getTop", "int getTop()"),
+            ("ext", "A ext(A $this$ext, int[] xs, String last)"),
+        ] {
+            let offset = TextSize::from(text.find(name).unwrap() as u32 + 1);
+            let result = hover(db.db(), file, offset).unwrap();
+            assert!(
+                result.markdown.contains(expected),
+                "{name}: {}",
+                result.markdown
+            );
+        }
+    }
+
+    #[test]
+    fn kotlin_hover_and_signature_help_preserve_java_void_and_platform_substitution() {
+        let mut db = TestDb::new();
+        db.add_java("package api; public class Base<E> { public E get(E e) { return e; } public void add(E e) {} }");
+        let text = "import api.Base\nclass S\nfun call(b: Base<S>, s: S) { b.get(s); b.add(s) }";
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let class = hover(
+            db.db(),
+            file,
+            TextSize::from(text.find("Base").unwrap() as u32 + 1),
+        )
+        .unwrap();
+        assert!(
+            class.markdown.contains("class Base<E>"),
+            "{}",
+            class.markdown
+        );
+        for (name, declaration, instantiated) in [
+            ("get", "fun get(e: E!): E!", "fun get(e: S!): S!"),
+            ("add", "fun add(e: E!): Unit", "fun add(e: S!): Unit"),
+        ] {
+            let start = text.find(name).unwrap();
+            let result = hover(db.db(), file, TextSize::from(start as u32 + 1)).unwrap();
+            assert!(result.markdown.contains(declaration), "{}", result.markdown);
+            let help = crate::signature_help(
+                db.db(),
+                file,
+                TextSize::from((start + name.len() + 1) as u32),
+            )
+            .unwrap();
+            assert_eq!(help.signatures[help.active_signature].label, instantiated);
+        }
+    }
 
     #[test]
     fn kotlin_hover_signature_marks_nullable_arrays() {
         use vlie_types::Nullability;
 
         for (nullable, expected) in [
-            (Nullability::Nullable, "Array<String>?"),
-            (Nullability::Unknown, "Array<String>"),
+            (Nullability::Nullable, "Array<String!>?"),
+            (Nullability::Unknown, "Array<String!>!"),
         ] {
             let ty = TypeRef::Array {
                 element: Box::new(TypeRef::named([], vlie_def::Name::new("String"))),
@@ -1353,6 +1246,58 @@ mod tests {
 
     fn at(text: &str, needle: &str, nth: usize) -> TextSize {
         TextSize::from(text.match_indices(needle).nth(nth).unwrap().0 as u32)
+    }
+
+    /// REQ-2542: a member called on a lambda's implicit `it` names its
+    /// declaration, whatever gives the lambda its parameter.
+    #[test]
+    fn a_member_of_the_implicit_it_hovers_as_its_declaration() {
+        let text = "class Box { fun size(): Int = 1 }\n\
+                    fun interface Sizer { fun of(box: Box): Int }\n\
+                    fun sized(s: Sizer) {}\n\
+                    val typed: (Box) -> Int = { it.size() }\n\
+                    val extended: Box.(Box) -> Int = { it.size() }\n\
+                    fun f() { sized { it.size() } }\n\
+                    val made = Sizer { it.size() }\n\
+                    fun outer(): (Box) -> Int = { object { fun n() = it.size() }; 1 }\n\
+                    fun inner(): (Box) -> Int = { val task = { it.size() }; task() }\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        for nth in 0..6 {
+            let offset = at(text, "it.size", nth) + TextSize::from(4);
+            let found = hover(db.db(), file, offset).unwrap_or_else(|| panic!("hover {nth}"));
+            assert!(
+                found.markdown.contains("fun size(): Int") && found.markdown.contains("Box"),
+                "{nth}: {}",
+                found.markdown
+            );
+        }
+    }
+
+    /// REQ-2542: `it` in `Box.(Int) -> Unit` is the `Int` parameter, not the
+    /// receiver.
+    #[test]
+    fn the_implicit_it_of_a_receiver_function_type_is_its_parameter() {
+        let text = "class Box { fun size(): Int = 1 }\n\
+                    class Count { fun up(by: Int): Int = by }\n\
+                    val extended: Box.(Count) -> Unit = { it.up(size()) }\n\
+                    val counted: Box.(Int) -> Unit = { val n = it; n }\n";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        for (needle, expected) in [
+            ("up(size", "fun up(by: Int): Int"),
+            ("size())", "fun size(): Int"),
+            ("n = it", "val n: Int"),
+        ] {
+            let found = hover(db.db(), file, at(text, needle, 0)).unwrap();
+            assert!(
+                found.markdown.contains(expected),
+                "{needle}: {}",
+                found.markdown
+            );
+        }
     }
 
     #[test]

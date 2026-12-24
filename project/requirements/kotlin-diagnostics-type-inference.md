@@ -12,9 +12,52 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt, crates/vlie-infer/src/lib.rs, crates/vlie-analysis/tests/jobs_invariance.rs, tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallsReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/SafeCallReachingAnImplicitReturnCycleIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CallFormsReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/CrossFileCallIntoAnImplicitReturnCycleIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/OperatorsReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/InitializersReachingAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/DefaultValuesAndAccessorsReadTheirDeclarationsSignature.kt, tests/diagnostics/kotlin/10-type-inference/ReferencesToAnImplicitReturnCycleAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/ReadsOfAPoisonedLocalAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/ConventionsThatReadNoImplicitReturnAreClean.kt, tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt, tests/diagnostics/kotlin/10-type-inference/ValuesAreCalledThroughTheirInvoke.kt, tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyWrittenGetterIsClean.kt, tests/diagnostics/kotlin/10-type-inference/NestedMemberImplicitReturnCycleIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/ObjectExpressionImplicitReturnTypesAreFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/SelfRecursiveImplicitReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/PropertyTypeNestingItselfIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/SelfRecursiveMethodImplicitReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/MutuallyRecursiveImplicitReturnsAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/CrossFileMutuallyRecursiveImplicitReturnsAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/IndirectRecursiveImplicitReturnsAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/CrossFileIndirectRecursiveImplicitReturnsAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/CallToAnOverloadWithDeclaredTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt,
+  crates/vlie-infer/src/lib.rs,
+  crates/vlie-analysis/tests/jobs_invariance.rs,
+  tests/diagnostics/kotlin/10-type-inference/TargetedGenericOverloadProbeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/GenericSelfRecursiveImplicitReturnIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/CallsReachingAnImplicitReturnCycleAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/SafeCallReachingAnImplicitReturnCycleIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/CallFormsReachingAnImplicitReturnCycleAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/CrossFileCallIntoAnImplicitReturnCycleIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/OperatorsReachingAnImplicitReturnCycleAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/InitializersReachingAnImplicitReturnCycleAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/DefaultValuesAndAccessorsReadTheirDeclarationsSignature.kt,
+  tests/diagnostics/kotlin/10-type-inference/ReferencesToAnImplicitReturnCycleAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/ReadsOfAPoisonedLocalAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/ConventionsThatReadNoImplicitReturnAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ScalarOperandsTakeExtensionOperators.kt,
+  tests/diagnostics/kotlin/10-type-inference/ValuesAreCalledThroughTheirInvoke.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyCycleIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitPropertyWrittenGetterIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NestedMemberImplicitReturnCycleIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/ObjectExpressionImplicitReturnTypesAreFlagged.kt]
 
-When computing an omitted Kotlin return type depends on that same declaration's inferred return type, directly or through mutual recursion, the type inference MUST report K10001 RecursionInImplicitTypes. It MUST also report K10001 at each expression that takes its type from a function whose omitted return type depends, directly or transitively, on such a cycle: a call, an operator that calls the function by convention, a callable reference, and a use of a local that holds one of them. This covers function bodies, property initializers and accessors, `init` blocks, and parameter default values. A bare or qualified read of an implicitly typed top-level property or a property of a class declared outside a body MUST report K10001 when the property result forwards a type that depends on such a cycle. A read that closes a cycle during type inference of its own property MUST also report K10001. A written getter type or a result computed independently of the recursive read supplies a type to other uses.
+When computing an omitted Kotlin return type depends on that same
+declaration's inferred return type, directly or through mutual
+recursion, the type inference MUST report K10001
+RecursionInImplicitTypes. It MUST also report K10001 at each expression
+that takes its type from a function whose omitted return type depends,
+directly or transitively, on such a cycle: a call, an operator that
+calls the function by convention, a callable reference, and a use of a
+local that holds one of them. This covers function bodies, property
+initializers and accessors, `init` blocks, and parameter default values.
+A bare or qualified read of an implicitly typed top-level property or a
+property of a class declared outside a body MUST report K10001 when the
+property result forwards a type that depends on such a cycle. A read
+that closes a cycle during type inference of its own property MUST also
+report K10001. A written getter type or a result computed independently
+of the recursive read supplies a type to other uses.
 
 ## REQ-6052
 
@@ -22,9 +65,18 @@ When computing an omitted Kotlin return type depends on that same declaration's 
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/ClassMethodThrowBodyIsFlagged.kt, tests/diagnostics/kotlin/10-type-inference/ThrowBodyIsFlagged.kt, tests/diagnostics/kotlin/12-nullability/NullInferredReturnTypeDoesNotFlagEk1202.kt, tests/diagnostics/kotlin/10-type-inference/ObjectExpressionMemberNothingBodyIsClean.kt, tests/diagnostics/kotlin/10-type-inference/ImplicitNothingCallBodiesAreFlagged.kt, tests/diagnostics/kotlin/10-type-inference/OverrideThrowBodyTakesTheOverriddenReturnTypeIsClean.kt, tests/diagnostics/kotlin/10-type-inference/ObjectExpressionImplicitReturnTypesAreFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/ClassMethodThrowBodyIsFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/ThrowBodyIsFlagged.kt,
+  tests/diagnostics/kotlin/12-nullability/NullInferredReturnTypeDoesNotFlagEk1202.kt,
+  tests/diagnostics/kotlin/10-type-inference/ObjectExpressionMemberNothingBodyIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ImplicitNothingCallBodiesAreFlagged.kt,
+  tests/diagnostics/kotlin/10-type-inference/OverrideThrowBodyTakesTheOverriddenReturnTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ObjectExpressionImplicitReturnTypesAreFlagged.kt]
 
-When a Kotlin expression-bodied function with no declared return type has a body whose type is Nothing, the type inference MUST report K10002 ImplicitNothingType.
+When a Kotlin expression-bodied function with no declared return type
+has a body whose type is Nothing, the type inference MUST report K10002
+ImplicitNothingType.
 
 ## REQ-6053
 
@@ -32,9 +84,18 @@ When a Kotlin expression-bodied function with no declared return type has a body
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/UnknownTypesReportNoMissingInformation.kt, tests/diagnostics/kotlin/10-type-inference/GenericSourceExtensionReceiverInformsIsClean.kt, tests/diagnostics/kotlin/10-type-inference/BoundedTypeParameterReceiverInfersIsClean.kt, tests/diagnostics/kotlin/10-type-inference/NullArgumentInformsTypeParameterIsClean.kt, tests/diagnostics/kotlin/10-type-inference/ExplicitCallTypeArgumentsAreClean.kt, tests/diagnostics/kotlin/10-type-inference/NullAgainstNullableTypeParameterBoundsNothingIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/UnknownTypesReportNoMissingInformation.kt,
+  tests/diagnostics/kotlin/10-type-inference/GenericSourceExtensionReceiverInformsIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/BoundedTypeParameterReceiverInfersIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullArgumentInformsTypeParameterIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/ExplicitCallTypeArgumentsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NullAgainstNullableTypeParameterBoundsNothingIsClean.kt]
 
-When a Kotlin generic call with no expected-type context, whose arguments all have known types, leaves a type parameter with no binding from its arguments or from body-driven builder solving, the type inference MUST report K10003 NoInformationForTypeParameter.
+When a Kotlin generic call with no expected-type context, whose
+arguments all have known types, leaves a type parameter with no binding
+from its arguments or from body-driven builder solving, the type
+inference MUST report K10003 NoInformationForTypeParameter.
 
 ## REQ-6054
 
@@ -43,7 +104,9 @@ When a Kotlin generic call with no expected-type context, whose arguments all ha
 - revised: 2026-12-19
 - verification: behavioural
 
-When the bounds on a Kotlin inference variable for a call with only concrete argument types have no consistent instantiation, the type inference MUST report K10004 IncompatibleInferenceBounds.
+When the bounds on a Kotlin inference variable for a call with only
+concrete argument types have no consistent instantiation, the type
+inference MUST report K10004 IncompatibleInferenceBounds.
 
 ## REQ-6055
 
@@ -51,9 +114,17 @@ When the bounds on a Kotlin inference variable for a call with only concrete arg
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt, tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt, tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt, tests/diagnostics/kotlin/10-type-inference/NumericComparableBoundsAreClean.kt, tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/InferredTypeViolatesBoundsFires_002.kt,
+  tests/diagnostics/kotlin/10-type-inference/SelfBoundedTypeParameterIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/NumericComparableBoundsAreClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/SelfBoundedSupertypeArgumentsAreClean.kt]
 
-When a solved Kotlin type argument is not a subtype of its type parameter's concrete resolved declared bound, the type inference MUST report K10005 InferredTypeViolatesBounds at most once for that type parameter.
+When a solved Kotlin type argument is not a subtype of its type
+parameter's concrete resolved declared bound, the type inference MUST
+report K10005 InferredTypeViolatesBounds at most once for that type
+parameter.
 
 ## REQ-6056
 
@@ -61,9 +132,17 @@ When a solved Kotlin type argument is not a subtype of its type parameter's conc
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt, tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt, tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_002.kt,
+  tests/diagnostics/kotlin/10-type-inference/CannotInferParameterTypeFires_003.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaInNestedCallTakesOuterTargetIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/LambdaOperandsTakeTheOperatorsParameterTypes.kt]
 
-When a Kotlin lambda parameter has no declared type, neither the lambda nor a call it is nested in as an argument has an expected type, and the parameter's type stays wholly unconstrained after inference, the type inference MUST report K10006 CannotInferParameterType at that parameter.
+When a Kotlin lambda parameter has no declared type, neither the lambda
+nor a call it is nested in as an argument has an expected type, and the
+parameter's type stays wholly unconstrained after inference, the type
+inference MUST report K10006 CannotInferParameterType at that parameter.
 
 ## REQ-6057
 
@@ -71,9 +150,16 @@ When a Kotlin lambda parameter has no declared type, neither the lambda nor a ca
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires_002.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires_003.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires_002.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceMultiLambdaFires_003.kt]
 
-When a Kotlin builder-inference call with no expected-type context passes more than one builder-shaped lambda for the same unbound type parameter, the type inference MUST report K10007 BuilderInferenceMultiLambdaRestriction at each builder lambda after the first.
+When a Kotlin builder-inference call with no expected-type context
+passes more than one builder-shaped lambda for the same unbound type
+parameter, the type inference MUST report K10007
+BuilderInferenceMultiLambdaRestriction at each builder lambda after the
+first.
 
 ## REQ-6058
 
@@ -81,9 +167,15 @@ When a Kotlin builder-inference call with no expected-type context passes more t
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires_002.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires_003.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires_002.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceStubReceiverEscapesFires_003.kt]
 
-When a value whose type contains a postponed builder type variable is passed to a call that does not consume it as a constraint, or is returned from the builder lambda, the type inference MUST report K10008 BuilderInferenceStubReceiverEscapes.
+When a value whose type contains a postponed builder type variable is
+passed to a call that does not consume it as a constraint, or is
+returned from the builder lambda, the type inference MUST report K10008
+BuilderInferenceStubReceiverEscapes.
 
 ## REQ-6059
 
@@ -91,6 +183,11 @@ When a value whose type contains a postponed builder type variable is passed to 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires_002.kt, tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires_003.kt]
+- tests:
+  [tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires_002.kt,
+  tests/diagnostics/kotlin/10-type-inference/BuilderInferenceAnonymousTypeFires_003.kt]
 
-When a postponed Kotlin builder type parameter solves to an anonymous-object type, the type inference MUST report K10009 BuilderInferenceAnonymousType.
+When a postponed Kotlin builder type parameter solves to an
+anonymous-object type, the type inference MUST report K10009
+BuilderInferenceAnonymousType.

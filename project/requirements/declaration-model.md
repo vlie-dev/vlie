@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: declaration-model
-revised: 2026-12-20
+revised: 2026-12-24
 ---
 
 # Declaration Model requirements
@@ -14,7 +14,9 @@ revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-def/src/queries.rs]
 
-The `ItemTree` MUST NOT store function bodies, expression bodies, or statement-level details, because it is the per-file declaration summary that cross-file queries depend on.
+The `ItemTree` MUST NOT store function bodies, expression bodies, or
+statement-level details, because it is the per-file declaration summary
+that cross-file queries depend on.
 
 ## REQ-3001
 
@@ -22,9 +24,14 @@ The `ItemTree` MUST NOT store function bodies, expression bodies, or statement-l
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/vlie-def/src/queries.rs, crates/vlie-def/src/decl_syntax.rs]
+- tests: [crates/vlie-def/src/queries.rs,
+  crates/vlie-def/src/decl_syntax.rs]
 
-`ItemTree` extraction MUST record declaration locations as file-local `FileAstId` indices, never as `SyntaxNode` handles or source offsets. A source range a consumer needs MUST come from a query outside `ItemTree`, such as the per-file import spans or a declaration node found again by its `FileAstId`, because an offset moves with every edit above it.
+`ItemTree` extraction MUST record declaration locations as file-local
+`FileAstId` indices, never as `SyntaxNode` handles or source offsets. A
+source range a consumer needs MUST come from a query outside `ItemTree`,
+such as the per-file import spans or a declaration node found again by
+its `FileAstId`, because an offset moves with every edit above it.
 
 ## REQ-3002
 
@@ -32,9 +39,12 @@ The `ItemTree` MUST NOT store function bodies, expression bodies, or statement-l
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs, crates/vlie-def/src/queries.rs]
+- tests: [crates/vlie-def/src/collector/mod.rs,
+  crates/vlie-def/src/queries.rs]
 
-For every source file, including a file with parse errors, `extract_item_tree` over the diet CST MUST equal `extract_item_tree` over the full CST.
+For every source file, including a file with parse errors,
+`extract_item_tree` over the diet CST MUST equal `extract_item_tree`
+over the full CST.
 
 ## REQ-3003
 
@@ -42,19 +52,27 @@ For every source file, including a file with parse errors, `extract_item_tree` o
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/queries.rs, crates/vlie-lsp/tests/it/invalidation.rs]
+- tests: [crates/vlie-def/src/queries.rs,
+  crates/vlie-lsp/tests/it/invalidation.rs]
 
-When an edit changes only a function body, the file's `ItemTree` MUST NOT change, whether or not the edit changes the body's length, so that cross-file queries stay memoized.
+When an edit changes only a function body, the file's `ItemTree` MUST
+NOT change, whether or not the edit changes the body's length, so that
+cross-file queries stay memoized.
 
 ## REQ-3004
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-def/src/ast_ids.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-def/src/ast_ids.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-The `FileAstId` allocation order of `ItemTreeCollector` over the diet CST MUST match the order of `declaration_nodes` over the full CST for every declaration kind. Skipping an ID in either walk makes `declaration_node` resolve later IDs to the wrong declarations.
+The `FileAstId` allocation order of `ItemTreeCollector` over the diet
+CST MUST match the order of `declaration_nodes` over the full CST for
+every declaration kind. Both `DeclarationNodeTable` and
+`declaration_node` MUST resolve each ID to the node at that index in the
+declaration sequence.
 
 ## REQ-3005
 
@@ -64,7 +82,12 @@ The `FileAstId` allocation order of `ItemTreeCollector` over the diet CST MUST m
 - verification: judgement
 - verifier: person
 
-The declaration layer MUST present each declaration in the calling language's view at the `DeclProvider` boundary: a Kotlin property as a Java getter and setter, a Java field as a Kotlin property, a `@JvmStatic` companion member as a static member, a Kotlin top-level function as a member of its `FileKt` class, and a Java platform type as a flexible type.
+The declaration layer MUST present each declaration in the calling
+language's view at the `DeclProvider` boundary: a Kotlin property as a
+Java getter and setter, a Java field as a Kotlin property, a
+`@JvmStatic` companion member as a static member, a Kotlin top-level
+function as a member of its `FileKt` class, and a Java platform type as
+a flexible type.
 
 ## REQ-3006
 
@@ -74,7 +97,8 @@ The declaration layer MUST present each declaration in the calling language's vi
 - verification: judgement
 - verifier: person
 
-Semantic phases after the declaration boundary MUST NOT special-case whether a member came from source or from bytecode.
+Semantic phases after the declaration boundary MUST NOT special-case
+whether a member came from source or from bytecode.
 
 ## REQ-3007
 
@@ -94,7 +118,8 @@ Declaration lookup MUST key on `TypeId`.
 - verification: judgement
 - verifier: person
 
-User-facing features (navigation, references, and rename) MUST identify definitions by `DefId`.
+User-facing features (navigation, references, and rename) MUST identify
+definitions by `DefId`.
 
 ## REQ-3009
 
@@ -104,7 +129,10 @@ User-facing features (navigation, references, and rename) MUST identify definiti
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a call or property read follows a bare Kotlin class name, member lookup MUST search the class's companion object first, for source and bytecode classes alike, so that `Result.success(x)` resolves to `Result.Companion.success(x)`.
+When a call or property read follows a bare Kotlin class name, member
+lookup MUST search the class's companion object first, for source and
+bytecode classes alike, so that `Result.success(x)` resolves to
+`Result.Companion.success(x)`.
 
 ## REQ-3010
 
@@ -114,7 +142,9 @@ When a call or property read follows a bare Kotlin class name, member lookup MUS
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a source `companion object` has no name, the declaration layer MUST record it under the name `Companion`, the name Kotlin gives it and the JVM nested class `Outer$Companion` it compiles to.
+When a source `companion object` has no name, the declaration layer MUST
+record it under the name `Companion`, the name Kotlin gives it and the
+JVM nested class `Outer$Companion` it compiles to.
 
 ## REQ-3011
 
@@ -124,7 +154,10 @@ When a source `companion object` has no name, the declaration layer MUST record 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-For every type in a supertype closure, whether top-level, nested, or local, resolving that type's `extends` and `implements` clauses MUST bind the clauses' type-variable references to the arguments the subtype supplied.
+For every type in a supertype closure, whether top-level, nested, or
+local, resolving that type's `extends` and `implements` clauses MUST
+bind the clauses' type-variable references to the arguments the subtype
+supplied.
 
 ## REQ-3012
 
@@ -134,7 +167,10 @@ For every type in a supertype closure, whether top-level, nested, or local, reso
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Every type that a resolvable declaration can name, including a member type of a local class, MUST have a `TypeId`, because a declared type that resolves to `Error` is indistinguishable from an unknown one and cascades silently.
+Every type that a resolvable declaration can name, including a member
+type of a local class, MUST have a `TypeId`, because a declared type
+that resolves to `Error` is indistinguishable from an unknown one and
+cascades silently.
 
 ## REQ-3013
 
@@ -144,7 +180,9 @@ Every type that a resolvable declaration can name, including a member type of a 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-Name resolution MUST NOT resolve a member type of a local class by its simple name from the enclosing method body outside that class, because JLS 8.1.3 scopes it to the class's own body.
+Name resolution MUST NOT resolve a member type of a local class by its
+simple name from the enclosing method body outside that class, because
+JLS 8.1.3 scopes it to the class's own body.
 
 ## REQ-3014
 
@@ -154,7 +192,9 @@ Name resolution MUST NOT resolve a member type of a local class by its simple na
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When code calls a compiler-synthesized member of a local record or local enum, such as a record component accessor or `values()`, the analyzer MUST resolve the call to that member and its return type.
+When code calls a compiler-synthesized member of a local record or local
+enum, such as a record component accessor or `values()`, the analyzer
+MUST resolve the call to that member and its return type.
 
 ## REQ-3015
 
@@ -164,7 +204,9 @@ When code calls a compiler-synthesized member of a local record or local enum, s
 - verification: judgement
 - verifier: person
 
-HIR lowering MUST NOT store a resolved `Type` across a Salsa query boundary in a tracked struct; it stores `TypeRef`s and leaves resolution to the consuming query.
+HIR lowering MUST NOT store a resolved `Type` across a Salsa query
+boundary in a tracked struct; it stores `TypeRef`s and leaves resolution
+to the consuming query.
 
 ## REQ-3016
 
@@ -174,7 +216,10 @@ HIR lowering MUST NOT store a resolved `Type` across a Salsa query boundary in a
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a local class is walked with no argument for one of its type parameters, supertype substitution MUST leave that type parameter in place rather than report an error, because a raw local type is a valid state.
+When a local class is walked with no argument for one of its type
+parameters, supertype substitution MUST leave that type parameter in
+place rather than report an error, because a raw local type is a valid
+state.
 
 ## REQ-3017
 
@@ -184,7 +229,10 @@ When a local class is walked with no argument for one of its type parameters, su
 - verification: judgement
 - verifier: person
 
-Type-parameter substitution over a resolved `Type` MUST exist as one `db`-level walk parameterized by miss policy, shared by `substitute_type_params`, `substitute_class_type_params`, and local-class supertype resolution, rather than as separate copies.
+Type-parameter substitution over a resolved `Type` MUST exist as one
+`db`-level walk parameterized by miss policy, shared by
+`substitute_type_params`, `substitute_class_type_params`, and
+local-class supertype resolution, rather than as separate copies.
 
 ## REQ-8282
 
@@ -192,9 +240,11 @@ Type-parameter substitution over a resolved `Type` MUST exist as one `db`-level 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/ast_ids.rs, crates/vlie-def/src/collector/mod.rs]
+- tests: [crates/vlie-def/src/ast_ids.rs,
+  crates/vlie-def/src/collector/mod.rs]
 
-The ItemTree MUST represent every Java and Kotlin modifier combination and every type parameter's variance, bounds, and Kotlin `reified` flag.
+The ItemTree MUST represent every Java and Kotlin modifier combination
+and every type parameter's variance, bounds, and Kotlin `reified` flag.
 
 ## REQ-8284
 
@@ -204,7 +254,8 @@ The ItemTree MUST represent every Java and Kotlin modifier combination and every
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When a declaration changes, such as a field being added, the `item_tree` MUST change and the queries downstream of it re-run.
+When a declaration changes, such as a field being added, the `item_tree`
+MUST change and the queries downstream of it re-run.
 
 ## REQ-9890
 
@@ -212,8 +263,15 @@ When a declaration changes, such as a field being added, the `item_tree` MUST ch
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/kotlin_metadata.rs, crates/vlie-stubs/src/kotlin_builtins.rs, crates/vlie-def/src/decl_queries.rs, crates/vlie-stubs/tests/it/jar_integration.rs]
+- tests: [crates/vlie-stubs/src/kotlin_metadata.rs,
+  crates/vlie-stubs/src/kotlin_builtins.rs,
+  crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-stubs/tests/it/jar_integration.rs]
 
-A Kotlin property read from a library class file MUST reach the declaration model as a property, related to its getter, its setter and its backing field.
+A Kotlin property read from a library class file MUST reach the
+declaration model as a property, related to its getter, its setter and
+its backing field.
 
-Completion, references, rename and smart casts all read members, so a library property seen as a field or as two methods is wrong in each of them.
+Completion, references, rename and smart casts all read members, so a
+library property seen as a field or as two methods is wrong in each of
+them.

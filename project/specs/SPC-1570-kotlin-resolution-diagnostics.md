@@ -34,41 +34,101 @@ states:
 
 ## Status
 
-- **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (229 fixtures in `tests/diagnostics/kotlin/06-resolution/`: 107 firing `K06*` across 14 codes, 113 clean negatives and 9 firing only codes of other themes; `K06013` and `K06014` are verified by byte-level unit tests over temporary JARs).
-- **1 registered without an emission site:** `K06005 ResolutionToClassifier` (`REQ-5855`). A bare classifier in value position reports `K06009`; `K06005` stays registered for `kotlinc`'s call-resolution `RESOLUTION_TO_CLASSIFIER`, which no rule emits.
+- **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
+  `Counterpart::Kotlinc`.
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (240 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 113 firing `K06*` across 14
+  codes, 118 clean negatives and 9 firing only codes of other themes;
+  `K06013` and `K06014` are verified by byte-level unit tests over
+  temporary JARs).
+- **1 registered without an emission site:**
+  `K06005 ResolutionToClassifier` (`REQ-5855`). A bare classifier in
+  value position reports `K06009`; `K06005` stays registered for
+  `kotlinc`'s call-resolution `RESOLUTION_TO_CLASSIFIER`, which no rule
+  emits.
 - **Emitting crates:**
-- `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`, `walk/overload.rs`, `walk/func.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/flow.rs`): `K06004`, `K06006`–`K06009`, `K06011`, `K06012`, `K06015`–`K06017`.
-- `vlie-analysis` (`semantic/kotlin/resolution.rs`, `semantic/kotlin/resolution_labels.rs`): `K06001`–`K06003`, `K06010`.
+- `vlie-infer` (`walk/call.rs`, `walk/resolve.rs`,
+  `walk/kotlin_call/diagnostics.rs`, `walk/func.rs`, `walk/delegate.rs`,
+  `walk/convention.rs`, `walk/flow.rs`): `K06004`, `K06006`–`K06009`,
+  `K06011`, `K06012`, `K06015`–`K06017`.
+- `vlie-analysis` (`semantic/kotlin/resolution.rs`,
+  `semantic/kotlin/resolution_labels.rs`): `K06001`–`K06003`, `K06010`.
 - `vlie-resolve` (`import_map.rs`): `K06013`, `K06014`.
-- `vlie-service` (`fixes.rs`) attaches the `AddImport` quick fix to `K06001` and `K06004` and emits no diagnostics.
+- `vlie-service` (`fixes.rs`) attaches the `AddImport` quick fix to
+  `K06001` and `K06004` and emits no diagnostics.
 
 ## Scope
 
-Theme `06` covers Kotlin names that fail to bind: unresolved references, types, members, and labels; references to the wrong kind of entity; ambiguity between equally applicable candidates; and corrupt or incomplete classpath dependencies. It defines 17 descriptors (`K06001` through `K06017`), of which 16 are emitted and 1 (`K06005`) is registered in `kind.rs` without an emission site.
+Theme `06` covers Kotlin names that fail to bind: unresolved references,
+types, members, and labels; references to the wrong kind of entity;
+ambiguity between equally applicable candidates; and corrupt or
+incomplete classpath dependencies. It defines 17 descriptors (`K06001`
+through `K06017`), of which 16 are emitted and 1 (`K06005`) is
+registered in `kind.rs` without an emission site.
 
 ## Boundary
 
-- **Stage split**: Use-site checks that depend on receiver or expression types run as model by-products of the `inference` walk (`vlie-infer`) so semantic checks never rebuild walk state; import-level classpath checks (`K06013`, `K06014`) run in `file_import_map` (`vlie-resolve`); model-only checks (`K06001`, `K06002`, `K06003`, `K06010`) run in semantic analysis (`vlie-analysis`).
-- **Code split rationale**: Known binding-failure causes split out of `K06004` because each cause drives a distinct diagnostic hint and quick fix (for example, qualifying `Outer.Nested` versus correcting a misspelling). Likewise, Vlie splits `kotlinc`'s single `UNRESOLVED_REFERENCE` factory across syntactic categories rather than reporting one code: unlike Java (which splits use sites into `J06001`, `J06004`, `J06005`, and `J06006`), Kotlin places the split boundary between type position (`K06001`, semantic analysis) and use site (`K06004`, inference walk), unifying callee, bare name, qualifier segment, and property/field under `K06004` while keeping extension and annotation categories out of this pass. This split holds while distinct messages, hints, or quick fixes justify separate codes (`vlie-service/src/fixes.rs` `AddImport` handles `K06001` and `K06004` identically while their messages differ); if the quick-fix and hint layers treat both identically, the split collapses, and if extension or annotation resolution needs no separate code, those categories fold into `K06004`.
-- **Absorbing error recovery**: Every condition yields an absorbing poison (`ResolvedName::Error`, `PathResolution::Unresolved`, `TypeKind::Error`), so one root cause produces one diagnostic and sibling references keep resolving.
-- **Standard-library prerequisite**: Complete Kotlin resolution requires the standard library, including `.kotlin_builtins` core types. If a compilation lacks the library, `J33062` reports the workspace configuration fault (SPC-1833). Resolution still uses the visible classpath, and a resolver `None` follows the ordinary use-site rules, including suppression for classpath-incomplete files (SPC-0150).
-- **Hand-offs**: An unresolved import is `K03001`; `break@`/`continue@` undefined labels are `K19004`; a `return@` to a label on a loop, a call or another expression that is no function is `K19006`; nested same-name labels emit only the warning `K19008` at the shadowing definition and never an `AMBIGUOUS_LABEL` error at the reference site because Kotlin deterministically binds every label reference to the innermost enclosing construct (`kotlinc` warns `LABEL_NAME_CLASH` at the inner definition) — a reference-site error applies only if `kotlinc` rejects nested same-name labels or Vlie's label binding stops selecting the innermost enclosing construct deterministically; the type-aspect applicability twin of `K06008` is theme `11`; `K06013` is the Kotlin counterpart of Java `J04005`.
+- **Stage split**: Use-site checks that depend on receiver or expression
+  types run as model by-products of the `inference` walk (`vlie-infer`)
+  so semantic checks never rebuild walk state; import-level classpath
+  checks (`K06013`, `K06014`) run in `file_import_map` (`vlie-resolve`);
+  model-only checks (`K06001`, `K06002`, `K06003`, `K06010`) run in
+  semantic analysis (`vlie-analysis`).
+- **Code split rationale**: Known binding-failure causes split out of
+  `K06004` because each cause drives a distinct diagnostic hint and
+  quick fix (for example, qualifying `Outer.Nested` versus correcting a
+  misspelling). Likewise, Vlie splits `kotlinc`'s single
+  `UNRESOLVED_REFERENCE` factory across syntactic categories rather than
+  reporting one code: unlike Java (which splits use sites into `J06001`,
+  `J06004`, `J06005`, and `J06006`), Kotlin places the split boundary
+  between type position (`K06001`, semantic analysis) and use site
+  (`K06004`, inference walk), unifying callee, bare name, qualifier
+  segment, and property/field under `K06004` while keeping extension and
+  annotation categories out of this pass. This split holds while
+  distinct messages, hints, or quick fixes justify separate codes
+  (`vlie-service/src/fixes.rs` `AddImport` handles `K06001` and `K06004`
+  identically while their messages differ); if the quick-fix and hint
+  layers treat both identically, the split collapses, and if extension
+  or annotation resolution needs no separate code, those categories fold
+  into `K06004`.
+- **Absorbing error recovery**: Every condition yields an absorbing
+  poison (`ResolvedName::Error`, `PathResolution::Unresolved`,
+  `TypeKind::Error`), so one root cause produces one diagnostic and
+  sibling references keep resolving.
+- **Standard-library prerequisite**: Complete Kotlin resolution requires
+  the standard library, including `.kotlin_builtins` core types. If a
+  compilation lacks the library, `J33062` reports the workspace
+  configuration fault (SPC-1833). Resolution still uses the visible
+  classpath, and a resolver `None` follows the ordinary use-site rules,
+  including suppression for classpath-incomplete files (SPC-0150).
+- **Hand-offs**: An unresolved import is `K03001`; `break@`/`continue@`
+  undefined labels are `K19004`; a `return@` to a label on a loop, a
+  call or another expression that is no function is `K19006`; nested
+  same-name labels emit only the warning `K19008` at the shadowing
+  definition and never an `AMBIGUOUS_LABEL` error at the reference site
+  because Kotlin deterministically binds every label reference to the
+  innermost enclosing construct (`kotlinc` warns `LABEL_NAME_CLASH` at
+  the inner definition) — a reference-site error applies only if
+  `kotlinc` rejects nested same-name labels or Vlie's label binding
+  stops selecting the innermost enclosing construct deterministically;
+  the type-aspect applicability twin of `K06008` is theme `11`; `K06013`
+  is the Kotlin counterpart of Java `J04005`.
 
 ## Behaviour
 
-Every descriptor in this theme has severity `Error` and carries `Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
+Every descriptor in this theme has severity `Error` and carries
+`Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
 
 | Code     | Descriptor                             | Level | Counterpart                                                                                                                                             | Stage             | Status                 |
 | -------- | -------------------------------------- | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- | ---------------------- |
 | `K06001` | `KUnresolvedTypeRef`                   | Error | `kotlinc["UNRESOLVED_REFERENCE"]`                                                                                                                       | Semantic analysis | Emitted                |
 | `K06002` | `KUnresolvedLabel`                     | Error | `kotlinc["UNRESOLVED_LABEL"]`                                                                                                                           | Semantic analysis | Emitted                |
 | `K06003` | `KEnumEntryAsType`                     | Error | `kotlinc["ENUM_ENTRY_AS_TYPE"]`                                                                                                                         | Semantic analysis | Emitted                |
-| `K06004` | `KUnresolvedReference`                 | Error | `kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION"]`                                                            | Inference         | Emitted                |
+| `K06004` | `KUnresolvedReference`                 | Error | `kotlinc["UNRESOLVED_REFERENCE", "HAS_NEXT_MISSING", "NEXT_MISSING", "DSL_SCOPE_VIOLATION", "NO_GET_METHOD", "NO_SET_METHOD"]`                          | Inference         | Emitted                |
 | `K06005` | `KResolutionToClassifier`              | Error | `kotlinc["RESOLUTION_TO_CLASSIFIER"]`                                                                                                                   | —                 | Registered (unemitted) |
 | `K06006` | `KNestedClassViaInstance`              | Error | `kotlinc["NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE"]`                                                                                               | Inference         | Emitted                |
 | `K06007` | `KFunctionExpected`                    | Error | `kotlinc["FUNCTION_EXPECTED"]`                                                                                                                          | Inference         | Emitted                |
-| `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY"]`                                                                                                              | Inference         | Emitted                |
+| `K06008` | `KOverloadResolutionAmbiguity`         | Error | `kotlinc["OVERLOAD_RESOLUTION_AMBIGUITY", "ASSIGN_OPERATOR_AMBIGUITY"]`                                                                                 | Inference         | Emitted                |
 | `K06009` | `KNoCompanionObject`                   | Error | `kotlinc["NO_COMPANION_OBJECT"]`                                                                                                                        | Inference         | Emitted                |
 | `K06010` | `KExpressionExpectedPackageFound`      | Error | `kotlinc["EXPRESSION_EXPECTED_PACKAGE_FOUND"]`                                                                                                          | Semantic analysis | Emitted                |
 | `K06011` | `KUnresolvedReferenceWrongReceiver`    | Error | `kotlinc["UNRESOLVED_REFERENCE_WRONG_RECEIVER"]`                                                                                                        | Inference         | Emitted                |
@@ -79,135 +139,462 @@ Every descriptor in this theme has severity `Error` and carries `Counterpart::Ko
 | `K06016` | `KContextSensitiveResolutionAmbiguity` | Error | `kotlinc["CONTEXT_SENSITIVE_RESOLUTION_AMBIGUITY"]`                                                                                                     | Inference         | Emitted                |
 | `K06017` | `KAmbiguousContextArgument`            | Error | `kotlinc["AMBIGUOUS_CONTEXT_ARGUMENT"]`                                                                                                                 | Inference         | Emitted                |
 
-Taken together, the codes in this theme report unresolved references at callees, bare names, dotted qualifier segments, and member accesses without flagging constructor properties, `it`, context parameters, top-level properties, enum entries, companion members, or matching extensions (`K06004`) (REQ-8495); report wrong-kind references — an enum entry used as a type (`K06003`), a classifier used as a value that has no companion object (`K06009`), a nested class reached through an instance (`K06006`), a package name in expression position (`K06010`), and a callable reference to an annotation constructor (`K06012`) (REQ-8496); and report overload resolution ambiguity (`K06008`) and an extension called on an incompatible receiver type (`K06011`) (REQ-8498).
+Taken together, the codes in this theme report unresolved references at
+callees, bare names, dotted qualifier segments, and member accesses
+without flagging constructor properties, `it`, context parameters,
+top-level properties, enum entries, companion members, or matching
+extensions (`K06004`) (REQ-8495); report wrong-kind references — an enum
+entry used as a type (`K06003`), a classifier used as a value that has
+no companion object (`K06009`), a nested class reached through an
+instance (`K06006`), a package name in expression position (`K06010`),
+and a callable reference to an annotation constructor (`K06012`)
+(REQ-8496); and report overload resolution ambiguity (`K06008`) and an
+extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 
 ### K06001 UnresolvedTypeRef
 
-- Trigger: `KotlinUnresolvedTypeRefCheck` inspects every type position (value, catch, and constructor parameter, return and receiver type, property type, `typealias` expansion, supertype including anonymous `object : T`, type-parameter bound, and the operand of `as`, `as?`, `is`, and `when` `is` conditions) with `SemanticContext::resolve_type_ref_at`, recursing into type arguments. It fires only for a named `KT_USER_TYPE` head (with nullable, function, parenthesized, and definitely-non-null wrappers unwrapped) with a non-empty name that is not an in-scope type parameter, not a same-file type or `typealias`, not a class that a body around it declares or that a class declared in one inherits, and for which resolution returns `None`. (REQ-5851)
-- Message: `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/resolution.rs`); FIR `UNRESOLVED_REFERENCE` (type position).
+- Trigger: `KotlinUnresolvedTypeRefCheck` inspects every type position
+  (value, catch, and constructor parameter, return and receiver type,
+  property type, `typealias` expansion, supertype including anonymous
+  `object : T`, type-parameter bound, and the operand of `as`, `as?`,
+  `is`, and `when` `is` conditions) with
+  `SemanticContext::resolve_type_ref_at`, recursing into type arguments.
+  It fires only for a named `KT_USER_TYPE` head (with nullable,
+  function, parenthesized, and definitely-non-null wrappers unwrapped)
+  with a non-empty name that is not an in-scope type parameter, not a
+  same-file type or `typealias`, not a class that a body around it
+  declares or that a class declared in one inherits, and for which
+  resolution returns `None`. (REQ-5851)
+- Message:
+  `"Unresolved reference '{0}' in type position. Import the type, add the dependency, or correct the name."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/resolution.rs`); FIR
+  `UNRESOLVED_REFERENCE` (type position).
 
 ### K06002 UnresolvedLabel
 
-- Trigger: `KotlinUnresolvedLabelCheck` asks `return_target` (`crates/vlie-parser/src/ast/kotlin/labels.rs`) for the target of each `return@x` and reports `ReturnTarget::Unresolved`. The walk outward from the `return` checks each explicit `x@`, the implicit label of each function literal and anonymous function, which is the name of the function it is an argument of, and the name of each declared function. An explicit label hides the implicit one. A property accessor, a constructor and an initializer block have no label. (REQ-5852)
-- Message: `"Unresolved label '@{0}'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/resolution_labels.rs`); FIR `UNRESOLVED_LABEL`.
+- Trigger: `KotlinUnresolvedLabelCheck` asks `return_target`
+  (`crates/vlie-parser/src/ast/kotlin/labels.rs`) for the target of each
+  `return@x` and reports `ReturnTarget::Unresolved`. The walk outward
+  from the `return` checks each explicit `x@`, the implicit label of
+  each function literal and anonymous function, which is the name of the
+  function it is an argument of, and the name of each declared function.
+  An explicit label hides the implicit one. A property accessor, a
+  constructor and an initializer block have no label. (REQ-5852)
+- Message:
+  `"Unresolved label '@{0}'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/resolution_labels.rs`); FIR
+  `UNRESOLVED_LABEL`.
 
 ### K06003 EnumEntryAsType
 
-- Trigger: a qualified type head such as `Color.RED` binds nothing, its prefix resolves via `resolve_type_ref_to_id` to an `enum` declaration, and the final segment matches one of its enum constants; the check owns the node and suppresses `K06001`. (REQ-5853)
-- Message: `"Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/resolution.rs`); FIR `ENUM_ENTRY_AS_TYPE`.
+- Trigger: a qualified type head such as `Color.RED` binds nothing, its
+  prefix resolves via `resolve_type_ref_to_id` to an `enum` declaration,
+  and the final segment matches one of its enum constants; the check
+  owns the node and suppresses `K06001`. (REQ-5853)
+- Message:
+  `"Use of an enum entry name as a type is prohibited. Use the enum type '{0}' instead."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/resolution.rs`); FIR
+  `ENUM_ENTRY_AS_TYPE`.
 
 ### K06004 UnresolvedReference
 
-- A bare name that is the target of an assignment is resolved for navigation but never reports `K06004`, even when it does not resolve, because a target such as a Java field reached through a lambda's implicit receiver does not resolve yet and reporting it would flag valid code.
-- Trigger: three inference-walk sites and one pass over the walk's result.
-- Callee (`infer_call`): receiver member lookup followed by scope resolution yields no candidate. A call on a receiver whose own type is `TypeKind::Error` reports nothing, because the receiver already carries the root-cause diagnostic and its unknown type can't show the callee is missing, as kotlinc reports the receiver alone. A `for` loop's synthetic `hasNext()` and `next()` (`SPC-0610`) each report when the iterator's type lacks them.
-- Bare name (`infer_path`): a dotted qualifier's first segment that is neither a package nor a type, or a standalone name with no candidate after the resolution guards.
-- Property or field (`infer_field_access`): `recv.member` is absent from the receiver's class and every resolved supertype, after enum-entry selection and in-scope extension suppression, with a source owner and fully resolved supertype chain. (REQ-5854)
-- Hidden receiver (`check_dsl_scopes`): a bare name or call selects a member or an extension through an implicit receiver that shares a `@DslMarker` annotation with a nearer one, in nested builder literals or a member extension. (REQ-2525)
-- A member access through a source class or interface name (`Foo.bar` or Java `J.stat`) whose class has no companion object and whose static scope holds no such member reports `K06004`, matching kotlinc 2.x. (REQ-9948)
-- Resolved without a report: locals, parameters, loop and destructuring variables, implicit receivers, class members, extensions, top-level functions, import-map names, a same-file top-level property, an in-scope type or type parameter, a same-file classifier or enum entry, an enclosing `context(...)` parameter, `it` in a parameterless lambda, and primary-constructor `val`/`var` parameters. A name unresolved only because the environment lacks a stdlib member table (`length`, `println`) reports like any other unresolved reference.
-- A call `x.p(…)` that no member function `p` takes reads the property `p` that the class of `x` or a supertype declares, and invokes its value. A class name as the receiver reads its companion object's property. An accessible value of a function type gives the call that function type's result and answers before an extension function named `p`. Another value is asked after the extensions: it reports `K06007` when it can't be invoked, and otherwise leaves the call's type unknown. (REQ-5854, REQ-5857)
-- A call on a receiver of unknown type takes only an extension as its candidate. A function or class member that declares no receiver doesn't answer it, so the call reports nothing and its type is unknown. (REQ-5854, REQ-6102)
-- A bare, receiver-less constructor call such as `Plain` inside a function body resolves as a constructor call whether the class is declared in the same file or another file, and never reports `K06004`. (REQ-8512)
-- Message: `"Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`, `crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/dsl_scope.rs`); FIR `UNRESOLVED_REFERENCE` at an explicit use, `DSL_SCOPE_VIOLATION` at a hidden receiver's member, `HAS_NEXT_MISSING` and `NEXT_MISSING` at a `for` loop’s iterable for the corresponding implicit calls. One code unifies Java's name, method, and qualifier-segment split.
+- A bare name that is the target of an assignment is resolved for
+  navigation but never reports `K06004`, even when it does not resolve,
+  because a target such as a Java field reached through a lambda's
+  implicit receiver does not resolve yet and reporting it would flag
+  valid code.
+- Trigger: four inference-walk sites and one pass over the walk's
+  result.
+- Callee (`infer_call`): receiver member lookup followed by scope
+  resolution yields no candidate. A call on a receiver whose own type is
+  `TypeKind::Error` reports nothing, because the receiver already
+  carries the root-cause diagnostic and its unknown type can't show the
+  callee is missing, as kotlinc reports the receiver alone. A `for`
+  loop's synthetic `hasNext()` and `next()` (`SPC-0610`) each report
+  when the iterator's type lacks them.
+- Bare name (`infer_path`): a dotted qualifier's first segment that is
+  neither a package nor a type, or a standalone name with no candidate
+  after the resolution guards.
+- Property or field (`infer_field_access`): `recv.member` is absent from
+  the receiver's class and every resolved supertype, after enum-entry
+  selection and in-scope extension suppression, with a source owner and
+  fully resolved supertype chain. (REQ-5854)
+- Operator (`operator_selection::report`): an operator whose function
+  neither the receiver's type nor an extension in scope declares, such
+  as `a + b` without `plus`. A missing `get` or `set` is kotlinc's
+  `NO_GET_METHOD` or `NO_SET_METHOD`, reported at the brackets. A
+  receiver or an operand of an unknown type reports nothing
+  (`SPC-0560`). (REQ-6456, REQ-6458)
+- Hidden receiver (`check_dsl_scopes`): a bare name or call selects a
+  member or an extension through an implicit receiver that shares a
+  `@DslMarker` annotation with a nearer one, in nested builder literals
+  or a member extension. (REQ-2525)
+- A member access through a source class or interface name (`Foo.bar` or
+  Java `J.stat`) whose class has no companion object and whose static
+  scope holds no such member reports `K06004`, matching kotlinc 2.x.
+  (REQ-9948)
+- Resolved without a report: locals, parameters, loop and destructuring
+  variables, implicit receivers, class members, extensions, top-level
+  functions, import-map names, a same-file top-level property, an
+  in-scope type or type parameter, a same-file classifier or enum entry,
+  an enclosing `context(...)` parameter, `it` in a lambda without a
+  parameter list whose expected type gives it one parameter or is
+  unknown (`SPC-0560`), and primary-constructor `val`/`var` parameters.
+  A name unresolved only because the environment lacks a stdlib member
+  table (`length`, `println`) reports like any other unresolved
+  reference. An `it` reports when no lambda around it, including one
+  around the class whose member holds it, takes an implicit parameter:
+  in `{ -> it }`, `{ box -> it }`, a lambda whose expected type takes no
+  parameter or several, and a lambda without a target or with one that
+  is no function type, as in `val f = { it }`, `val f: Any = { it }` and
+  `listOf({ it })`.
+- A call `x.p(…)` that no member function `p` takes reads the property
+  `p` that the class of `x` or a supertype declares, and invokes its
+  value. A class name as the receiver reads its companion object's
+  property. An accessible value of a function type gives the call that
+  function type's result and answers before an extension function named
+  `p`. Another value is asked after the extensions: it reports `K06007`
+  when it can't be invoked, and otherwise leaves the call's type
+  unknown. (REQ-5854, REQ-5857)
+- A call on a receiver of unknown type takes only an extension as its
+  candidate. A function or class member that declares no receiver
+  doesn't answer it, so the call reports nothing and its type is
+  unknown. (REQ-5854, REQ-6102)
+- A bare, receiver-less constructor call such as `Plain` inside a
+  function body resolves as a constructor call whether the class is
+  declared in the same file or another file, and never reports `K06004`.
+  (REQ-8512)
+- Message:
+  `"Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it."`
+- Emission: inference (`crates/vlie-infer/src/walk/call.rs`,
+  `crates/vlie-infer/src/walk/resolve.rs`,
+  `crates/vlie-infer/src/walk/dsl_scope.rs`); FIR `UNRESOLVED_REFERENCE`
+  at an explicit use, `DSL_SCOPE_VIOLATION` at a hidden receiver's
+  member, `HAS_NEXT_MISSING` and `NEXT_MISSING` at a `for` loop’s
+  iterable for the corresponding implicit calls. One code unifies Java's
+  name, method, and qualifier-segment split.
 
 ### K06005 ResolutionToClassifier
 
-- Trigger: none. The descriptor is registered for `kotlinc`'s `RESOLUTION_TO_CLASSIFIER`, a call-resolution error; a classifier name in bare value position reports `K06009` instead, so no rule emits `K06005`. (REQ-5855)
-- Message: `"Resolution to the classifier '{0}' is not appropriate here. Use a value, a constructor call '{0}(...)', or the companion object."`
+- Trigger: none. The descriptor is registered for `kotlinc`'s
+  `RESOLUTION_TO_CLASSIFIER`, a call-resolution error; a classifier name
+  in bare value position reports `K06009` instead, so no rule emits
+  `K06005`. (REQ-5855)
+- Message:
+  `"Resolution to the classifier '{0}' is not appropriate here. Use a value, a constructor call '{0}(...)', or the companion object."`
 - Emission: none; FIR `RESOLUTION_TO_CLASSIFIER`.
 
 ### K06006 NestedClassViaInstance
 
-- Trigger: a selector resolves to a nested type of the receiver's class (`resolve_nested_type`), as a field access in `infer_field_access` or a constructor call in `infer_call`, and the receiver is not recorded as a static type reference (a bare classifier name or a nested-type access). (REQ-5856)
-- Message: `"Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`, `crates/vlie-infer/src/walk/resolve.rs`); FIR `NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE`.
+- Trigger: a selector resolves to a nested type of the receiver's class
+  (`resolve_nested_type`), as a field access in `infer_field_access` or
+  a constructor call in `infer_call`, and the receiver is not recorded
+  as a static type reference (a bare classifier name or a nested-type
+  access). (REQ-5856)
+- Message:
+  `"Nested class '{0}' accessed via an instance reference. Qualify it with the class name: '{1}'."`
+- Emission: inference (`crates/vlie-infer/src/walk/call.rs`,
+  `crates/vlie-infer/src/walk/resolve.rs`); FIR
+  `NESTED_CLASS_ACCESSED_VIA_INSTANCE_REFERENCE`.
 
 ### K06007 FunctionExpected
 
-- Trigger: a call's callee resolves to a value (local, parameter, property, or field) whose type is not invokable, and no function of the name that the call can mean is in scope behind it. A type is invokable when it is a structural function type, when it or any supertype declares `invoke`, or when an `invoke` member or `operator fun T.invoke` extension is visible. A value the call can't mean hides no function of its name farther out: `f()` beside a `val f: Int` calls that function. In a call with an explicit receiver, a value of a function type without a receiver, or a local extension function or extension-function value whose receiver doesn't take the call's, can't be meant either, so a parameter `first: Int` or `first: () -> Int` doesn't hide the standard library's `first` extension from `xs.first()`. It fires only when the whole supertype closure is known; an unsolved inference variable, type parameter, or intersection is not flagged. (REQ-5857)
-- Message: `"Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke' operator is found. Remove the call parentheses, or provide an 'invoke' operator."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR `FUNCTION_EXPECTED`.
+- Trigger: a call's callee resolves to a value (local, parameter,
+  property, or field) whose type is not invokable, and no function of
+  the name that the call can mean is in scope behind it. A type is
+  invokable when it is a structural function type, when it or any
+  supertype declares `invoke`, or when an `invoke` member or
+  `operator fun T.invoke` extension is visible. A value the call can't
+  mean hides no function of its name farther out: `f()` beside a
+  `val f: Int` calls that function. In a call with an explicit receiver,
+  a value of a function type without a receiver, or a local extension
+  function or extension-function value whose receiver doesn't take the
+  call's, can't be meant either, so a parameter `first: Int` or
+  `first: () -> Int` doesn't hide the standard library's `first`
+  extension from `xs.first()`. It fires only when the whole supertype
+  closure is known; an unsolved inference variable, type parameter, or
+  intersection is not flagged. (REQ-5857)
+- Message:
+  `"Expression '{0}' of type '{1}' cannot be invoked as a function — no 'invoke' operator is found. Remove the call parentheses, or provide an 'invoke' operator."`
+- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR
+  `FUNCTION_EXPECTED`.
 
 ### K06008 OverloadResolutionAmbiguity
 
-- Trigger: `kotlin_overload_ambiguity` reads the applicable candidates from call selection, including imported library overloads. At least two signatures apply and there is no unique most specific signature. Between mutually specific signatures, fixed arity takes precedence over variable arity, then fewer omitted defaults take precedence. Distinct source overloads whose argument mapping yields the same formal types still compete. Mapped library extensions with the same formal types and specificity rank are grouped when each is at least as specific as the other (SPC-0550). An unresolved argument or receiver cannot establish ambiguity (REQ-5858). Nor can a candidate with a type parameter bounded by another of its own (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two are given types with no common value. A common source set's function is one candidate in every source set that refines it, because `source_package_members` gives it once, under its declaring file (`SPC-0600`).
-- Message: `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
-- Emission: inference (`crates/vlie-infer/src/walk/overload.rs`); FIR `OVERLOAD_RESOLUTION_AMBIGUITY`.
+- Trigger: `kotlin_overload_ambiguity` reads the applicable candidates
+  from the selected Kotlin scope level, including imported library
+  overloads, constructors, written receiver calls, and ordinary calls
+  through a lambda receiver. Synthesized convention calls use `K06015`.
+  At least two signatures apply and there is no unique most specific
+  signature. Between mutually specific signatures, non-generic
+  declarations take precedence over generic declarations, followed by
+  fixed arity over variable arity and fewer omitted defaults. Distinct
+  source overloads whose argument mapping yields the same formal types
+  still compete. Mapped library extensions with the same formal types
+  and specificity rank are grouped when each is at least as specific as
+  the other (SPC-0550). An unresolved argument, receiver, or applicable
+  signature's effective parameter or receiver cannot establish ambiguity
+  (REQ-5858). Nor can a candidate with a type parameter bounded by
+  another of its own (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc
+  rejects when the two are given types with no common value. A common
+  source set's function is one candidate in every source set that
+  refines it, because `source_package_members` gives it once, under its
+  declaring file (`SPC-0600`).
+- Operators: an operator that several `operator` functions of one tier
+  take, none of them the most specific, reports at the operator. So does
+  a compound assignment whose assignment and value operators both apply
+  to a target that can be reassigned, kotlinc's
+  `ASSIGN_OPERATOR_AMBIGUITY` (`SPC-0560`). A call that lowering adds
+  for a convention, such as a loop's `iterator()`, reports `K06015`
+  alone. (REQ-6457)
+- Message:
+  `"Overload resolution ambiguity between candidates for '{0}'. Add an explicit type or cast to select one overload."`
+- Emission: inference
+  (`crates/vlie-infer/src/walk/kotlin_call/diagnostics.rs`); FIR
+  `OVERLOAD_RESOLUTION_AMBIGUITY`.
 
 ### K06009 NoCompanionObject
 
-- Trigger: value-namespace resolution of a bare path misses, the name resolves to a type (`ResolvedName::Type`) in bare value position of a Kotlin or KotlinScript file (not a dot receiver, call callee, or callable-reference left-hand side), and `classify_classifier_value` finds a class, interface, fun interface, enum class, or annotation class that is proven to declare no companion object. The declaration answers through `DeclProvider::companion_fact`: a source type from its item tree, a bytecode type from Kotlin metadata, a builtin from its table (`Byte`, `Short`, `Int`, `Long`, `Float`, `Double`, `Char`, `Boolean`, `String`, and `Enum` have a `Companion`). A readable class file with no `@Metadata` is a Java class and reports `CompanionFact::Absent`, so a Java library class, a Java source class, and a Java record are flagged; a class file javac cannot read, Kotlin metadata that failed to decode, and an unresolved or synthetic type report `CompanionFact::Unknown` and are not flagged. The declaration is the one the reader sees: a platform compilation reads the companion object of the `actual` class, and the common one that of the `expect` class (REQ-2547). A class, interface, fun interface, enum class, annotation class, value class, or record is classified; a type alias is not. A classifier name wins over a same-named function (a source or library factory such as `fun Shape(n: Int)` or `List(...)`), because a bare Kotlin name is never a function value. A name wrapped in parentheses is classified like the bare name. An `object`, a `companion object`, and `kotlin.Unit` are values. Member access, a call, and a callable reference through the name are not value uses; `Foo.bar` without a companion reports `K06004` (REQ-9948). (REQ-9947, REQ-5855)
-- Message: `"Classifier '{0}' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance."`
-- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR `NO_COMPANION_OBJECT`.
+- Trigger: value-namespace resolution of a bare path misses, the name
+  resolves to a type (`ResolvedName::Type`) in bare value position of a
+  Kotlin or KotlinScript file (not a dot receiver, call callee, or
+  callable-reference left-hand side), and `classify_classifier_value`
+  finds a class, interface, fun interface, enum class, or annotation
+  class that is proven to declare no companion object. The declaration
+  answers through `DeclProvider::companion_fact`: a source type from its
+  item tree, a bytecode type from Kotlin metadata, a builtin from its
+  table (`Byte`, `Short`, `Int`, `Long`, `Float`, `Double`, `Char`,
+  `Boolean`, `String`, and `Enum` have a `Companion`). A readable class
+  file with no `@Metadata` is a Java class and reports
+  `CompanionFact::Absent`, so a Java library class, a Java source class,
+  and a Java record are flagged; a class file javac cannot read, Kotlin
+  metadata that failed to decode, and an unresolved or synthetic type
+  report `CompanionFact::Unknown` and are not flagged. The declaration
+  is the one the reader sees: a platform compilation reads the companion
+  object of the `actual` class, and the common one that of the `expect`
+  class (REQ-2547). A class, interface, fun interface, enum class,
+  annotation class, value class, or record is classified; a type alias
+  is not. A classifier name wins over a same-named function (a source or
+  library factory such as `fun Shape(n: Int)` or `List(...)`), because a
+  bare Kotlin name is never a function value. A name wrapped in
+  parentheses is classified like the bare name. An `object`, a
+  `companion object`, and `kotlin.Unit` are values. Member access, a
+  call, and a callable reference through the name are not value uses;
+  `Foo.bar` without a companion reports `K06004` (REQ-9948). (REQ-9947,
+  REQ-5855)
+- Message:
+  `"Classifier '{0}' does not have a companion object, so it cannot be used as an expression. Add a 'companion object', or use an instance."`
+- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR
+  `NO_COMPANION_OBJECT`.
 
 ### K06010 ExpressionExpectedPackageFound
 
-- Trigger: `KotlinExpressionExpectedPackageCheck` finds an outermost `KT_DOT_EXPR` in value position (not a receiver of a further access, not a call callee, and not under an import or package directive) whose whole path is a real package (`package_exists`) and does not resolve to a type. (REQ-5860)
-- Message: `"Expression expected, but a package name was found. Append a member, e.g. '{0}.Date'."`
-- Emission: semantic analysis (`crates/vlie-analysis/src/semantic/kotlin/resolution.rs`); FIR `EXPRESSION_EXPECTED_PACKAGE_FOUND`.
+- Trigger: `KotlinExpressionExpectedPackageCheck` finds an outermost
+  `KT_DOT_EXPR` in value position (not a receiver of a further access,
+  not a call callee, and not under an import or package directive) whose
+  whole path is a real package (`package_exists`) and does not resolve
+  to a type. (REQ-5860)
+- Message:
+  `"Expression expected, but a package name was found. Append a member, e.g. '{0}.Date'."`
+- Emission: semantic analysis
+  (`crates/vlie-analysis/src/semantic/kotlin/resolution.rs`); FIR
+  `EXPRESSION_EXPECTED_PACKAGE_FOUND`.
 
 ### K06011 UnresolvedReferenceWrongReceiver
 
-- Trigger: a property access `receiver.name` resolves to no class member, same-file extensions named `name` exist, every one of their receivers resolves, and `classify_extension_receiver` finds the actual receiver a subtype of none. If any extension receiver cannot be resolved, the access counts as resolved. A call written through a receiver, `receiver.name(...)`, `receiver?.name(...)`, `receiver name arg` or `receiver[index]`, that no member and no extension in scope takes fires when the receiver's class and each of its supertypes are declared and exactly one extension function of the name is in a scope the file declares or writes: its own and enclosing local scopes, its named imports, its package and its star imports (`receiver_miss`). The default imports are no such scope: kotlinc skips a default import whose receiver doesn't fit, so a call that only default-imported extensions of the name match, such as `sheet.trim()` on a class of the project, reports `K06004`. Two or more such extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An `expect` function beside `actual` ones of the name doesn't count, since the `actual` stands for the pair. A call a loop or a destructuring declaration desugars to reports `K06004`, and an operator written as `a + b`, `x in a` or `-a` has no resolution to report from. (REQ-5861)
-- Message: `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`, where `{0}` is the accessed member name.
-- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs` for a property access, `crates/vlie-infer/src/walk/call.rs` for a call); FIR `UNRESOLVED_REFERENCE_WRONG_RECEIVER`.
+- Trigger: a property access `receiver.name` resolves to no class
+  member, same-file extensions named `name` exist, every one of their
+  receivers resolves, and `classify_extension_receiver` finds the actual
+  receiver a subtype of none. If any extension receiver cannot be
+  resolved, the access counts as resolved. A call written through a
+  receiver, `receiver.name(...)`, `receiver?.name(...)`,
+  `receiver name arg` or `receiver[index]`, that no member and no
+  extension in scope takes fires when the receiver's class and each of
+  its supertypes are declared and exactly one extension function of the
+  name is in a scope the file declares or writes: its own and enclosing
+  local scopes, its named imports, its package and its star imports
+  (`receiver_miss`). The default imports are no such scope: kotlinc
+  skips a default import whose receiver doesn't fit, so a call that only
+  default-imported extensions of the name match, such as `sheet.trim()`
+  on a class of the project, reports `K06004`. Two or more such
+  extensions across those scopes report `K11003` (`NONE_APPLICABLE`). An
+  `expect` function beside `actual` ones of the name doesn't count,
+  since the `actual` stands for the pair. A call a loop or a
+  destructuring declaration desugars to reports `K06004`. An operator
+  reports as a call through its receiver does, at the operator.
+  (REQ-5861, REQ-6456)
+- Message:
+  `"Candidate '{0}' is inapplicable because of a receiver type mismatch. Call it on a compatible receiver, or import the correct extension."`,
+  where `{0}` is the accessed member name.
+- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs` for a
+  property access, `crates/vlie-infer/src/walk/call.rs` for a call); FIR
+  `UNRESOLVED_REFERENCE_WRONG_RECEIVER`.
 
 ### K06012 CallableReferenceLhsNotAClass
 
-- Trigger: in `infer_method_ref_combine`, a `::Name` callable reference with no receiver and no type qualifier resolves to an annotation class (`DeclKind::AnnotationDecl`); a plain `::ClassName` for a normal class is a valid constructor reference. (REQ-5862)
-- Message: `"The left-hand side of '::' must be a class, or a value that declares the referenced member. Provide a class or a receiver that declares the member."`
-- Emission: inference (`crates/vlie-infer/src/walk/func.rs`); FIR `CALLABLE_REFERENCE_LHS_NOT_A_CLASS`, `CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR`.
+- Trigger: in `infer_method_ref_combine`, a `::Name` callable reference
+  with no receiver and no type qualifier resolves to an annotation class
+  (`DeclKind::AnnotationDecl`); a plain `::ClassName` for a normal class
+  is a valid constructor reference. (REQ-5862)
+- Message:
+  `"The left-hand side of '::' must be a class, or a value that declares the referenced member. Provide a class or a receiver that declares the member."`
+- Emission: inference (`crates/vlie-infer/src/walk/func.rs`); FIR
+  `CALLABLE_REFERENCE_LHS_NOT_A_CLASS`,
+  `CALLABLE_REFERENCE_TO_ANNOTATION_CONSTRUCTOR`.
 
 ### K06013 DeserializationError
 
-- Trigger: a named import (`import p.Foo`) resolves through the classpath index (`classpath_type_id_from` mints a `TypeId`), and `classpath_class_corrupt` finds that `lookup_class_stub`, backed by `vlie_stubs::parse_class_from_bytes`, returns `None` for the copy the importing compilation reads. Corrupt classes reached solely via star imports (`import p.*`) or unimported and transitive references are not probed by `file_import_map`. (REQ-5863)
-- Message: `"Cannot read the class file for '{0}' — it is corrupt, truncated, or was compiled with an incompatible tool version. Check the dependency on the classpath."`
-- Emission: `file_import_map` (`crates/vlie-resolve/src/import_map.rs`); FIR `DESERIALIZATION_ERROR`. Verified by byte-level unit tests over hand-built temporary JARs in `crates/vlie-resolve/src/import_map.rs` rather than source-only gold snapshots because the gold harness has no per-fixture classpath to corrupt while `vlie-stubs` parses raw class bytes (mirroring Java's `J04005` strategy); gold fixtures can supplement or supersede these unit tests if the gold harness supports per-fixture classpath or JAR injection.
+- Trigger: a named import (`import p.Foo`) resolves through the
+  classpath index (`classpath_type_id_from` mints a `TypeId`), and
+  `classpath_class_corrupt` finds that `lookup_class_stub`, backed by
+  `vlie_stubs::parse_class_from_bytes`, returns `None` for the copy the
+  importing compilation reads. Corrupt classes reached solely via star
+  imports (`import p.*`) or unimported and transitive references are not
+  probed by `file_import_map`. (REQ-5863)
+- Message:
+  `"Cannot read the class file for '{0}' — it is corrupt, truncated, or was compiled with an incompatible tool version. Check the dependency on the classpath."`
+- Emission: `file_import_map` (`crates/vlie-resolve/src/import_map.rs`);
+  FIR `DESERIALIZATION_ERROR`. Verified by byte-level unit tests over
+  hand-built temporary JARs in `crates/vlie-resolve/src/import_map.rs`
+  rather than source-only gold snapshots because the gold harness has no
+  per-fixture classpath to corrupt while `vlie-stubs` parses raw class
+  bytes (mirroring Java's `J04005` strategy); gold fixtures can
+  supplement or supersede these unit tests if the gold harness supports
+  per-fixture classpath or JAR injection.
 
 ### K06014 MissingDependencyClass
 
-- Trigger: a named import (`import p.Foo`) resolves to a classpath type whose stub loads, and `classpath_class_missing_dependency` finds one of its immediate declared superclass or interfaces unresolvable by `vlie_def::resolve_type_id` (source first, then classpath). Deeper transitive gaps and missing dependencies reached solely via star imports (`import p.*`) or unimported references are not flagged by `file_import_map`. (REQ-5864)
-- Message: `"'{1}' depends on '{0}', which is missing from the classpath. Add the transitive dependency that declares '{0}'."`, where `{0}` is the missing dependency and `{1}` is the imported class.
-- Emission: `file_import_map` (`crates/vlie-resolve/src/import_map.rs`); FIR `MISSING_DEPENDENCY_CLASS`, `MISSING_DEPENDENCY_SUPERCLASS`. Verified by byte-level unit tests over hand-built temporary JARs in `crates/vlie-resolve/src/import_map.rs` for the same classpath-injection reason as `K06013`.
+- Trigger: a named import (`import p.Foo`) resolves to a classpath type
+  whose stub loads, and `classpath_class_missing_dependency` finds one
+  of its immediate declared superclass or interfaces unresolvable by
+  `vlie_def::resolve_type_id` (source first, then classpath). Deeper
+  transitive gaps and missing dependencies reached solely via star
+  imports (`import p.*`) or unimported references are not flagged by
+  `file_import_map`. (REQ-5864)
+- Message:
+  `"'{1}' depends on '{0}', which is missing from the classpath. Add the transitive dependency that declares '{0}'."`,
+  where `{0}` is the missing dependency and `{1}` is the imported class.
+- Emission: `file_import_map` (`crates/vlie-resolve/src/import_map.rs`);
+  FIR `MISSING_DEPENDENCY_CLASS`, `MISSING_DEPENDENCY_SUPERCLASS`.
+  Verified by byte-level unit tests over hand-built temporary JARs in
+  `crates/vlie-resolve/src/import_map.rs` for the same
+  classpath-injection reason as `K06013`.
 
 ### K06015 ConventionCallAmbiguity
 
-- Trigger: `lookup_operator` (`crates/vlie-infer/src/walk/delegate.rs`) resolves a convention over the receiver's `members_over_type_closure`, one candidate per distinct owner, and finds two or more with the required arity.
-- Delegate facet (`check_delegate_contract` in `crates/vlie-infer/src/walk/delegate.rs`): `provideDelegate` arity 2, `getValue` arity 2, and for a `var`, `setValue` arity 3; a `vararg` candidate counts as applicable.
-- For-loop facet (`check_for_loop_convention_ambiguity` in `crates/vlie-infer/src/walk/convention.rs`): `iterator` arity 0 over the iterable, then `hasNext` and `next` arity 0 over `iterator`'s return type, all from the one synthetic `iterator` call; an ambiguous or unresolvable `iterator` stops the chain.
-- Destructuring facet (`check_componentn_convention_ambiguity` in `crates/vlie-infer/src/walk/convention.rs`): each `componentN` arity 0, checked per position.
-- Scope-fallback and classpath boundary: Every candidate from `members_over_type_closure` is a verified member of the receiver's type or a supertype, so two arity-applicable members, neither of whose classes inherits from the other's, are a genuine ambiguity. An extension found in scope is a candidate only when its receiver accepts the actual one. The nearest scope that has one decides, and the most specific receiver wins there. When none is, the result is unknown and nothing is reported. `member_arity` reads source item trees and class files, and a library property's accessor is no candidate. `K06015` decides ambiguity among source members only: with a class-file member among the candidates the result is unknown and nothing is reported. (REQ-5865)
-- Message: `"Method '{0}' is ambiguous for this expression. Disambiguate the receiver type, or remove the conflicting extension."`, where `{0}` names `getValue`, `setValue`, `provideDelegate`, `iterator`, `hasNext`, `next`, or `componentN`.
-- Emission: inference (`crates/vlie-infer/src/walk/delegate.rs`, invoked by `crates/vlie-infer/src/walk/convention.rs`); FIR `DELEGATE_SPECIAL_FUNCTION_AMBIGUITY`, `ITERATOR_AMBIGUITY`, `HAS_NEXT_FUNCTION_AMBIGUITY`, `NEXT_AMBIGUITY`, `COMPONENT_FUNCTION_AMBIGUITY`.
+- Trigger: `lookup_operator` (`crates/vlie-infer/src/walk/delegate.rs`)
+  resolves a convention over the receiver's `members_over_type_closure`,
+  one candidate per distinct owner, and finds two or more with the
+  required arity.
+- Delegate facet (`check_delegate_contract` in
+  `crates/vlie-infer/src/walk/delegate.rs`): `provideDelegate` arity 2,
+  `getValue` arity 2, and for a `var`, `setValue` arity 3; a `vararg`
+  candidate counts as applicable.
+- For-loop facet (`check_for_loop_convention_ambiguity` in
+  `crates/vlie-infer/src/walk/convention.rs`): `iterator` arity 0 over
+  the iterable, then `hasNext` and `next` arity 0 over `iterator`'s
+  return type, all from the one synthetic `iterator` call; an ambiguous
+  or unresolvable `iterator` stops the chain.
+- Destructuring facet (`check_componentn_convention_ambiguity` in
+  `crates/vlie-infer/src/walk/convention.rs`): each `componentN` arity
+  0, checked per position.
+- Scope-fallback and classpath boundary: Every candidate from
+  `members_over_type_closure` is a verified member of the receiver's
+  type or a supertype, so two arity-applicable members, neither of whose
+  classes inherits from the other's, are a genuine ambiguity. An
+  extension found in scope is a candidate only when its receiver accepts
+  the actual one. The nearest scope that has one decides, and the most
+  specific receiver wins there. When none is, the result is unknown and
+  nothing is reported. `member_arity` reads source item trees and class
+  files, and a library property's accessor is no candidate. `K06015`
+  decides ambiguity among source members only: with a class-file member
+  among the candidates the result is unknown and nothing is reported.
+  (REQ-5865)
+- Message:
+  `"Method '{0}' is ambiguous for this expression. Disambiguate the receiver type, or remove the conflicting extension."`,
+  where `{0}` names `getValue`, `setValue`, `provideDelegate`,
+  `iterator`, `hasNext`, `next`, or `componentN`.
+- Emission: inference (`crates/vlie-infer/src/walk/delegate.rs`, invoked
+  by `crates/vlie-infer/src/walk/convention.rs`); FIR
+  `DELEGATE_SPECIAL_FUNCTION_AMBIGUITY`, `ITERATOR_AMBIGUITY`,
+  `HAS_NEXT_FUNCTION_AMBIGUITY`, `NEXT_AMBIGUITY`,
+  `COMPONENT_FUNCTION_AMBIGUITY`.
 
 ### K06016 ContextSensitiveResolutionAmbiguity
 
-- Trigger: in Kotlin or KotlinScript, `infer_pat` (`crates/vlie-infer/src/walk/flow.rs`) calls `check_when_shorthand_ambiguity` (`crates/vlie-infer/src/walk/resolve.rs`) for a `when` arm's single-segment `Expr::Path` named `name` when the scrutinee's `Applied` type either declares an enum constant `name` (`type_declares_enum_constant`) or is `sealed` with `name` resolving to a direct permitted-subtype singleton `object` (`type_declares_sealed_object_leaf`: `Modifiers::SEALED`, `DeclKind::Object`, and the sealed type as `superclass` or among `interfaces`), and `resolve_name_in_body` also finds an ordinary `Namespace::Value` candidate (local, parameter, or enclosing-class member) other than a member of the enum itself. `type_declares_sealed_object_leaf` answers in reverse (resolving `name` via `resolve_name_as_type_id` and checking direct `superclass`/`interfaces`) rather than enumerating a forward permits list because Kotlin source sealed classes do not populate a forward permits list, and it restricts matches to `DeclKind::Object` because only singleton objects denote a bare value in a `when` arm (non-object classes require `is`). Qualified shorthands, same-file top-level values, and leaves under intermediate sealed subclasses (such as `sealed class S`, `sealed class Mid : S`, `object Leaf : Mid`) are excluded; recognizing transitive leaves requires a populated permits list or transitive-closure computation. (REQ-5866)
-- Message: `"Context-sensitive resolution is ambiguous. Qualify the name explicitly, e.g. '{0}.{1}'."`
-- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR `CONTEXT_SENSITIVE_RESOLUTION_AMBIGUITY` (K2).
+- Trigger: in Kotlin or KotlinScript, `infer_pat`
+  (`crates/vlie-infer/src/walk/flow.rs`) calls
+  `check_when_shorthand_ambiguity`
+  (`crates/vlie-infer/src/walk/resolve.rs`) for a `when` arm's
+  single-segment `Expr::Path` named `name` when the scrutinee's
+  `Applied` type either declares an enum constant `name`
+  (`type_declares_enum_constant`) or is `sealed` with `name` resolving
+  to a direct permitted-subtype singleton `object`
+  (`type_declares_sealed_object_leaf`: `Modifiers::SEALED`,
+  `DeclKind::Object`, and the sealed type as `superclass` or among
+  `interfaces`), and `resolve_name_in_body` also finds an ordinary
+  `Namespace::Value` candidate (local, parameter, or enclosing-class
+  member) other than a member of the enum itself.
+  `type_declares_sealed_object_leaf` answers in reverse (resolving
+  `name` via `resolve_name_as_type_id` and checking direct
+  `superclass`/`interfaces`) rather than enumerating a forward permits
+  list because Kotlin source sealed classes do not populate a forward
+  permits list, and it restricts matches to `DeclKind::Object` because
+  only singleton objects denote a bare value in a `when` arm (non-object
+  classes require `is`). Qualified shorthands, same-file top-level
+  values, and leaves under intermediate sealed subclasses (such as
+  `sealed class S`, `sealed class Mid : S`, `object Leaf : Mid`) are
+  excluded; recognizing transitive leaves requires a populated permits
+  list or transitive-closure computation. (REQ-5866)
+- Message:
+  `"Context-sensitive resolution is ambiguous. Qualify the name explicitly, e.g. '{0}.{1}'."`
+- Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR
+  `CONTEXT_SENSITIVE_RESOLUTION_AMBIGUITY` (K2).
 
 ### K06017 AmbiguousContextArgument
 
-- Trigger: `check_ambiguous_context_argument` (`crates/vlie-infer/src/walk/call.rs`), invoked from `infer_call_combine`, counts for each of the resolved callee's `context_params` how many of the nearest enclosing function's or method's own `context_params` (`enclosing_context_params`) are subtypes of the required type via `SubtypeChecker`, and fires when more than one match. `context_params` are collected by `collect_kt_context_params` from `KtContextReceiverList`. A lambda shares its enclosing function's body; an anonymous-class method's clause and outer functions two or more levels away are not read; zero matches does not fire. (REQ-5867)
-- Message: `"Ambiguous context argument: more than one context receiver matches. Disambiguate the context parameters."`
-- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR `AMBIGUOUS_CONTEXT_ARGUMENT`, `AMBIGUOUS_CALL_WITH_IMPLICIT_CONTEXT_RECEIVER` (Kotlin 2.4+).
+- Trigger: `check_ambiguous_context_argument`
+  (`crates/vlie-infer/src/walk/call.rs`), invoked after selecting a
+  bare, member, or ordinary extension call through a lambda receiver,
+  counts for each of the resolved callee's `context_params` how many of
+  the nearest enclosing function's or method's own `context_params`
+  (`enclosing_context_params`) are subtypes of the required type via
+  `SubtypeChecker`, and fires when more than one match. `context_params`
+  are collected by `collect_kt_context_params` from
+  `KtContextReceiverList`. A lambda shares its enclosing function's
+  body; an anonymous-class method's clause and outer functions two or
+  more levels away are not read; zero matches does not fire. (REQ-5867)
+- Message:
+  `"Ambiguous context argument: more than one context receiver matches. Disambiguate the context parameters."`
+- Emission: inference (`crates/vlie-infer/src/walk/call.rs`); FIR
+  `AMBIGUOUS_CONTEXT_ARGUMENT`,
+  `AMBIGUOUS_CALL_WITH_IMPLICIT_CONTEXT_RECEIVER` (Kotlin 2.4+).
 
 ## Failure paths
 
-- `K06001`, `K06004`: the node types as `TypeKind::Error` (absorbing), and `K06004` records considered candidates for a did-you-mean quick fix.
+- `K06001`, `K06004`: the node types as `TypeKind::Error` (absorbing),
+  and `K06004` records considered candidates for a did-you-mean quick
+  fix.
 - `K06002`: the jump recovers as a plain `return`.
 - `K06003`: resolves to the enum type.
-- `K06009`: types the name as `TypeKind::Error` and keeps the type-name binding for navigation. A classifier with a companion object types as the companion's type (`Holder.Fac`, `String.Companion`, `UInt.Companion`), or as the classifier itself when the companion's type cannot be named.
+- `K06009`: types the name as `TypeKind::Error` and keeps the type-name
+  binding for navigation. A classifier with a companion object types as
+  the companion's type (`Holder.Fac`, `String.Companion`,
+  `UInt.Companion`), or as the classifier itself when the companion's
+  type cannot be named.
 - `K06006`: resolves to the nested class.
-- `K06007`: types the call as `TypeKind::Error` and keeps the value binding.
+- `K06007`: types the call as `TypeKind::Error` and keeps the value
+  binding.
 - `K06010`, `K06012`: bind to an error value or reference.
 - `K06011`: binds the wrong-receiver candidate.
 - `K06008`, `K06017`: bind the first candidate and list all.
-- `K06015`: binds no candidate and recovers like the missing case (declared type or error type for `getValue`, unchanged receiver for `provideDelegate`, diagnostic only for `setValue`).
+- `K06015`: binds no candidate and recovers like the missing case
+  (declared type or error type for `getValue`, unchanged receiver for
+  `provideDelegate`, diagnostic only for `setValue`).
 - `K06016`: leaves the ordinary-scope resolution in place.
-- `K06013`, `K06014`: the import binds to the classpath type so uses resolve, import resolution never aborts, and a missing supertype types as `TypeKind::Error`.
+- `K06013`, `K06014`: the import binds to the classpath type so uses
+  resolve, import resolution never aborts, and a missing supertype types
+  as `TypeKind::Error`.

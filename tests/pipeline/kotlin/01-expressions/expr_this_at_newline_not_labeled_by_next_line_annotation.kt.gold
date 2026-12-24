@@ -233,10 +233,10 @@ Scopes {
   32..32      ""                    Missing             <error>
   21..32      " @[IntAnno]"         Annotated           <error>
   49..59      ""                    Call                <error>
-  61..66      " this"               This                Any
+  61..66      " this"               This                <error>
   49..66      ""                    Assign              Unit
   104..114    ""                    Call                <error>
-  116..121    " this"               This                Any
+  116..121    " this"               This                <error>
   104..121    ""                    Assign              Unit
   7..123      " {"                  Block               Unit
 

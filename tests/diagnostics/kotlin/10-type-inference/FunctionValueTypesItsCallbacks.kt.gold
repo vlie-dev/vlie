@@ -1,0 +1,41 @@
+## Source
+class Box {
+    fun size() = 1
+}
+
+class Holder(val sized: ((Box) -> Int) -> Unit)
+
+fun take(use: (((Box) -> Int) -> Unit) -> Unit) {}
+
+fun structural(uses: List<((Box) -> Int) -> Unit>, extended: List<Box.((Box) -> Int) -> Unit>) {
+    take { it { it.size() } }
+    take { it { it.missing() } } //~ K06004
+    uses.forEach { it { box -> box.missing() } } //~ K06004
+    uses.forEach { it({ it.missing() }) } //~ K06004
+    uses.forEach { it.invoke { it.missing() } } //~ K06004
+    extended.forEach { it(Box()) { it.missing() } } //~ K06004
+}
+
+fun named(sized: ((Box) -> Int) -> Unit, on: Box.((Box) -> Int) -> Unit, holder: Holder) {
+    sized { it.missing() } //~ K06004
+    Box().on { it.missing() } //~ K06004
+    holder.sized { it.missing() } //~ K06004
+    holder.sized { box -> box.size() }
+}
+
+fun mixed(uses: List<(Int, (Box) -> Int) -> Unit>) {
+    uses.forEach { it(1) { it.size() } }
+    uses.forEach { it(1) { it.missing() } } //~ K06004
+}
+
+## Diagnostics
+  (count: 9)
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  11:17..11:29  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  12:32..12:45  "box.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  13:25..13:37  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  14:32..14:44  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  15:36..15:48  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  19:13..19:25  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  20:16..20:28  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  21:20..21:32  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  27:28..27:40  "it.missing()"

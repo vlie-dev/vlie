@@ -1,0 +1,131 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Runs the root package's build script on a scratch package to check that
+//! the shared `build_id` follows the source revision (`REQ-0768`).
+
+use std::path::Path;
+use std::process::{Command, Output};
+
+/// A package of one binary that prints the `build_id` the script embeds.
+fn scratch_package() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"));
+    for file in ["build.rs", "crates/vlie-store/src/format_version.rs"] {
+        let copy = dir.path().join(file);
+        std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
+        std::fs::copy(workspace.join(file), copy).unwrap();
+    }
+    std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    std::fs::write(
+        dir.path().join("Cargo.toml"),
+        "[package]\nname = \"scratch\"\nversion = \"1.2.3\"\nedition = \"2024\"\n[workspace]\n",
+    )
+    .unwrap();
+    std::fs::write(
+        dir.path().join("src/main.rs"),
+        "fn main() { print!(\"{}\", env!(\"VLIE_BUILD_ID\")); }\n",
+    )
+    .unwrap();
+    dir
+}
+
+/// `program` in `dir`, seeing no repository above `dir` and no revision from
+/// the caller's environment.
+fn isolated(program: &std::ffi::OsStr, dir: &Path) -> Command {
+    let mut command = Command::new(program);
+    command
+        .current_dir(dir)
+        .env("GIT_CEILING_DIRECTORIES", dir.parent().unwrap())
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("VLIE_BUILD_COMMIT")
+        .env_remove("CARGO_TARGET_DIR");
+    command
+}
+
+fn cargo_run(dir: &Path, commit: Option<&str>) -> Output {
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let mut command = isolated(&cargo, dir);
+    command
+        .args(["run", "--quiet", "--offline", "--target-dir"])
+        .arg(dir.join("target"));
+    if let Some(commit) = commit {
+        command.env("VLIE_BUILD_COMMIT", commit);
+    }
+    command.output().expect("cargo runs")
+}
+
+fn built_id(dir: &Path, commit: Option<&str>) -> String {
+    let output = cargo_run(dir, commit);
+    assert!(output.status.success(), "{output:?}");
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn git(dir: &Path, args: &[&str]) -> String {
+    let output = isolated("git".as_ref(), dir)
+        .args([
+            "-c",
+            "user.name=test",
+            "-c",
+            "user.email=test@example.com",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=/dev/null",
+        ])
+        .args(args)
+        .output()
+        .expect("git runs");
+    assert!(output.status.success(), "{args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+fn assert_names_head(dir: &Path) {
+    let head = git(dir, &["rev-parse", "HEAD"]);
+    assert_eq!(built_id(dir, None), format!("1.2.3+{head}.debug.store1"));
+}
+
+/// With reflogs off, a commit moves only the branch's ref, loose or packed.
+#[test]
+fn an_incremental_build_follows_a_commit_without_reflogs() {
+    let dir = scratch_package();
+    git(dir.path(), &["init", "--quiet"]);
+    git(dir.path(), &["config", "core.logAllRefUpdates", "false"]);
+    git(
+        dir.path(),
+        &["commit", "--quiet", "--allow-empty", "-m", "1"],
+    );
+    assert_names_head(dir.path());
+
+    git(
+        dir.path(),
+        &["commit", "--quiet", "--allow-empty", "-m", "2"],
+    );
+    assert_names_head(dir.path());
+
+    git(dir.path(), &["pack-refs", "--all"]);
+    assert_names_head(dir.path());
+    git(
+        dir.path(),
+        &["commit", "--quiet", "--allow-empty", "-m", "3"],
+    );
+    assert_names_head(dir.path());
+    assert!(!dir.path().join(".git/logs").exists(), "reflogs were on");
+}
+
+/// Without a checkout the revision is stated, and two states of the source
+/// never share an identity by default.
+#[test]
+fn a_source_tree_without_git_states_its_revision() {
+    let dir = scratch_package();
+
+    let refused = cargo_run(dir.path(), None);
+    assert!(!refused.status.success(), "{refused:?}");
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert!(stderr.contains("set VLIE_BUILD_COMMIT"), "{stderr}");
+
+    let one = built_id(dir.path(), Some("one"));
+    assert_eq!(one, "1.2.3+one.debug.store1");
+    assert_ne!(built_id(dir.path(), Some("two")), one);
+}

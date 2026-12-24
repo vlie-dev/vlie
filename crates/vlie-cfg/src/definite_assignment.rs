@@ -140,9 +140,7 @@ pub struct DefiniteAssignmentResult<'db> {
 /// leaves assigned, along its dead edges. To check nested bodies too, use
 /// [`definite_assignment_with_lambdas`].
 pub fn definite_assignment<'db>(cfg: &Cfg<'db>) -> DefiniteAssignmentResult<'db> {
-    let mut errors = Vec::new();
-    collect_reads(cfg, &DefiniteAssignment::new(cfg), false, &mut errors);
-    DefiniteAssignmentResult { errors }
+    collect_reads(cfg, false)
 }
 
 /// The locals definitely assigned just before the expression `expr` is
@@ -169,42 +167,56 @@ pub fn definitely_assigned_before<'db>(cfg: &Cfg<'db>, expr: ExprId<'db>) -> Opt
 /// 16.1.10), so a lambda reading an enclosing local that isn't assigned yet,
 /// or its own unassigned local, is reported.
 pub fn definite_assignment_with_lambdas<'db>(cfg: &Cfg<'db>) -> DefiniteAssignmentResult<'db> {
-    let mut errors = Vec::new();
-    collect_reads(cfg, &DefiniteAssignment::new(cfg), true, &mut errors);
-    DefiniteAssignmentResult { errors }
+    collect_reads(cfg, true)
 }
 
-fn collect_reads<'db>(
-    cfg: &Cfg<'db>,
-    analysis: &DefiniteAssignment,
-    lambdas: bool,
-    errors: &mut Vec<UseBeforeAssignment<'db>>,
-) {
-    let results = solve(analysis, cfg);
-    for block in results.traversal.reverse_postorder() {
-        let mut state = results.block_entry[block].clone();
-        for op in &cfg.blocks[block].ops {
-            match op {
-                CfgOp::Read(b, use_expr) => {
-                    if let Some(i) = cfg.local_idx(*b)
-                        && !state.contains(i)
-                    {
-                        errors.push(UseBeforeAssignment {
-                            binding: *b,
-                            use_expr: *use_expr,
-                        });
-                    }
-                }
-                CfgOp::Nested(index) if lambdas => {
-                    let nested = &cfg.nested[*index as usize].graph;
-                    let seeded = DefiniteAssignment::seeded(nested, state.clone());
-                    collect_reads(nested, &seeded, true, errors);
-                }
-                _ => {}
+enum ReadTask<'a, 'db> {
+    Graph(&'a Cfg<'db>, DefiniteAssignment),
+    Error(UseBeforeAssignment<'db>),
+}
+
+fn collect_reads<'db>(cfg: &Cfg<'db>, lambdas: bool) -> DefiniteAssignmentResult<'db> {
+    let mut errors = Vec::new();
+    let mut tasks = vec![ReadTask::Graph(cfg, DefiniteAssignment::new(cfg))];
+    while let Some(task) = tasks.pop() {
+        let (cfg, analysis) = match task {
+            ReadTask::Graph(cfg, analysis) => (cfg, analysis),
+            ReadTask::Error(error) => {
+                errors.push(error);
+                continue;
             }
-            definitely_assigned_step(op, &mut state, cfg);
+        };
+        let start = tasks.len();
+        let results = solve(&analysis, cfg);
+        for block in results.traversal.reverse_postorder() {
+            let mut state = results.block_entry[block].clone();
+            for op in &cfg.blocks[block].ops {
+                match op {
+                    CfgOp::Read(b, use_expr) => {
+                        if let Some(i) = cfg.local_idx(*b)
+                            && !state.contains(i)
+                        {
+                            tasks.push(ReadTask::Error(UseBeforeAssignment {
+                                binding: *b,
+                                use_expr: *use_expr,
+                            }));
+                        }
+                    }
+                    CfgOp::Nested(index) if lambdas => {
+                        let nested = &cfg.nested[*index as usize].graph;
+                        let seeded = DefiniteAssignment::seeded(nested, state.clone());
+                        tasks.push(ReadTask::Graph(nested, seeded));
+                    }
+                    _ => {}
+                }
+                definitely_assigned_step(op, &mut state, cfg);
+            }
         }
+        // Keep each nested graph's reads at the position of its Nested op,
+        // between the enclosing graph's preceding and following reads.
+        tasks[start..].reverse();
     }
+    DefiniteAssignmentResult { errors }
 }
 
 /// The bindings among `candidates` that are **not** definitely assigned on every
@@ -567,50 +579,43 @@ pub fn final_write_violations<'db>(
 /// effectively final, an assignment no lambda may make (JLS 15.27.2).
 pub fn not_effectively_final<'db>(cfg: &Cfg<'db>) -> rustc_hash::FxHashSet<BindingId<'db>> {
     let mut out = rustc_hash::FxHashSet::default();
-    collect_not_effectively_final(cfg, &mut out);
-    out
-}
-
-fn collect_not_effectively_final<'db>(
-    cfg: &Cfg<'db>,
-    out: &mut rustc_hash::FxHashSet<BindingId<'db>>,
-) {
-    let param_bits: rustc_hash::FxHashSet<usize> = cfg.params.iter().copied().collect();
-    out.extend(
-        reassignments(cfg)
-            .into_iter()
-            .filter(|w| param_bits.contains(&w.local) || w.possibly_assigned)
-            .map(|w| w.binding),
-    );
-    for nested in cfg.nested.iter() {
-        let inside = declared_in(&nested.graph);
-        for block in nested.graph.blocks.iter().map(|(_, b)| b) {
-            for op in &block.ops {
-                if let CfgOp::Write(b, _) = op
-                    && !inside.contains(b)
-                {
-                    out.insert(*b);
+    for graph in graphs_with_lambdas(cfg) {
+        let param_bits: rustc_hash::FxHashSet<usize> = graph.params.iter().copied().collect();
+        out.extend(
+            reassignments(graph)
+                .into_iter()
+                .filter(|w| param_bits.contains(&w.local) || w.possibly_assigned)
+                .map(|w| w.binding),
+        );
+        for nested in graph.nested.iter() {
+            let inside = declared_in(&nested.graph);
+            for (_, block) in nested.graph.blocks.iter() {
+                for op in &block.ops {
+                    if let CfgOp::Write(b, _) = op
+                        && !inside.contains(b)
+                    {
+                        out.insert(*b);
+                    }
                 }
             }
         }
-        collect_not_effectively_final(&nested.graph, out);
     }
+    out
 }
 
 /// The locals a graph declares: its parameters, its declarations and those of
 /// every lambda body inside it. A local outside the set is captured.
 pub fn declared_in<'db>(cfg: &Cfg<'db>) -> rustc_hash::FxHashSet<BindingId<'db>> {
-    let mut out: rustc_hash::FxHashSet<BindingId<'db>> =
-        cfg.params.iter().map(|&i| cfg.locals[i]).collect();
-    for (_, block) in cfg.blocks.iter() {
-        for op in &block.ops {
-            if let CfgOp::Declare(b) = op {
-                out.insert(*b);
+    let mut out = rustc_hash::FxHashSet::default();
+    for graph in graphs_with_lambdas(cfg) {
+        out.extend(graph.params.iter().map(|&i| graph.locals[i]));
+        for (_, block) in graph.blocks.iter() {
+            for op in &block.ops {
+                if let CfgOp::Declare(b) = op {
+                    out.insert(*b);
+                }
             }
         }
-    }
-    for nested in cfg.nested.iter() {
-        out.extend(declared_in(&nested.graph));
     }
     out
 }

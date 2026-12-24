@@ -802,3 +802,187 @@ fn a_facade_declaration_goes_to_its_attached_source() {
         }
     }
 }
+
+#[test]
+fn annotated_java_overloads_keep_their_erased_types() {
+    let source = "package p; class Box { void put(java.lang.@Nullable String text) {} void put(Object @Nullable ... values) {} }";
+    assert_eq!(
+        matched_names(source, "put", vec![TypeRef::simple("java.lang.String")]).as_deref(),
+        Some("text")
+    );
+    assert_eq!(
+        matched_names(
+            source,
+            "put",
+            vec![TypeRef::array(TypeRef::simple("java.lang.Object"), 1)]
+        )
+        .as_deref(),
+        Some("values")
+    );
+}
+
+/// The same decoded Kotlin declaration is shown in hover, signature help,
+/// and a rendered library document, without JVM continuation parameters.
+#[test]
+fn kotlin_metadata_signatures_are_shared_by_editor_services() {
+    use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
+
+    let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/rendered-signatures.jar");
+    let mut db = TestDb::new();
+    let hash = *vlie_common::ContentHash::of_archive(&jar)
+        .unwrap()
+        .as_bytes();
+    let mut jars = vec![JarEntry::new(jar, hash)];
+    if let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() {
+        let hash = *vlie_common::ContentHash::of_archive(&stdlib)
+            .unwrap()
+            .as_bytes();
+        jars.push(JarEntry::new(stdlib, hash));
+    }
+    let classpath = ClasspathInput::new(db.db(), jars.into());
+    db.db_mut().set_classpath(classpath);
+    let text = "import rendered.Record\nimport rendered.describe\nsuspend fun f(r: Record) { r.count; r.describe(\"x\", 1) }";
+    let file = db.add_file_lang(text, Language::Kotlin).0;
+    db.seal_workspace();
+    let at = |needle: &str| TextSize::from(text.rfind(needle).unwrap() as u32 + 1);
+    let property = crate::hover(db.db(), file, at("count")).unwrap();
+    assert!(
+        property.markdown.contains("var count: Int"),
+        "{}",
+        property.markdown
+    );
+    let expected =
+        "suspend fun Record.describe(prefix: String = TODO(), vararg values: Int): IntArray";
+    let function = crate::hover(db.db(), file, at("describe")).unwrap();
+    assert!(
+        function.markdown.contains(expected),
+        "{}",
+        function.markdown
+    );
+    assert!(
+        function.markdown.contains("*rendered*"),
+        "{}",
+        function.markdown
+    );
+    let offset = TextSize::from((text.rfind("describe(").unwrap() + "describe(".len()) as u32);
+    let help = crate::signature_help(db.db(), file, offset).unwrap();
+    let signature = &help.signatures[help.active_signature];
+    assert_eq!(signature.label, expected);
+    assert!(signature.variadic);
+    let parameters: Vec<_> = signature
+        .parameters
+        .iter()
+        .map(|&(start, end)| &signature.label[start as usize..end as usize])
+        .collect();
+    assert_eq!(
+        parameters,
+        ["prefix: String = TODO()", "vararg values: Int"]
+    );
+    let class_hover = crate::hover(db.db(), file, at("Record")).unwrap();
+    assert!(
+        class_hover.markdown.contains("data class Record"),
+        "{}",
+        class_hover.markdown
+    );
+    let class = library_document(db.db(), 0, "rendered.Record").unwrap();
+    assert!(class.text.contains("data class Record"), "{}", class.text);
+    assert!(class.text.contains("var count: Int"), "{}", class.text);
+    assert!(
+        class.text.contains("infix fun add(value: Int): Int"),
+        "{}",
+        class.text
+    );
+    assert!(
+        class
+            .text
+            .contains("operator fun plus(other: Record): Record"),
+        "{}",
+        class.text
+    );
+    let sealed = library_document(db.db(), 0, "rendered.Choice").unwrap();
+    assert!(
+        sealed.text.contains("sealed class Choice"),
+        "{}",
+        sealed.text
+    );
+    let value = library_document(db.db(), 0, "rendered.Measure").unwrap();
+    assert!(value.text.contains("value class Measure"), "{}", value.text);
+    let facade = library_document(db.db(), 0, "rendered.RenderedSignaturesKt").unwrap();
+    assert!(facade.text.contains(expected), "{}", facade.text);
+    assert!(
+        facade.text.contains("inline fun <T> identity(value: T): T"),
+        "{}",
+        facade.text
+    );
+    assert!(
+        facade.text.contains("tailrec fun countdown(n: Int): Int"),
+        "{}",
+        facade.text
+    );
+    let name = TextSize::from(facade.text.find("describe(").unwrap() as u32 + 1);
+    let hovered = library_hover(db.db(), &facade, name).unwrap();
+    assert!(hovered.markdown.contains(expected), "{}", hovered.markdown);
+}
+
+#[test]
+fn kotlin_facade_overloads_and_function_types_keep_their_source_shape() {
+    let jar = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/rendered-signatures.jar");
+    let mut db = vlie_salsa::TestDb::new();
+    let hash = *vlie_common::ContentHash::of_archive(&jar)
+        .unwrap()
+        .as_bytes();
+    let classpath =
+        vlie_salsa::ClasspathInput::new(db.db(), vec![vlie_salsa::JarEntry::new(jar, hash)].into());
+    db.db_mut().set_classpath(classpath);
+    let kotlin = "import rendered.pick\nfun call(xs: IntArray) = xs.pick()";
+    let file = db.add_kotlin(kotlin).0;
+    let java = "import rendered.Record; import rendered.RenderedSignaturesKt; class U { void f(Record r) { RenderedSignaturesKt.nonFinal(r, new int[0], \"x\"); } }";
+    let java_file = db.add_java(java).0;
+    db.seal_workspace();
+    let doc = library_document(db.db(), 0, "rendered.RenderedSignaturesKt").unwrap();
+    for expected in [
+        "val <T> List<T>.tail: Int",
+        "fun (suspend () -> Int).runBlock(): Unit",
+        "fun takes(block: suspend Record.() -> Unit): Unit",
+        "fun IntArray.pick(): Int",
+        "fun Array<Int>.pick(): Int",
+    ] {
+        assert!(doc.text.contains(expected), "{expected}: {}", doc.text);
+    }
+    for expected in [
+        "fun IntArray.pick(): Int",
+        "fun Array<Int>.pick(): Int",
+        "fun (suspend () -> Int).runBlock(): Unit",
+    ] {
+        let name = if expected.contains("pick") {
+            "pick"
+        } else {
+            "runBlock"
+        };
+        let at = doc.text.find(expected).unwrap() + expected.find(name).unwrap();
+        let offset = TextSize::from(at as u32 + 1);
+        let hover = library_hover(db.db(), &doc, offset).unwrap();
+        assert!(hover.markdown.contains(expected), "{}", hover.markdown);
+        let definition = library_definition(db.db(), &doc, offset);
+        let [crate::Destination::Library(location)] = definition.as_slice() else {
+            panic!("{expected}: {definition:?}")
+        };
+        assert!(
+            location.full_range.contains(offset),
+            "{expected}: {:?}",
+            location.full_range
+        );
+    }
+    let at = TextSize::from(kotlin.rfind("pick").unwrap() as u32 + 1);
+    let destinations = crate::definition(db.db(), file, at);
+    let [crate::Destination::Library(location)] = destinations.as_slice() else {
+        panic!("library destination: {destinations:?}")
+    };
+    assert!(location.document.text[location.full_range].contains("IntArray.pick"));
+    let at = TextSize::from(java.find("nonFinal").unwrap() as u32 + 1);
+    let hovered = crate::hover(db.db(), java_file, at).unwrap();
+    assert!(hovered.markdown.contains("int[]"), "{}", hovered.markdown);
+    assert!(!hovered.markdown.contains("..."), "{}", hovered.markdown);
+}

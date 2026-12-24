@@ -31,18 +31,46 @@ states:
 
 ## Scope
 
-Theme `17` covers Kotlin smart casts that a read requires but that are unsound because the narrowed binding is unstable and could change between the check (`if (x != null)`, `is`) and the use. It defines seven implemented error codes (`K17001` through `K17007`), one per stability reason.
+Theme `17` covers Kotlin smart casts that a read requires but that are
+unsound because the narrowed binding is unstable and could change
+between the check (`if (x != null)`, `is`) and the use. It defines seven
+implemented error codes (`K17001` through `K17007`), one per stability
+reason.
 
 ## Boundary
 
-- Every code in this theme is a model by-product of `vlie-infer`, emitted during the inference walk (`crates/vlie-infer/src/walk/resolve.rs` and `crates/vlie-infer/src/walk/flow.rs`).
-- `kotlinc` reports member and captured-local stability failures through FIR `SMARTCAST_IMPOSSIBLE` (distinguished by reason description) plus `SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER`; Vlie assigns each stability reason its own code (`K17001`–`K17007`, including `K17004` even though `kotlinc` has no distinct reason description for open properties) instead of one umbrella code with a free-text reason argument.
-- **Per-reason split rationale and trade-off**: Each instability reason routes to a distinct quick-fix (such as copying to a local `val`, hoisting before a lambda, or sealing a class or property) and needs independent suppression granularity (matching the `K16001`/`K16002` delegation split); quick fixes cannot reliably key on free-text message arguments. The trade-off is that this split breaks 1:1 mapping with `kotlinc`'s single `SMARTCAST_IMPOSSIBLE` factory and requires suppressing multiple codes to silence all smart-cast failures.
-- An implicit invoke on a nullable local callee whose narrowing does not reach non-null reports `K12006` UnsafeImplicitInvokeCall (theme `12`) rather than `K17006`.
+- Every code in this theme is a model by-product of `vlie-infer`,
+  emitted during the inference walk
+  (`crates/vlie-infer/src/walk/resolve.rs` and
+  `crates/vlie-infer/src/walk/flow.rs`).
+- `kotlinc` reports member and captured-local stability failures through
+  FIR `SMARTCAST_IMPOSSIBLE` (distinguished by reason description) plus
+  `SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER`; Vlie assigns each
+  stability reason its own code (`K17001`–`K17007`, including `K17004`
+  even though `kotlinc` has no distinct reason description for open
+  properties) instead of one umbrella code with a free-text reason
+  argument.
+- **Per-reason split rationale and trade-off**: Each instability reason
+  routes to a distinct quick-fix (such as copying to a local `val`,
+  hoisting before a lambda, or sealing a class or property) and needs
+  independent suppression granularity (matching the `K16001`/`K16002`
+  delegation split); quick fixes cannot reliably key on free-text
+  message arguments. The trade-off is that this split breaks 1:1 mapping
+  with `kotlinc`'s single `SMARTCAST_IMPOSSIBLE` factory and requires
+  suppressing multiple codes to silence all smart-cast failures.
+- A write smart casts a local variable to the type of the value it
+  stores (`SPC-0560`), so a read after it needs no check. A variable
+  that a closure reassigns gets no such smart cast, and its reads report
+  no code of this theme for it.
+- An implicit invoke on a nullable local callee whose narrowing does not
+  reach non-null reports `K12006` UnsafeImplicitInvokeCall (theme `12`)
+  rather than `K17006`.
 
 ## Behaviour
 
-Every implemented code in this theme has default severity `Error`, no lint category, and `Counterpart::Kotlinc` in `crates/vlie-common/src/diagnostics/kind.rs`.
+Every implemented code in this theme has default severity `Error`, no
+lint category, and `Counterpart::Kotlinc` in
+`crates/vlie-common/src/diagnostics/kind.rs`.
 
 | Code     | Variant                                        | Level | Lint | Counterpart (`kind.rs`)                                                               | Target          | Stage          |
 | -------- | ---------------------------------------------- | ----- | ---- | ------------------------------------------------------------------------------------- | --------------- | -------------- |
@@ -56,85 +84,259 @@ Every implemented code in this theme has default severity `Error`, no lint categ
 
 ### Shared machinery
 
-- `TypeRefinementMap` (`crates/vlie-infer/src/refinements.rs`) keys local facts by `BindingId` and property facts by receiver identity and property name. `resolve_narrow_target` selects the same key for implicit and explicit reads of a single receiver, including labeled `this` (`SPC-0560`).
-- `resolve::member_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`), invoked for `ResolvedName::Member` and `ResolvedName::Extension` single-segment paths and (through `resolve::explicit_this_smartcast`) for explicit `this.x` `FieldAccess` expressions, checks active narrowings and queries `member_property_stability`. It narrows a `Nullable` or platform (`Unknown`) member property, and a `Nullability::NotNull` one only when `member_property_stability` calls it stable. It returns the base type unchanged when the expression is an assignment target, which is a write to which no narrowing applies.
-- `resolve::local_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`), invoked for `Path` (`infer_path`) and `LocalRef` (`walk::expr::eval_one`) reads, reports `K17005` when an active narrowing changes a binding that `captured_mutable_locals` (`CapturedLocals`) holds unstable at the read's start offset. It is not applied to an assignment target (looking through `Annotated`), so a write to a captured `var` never reports `K17005`.
-- `flow::check_unsafe_implicit_invoke` (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee (`g`), reporting `K12006` when the narrowed type stays `Nullable` and `K17006` when the base type is `Nullable`, the narrowing reaches non-null, and `captured_mutable_locals` holds the binding unstable at the call's start offset.
+- `TypeRefinementMap` (`crates/vlie-infer/src/refinements.rs`) keys
+  local facts by `BindingId` and property facts by receiver identity and
+  property name. `resolve_narrow_target` selects the same key for
+  implicit and explicit reads of a single receiver, including labeled
+  `this` (`SPC-0560`).
+- `resolve::member_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`),
+  invoked for `ResolvedName::Member` and `ResolvedName::Extension`
+  single-segment paths and (through `resolve::explicit_this_smartcast`)
+  for explicit `this.x` `FieldAccess` expressions, checks active
+  narrowings and queries `member_property_stability`. It narrows a
+  `Nullable` or platform (`Unknown`) member property, and a
+  `Nullability::NotNull` one only when `member_property_stability` calls
+  it stable. It returns the base type unchanged when the expression is
+  an assignment target, which is a write to which no narrowing applies.
+- `resolve::local_smartcast` (`crates/vlie-infer/src/walk/resolve.rs`),
+  invoked for `Path` (`infer_path`) and `LocalRef`
+  (`walk::expr::eval_one`) reads, reports `K17005` when an active
+  narrowing changes a binding that `captured_mutable_locals`
+  (`CapturedLocals`) holds unstable at the read's start offset. It is
+  not applied to an assignment target (looking through `Annotated`), so
+  a write to a captured `var` never reports `K17005`.
+- `flow::check_unsafe_implicit_invoke`
+  (`crates/vlie-infer/src/walk/flow.rs`) checks a bare-call local callee
+  (`g`), reporting `K12006` when the narrowed type stays `Nullable` and
+  `K17006` when the base type is `Nullable`, the narrowing reaches
+  non-null, and `captured_mutable_locals` holds the binding unstable at
+  the call's start offset.
 
 ### Member-property codes
 
-Each member-property code applies at both an unqualified read (`x`) and an explicit `this.x` read. For a `DeclOrigin::Source` owner, `member_property_stability` checks in order: `is_var`, `has_custom_getter`, `has_delegate`, then `Modifiers::OPEN` or `Modifiers::ABSTRACT`. For a non-`Source` owner, it reports `K17007` whenever `member_is_kotlin_property` is true.
+Each member-property code applies at both an unqualified read (`x`) and
+an explicit `this.x` read. For a `DeclOrigin::Source` owner,
+`member_property_stability` checks in order: `is_var`,
+`has_custom_getter`, `has_delegate`, then `Modifiers::OPEN` or
+`Modifiers::ABSTRACT`. For a non-`Source` owner, it reports `K17007`
+whenever `member_is_kotlin_property` is true.
 
 #### K17001 MutablePropertySmartcastImpossible
 
-- **Trigger**: a member property read requires a smart cast on a source member property declared `var`. The K17001-K17004 reports wait for the read's use (`InProgressResult::unstable_smartcasts`): a use that takes the property's own nullable type drops it. That is a call argument whose parameter, in every candidate taking the call's argument count without a `vararg`, is nullable or of unknown nullability (`settle_unstable_smartcast_arguments`), such as `ExecutionException(error)`; the operand of `!!` or `?:`; or a safe call's receiver. A report no use drops is emitted when the body's inference finishes. (REQ-6401)
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the property-read expression.
-- **Message template**: `"Smart cast to '{0}' is impossible because '{1}' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that."`
-- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]` in `kind.rs` (`MUTABLE_PROPERTY`).
+- **Trigger**: a member property read requires a smart cast on a source
+  member property declared `var`. The K17001-K17004 reports wait for the
+  read's use (`InProgressResult::unstable_smartcasts`): a use that takes
+  the property's own nullable type drops it. That is a call argument
+  whose parameter, in every candidate taking the call's argument count
+  without a `vararg`, is nullable or of unknown nullability
+  (`settle_unstable_smartcast_arguments`), such as
+  `ExecutionException(error)`; the operand of `!!` or `?:`; or a safe
+  call's receiver. A report no use drops is emitted when the body's
+  inference finishes. (REQ-6401)
+- **Stage and range**: type inference
+  (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
+  property-read expression.
+- **Message template**:
+  `"Smart cast to '{0}' is impossible because '{1}' is a mutable 'var' that could change. Copy it to a local 'val' first, then use that."`
+- **Counterpart**:
+  `kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]`
+  in `kind.rs` (`MUTABLE_PROPERTY`).
 
 #### K17002 CustomGetterSmartcastImpossible
 
-- **Trigger**: a member property read requires a smart cast on a source `val` member property with a custom getter (`has_custom_getter`). (REQ-6402)
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the property-read expression.
-- **Message template**: `"Smart cast to '{0}' is impossible because '{1}' is a property with a custom getter. Copy it to a local 'val' first, then use that."`
-- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs` (`PROPERTY_WITH_GETTER`).
+- **Trigger**: a member property read requires a smart cast on a source
+  `val` member property with a custom getter (`has_custom_getter`).
+  (REQ-6402)
+- **Stage and range**: type inference
+  (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
+  property-read expression.
+- **Message template**:
+  `"Smart cast to '{0}' is impossible because '{1}' is a property with a custom getter. Copy it to a local 'val' first, then use that."`
+- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs`
+  (`PROPERTY_WITH_GETTER`).
 
 #### K17003 DelegatedPropertySmartcastImpossible
 
-- **Trigger**: a member property read requires a smart cast on a source delegated `val` member property (`has_delegate`) without a custom getter. (REQ-6403)
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the property-read expression.
-- **Message template**: `"Smart cast to '{0}' is impossible because '{1}' is a delegated property. Copy it to a local 'val' first, then use that."`
-- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs` (`DELEGATED_PROPERTY`).
+- **Trigger**: a member property read requires a smart cast on a source
+  delegated `val` member property (`has_delegate`) without a custom
+  getter. (REQ-6403)
+- **Stage and range**: type inference
+  (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
+  property-read expression.
+- **Message template**:
+  `"Smart cast to '{0}' is impossible because '{1}' is a delegated property. Copy it to a local 'val' first, then use that."`
+- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs`
+  (`DELEGATED_PROPERTY`).
 
 #### K17004 OpenPropertySmartcastImpossible
 
-- **Trigger**: a member property read requires a smart cast on a source `val` member property marked `open` or `abstract` with no custom getter or delegate. (REQ-6404)
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the property-read expression.
-- **Message template**: `"Smart cast to '{0}' is impossible because '{1}' is an open property that a subclass could override. Copy it to a local 'val' first, then use that."`
-- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]` in `kind.rs` (open/abstract properties).
+- **Trigger**: a member property read requires a smart cast on a source
+  `val` member property marked `open` or `abstract` with no custom
+  getter or delegate. (REQ-6404)
+- **Stage and range**: type inference
+  (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
+  property-read expression.
+- **Message template**:
+  `"Smart cast to '{0}' is impossible because '{1}' is an open property that a subclass could override. Copy it to a local 'val' first, then use that."`
+- **Counterpart**:
+  `kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]`
+  in `kind.rs` (open/abstract properties).
 
 #### K17007 CrossModulePropertySmartcastImpossible
 
-- **Trigger**: a member property read requires a smart cast on a Kotlin property whose owner resolves through classpath bytecode (`DeclOrigin::Bytecode` / non-`Source`) and `DeclProvider::member_is_kotlin_property` returns true, regardless of whether the property is `val`, `var`, delegated, or has a custom getter. Plain Java fields return false from `member_is_kotlin_property` and are skipped. (REQ-6407)
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the property-read expression.
-- **Message template**: `"Smart cast to '{0}' is impossible because '{1}' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that."`
-- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]` in `kind.rs` (properties declared in another module).
+- **Trigger**: a member property read requires a smart cast on a Kotlin
+  property whose owner resolves through classpath bytecode
+  (`DeclOrigin::Bytecode` / non-`Source`) and
+  `DeclProvider::member_is_kotlin_property` returns true, regardless of
+  whether the property is `val`, `var`, delegated, or has a custom
+  getter. Plain Java fields return false from
+  `member_is_kotlin_property` and are skipped. (REQ-6407)
+- **Stage and range**: type inference
+  (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the
+  property-read expression.
+- **Message template**:
+  `"Smart cast to '{0}' is impossible because '{1}' is a property declared in a separately-compiled module, which could change independently. Copy it to a local 'val' first, then use that."`
+- **Counterpart**:
+  `kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]`
+  in `kind.rs` (properties declared in another module).
 
 ### K17007 supporting resolution
 
-- `TypeDecl` serves bytecode member types and property identities from the stub, including Kotlin metadata and generic type arguments. The smart-cast check reads the same member index as ordinary type lookup.
-- `member_type_from_index` and `lookup_field_in_type` in `crates/vlie-infer/src/walk/resolve.rs` read `member_type_ref` for non-`Source` owners so both unqualified reads and `this`-qualified reads of members inherited from classpath bytecode ancestors resolve to their declared types. Bytecode-origin member-type resolution lives in these general lookup paths rather than in a smart-cast-only helper because bytecode owners otherwise fall through to `TypeKind::Error` on every member read before smart-cast checks run. (REQ-8518)
-- `BytecodeTypeDecl::member_is_kotlin_property` returns true for `vlie_stubs::MemberKind::Property` members decoded from `@Metadata` and for `MemberKind::Field` members named as the `backing_field` of a decoded property on the same class. Checking both kinds is required because `@Metadata` enrichment appends `MemberKind::Property` alongside the JVM backing field rather than replacing it so Java callers continue to see JVM fields and accessors.
-- `member_smartcast` narrows `Nullability::Unknown` (bytecode platform types) as well as `Nullability::Nullable` to its non-null form, whatever the property's stability.
+- `TypeDecl` serves bytecode member types and property identities from
+  the stub, including Kotlin metadata and generic type arguments. The
+  smart-cast check reads the same member index as ordinary type lookup.
+- `member_type_from_index` and `lookup_field_in_type` in
+  `crates/vlie-infer/src/walk/resolve.rs` read `member_type_ref` for
+  non-`Source` owners so both unqualified reads and `this`-qualified
+  reads of members inherited from classpath bytecode ancestors resolve
+  to their declared types. Bytecode-origin member-type resolution lives
+  in these general lookup paths rather than in a smart-cast-only helper
+  because bytecode owners otherwise fall through to `TypeKind::Error` on
+  every member read before smart-cast checks run. (REQ-8518)
+- `BytecodeTypeDecl::member_is_kotlin_property` returns true for
+  `vlie_stubs::MemberKind::Property` members decoded from `@Metadata`
+  and for `MemberKind::Field` members named as the `backing_field` of a
+  decoded property on the same class. Checking both kinds is required
+  because `@Metadata` enrichment appends `MemberKind::Property`
+  alongside the JVM backing field rather than replacing it so Java
+  callers continue to see JVM fields and accessors.
+- `member_smartcast` narrows `Nullability::Unknown` (bytecode platform
+  types) as well as `Nullability::Nullable` to its non-null form,
+  whatever the property's stability.
 
 ### Local codes
 
 #### K17005 CapturedVariableSmartcastImpossible
 
-- **Trigger**: a read (`Path` or `LocalRef`) where an active narrowing changes the type of a local `var` that a closure reassigns, when the read is unstable as **Position** describes. (REQ-6405, REQ-8517)
-- **Capture scan**: `compute_captured_mutated_locals` (`crates/vlie-infer/src/refinements/writes.rs`) runs once per Kotlin body before the inference walk and returns `CapturedLocals`: each captured binding with where its first capturing closure is entered and whether every capturing write stores the literal `null`. A write is an `Assign`, `CompoundAssign`, or increment/decrement whose target names a mutable local of the body. It captures the local when it can run after the code around it, following kotlinc's `FirLocalVariableAssignmentAnalyzer`:
-  - The write is inside an `Expr::Lambda` (a lambda literal or a local function) that the local's declaring scope strictly encloses. The closure is the outermost such lambda. A lambda passed as a call argument is entered where the call's other arguments end, because kotlinc resolves a call's lambda arguments after the others.
-  - The write stores `null` and is in a member body of a class the body declares, which `vlie_hir::inner_class_bodies` lists at any depth: a method (`InnerMember::Method`) of an anonymous object, any member body of a local class (method, constructor, `init` block, property initializer, accessor), a body inside a class that a lambda of an intermediate member body creates, or a lambda inside any member body. The closure is entered at the outermost lambda of the scanned body around the class's declaration, or else at the declaration or creation of the outermost class around the member.
-  - A write written directly in an anonymous object's `init` block, property initializer (`InnerMember::ClassInit`, `InnerMember::Property`), or accessor (`InnerMember::Accessor`) captures nothing, because kotlinc runs the first two in place and records no capture for an accessor body.
-- **Stored values**: kotlinc keeps a smart cast when every capturing write stores a subtype of the narrowed type. The scan types a stored value only when it is the literal `null`, which keeps a nullable narrowing and breaks every other one. A lambda write that stores any other value counts as breaking every narrowing, so `K17005` reports a lambda that stores a value of the narrowed type, such as `x = 1` on an `Int?` narrowed to `Int`, which kotlinc accepts. A member-body write that stores any other value captures nothing, because only that member body's inference types the value: the scan misses a member body that stores a value of another type, which kotlinc reports. Neither side reports a member body that stores the narrowed type, such as the callback idiom `found = b`.
-- **Name resolution in member bodies**: a write target in a member body counts only when it is a single-segment `Path` that names no local of the member body itself, and `vlie_resolve::captured_local` resolves it, through the capture-site chain innermost body first, to a local of the scanned body. A local of an intermediate member body shadows the scanned body's local. A qualified target such as `this.x` names no local. An unqualified name that a member of the class declares or inherits still resolves to the enclosing local, because Kotlin resolves locals of enclosing bodies before members of implicit receivers. The scan reads only lowered bodies and scope trees (`vlie_hir::function_body`), never a member body's inference, which itself reads the scanned body's inference. Salsa therefore reruns the scan when a member body's HIR changes.
-- **Position**: `CapturedLocals::is_unstable` judges each narrowed read. A read is unstable when it starts after the first capturing closure is entered, or when it is inside a closure that the local's declaring scope encloses and that does not run in place, since such a closure can run after any capturing write. A closure runs in place when it is a lambda argument whose every callee candidate declares `callsInPlace` of any kind for its parameter, or inlines it (an `inline` function whose parameter is neither `noinline` nor `crossinline`); `walk/contracts.rs` records these in `in_place_closures`. Any other narrowed read keeps its smart cast, including a read before the first capturing closure and a read in an in-place lambda such as `run { }` or `forEach { }`. A `var` declared and reassigned within the same lambda, or only read by a closure, is not captured. `walk/class_facts.rs` passes no fact for any captured local into a class declared in the body, wherever the closure is.
-- **In-place lambdas**: a write in a lambda that runs in place still captures the local, so `K17005` reports a read after `run { x = null }`, which kotlinc accepts.
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the local-read expression.
-- **Message template**: `"Smart cast to '{0}' is impossible because '{1}' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that."`
-- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs` (`CAPTURED_VARIABLE`).
+- **Trigger**: a read (`Path` or `LocalRef`) where an active narrowing
+  changes the type of a local `var` that a closure reassigns, when the
+  read is unstable as **Position** describes. (REQ-6405, REQ-8517)
+- **Capture scan**: `compute_captured_mutated_locals`
+  (`crates/vlie-infer/src/refinements/writes.rs`) runs once per Kotlin
+  body before the inference walk and returns `CapturedLocals`: each
+  captured binding with where its first capturing closure is entered and
+  whether every capturing write stores the literal `null`. A write is an
+  `Assign`, `CompoundAssign`, or increment/decrement whose target names
+  a mutable local of the body. It captures the local when it can run
+  after the code around it, following kotlinc's
+  `FirLocalVariableAssignmentAnalyzer`:
+  - The write is inside an `Expr::Lambda` (a lambda literal or a local
+    function) that the local's declaring scope strictly encloses. The
+    closure is the outermost such lambda. A lambda passed as a call
+    argument is entered where the call's other arguments end, because
+    kotlinc resolves a call's lambda arguments after the others.
+  - The write stores `null` and is in a member body of a class the body
+    declares, which `vlie_hir::inner_class_bodies` lists at any depth: a
+    method (`InnerMember::Method`) of an anonymous object, any member
+    body of a local class (method, constructor, `init` block, property
+    initializer, accessor), a body inside a class that a lambda of an
+    intermediate member body creates, or a lambda inside any member
+    body. The closure is entered at the outermost lambda of the scanned
+    body around the class's declaration, or else at the declaration or
+    creation of the outermost class around the member.
+  - A write written directly in an anonymous object's `init` block,
+    property initializer (`InnerMember::ClassInit`,
+    `InnerMember::Property`), or accessor (`InnerMember::Accessor`)
+    captures nothing, because kotlinc runs the first two in place and
+    records no capture for an accessor body.
+- **Stored values**: kotlinc keeps a smart cast when every capturing
+  write stores a subtype of the narrowed type. The scan types a stored
+  value only when it is the literal `null`, which keeps a nullable
+  narrowing and breaks every other one. A lambda write that stores any
+  other value counts as breaking every narrowing, so `K17005` reports a
+  lambda that stores a value of the narrowed type, such as `x = 1` on an
+  `Int?` narrowed to `Int`, which kotlinc accepts. A member-body write
+  that stores any other value captures nothing, because only that member
+  body's inference types the value: the scan misses a member body that
+  stores a value of another type, which kotlinc reports. Neither side
+  reports a member body that stores the narrowed type, such as the
+  callback idiom `found = b`.
+- **Name resolution in member bodies**: a write target in a member body
+  counts only when it is a single-segment `Path` that names no local of
+  the member body itself, and `vlie_resolve::captured_local` resolves
+  it, through the capture-site chain innermost body first, to a local of
+  the scanned body. A local of an intermediate member body shadows the
+  scanned body's local. A qualified target such as `this.x` names no
+  local. An unqualified name that a member of the class declares or
+  inherits still resolves to the enclosing local, because Kotlin
+  resolves locals of enclosing bodies before members of implicit
+  receivers. The scan reads only lowered bodies and scope trees
+  (`vlie_hir::function_body`), never a member body's inference, which
+  itself reads the scanned body's inference. Salsa therefore reruns the
+  scan when a member body's HIR changes.
+- **Position**: `CapturedLocals::is_unstable` judges each narrowed read.
+  A read is unstable when it starts after the first capturing closure is
+  entered, or when it is inside a closure that the local's declaring
+  scope encloses and that does not run in place, since such a closure
+  can run after any capturing write. A closure runs in place when it is
+  a lambda argument whose every callee candidate declares `callsInPlace`
+  of any kind for its parameter, or inlines it (an `inline` function
+  whose parameter is neither `noinline` nor `crossinline`);
+  `walk/contracts.rs` records these in `in_place_closures`. Any other
+  narrowed read keeps its smart cast, including a read before the first
+  capturing closure and a read in an in-place lambda such as `run { }`
+  or `forEach { }`. A `var` declared and reassigned within the same
+  lambda, or only read by a closure, is not captured.
+  `walk/class_facts.rs` passes no fact for any captured local into a
+  class declared in the body, wherever the closure is.
+- **In-place lambdas**: a write in a lambda that runs in place still
+  captures the local, so `K17005` reports a read after
+  `run { x = null }`, which kotlinc accepts.
+- **Stage and range**: type inference
+  (`crates/vlie-infer/src/walk/resolve.rs`); anchored on the local-read
+  expression.
+- **Message template**:
+  `"Smart cast to '{0}' is impossible because '{1}' is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then use that."`
+- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE"]` in `kind.rs`
+  (`CAPTURED_VARIABLE`).
 
 #### K17006 SmartcastImpossibleOnImplicitInvokeReceiver
 
-- **Trigger**: in `flow::check_unsafe_implicit_invoke`, a bare call (`g`) invokes a local binding of nullable function type whose narrowing reaches non-null, at a call that the `K17005` capture scan and position rule judge unstable. Member-property callees are not checked. (REQ-6406, REQ-8517)
-- **Structural separation**: `K17006` stays separate from `K17005` because `Expr::Call` carries no callee `ExprId` for a bare implicit-invoke call (`g`), so stability is checked in `flow::check_unsafe_implicit_invoke` rather than `resolve::local_smartcast`.
-- **Stage and range**: type inference (`crates/vlie-infer/src/walk/flow.rs`); anchored on the call expression.
-- **Message template**: `"Smart cast to '{0}' is impossible for the implicit 'invoke' receiver '{1}' because it is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then call that."`
-- **Counterpart**: `kotlinc["SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]` in `kind.rs`.
+- **Trigger**: in `flow::check_unsafe_implicit_invoke`, a bare call
+  (`g`) invokes a local binding of nullable function type whose
+  narrowing reaches non-null, at a call that the `K17005` capture scan
+  and position rule judge unstable. Member-property callees are not
+  checked. (REQ-6406, REQ-8517)
+- **Structural separation**: `K17006` stays separate from `K17005`
+  because `Expr::Call` carries no callee `ExprId` for a bare
+  implicit-invoke call (`g`), so stability is checked in
+  `flow::check_unsafe_implicit_invoke` rather than
+  `resolve::local_smartcast`.
+- **Stage and range**: type inference
+  (`crates/vlie-infer/src/walk/flow.rs`); anchored on the call
+  expression.
+- **Message template**:
+  `"Smart cast to '{0}' is impossible for the implicit 'invoke' receiver '{1}' because it is a local 'var' captured and reassigned by a closure. Copy it to a local 'val' before the closure, then call that."`
+- **Counterpart**:
+  `kotlinc["SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"]` in
+  `kind.rs`.
 
 ### Conditions
 
-Each condition the `K17005` and `K17006` rules have, and so each fixture those codes need (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition the `K17005` and `K17006` rules have, and so each fixture
+those codes need (`REQ-9433`). A near miss is a condition the reference
+compiler accepts, tested by a fixture that names it with `//! tests:`
+and expects nothing.
 
 | Code     | Condition                           | What the fixture shows                                                                                                                               |
 | -------- | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -165,6 +367,13 @@ Each condition the `K17005` and `K17006` rules have, and so each fixture those c
 
 ## Failure paths
 
-- Every member-property code (`K17001`–`K17004`, `K17007`) and `K17005` returns the narrowed type best effort alongside reporting, so one unstable smart cast does not cascade into unrelated downstream type errors.
-- A non-null property that is unstable keeps its declared type after a type test and reports nothing; a stable one takes the tested type (`SPC-0560`).
-- Unresolved property owners, non-property members, and bindings without an active narrowing that changes their type produce no diagnostic. A negative type fact alone leaves the type unchanged.
+- Every member-property code (`K17001`–`K17004`, `K17007`) and `K17005`
+  returns the narrowed type best effort alongside reporting, so one
+  unstable smart cast does not cascade into unrelated downstream type
+  errors.
+- A non-null property that is unstable keeps its declared type after a
+  type test and reports nothing; a stable one takes the tested type
+  (`SPC-0560`).
+- Unresolved property owners, non-property members, and bindings without
+  an active narrowing that changes their type produce no diagnostic. A
+  negative type fact alone leaves the type unchanged.

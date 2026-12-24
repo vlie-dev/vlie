@@ -1,0 +1,59 @@
+name: LSP budgets
+
+on:
+  schedule:
+    - cron: "15 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    name: ${{ matrix.project }} (release)
+    runs-on: ubuntu-24.04
+    env:
+      VLIE_BENCH_RUNNER_CLASS: github-hosted-ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        project: [hikaricp, kittinunf-result]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - name: Install build tools
+        run: |
+          mise install java kotlin gradle maven
+          echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+          echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
+      - run: cargo build --locked --release -p vlie -p vlied -p vlie-bench -p vlie-corpus
+      - run: target/release/vlie-corpus corpus toolchains
+      - name: Prepare pinned corpus project
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: target/release/vlie-corpus check-corpus --project "$PROJECT" --prepare --vlie target/release/vlie
+      - name: Measure and gate
+        env:
+          PROJECT: ${{ matrix.project }}
+        run: target/release/vlie-bench bench lsp --project "$PROJECT" --runs 1 --gate --label "nightly-ubuntu-24.04-$PROJECT"
+      - if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lsp-ubuntu-24.04-${{ matrix.project }}
+          path: target/bench/*-nightly-ubuntu-24.04-*.json
+          if-no-files-found: error
+          retention-days: 14

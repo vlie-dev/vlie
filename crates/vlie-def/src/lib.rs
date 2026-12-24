@@ -36,7 +36,7 @@ pub mod queries;
 mod source_callables;
 mod type_aliases;
 
-pub use ast_ids::{declaration_node, declaration_nodes};
+pub use ast_ids::{DeclarationNodeTable, declaration_node, declaration_nodes};
 pub(crate) use canonical::source_refs_depend_on_reader;
 pub use canonical::{canonical_in_view, has_reader_dependent_sources};
 pub use collector::{
@@ -56,7 +56,8 @@ pub use decl_provider::{
     TypeDeclKind, TypeParamDecl, class_member, compute_fqn, function_item, inline_param,
     is_kotlin_builtin, is_kotlin_mapped_type, is_serializable_builtin, jvm_mapped_name,
     kotlin_builtin_names, kotlin_builtin_type_id, kotlin_builtin_type_id_from,
-    kotlin_builtin_type_id_in_view, navigate_class_item, same_mapped_type, shown_java_members,
+    kotlin_builtin_type_id_in_view, kotlin_metadata_type_ref, navigate_class_item,
+    same_mapped_type, shown_java_members, stub_type_ref_to_def_type_ref,
 };
 pub use decl_queries::{
     ArchiveSet, ClassCopy, ClassView, ClassViewKey, DeclaredMember, FileTypes, NestedLookup,
@@ -86,12 +87,13 @@ pub use item_tree::{
     TypeParam, TypeRef, Variance, Visibility, WildcardBound,
 };
 /// Kotlin call-argument-to-parameter mapping.
-pub use kotlin_args::{TrailingLambda, map_kotlin_call_args};
+pub use kotlin_args::{LastArgument, map_kotlin_call_args};
 pub use module_imports::{archive_module_named, module_import_packages};
 pub use module_units::{SymbolUnit, symbol_units, unit_files};
 pub use source_callables::{
     SourceCallable, SourceTopLevel, SourceTypeAlias, class_source_name, receiver_key,
-    source_callables_in, source_callables_named, source_extensions_on, source_package_members,
+    source_callables_in, source_callables_named, source_callables_without_receiver,
+    source_extensions_on, source_package_members,
 };
 pub use type_aliases::{
     TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,

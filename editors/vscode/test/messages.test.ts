@@ -20,6 +20,28 @@ describe("the missing-binary error (REQ-0927)", () => {
     expect(message).toContain(releaseUrl("0.2.0"));
   });
 
+  it("reports the missing engine when a client on PATH prints a valid version", () => {
+    const message = missingServerMessage(
+      [{ source: "path", path: "/usr/bin/vlie", reason: "has no sibling engine" }],
+      "0.2.0",
+    );
+    expect(message).toContain("`vlie` on PATH (a client is missing its sibling `vlied`)");
+    expect(message).not.toContain("doesn't print");
+  });
+
+  it("reports both causes when clients on PATH fail for different reasons", () => {
+    const message = missingServerMessage(
+      [
+        { source: "path", path: "/usr/bin/vlie", reason: "has no sibling engine" },
+        { source: "path", path: "/usr/local/bin/vlie", reason: "doesn't print `vlie <version>`" },
+      ],
+      "0.2.0",
+    );
+    expect(message).toContain("missing its sibling `vlied`");
+    expect(message).toContain("doesn't print `vlie <version>`");
+    expect(message.match(/`vlie` on PATH/g)).toHaveLength(1);
+  });
+
   it("links the release tagged with the extension's own version", () => {
     expect(releaseUrl("0.2.0")).toBe("https://github.com/vlie-dev/vlie/releases/tag/v0.2.0");
   });

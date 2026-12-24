@@ -1,11 +1,49 @@
 //! `vlie lsp` as an editor starts it: the real binary over pipes.
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+
+/// The `file:` URI of absolute `path`, with every byte a URI path can't
+/// carry percent-escaped. A Unix path is escaped byte for byte; on Windows the
+/// separator becomes `/`.
+fn file_uri(path: &std::path::Path) -> String {
+    #[cfg(unix)]
+    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()).to_vec();
+    #[cfg(windows)]
+    let bytes = path
+        .to_str()
+        .expect("a test path is Unicode")
+        .replace('\\', "/")
+        .into_bytes();
+    let mut uri = String::from("file://");
+    if !bytes.starts_with(b"/") {
+        uri.push('/');
+    }
+    for byte in bytes {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
+                uri.push(char::from(byte));
+            }
+            other => {
+                let _ = std::fmt::Write::write_fmt(&mut uri, format_args!("%{other:02X}"));
+            }
+        }
+    }
+    uri
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_uri_escapes_the_bytes_of_the_path() {
+    use std::os::unix::ffi::OsStrExt as _;
+
+    let path = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/a b/c\\d\xff%"));
+    assert_eq!(file_uri(path), "file:///a%20b/c%5Cd%FF%25");
+}
 
 /// How long the server has to exit once its client is gone (REQ-9959).
 const EXIT_BOUND: Duration = Duration::from_secs(5);
@@ -28,7 +66,7 @@ impl Server {
 
     /// [`Server::start`] with `env` set for the server's process.
     fn start_with(env: &[(&str, &str)]) -> Server {
-        let mut child = Command::new(crate::vlie_bin())
+        let mut child = crate::vlie_command()
             .arg("lsp")
             .envs(env.iter().copied())
             .stdin(Stdio::piped())
@@ -64,7 +102,7 @@ impl Server {
     /// Initialize a session on a one-file workspace, with `process_id` as
     /// the client's process, and start its indexing.
     fn initialize(&mut self, workspace: &std::path::Path, process_id: &Value) {
-        let root = vlie_lsp::uri::from_path(workspace).0;
+        let root = file_uri(workspace);
         self.send(&json!({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"processId": process_id, "rootUri": root, "capabilities": {}, "trace": "messages"}
@@ -179,14 +217,14 @@ fn workspace() -> tempfile::TempDir {
 #[test]
 fn the_log_goes_to_stderr_and_never_to_stdout() {
     let workspace = workspace();
-    let root = vlie_lsp::uri::from_path(workspace.path()).0;
+    let root = file_uri(workspace.path());
     let initialize = json!({
         "jsonrpc": "2.0", "id": 1, "method": "initialize",
         "params": {"processId": null, "rootUri": root, "capabilities": {}}
     })
     .to_string();
     let exit = json!({"jsonrpc": "2.0", "method": "exit"}).to_string();
-    let mut child = Command::new(crate::vlie_bin())
+    let mut child = crate::vlie_command()
         .arg("lsp")
         .env("VLIE_LOG", "trace")
         .stdin(Stdio::piped())
@@ -237,7 +275,7 @@ fn the_log_goes_to_stderr_and_never_to_stdout() {
 #[test]
 fn a_routine_warning_is_sent_typed_and_kept_off_stderr() {
     let workspace = workspace();
-    let root = vlie_lsp::uri::from_path(workspace.path()).0;
+    let root = file_uri(workspace.path());
     let frames = [
         json!({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -248,7 +286,7 @@ fn a_routine_warning_is_sent_typed_and_kept_off_stderr() {
         json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}),
         json!({"jsonrpc": "2.0", "method": "exit"}),
     ];
-    let mut child = Command::new(crate::vlie_bin())
+    let mut child = crate::vlie_command()
         .arg("lsp")
         .env_remove("VLIE_LOG")
         .env_remove("RUST_LOG")
@@ -313,7 +351,7 @@ fn the_server_exits_when_its_input_closes() {
 #[test]
 fn the_server_exits_when_its_client_process_dies() {
     let workspace = workspace();
-    let mut client = Command::new("sleep")
+    let mut client = std::process::Command::new("sleep")
         .arg("60")
         .spawn()
         .expect("a stand-in client process starts");
@@ -332,7 +370,7 @@ fn a_full_token_answer_has_its_computation_time_traced() {
     let mut server = Server::start_with(&[("VLIE_LOG", "warn,vlie_lsp::semantic=debug")]);
     server.initialize(workspace.path(), &Value::Null);
     let file = workspace.path().canonicalize().unwrap().join("A.java");
-    let uri = vlie_lsp::uri::from_path(&file).0;
+    let uri = file_uri(&file);
     server.send(&json!({
         "jsonrpc": "2.0", "method": "textDocument/didOpen",
         "params": {"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": "class A {}\n"}}
@@ -373,7 +411,7 @@ fn checking_during_an_editor_session_preserves_both_results() {
     let root = dir.path().canonicalize().unwrap();
     std::fs::write(root.join("B.java"), "class B {").unwrap();
     let check = || {
-        Command::new(crate::vlie_bin())
+        crate::vlie_command()
             .arg("check")
             .arg(&root)
             .args(["--format", "json"])

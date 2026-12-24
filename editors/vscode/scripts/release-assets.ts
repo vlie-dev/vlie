@@ -67,6 +67,11 @@ export function binaryName(platform: Platform): "vlie" | "vlie.exe" {
   return platform.startsWith("win32") ? "vlie.exe" : "vlie";
 }
 
+/** The engine's name, which `vlie` runs from its own directory. */
+export function engineName(platform: Platform): "vlied" | "vlied.exe" {
+  return platform.startsWith("win32") ? "vlied.exe" : "vlied";
+}
+
 /** Reads `SHA256SUMS`, as `sha256sum` writes it, into a map of file name to checksum. */
 export function parseChecksums(text: string): Map<string, string> {
   const sums = new Map<string, string>();
@@ -95,33 +100,35 @@ export async function verifyArchive(archive: string, sums: Map<string, string>):
 }
 
 /**
- * Unpacks the platform's binary and notices into `serverDir`. The binary is
- * executable everywhere but Windows. Returns the binary path.
+ * Unpacks the platform's pair and notices into `serverDir`. Both binaries are
+ * executable everywhere but Windows. Returns the client path.
  */
 export async function extractServer(
   archive: string,
   platform: Platform,
   serverDir: string,
 ): Promise<string> {
-  const exe = binaryName(platform);
+  const binaries = [binaryName(platform), engineName(platform)];
   const scratch = await mkdtemp(join(tmpdir(), "vlie-extract-"));
   try {
     if (archive.endsWith(".zip")) {
-      await run("unzip", ["-o", "-q", archive, exe, SERVER_NOTICES, "-d", scratch]);
+      await run("unzip", ["-o", "-q", archive, ...binaries, SERVER_NOTICES, "-d", scratch]);
     } else {
-      await run("tar", ["-xzf", archive, "-C", scratch, exe, SERVER_NOTICES]);
+      await run("tar", ["-xzf", archive, "-C", scratch, ...binaries, SERVER_NOTICES]);
     }
     if (!(await readFile(join(scratch, SERVER_NOTICES), "utf8")).trim()) {
       throw new Error(`${archive} has empty server notices.`);
     }
     await mkdir(serverDir, { recursive: true });
-    const target = join(serverDir, exe);
-    await copyFile(join(scratch, exe), target);
-    await copyFile(join(scratch, SERVER_NOTICES), join(serverDir, SERVER_NOTICES));
-    if (!platform.startsWith("win32")) {
-      await chmod(target, 0o755);
+    for (const binary of binaries) {
+      const target = join(serverDir, binary);
+      await copyFile(join(scratch, binary), target);
+      if (!platform.startsWith("win32")) {
+        await chmod(target, 0o755);
+      }
     }
-    return target;
+    await copyFile(join(scratch, SERVER_NOTICES), join(serverDir, SERVER_NOTICES));
+    return join(serverDir, binaryName(platform));
   } finally {
     await rm(scratch, { recursive: true, force: true });
   }

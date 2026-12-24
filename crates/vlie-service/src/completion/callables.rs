@@ -18,13 +18,12 @@ use vlie_resolve::CompletionCandidateKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{Type, TypeKind};
 
+use super::names::locals;
 use super::receiver::{Value, member_classes};
-use super::{
-    CompletionItem, CompletionKind, Imports, Site, locals, members, method_snippet, name_score,
-};
+use super::{CompletionItem, CompletionKind, Imports, Site, members, method_snippet, name_score};
 use crate::callables::{CallableLookup, CallableTarget, KotlinCallable, kotlin_callables};
-use crate::hover::{param_text, type_ref_text};
 use crate::navigation::{def_target, file_package, type_decl};
+use crate::render::{param_text, type_ref_text};
 use crate::symbol::SymbolId;
 
 /// The rank of a declaration the file already sees.
@@ -81,7 +80,7 @@ impl<'a> Scope<'a> {
     }
 }
 
-fn qualified(package: &str, name: &str) -> SmolStr {
+pub(super) fn qualified(package: &str, name: &str) -> SmolStr {
     if package.is_empty() {
         name.into()
     } else {
@@ -91,7 +90,7 @@ fn qualified(package: &str, name: &str) -> SmolStr {
 
 /// `fqn` as an import directive writes it, each name Kotlin reads only in
 /// backticks in them.
-fn quoted(fqn: &str) -> SmolStr {
+pub(super) fn quoted(fqn: &str) -> SmolStr {
     let segments: Vec<String> = fqn
         .split('.')
         .map(|name| crate::rename::kotlin_quoted(name).unwrap_or_else(|| name.to_owned()))

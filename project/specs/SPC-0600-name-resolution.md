@@ -101,17 +101,45 @@ states:
 
 ## Scope
 
-`vlie-resolve` maps source-level identifiers, qualified paths, and type references to declaration candidates across two invalidation layers: per-file imports (`FileImportMap`) and per-body lexical scopes (`BodyScopes`). It returns all matching candidates, including overloads, and delegates applicability filtering, overload selection, and receiver-type resolution to `vlie-infer` (`REQ-2500`, `REQ-9300`). `vlie-resolve` does not depend on `vlie-infer`; no resolution entry point accepts an `InferenceContext`.
+`vlie-resolve` maps source-level identifiers, qualified paths, and type
+references to declaration candidates across two invalidation layers:
+per-file imports (`FileImportMap`) and per-body lexical scopes
+(`BodyScopes`). It returns all matching candidates, including overloads,
+and delegates applicability filtering, overload selection, and
+receiver-type resolution to `vlie-infer` (`REQ-2500`, `REQ-9300`).
+`vlie-resolve` does not depend on `vlie-infer`; no resolution entry
+point accepts an `InferenceContext`.
 
-`vlie-resolve` also owns compile-time constant evaluation for Java (`constant/java.rs`) and Kotlin (`constant/kotlin.rs`), JLS 14.22 statement completion and reachability needed to decide JLS 6.3.2 pattern-variable scope (`completion.rs`), source-path header validation (`source_path.rs`), sealed-hierarchy helpers (`sealed.rs`), and scope-level completion enumeration (`visible_names_at`). Cross-file declaration indexing and `DeclProvider` live in `vlie-def`, scope-tree construction lives in `vlie-hir`, and project-module graph diagnostics live in `vlie-analysis`. Typo suggestions and missing-import quick-fix suggestions live outside `vlie-resolve` in the service layer, code actions, and symbol index (`REQ-1287`, `REQ-3422`; `AddImport` quick fixes for Java and Kotlin types are implemented in `crates/vlie-service/src/fixes.rs`, `SPC-0370`).
+`vlie-resolve` also owns compile-time constant evaluation for Java
+(`constant/java.rs`) and Kotlin (`constant/kotlin.rs`), JLS 14.22
+statement completion and reachability needed to decide JLS 6.3.2
+pattern-variable scope (`completion.rs`), source-path header validation
+(`source_path.rs`), sealed-hierarchy helpers (`sealed.rs`), and
+scope-level completion enumeration (`visible_names_at`). Cross-file
+declaration indexing and `DeclProvider` live in `vlie-def`, scope-tree
+construction lives in `vlie-hir`, and project-module graph diagnostics
+live in `vlie-analysis`. Typo suggestions and missing-import quick-fix
+suggestions live outside `vlie-resolve` in the service layer, code
+actions, and symbol index (`REQ-1287`, `REQ-3422`; `AddImport` quick
+fixes for Java and Kotlin types are implemented in
+`crates/vlie-service/src/fixes.rs`, `SPC-0370`).
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
-Source declaration lookup includes Kotlin’s default packages `kotlin`, `kotlin.collections`, `kotlin.annotation`, `kotlin.comparisons`, `kotlin.io`, `kotlin.ranges`, `kotlin.sequences`, and `kotlin.text`. JVM and Android views also include `java.lang` and `kotlin.jvm`. Visibility of an internal source type depends on the requesting view, friend access inherited through refinement and transitive source-set refinement.
+Source declaration lookup includes Kotlin’s default packages `kotlin`,
+`kotlin.collections`, `kotlin.annotation`, `kotlin.comparisons`,
+`kotlin.io`, `kotlin.ranges`, `kotlin.sequences`, and `kotlin.text`. JVM
+and Android views also include `java.lang` and `kotlin.jvm`. Visibility
+of an internal source type depends on the requesting view, friend access
+inherited through refinement and transitive source-set refinement.
 
 ### Crate layout
 
@@ -150,7 +178,20 @@ flowchart LR
  RES --> INF["vlie-infer & vlie-analysis"]
 ```
 
-Name resolution uses Salsa query-level invalidation rather than a coarse type-level dependency graph, per-file session cache, or batch recomputation so editor lookups stay on demand (`REQ-7343`) and edits avoid recomputing unaffected resolution results. Across `SPC-0110` and `SPC-0120`, every tracked resolution query return (`FileImportMap`, `CompletionCandidate`, `BodyConstants`, and related values) is owned, `Send` data with no `rowan` nodes crossing query boundaries, carries derived structural `PartialEq` (enforced by `crates/vlie-salsa/tests/it/partial_eq_guard.rs`) so Salsa backdating is sound, and narrows its inputs as far as practical (including separating `resolution_diagnostics` from `file_import_map`). This architecture holds while dependency tracking and memo storage cost less than recomputing resolution on edit and while Salsa backdates on unchanged outputs.
+Name resolution uses Salsa query-level invalidation rather than a coarse
+type-level dependency graph, per-file session cache, or batch
+recomputation so editor lookups stay on demand (`REQ-7343`) and edits
+avoid recomputing unaffected resolution results. Across `SPC-0110` and
+`SPC-0120`, every tracked resolution query return (`FileImportMap`,
+`CompletionCandidate`, `BodyConstants`, and related values) is owned,
+`Send` data with no `rowan` nodes crossing query boundaries, carries
+derived structural `PartialEq` (enforced by
+`crates/vlie-salsa/tests/it/partial_eq_guard.rs`) so Salsa backdating is
+sound, and narrows its inputs as far as practical (including separating
+`resolution_diagnostics` from `file_import_map`). This architecture
+holds while dependency tracking and memo storage cost less than
+recomputing resolution on edit and while Salsa backdates on unchanged
+outputs.
 
 | Layer                    | Data structure       | Scope                                                                     | Invalidated by                                                               |
 | ------------------------ | -------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
@@ -166,32 +207,76 @@ Name resolution uses Salsa query-level invalidation rather than a coarse type-le
 
 ### Core data types
 
-Defined in `crates/vlie-resolve/src/types.rs` (`REQ-2501`). Public name-resolution data types (`ResolvedName`, `PathResolution`, `ImportTarget`, `StarImport`, `FileImportMap`, `CompletionCandidate`) store no `&'db dyn Db` field; callers pass `db` per call (`REQ-2538`).
+Defined in `crates/vlie-resolve/src/types.rs` (`REQ-2501`). Public
+name-resolution data types (`ResolvedName`, `PathResolution`,
+`ImportTarget`, `StarImport`, `FileImportMap`, `CompletionCandidate`)
+store no `&'db dyn Db` field; callers pass `db` per call (`REQ-2538`).
 
 - `Namespace`: `Value`, `Type`, `Both`.
 - `ResolvedName<'db>`:
-- `Local(BindingId<'db>)` — local variable, parameter, catch binding, or pattern variable in the current body.
-- `Captured { owner: FunctionLoc<'db>, binding: BindingId<'db> }` — local variable or parameter captured from an enclosing creating body (for anonymous or local classes).
-- `Member { owner: TypeId<'db>, member_index: u32 }` — member of a class, interface, object, or Kotlin file facade.
-- `Extension { receiver: TypeId<'db>, member_index: u32 }` — member reached through a Kotlin extension receiver.
-- `TopLevelFn { file: FileId, item_index: u32 }` — Kotlin top-level function in source.
-- `ScriptProperty { file: FileId, item_index: u32 }` — top-level property a Kotlin script declares itself, typed from its item; a script has no JVM file facade, so its own properties are no facade member. It is visible only from its own file.
-- `Type(TypeId<'db>)` — resolved class, interface, enum, annotation, object, or typealias.
+- `Local(BindingId<'db>)` — local variable, parameter, catch binding, or
+  pattern variable in the current body.
+- `Captured { owner: FunctionLoc<'db>, binding: BindingId<'db> }` —
+  local variable or parameter captured from an enclosing creating body
+  (for anonymous or local classes).
+- `Member { owner: TypeId<'db>, member_index: u32 }` — member of a
+  class, interface, object, or Kotlin file facade.
+- `Extension { receiver: TypeId<'db>, member_index: u32 }` — member
+  reached through a Kotlin extension receiver.
+- `TopLevelFn { file: FileId, item_index: u32 }` — Kotlin top-level
+  function in source.
+- `ScriptProperty { file: FileId, item_index: u32 }` — top-level
+  property a Kotlin script declares itself, typed from its item; a
+  script has no JVM file facade, so its own properties are no facade
+  member. It is visible only from its own file.
+- `Type(TypeId<'db>)` — resolved class, interface, enum, annotation,
+  object, or typealias.
 - `Package(PackageName)` — package prefix.
 - `Error` — recovery placeholder.
 - `PathResolution<'db>`:
-- `Resolved(SmallVec<[ResolvedName<'db>; 1]>)` — full path resolved without type inference.
-- `NeedsInference { resolved_prefix: ResolvedName<'db>, remaining: Box<[SmolStr]> }` — value prefix resolved; remaining segments require `vlie-infer` to resolve against the prefix's type (`REQ-2545`).
+- `Resolved(SmallVec<[ResolvedName<'db>; 1]>)` — full path resolved
+  without type inference.
+- `NeedsInference { resolved_prefix: ResolvedName<'db>, remaining: Box<[SmolStr]> }`
+  — value prefix resolved; remaining segments require `vlie-infer` to
+  resolve against the prefix's type (`REQ-2545`).
 - `Unresolved` — path could not be resolved.
-- `ImportTarget<'db>`: `Type(TypeId<'db>)`, `Member { owner: TypeId<'db>, member_index: u32 }`, `Unresolved`.
+- `ImportTarget<'db>`: `Type(TypeId<'db>)`,
+  `Member { owner: TypeId<'db>, member_index: u32 }`, `Unresolved`.
 - `StarImport<'db>` wraps `StarImportSource<'db>`:
 - `Package(PackageName)` — `import p.*;` or implicit package import.
-- `Type(TypeId<'db>)` — type-import-on-demand (`import p.Owner.*;`), bringing in `Owner`'s accessible declared member types in Java (and nested types plus Java static members in Kotlin).
-- `Static(TypeId<'db>)` — static-import-on-demand (`import static p.Owner.*;`), bringing in `Owner`'s declared and inherited static members, including member types.
+- `Type(TypeId<'db>)` — type-import-on-demand (`import p.Owner.*;`),
+  bringing in `Owner`'s accessible declared member types in Java (and
+  nested types plus Java static members in Kotlin).
+- `Static(TypeId<'db>)` — static-import-on-demand
+  (`import static p.Owner.*;`), bringing in `Owner`'s declared and
+  inherited static members, including member types.
 
 ### Layer 1: `FileImportMap` and import resolution
 
-`file_import_map(db, file) -> Arc<FileImportMap<'db>>` (`crates/vlie-resolve/src/import_map.rs`) is a `#[salsa::tracked(lru = 128, returns(clone))]` query. `FileImportMap` and its element types (`ImportTarget`, `StarImport`, `StarImportSource`) use derived structural `PartialEq` rather than a count or length proxy (`REQ-9105`, `REQ-1037`), enforced statically by `crates/vlie-salsa/tests/it/partial_eq_guard.rs`, because Salsa backdates directly on `PartialEq` and a count proxy would suppress invalidation when an import transitions between `Unresolved` and `Type` or `Member`. `FileImportMap` and its element types derive `SalsaValue`: `Diagnostic`, `PackageName`, `Language` and `FileId` are `'static` owned data, and the interned `TypeId<'db>` handles in import targets and star imports are compiler-checked. The `SmolStr` keys of `explicit` are a foreign type that does not implement `SalsaValue`, so that field carries `#[salsa_value(unsafe(prove(SmallVec<[ImportTarget<'db>; 1]>: salsa::SalsaValue)))]`, which keeps its values checked; no storage-borrowed reference crosses revisions. `resolution_diagnostics(db, file) -> Arc<[Diagnostic]>` (`#[salsa::tracked(lru = 128, returns(clone))]`) exposes `FileImportMap.diagnostics` as a separate diagnostic stream. An import diagnostic's span and reported offset come from `vlie_def::queries::import_spans` (`SPC-0710`), which `build_file_import_map` reads through `LazyImportSpans` only when it emits a diagnostic. When all imports resolve without diagnostics, the map can use a persisted `ItemTree` without parsing the file.
+`file_import_map(db, file) -> Arc<FileImportMap<'db>>`
+(`crates/vlie-resolve/src/import_map.rs`) is a
+`#[salsa::tracked(lru = 128, returns(clone))]` query. `FileImportMap`
+and its element types (`ImportTarget`, `StarImport`, `StarImportSource`)
+use derived structural `PartialEq` rather than a count or length proxy
+(`REQ-9105`, `REQ-1037`), enforced statically by
+`crates/vlie-salsa/tests/it/partial_eq_guard.rs`, because Salsa
+backdates directly on `PartialEq` and a count proxy would suppress
+invalidation when an import transitions between `Unresolved` and `Type`
+or `Member`. `FileImportMap` and its element types derive `SalsaValue`:
+`Diagnostic`, `PackageName`, `Language` and `FileId` are `'static` owned
+data, and the interned `TypeId<'db>` handles in import targets and star
+imports are compiler-checked. The `SmolStr` keys of `explicit` are a
+foreign type that does not implement `SalsaValue`, so that field carries
+`#[salsa_value(unsafe(prove(SmallVec<[ImportTarget<'db>; 1]>: salsa::SalsaValue)))]`,
+which keeps its values checked; no storage-borrowed reference crosses
+revisions. `resolution_diagnostics(db, file) -> Arc<[Diagnostic]>`
+(`#[salsa::tracked(lru = 128, returns(clone))]`) exposes
+`FileImportMap.diagnostics` as a separate diagnostic stream. An import
+diagnostic's span and reported offset come from
+`vlie_def::queries::import_spans` (`SPC-0710`), which
+`build_file_import_map` reads through `LazyImportSpans` only when it
+emits a diagnostic. When all imports resolve without diagnostics, the
+map can use a persisted `ItemTree` without parsing the file.
 
 ```rust
 #[derive(PartialEq, salsa::SalsaValue)]
@@ -207,145 +292,747 @@ pub struct FileImportMap<'db> {
 }
 ```
 
-- **Single-pass construction and lazy on-demand storage**: `build_file_import_map` resolves a file's imports in a single linear pass over `item_tree.imports` with no fixed-point loop, because Java has neither glob re-exports nor macro-generated imports requiring iterative convergence. Star and module imports (`on_demand` and `module_on_demand`) are stored as unresolved `StarImportSource` entries and queried lazily at use time rather than eagerly expanded into `explicit`, guaranteeing JLS 6.4.1 precedence (explicit imports ahead of same-package types, on-demand imports, and module imports) without multi-pass expansion. Because the single pass does not resolve imports that depend on another import in the same file, Java follows javac's `ImportsPhase`-before-`HierarchyPhase` boundary via `walk_nested_type_path`, and `resolve_static_member` uses `ParamKeys::Written` to prevent cross-file `file_import_map` query cycles.
-- **Multi-target explicit imports (`REQ-2514`)**: An overload set is a single importable name—binding only the first member in classfile or declaration order (such as `import org.mockito.Mockito.mock` binding vararg `mock(T...)` before `mock(Class<T>)`) would leave overload resolution with an inapplicable candidate. `FileImportMap.explicit` therefore maps each simple name or alias to `SmallVec<[ImportTarget<'db>; 1]>`, which may hold multiple `ImportTarget::Member` overloads alongside a same-named `ImportTarget::Type` member type (for example, Java `import static io.vavr.API.Match;`). Every consumer (`resolve_name_via_import_map`, `vlie-infer`, unused-import checks, navigation) iterates the full target set, and candidate filtering excludes inaccessible or non-importable members per candidate because `FileImportMap` defers visibility checks to use sites.
+- **Single-pass construction and lazy on-demand storage**:
+  `build_file_import_map` resolves a file's imports in a single linear
+  pass over `item_tree.imports` with no fixed-point loop, because Java
+  has neither glob re-exports nor macro-generated imports requiring
+  iterative convergence. Star and module imports (`on_demand` and
+  `module_on_demand`) are stored as unresolved `StarImportSource`
+  entries and queried lazily at use time rather than eagerly expanded
+  into `explicit`, guaranteeing JLS 6.4.1 precedence (explicit imports
+  ahead of same-package types, on-demand imports, and module imports)
+  without multi-pass expansion. Because the single pass does not resolve
+  imports that depend on another import in the same file, Java follows
+  javac's `ImportsPhase`-before-`HierarchyPhase` boundary via
+  `walk_nested_type_path`, and `resolve_static_member` uses
+  `ParamKeys::Written` to prevent cross-file `file_import_map` query
+  cycles.
+- **Multi-target explicit imports (`REQ-2514`)**: An overload set is a
+  single importable name—binding only the first member in classfile or
+  declaration order (such as `import org.mockito.Mockito.mock` binding
+  vararg `mock(T...)` before `mock(Class<T>)`) would leave overload
+  resolution with an inapplicable candidate. `FileImportMap.explicit`
+  therefore maps each simple name or alias to
+  `SmallVec<[ImportTarget<'db>; 1]>`, which may hold multiple
+  `ImportTarget::Member` overloads alongside a same-named
+  `ImportTarget::Type` member type (for example, Java
+  `import static io.vavr.API.Match;`). Every consumer
+  (`resolve_name_via_import_map`, `vlie-infer`, unused-import checks,
+  navigation) iterates the full target set, and candidate filtering
+  excludes inaccessible or non-importable members per candidate because
+  `FileImportMap` defers visibility checks to use sites.
 
 #### Import categories and diagnostics
 
-- **Java named imports (`ImportItem::Named`)**: Looks up the path in `ScopedTypeIndex`, then `classpath_type_id_from`, then nested-type paths (`resolve_nested_import`, walking declared and inherited member types). When a named import matches multiple source types, `resolve_import_path` binds silently to the first match in `ScopedTypeIndex` order with no import-site diagnostic (`REQ-2503`), because duplicate top-level Java declarations are flagged once by `J05001` (`DuplicateClass`, avoiding cascades per `REQ-3408`) and ambiguous uses are flagged at use sites (`J06003`). Emits `J03001` (`UnresolvedImport`) when unresolved (`REQ-4250`), `J03005` (`ImportRequiresCanonical`) when a nested type is reached through an inheriting source subtype, `ImportClashesWithTypeInFile` when shadowing a top-level type declared in the same file (JLS 7.5.1), `DuplicateSingleTypeImport` on conflicting single-type imports of different types, `J04005` (`CannotAccessClassFile`) on corrupt bytecode, and `J06009` (`ClassFileUnreadable`) on unreadable class files.
-- **Java static named imports (`ImportItem::StaticNamed`)**: Resolves the owner (including nested owners) and collects all matching static members (methods, fields, and member types) so overloads are preserved. Checks for clashes against `single_type_imports` for imported member types; two single-static imports of the same name are both retained so ambiguity is decided at the use site.
-- **Java star imports (`ImportItem::Star`)**: If `package_exists` succeeds, records `StarImportSource::Package`; otherwise resolves the path as a type owner (`resolve_java_import_owner`) and records `StarImportSource::Type` (emitting `J03005` if non-canonical). If neither succeeds, emits `J03001` when a prefix names a type or `J03002` (`PackageDoesNotExist`) otherwise.
-- **Java static star imports (`ImportItem::StaticStar`)**: Resolves the owner type (including nested owners) and records `StarImportSource::Static`. Emits `J03006` (`StaticImportNotFromClassOrInterface`) if the path names an existing package; otherwise skips unresolved targets silently (`REQ-2507`).
-- **Java module imports (`ImportItem::Module`, JEP 511)**: Calls `vlie_def::module_import_packages(db, from, module)` (`crates/vlie-def/src/module_imports.rs`) and appends exported packages to `module_on_demand` (`REQ-9751`). That lower-layer query reads workspace `module-info.java` descriptors (`workspace_module_descriptors`, extracted from `item_tree` with no symbol resolution), compilation-visible classpath archives (explicit `module-info.class` and automatic-module JARs), and JDK module descriptors, walking `requires transitive` edges breadth-first with cycle protection and honoring qualified `exports ... to` clauses and `--add-exports` options. Compact compilation units (containing a class with `Modifiers::IMPLICIT`) automatically append `java.base`'s exported packages to `module_on_demand` (JLS 7.3, `REQ-9750`). `module_on_demand` is searched strictly after `on_demand` (JLS 6.4.1), filters Java candidates through `is_importable_from_in`, skips ambiguous on-demand names, and contributes completion candidates in `visible_names_at` after `on_demand`.
-- **Kotlin named imports (`resolve_kotlin_named_import`)**: Resolves in order: (1) top-level type in `ScopedTypeIndex` or classpath (emitting `K03007` once per ambiguous named import on duplicate source types and binding the first `ScopedTypeIndex` match for recovery because Kotlin's `K05002` is single-file only, `KConflictingImport` on alias clashes, `K06013`/`K06014` on corrupt/missing-dependency bytecode; source-vs-classpath collisions and star-import ambiguity follow separate rules); (2) member(s) of a top-level `object`/`companion object` or `static` member(s) of a Java class (all overloads; emits `K03003` for non-object instance members); (3) source top-level functions/properties, extensions among them, that the importing file's compilation sees via `source_package_members` (emitting `K04002` if all matches are `private` in another file or `internal` to a module the file is no friend of, and binding them for recovery), or classpath top-level members via `classpath_package_member` when no source one matches; a common source set therefore can't import a declaration only a source set refining it declares; (4) existing bare package (emitting `KPackageCannotBeImported`); (5) otherwise `K03001` (`KUnresolvedImport`).
-- **Kotlin star imports (`ImportItem::Star`)**: Rejects `object` targets with `K03004` (`KCannotAllUnderImportFromSingleton`); records `StarImportSource::Package` if `package_exists` succeeds, else `StarImportSource::Type` if the path resolves to a class/interface (bringing nested types and Java static members into scope), else `StarImportSource::Package`.
-- **Implicit imports (`append_implicit_imports`)** appended to the end of `on_demand`:
+- **Java named imports (`ImportItem::Named`)**: Looks up the path in
+  `ScopedTypeIndex`, then `classpath_type_id_from`, then nested-type
+  paths (`resolve_nested_import`, walking declared and inherited member
+  types). When a named import matches multiple source types,
+  `resolve_import_path` binds silently to the first match in
+  `ScopedTypeIndex` order with no import-site diagnostic (`REQ-2503`),
+  because duplicate top-level Java declarations are flagged once by
+  `J05001` (`DuplicateClass`, avoiding cascades per `REQ-3408`) and
+  ambiguous uses are flagged at use sites (`J06003`). Emits `J03001`
+  (`UnresolvedImport`) when unresolved (`REQ-4250`), `J03005`
+  (`ImportRequiresCanonical`) when a nested type is reached through an
+  inheriting source subtype, `ImportClashesWithTypeInFile` when
+  shadowing a top-level type declared in the same file (JLS 7.5.1),
+  `DuplicateSingleTypeImport` on conflicting single-type imports of
+  different types, `J04005` (`CannotAccessClassFile`) on corrupt
+  bytecode, and `J06009` (`ClassFileUnreadable`) on unreadable class
+  files.
+- **Java static named imports (`ImportItem::StaticNamed`)**: Resolves
+  the owner (including nested owners) and collects all matching static
+  members (methods, fields, and member types) so overloads are
+  preserved. Checks for clashes against `single_type_imports` for
+  imported member types; two single-static imports of the same name are
+  both retained so ambiguity is decided at the use site.
+- **Java star imports (`ImportItem::Star`)**: If `package_exists`
+  succeeds, records `StarImportSource::Package`; otherwise resolves the
+  path as a type owner (`resolve_java_import_owner`) and records
+  `StarImportSource::Type` (emitting `J03005` if non-canonical). If
+  neither succeeds, emits `J03001` when a prefix names a type or
+  `J03002` (`PackageDoesNotExist`) otherwise.
+- **Java static star imports (`ImportItem::StaticStar`)**: Resolves the
+  owner type (including nested owners) and records
+  `StarImportSource::Static`. Emits `J03006`
+  (`StaticImportNotFromClassOrInterface`) if the path names an existing
+  package; otherwise skips unresolved targets silently (`REQ-2507`).
+- **Java module imports (`ImportItem::Module`, JEP 511)**: Calls
+  `vlie_def::module_import_packages(db, from, module)`
+  (`crates/vlie-def/src/module_imports.rs`) and appends exported
+  packages to `module_on_demand` (`REQ-9751`). That lower-layer query
+  reads workspace `module-info.java` descriptors
+  (`workspace_module_descriptors`, extracted from `item_tree` with no
+  symbol resolution), compilation-visible classpath archives (explicit
+  `module-info.class` and automatic-module JARs), and JDK module
+  descriptors, walking `requires transitive` edges breadth-first with
+  cycle protection and honoring qualified `exports ... to` clauses and
+  `--add-exports` options. Compact compilation units (containing a class
+  with `Modifiers::IMPLICIT`) automatically append `java.base`'s
+  exported packages to `module_on_demand` (JLS 7.3, `REQ-9750`).
+  `module_on_demand` is searched strictly after `on_demand` (JLS 6.4.1),
+  filters Java candidates through `is_importable_from_in`, skips
+  ambiguous on-demand names, and contributes completion candidates in
+  `visible_names_at` after `on_demand`.
+- **Kotlin named imports (`resolve_kotlin_named_import`)**: Resolves in
+  order: (1) top-level type in `ScopedTypeIndex` or classpath (emitting
+  `K03007` once per ambiguous named import on duplicate source types and
+  binding the first `ScopedTypeIndex` match for recovery because
+  Kotlin's `K05002` is single-file only, `KConflictingImport` on alias
+  clashes, `K06013`/`K06014` on corrupt/missing-dependency bytecode;
+  source-vs-classpath collisions and star-import ambiguity follow
+  separate rules); (2) member(s) of a top-level
+  `object`/`companion object` or `static` member(s) of a Java class (all
+  overloads; emits `K03003` for non-object instance members); (3) source
+  top-level functions/properties, extensions among them, that the
+  importing file's compilation sees via `source_package_members`
+  (emitting `K04002` if all matches are `private` in another file or
+  `internal` to a module the file is no friend of, and binding them for
+  recovery), or classpath top-level members via
+  `classpath_package_member` when no source one matches; a common source
+  set therefore can't import a declaration only a source set refining it
+  declares; (4) existing bare package (emitting
+  `KPackageCannotBeImported`); (5) otherwise `K03001`
+  (`KUnresolvedImport`).
+- **Kotlin star imports (`ImportItem::Star`)**: Rejects `object` targets
+  with `K03004` (`KCannotAllUnderImportFromSingleton`); records
+  `StarImportSource::Package` if `package_exists` succeeds, else
+  `StarImportSource::Type` if the path resolves to a class/interface
+  (bringing nested types and Java static members into scope), else
+  `StarImportSource::Package`.
+- **Implicit imports (`append_implicit_imports`)** appended to the end
+  of `on_demand`:
 - Java (`REQ-2505`): `java.lang.*`.
-- Kotlin and Kotlin scripts search `kotlin.*`, `kotlin.collections.*`, `kotlin.annotation.*`, `kotlin.comparisons.*`, `kotlin.io.*`, `kotlin.ranges.*`, `kotlin.sequences.*`, `kotlin.text.*`, then `java.lang.*` and `kotlin.jvm.*` on JVM and Android (`REQ-2506`). Library facade members come from the requesting file's compilation view. Named and star imports retain the overload set for inference to check receiver and argument types. A bare call can supply its enclosing extension or class receiver to a library extension. Receiver matching includes mapped supertypes on JVM and Android.
+- Kotlin and Kotlin scripts search `kotlin.*`, `kotlin.collections.*`,
+  `kotlin.annotation.*`, `kotlin.comparisons.*`, `kotlin.io.*`,
+  `kotlin.ranges.*`, `kotlin.sequences.*`, `kotlin.text.*`, then
+  `java.lang.*` and `kotlin.jvm.*` on JVM and Android (`REQ-2506`).
+  Library facade members come from the requesting file's compilation
+  view. Named and star imports retain the overload set for inference to
+  check receiver and argument types. A bare call can supply its
+  enclosing extension or class receiver to a library extension. Receiver
+  matching includes mapped supertypes on JVM and Android.
 
 ### Declaration index, module scoping, and cross-language interop (`vlie-def`)
 
-`crates/vlie-def/src/decl_queries.rs` provides the cross-file lookup backbone:
+`crates/vlie-def/src/decl_queries.rs` provides the cross-file lookup
+backbone:
 
-- **`workspace_type_index(db) -> Arc<TypeIndex<'_>>`**: Reads the single workspace-wide `Workspace { files: Arc<[FileId]> }` Salsa singleton input (exposed via `Db::workspace`/`Db::set_workspace`, populated by `bootstrap_workspace`/`apply_workspace_scan` in production and `TestDb::seal_workspace` in tests) rather than per-source-root `SourceRoot`/`FileSet` Salsa inputs, with module and compilation isolation layered on top via `ScopedTypeIndex`. `Workspace::files` preserves deterministic discovery order (earlier declarations win within the same visibility rank). `workspace_type_index` uses `ModuleAssignments` from disk scans to distinguish module files from unassigned catch-all files. It keeps every top-level class from module files under `(package, simple_name)`, including collisions within or across modules, and lets the catch-all fill vacant slots in discovery order. This also applies to convention modules with incomplete classpaths. Workspaces without scanned roots index their declarations in discovery order. Kotlin source facade classes (`source_facade_classes`) fill slots where no class is indexed. Both indexes read `indexed_file_types`, a per-file projection of the package, class names, and Kotlin facade name. The projection takes names from the matching persisted index or the live declarations and backdates on body-only edits. Adding or removing a workspace file updates the singleton and re-runs `workspace_type_index`, relying on derived structural `PartialEq` backdating on `TypeIndex` (`REQ-2508`) and `FileImportMap` to contain downstream invalidation. Classpath (JDK and dependency JAR) types are never eagerly inserted into `workspace_type_index`; they are resolved lazily via `classpath_type_id_from` and `resolve_type_id_from`.
-- **Kotlin source top-level index**. Each module's `unit_top_levels` table (`SPC-0270`) holds its functions, properties and typealiases by name, each function and property once under its declaring file, recording its visibility and whether it declares an extension receiver. `package_type_alias` reads its typealiases. `source_package_members(db, from, package, name)` returns every function and property of a name in a package, extensions among them, each as a member of its declaring file’s facade, that the compilation of the requesting file `from` sees (`compilation_sees`). Within a module, a file sees the files of its own compilation and of the compilations it reaches through dependency, refinement and friend edges, so a common source set sees nothing a source set refining it declares. Across modules, a file sees another module's declarations only through a classpath edge of its compilation when the model states both modules' edges, and sees every module when it doesn't; a file outside every compilation sees as its module's `main`, the compilation its class view reads through, and without one sees the whole workspace. The package scope and named imports read this lookup, and signature help reads the same tables under the same rule through `kotlin_callables`.
-- **Module and compilation scoping (`ScopedTypeIndex`, `visible_types`, `module_visibility`)**: Filters and ranks source `TypeId` candidates for the requesting `FileId` (`REQ-9726`, `REQ-9746`):
-- Excludes Kotlin source facade classes when the requesting file is Kotlin or KotlinScript (only Java sees `*Kt` facades; `REQ-9913`, `REQ-6045, REQ-6046`).
-- Within one module, keeps only declarations in the requesting file's compilation or its transitive `depends_on` compilations or the source sets it refines (`compilation_id_distance`). A common source set's declarations belong to that source set alone, as kotlinc compiles it once, so every compilation that refines it resolves one declaration (`REQ-2547`). Where a compilation sees an `expect` class and its `actual`, the `actual` alone is a candidate.
-- Across modules, a compilation edge to a Kotlin multiplatform source set reads that set and the sets it refines, and no sibling target's. An edge to a shared source set stands for the module's metadata and reads each shared set compiled for every target of the reading source set (`Refinement::covers`). It matches targets by name, then by platform, then as any two JVM targets. An edge to a compilation outside a refinement graph reads every compilation of its kind, test or not, because they share an output (`REQ-2547`).
-- Across modules, ranks the requesting file's own module first, then its declared dependency modules in edge order, omitting unrelated modules whose edges are known.
-- Single-type imports, same-package lookup, on-demand imports, and completion enumerate visible source names through `ScopedTypeIndex`. After visibility ranking, `canonical_in_view` selects the reader's platform class alone when a source declaration comes from another compilation's output and the reader's platform supplies the binary name (`SPC-0720`). `resolve_type_id_from` and `resolve_type_id_in_view` use the same rule. A file with a module assignment and no explicit compilation, such as a source-path file, reads as its module's `main` compilation when the workspace records no compilations or the recorded table holds that `main`. Its lookups and its class view then filter by that compilation, so neither sees a class only the module's `test` compilation compiles.
-- `resolve_type_ref_in_class_in` and `resolve_supertype_ref_in` resolve names in the declaring source's body or header scope and apply the reading compilation's platform identity. This keeps inherited signatures, fields, supertypes and thrown types consistent with the reader's imports. Source patches and modules declaring `java.lang.Object` retain source identity.
-- **`type_decl(db, type_id)` and `type_decl_from(db, from_file, type_id)`**: Return `Arc<TypeDecl>`. `type_decl_from` selects the classpath copy visible to `from_file`'s compilation. Bytecode, anonymous, and error origins without a provider fall back to `TypeDecl::error(0)`.
+- **`workspace_type_index(db) -> Arc<TypeIndex<'_>>`**: Reads the single
+  workspace-wide `Workspace { files: Arc<[FileId]> }` Salsa singleton
+  input (exposed via `Db::workspace`/`Db::set_workspace`, populated by
+  `bootstrap_workspace`/`apply_workspace_scan` in production and
+  `TestDb::seal_workspace` in tests) rather than per-source-root
+  `SourceRoot`/`FileSet` Salsa inputs, with module and compilation
+  isolation layered on top via `ScopedTypeIndex`. `Workspace::files`
+  preserves deterministic discovery order (earlier declarations win
+  within the same visibility rank). `workspace_type_index` uses
+  `ModuleAssignments` from disk scans to distinguish module files from
+  unassigned catch-all files. It keeps every top-level class from module
+  files under `(package, simple_name)`, including collisions within or
+  across modules, and lets the catch-all fill vacant slots in discovery
+  order. This also applies to convention modules with incomplete
+  classpaths. Workspaces without scanned roots index their declarations
+  in discovery order. Kotlin source facade classes
+  (`source_facade_classes`) fill slots where no class is indexed. Both
+  indexes read `indexed_file_types`, a per-file projection of the
+  package, class names, and Kotlin facade name. The projection takes
+  names from the matching persisted index or the live declarations and
+  backdates on body-only edits. Adding or removing a workspace file
+  updates the singleton and re-runs `workspace_type_index`, relying on
+  derived structural `PartialEq` backdating on `TypeIndex` (`REQ-2508`)
+  and `FileImportMap` to contain downstream invalidation. Classpath (JDK
+  and dependency JAR) types are never eagerly inserted into
+  `workspace_type_index`; they are resolved lazily via
+  `classpath_type_id_from` and `resolve_type_id_from`.
+- **Kotlin source top-level index**. Each module's `unit_top_levels`
+  table (`SPC-0270`) holds its functions, properties and typealiases by
+  name, each function and property once under its declaring file,
+  recording its visibility and whether it declares an extension
+  receiver. `package_type_alias` reads its typealiases.
+  `source_package_members(db, from, package, name)` returns every
+  function and property of a name in a package, extensions among them,
+  each as a member of its declaring file’s facade, that the compilation
+  of the requesting file `from` sees (`compilation_sees`). Within a
+  module, a file sees the files of its own compilation and of the
+  compilations it reaches through dependency, refinement and friend
+  edges, so a common source set sees nothing a source set refining it
+  declares. Across modules, a file sees another module's declarations
+  only through a classpath edge of its compilation when the model states
+  both modules' edges, and sees every module when it doesn't; a file
+  outside every compilation sees as its module's `main`, the compilation
+  its class view reads through, and without one sees the whole
+  workspace. The package scope and named imports read this lookup, and
+  signature help reads the same tables under the same rule through
+  `kotlin_callables`.
+- **Module and compilation scoping (`ScopedTypeIndex`, `visible_types`,
+  `module_visibility`)**: Filters and ranks source `TypeId` candidates
+  for the requesting `FileId` (`REQ-9726`, `REQ-9746`):
+- Excludes Kotlin source facade classes when the requesting file is
+  Kotlin or KotlinScript (only Java sees `*Kt` facades; `REQ-9913`,
+  `REQ-6045, REQ-6046`).
+- Within one module, keeps only declarations in the requesting file's
+  compilation or its transitive `depends_on` compilations or the source
+  sets it refines (`compilation_id_distance`). A common source set's
+  declarations belong to that source set alone, as kotlinc compiles it
+  once, so every compilation that refines it resolves one declaration
+  (`REQ-2547`). Where a compilation sees an `expect` class and its
+  `actual`, the `actual` alone is a candidate.
+- Across modules, a compilation edge to a Kotlin multiplatform source
+  set reads that set and the sets it refines, and no sibling target's.
+  An edge to a shared source set stands for the module's metadata and
+  reads each shared set compiled for every target of the reading source
+  set (`Refinement::covers`). It matches targets by name, then by
+  platform, then as any two JVM targets. An edge to a compilation
+  outside a refinement graph reads every compilation of its kind, test
+  or not, because they share an output (`REQ-2547`).
+- Across modules, ranks the requesting file's own module first, then its
+  declared dependency modules in edge order, omitting unrelated modules
+  whose edges are known.
+- Single-type imports, same-package lookup, on-demand imports, and
+  completion enumerate visible source names through `ScopedTypeIndex`.
+  After visibility ranking, `canonical_in_view` selects the reader's
+  platform class alone when a source declaration comes from another
+  compilation's output and the reader's platform supplies the binary
+  name (`SPC-0720`). `resolve_type_id_from` and
+  `resolve_type_id_in_view` use the same rule. A file with a module
+  assignment and no explicit compilation, such as a source-path file,
+  reads as its module's `main` compilation when the workspace records no
+  compilations or the recorded table holds that `main`. Its lookups and
+  its class view then filter by that compilation, so neither sees a
+  class only the module's `test` compilation compiles.
+- `resolve_type_ref_in_class_in` and `resolve_supertype_ref_in` resolve
+  names in the declaring source's body or header scope and apply the
+  reading compilation's platform identity. This keeps inherited
+  signatures, fields, supertypes and thrown types consistent with the
+  reader's imports. Source patches and modules declaring
+  `java.lang.Object` retain source identity.
+- **`type_decl(db, type_id)` and
+  `type_decl_from(db, from_file, type_id)`**: Return `Arc<TypeDecl>`.
+  `type_decl_from` selects the classpath copy visible to `from_file`'s
+  compilation. Bytecode, anonymous, and error origins without a provider
+  fall back to `TypeDecl::error(0)`.
 - **Java/Kotlin interoperability**:
-- Kotlin top-level functions and properties in a file are exposed to Java as a synthetic file facade class (`source_facade` / `source_facade_classes`, honoring `@file:JvmName` and `@file:JvmMultifileClass`; `REQ-9913`, `REQ-6045, REQ-6046`, `REQ-9917`).
-- Java bean getters and setters (`getX`/`isX`/`setX`) are synthesized into Kotlin property candidates during member lookup, through a receiver and by a bare name.
-- JVM projection annotations (`@JvmName`, `@JvmStatic`, `@JvmField`, `@JvmOverloads`, `@JvmSynthetic`) are modeled in `vlie-def`.
+- Kotlin top-level functions and properties in a file are exposed to
+  Java as a synthetic file facade class (`source_facade` /
+  `source_facade_classes`, honoring `@file:JvmName` and
+  `@file:JvmMultifileClass`; `REQ-9913`, `REQ-6045, REQ-6046`,
+  `REQ-9917`).
+- Java bean getters and setters (`getX`/`isX`/`setX`) are synthesized
+  into Kotlin property candidates during member lookup, through a
+  receiver and by a bare name.
+- JVM projection annotations (`@JvmName`, `@JvmStatic`, `@JvmField`,
+  `@JvmOverloads`, `@JvmSynthetic`) are modeled in `vlie-def`.
 
 ### Layer 2: `BodyScopes`, pattern scoping, and constants
 
-`BodyScopes<'db>`, `ScopeData`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `ScopeIdx`, `PatternIntroduction`, and `IntroductionRule` are defined in `crates/vlie-hir/src/scopes.rs` and re-exported by `crates/vlie-resolve/src/scopes.rs` (`REQ-2539`). Keeping these types in `vlie-hir` avoids a `vlie-hir` <-> `vlie-resolve` crate cycle because HIR lowering builds `BodyScopes` using `ExprId`, `StmtId`, and `BindingId` from `vlie-hir`, keeping the dependency strictly one-way (`vlie-resolve -> vlie-hir`). Because `vlie-hir` has no access to name resolution or resolved types, `ScopeData` stores unresolved `PatternIntroduction` rules evaluated by `vlie-resolve`. `BodyScopes<'db>` is built during HIR lowering inside `function_body` and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>` (`REQ-2510`, `REQ-2511`).
+`BodyScopes<'db>`, `ScopeData`, `ScopeKind`, `ImplicitReceiver`,
+`ImplicitReceiverKind`, `ScopeIdx`, `PatternIntroduction`, and
+`IntroductionRule` are defined in `crates/vlie-hir/src/scopes.rs` and
+re-exported by `crates/vlie-resolve/src/scopes.rs` (`REQ-2539`). Keeping
+these types in `vlie-hir` avoids a `vlie-hir` <-> `vlie-resolve` crate
+cycle because HIR lowering builds `BodyScopes` using `ExprId`, `StmtId`,
+and `BindingId` from `vlie-hir`, keeping the dependency strictly one-way
+(`vlie-resolve -> vlie-hir`). Because `vlie-hir` has no access to name
+resolution or resolved types, `ScopeData` stores unresolved
+`PatternIntroduction` rules evaluated by `vlie-resolve`.
+`BodyScopes<'db>` is built during HIR lowering inside `function_body`
+and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
+(`REQ-2510`, `REQ-2511`).
 
 `ScopeKind` has nine variants:
 
-| Variant       | Created by                                                                                                                                                                                                                   |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Function`    | Root function, method, constructor, or initializer scope (parameters live here).                                                                                                                                             |
-| `Block`       | `{ }` block statement, Kotlin block body, or initializer block.                                                                                                                                                              |
-| `Declaration` | Remainder of a Java block or switch block after a local variable declaration (JLS 6.3).                                                                                                                                      |
-| `For`         | Java `for`-loop init bindings outliving the loop body (`REQ-2541`) and Kotlin `for` iteration and destructuring component bindings (`REQ-2540`).                                                                             |
-| `Lambda`      | Lambda literal parameters (`REQ-2542`, including Kotlin's implicit `it`) and Kotlin local function parameters and body (`lower_kt_local_fun`, which binds the local function's own name in the enclosing scope, `REQ-2543`). |
-| `When`        | Kotlin `when` expression subject binding.                                                                                                                                                                                    |
-| `Catch`       | `catch` clause exception parameter.                                                                                                                                                                                          |
-| `TryResource` | Java `try`-with-resources header bindings (JLS 14.20.3).                                                                                                                                                                     |
-| `Pattern`     | Java pattern-variable scope (JLS 6.3.1, 6.3.2), optionally carrying `introduced_by: Option<PatternIntroduction<'db>>` (`REQ-2544`).                                                                                          |
+| Variant       | Created by                                                                                                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `Function`    | Root function, method, constructor, or initializer scope (parameters live here).                                                                                                           |
+| `Block`       | `{ }` block statement, Kotlin block body, initializer block, or Kotlin local declaration continuation.                                                                                     |
+| `Declaration` | Remainder of a Java block or switch block after a local variable declaration (JLS 6.3).                                                                                                    |
+| `For`         | Java `for`-loop init bindings outliving the loop body (`REQ-2541`) and Kotlin `for` iteration and destructuring component bindings (`REQ-2540`).                                           |
+| `Lambda`      | Lambda literal parameters (`REQ-2542`) and Kotlin local function parameters and body (`lower_kt_local_fun`, which binds the local function's own name in the enclosing scope, `REQ-2543`). |
+| `When`        | Kotlin `when` expression subject binding.                                                                                                                                                  |
+| `Catch`       | `catch` clause exception parameter.                                                                                                                                                        |
+| `TryResource` | Java `try`-with-resources header bindings (JLS 14.20.3).                                                                                                                                   |
+| `Pattern`     | Java pattern-variable scope (JLS 6.3.1, 6.3.2), optionally carrying `introduced_by: Option<PatternIntroduction<'db>>` (`REQ-2544`).                                                        |
 
-- **Pattern-scope completion (`completion.rs`)**: For a Java `Pattern` scope opened after an `if` or loop, lowering records a `PatternIntroduction` (`IntroductionRule::If { abrupt, normal }` or `IntroductionRule::Loop(loop_expr)` plus enclosing `labeled` statements). `completion::can_complete_normally` and `completion::introduction_in_force` live in `vlie-resolve` as plain (non-Salsa) functions backed by `constant::OnDemandConstants` because `vlie-cfg` sits above `vlie-resolve` and `vlie-infer` (`SPC-0100`) and `body_constants` resolves every name in a body, so calling `body_constants` from a Salsa query inside name resolution would cycle. Every consumer walking `BodyScopes` directly (flow analysis, inference walks, and `J05005`/`J05011` redeclaration checks) reads `completion::scopes_in_force` or checks `completion::introduction_in_force` so pattern variables whose introducing statement does not keep them in scope are never observed.
-- **Compile-time constant evaluation (`constant.rs`)**: The JLS 15.29 constant evaluator (`body_constants`, `constants_of_body`, `OnDemandConstants`) lives in `vlie-resolve` below both `vlie-cfg` and `vlie-infer` because a constant expression's type follows from literals and declared types of constant variables alone, requiring no `InferenceResult` (`REQ-2700`) and keeping flow folding (`REQ-9729`) and typing narrowing/switch-label folding (`REQ-9780`) in exact agreement. It folds literals, operators, casts to primitive or `String`, conditionals, and constant variables (`final` locals, source fields, and bytecode `ConstantValue`), and recovers cyclic field-initializer dependencies as non-constant (`None`). A local is a constant variable when `Body::local_declarations` names a `let` with an initializer for it and its binding is immutable; the evaluator reads that initializer directly, with no table of the body's locals built per evaluation (`REQ-8530`).
+- **Kotlin implicit lambda parameter**: The `Lambda` scope of a lambda
+  written without a parameter list holds no binding for `it`, because
+  the lambda takes one only where its expected type is a function type
+  or a functional interface of one parameter, which lowering doesn't
+  know. Lowering links each name `it` to the lambdas around it
+  (`KotlinSites`, `SPC-0610`), and inference picks the innermost one
+  whose target gives it the parameter (`SPC-0560`). Lexically, the
+  parameter behaves as a binding of that lambda's scope: it hides an
+  `it` declared around the lambda, a local or parameter `it` declared
+  inside the lambda hides it, and lambdas nested in it and the members
+  of a local or anonymous class see it unless they have an `it` of their
+  own. A lambda that takes no implicit parameter is transparent to the
+  name.
+- **Pattern-scope completion (`completion.rs`)**: For a Java `Pattern`
+  scope opened after an `if` or loop, lowering records a
+  `PatternIntroduction` (`IntroductionRule::If { abrupt, normal }` or
+  `IntroductionRule::Loop(loop_expr)` plus enclosing `labeled`
+  statements). `completion::can_complete_normally` and
+  `completion::introduction_in_force` live in `vlie-resolve` as plain
+  (non-Salsa) functions backed by `constant::OnDemandConstants` because
+  `vlie-cfg` sits above `vlie-resolve` and `vlie-infer` (`SPC-0100`) and
+  `body_constants` resolves every name in a body, so calling
+  `body_constants` from a Salsa query inside name resolution would
+  cycle. Every consumer walking `BodyScopes` directly (flow analysis,
+  inference walks, and `J05005`/`J05011` redeclaration checks) reads
+  `completion::scopes_in_force` or checks
+  `completion::introduction_in_force` so pattern variables whose
+  introducing statement does not keep them in scope are never observed.
+- **Compile-time constant evaluation (`constant.rs`)**: The JLS 15.29
+  constant evaluator (`body_constants`, `constants_of_body`,
+  `OnDemandConstants`) lives in `vlie-resolve` below both `vlie-cfg` and
+  `vlie-infer` because a constant expression's type follows from
+  literals and declared types of constant variables alone, requiring no
+  `InferenceResult` (`REQ-2700`) and keeping flow folding (`REQ-9729`)
+  and typing narrowing/switch-label folding (`REQ-9780`) in exact
+  agreement. It folds literals, operators, casts to primitive or
+  `String`, conditionals, and constant variables (`final` locals, source
+  fields, and bytecode `ConstantValue`), and recovers cyclic
+  field-initializer dependencies as non-constant (`None`). A local is a
+  constant variable when `Body::local_declarations` names a `let` with
+  an initializer for it and its binding is immutable; the evaluator
+  reads that initializer directly, with no table of the body's locals
+  built per evaluation (`REQ-8530`).
 
-  The Java evaluator (`constant/java.rs`) walks expression IDs in post-order on a
-  heap worklist. Both body-wide and on-demand evaluation use the same memoized
-  traversal, including dependencies on local initializers. An expression in
-  progress is provisionally non-constant, so cycles within the body terminate.
-  Expression nesting adds worklist entries without consuming native stack frames
-  or imposing an evaluator depth limit.
+  The Java evaluator (`constant/java.rs`) walks expression IDs in
+  post-order on a heap worklist. Both body-wide and on-demand evaluation
+  use the same memoized traversal, including dependencies on local
+  initializers. An expression in progress is provisionally non-constant,
+  so cycles within the body terminate. Expression nesting adds worklist
+  entries without consuming native stack frames or imposing an evaluator
+  depth limit.
 
-- **Kotlin constant evaluation (`constant/kotlin.rs`)**: The evaluator reads HIR and name resolution to fold literals, string templates, built-in operators and members, numeric companion constants, and simple and qualified `const val` references. Properties with declared types retain those types, and an unsigned literal with a `u` suffix takes the expected unsigned width in a typed initializer or a bitwise call when it fits. For a bitwise call on `ULong`, an unsigned literal operator tree computes in `UInt` before widening. The evaluator folds unsigned arithmetic, comparisons, bitwise functions, and explicit numeric conversions for editor features independently of compiler checks on `const val` initializer eligibility. Projected JVM fields resolve back to their Kotlin declarations for evaluation. A source-field memo preserves the Kotlin value. For compiled properties, Kotlin readers use property metadata to recover the unsigned type and reinterpret the bits of the linked JVM field, including fields stored on a companion’s enclosing class. Java readers receive the signed `byte`, `short`, `int`, or `long` JVM field value for an unsigned constant, matching the class file's `ConstantValue` attribute.
-- **Kotlin package classifiers (`package_class`)**: A qualified name such as `lib.Name` reaches the class the package declares, or the class a `typealias` of the package stands for.
+- **Kotlin constant evaluation (`constant/kotlin.rs`)**: The evaluator
+  reads HIR and name resolution to fold literals, string templates,
+  built-in operators and members, numeric companion constants, and
+  simple and qualified `const val` references. Properties with declared
+  types retain those types, and an unsigned literal with a `u` suffix
+  takes the expected unsigned width in a typed initializer or a bitwise
+  call when it fits. For a bitwise call on `ULong`, an unsigned literal
+  operator tree computes in `UInt` before widening. The evaluator folds
+  unsigned arithmetic, comparisons, bitwise functions, and explicit
+  numeric conversions for editor features independently of compiler
+  checks on `const val` initializer eligibility. Projected JVM fields
+  resolve back to their Kotlin declarations for evaluation. A
+  source-field memo preserves the Kotlin value. For compiled properties,
+  Kotlin readers use property metadata to recover the unsigned type and
+  reinterpret the bits of the linked JVM field, including fields stored
+  on a companion’s enclosing class. Java readers receive the signed
+  `byte`, `short`, `int`, or `long` JVM field value for an unsigned
+  constant, matching the class file's `ConstantValue` attribute.
+- **Kotlin package classifiers (`package_class`)**: A qualified name
+  such as `lib.Name` reaches the class the package declares, or the
+  class a `typealias` of the package stands for.
 
 ### Resolution entry points and the seven-step tower
 
 Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
 
-- `resolve_name_in_body(db, file_import_map, func, body, scope, name, ns, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>` — resolves a simple identifier in a function body, filtering by visibility and (for Java value lookups) excluding methods via `filter_variables` (JLS 6.5.2, 6.5.6.1).
-- `resolve_callee_in_body(db, file_import_map, func, body, scope, name, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>` — resolves a call target using `filter_callable` (JLS 6.5.7.1 method namespace), so fields and locals do not shadow callable methods in Java.
-- `resolve_extension_in_body(db, use_site, name, supertypes, accepts) -> SmallVec<[ResolvedName<'db>; 1]>` — resolves the callee of a Kotlin call: the declarations of the nearest scope that has one the caller's predicate `accepts`, and only those. A refused declaration neither answers nor ends the walk. Inference refuses a value that can't be invoked, a function that doesn't take the arguments, and one that can't take the call's explicit receiver (`SPC-1570`, `K06007`). A lookup with a predicate is answered directly, not from the per-scope memo.
-- `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>` — same tower without visibility filtering, used by `vlie-infer` to report access diagnostics (`J04001`/`K04002`) when the filtered lookup returns empty (`REQ-2530`).
-- `resolve_name_in_class(db, file_import_map, from_file, enclosing, name, ns) -> SmallVec<[ResolvedName<'db>; 1]>` — resolves a simple name outside a body (for example, in annotation element values on a class or member), sharing the exact same enclosing-class (`members_of_enclosing`) and `FileImportMap` resolution steps as `resolve_name_in_body` (omitting only body-local steps) so annotation element-value resolution never drifts from body resolution.
-- `resolve_path(db, file_import_map, func, body, scope, path, supertypes) -> PathResolution<'db>` — resolves multi-segment paths (`a.b.c`) left to right (`REQ-2545`).
+- `resolve_name_in_body(db, file_import_map, func, body, scope, name, ns, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>`
+  — resolves a simple identifier in a function body, filtering by
+  visibility and (for Java value lookups) excluding methods via
+  `filter_variables` (JLS 6.5.2, 6.5.6.1).
+- `resolve_callee_in_body(db, file_import_map, func, body, scope, name, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>`
+  — resolves a call target using `filter_callable` (JLS 6.5.7.1 method
+  namespace), so fields and locals do not shadow callable methods in
+  Java.
+- `resolve_kotlin_call_in_body` uses both namespaces and the
+  applicability predicate for an unqualified call, and the value
+  namespace for explicit-receiver extension lookup. The resolver groups
+  local functions of a name by their written lexical block ranges
+  (`BodySites`) and offers classifiers (including local classes in scope
+  at the call's position) and functions of the same name at one scope
+  level, with constructor applicability supplied by inference
+  (`SPC-0550`). For a call inside a local or anonymous class, the same
+  lexical-block lookup walks the captured bodies, using the class
+  declaration position and retaining each binding's declaring body.
+  Enclosing class levels include declared and inherited nested
+  classifiers alongside callable members.
+- `resolve_extension_in_body(db, use_site, name, supertypes, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
+  — resolves Kotlin extension names for receiver and signature lookup:
+  the declarations of the nearest scope that has one the caller's
+  predicate `accepts`, and only those. A refused declaration neither
+  answers nor ends the walk. Inference refuses a value that can't be
+  invoked, a function that doesn't take the arguments, and one that
+  can't take the call's explicit receiver (`SPC-1570`, `K06007`). A
+  lookup with a predicate is answered directly, not from the per-scope
+  memo.
+- `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>`
+  — same tower without visibility filtering, used by `vlie-infer` to
+  report access diagnostics (`J04001`/`K04002`) when the filtered lookup
+  returns empty (`REQ-2530`).
+- `resolve_name_in_class(db, file_import_map, from_file, enclosing, name, ns) -> SmallVec<[ResolvedName<'db>; 1]>`
+  — resolves a simple name outside a body (for example, in annotation
+  element values on a class or member), sharing the exact same
+  enclosing-class (`members_of_enclosing`) and `FileImportMap`
+  resolution steps as `resolve_name_in_body` (omitting only body-local
+  steps) so annotation element-value resolution never drifts from body
+  resolution.
+- `resolve_path(db, file_import_map, func, body, scope, path, supertypes) -> PathResolution<'db>`
+  — resolves multi-segment paths (`a.b.c`) left to right (`REQ-2545`).
 
 Key entry-point invariants:
 
-- **No `InferenceContext` dependency (`REQ-2500`, `REQ-9300`)**: `resolve_name_in_body`, `resolve_callee_in_body`, `resolve_extension_in_body`, `resolve_name_in_body_any`, and `resolve_path` are plain functions over cached Salsa queries (`function_body`, `file_import_map`, `workspace_type_index`, and the per-scope `scope_answers`), with no `InferenceContext` parameter. Simple-name and structural path resolution depend only on the scope tower, imports, and class members; expression-receiver member access (`foo.bar`) and extension lookup through inferred receivers stay in `vlie-infer` via `PathResolution::NeedsInference`.
-- **Explicit `InnerClassSupertypes` parameter**: Because `vlie-resolve` sits below `vlie-infer`, passing `InnerClassSupertypes` explicitly to `resolve_name_in_body`, `resolve_callee_in_body`, `resolve_extension_in_body`, `resolve_name_in_body_any`, `resolve_path`, and `inner_class_supertype_ids` keeps the Salsa dependency on the creating body's `inference` (via `vlie_infer::InferredSupertypes`) explicit and compile-checked at every call site rather than using a database hook or duplicate partial typer. `WrittenSupertypes` returns empty (no supertype) for a qualified anonymous creation (`AnonymousClassInfo::qualified`), never falling back to resolving `Inner` in the creating class's lexical scope where the simple name could match an unrelated class.
-- **Implicit supertypes of body classes**: `WrittenSupertypes` adds the `java.lang.Enum` of a local enum and the `java.lang.Record` of a local record, which neither writes (JLS 8.9, 8.10), to the types a clause names. The class body of an enum constant extends its own enum, whatever the enum's name resolves to (JLS 8.9.1).
-- **Capture site (`capture_site`)**: A member of a class declared in a body reads the locals in scope at the declaration of the outermost class around it in that body. Name resolution and inference share this scope, so a local declared after the class is not captured.
-- **Captured local (`captured_local`)**: `captured_local(db, func, name) -> Option<CapturedLocal<'db>>` walks the capture sites outward from `func`, innermost body first, and returns the first local `name` in scope at a site, with the body that declares it (`CapturedLocal { owner, binding }`). It reads only lowered bodies and scope trees, never inference. A local of `func`'s own body hides every result, and the caller checks that first. Kotlin flow analysis uses it to tell whether a member body's write names a local of an enclosing body (`K21001`, and the `K17005` capture scan in `SPC-1680`).
-- **Explicit `body: &BodyWithSourceMap<'db>` parameter (`REQ-9107`)**: Every body-resolution entry point taking a `ScopeIdx<'db>` receives the `&BodyWithSourceMap<'db>` whose scope arena minted `scope` rather than re-deriving the body via `vlie_hir::function_body(db, func)`. Every `FunctionLoc` names one body (a Kotlin class's initialization body has `BodyOwner::ClassInit`, so it never shares an address with a member's body), but a caller may also resolve in a body no address lowers, such as the Java field-initializer body constant evaluation builds, whose scopes `function_body(db, func)` would not mint. A scope index is meaningful only in the arena that minted it: the same raw index can name a different scope of another body, so a lookup reads every scope from the passed body alone. The per-scope memo answers a lookup only when the passed body and import map are, by pointer identity, the ones `function_body(db, func)` and `file_import_map(db, file)` return; any other body is answered directly from its own scopes.
-- **Per-scope lookup cost (`REQ-8554`, `REQ-7424`)**: A simple-name lookup in a body never walks the scopes between `scope` and the root. `BodyScopes` carries an index built with the tree at lowering: one depth-first walk numbers each scope as an interval holding exactly the intervals of the scopes it encloses, and per binding name the declaring scopes are kept in walk order, each linked to the nearest declaring scope around it. A name declared in more than one scope also records each walk position where its innermost declaring scope changes, so one binary search over those positions finds the nearest declaring scope around `scope`, whatever the number of sibling declarations closed before it; a name declared once is answered from its single interval. `walk_scope_tower_locals` reads the declaring scopes from there outward, nearest first, and the scopes holding implicit receivers are read the same way. A Java body of `n` sequential locals, whose tree nests `n` declaration scopes, therefore resolves its names in time linear in `n`; the `scope_probes` counter (`vlie-hir`) counts the index positions these searches inspect. JLS 6.3.2 introductions are judged lazily on the passed body (`introduction_in_force`), only for a declaring scope the lookup reaches.
-- **Per-scope answers (`REQ-8554`)**: `resolve_name_in_body`, `resolve_callee_in_body`, and `resolve_name_in_body_any` share one lookup (`resolve/lookup.rs`), parameterized by a `Mode`: `Visible(ns)` filters by visibility, `Any(ns)` does not, and `JavaCallee` keeps only callables (JLS 6.5.7.1). `body_uses(db, func)` (`lru = 128`) lists, per scope, the simple names the body's HIR uses there: each path's first segment and each receiverless call's name. `scope_answers(db, func, scope, mode)` (`lru = 1024`) answers each of those names once for the scope: a local declared in an unconditional scope, or the result of the layers after the anonymous-class chain (implicit receivers, enclosing class members, and the import map), together with whether a conditional `Pattern` scope declares the name. A lookup reads its name's answer and then, at the use, judges a conditional local with `introduction_in_force` and consults the anonymous and local class chain with the caller's `InnerClassSupertypes`, which outranks the memoized layers; a name the HIR does not use there, such as a synthesized one, is answered directly. Memo entries are bounded by the uses per scope, not by the occurrences of a name, and repeated occurrences of a name in a scope cost one lookup of the layers after the locals, which the `nonlocal_lookups` counter counts. Both queries carry `unsafe(non_salsa_values)`, because their keys and values hold `la_arena` scope and binding indices; they compare structurally so Salsa backdates an unchanged answer. Neither reaches inference, so they never sit on a query cycle.
+- **No `InferenceContext` dependency (`REQ-2500`, `REQ-9300`)**:
+  `resolve_name_in_body`, `resolve_callee_in_body`,
+  `resolve_extension_in_body`, `resolve_name_in_body_any`, and
+  `resolve_path` are plain functions over cached Salsa queries
+  (`function_body`, `file_import_map`, `workspace_type_index`, and the
+  per-scope `scope_answers`), with no `InferenceContext` parameter.
+  Simple-name and structural path resolution depend only on the scope
+  tower, imports, and class members; expression-receiver member access
+  (`foo.bar`) and extension lookup through inferred receivers stay in
+  `vlie-infer` via `PathResolution::NeedsInference`.
+- **Explicit `InnerClassSupertypes` parameter**: Because `vlie-resolve`
+  sits below `vlie-infer`, passing `InnerClassSupertypes` explicitly to
+  `resolve_name_in_body`, `resolve_callee_in_body`,
+  `resolve_extension_in_body`, `resolve_name_in_body_any`,
+  `resolve_path`, and `inner_class_supertype_ids` keeps the Salsa
+  dependency on the creating body's `inference` (via
+  `vlie_infer::InferredSupertypes`) explicit and compile-checked at
+  every call site rather than using a database hook or duplicate partial
+  typer. `WrittenSupertypes` returns empty (no supertype) for a
+  qualified anonymous creation (`AnonymousClassInfo::qualified`), never
+  falling back to resolving `Inner` in the creating class's lexical
+  scope where the simple name could match an unrelated class.
+- **Implicit supertypes of body classes**: `WrittenSupertypes` adds the
+  `java.lang.Enum` of a local enum and the `java.lang.Record` of a local
+  record, which neither writes (JLS 8.9, 8.10), to the types a clause
+  names. The class body of an enum constant extends its own enum,
+  whatever the enum's name resolves to (JLS 8.9.1).
+- **Capture site (`capture_site`)**: A member of a class declared in a
+  body reads the locals in scope at the declaration of the outermost
+  class around it in that body. Name resolution and inference share this
+  scope, so a local declared after the class is not captured.
+- **Captured local (`captured_local`)**:
+  `captured_local(db, func, name) -> Option<CapturedLocal<'db>>` walks
+  the capture sites outward from `func`, innermost body first, and
+  returns the first local `name` in scope at a site, with the body that
+  declares it (`CapturedLocal { owner, binding }`). It reads only
+  lowered bodies and scope trees, never inference. A local of `func`'s
+  own body hides every result, and the caller checks that first. Kotlin
+  flow analysis uses it to tell whether a member body's write names a
+  local of an enclosing body (`K21001`, and the `K17005` capture scan in
+  `SPC-1680`).
+- **Explicit `body: &BodyWithSourceMap<'db>` parameter (`REQ-9107`)**:
+  Every body-resolution entry point taking a `ScopeIdx<'db>` receives
+  the `&BodyWithSourceMap<'db>` whose scope arena minted `scope` rather
+  than re-deriving the body via `vlie_hir::function_body(db, func)`.
+  Every `FunctionLoc` names one body (a Kotlin class's initialization
+  body has `BodyOwner::ClassInit`, so it never shares an address with a
+  member's body), but a caller may also resolve in a body no address
+  lowers, such as the Java field-initializer body constant evaluation
+  builds, whose scopes `function_body(db, func)` would not mint. A scope
+  index is meaningful only in the arena that minted it: the same raw
+  index can name a different scope of another body, so a lookup reads
+  every scope from the passed body alone. The per-scope memo answers a
+  lookup only when the passed body and import map are, by pointer
+  identity, the ones `function_body(db, func)` and
+  `file_import_map(db, file)` return; any other body is answered
+  directly from its own scopes. Kotlin call lookup reads the indexed
+  lexical-block ranges only for the tracked body whose binding and class
+  IDs index them.
+- **Per-scope lookup cost (`REQ-8554`, `REQ-7424`)**: A simple-name
+  lookup in a body never walks the scopes between `scope` and the root.
+  `BodyScopes` carries an index built with the tree at lowering: one
+  depth-first walk numbers each scope as an interval holding exactly the
+  intervals of the scopes it encloses, and per binding name the
+  declaring scopes are kept in walk order, each linked to the nearest
+  declaring scope around it. A name declared in more than one scope also
+  records each walk position where its innermost declaring scope
+  changes, so one binary search over those positions finds the nearest
+  declaring scope around `scope`, whatever the number of sibling
+  declarations closed before it; a name declared once is answered from
+  its single interval. `walk_scope_tower_locals` reads the declaring
+  scopes from there outward, nearest first, and the scopes holding
+  implicit receivers are read the same way. A Java body of `n`
+  sequential locals, whose tree nests `n` declaration scopes, therefore
+  resolves its names in time linear in `n`; the `scope_probes` counter
+  (`vlie-hir`) counts the index positions these searches inspect. JLS
+  6.3.2 introductions are judged lazily on the passed body
+  (`introduction_in_force`), only for a declaring scope the lookup
+  reaches.
+- **Per-scope answers (`REQ-8554`)**: `resolve_name_in_body`,
+  `resolve_callee_in_body`, and `resolve_name_in_body_any` share one
+  lookup (`resolve/lookup.rs`), parameterized by a `Mode`: `Visible(ns)`
+  filters by visibility, `Any(ns)` does not, and `JavaCallee` keeps only
+  callables (JLS 6.5.7.1). `body_uses(db, func)` (`lru = 128`) lists,
+  per scope, the simple names the body's HIR uses there: each path's
+  first segment and each receiverless call's name.
+  `scope_answers(db, func, scope, mode)` (`lru = 1024`) answers each of
+  those names once for the scope: a local declared in an unconditional
+  scope, or the result of the layers after the anonymous-class chain
+  (implicit receivers, enclosing class members, and the import map),
+  together with whether a conditional `Pattern` scope declares the name.
+  A lookup reads its name's answer and then, at the use, judges a
+  conditional local with `introduction_in_force` and consults the
+  anonymous and local class chain with the caller's
+  `InnerClassSupertypes`, which outranks the memoized layers; a name the
+  HIR does not use there, such as a synthesized one, is answered
+  directly. Memo entries are bounded by the uses per scope, not by the
+  occurrences of a name, and repeated occurrences of a name in a scope
+  cost one lookup of the layers after the locals, which the
+  `nonlocal_lookups` counter counts. Both queries carry
+  `unsafe(non_salsa_values)`, because their keys and values hold
+  `la_arena` scope and binding indices; they compare structurally so
+  Salsa backdates an unchanged answer. Neither reaches inference, so
+  they never sit on a query cycle.
 
 #### Resolution priority order
 
-For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`, `REQ-2519`, `REQ-7342`–`REQ-7344`, `REQ-7511`, `REQ-8364`, `REQ-8371`):
+For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
+`REQ-2519`, `REQ-7342`–`REQ-7344`, `REQ-7511`, `REQ-8364`, `REQ-8371`):
 
-1. **Local bindings and parameters** (`walk_scope_tower_locals`): Reads the scopes that are `scope` or enclose it and declare the name, nearest first, from the `BodyScopes` name index; a later binding in a scope shadows an earlier one, and a conditional `Pattern` scope counts only where `introduction_in_force` holds.
-2. **Anonymous and local class chain** (`anonymous_class_scope`): If `func` belongs to a local or anonymous class declared inside a creating method, walks each nested body-local class layer (own members, then inherited members via `InnerClassSupertypes`), then captured locals (`ResolvedName::Captured`) from the creating body outward. In Kotlin the captured locals of every body around come before the members of these classes, of implicit receivers and of enclosing classes (`captured`), as kotlinc orders them (REQ-6912), and completion lists them in that order (`resolve/visible_names.rs`). The resolver and Java inference share `class_layers` so both visit member classes of local and anonymous classes in the same order. Inference checks the selected member against the nearest class that declares or inherits it and reports a missing instance across a static boundary (`SPC-1160`).
-3. **Kotlin implicit receivers** (`walk_implicit_receivers`, guarded by Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Searches the receivers the function's declaration gives, `compute_static_receivers`: the extension receiver with the members its type inherits, then the enclosing class's dispatch receiver, whose inherited members the next step finds. Each receiver layer is filtered by the caller's acceptance predicate before lookup decides whether to continue outward. Tracks accumulated `@DslMarker` annotations (`dsl_markers_of`) and skips outer receivers sharing a marker (`REQ-2524`–`REQ-2526`). The receivers of function literals are known only to inference, which applies the same markers to them and to the receivers around them (`SPC-0560`).
-4. **Enclosing class members** (`enclosing_class_members`): Walks enclosing classes innermost-first through `members_over_type_closure` (own and inherited members, visibility-filtered). For a Kotlin file each class is followed by its companion object, whose own and inherited members a simple name in the class reaches.
-5. **Explicit imports** (`file_import_map.explicit`): Matches single-type, aliased, static-member, and Kotlin top-level imports. In Kotlin, explicit imports outrank the caller's own file's top-level declarations per kotlinc's priority order (`REQ-6045, REQ-6046`).
-6. **Same-package declarations**: In Kotlin and Kotlin script files, checks own-file top-level declarations (`own_file_top_level_names`, which reads a Kotlin script's property as `ResolvedName::ScriptProperty`, since a script has no file facade) and package-wide Kotlin source top-level members, extensions among them, via `source_package_members` (`resolve/kotlin_scopes.rs`, returning `ResolvedName::TopLevelFn` for source top-level functions to avoid a facade branch in call paths, and `ResolvedName::Member { owner: facade, member_index }` for source top-level properties so inference types them through the facade's item), plus same-package types via `ScopedTypeIndex` and classpath. A declaration private to another file or internal to a module the file is no friend of drops out of the scope while a visible one of the name remains, so a call binds an extension of another file rather than another file's private function; when every candidate is hidden, the unfiltered lookup binds them and inference reports `K04002`. A call through a receiver does the same with the extensions that take the receiver, when the receiver has no member of the name (`resolve_extension_in_body_any`), so another file's private extension or one internal to a module the file is no friend of reports `K04002`. Every function of the name in one scope is a candidate of the same rank, and inference keeps the extensions whose receiver fits (`SPC-0540`); a scope none of whose candidates the call can take leaves it to the next scope, so a package extension that doesn't fit hides no default import. In Java, checks same-package types.
-7. **On-demand, implicit, and module imports**: Searches `file_import_map.on_demand` (user star imports, static star imports, and language implicit imports), followed by `file_import_map.module_on_demand`:
+1. **Local bindings and parameters** (`walk_scope_tower_locals`): Reads
+   the scopes that are `scope` or enclose it and declare the name,
+   nearest first, from the `BodyScopes` name index; a later binding in a
+   scope shadows an earlier one, and a conditional `Pattern` scope
+   counts only where `introduction_in_force` holds.
+2. **Anonymous and local class chain** (`anonymous_class_scope`): If
+   `func` belongs to a local or anonymous class declared inside a
+   creating method, walks each nested body-local class layer (own
+   members, then inherited members via `InnerClassSupertypes`), then
+   captured locals (`ResolvedName::Captured`) from the creating body
+   outward. In Kotlin the captured locals of every body around come
+   before the members of these classes, of implicit receivers and of
+   enclosing classes (`captured`), as kotlinc orders them (REQ-6912),
+   and completion lists them in that order (`resolve/visible_names.rs`).
+   The resolver and Java inference share `class_layers` so both visit
+   member classes of local and anonymous classes in the same order.
+   Inference checks the selected member against the nearest class that
+   declares or inherits it and reports a missing instance across a
+   static boundary (`SPC-1160`).
+3. **Kotlin implicit receivers** (`walk_implicit_receivers`, guarded by
+   Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Searches
+   the receivers the function's declaration gives,
+   `compute_static_receivers`: the extension receiver with the members
+   its type inherits, then the enclosing class's dispatch receiver,
+   whose inherited members the next step finds. Each receiver layer is
+   filtered by the caller's acceptance predicate before lookup decides
+   whether to continue outward. Tracks accumulated `@DslMarker`
+   annotations (`dsl_markers_of`) and skips outer receivers sharing a
+   marker (`REQ-2524`–`REQ-2526`). The receivers of function literals
+   are known only to inference, which applies the same markers to them
+   and to the receivers around them (`SPC-0560`).
+4. **Enclosing class members** (`enclosing_class_members`): Walks
+   enclosing classes innermost-first through `members_over_type_closure`
+   (own and inherited members, visibility-filtered). For a Kotlin file
+   each class is followed by its companion object, whose own and
+   inherited members a simple name in the class reaches.
+5. **Explicit imports** (`file_import_map.explicit`): Matches
+   single-type, aliased, static-member, and Kotlin top-level imports. In
+   Kotlin, explicit imports outrank the caller's own file's top-level
+   declarations per kotlinc's priority order (`REQ-6045, REQ-6046`).
+6. **Same-package declarations**: In Kotlin and Kotlin script files,
+   checks own-file top-level declarations (`own_file_top_level_names`,
+   which reads a Kotlin script's property as
+   `ResolvedName::ScriptProperty`, since a script has no file facade)
+   and package-wide Kotlin source top-level members, extensions among
+   them, via `source_package_members` (`resolve/kotlin_scopes.rs`,
+   returning `ResolvedName::TopLevelFn` for source top-level functions
+   to avoid a facade branch in call paths, and
+   `ResolvedName::Member { owner: facade, member_index }` for source
+   top-level properties so inference types them through the facade's
+   item), plus same-package types via `ScopedTypeIndex` and classpath. A
+   declaration private to another file or internal to a module the file
+   is no friend of drops out of the scope while a visible one of the
+   name remains, so a call binds an extension of another file rather
+   than another file's private function; when every candidate is hidden,
+   the unfiltered lookup binds them and inference reports `K04002`. A
+   call through a receiver does the same with the extensions that take
+   the receiver, when the receiver has no member of the name
+   (`resolve_extension_in_body_any`), so another file's private
+   extension or one internal to a module the file is no friend of
+   reports `K04002`. Every function of the name in one scope is a
+   candidate of the same rank, and inference keeps the extensions whose
+   receiver and arguments fit (`SPC-0550`); a scope none of whose
+   candidates the call can take leaves it to the next scope, so a
+   package extension that doesn't fit hides no default import. In Java,
+   checks same-package types.
+7. **On-demand, implicit, and module imports**: Searches
+   `file_import_map.on_demand` (user star imports, static star imports,
+   and language implicit imports), followed by
+   `file_import_map.module_on_demand`:
 
-- Across `file_import_map.on_demand`, `resolve_name_on_demand` accumulates methods from all `StarImportSource::Static` (and non-Java `StarImportSource::Type`) entries into one overload candidate set (`REQ-2512`), matching JLS 7.5.4 / 15.12.1. Fields and Kotlin star-imported types return on the first matching star import in search order (`REQ-9304`); with visibility enforced, a star-imported type the file cannot access is passed over rather than answering. Clashing Java types across on-demand imports are rejected as ambiguous (`J06003`).
-- For Kotlin and KotlinScript files, the `StarImportSource::Package` arm of `resolve_name_on_demand` queries `vlie_def::classpath_package_member` (`crates/vlie-def/src/decl_queries.rs`) to resolve compiled top-level functions and properties (such as `kotlin.StandardKt`'s `-Xmultifile-parts-inherit` `k = 5` parts declaring `apply`, `let`, and `run`, `REQ-2515`). Lookup accepts only classes marked as Kotlin file facades (`is_kotlin_file_facade`, `@Metadata` container kind `k` in `{2, 4, 5}`) and never returns `public static` members of ordinary Java classes (`REQ-2516`), preventing unrelated Java utility methods in star-imported or implicitly imported packages (such as `java.lang.*`) from answering unqualified Kotlin calls.
+- Across `file_import_map.on_demand`, `resolve_name_on_demand`
+  accumulates methods from all `StarImportSource::Static` (and non-Java
+  `StarImportSource::Type`) entries into one overload candidate set
+  (`REQ-2512`), matching JLS 7.5.4 / 15.12.1. Fields and Kotlin
+  star-imported types return on the first matching star import in search
+  order (`REQ-9304`); with visibility enforced, a star-imported type the
+  file cannot access is passed over rather than answering. Clashing Java
+  types across on-demand imports are rejected as ambiguous (`J06003`).
+- For Kotlin and KotlinScript files, the `StarImportSource::Package` arm
+  of `resolve_name_on_demand` queries
+  `vlie_def::classpath_package_member`
+  (`crates/vlie-def/src/decl_queries.rs`) to resolve compiled top-level
+  functions and properties (such as `kotlin.StandardKt`'s
+  `-Xmultifile-parts-inherit` `k = 5` parts declaring `apply`, `let`,
+  and `run`, `REQ-2515`). Lookup accepts only classes marked as Kotlin
+  file facades (`is_kotlin_file_facade`, `@Metadata` container kind `k`
+  in `{2, 4, 5}`) and never returns `public static` members of ordinary
+  Java classes (`REQ-2516`), preventing unrelated Java utility methods
+  in star-imported or implicitly imported packages (such as
+  `java.lang.*`) from answering unqualified Kotlin calls.
 
 #### Multi-segment path resolution (`resolve_path`)
 
-1. Resolves segment 0 with `resolve_name_in_body(..., Namespace::Both, supertypes)` and follows the **first** candidate.
-2. For each remaining segment, `resolve_path` classifies directly by matching on the previous segment's `ResolvedName` rather than maintaining a separate `PathClassification` enum, because `ResolvedName`'s variants already distinguish packages, types, values, and `Error` (`REQ-2545`):
+1. Resolves segment 0 with
+   `resolve_name_in_body(..., Namespace::Both, supertypes)` and follows
+   the **first** candidate.
+2. For each remaining segment, `resolve_path` classifies directly by
+   matching on the previous segment's `ResolvedName` rather than
+   maintaining a separate `PathClassification` enum, because
+   `ResolvedName`'s variants already distinguish packages, types,
+   values, and `Error` (`REQ-2545`):
 
-- `Package(pkg)`: checks `ScopedTypeIndex::lookup(&pkg, seg)` for a type; otherwise extends the package prefix.
-- `Type(type_id)`: looks up the first visible member matching `seg` via `type_decl_from` (nested-type segments in `Expr::Path` are resolved by `vlie-infer` via `vlie_def::resolve_nested_type`).
-- `Local` / `Captured` / `Member` / `Extension` / `ScriptProperty` / `TopLevelFn`: returns `PathResolution::NeedsInference` with the resolved prefix and remaining segments.
+- `Package(pkg)`: checks `ScopedTypeIndex::lookup(&pkg, seg)` for a
+  type; otherwise extends the package prefix.
+- `Type(type_id)`: looks up the first visible member matching `seg` via
+  `type_decl_from` (nested-type segments in `Expr::Path` are resolved by
+  `vlie-infer` via `vlie_def::resolve_nested_type`).
+- `Local` / `Captured` / `Member` / `Extension` / `ScriptProperty` /
+  `TopLevelFn`: returns `PathResolution::NeedsInference` with the
+  resolved prefix and remaining segments.
 - `Error`: returns `PathResolution::Unresolved`.
 
-Adding a `ResolvedName` variant requires updating `resolve_path`'s match arms.
+Adding a `ResolvedName` variant requires updating `resolve_path`'s match
+arms.
 
 #### Type reference resolution (`receivers.rs`)
 
-- **Java simple-type-name shadowing order (JLS 6.4.1, 6.5.5.1)**: Local classes and type parameters -> declared and inherited member types of enclosing classes innermost-first -> single-type imports and the compilation unit's own top-level types -> other same-package top-level types -> type-import-on-demand (including implicit `import java.lang.*;`) -> module-import-on-demand. Per JLS 7.3, implicit `java.lang.*` shares the on-demand tier with user star imports, so `import q.*;` with public `q.String` clashes with `java.lang.String` at use sites (while a single-type import, own-package type, or enclosing member type shadows both) and never errors at the import declaration (JLS 7.5.2).
-- **`resolve_type_ref_to_id(db, file_import_map, type_ref)`**: Handles `TypeRef::Named` (simple or qualified). Qualified paths try (1) `resolve_type_id_from(package, name)`, (2) resolving the first qualifier segment via `resolve_type_ref_to_id` and walking `vlie_def::resolve_nested_type_in`, and (3) `resolve_nested_type_path`. Unqualified names check explicit imports, same-package types, Kotlin builtins (`kotlin_builtin_type_id`, before implicit `java.lang.*` so `String` resolves to `kotlin.String`), and `on_demand_types`.
-- **`resolve_type_ref_to_id_in_class_scope(db, file_import_map, type_ref, enclosing_class_path)`** and **`resolve_type_ref_in_class(db, owner, type_ref)`**: Check declared and inherited member types along `enclosing_class_path` innermost-first (`enclosing_member_types`, `REQ-9727`), supporting qualified starts (`Ingredient.Item`) before falling back to `resolve_type_ref_to_id`. `enclosing_member_type_is_ambiguous` detects a simple member-type name inherited from two distinct supertypes (JLS 8.5, `J06003`).
-- **`resolve_supertype_ref(db, owner, type_ref)`** and **`SemanticContext::enclosing_class_path`** (`crates/vlie-analysis/src/semantic.rs`): Strip `owner` itself from `enclosing_class_path` for Java `extends` and `implements` clauses (JLS 6.3, 8.1.4—a class's own member types are not in scope in its header, so `class X extends D { class D {} }` resolves `D` outside `X`), while keeping `owner` in scope for its `permits` clause and body (`REQ-2518`).
-- **Kotlin top-level and library type aliases (`vlie-def/src/type_aliases.rs`, `REQ-5854`)**: A simple name is looked up scope by scope in the order the file sees names: its named imports, its package, Kotlin's builtins, its star imports, then the default imports (`type_alias_in_file`). In each scope a class is taken before an alias, and the first scope that holds either decides, so an alias in a nearer scope hides a class in a later one. A source alias is a `TypeAliasLoc::Source`, and a private one is found only in its own file. An alias in the metadata of a classpath file facade, such as `kotlin.collections.ArrayList`, is a `TypeAliasLoc::Library`, which `type_alias_decl` reads as its type parameters and the type it expands to, every name qualified. `expand_type_alias` substitutes a use's type arguments into that type and keeps the use's nullability, and `vlie-infer` resolves the expansion in place of the reference, so a member use, a supertype and a type argument written through an alias behave as the aliased type does.
-- **Kotlin package type aliases**. The module tables read each Kotlin source's `file_top_levels` result. When the file has a matching archive, the per-file query reads the archived item tree in place and loads no tree; otherwise it reads the live declarations. The projection holds the package and each alias's name, visibility and declaration index, so body edits leave the module tables memoized. Name resolution reads the selected alias declaration from its file and declaration index.
-- **Kotlin nested type aliases (`vlie-def/src/type_aliases.rs`, `REQ-6953`)**: A `typealias` declared in a class is a classifier of that class, `TypeAliasLoc::Member`. A simple name asks each enclosing class innermost first (`enclosing_type_alias`), and each class for its own classifiers, those of its superclasses, and those of its own companion object (`classifier_in_class`); a class or type parameter found nearer hides an alias further out. An interface passes no classifier on to its subtypes. A qualified name (`C.P`, `qualified_type_alias`) finds only an alias that `C` declares, and an alias qualifies no nested class. An import names an alias as `import a.C.P` or through `import a.C.*`. The class an alias expands to is what a constructor call (`P(1)`, `C.P(1)`) and a class literal of the alias name, which `vlie-infer` reads with `qualified_nested_class` and `member_alias_in_body` (`walk/resolve.rs`).
-- **On-demand ambiguity (`on_demand_types`)**. Java collects every distinct accessible match for `name` across `on_demand`. Only when that tier yields no match does it search `module_on_demand`. For multiple distinct matches in the winning tier, `resolve_type_ref_to_id` returns `None` and the use site reports `J06003` (`REQ-9728`). Kotlin takes the first match in priority order (`REQ-9304`).
+- **Java simple-type-name shadowing order (JLS 6.4.1, 6.5.5.1)**: Local
+  classes and type parameters -> declared and inherited member types of
+  enclosing classes innermost-first -> single-type imports and the
+  compilation unit's own top-level types -> other same-package top-level
+  types -> type-import-on-demand (including implicit
+  `import java.lang.*;`) -> module-import-on-demand. Per JLS 7.3,
+  implicit `java.lang.*` shares the on-demand tier with user star
+  imports, so `import q.*;` with public `q.String` clashes with
+  `java.lang.String` at use sites (while a single-type import,
+  own-package type, or enclosing member type shadows both) and never
+  errors at the import declaration (JLS 7.5.2).
+- **`resolve_type_ref_to_id(db, file_import_map, type_ref)`**: Handles
+  `TypeRef::Named` (simple or qualified). Qualified paths try (1)
+  `resolve_type_id_from(package, name)`, (2) resolving the first
+  qualifier segment via `resolve_type_ref_to_id` and walking
+  `vlie_def::resolve_nested_type_in`, and (3)
+  `resolve_nested_type_path`. Unqualified names check explicit imports,
+  same-package types, Kotlin builtins (`kotlin_builtin_type_id`, before
+  implicit `java.lang.*` so `String` resolves to `kotlin.String`), and
+  `on_demand_types`.
+- **`resolve_type_ref_to_id_in_class_scope(db, file_import_map, type_ref, enclosing_class_path)`**
+  and **`resolve_type_ref_in_class(db, owner, type_ref)`**: Check
+  declared and inherited member types along `enclosing_class_path`
+  innermost-first (`enclosing_member_types`, `REQ-9727`), supporting
+  qualified starts (`Ingredient.Item`) before falling back to
+  `resolve_type_ref_to_id`. `enclosing_member_type_is_ambiguous` detects
+  a simple member-type name inherited from two distinct supertypes (JLS
+  8.5, `J06003`).
+- **`resolve_supertype_ref(db, owner, type_ref)`** and
+  **`SemanticContext::enclosing_class_path`**
+  (`crates/vlie-analysis/src/semantic.rs`): Strip `owner` itself from
+  `enclosing_class_path` for Java `extends` and `implements` clauses
+  (JLS 6.3, 8.1.4—a class's own member types are not in scope in its
+  header, so `class X extends D { class D {} }` resolves `D` outside
+  `X`), while keeping `owner` in scope for its `permits` clause and body
+  (`REQ-2518`).
+- **Kotlin top-level and library type aliases
+  (`vlie-def/src/type_aliases.rs`, `REQ-5854`)**: A simple name is
+  looked up scope by scope in the order the file sees names: its named
+  imports, its package, Kotlin's builtins, its star imports, then the
+  default imports (`type_alias_in_file`). In each scope a class is taken
+  before an alias, and the first scope that holds either decides, so an
+  alias in a nearer scope hides a class in a later one. A source alias
+  is a `TypeAliasLoc::Source`, and a private one is found only in its
+  own file. An alias in the metadata of a classpath file facade, such as
+  `kotlin.collections.ArrayList`, is a `TypeAliasLoc::Library`, which
+  `type_alias_decl` reads as its type parameters and the type it expands
+  to, every name qualified. `expand_type_alias` substitutes a use's type
+  arguments into that type and keeps the use's nullability, and
+  `vlie-infer` resolves the expansion in place of the reference, so a
+  member use, a supertype and a type argument written through an alias
+  behave as the aliased type does.
+- **Kotlin package type aliases**. The module tables read each Kotlin
+  source's `file_top_levels` result. When the file has a matching
+  archive, the per-file query reads the archived item tree in place and
+  loads no tree; otherwise it reads the live declarations. The
+  projection holds the package and each alias's name, visibility and
+  declaration index, so body edits leave the module tables memoized.
+  Name resolution reads the selected alias declaration from its file and
+  declaration index.
+- **Kotlin nested type aliases (`vlie-def/src/type_aliases.rs`,
+  `REQ-6953`)**: A `typealias` declared in a class is a classifier of
+  that class, `TypeAliasLoc::Member`. A simple name asks each enclosing
+  class innermost first (`enclosing_type_alias`), and each class for its
+  own classifiers, those of its superclasses, and those of its own
+  companion object (`classifier_in_class`); a class or type parameter
+  found nearer hides an alias further out. An interface passes no
+  classifier on to its subtypes. A qualified name (`C.P`,
+  `qualified_type_alias`) finds only an alias that `C` declares, and an
+  alias qualifies no nested class. An import names an alias as
+  `import a.C.P` or through `import a.C.*`. The class an alias expands
+  to is what a constructor call (`P(1)`, `C.P(1)`) and a class literal
+  of the alias name, which `vlie-infer` reads with
+  `qualified_nested_class` and `member_alias_in_body`
+  (`walk/resolve.rs`).
+- **On-demand ambiguity (`on_demand_types`)**. Java collects every
+  distinct accessible match for `name` across `on_demand`. Only when
+  that tier yields no match does it search `module_on_demand`. For
+  multiple distinct matches in the winning tier,
+  `resolve_type_ref_to_id` returns `None` and the use site reports
+  `J06003` (`REQ-9728`). Kotlin takes the first match in priority order
+  (`REQ-9304`).
 
 #### Member closure and shadowing (`members_over_type_closure`)
 
-`members_over_type_closure_keyed` performs a breadth-first walk over `owner` and its transitive supertypes:
+`members_over_type_closure_keyed` performs a breadth-first walk over
+`owner` and its transitive supertypes:
 
-- Tracks methods and fields/properties in separate `MemberNamespace` buckets so a subclass method never shadows an inherited field of the same name (JLS 6.5.6.1).
-- Deduplicates methods by `(arity, trailing_vararg, erased_param_keys)` (`REQ-2522`, `REQ-2523`), falling back to name-only shadowing when signatures are unavailable and keeping distinct overloads from both `owner` and supertypes. Both the source item-tree walk (`member_arity`) and bytecode stub walk (`bytecode_member_arity`) call one shared `erased_param_key` so override pairs straddling the source/bytecode boundary produce identical shapes and avoid spurious `J11006` ambiguity. Method type variables erase to their first declared bound (or `java.lang.Object` when unbounded), never their written name; class type parameters substitute through `extends`/`implements` type arguments along the walk (`supertype_edges_of`), falling back to their first declared bound or `java.lang.Object` when free. Class parameters key by canonical qualified name (`ParamKeys::Resolved`) in normal lookup to prevent collapsing same-simple-name nested types, and by written simple name (`ParamKeys::Written`) during `file_import_map` static-import resolution to avoid Salsa cycles between mutually importing files. This erasure key governs lookup shadowing (JLS 8.4.2), not full override-equivalence diagnostics.
-- Applies Java field hiding (JLS 8.3) per path: a supertype declaring a field of `name` hides fields of that name on its own supertype paths whatever its access (including `private`), while non-hiding supertype paths (such as a sibling interface) yield accessible fields and, when none do, simple-name resolution falls through to enclosing classes (`REQ-6842`).
-- Excludes interface `static` methods from inheritance (`is_inherited`, JLS 8.4.8, 9.4.1) and excludes supertype `private` members when `enforce_visibility` is enabled (JLS 8.2).
-- Lets a `public` concrete superclass method override and evict a shallower interface method of the same erased signature (JLS 8.4.8).
+- Tracks methods and fields/properties in separate `MemberNamespace`
+  buckets so a subclass method never shadows an inherited field of the
+  same name (JLS 6.5.6.1).
+- Deduplicates methods by `(arity, trailing_vararg, erased_param_keys)`
+  (`REQ-2522`, `REQ-2523`), falling back to name-only shadowing when
+  signatures are unavailable and keeping distinct overloads from both
+  `owner` and supertypes. Both the source item-tree walk
+  (`member_arity`) and bytecode stub walk (`bytecode_member_arity`) call
+  one shared `erased_param_key` so override pairs straddling the
+  source/bytecode boundary produce identical shapes and avoid spurious
+  `J11006` ambiguity. Method type variables erase to their first
+  declared bound (or `java.lang.Object` when unbounded), never their
+  written name; class type parameters substitute through
+  `extends`/`implements` type arguments along the walk
+  (`supertype_edges_of`), falling back to their first declared bound or
+  `java.lang.Object` when free. Class parameters key by canonical
+  qualified name (`ParamKeys::Resolved`) in normal lookup to prevent
+  collapsing same-simple-name nested types, and by written simple name
+  (`ParamKeys::Written`) during `file_import_map` static-import
+  resolution to avoid Salsa cycles between mutually importing files.
+  This erasure key governs lookup shadowing (JLS 8.4.2), not full
+  override-equivalence diagnostics.
+- Applies Java field hiding (JLS 8.3) per path: a supertype declaring a
+  field of `name` hides fields of that name on its own supertype paths
+  whatever its access (including `private`), while non-hiding supertype
+  paths (such as a sibling interface) yield accessible fields and, when
+  none do, simple-name resolution falls through to enclosing classes
+  (`REQ-6842`).
+- Excludes interface `static` methods from inheritance (`is_inherited`,
+  JLS 8.4.8, 9.4.1) and excludes supertype `private` members when
+  `enforce_visibility` is enabled (JLS 8.2).
+- Lets a `public` concrete superclass method override and evict a
+  shallower interface method of the same erased signature (JLS 8.4.8).
 
 #### Visibility and resolve-then-flag
 
-`is_visible(db, visibility, decl_file, decl_package, from_file, from_package)` (`crates/vlie-resolve/src/resolve/shared.rs`, `REQ-2527`) filters candidates at steps 2–7 and in `resolve_path`:
+`is_visible(db, visibility, decl_file, decl_package, from_file, from_package)`
+(`crates/vlie-resolve/src/resolve/shared.rs`, `REQ-2527`) filters
+candidates at steps 2–7 and in `resolve_path`:
 
 | Visibility       | `is_visible` result            | Enforcement                                                                                                                                                                                                                                                                       |
 | ---------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -355,33 +1042,129 @@ Adding a `ResolvedName` variant requires updating `resolve_path`'s match arms.
 | `PackagePrivate` | `decl_package == from_package` | Same package                                                                                                                                                                                                                                                                      |
 | `Private`        | `decl_file == from_file`       | Same file; Java same-file cross-class `private` checks (JLS 6.6.1) enforced in `vlie-infer/src/walk/resolve.rs` (`java_private_denied`) and `vlie-analysis`                                                                                                                       |
 
-- **Two-walk resolve-then-flag design**: `FileImportMap` does not filter visibility when building imports (except reporting `K04002` on Kotlin imports of another file's `private` top-level declaration). `resolve_name_in_body` and `resolve_name_in_body_any` share one lookup (`Lookup` with `Mode::Visible` or `Mode::Any`), memoized per mode. Returning `SmallVec<[ResolvedName<'db>; 1]>` plus retrying unfiltered via `resolve_name_in_body_any` when the filtered lookup returns empty emits `J04001`/`K04002` in the accessing file's language (`REQ-2530`, `REQ-2534`) without forcing every happy-path caller to unpack a wrapper enum or causing `Option::None` propagation cascades. Running the filtered tower first is required so invisible candidates at earlier steps fall through to visible candidates at later steps; every genuinely unresolved bare name pays a second full tower walk, and any single-walk optimization must return both the visible hit and the first filtered-out candidate without altering fall-through order.
-- **Inaccessible type references (`J04006`/`K04004`, `REQ-4305`–`REQ-2533`)**: In dotted qualifier chains, `classify_qualifier` and `kotlin_classify_qualifier` (`crates/vlie-infer/src/walk/resolve.rs`) call `report_inaccessible_type` (`J04006`/`K04004`) only for non-leading segments and stop at the first segment resolving to a type (and `infer_field_access`'s `qualifier_prefix_package` recovery does not re-check visibility). The leading segment is left unreported by the qualifier walk because `infer_path`'s bare-type fallback (`resolve_name_as_type_id` -> `report_inaccessible_type`) classifies that single-segment base; changes to either path must preserve this split so leading segments are neither dropped nor double-reported (`REQ-2533`).
+- **Two-walk resolve-then-flag design**: `FileImportMap` does not filter
+  visibility when building imports (except reporting `K04002` on Kotlin
+  imports of another file's `private` top-level declaration).
+  `resolve_name_in_body` and `resolve_name_in_body_any` share one lookup
+  (`Lookup` with `Mode::Visible` or `Mode::Any`), memoized per mode.
+  Returning `SmallVec<[ResolvedName<'db>; 1]>` plus retrying unfiltered
+  via `resolve_name_in_body_any` when the filtered lookup returns empty
+  emits `J04001`/`K04002` in the accessing file's language (`REQ-2530`,
+  `REQ-2534`) without forcing every happy-path caller to unpack a
+  wrapper enum or causing `Option::None` propagation cascades. Running
+  the filtered tower first is required so invisible candidates at
+  earlier steps fall through to visible candidates at later steps; every
+  genuinely unresolved bare name pays a second full tower walk, and any
+  single-walk optimization must return both the visible hit and the
+  first filtered-out candidate without altering fall-through order.
+- **Inaccessible type references (`J04006`/`K04004`,
+  `REQ-4305`–`REQ-2533`)**: In dotted qualifier chains,
+  `classify_qualifier` and `kotlin_classify_qualifier`
+  (`crates/vlie-infer/src/walk/resolve.rs`) call
+  `report_inaccessible_type` (`J04006`/`K04004`) only for non-leading
+  segments and stop at the first segment resolving to a type (and
+  `infer_field_access`'s `qualifier_prefix_package` recovery does not
+  re-check visibility). The leading segment is left unreported by the
+  qualifier walk because `infer_path`'s bare-type fallback
+  (`resolve_name_as_type_id` -> `report_inaccessible_type`) classifies
+  that single-segment base; changes to either path must preserve this
+  split so leading segments are neither dropped nor double-reported
+  (`REQ-2533`).
 
 #### Scope-level completion enumeration (`visible_names_at`)
 
-`visible_names_at(db, func, scope, ns, prefix)` (`crates/vlie-resolve/src/resolve/visible_names.rs`) delegates to the Salsa-tracked query `visible_names_in_scope(db, func, scope, ns) -> Arc<[CompletionCandidate<'db>]>` (`#[salsa::tracked(lru = 256, returns(clone), unsafe(non_salsa_values))]`, its capacity set by `set_memo_capacity` from the `MemoBudget`), memoizing candidates per `(func, scope, ns)` over the body `function_body(db, func)` lowers and filtering by `prefix` outside the query (`REQ-2520`, `REQ-2521`, `REQ-9106`). Keying on `(func, scope, ns)` bounds memo entries by structural scope count `O(scopes)` rather than name occurrences, the `lru` cap bounds them across a workspace, and keystroke refinement of a prefix re-walks neither the scope tower nor the import map.
+`visible_names_at(db, func, scope, ns, prefix)`
+(`crates/vlie-resolve/src/resolve/visible_names.rs`) delegates to the
+Salsa-tracked query
+`visible_names_in_scope(db, func, scope, ns) -> Arc<[CompletionCandidate<'db>]>`
+(`#[salsa::tracked(lru = 256, returns(clone), unsafe(non_salsa_values))]`,
+its capacity set by `set_memo_capacity` from the `MemoBudget`),
+memoizing candidates per `(func, scope, ns)` over the body
+`function_body(db, func)` lowers and filtering by `prefix` outside the
+query (`REQ-2520`, `REQ-2521`, `REQ-9106`). Keying on
+`(func, scope, ns)` bounds memo entries by structural scope count
+`O(scopes)` rather than name occurrences, the `lru` cap bounds them
+across a workspace, and keystroke refinement of a prefix re-walks
+neither the scope tower nor the import map.
 
-Candidates are collected in priority order and deduplicated by name, a candidate outside `ns` never claiming its name ahead of a later one inside it:
+Candidates are collected in priority order and deduplicated by name, a
+candidate outside `ns` never claiming its name ahead of a later one
+inside it:
 
-1. Locals in scope at `scope`, nearest declaring scope first (a later binding of a scope shadowing an earlier one, a conditional `Pattern` scope counting only where `introduction_in_force` holds), then, in a member of a local or anonymous class, the names of each creating body's locals in scope at the class's declaration, inner body first. Each such name offers what `anonymous_class_scope` resolves it to with `WrittenSupertypes`, so a class layer's own or inherited field of the name shadows the captured local exactly as it does for a variable use; a captured local itself is `CompletionCandidateKind::Captured`.
-2. In a Kotlin or Kotlin script file and outside `Namespace::Type`, the members of the implicit receivers in force that the file can access (`collect_implicit_receiver_members` over `receivers_in_force`), so resolution and completion share one receiver visibility model and one `@DslMarker` hiding rule.
+1. Locals in scope at `scope`, nearest declaring scope first (a later
+   binding of a scope shadowing an earlier one, a conditional `Pattern`
+   scope counting only where `introduction_in_force` holds), then, in a
+   member of a local or anonymous class, the names of each creating
+   body's locals in scope at the class's declaration, inner body first.
+   Each such name offers what `anonymous_class_scope` resolves it to
+   with `WrittenSupertypes`, so a class layer's own or inherited field
+   of the name shadows the captured local exactly as it does for a
+   variable use; a captured local itself is
+   `CompletionCandidateKind::Captured`.
+2. In a Kotlin or Kotlin script file and outside `Namespace::Type`, the
+   members of the implicit receivers in force that the file can access
+   (`collect_implicit_receiver_members` over `receivers_in_force`), so
+   resolution and completion share one receiver visibility model and one
+   `@DslMarker` hiding rule.
 3. Enclosing class members the file can access.
-4. Explicit imports, each name offering its first target inside `ns` the file can access (a Kotlin source top-level declaration as the name, not as its facade's member).
-5. In a Kotlin or Kotlin script file and outside `Namespace::Type`, the file's own top-level functions and properties (`CompletionCandidateKind::TopLevel`).
-6. Same-package types from the file's `ScopedTypeIndex` (workspace types its build module sees, then the package's classpath types, each name with the declaration a single type lookup selects), keeping only types the file can access and leaving out Kotlin file facades in a Kotlin or Kotlin script file (`REQ-9913`).
-7. In a Kotlin or Kotlin script file and outside `Namespace::Value`, the modeled Kotlin builtins (`vlie_def::kotlin_builtin_names`, each as `kotlin_builtin_type_id` resolves it), which type-reference resolution also consults before any default import, so `String` is `kotlin.String`, never `java.lang.String`, whether or not the builtin is a class file.
-8. `on_demand` imports (star, static star, and implicit imports), then `module_on_demand` imports. A static star import offers only the accessible static members of its type.
+4. Explicit imports, each name offering its first target inside `ns` the
+   file can access (a Kotlin source top-level declaration as the name,
+   not as its facade's member).
+5. In a Kotlin or Kotlin script file and outside `Namespace::Type`, the
+   file's own top-level functions and properties
+   (`CompletionCandidateKind::TopLevel`).
+6. Same-package types from the file's `ScopedTypeIndex` (workspace types
+   its build module sees, then the package's classpath types, each name
+   with the declaration a single type lookup selects), keeping only
+   types the file can access and leaving out Kotlin file facades in a
+   Kotlin or Kotlin script file (`REQ-9913`).
+7. In a Kotlin or Kotlin script file and outside `Namespace::Value`, the
+   modeled Kotlin builtins (`vlie_def::kotlin_builtin_names`, each as
+   `kotlin_builtin_type_id` resolves it), which type-reference
+   resolution also consults before any default import, so `String` is
+   `kotlin.String`, never `java.lang.String`, whether or not the builtin
+   is a class file.
+8. `on_demand` imports (star, static star, and implicit imports), then
+   `module_on_demand` imports. A static star import offers only the
+   accessible static members of its type.
 
-`vlie-service` completion enumerates the locals and Kotlin extension-receiver members at the cursor through `visible_names_at` at the scope in force there. `visible_names_in_scope` and the per-scope lookups are exercised by the incremental property tests (`crates/vlie-analysis/src/incremental_property.rs`): for every scope of every function and Kotlin class initialization body, `observe` records each visible name with its declaration site and, for every name used or visible there in each namespace, the answers of `resolve_name_in_body`, `resolve_name_in_body_any`, and, for receiverless calls, `resolve_callee_in_body`, including empty answers. An edit then must leave the incremental database agreeing with a fresh one on the edited source.
+`vlie-service` completion enumerates the locals and Kotlin
+extension-receiver members at the cursor through `visible_names_at` at
+the scope in force there. `visible_names_in_scope` and the per-scope
+lookups are exercised by the incremental property tests
+(`crates/vlie-analysis/src/incremental_property.rs`): for every scope of
+every function and Kotlin class initialization body, `observe` records
+each visible name with its declaration site and, for every name used or
+visible there in each namespace, the answers of `resolve_name_in_body`,
+`resolve_name_in_body_any`, and, for receiverless calls,
+`resolve_callee_in_body`, including empty answers. An edit then must
+leave the incremental database agreeing with a fresh one on the edited
+source.
 
 ## Failure paths
 
-- Resolution never panics on malformed or incomplete code; unresolved lookups return an empty `SmallVec`, `ImportTarget::Unresolved`, `PathResolution::Unresolved`, or `ResolvedName::Error` (`REQ-2536`). Downstream inference reports unresolved names at the identifier span (`REQ-8393`).
-- Failures stay local: an unresolved member access (`foo.bar`) does not block sibling member accesses (`foo.baz`, `REQ-8394`), and failed imports do not block local, implicit-receiver, or enclosing-class resolution (`REQ-8395`).
-- Unresolved named imports emit `J03001`/`K03001` (`REQ-4250`); unresolved static-star and implicit imports are skipped without diagnostics (`REQ-2507`).
-- Ambiguous Java on-demand or multiply-inherited member types emit `J06003` at the use site; Kotlin star-import ambiguity and multi-static-star field clashes pick the first match silently.
-- Multi-candidate first segments in `resolve_path` follow only the first candidate.
-- Callers below inference (such as JLS 15.29 constant folding in `crates/vlie-resolve/src/constant.rs`) pass `WrittenSupertypes` and therefore see no inherited constants inside a qualified anonymous class.
-- A `@DslMarker` annotation class absent from the workspace or classpath index is skipped, failing toward false negatives (`REQ-2526`).
-- `type_decl` on a missing, anonymous, or error origin returns `TypeDecl::error(0)`.
+- Resolution never panics on malformed or incomplete code; unresolved
+  lookups return an empty `SmallVec`, `ImportTarget::Unresolved`,
+  `PathResolution::Unresolved`, or `ResolvedName::Error` (`REQ-2536`).
+  Downstream inference reports unresolved names at the identifier span
+  (`REQ-8393`).
+- Failures stay local: an unresolved member access (`foo.bar`) does not
+  block sibling member accesses (`foo.baz`, `REQ-8394`), and failed
+  imports do not block local, implicit-receiver, or enclosing-class
+  resolution (`REQ-8395`).
+- Unresolved named imports emit `J03001`/`K03001` (`REQ-4250`);
+  unresolved static-star and implicit imports are skipped without
+  diagnostics (`REQ-2507`).
+- Ambiguous Java on-demand or multiply-inherited member types emit
+  `J06003` at the use site; Kotlin star-import ambiguity and
+  multi-static-star field clashes pick the first match silently.
+- Multi-candidate first segments in `resolve_path` follow only the first
+  candidate.
+- Callers below inference (such as JLS 15.29 constant folding in
+  `crates/vlie-resolve/src/constant.rs`) pass `WrittenSupertypes` and
+  therefore see no inherited constants inside a qualified anonymous
+  class.
+- A `@DslMarker` annotation class absent from the workspace or classpath
+  index is skipped, failing toward false negatives (`REQ-2526`).
+- `type_decl` on a missing, anonymous, or error origin returns
+  `TypeDecl::error(0)`.

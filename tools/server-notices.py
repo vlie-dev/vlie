@@ -15,6 +15,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SUPPLEMENTS = ROOT / "tools/third-party/server-notices"
+# The engine depends on the `vlie` client package, so its graph covers both binaries.
+ENGINE_MANIFEST = "crates/vlied/Cargo.toml"
 # These standard texts have no dependency-specific copyright field. Separate
 # NOTICE and COPYRIGHT files are collected independently.
 STANDARD_TEXT = {"Apache-2.0", "BSL-1.0"}
@@ -49,7 +51,7 @@ def dependency_notices(targets, fallback):
     metadata = json.loads(cargo("metadata", "--locked", "--format-version", "1"))
     linked = set()
     for target in targets:
-        tree = cargo("tree", "--locked", "-p", "vlie", "--target", target, "-e", "normal",
+        tree = cargo("tree", "--locked", "-p", "vlied", "--target", target, "-e", "normal",
                      "--prefix", "none", "--format", "{p}")
         linked.update(re.findall(r"^(\S+) v(\S+)", tree, re.MULTILINE))
 
@@ -87,7 +89,7 @@ def generate(targets, *, offline=False):
     network_options = ["--offline"] if offline else []
     text = cargo(
         "about", "generate", "--locked", "--fail", *network_options, *target_options,
-        "tools/server-notices.hbs",
+        "--config", "about.toml", "--manifest-path", ENGINE_MANIFEST, "tools/server-notices.hbs",
     )
     fallbacks = re.findall(r"^  SPDX fallback: (\S+) (\S+) (\S+)$", text, re.MULTILINE)
     linked, workspace, notices = dependency_notices(

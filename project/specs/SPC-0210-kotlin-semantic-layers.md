@@ -17,13 +17,22 @@ states: [REQ-1220, REQ-1221, REQ-1222, REQ-1112]
 
 ## Scope
 
-This specification defines the eight semantic front-end layers (L1–L8) that Kotlin diagnostic themes depend on and documents what each layer provides in the current codebase. Individual diagnostic rules and cards live in the Kotlin diagnostics catalog (`SPC-1500`) and its per-theme specifications, Kotlin scripts in `SPC-0215`, and cross-layer error recovery in `SPC-0200`.
+This specification defines the eight semantic front-end layers (L1–L8)
+that Kotlin diagnostic themes depend on and documents what each layer
+provides in the current codebase. Individual diagnostic rules and cards
+live in the Kotlin diagnostics catalog (`SPC-1500`) and its per-theme
+specifications, Kotlin scripts in `SPC-0215`, and cross-layer error
+recovery in `SPC-0200`.
 
 ## Boundary
 
-Callers access each layer through its public traits, Salsa queries, and data structures. Dependencies follow the crate hierarchy in `SPC-0100`.
+Callers access each layer through its public traits, Salsa queries, and
+data structures. Dependencies follow the crate hierarchy in `SPC-0100`.
 
-Kotlin type inference computes smart casts during the forward HIR walk (`SPC-0560`). The CFG layer consumes inference results. The dependency check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents `vlie-infer` from depending on `vlie-cfg` (`REQ-7900`).
+Kotlin type inference computes smart casts during the forward HIR walk
+(`SPC-0560`). The CFG layer consumes inference results. The dependency
+check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
+`vlie-infer` from depending on `vlie-cfg` (`REQ-7900`).
 
 ## Behaviour
 
@@ -33,7 +42,7 @@ Kotlin type inference computes smart casts during the forward HIR walk (`SPC-056
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | L1: Name and member resolution      | `vlie-resolve::resolve` (`resolve_name_in_body`, `resolve_path`), `vlie-infer::walk::{resolve, delegate, convention}`   | Resolves locals, parameters, implicit receivers, class members, top-level items, and imports; emits `K06004`–`K06017` including convention calls (`K06015`), direct `when` enum/sealed shorthand (`K06016`), and context parameters (`K06017`)                                                                                                                                                      |
 | L2: Stdlib and library metadata     | `vlie_stubs::detect_kotlin_stdlib`, `vlie-stubs::{kotlin_metadata, kotlin_builtins}`, `vlie-def::KotlinBuiltinDecl`     | Stdlib JAR auto-detection (`$KOTLIN_STDLIB`, `$KOTLIN_HOME`, `kotlinc` on `$PATH`, common roots) and `MemberKind::Property` bytecode mapping (`REQ-9890`) are live, alongside partial `@Metadata` and `.kotlin_builtins` decoding                                                                                                                                                                   |
-| L3: Type inference                  | `vlie_infer::infer::kotlin::KotlinPolicy`, `vlie-infer::walk::{call, expr, flow, delegate}`                             | Drives themes 08–12, 18, and 23; supports builder inference via `TypeKind::InferVar` (`InferVarFlavour::BuilderReceiver`), `InferenceContext::lambda_receiver_scopes`, and delegated properties (`K16006`, `K16007`, `K16014`–`K16017`); `KotlinPolicy` delegates reduction and resolution to `infer/java.rs` (`Lang::Kotlin`)                                                                      |
+| L3: Type inference                  | `vlie_infer::infer::kotlin::KotlinPolicy`, `vlie-infer::walk::{kotlin_call, call, expr, flow, delegate}`                | Drives themes 08–12, 18, and 23; supports builder inference via `TypeKind::InferVar` (`InferVarFlavour::BuilderReceiver`), `InferenceContext::lambda_receiver_scopes`, and delegated properties (`K16006`, `K16007`, `K16014`–`K16017`); `KotlinPolicy` delegates reduction and resolution to `infer/java.rs` (`Lang::Kotlin`)                                                                      |
 | L4: Visibility                      | `vlie_resolve::is_visible`, `vlie_infer::walk::{resolve, setter_access}`, `vlie_analysis::semantic::kotlin::visibility` | Checks declaration-header exposure (`K04001`) and hidden types in declarations (`K04004`) in semantic analysis, and use-site access (`K04002`, `K04003`, `K04004`) during inference                                                                                                                                                                                                                 |
 | L5: CFG and dataflow                | `vlie-cfg::{cfg, definite_assignment, final_write_violations, flow_diagnostics}`                                        | Provides reachability, definite assignment, `val` reassignment (`K21001`, `K21002`), missing/disallowed returns (`K20001`, `K19009`), non-local jumps (`K19010`, `K19011`), and `tailrec` in `try` (`KTailRecursionInTry`); smart casts run in L3 (`vlie-infer`)                                                                                                                                    |
 | L6: Inheritance and overrides       | `vlie_analysis::semantic::kotlin::inheritance`, `vlie_analysis::semantic::kotlin::expansive_inheritance`                | Implements `K13001`–`K13010` and theme 14 class-kind checks (`K14025`, `K14026`, `K14028`, `K14029`, `K14033`, `K14034`, `K14036`) over source supertype closures; opaque/bytecode supertypes bail out soundly                                                                                                                                                                                      |
@@ -42,24 +51,91 @@ Kotlin type inference computes smart casts during the forward HIR walk (`SPC-056
 
 ### Implemented layer capabilities
 
-- Kotlin library extension calls use the enclosing function receiver and then class receivers when no receiver is written. The candidate must accept the argument count, accounting for defaults and varargs. For a library candidate, metadata supplies parameter names, default flags, and vararg positions. The value-parameter mapping aligns positional and named arguments with the types checked for applicability and allows omitted defaulted parameters. Explicit and implicit receivers match using the target platform's type mapping.
-- **Convention operators (L1)**: `lookup_operator` (`crates/vlie-infer/src/walk/delegate.rs`) resolves `getValue`, `setValue`, and `provideDelegate` over the receiver's member closure and in-scope extensions, reporting `K06015 ConventionCallAmbiguity` when multiple arity-applicable receiver-closure candidates exist. `crates/vlie-infer/src/walk/convention.rs` reuses `lookup_operator` for `for`-loop (`iterator`/`hasNext`/`next`) and destructuring (`componentN`) conventions.
-- **Context-sensitive `when` resolution (L1)**: `when` arms resolve bare enum constants and direct sealed-subtype objects against the subject's expected type (`K06016`).
-- **Context parameters (L1)**: `FunctionItem` and `PropertyItem` retain `context_params` collected from `KT_CONTEXT_RECEIVER_LIST`; `check_ambiguous_context_argument` inspects the enclosing function's parameters (`K06017`).
-- **Builder inference (L3)**: A builder variable is represented as `TypeKind::InferVar` with `InferVarFlavour::BuilderReceiver` (canonically `NotNull` and absorbing until solved). Builder lambdas bind their receiver `this` through `InferenceContext::lambda_receiver_scopes`, and method lookup records constraints solved by LUB (`K10007`, `K10008`, `K10009`).
-- **Member delegated-property contract (L3)**: the initialization body of a class (`function_body` at `FunctionLoc::class_init`) declares each delegated property as a `Stmt::Let` with its delegate, so inference checks a member's delegate as a local's with `check_delegate_contract` and reports `K16007`, `K16016` and `K16017`.
-- **Class instantiation, enum comparison, jumps, and construction checks (L1/L5/L6)**:
-- `K14031 AbstractClassInstantiated` and `K14032 SealedClassInstantiated` fire via the bare-call fallback re-resolving the callee in the type namespace.
-- `K14033` and `K14034` reuse `source_supertype_closure`; `K14030 IncompatibleEnumComparison` runs in `crates/vlie-infer/src/walk/flow.rs`.
-- `K19009 ReturnNotAllowed` uses a `Frame::LocalFunction` boundary in `crates/vlie-cfg/src/flow_diagnostics.rs`.
-- `K24005 InstanceAccessBeforeSuperCall` runs as a structural check in `crates/vlie-analysis/src/semantic/kotlin/construction.rs`.
-- **Module boundaries**: `vlie_salsa::ModuleAssignments` backs `K14036 SealedInheritorInDifferentModule`; when either compared file has an unknown module, the check emits nothing (`REQ-1112`). See `SPC-0150` for the `ModuleAssignments` dual-populator contract (`bootstrap_workspace` from `.vlie/project.json`/convention roots and gold `// MODULE: <id>` markers, `REQ-7904`, `REQ-1111`).
-- **Version gates**: `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` implements `K27001` through `K27009` and `K27012` (`SealedInterface`, `ValueClass`, `FunInterface`, `DataObject`, `WhenGuard`, `ContextReceiver`, `DefinitelyNonNullType`, `RangeUntilOperator`, `NestedTypeAlias`, and `JvmAnnotationInInterfaceCompanion`), and `feature_gates.rs` implements `K27010`, `K27011` and `K27014`–`K27017` (`TrailingComma`, `MultiDollarInterpolation`, `ExplicitBackingField`, `LocalTypeAlias`, `CollectionLiteral`, `ContractSyntax`). `vlie-cfg` implements `K27013` (`BreakContinueInInlineLambda`).
+- Kotlin library extension calls use the implicit receivers in tower
+  order when no receiver is written. Kotlin call selection compares
+  applicable candidates in the first viable scope level, using the
+  Kotlin candidate model in `walk/kotlin_call` (SPC-0550). The candidate
+  must accept the arguments, accounting for defaults and varargs. For a
+  library candidate, metadata supplies parameter names, default flags,
+  and vararg positions. The value-parameter mapping aligns positional
+  and named arguments with the types checked for applicability and
+  allows omitted defaulted parameters. Explicit and implicit receivers
+  match using the target platform's type mapping.
+- **Convention operators (L1)**: `lookup_operator`
+  (`crates/vlie-infer/src/walk/delegate.rs`) resolves `getValue`,
+  `setValue`, and `provideDelegate` over the receiver's member closure
+  and in-scope extensions, reporting `K06015 ConventionCallAmbiguity`
+  when multiple arity-applicable receiver-closure candidates exist.
+  `crates/vlie-infer/src/walk/convention.rs` reuses `lookup_operator`
+  for `for`-loop (`iterator`/`hasNext`/`next`) and destructuring
+  (`componentN`) conventions.
+- **Context-sensitive `when` resolution (L1)**: `when` arms resolve bare
+  enum constants and direct sealed-subtype objects against the subject's
+  expected type (`K06016`).
+- **Context parameters (L1)**: `FunctionItem` and `PropertyItem` retain
+  `context_params` collected from `KT_CONTEXT_RECEIVER_LIST`;
+  `check_ambiguous_context_argument` inspects the enclosing function's
+  parameters (`K06017`).
+- **Builder inference (L3)**: A builder variable is represented as
+  `TypeKind::InferVar` with `InferVarFlavour::BuilderReceiver`
+  (canonically `NotNull` and absorbing until solved). Builder lambdas
+  bind their receiver `this` through
+  `InferenceContext::lambda_receiver_scopes`, and method lookup records
+  constraints solved by LUB (`K10007`, `K10008`, `K10009`).
+- **Member delegated-property contract (L3)**: the initialization body
+  of a class (`function_body` at `FunctionLoc::class_init`) declares
+  each delegated property as a `Stmt::Let` with its delegate, so
+  inference checks a member's delegate as a local's with
+  `check_delegate_contract` and reports `K16007`, `K16016` and `K16017`.
+- **Class instantiation, enum comparison, jumps, and construction checks
+  (L1/L5/L6)**:
+- `K14031 AbstractClassInstantiated` and
+  `K14032 SealedClassInstantiated` fire via the bare-call fallback
+  re-resolving the callee in the type namespace.
+- `K14033` and `K14034` reuse `source_supertype_closure`;
+  `K14030 IncompatibleEnumComparison` runs in
+  `crates/vlie-infer/src/walk/flow.rs`.
+- `K19009 ReturnNotAllowed` uses a `Frame::LocalFunction` boundary in
+  `crates/vlie-cfg/src/flow_diagnostics.rs`.
+- `K24005 InstanceAccessBeforeSuperCall` runs as a structural check in
+  `crates/vlie-analysis/src/semantic/kotlin/construction.rs`.
+- **Module boundaries**: `vlie_salsa::ModuleAssignments` backs
+  `K14036 SealedInheritorInDifferentModule`; when either compared file
+  has an unknown module, the check emits nothing (`REQ-1112`). See
+  `SPC-0150` for the `ModuleAssignments` dual-populator contract
+  (`bootstrap_workspace` from `.vlie/project.json`/convention roots and
+  gold `// MODULE: <id>` markers, `REQ-7904`, `REQ-1111`).
+- **Version gates**:
+  `crates/vlie-parser/src/analysis/kotlin/version_gates.rs` implements
+  `K27001` through `K27009` and `K27012` (`SealedInterface`,
+  `ValueClass`, `FunInterface`, `DataObject`, `WhenGuard`,
+  `ContextReceiver`, `DefinitelyNonNullType`, `RangeUntilOperator`,
+  `NestedTypeAlias`, and `JvmAnnotationInInterfaceCompanion`), and
+  `feature_gates.rs` implements `K27010`, `K27011` and `K27014`–`K27017`
+  (`TrailingComma`, `MultiDollarInterpolation`, `ExplicitBackingField`,
+  `LocalTypeAlias`, `CollectionLiteral`, `ContractSyntax`). `vlie-cfg`
+  implements `K27013` (`BreakContinueInInlineLambda`).
 
 ### Soundness shipping rule
 
-A reserved Kotlin diagnostic card ships only once its emitter produces no false positives on valid code (`REQ-1220`). Where a reserved card has a sound structural or receiver-less use-site subset, that subset ships first while unmodeled facets stay silent (`REQ-1221`). Every shipped sound-subset diagnostic must carry clean-negative gold fixtures proving skipped or unmodeled forms stay silent (for example, `tests/diagnostics/kotlin/12-nullability/MemberValGuardedIsClean.kt`), and regenerating the full gold suite after adding a check must produce zero collateral changes. Revisit this policy if users report that silent false-negative gaps in shipped sound-subset diagnostics cost more than occasional false positives. `K06NNN MissingStdlibClass` is permanently reserved and must never be emitted, because a valid project configuration always supplies the Kotlin standard library (`REQ-1222`).
+A reserved Kotlin diagnostic card ships only once its emitter produces
+no false positives on valid code (`REQ-1220`). Where a reserved card has
+a sound structural or receiver-less use-site subset, that subset ships
+first while unmodeled facets stay silent (`REQ-1221`). Every shipped
+sound-subset diagnostic must carry clean-negative gold fixtures proving
+skipped or unmodeled forms stay silent (for example,
+`tests/diagnostics/kotlin/12-nullability/MemberValGuardedIsClean.kt`),
+and regenerating the full gold suite after adding a check must produce
+zero collateral changes. Revisit this policy if users report that silent
+false-negative gaps in shipped sound-subset diagnostics cost more than
+occasional false positives. `K06NNN MissingStdlibClass` is permanently
+reserved and must never be emitted, because a valid project
+configuration always supplies the Kotlin standard library (`REQ-1222`).
 
 ## Failure paths
 
-Malformed inputs, unresolved symbols, and missing classpath entries degrade gracefully via error sentinel values and targeted diagnostics without panicking. Salsa cancellation unwinds cleanly across query boundaries, and the analysis driver isolates panics at diagnostic stage and unit boundaries (`SPC-0240`).
+Malformed inputs, unresolved symbols, and missing classpath entries
+degrade gracefully via error sentinel values and targeted diagnostics
+without panicking. Salsa cancellation unwinds cleanly across query
+boundaries, and the analysis driver isolates panics at diagnostic stage
+and unit boundaries (`SPC-0240`).

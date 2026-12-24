@@ -11,12 +11,13 @@
 //! unresolved name keeps its lexical class, or none (REQ-8809). Last, the
 //! names inference narrowed by a smart cast are marked (REQ-9946).
 
-use rowan::TextRange;
+use rowan::{NodeOrToken, TextRange};
 use rustc_hash::FxHashMap;
 use vlie_common::Language;
 use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
+use vlie_parser::positioning::token_at_offset;
 use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin};
 
 use crate::document::SyntaxDocument;
@@ -151,9 +152,12 @@ pub struct SemanticToken {
 }
 
 /// The semantic tokens of `document` that overlap `within`, or all of them,
-/// in source order and never overlapping. Whether a local is effectively
-/// final is worked out only for a local named there. A library document's body isn't analyzed, so it gets the
-/// lexical tokens and its outline's declarations (ADR-0458).
+/// in source order and never overlapping, each one whole even where it
+/// starts before `within` or ends after it. Only the part of the file
+/// `within` covers is classified, so whether a local is effectively final is
+/// worked out only for a local named there. A library document's body isn't
+/// analyzed, so it gets the lexical tokens and its outline's declarations
+/// (ADR-0458).
 pub fn semantic_tokens(
     db: &dyn Db,
     document: &SyntaxDocument,
@@ -164,23 +168,15 @@ pub fn semantic_tokens(
         return Vec::new();
     }
     let root = document.root(db);
+    // A `$name` entry is one string token that ends in the name, and `sorted`
+    // cuts it back only once both are classified. So the passes cover the
+    // whole tokens at the edges of `within`, and `sorted` then filters.
+    let covered = match within.map(|range| whole_tokens(&root, range)) {
+        Some(None) => return Vec::new(),
+        covered => covered.flatten(),
+    };
     let mut tokens: FxHashMap<TextRange, SemanticToken> = FxHashMap::default();
-    for token in root
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-    {
-        if let Some((kind, modifiers)) = lexical::class(&token) {
-            let range = token.text_range();
-            tokens.insert(
-                range,
-                SemanticToken {
-                    range,
-                    kind,
-                    modifiers,
-                },
-            );
-        }
-    }
+    lexical_pass(&root, covered, &mut tokens);
     if level == AvailabilityLevel::OpenFilesParsed {
         return sorted(tokens, within);
     }
@@ -189,36 +185,28 @@ pub fn semantic_tokens(
         SyntaxDocument::Library(_) => {
             let mut outline = crate::structure::document_symbols(db, document);
             while let Some(symbol) = outline.pop() {
-                let (kind, mut modifiers) = symbol_class(symbol.kind);
-                if symbol.deprecated {
-                    modifiers |= modifier::DEPRECATED;
+                if overlaps(covered, symbol.selection_range) {
+                    declare(
+                        &mut tokens,
+                        symbol.selection_range,
+                        symbol.kind,
+                        symbol.deprecated,
+                    );
                 }
-                tokens.insert(
-                    symbol.selection_range,
-                    SemanticToken {
-                        range: symbol.selection_range,
-                        kind,
-                        modifiers: modifiers | modifier::DECLARATION,
-                    },
-                );
                 outline.extend(symbol.children);
             }
             return sorted(tokens, within);
         }
     };
     for symbol in file_symbols(db, file).iter() {
-        let (kind, mut modifiers) = symbol_class(symbol.kind);
-        if symbol.deprecated {
-            modifiers |= modifier::DEPRECATED;
+        if overlaps(covered, symbol.selection_range) {
+            declare(
+                &mut tokens,
+                symbol.selection_range,
+                symbol.kind,
+                symbol.deprecated,
+            );
         }
-        tokens.insert(
-            symbol.selection_range,
-            SemanticToken {
-                range: symbol.selection_range,
-                kind,
-                modifiers: modifiers | modifier::DECLARATION,
-            },
-        );
     }
     if level == AvailabilityLevel::FullyParsed {
         return sorted(tokens, within);
@@ -227,7 +215,7 @@ pub fn semantic_tokens(
     for (symbol, references) in index.iter() {
         let mut references = references
             .iter()
-            .filter(|(range, _)| overlaps(within, *range))
+            .filter(|(range, _)| overlaps(covered, *range))
             .peekable();
         // A symbol nothing names here isn't classified.
         if references.peek().is_none() {
@@ -239,6 +227,10 @@ pub fn semantic_tokens(
             continue;
         };
         for &(range, use_kind) in references {
+            // An operator keeps the class its own token has.
+            if use_kind == ReferenceKind::Operator {
+                continue;
+            }
             let mut modifiers = modifiers;
             if use_kind == ReferenceKind::Write {
                 modifiers |= modifier::MODIFICATION;
@@ -261,7 +253,7 @@ pub fn semantic_tokens(
         }
     }
     if file.language(db) == Language::Java {
-        locals::declarations(db, file, &root, within, &mut tokens);
+        locals::declarations(db, file, &root, covered, &mut tokens);
     }
     for range in index.smart_casts() {
         // Only the implicit `it` has no token yet: a read-only parameter.
@@ -277,19 +269,82 @@ pub fn semantic_tokens(
     sorted(tokens, within)
 }
 
-/// Whether `range` overlaps `within`; everything does when there is none.
+/// Whether `range` shares text with `within`; everything does when there is
+/// none. Ranges that only touch, or an empty one inside the other, don't.
 fn overlaps(within: Option<TextRange>, range: TextRange) -> bool {
     within.is_none_or(|w| w.intersect(range).is_some_and(|both| !both.is_empty()))
+}
+
+/// `range` grown to the whole tokens its edges fall in, or `None` when it
+/// shares no text with the file.
+fn whole_tokens(root: &SyntaxNode, range: TextRange) -> Option<TextRange> {
+    let range = range
+        .intersect(root.text_range())
+        .filter(|r| !r.is_empty())?;
+    let first = token_at_offset(root, range.start()).right_biased()?;
+    let last = token_at_offset(root, range.end()).left_biased()?;
+    Some(first.text_range().cover(last.text_range()))
+}
+
+/// Classify from the tree alone each token under `root` that overlaps
+/// `within`, entering no subtree that doesn't.
+fn lexical_pass(
+    root: &SyntaxNode,
+    within: Option<TextRange>,
+    tokens: &mut FxHashMap<TextRange, SemanticToken>,
+) {
+    let mut nodes = vec![root.clone()];
+    while let Some(node) = nodes.pop() {
+        for child in node.children_with_tokens() {
+            let range = child.text_range();
+            if !overlaps(within, range) {
+                continue;
+            }
+            match child {
+                NodeOrToken::Node(child) => nodes.push(child),
+                NodeOrToken::Token(token) => {
+                    if let Some((kind, modifiers)) = lexical::class(&token) {
+                        tokens.insert(
+                            range,
+                            SemanticToken {
+                                range,
+                                kind,
+                                modifiers,
+                            },
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Classify the name at `range` as the outline declares it.
+fn declare(
+    tokens: &mut FxHashMap<TextRange, SemanticToken>,
+    range: TextRange,
+    symbol: SymbolKind,
+    deprecated: bool,
+) {
+    let (kind, mut modifiers) = symbol_class(symbol);
+    if deprecated {
+        modifiers |= modifier::DEPRECATED;
+    }
+    tokens.insert(
+        range,
+        SemanticToken {
+            range,
+            kind,
+            modifiers: modifiers | modifier::DECLARATION,
+        },
+    );
 }
 
 fn sorted(
     tokens: FxHashMap<TextRange, SemanticToken>,
     within: Option<TextRange>,
 ) -> Vec<SemanticToken> {
-    let mut out: Vec<SemanticToken> = tokens
-        .into_values()
-        .filter(|t| overlaps(within, t.range))
-        .collect();
+    let mut out: Vec<SemanticToken> = tokens.into_values().collect();
     out.sort_by_key(|t| (t.range.start(), t.range.end()));
     // Ranges come from tokens and names, so they never overlap; a token
     // whose range holds another's is a lexical token a name refined. A
@@ -307,6 +362,7 @@ fn sorted(
         }
         !entry
     });
+    out.retain(|t| overlaps(within, t.range));
     out
 }
 

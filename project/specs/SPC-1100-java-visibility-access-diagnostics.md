@@ -46,87 +46,427 @@ states:
 | Implemented codes (`kind.rs`) | **12** descriptors (**11** `Error`, **1** `Warning`): `J04001`–`J04012`                                                                                                                                                                                                                               |
 | Emitting crates               | `vlie-infer` (`walk/call.rs`, `walk/overload.rs`, `walk/resolve.rs`, `walk/deprecation.rs`), `vlie-analysis` (`module_graph.rs`, `module_graph/visibility.rs`, `module_graph/member_access.rs`, `semantic/java/class_file_access.rs`, `semantic/java/auxiliary.rs`), `vlie-resolve` (`import_map.rs`) |
 
-All 12 descriptors in theme `04` are active in `crates/vlie-common/src/diagnostics/kind.rs` carry `Counterpart::Javac` mappings and have requirements in force. Eleven (`J04001`–`J04004`, `J04006`–`J04012`) have gold fixtures under `tests/diagnostics/java/04-visibility-and-access/`.
+All 12 descriptors in theme `04` are active in
+`crates/vlie-common/src/diagnostics/kind.rs` carry `Counterpart::Javac`
+mappings and have requirements in force. Eleven (`J04001`–`J04004`,
+`J04006`–`J04012`) have gold fixtures under
+`tests/diagnostics/java/04-visibility-and-access/`.
 
 ## Scope
 
-Theme `04` covers Java access-control diagnostics: members or types that resolve but whose access modifier, JPMS module boundary, or enclosing-type visibility forbids use from the call site, classes a class-path signature names that the unnamed module can't find, unreadable class files, non-public service implementations, and javac's `auxiliaryclass` warning. It defines 12 implemented codes (`J04001`–`J04012`). The whole-catalog contract lives in `SPC-1000`.
+Theme `04` covers Java access-control diagnostics: members or types that
+resolve but whose access modifier, JPMS module boundary, or
+enclosing-type visibility forbids use from the call site, classes a
+class-path signature names that the unnamed module can't find,
+unreadable class files, non-public service implementations, and javac's
+`auxiliaryclass` warning. It defines 12 implemented codes
+(`J04001`–`J04012`). The whole-catalog contract lives in `SPC-1000`.
 
 ## Boundary
 
-- **Resolve-then-flag (`REQ-4306`)**: An inaccessible but resolved member or type is never downgraded to "cannot find symbol". Type resolvers shared with declaration positions (`vlie_resolve::resolve_type_ref_to_id`) must not filter by visibility, because declaration positions need the resolved type regardless of accessibility to type-check the rest of the declaration; instead, each use-site consumer (`check_member_visible`, `report_inaccessible_type`, `report_inaccessible_enclosing_type`, `InaccessibleTypeUseCheck`) flags visibility after resolution.
-- **Module identity**: Module identity for theme `04` visibility checks is the module name. Per JLS §6.6.1, `exports` and `requires` govern access across modules only, so multiple `module-info.java` files in different roots declaring the same module name (such as a main root and a patched test root) share one module identity, and accesses between them are intra-module (emitting none of `J04002`, `J04003`, or `J04011`).
-- **Module membership (`REQ-9784`)**: The cross-module checks decide first which module a file compiles into, one of three facts. A file is of a named module when `--patch-module` compiles it into one — its own patch, or, in a compilation that places no file on a module source path, the module another source of the compilation is patched into, because javac then compiles every source of that compilation into the patched module — or else when a descriptor's module owns it; it reads what that module's descriptor, project or module-path, requires. A file no patch, descriptor, or module source path places is of the unnamed module when its compilation is recorded, when the workspace declares no named module, or when its options name a module path. Every other file is of an unknown module — a placed file with no descriptor, a file patched into a module whose descriptor isn't known, or an unattributed file of a workspace with a named module and no module path — and reports none of `J04002`, `J04003`, or `J04009`–`J04012`. Pre-Java-9 targets report none of them either (`REQ-9714`). The module of a source class a file names is decided the same way, from the class's own file, with one exception for a reader in the unnamed module: a class another compilation patches into a module reaches the unnamed module through its class path, where javac reads it as the unnamed module's own class, so it is checked against no module's exports.
-- **Package owners**: A package several modules hold — workspace modules, module-path modules (the first of a name in module-path order), JDK modules, and patch archives (`--patch-module <module>=<jar>`, whose packages belong to the patched module) — is looked up across all of them. A star import is visible when any owner the file's module reads exports the package to it; otherwise it reports against the first owner the module reads, or the first owner when it reads none. A file of the unnamed module reads a workspace module only when the unnamed module resolves it: a type of one it doesn't resolve, and a star import of a package such a module holds, report nothing, because the module's place on the module path isn't known. For a star import in the unnamed module, a package that a source of the unnamed module or a class-path archive also holds is the unnamed module's own regardless of any named module holding it beside them, so it reports nothing.
+- **Resolve-then-flag (`REQ-4306`)**: An inaccessible but resolved
+  member or type is never downgraded to "cannot find symbol". Type
+  resolvers shared with declaration positions
+  (`vlie_resolve::resolve_type_ref_to_id`) must not filter by
+  visibility, because declaration positions need the resolved type
+  regardless of accessibility to type-check the rest of the declaration;
+  instead, each use-site consumer (`check_member_visible`,
+  `report_inaccessible_type`, `report_inaccessible_enclosing_type`,
+  `InaccessibleTypeUseCheck`) flags visibility after resolution.
+- **Module identity**: Module identity for theme `04` visibility checks
+  is the module name. Per JLS §6.6.1, `exports` and `requires` govern
+  access across modules only, so multiple `module-info.java` files in
+  different roots declaring the same module name (such as a main root
+  and a patched test root) share one module identity, and accesses
+  between them are intra-module (emitting none of `J04002`, `J04003`, or
+  `J04011`).
+- **Module membership (`REQ-9784`)**: The cross-module checks decide
+  first which module a file compiles into, one of three facts. A file is
+  of a named module when `--patch-module` compiles it into one — its own
+  patch, or, in a compilation that places no file on a module source
+  path, the module another source of the compilation is patched into,
+  because javac then compiles every source of that compilation into the
+  patched module — or else when a descriptor's module owns it; it reads
+  what that module's descriptor, project or module-path, requires. A
+  file no patch, descriptor, or module source path places is of the
+  unnamed module when its compilation is recorded, when the workspace
+  declares no named module, or when its options name a module path.
+  Every other file is of an unknown module — a placed file with no
+  descriptor, a file patched into a module whose descriptor isn't known,
+  or an unattributed file of a workspace with a named module and no
+  module path — and reports none of `J04002`, `J04003`, or
+  `J04009`–`J04012`. Pre-Java-9 targets report none of them either
+  (`REQ-9714`). The module of a source class a file names is decided the
+  same way, from the class's own file, with one exception for a reader
+  in the unnamed module: a class another compilation patches into a
+  module reaches the unnamed module through its class path, where javac
+  reads it as the unnamed module's own class, so it is checked against
+  no module's exports.
+- **Package owners**: A package several modules hold — workspace
+  modules, module-path modules (the first of a name in module-path
+  order), JDK modules, and patch archives
+  (`--patch-module <module>=<jar>`, whose packages belong to the patched
+  module) — is looked up across all of them. A star import is visible
+  when any owner the file's module reads exports the package to it;
+  otherwise it reports against the first owner the module reads, or the
+  first owner when it reads none. A file of the unnamed module reads a
+  workspace module only when the unnamed module resolves it: a type of
+  one it doesn't resolve, and a star import of a package such a module
+  holds, report nothing, because the module's place on the module path
+  isn't known. For a star import in the unnamed module, a package that a
+  source of the unnamed module or a class-path archive also holds is the
+  unnamed module's own regardless of any named module holding it beside
+  them, so it reports nothing.
 - **Emitting stages**:
-- `vlie-infer` emits `J04001`, `J04004`, `J04006`, and `J04007` (static qualifiers in bodies), surfaced through `type_diagnostics`.
-- `vlie-analysis` emits `J04002`, `J04003`, `J04008`, `J04009`, `J04010`, `J04011`, and `J04012` through `module_diagnostics` (`module_graph.rs`, with `module_graph/visibility.rs` for import and qualified-name checks, `module_graph/member_access.rs` for member-site checks, `module_graph/membership.rs` for per-file membership, `module_graph/ownership.rs` for type/package ownership, and `module_graph/sites.rs` for site collection), `J04005` (`ClassFileAccessCheck`) and `J04006` (`InaccessibleTypeUseCheck`) through `semantic/java/class_file_access.rs`, and `J04007` (`AuxiliaryClassUseCheck`) through `semantic/java/auxiliary.rs`. Because `module_graph` lives above name resolution in `vlie-analysis`, `module_diagnostics` owns all cross-module visibility codes (`J04002`, `J04003`, `J04009`–`J04012`).
-- `vlie-resolve` emits `J04005` during `file_import_map` (`import_map.rs`); `file_import_map` deliberately emits neither `J04002` nor `J04003`.
-- **Related themes**: An unresolved field or name belongs to theme `06` (`SPC-1140`), an unresolved import to theme `03` (`SPC-1080`), an unreadable class file with a `bad.class.file.header` verdict to `J06009` (`SPC-1140`), and JPMS module-declaration rules to theme `25` (`SPC-1460`).
-- **Severities and lint activation**: Every code in theme `04` has default severity `Error` except `J04007`, which has default severity `Warning` in javac's `auxiliaryclass` lint category, off by default. Both `AuxiliaryClassUseCheck` (type positions, creations, imports, annotations) and type inference's post-pass (static qualifiers in bodies) consult `vlie_def::auxiliary_class_file`.
+- `vlie-infer` emits `J04001`, `J04004`, `J04006`, and `J04007` (static
+  qualifiers in bodies), surfaced through `type_diagnostics`.
+- `vlie-analysis` emits `J04002`, `J04003`, `J04008`, `J04009`,
+  `J04010`, `J04011`, and `J04012` through `module_diagnostics`
+  (`module_graph.rs`, with `module_graph/visibility.rs` for import and
+  qualified-name checks, `module_graph/member_access.rs` for member-site
+  checks, `module_graph/membership.rs` for per-file membership,
+  `module_graph/ownership.rs` for type/package ownership, and
+  `module_graph/sites.rs` for site collection), `J04005`
+  (`ClassFileAccessCheck`) and `J04006` (`InaccessibleTypeUseCheck`)
+  through `semantic/java/class_file_access.rs`, and `J04007`
+  (`AuxiliaryClassUseCheck`) through `semantic/java/auxiliary.rs`.
+  Because `module_graph` lives above name resolution in `vlie-analysis`,
+  `module_diagnostics` owns all cross-module visibility codes (`J04002`,
+  `J04003`, `J04009`–`J04012`).
+- `vlie-resolve` emits `J04005` during `file_import_map`
+  (`import_map.rs`); `file_import_map` deliberately emits neither
+  `J04002` nor `J04003`.
+- **Related themes**: An unresolved field or name belongs to theme `06`
+  (`SPC-1140`), an unresolved import to theme `03` (`SPC-1080`), an
+  unreadable class file with a `bad.class.file.header` verdict to
+  `J06009` (`SPC-1140`), and JPMS module-declaration rules to theme `25`
+  (`SPC-1460`).
+- **Severities and lint activation**: Every code in theme `04` has
+  default severity `Error` except `J04007`, which has default severity
+  `Warning` in javac's `auxiliaryclass` lint category, off by default.
+  Both `AuxiliaryClassUseCheck` (type positions, creations, imports,
+  annotations) and type inference's post-pass (static qualifiers in
+  bodies) consult `vlie_def::auxiliary_class_file`.
 
 ## Behaviour
 
-A Java file reads a Kotlin member's visibility from its JVM projection (`vlie_def::jvm_projection`), where `internal` projects as `public` and an `override` without a written visibility modifier inherits the overridden member's visibility:
+A Java file reads a Kotlin member's visibility from its JVM projection
+(`vlie_def::jvm_projection`), where `internal` projects as `public` and
+an `override` without a written visibility modifier inherits the
+overridden member's visibility:
 
-- The Kotlin collector marks an `override` function or property with no written visibility keyword using `Modifiers::INHERITED_VISIBILITY` while keeping `Visibility::Public` in the raw `ItemTree`.
-- During JVM projection, `inherited_visibility` walks the class's supertypes strictly in the declared view (`ClassViewKey::declared` — each Kotlin class's raw `ItemTree` plus Java and bytecode declarations) and never another file's JVM projection, preventing Salsa query cycles when two files' classes mutually inherit.
-- The walk matches a function by name and a property by name or Java/bytecode getter (`is<Upper>...` / `get<Name>`), skips intermediate overrides carrying `INHERITED_VISIBILITY`, maps `internal` to `public` (matching `kotlinc`), and defaults to `public` when no supertype declares a matching member.
-- Only Java's JVM projection applies this inherited visibility (preventing false `J13005` diagnostics on `protected` Java overrides); the Kotlin view still reads unmarked overrides as `public` in the item tree.
+- The Kotlin collector marks an `override` function or property with no
+  written visibility keyword using `Modifiers::INHERITED_VISIBILITY`
+  while keeping `Visibility::Public` in the raw `ItemTree`.
+- During JVM projection, `inherited_visibility` walks the class's
+  supertypes strictly in the declared view (`ClassViewKey::declared` —
+  each Kotlin class's raw `ItemTree` plus Java and bytecode
+  declarations) and never another file's JVM projection, preventing
+  Salsa query cycles when two files' classes mutually inherit.
+- The walk matches a function by name and a property by name or
+  Java/bytecode getter (`is<Upper>...` / `get<Name>`), skips
+  intermediate overrides carrying `INHERITED_VISIBILITY`, maps
+  `internal` to `public` (matching `kotlinc`), and defaults to `public`
+  when no supertype declares a matching member.
+- Only Java's JVM projection applies this inherited visibility
+  (preventing false `J13005` diagnostics on `protected` Java overrides);
+  the Kotlin view still reads unmarked overrides as `public` in the item
+  tree.
 
 ### J04001 InaccessibleMember
 
-Right after `infer_field_access` or a method/constructor call resolves to `(owner TypeId, member_index)`, `check_member_visible` reads the member's `Visibility` for both source and bytecode owners in Java (`REQ-4300`). Java `private` access is decided by the declaring top-level class (JLS §6.6.1), package-private access requires the same package via `vlie_resolve::visible_by_origin`, and cross-package `protected` access for Java non-constructor members enforces the JLS §6.6.2 subclass rule (`REQ-6898`). An inaccessible field still hides fields of the same name declared by supertypes along that class's supertype path (`members_over_type_closure_keyed`), so a simple name or qualifier (`LOG.debug`) reaching the hiding field fires here (`REQ-6842`, `REQ-6880`). Methods do not hide across accessibility: overload selection considers only accessible methods declared or inherited by the receiver type (JLS §15.12.2.1), so an inaccessible method never shadows an accessible one (`REQ-2326`). `CallMembers` (`crates/vlie-infer/src/walk/call.rs`) gates `lookup_method_in_type` per declaring class (`contributes`) rather than by membership in `members_over_type_closure`'s deduplicated set, because the deduplicated set keeps one method per signature and a shallower interface redeclaration would otherwise hide a deeper interface's method with a more specific return type. When the call can access no method of the name (`owners.is_empty`), the walk falls back to asking every class declaring a method the receiver owns or inherits so `J04001` still reports the inaccessible method while non-inherited interface static methods remain excluded (`J06005`). Per-class gating applies only to Java calls (Kotlin calls ask every class in the chain). javac ref: `compiler.err.report.access`, `compiler.err.not.def.public.cant.access`, `compiler.err.cant.apply.symbol(report.access)`. Message: `"'{0}' has {1} access in '{2}' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type."`, where `{0}` is the member name, `{1}` the access word, and `{2}` the declaring type.
+Right after `infer_field_access` or a method/constructor call resolves
+to `(owner TypeId, member_index)`, `check_member_visible` reads the
+member's `Visibility` for both source and bytecode owners in Java
+(`REQ-4300`). Java `private` access is decided by the declaring
+top-level class (JLS §6.6.1), package-private access requires the same
+package via `vlie_resolve::visible_by_origin`, and cross-package
+`protected` access for Java non-constructor members enforces the JLS
+§6.6.2 subclass rule (`REQ-6898`). An inaccessible field still hides
+fields of the same name declared by supertypes along that class's
+supertype path (`members_over_type_closure_keyed`), so a simple name or
+qualifier (`LOG.debug`) reaching the hiding field fires here
+(`REQ-6842`, `REQ-6880`). Methods do not hide across accessibility:
+overload selection considers only accessible methods declared or
+inherited by the receiver type (JLS §15.12.2.1), so an inaccessible
+method never shadows an accessible one (`REQ-2326`). `CallMembers`
+(`crates/vlie-infer/src/walk/call.rs`) gates `lookup_method_in_type` per
+declaring class (`contributes`) rather than by membership in
+`members_over_type_closure`'s deduplicated set, because the deduplicated
+set keeps one method per signature and a shallower interface
+redeclaration would otherwise hide a deeper interface's method with a
+more specific return type. When the call can access no method of the
+name (`owners.is_empty`), the walk falls back to asking every class
+declaring a method the receiver owns or inherits so `J04001` still
+reports the inaccessible method while non-inherited interface static
+methods remain excluded (`J06005`). Per-class gating applies only to
+Java calls (Kotlin calls ask every class in the chain). javac ref:
+`compiler.err.report.access`, `compiler.err.not.def.public.cant.access`,
+`compiler.err.cant.apply.symbol(report.access)`. Message:
+`"'{0}' has {1} access in '{2}' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type."`,
+where `{0}` is the member name, `{1}` the access word, and `{2}` the
+declaring type.
 
 ### J04002 TypeNotVisibleAcrossModule
 
-`module_diagnostics` (`crates/vlie-analysis/src/module_graph/visibility.rs` and `member_access.rs`) checks Java 9+ single-type, static, and star imports, package-qualified type names, annotations, class literals, constructor references, qualified `uses` and `provides ... with` service/implementation names in `module-info.java`, the type qualifiers of expressions in method, constructor, and initializer bodies, field initializers, and annotation values (`InferenceResult::type_names`, which also covers the qualifier of a method reference), and member accesses in those same bodies through expressions whose static type belongs to another module (`REQ-4301`, `REQ-9779`, `REQ-9994`). A dotted name is read as a package-qualified type only where its first segment names no variable, field, or type in scope, because such a name obscures a package (JLS 6.4.2), and the walk reads a dotted name of any length without recursion (`REQ-9889`). It fires when the target type or package belongs to a different named source, `--module-path`, JDK platform, or `--patch-module` archive module that the current named (or `--patch-module`-patched) module reads, but that does not export the package to it (unqualified, `exports ... to <this module>`, or `--add-exports <owner>/<package>=<this module>`). A member access from the unnamed module fires the same way when the module the receiver's class belongs to is read but doesn't export the package to all modules or by `--add-exports <owner>/<package>=ALL-UNNAMED`, and only when the call or field access that produces the receiver is declared by a class of a named module: a class-path signature, or one of an unnamed-module source of another compilation, names a class javac never finds from the unnamed module, reported as `J04012` at the call instead. Several `module-info.java` files declaring the same module name share one module identity, so accesses between them are intra-module; pre-Java-9 compilations suppress module visibility checks (`REQ-9714`). javac ref: `compiler.err.package.not.visible`, `compiler.err.not.def.access.class.intf.cant.access`, `compiler.err.not.def.access.class.intf.cant.access.reason`, `compiler.err.not.def.access.package.cant.access`. Message: `"Type '{0}' is not visible: module '{1}' does not export package '{2}' to module '{3}'. Add an 'exports {2}' directive (optionally 'to {3}') in '{1}'."`, where `{0}` is the type, `{1}` the owning module, `{2}` the package, and `{3}` the reader’s name or `the unnamed module`.
+`module_diagnostics`
+(`crates/vlie-analysis/src/module_graph/visibility.rs` and
+`member_access.rs`) checks Java 9+ single-type, static, and star
+imports, package-qualified type names, annotations, class literals,
+constructor references, qualified `uses` and `provides ... with`
+service/implementation names in `module-info.java`, the type qualifiers
+of expressions in method, constructor, and initializer bodies, field
+initializers, and annotation values (`InferenceResult::type_names`,
+which also covers the qualifier of a method reference), and member
+accesses in those same bodies through expressions whose static type
+belongs to another module (`REQ-4301`, `REQ-9779`, `REQ-9994`). A dotted
+name is read as a package-qualified type only where its first segment
+names no variable, field, or type in scope, because such a name obscures
+a package (JLS 6.4.2), and the walk reads a dotted name of any length
+without recursion (`REQ-9889`). It fires when the target type or package
+belongs to a different named source, `--module-path`, JDK platform, or
+`--patch-module` archive module that the current named (or
+`--patch-module`-patched) module reads, but that does not export the
+package to it (unqualified, `exports ... to <this module>`, or
+`--add-exports <owner>/<package>=<this module>`). A member access from
+the unnamed module fires the same way when the module the receiver's
+class belongs to is read but doesn't export the package to all modules
+or by `--add-exports <owner>/<package>=ALL-UNNAMED`, and only when the
+call or field access that produces the receiver is declared by a class
+of a named module: a class-path signature, or one of an unnamed-module
+source of another compilation, names a class javac never finds from the
+unnamed module, reported as `J04012` at the call instead. Several
+`module-info.java` files declaring the same module name share one module
+identity, so accesses between them are intra-module; pre-Java-9
+compilations suppress module visibility checks (`REQ-9714`). javac ref:
+`compiler.err.package.not.visible`,
+`compiler.err.not.def.access.class.intf.cant.access`,
+`compiler.err.not.def.access.class.intf.cant.access.reason`,
+`compiler.err.not.def.access.package.cant.access`. Message:
+`"Type '{0}' is not visible: module '{1}' does not export package '{2}' to module '{3}'. Add an 'exports {2}' directive (optionally 'to {3}') in '{1}'."`,
+where `{0}` is the type, `{1}` the owning module, `{2}` the package, and
+`{3}` the reader’s name or `the unnamed module`.
 
 ### J04003 PackageNotVisible
 
-The readability half of the named-module check: an import or package-qualified reference (including qualified `uses` and `provides ... with` names in `module-info.java`) at Java 9+ resolves to a source, `--module-path`, JDK platform, or `--patch-module` archive type or package owned by a different named module that the current named (or patched) module does not read, decided by `reads_through_with_path` following JLS §7.7.1 — implicit `java.base`, direct `requires`, `requires transitive` closure with an `FxHashSet` visited guard and no depth cap, automatic-module readability, and `--add-reads <this module>=<owner>` for a resolved owner (`REQ-4302`, `REQ-9779`). A read of `ALL-UNNAMED` reaches the compilation’s resolved modules, so it grants access to `java.sql` only if a dependency or `--add-modules` brings that module into the graph. Files in the unnamed module use `J04009` and `J04010` instead. javac ref: `compiler.err.package.not.visible`. Message: `"Package '{0}' is not visible: module '{1}' does not read module '{2}' that owns it. Add 'requires {2};' to '{1}'."`, where `{0}` is the package, `{1}` the current module, and `{2}` the owning module.
+The readability half of the named-module check: an import or
+package-qualified reference (including qualified `uses` and
+`provides ... with` names in `module-info.java`) at Java 9+ resolves to
+a source, `--module-path`, JDK platform, or `--patch-module` archive
+type or package owned by a different named module that the current named
+(or patched) module does not read, decided by `reads_through_with_path`
+following JLS §7.7.1 — implicit `java.base`, direct `requires`,
+`requires transitive` closure with an `FxHashSet` visited guard and no
+depth cap, automatic-module readability, and
+`--add-reads <this module>=<owner>` for a resolved owner (`REQ-4302`,
+`REQ-9779`). A read of `ALL-UNNAMED` reaches the compilation’s resolved
+modules, so it grants access to `java.sql` only if a dependency or
+`--add-modules` brings that module into the graph. Files in the unnamed
+module use `J04009` and `J04010` instead. javac ref:
+`compiler.err.package.not.visible`. Message:
+`"Package '{0}' is not visible: module '{1}' does not read module '{2}' that owns it. Add 'requires {2};' to '{1}'."`,
+where `{0}` is the package, `{1}` the current module, and `{2}` the
+owning module.
 
 ### J04004 InaccessibleEnclosingType
 
-During the inference walk, a `.Name` selection whose owner has no field of that name but has a nested type (`vlie_def::resolve_nested_type`) types to that nested type, and `report_inaccessible_enclosing_type` fires when `vlie_resolve::visible_by_origin` fails (`REQ-4303`). Bare type names resolve as static receivers through `infer_path` (`resolve_name_as_type_id`). Accessing `.length` on an array whose innermost element class is an inaccessible source class fires the same way (JLS §10.7). Checked for Java source and bytecode enclosing types (Java-only). javac ref: `compiler.err.report.access`, `compiler.err.not.def.public.cant.access`, `compiler.err.not.def.access.class.intf.cant.access`. Message: `"This member is declared in an inaccessible enclosing type. Make the enclosing type accessible, or reach the member through an accessible type."`
+During the inference walk, a `.Name` selection whose owner has no field
+of that name but has a nested type (`vlie_def::resolve_nested_type`)
+types to that nested type, and `report_inaccessible_enclosing_type`
+fires when `vlie_resolve::visible_by_origin` fails (`REQ-4303`). Bare
+type names resolve as static receivers through `infer_path`
+(`resolve_name_as_type_id`). Accessing `.length` on an array whose
+innermost element class is an inaccessible source class fires the same
+way (JLS §10.7). Checked for Java source and bytecode enclosing types
+(Java-only). javac ref: `compiler.err.report.access`,
+`compiler.err.not.def.public.cant.access`,
+`compiler.err.not.def.access.class.intf.cant.access`. Message:
+`"This member is declared in an inaccessible enclosing type. Make the enclosing type accessible, or reach the member through an accessible type."`
 
 ### J04005 CannotAccessClassFile
 
-During import resolution (`crates/vlie-resolve/src/import_map.rs`), a single-type import resolves through the classpath via `classpath_type_id_from`, while `classpath_class_corrupt` finds that `parse_class_from_bytes` fails (`lookup_class_stub` returns `None`) for the copy of the class the importing compilation reads (`class_copy_from`), such as one release's entry of a multi-release archive, so another compilation's copy decides nothing (`REQ-4304`). Parseable class files with an unsupported major version report `J06009 ClassFileUnreadable` via `class_file_unreadable` (`REQ-6040, REQ-6042`), not `J04005`. `ClassFileAccessCheck` (`crates/vlie-analysis/src/semantic/java/class_file_access.rs`) reports `J04005` at each type reference (`CLASS_TYPE`) to a corrupt bytecode class—qualified or simple via package/import—skipping type parameters and enclosing member types (`REQ-6040, REQ-6042`). Stub loading is Salsa-memoized and disk-cached. Its descriptor maps to `Counterpart::Javac(&["cant.access"])` in `kind.rs` (javac ref: `compiler.err.cant.access`) and is verified by unit tests (`corrupt_classpath_class_imported_emits_ej0405`, `ej0405_span_points_at_the_import`, and `absent_classpath_class_is_unresolved_not_ej0405` in `crates/vlie-resolve/src/import_map.rs`) with synthetic corrupt JARs rather than gold fixtures, because the diagnostics gold harness is source-only and cannot express binary corrupt `.class` inputs; revisit if the gold harness supports binary or corrupt fixture JARs. Message: `"Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path."`
+During import resolution (`crates/vlie-resolve/src/import_map.rs`), a
+single-type import resolves through the classpath via
+`classpath_type_id_from`, while `classpath_class_corrupt` finds that
+`parse_class_from_bytes` fails (`lookup_class_stub` returns `None`) for
+the copy of the class the importing compilation reads
+(`class_copy_from`), such as one release's entry of a multi-release
+archive, so another compilation's copy decides nothing (`REQ-4304`).
+Parseable class files with an unsupported major version report
+`J06009 ClassFileUnreadable` via `class_file_unreadable`
+(`REQ-6040, REQ-6042`), not `J04005`. `ClassFileAccessCheck`
+(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`) reports
+`J04005` at each type reference (`CLASS_TYPE`) to a corrupt bytecode
+class—qualified or simple via package/import—skipping type parameters
+and enclosing member types (`REQ-6040, REQ-6042`). Stub loading is
+Salsa-memoized and disk-cached. Its descriptor maps to
+`Counterpart::Javac(&["cant.access"])` in `kind.rs` (javac ref:
+`compiler.err.cant.access`) and is verified by unit tests
+(`corrupt_classpath_class_imported_emits_ej0405`,
+`ej0405_span_points_at_the_import`, and
+`absent_classpath_class_is_unresolved_not_ej0405` in
+`crates/vlie-resolve/src/import_map.rs`) with synthetic corrupt JARs
+rather than gold fixtures, because the diagnostics gold harness is
+source-only and cannot express binary corrupt `.class` inputs; revisit
+if the gold harness supports binary or corrupt fixture JARs. Message:
+`"Cannot access this type — its class file is missing, unreadable, or corrupt. Check the dependency on the classpath or module-path."`
 
 ### J04006 InaccessibleType
 
-Three sites report `J04006`: `resolve_name_as_type_id` (bare single-segment name via `vlie_resolve::resolve_type_ref_to_id`), `classify_qualifier` (each non-leading segment of a dotted qualifier chain, spanning `.` and the segment), and `InaccessibleTypeUseCheck` (`crates/vlie-analysis/src/semantic/java/class_file_access.rs`, for package-qualified references `p.C` to a non-public top-level source or bytecode class from another package). Each checks the type's own `Visibility` via `is_visible` without double-reporting (`REQ-4305`). javac ref: `compiler.err.not.def.public.cant.access`. Message: `"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring package."`, where `{0}` is the type name and `{1}` the access word.
+Three sites report `J04006`: `resolve_name_as_type_id` (bare
+single-segment name via `vlie_resolve::resolve_type_ref_to_id`),
+`classify_qualifier` (each non-leading segment of a dotted qualifier
+chain, spanning `.` and the segment), and `InaccessibleTypeUseCheck`
+(`crates/vlie-analysis/src/semantic/java/class_file_access.rs`, for
+package-qualified references `p.C` to a non-public top-level source or
+bytecode class from another package). Each checks the type's own
+`Visibility` via `is_visible` without double-reporting (`REQ-4305`).
+javac ref: `compiler.err.not.def.public.cant.access`. Message:
+`"'{0}' has {1} access and cannot be used here. Widen its visibility, or reference it from within its declaring package."`,
+where `{0}` is the type name and `{1}` the access word.
 
 ### J04007 AuxiliaryClassUse
 
-A top-level class declared in a source file whose stem differs from the class's name is an auxiliary class (JLS §7.6). Naming one from another file fires at the name (or `.` plus name for a qualified selection) across field/parameter/local types, qualified types (`p.Helper`), creations, static qualifiers (`Helper.v`, `REQ-4307`), and annotations (`@Marker`, `@p.Marker`, including `package-info.java`, `REQ-5628`). Each class segment in a qualified name (`Helper.Inner`) is checked, while in-scope type parameters shadow class names (`REQ-6033, REQ-6034, REQ-6035`).
+A top-level class declared in a source file whose stem differs from the
+class's name is an auxiliary class (JLS §7.6). Naming one from another
+file fires at the name (or `.` plus name for a qualified selection)
+across field/parameter/local types, qualified types (`p.Helper`),
+creations, static qualifiers (`Helper.v`, `REQ-4307`), and annotations
+(`@Marker`, `@p.Marker`, including `package-info.java`, `REQ-5628`).
+Each class segment in a qualified name (`Helper.Inner`) is checked,
+while in-scope type parameters shadow class names
+(`REQ-6033, REQ-6034, REQ-6035`).
 
-Because javac marks a class auxiliary only in `TypeEnter.HeaderPhase` and checks annotations and raw `extends`/`implements` names in `HierarchyPhase`, Vlie applies an intersection rule for same-compilation header and import references: build tools such as Maven pass source files in unspecified order, so file-order-dependent header warnings would produce false positives. For a non-local type declaration, header annotations and raw `extends`/`implements` references to a same-compilation auxiliary class report `J04007` only when an earlier non-local class in the same file names that auxiliary class in its header or member signatures (excluding bodies), and the warning is withheld if an earlier class names the declaration itself (which pulls it into that earlier `TypeEnter` round); transitive supertype chains from earlier classes are not followed. Same-compilation imports (`TypeEnter.ImportsPhase`, before any class header) never report `J04007`—only imports of auxiliary classes from another compilation or build module do. Type arguments, bounds, `permits` clauses, member signatures and annotations, bodies, and auxiliary classes from another compilation or build module always report (`REQ-6033, REQ-6034, REQ-6035`). Nested classes of an auxiliary class and class-file types are not flagged. javac ref: `compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file`. Message: `"Class '{0}' is declared in '{1}', a file of another name, so a compiler looking for it by name can't find it. Move it to its own file."`
+Because javac marks a class auxiliary only in `TypeEnter.HeaderPhase`
+and checks annotations and raw `extends`/`implements` names in
+`HierarchyPhase`, Vlie applies an intersection rule for same-compilation
+header and import references: build tools such as Maven pass source
+files in unspecified order, so file-order-dependent header warnings
+would produce false positives. For a non-local type declaration, header
+annotations and raw `extends`/`implements` references to a
+same-compilation auxiliary class report `J04007` only when an earlier
+non-local class in the same file names that auxiliary class in its
+header or member signatures (excluding bodies), and the warning is
+withheld if an earlier class names the declaration itself (which pulls
+it into that earlier `TypeEnter` round); transitive supertype chains
+from earlier classes are not followed. Same-compilation imports
+(`TypeEnter.ImportsPhase`, before any class header) never report
+`J04007`—only imports of auxiliary classes from another compilation or
+build module do. Type arguments, bounds, `permits` clauses, member
+signatures and annotations, bodies, and auxiliary classes from another
+compilation or build module always report
+(`REQ-6033, REQ-6034, REQ-6035`). Nested classes of an auxiliary class
+and class-file types are not flagged. javac ref:
+`compiler.warn.auxiliary.class.accessed.from.outside.of.its.source.file`.
+Message:
+`"Class '{0}' is declared in '{1}', a file of another name, so a compiler looking for it by name can't find it. Move it to its own file."`
 
 ### J04008 ServiceImplementationNotPublic
 
-A `provides ... with` implementation of the providing module that is concrete, top-level or a static member, is not `public`, and declares no `public static provider` method fires at its name in the directive (`REQ-5433`, JLS §7.7.4). Emitted by `module_diagnostics` (`module_graph.rs`) alongside theme `25`'s service checks (`J25010`, `J25028`–`J25032`); inner-class implementations report `J25032`. javac ref: `compiler.err.not.def.public`. Message: `"Implementation '{0}' isn't public, so the service loader can't create it. Make it public."`
+A `provides ... with` implementation of the providing module that is
+concrete, top-level or a static member, is not `public`, and declares no
+`public static provider` method fires at its name in the directive
+(`REQ-5433`, JLS §7.7.4). Emitted by `module_diagnostics`
+(`module_graph.rs`) alongside theme `25`'s service checks (`J25010`,
+`J25028`–`J25032`); inner-class implementations report `J25032`. javac
+ref: `compiler.err.not.def.public`. Message:
+`"Implementation '{0}' isn't public, so the service loader can't create it. Make it public."`
 
 ### J04009 PackageNotReadFromUnnamed
 
-A file in the unnamed module at Java 9+ names by import (single-type, static, or star) or package-qualified reference (type, annotation, class literal, method reference, or body/initializer/annotation expression qualifier) a type or package of a JDK platform module or `--module-path` module that the unnamed module does not read—neither in javac's default root modules nor in the `requires` closure of those roots and `--add-modules` (`REQ-5461`, `REQ-9785`). The default roots are the system modules of the compilation's JDK descriptors, as its `--release` or platform selects them, bounded by `--limit-modules` and excluding `DO_NOT_RESOLVE_BY_DEFAULT` incubator modules: at Java 11 and later each that exports a package to all modules, and at Java 9 and 10 `java.se` together with each module outside `java.*` that exports a package to all modules, so a `java.*` module `java.se` doesn't require, such as `java.xml.bind` at `--release 10`, is not read. A file of an unknown module, as the module membership rule above decides it, is skipped under the missing-fact rule (`REQ-9784`), and pre-Java-9 targets return early (`REQ-9714`). Reported at the name. javac ref: `compiler.err.package.not.visible` (with `compiler.misc.not.def.access.does.not.read.from.unnamed`). Message: `"Package '{0}' is not visible: it belongs to module '{1}' on the module path, which the unnamed module doesn't read. Pass '--add-modules {1}' to the compiler."`
+A file in the unnamed module at Java 9+ names by import (single-type,
+static, or star) or package-qualified reference (type, annotation, class
+literal, method reference, or body/initializer/annotation expression
+qualifier) a type or package of a JDK platform module or `--module-path`
+module that the unnamed module does not read—neither in javac's default
+root modules nor in the `requires` closure of those roots and
+`--add-modules` (`REQ-5461`, `REQ-9785`). The default roots are the
+system modules of the compilation's JDK descriptors, as its `--release`
+or platform selects them, bounded by `--limit-modules` and excluding
+`DO_NOT_RESOLVE_BY_DEFAULT` incubator modules: at Java 11 and later each
+that exports a package to all modules, and at Java 9 and 10 `java.se`
+together with each module outside `java.*` that exports a package to all
+modules, so a `java.*` module `java.se` doesn't require, such as
+`java.xml.bind` at `--release 10`, is not read. A file of an unknown
+module, as the module membership rule above decides it, is skipped under
+the missing-fact rule (`REQ-9784`), and pre-Java-9 targets return early
+(`REQ-9714`). Reported at the name. javac ref:
+`compiler.err.package.not.visible` (with
+`compiler.misc.not.def.access.does.not.read.from.unnamed`). Message:
+`"Package '{0}' is not visible: it belongs to module '{1}' on the module path, which the unnamed module doesn't read. Pass '--add-modules {1}' to the compiler."`
 
 ### J04010 PackageNotExportedToUnnamed
 
-A file in the unnamed module at Java 9+ names by import or package-qualified reference a type or package of a read JDK platform module or `--module-path` module whose descriptor does not export the package to all modules and no `--add-exports <module>/<package>=ALL-UNNAMED` opens it; automatic modules export every package (`REQ-5463`, `REQ-9785`). A class directory on the module path counts as an exploded module only when it contains `module-info.class` (`REQ-6928`). A file of an unknown module is skipped (`REQ-9784`), and pre-Java-9 targets return early (`REQ-9714`). Reported at the name. javac ref: `compiler.err.package.not.visible` (with `compiler.misc.not.def.access.not.exported.from.unnamed` or `compiler.misc.not.def.access.not.exported.to.module.from.unnamed`). Message: `"Package '{0}' is not visible: module '{1}' doesn't export it to the unnamed module. Export it from '{1}', or pass '--add-exports {1}/{0}=ALL-UNNAMED' to the compiler."`
+A file in the unnamed module at Java 9+ names by import or
+package-qualified reference a type or package of a read JDK platform
+module or `--module-path` module whose descriptor does not export the
+package to all modules and no
+`--add-exports <module>/<package>=ALL-UNNAMED` opens it; automatic
+modules export every package (`REQ-5463`, `REQ-9785`). A class directory
+on the module path counts as an exploded module only when it contains
+`module-info.class` (`REQ-6928`). A file of an unknown module is skipped
+(`REQ-9784`), and pre-Java-9 targets return early (`REQ-9714`). Reported
+at the name. javac ref: `compiler.err.package.not.visible` (with
+`compiler.misc.not.def.access.not.exported.from.unnamed` or
+`compiler.misc.not.def.access.not.exported.to.module.from.unnamed`).
+Message:
+`"Package '{0}' is not visible: module '{1}' doesn't export it to the unnamed module. Export it from '{1}', or pass '--add-exports {1}/{0}=ALL-UNNAMED' to the compiler."`
 
 ### J04011 MemberOfUnreadModule
 
-A method call or field access at Java 9+ through an expression whose static type belongs to a module the file's module does not read fires at the member selection (`.` and member name, `REQ-5550`). The owning module is resolved from the module graph (for source classes), JDK platform modules, module-path archives, or the unnamed module for classpath archives when a module path or module source path is active. Named (and `--patch-module`-patched) modules read their `requires` closure across project, JDK, and module-path descriptors plus `--add-reads` targets (`<target>` or `ALL-UNNAMED`); the unnamed module reads the same modules as `J04009`, and its member accesses are checked only where the call or field access producing the receiver is declared by a class of a named module, as `J04002` states. When the module is read but does not export the package, `J04002` fires at the same position (`REQ-9994`). Type-name receivers, `this`/`super`, receivers whose type already received an inaccessible-package diagnostic in the same file, files of an unknown module, pre-Java-9 targets, and classpath classes in compilations without a module path are skipped. javac ref: `compiler.err.not.def.access.class.intf.cant.access.reason` (with `compiler.misc.not.def.access.does.not.read`, `.does.not.read.unnamed`, or `.does.not.read.from.unnamed`). Message: `"This member's class '{0}' is in package '{1}' of {2}, which {3} doesn't read, so its members can't be used here. Read that module, or reach the member through a type this module reads."`
+A method call or field access at Java 9+ through an expression whose
+static type belongs to a module the file's module does not read fires at
+the member selection (`.` and member name, `REQ-5550`). The owning
+module is resolved from the module graph (for source classes), JDK
+platform modules, module-path archives, or the unnamed module for
+classpath archives when a module path or module source path is active.
+Named (and `--patch-module`-patched) modules read their `requires`
+closure across project, JDK, and module-path descriptors plus
+`--add-reads` targets (`<target>` or `ALL-UNNAMED`); the unnamed module
+reads the same modules as `J04009`, and its member accesses are checked
+only where the call or field access producing the receiver is declared
+by a class of a named module, as `J04002` states. When the module is
+read but does not export the package, `J04002` fires at the same
+position (`REQ-9994`). Type-name receivers, `this`/`super`, receivers
+whose type already received an inaccessible-package diagnostic in the
+same file, files of an unknown module, pre-Java-9 targets, and classpath
+classes in compilations without a module path are skipped. javac ref:
+`compiler.err.not.def.access.class.intf.cant.access.reason` (with
+`compiler.misc.not.def.access.does.not.read`, `.does.not.read.unnamed`,
+or `.does.not.read.from.unnamed`). Message:
+`"This member's class '{0}' is in package '{1}' of {2}, which {3} doesn't read, so its members can't be used here. Read that module, or reach the member through a type this module reads."`
 
 ### J04012 SignatureClassNotFound
 
-A file of the unnamed module at Java 9+ calls a method or reads a field, in any body `J04002` checks, whose declaring class is a class file of the class path — or a source of the unnamed module that another compilation compiles, which this one reads as a class file — and the expression's static type is a class of a JDK or module-path module whose package the unnamed module can't see: a module it doesn't resolve, or a package that module exports neither to all modules nor by `--add-exports <module>/<package>=ALL-UNNAMED` (`REQ-9902`). javac completes the signature in the unnamed module, finds no class file for the class, and reports `cant.access` where it reads the result, instead of an access error at the member. Reported at the `(` of the call's argument list; for a field read, at the `.` of the member selection that reads the field's value, where javac first needs the class, or, when none does, at the field read's own `.`; once per class in a file, as `REQ-9902` states. A class the file's imports or qualified names already reported reports nothing more. The expression keeps the class as its type, and a member reached through it reports neither `J04011` nor `J04002` (`REQ-5550`, `REQ-9994`), whether the expression is the call itself or a local the call initializes, whose type javac makes erroneous with the call's. javac ref: `compiler.err.cant.access` (with `compiler.misc.class.file.not.found`). Message: `"Class '{0}' isn't found: a class-path signature names it, and the unnamed module can't see its package '{1}' of module '{2}'. Pass '--add-modules {2}' or '--add-exports {2}/{1}=ALL-UNNAMED' to the compiler, or use the result as a type the unnamed module sees."`, where `{0}` is the class, `{1}` its package, and `{2}` its module.
+A file of the unnamed module at Java 9+ calls a method or reads a field,
+in any body `J04002` checks, whose declaring class is a class file of
+the class path — or a source of the unnamed module that another
+compilation compiles, which this one reads as a class file — and the
+expression's static type is a class of a JDK or module-path module whose
+package the unnamed module can't see: a module it doesn't resolve, or a
+package that module exports neither to all modules nor by
+`--add-exports <module>/<package>=ALL-UNNAMED` (`REQ-9902`). javac
+completes the signature in the unnamed module, finds no class file for
+the class, and reports `cant.access` where it reads the result, instead
+of an access error at the member. Reported at the `(` of the call's
+argument list; for a field read, at the `.` of the member selection that
+reads the field's value, where javac first needs the class, or, when
+none does, at the field read's own `.`; once per class in a file, as
+`REQ-9902` states. A class the file's imports or qualified names already
+reported reports nothing more. The expression keeps the class as its
+type, and a member reached through it reports neither `J04011` nor
+`J04002` (`REQ-5550`, `REQ-9994`), whether the expression is the call
+itself or a local the call initializes, whose type javac makes erroneous
+with the call's. javac ref: `compiler.err.cant.access` (with
+`compiler.misc.class.file.not.found`). Message:
+`"Class '{0}' isn't found: a class-path signature names it, and the unnamed module can't see its package '{1}' of module '{2}'. Pass '--add-modules {2}' or '--add-exports {2}/{1}=ALL-UNNAMED' to the compiler, or use the result as a type the unnamed module sees."`,
+where `{0}` is the class, `{1}` its package, and `{2}` its module.
 
 ### Conditions
 
-Each condition each code's rule has, and so each fixture the theme needs (`REQ-9433`). A near miss is a condition the reference compiler accepts, tested by a fixture that names it with `//! tests:` and expects nothing.
+Each condition each code's rule has, and so each fixture the theme needs
+(`REQ-9433`). A near miss is a condition the reference compiler accepts,
+tested by a fixture that names it with `//! tests:` and expects nothing.
 
 | Code     | Condition                                                                 | What the fixture shows                                                                                                                                                                                                                                                                                                                                   |
 | -------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -259,4 +599,10 @@ Each condition each code's rule has, and so each fixture the theme needs (`REQ-9
 | `J04011` | report on the member selection; member type still resolves                                                                                                                                     | add `requires` or `--add-reads`                              |
 | `J04012` | report once per class at the call or field read; the expression keeps its type                                                                                                                 | pass `--add-modules` or `--add-exports ...=ALL-UNNAMED`      |
 
-- **Conservative visibility approximations**: Both source and bytecode owners are checked for Java `J04001` and `J04004`, and cross-package `protected` access for Java non-constructor members enforces the subclass rule (`REQ-6898`). To avoid false positives, `protected` constructors (whose creation form decides access per JLS §6.6.2.2) in `J04001` and `protected`/`internal` enclosing types in `J04004` are treated as visible by `visible_by_origin`.
+- **Conservative visibility approximations**: Both source and bytecode
+  owners are checked for Java `J04001` and `J04004`, and cross-package
+  `protected` access for Java non-constructor members enforces the
+  subclass rule (`REQ-6898`). To avoid false positives, `protected`
+  constructors (whose creation form decides access per JLS §6.6.2.2) in
+  `J04001` and `protected`/`internal` enclosing types in `J04004` are
+  treated as visible by `visible_by_origin`.

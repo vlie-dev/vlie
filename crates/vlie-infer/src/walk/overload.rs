@@ -2,11 +2,10 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smol_str::SmolStr;
-use vlie_def::KotlinValueParam;
-use vlie_hir::{ExprId, HirNode, each_child};
+use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
-use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
@@ -75,9 +74,7 @@ pub(super) fn sole_meaning<'a, 'db>(
 /// [`CallSelection::typed_candidate`] takes from the same selection. A
 /// diamond creation's is made among its constructors read as generic
 /// methods ([`super::call::DiamondSelection`]), which its inference and its
-/// diagnosis read. A Kotlin call through a receiver selects once among the
-/// members of the name its receiver's type has
-/// ([`super::kotlin_call::receiver_members`]).
+/// diagnosis read.
 pub(crate) struct CallSelection<'db> {
     /// Every candidate, as the call's explicit type arguments make it.
     lists: Vec<Candidate<'db>>,
@@ -120,13 +117,7 @@ impl<'db> CallSelection<'db> {
         args: &[ExprId<'db>],
         type_args: &[Type<'db>],
     ) -> Self {
-        // Each language reads a candidate the call's explicit type arguments
-        // don't fit by its own rule.
-        let lists = if super::flow::is_java(ctx) {
-            super::java_call::with_explicit_type_args(ctx, lists, type_args)
-        } else {
-            super::kotlin_call::with_explicit_type_args(ctx, lists, type_args)
-        };
+        let lists = super::java_call::with_explicit_type_args(ctx, lists, type_args);
         // Each arg's own natural type for applicability checks — a literal
         // (`1`, `1d`) takes its default type (`int`, `double`), not `Error`:
         // an unresolved *variable* (`InferTy::Var`) is genuinely unknown, but
@@ -152,6 +143,7 @@ impl<'db> CallSelection<'db> {
         arg_types: &[Type<'db>],
         args: &[ExprId<'db>],
     ) -> Self {
+        debug_assert!(super::flow::is_java(ctx));
         let pertinent = pertinent_arg_types(ctx, arg_types, args);
         // JLS 15.12.2.1: only the accessible members are candidates, so a
         // private `m(String)` doesn't take a `String` argument from another
@@ -317,6 +309,21 @@ fn lambda_compat_shapes<'db>(
     args: &[ExprId<'db>],
 ) -> Vec<Option<LambdaShape<'db>>> {
     args.iter().map(|&a| functional_shape(ctx, a)).collect()
+}
+
+/// Check callback shapes against one list of effective formal types.
+pub(super) fn callback_shapes_fit<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &Candidate<'db>,
+    params: &[Type<'db>],
+    args: &[ExprId<'db>],
+) -> bool {
+    lambda_shapes_match(
+        ctx,
+        &lambda_compat_shapes(ctx, args),
+        params,
+        candidate.type_params.as_ref().map(|own| own.owner),
+    )
 }
 
 /// The shapes of the lambda and method-reference results of each Java
@@ -2456,56 +2463,6 @@ pub(super) fn method_type_params<'db>(
     Some((method_owner, count))
 }
 
-/// K06008 uses the same applicable signatures that supplied the call's type.
-/// An argument whose type a builder's body still decides fits every overload
-/// until it does.
-///
-/// A candidate whose type parameter is bounded by another one, `S : T?`, is
-/// left unjudged. kotlinc rejects it when what `S` is given has no value in
-/// common with what `T` is, and the solver doesn't weigh whether an
-/// intersection is empty.
-pub(super) fn kotlin_overload_ambiguity<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    method_name: &str,
-    selection: &CallSelection<'db>,
-    arg_tys: &[InferTy<'db>],
-    receiver: Option<Type<'db>>,
-) {
-    let (phase, applicable) = selection.applicable();
-    // Error types match every parameter for recovery. They give no evidence
-    // that two candidates would both accept the actual receiver and arguments.
-    if applicable.len() < 2
-        || receiver.is_some_and(|ty| ty.has_error(ctx.db))
-        || arg_tys.iter().any(|ty| {
-            let ty = arg_type(ctx, ty);
-            ty.has_error(ctx.db) || super::call::type_contains_any_postponed(ctx, ty)
-        })
-    {
-        return;
-    }
-    let bounded_by_sibling = |candidate: &&Candidate<'db>| {
-        candidate.type_params.as_ref().is_some_and(|own| {
-            own.bounds.iter().flatten().any(|bound| {
-                matches!(bound.kind(ctx.db),
-                    TypeKind::TypeParam { owner, .. } if *owner == own.owner)
-            })
-        })
-    };
-    if applicable.iter().any(bounded_by_sibling) {
-        return;
-    }
-    if !has_unique_most_specific(ctx, phase, &applicable, &[]) {
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KOverloadResolutionAmbiguity,
-                ctx.expr_diagnostic_range(expr_id),
-                [smol_str::SmolStr::new(method_name)],
-            ));
-    }
-}
-
 /// The return type of the method `member_index` of the source or classpath
 /// class `owner` for a call through a raw type (JLS 4.8): the erasure of the
 /// declared return type, `void` staying `void`, so `T get()` of a raw
@@ -2524,599 +2481,6 @@ pub(super) fn erased_member_return<'db>(
     };
     let declared = Candidate::of(ctx, &name, Site::Declared)?.result.read(ctx);
     (!matches!(declared.kind(ctx.db), TypeKind::Error)).then(|| erasure(ctx, declared))
-}
-
-/// Arity information for a Kotlin call candidate: its declared parameter count,
-/// whether any parameter is `vararg`, which Kotlin allows in every position, and
-/// whether any parameter has a default value. `None` as for [`kt_parameters`].
-fn kt_candidate_arity_info<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<(usize, bool, bool)> {
-    let params = kt_parameters(ctx, candidate)?;
-    let is_vararg = params
-        .iter()
-        .any(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
-    let has_default = params.iter().any(|p| p.has_default());
-    Some((params.len(), is_vararg, has_default))
-}
-
-/// The parameters a source file declares for a call candidate, a class member
-/// or a top-level function; `None` for any other declaration.
-fn kt_parameters<'a, 'db>(
-    ctx: &'a InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<&'a [vlie_def::ParamItem]> {
-    use vlie_def::{Item, MemberItem};
-
-    let (owner, member_index) = match candidate {
-        // A top-level function is identified directly by (file, item index).
-        ResolvedName::TopLevelFn { file, item_index } => {
-            let tree = ctx.declarations(ctx.db.lookup_file(*file)?);
-            let Item::Function(f) = tree.items.get(*item_index as usize)? else {
-                return None;
-            };
-            return Some(&f.params);
-        }
-        ResolvedName::Member {
-            owner,
-            member_index,
-        }
-        | ResolvedName::Extension {
-            receiver: owner,
-            member_index,
-        } => (*owner, *member_index),
-        _ => return None,
-    };
-    let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
-        return None;
-    };
-    let tree = ctx.declarations(ctx.db.lookup_file(file)?);
-    let class = vlie_def::class_item_for_fqn(tree, &owner.fqn(ctx.db))?;
-    match class.members.get(member_index as usize)? {
-        MemberItem::Method(m) => Some(&m.params),
-        MemberItem::Constructor(c) => Some(&c.params),
-        _ => None,
-    }
-}
-
-/// The types the declaration of the function `name` writes for its value
-/// parameters, an extension's receiver left out.
-pub(super) fn declared_param_refs<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> Option<Vec<vlie_def::TypeRef>> {
-    if let Some(params) = kt_parameters(ctx, name) {
-        return Some(params.iter().map(|p| p.type_ref.clone()).collect());
-    }
-    let ResolvedName::Member {
-        owner,
-        member_index,
-    } = *name
-    else {
-        return None;
-    };
-    let decl = ctx.type_decl(owner);
-    let params = decl.member_param_type_refs(ctx.db, member_index);
-    let receiver = usize::from(decl.kotlin_receiver_type(member_index).is_some());
-    Some(params.iter().skip(receiver).cloned().collect())
-}
-
-/// How many arguments a call must give the function `name` of a source file,
-/// those its parameters with default values and its `vararg` leave out.
-/// `None` for a declaration whose parameters no source file writes.
-pub(super) fn required_parameters<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> Option<usize> {
-    let params = kt_parameters(ctx, name)?;
-    Some(
-        params
-            .iter()
-            .filter(|p| !p.has_default() && !p.modifiers.contains(vlie_def::Modifiers::VARARG))
-            .count(),
-    )
-}
-
-/// K11002: a Kotlin call whose fixed-arity, positional shape does not match its
-/// callee's parameter count. Deliberately conservative — the check is **skipped**
-/// whenever any candidate has a `vararg` or a defaulted parameter (both make
-/// `arg_count != param_count` legal), and when no candidate exposes a parameter list
-/// (e.g. a top-level function). Named arguments and trailing lambdas do not affect
-/// the count, so they stay silent. Type mismatches are not diagnosed here. Kotlin-only.
-pub(super) fn diagnose_kt_arity<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    method_name: &str,
-    candidates: &[ResolvedName<'db>],
-    arg_len: usize,
-) -> bool {
-    if super::flow::is_java(ctx) {
-        return false;
-    }
-    let infos: Vec<(usize, bool, bool)> = candidates
-        .iter()
-        .filter_map(|c| kt_candidate_arity_info(ctx, c))
-        .collect();
-    // No parameter list resolved (e.g. a top-level function) → do not guess.
-    if infos.is_empty() {
-        return false;
-    }
-    // A default or vararg parameter makes a differing argument count legal — skip the
-    // whole call rather than risk a false positive.
-    if infos
-        .iter()
-        .any(|(_, is_vararg, has_default)| *is_vararg || *has_default)
-    {
-        return false;
-    }
-    // Every candidate is fixed-arity; flag only when none matches the argument count.
-    if infos.iter().any(|(params, _, _)| *params == arg_len) {
-        return false;
-    }
-    let expected = infos[0].0;
-    ctx.in_progress
-        .diagnostics
-        .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::KInvalidArgumentCount,
-            ctx.expr_diagnostic_range(expr_id),
-            [
-                smol_str::SmolStr::new(method_name),
-                smol_str::SmolStr::new(expected.to_string()),
-                smol_str::SmolStr::new(arg_len.to_string()),
-            ],
-        ));
-    true
-}
-
-/// Whether some function of `candidates` can take the arguments of the Kotlin
-/// call `call`, by their count, names and position alone
-/// ([`vlie_def::map_kotlin_call_args`]). One whose parameters can't be read
-/// counts, because nothing rules it out.
-pub(super) fn kt_function_takes<'db>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    candidates: &[ResolvedName<'db>],
-    arg_names: &[Option<SmolStr>],
-    arg_len: usize,
-) -> bool {
-    candidates.iter().any(|candidate| {
-        kt_argument_mapping(ctx, call, candidate, arg_names, arg_len)
-            .is_none_or(|mapping| mapping.is_some())
-    })
-}
-
-/// The parameter of `candidate` that each argument of the Kotlin call `call`
-/// goes to by its name and position ([`vlie_def::map_kotlin_call_args`]),
-/// `Some(None)` when they don't fit its parameters. `None` when those can't
-/// be read.
-pub(super) fn kt_argument_mapping<'db>(
-    ctx: &InferenceContext<'db>,
-    call: ExprId<'db>,
-    candidate: &ResolvedName<'db>,
-    arg_names: &[Option<SmolStr>],
-    arg_len: usize,
-) -> Option<Option<Vec<Option<usize>>>> {
-    let params = kt_candidate_params(ctx, candidate)?;
-    let trailing_lambda = super::call::trailing_lambda_of(ctx, call);
-    Some(vlie_def::map_kotlin_call_args(
-        &params,
-        arg_len,
-        arg_names,
-        trailing_lambda,
-    ))
-}
-
-/// The language of the source file that declares `candidate`; `None` for one
-/// no source file does.
-fn kt_candidate_language<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<vlie_common::Language> {
-    let file = match candidate {
-        ResolvedName::TopLevelFn { file, .. } => *file,
-        ResolvedName::Member { owner, .. }
-        | ResolvedName::Extension {
-            receiver: owner, ..
-        } => match owner.origin(ctx.db) {
-            DeclOrigin::Source(file) => file,
-            _ => return None,
-        },
-        _ => return None,
-    };
-    ctx.db.lookup_file(file).map(|sf| sf.language(ctx.db))
-}
-
-/// The value parameters of a Kotlin source function.
-pub(super) fn kt_candidate_params<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> Option<Vec<KotlinValueParam>> {
-    if !kt_candidate_language(ctx, candidate)?.is_kotlin() {
-        return None;
-    }
-    let params = kt_parameters(ctx, candidate)?;
-    Some(
-        params
-            .iter()
-            .map(|param| KotlinValueParam {
-                name: SmolStr::new(param.name.as_str()),
-                has_default: param.has_default(),
-                is_vararg: param.modifiers.contains(vlie_def::Modifiers::VARARG),
-            })
-            .collect(),
-    )
-}
-
-/// Whether `candidate` is declared in a Java source file — the case Kotlin
-/// disallows named arguments against (no reliably-preserved Kotlin parameter
-/// names).
-fn kt_candidate_is_java_source<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &ResolvedName<'db>,
-) -> bool {
-    kt_candidate_language(ctx, candidate) == Some(vlie_common::Language::Java)
-}
-
-/// K11004-K11007: Kotlin named-argument misuse — an unknown parameter name
-/// (K11004), a parameter bound twice (K11005), named arguments used against a
-/// target with no accessible Kotlin parameter names, e.g. a Java declaration
-/// (K11006), or a positional argument following a named one that is out of its
-/// parameter's position (K11007). Sound subset: the unknown-name/double-bind
-/// checks only run when exactly one candidate exposes Kotlin-declared,
-/// non-vararg parameter names — an ambiguous or vararg candidate set is left
-/// silent rather than risk a false positive — and the ordering check when every
-/// candidate whose names are known rejects the order. Kotlin-only. Returns
-/// whether a diagnostic fired.
-pub(super) fn diagnose_kt_named_arguments<'db>(
-    ctx: &mut InferenceContext<'db>,
-    call: ExprId<'db>,
-    method_name: &str,
-    candidates: &[ResolvedName<'db>],
-    args: &[ExprId<'db>],
-    arg_names: &[Option<SmolStr>],
-) -> bool {
-    if super::flow::is_java(ctx) {
-        return false;
-    }
-    let Some(first_named) = arg_names.iter().position(Option::is_some) else {
-        return false;
-    };
-
-    // A lambda after the parentheses goes to the last parameter, whatever
-    // the arguments before it are.
-    let trailing = ctx.bwsm.source_map.trailing_lambda_calls.contains(&call);
-    let in_parentheses = args.len() - usize::from(trailing);
-
-    let named_candidates: Vec<Vec<KotlinValueParam>> = candidates
-        .iter()
-        .filter_map(|c| {
-            kt_candidate_params(ctx, c)
-                .or_else(|| super::extension::library_value_parameters(ctx, c))
-        })
-        .collect();
-
-    // A positional argument may follow named ones only while each of them
-    // stands in its own parameter's position.
-    let misplaced = |params: &Vec<KotlinValueParam>| {
-        let first_out_of_place =
-            arg_names[..in_parentheses]
-                .iter()
-                .enumerate()
-                .position(|(i, name)| {
-                    name.as_ref()
-                        .is_some_and(|n| params.get(i).map(|p| &p.name) != Some(n))
-                })?;
-        arg_names[first_out_of_place..in_parentheses]
-            .iter()
-            .position(Option::is_none)
-            .map(|after| first_out_of_place + after)
-    };
-    let first_misplaced = named_candidates
-        .iter()
-        .map(misplaced)
-        .collect::<Option<Vec<_>>>()
-        .and_then(|found| found.into_iter().min());
-    if let Some(idx) = first_misplaced {
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KMixingNamedAndPositionalArguments,
-                ctx.expr_diagnostic_range(args[idx]),
-                [SmolStr::new(method_name)],
-            ));
-        return true;
-    }
-
-    if named_candidates.is_empty() {
-        if candidates
-            .iter()
-            .any(|c| kt_candidate_is_java_source(ctx, c))
-        {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::with_args(
-                    vlie_common::DiagnosticKind::KNamedArgumentsNotAllowed,
-                    ctx.expr_diagnostic_range(args[first_named]),
-                    [SmolStr::new(method_name)],
-                ));
-            return true;
-        }
-        return false;
-    }
-    if named_candidates.len() != 1 {
-        return false;
-    }
-    let params = &named_candidates[0];
-    if params.iter().any(|param| param.is_vararg) {
-        return false;
-    }
-
-    let mut bound = vec![false; params.len()];
-    for (i, name) in arg_names.iter().enumerate() {
-        match name {
-            None => {
-                let slot = if i < in_parentheses {
-                    bound.get_mut(i)
-                } else {
-                    bound.last_mut()
-                };
-                if let Some(slot) = slot {
-                    *slot = true;
-                }
-            }
-            Some(n) => {
-                let Some(param_idx) = params.iter().position(|p| p.name == *n) else {
-                    ctx.in_progress
-                        .diagnostics
-                        .push(vlie_common::Diagnostic::with_args(
-                            vlie_common::DiagnosticKind::KUnknownNamedArgument,
-                            ctx.expr_diagnostic_range(args[i]),
-                            [SmolStr::new(n.as_str()), SmolStr::new(method_name)],
-                        ));
-                    return true;
-                };
-                match bound.get_mut(param_idx) {
-                    Some(slot) if !*slot => *slot = true,
-                    Some(_) => {
-                        ctx.in_progress
-                            .diagnostics
-                            .push(vlie_common::Diagnostic::with_args(
-                                vlie_common::DiagnosticKind::KArgumentPassedTwice,
-                                ctx.expr_diagnostic_range(args[i]),
-                                [SmolStr::new(n.as_str()), SmolStr::new(method_name)],
-                            ));
-                        return true;
-                    }
-                    None => {}
-                }
-            }
-        }
-    }
-    false
-}
-
-/// K11008/K11009: Kotlin spread-argument shape errors — a `*`-spread targeting a
-/// non-vararg parameter slot (K11008), or a `*`-spread of a nullable array
-/// (K11009). Sound subset: only diagnosed against a single resolvable candidate —
-/// with several candidates, which parameter a spread targets can't be soundly
-/// determined. Kotlin-only. Returns whether a diagnostic fired.
-pub(super) fn diagnose_kt_spread_errors<'db>(
-    ctx: &mut InferenceContext<'db>,
-    candidates: &[ResolvedName<'db>],
-    args: &[ExprId<'db>],
-    is_implicit_self: bool,
-) -> bool {
-    if super::flow::is_java(ctx) {
-        return false;
-    }
-    let spread_positions: Vec<usize> = args
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| matches!(&ctx.bwsm.body.exprs[**a], vlie_hir::Expr::Spread(_)))
-        .map(|(i, _)| i)
-        .collect();
-    if spread_positions.is_empty() {
-        return false;
-    }
-
-    let lists = candidate_param_lists(ctx, candidates, is_implicit_self, None);
-    if lists.len() != 1 {
-        return false;
-    }
-    let is_vararg = lists[0].varargs;
-    let fixed = lists[0].fixed_arity();
-
-    for i in spread_positions {
-        let vlie_hir::Expr::Spread(inner) = &ctx.bwsm.body.exprs[args[i]] else {
-            unreachable!("filtered to Expr::Spread above");
-        };
-        let inner = *inner;
-        if !is_vararg || i < fixed {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::new(
-                    vlie_common::DiagnosticKind::KNonVarargSpread,
-                    ctx.expr_diagnostic_range(args[i]),
-                ));
-            return true;
-        }
-        let inner_ty = ctx.expr_ty(inner);
-        if let InferTy::Resolved(t) = inner_ty
-            && t.nullability(ctx.db) == Nullability::Nullable
-        {
-            ctx.in_progress
-                .diagnostics
-                .push(vlie_common::Diagnostic::new(
-                    vlie_common::DiagnosticKind::KSpreadOfNullableArray,
-                    ctx.expr_diagnostic_range(inner),
-                ));
-            return true;
-        }
-    }
-    false
-}
-
-/// K11003: a Kotlin call with arity-compatible candidates but no applicable
-/// candidate. A single generic arity match belongs to generic inference.
-/// Arity mismatches are diagnosed first by K11002. Returns whether a
-/// diagnostic fired.
-pub(super) fn diagnose_kt_inapplicable_candidate<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    method_name: &str,
-    selection: &CallSelection<'db>,
-    args: &[ExprId<'db>],
-    arg_tys: &[InferTy<'db>],
-) -> bool {
-    if super::flow::is_java(ctx) || selection.applicable_candidate().is_some() {
-        return false;
-    }
-    let mut arity_matches = selection
-        .candidates()
-        .iter()
-        .filter(|candidate| candidate.takes_arity(arg_tys.len()));
-    let Some(first) = arity_matches.next() else {
-        return false;
-    };
-    // Generic inference owns the failure when one generic candidate takes
-    // the argument count. Siblings of other arities cannot take part in
-    // this check, even when explicit type arguments specialize them all.
-    if first.is_generic() && arity_matches.next().is_none() {
-        return false;
-    }
-    // An argument expression that is a callable reference (`::f`) is out of
-    // scope: method-reference values are not yet modeled as `TypeKind::Function`
-    // during inference, so any applicability check against one would be
-    // structurally unsound.
-    if args
-        .iter()
-        .any(|a| matches!(&ctx.bwsm.body.exprs[*a], vlie_hir::Expr::MethodRef { .. }))
-    {
-        return false;
-    }
-    // An argument that denotes a static type reference (a bare classifier name
-    // used where a value is expected, e.g. `take(Widget)`) has its own diagnostic
-    // (`KNoCompanionObject`) when it is proven to have no companion object, and
-    // then types as `Error` below. The guard still covers a classifier whose
-    // companion is unknown (no metadata), which reports nothing and has no real
-    // value type to check applicability against.
-    if args.iter().any(|a| ctx.in_progress.is_type_name(*a)) {
-        return false;
-    }
-    let arg_types: Vec<Type<'db>> = arg_tys.iter().map(|t| arg_type(ctx, t)).collect();
-    // An argument that is already `Error` can never soundly be judged
-    // inapplicable — its "true" type is unknowable, so applicability against it
-    // can't be decided. Skip rather than pile a second diagnostic onto an
-    // already-erroneous argument.
-    if arg_types
-        .iter()
-        .any(|t| matches!(t.kind(ctx.db), TypeKind::Error))
-    {
-        return false;
-    }
-    // A function-typed argument (a lambda or anonymous function), or one
-    // with a function type inside, such as a `Pair` of a callable reference,
-    // is out of scope: structural function-type applicability against a *declared*
-    // parameter type still has representation gaps this card cannot soundly
-    // resolve on its own (mirrors the theme's documented reservation rationale —
-    // see the Kotlin call application theme specification's status note,
-    // `project/specs/SPC-1620-kotlin-call-application-diagnostics.md`). Skip
-    // rather than risk a false positive on a genuinely applicable lambda
-    // argument.
-    if arg_types.iter().any(|t| mentions_function_type(ctx.db, *t)) {
-        return false;
-    }
-    // An argument whose *subtree* contains an already-`Error`-typed
-    // subexpression (e.g. `net.tool` where `net` alone fails to resolve to a
-    // value) carries a poisoned display type (often a generic `Object`
-    // fallback) that is not a sound basis for applicability either. Skip to
-    // avoid a redundant cascade on top of whatever diagnosed the failure —
-    // possibly in a later pipeline stage this pass can't see directly.
-    if args.iter().any(|a| arg_subtree_has_error_expr(ctx, *a)) {
-        return false;
-    }
-    ctx.in_progress
-        .diagnostics
-        .push(vlie_common::Diagnostic::with_args(
-            vlie_common::DiagnosticKind::KInapplicableCandidate,
-            ctx.expr_diagnostic_range(expr_id),
-            [SmolStr::new(method_name)],
-        ));
-    true
-}
-
-/// Whether `ty` is a function type or a class type with one among its type
-/// arguments.
-fn mentions_function_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> bool {
-    match ty.kind(db) {
-        TypeKind::Function { .. } => true,
-        TypeKind::Applied { args, .. } => args
-            .iter()
-            .filter_map(TypeArg::inner)
-            .any(|arg| mentions_function_type(db, arg)),
-        _ => false,
-    }
-}
-
-/// Whether `arg`'s type depends on an expression containing `Error`: one
-/// typed in the subtree and the source range of `arg`, or in those of the
-/// initializer of an inferred immutable local read there, whose recovery type
-/// can reach the argument. It visits the argument and each such initializer
-/// once, never the body around them.
-fn arg_subtree_has_error_expr<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
-    let body = &ctx.bwsm.body;
-    let mut roots = vec![arg];
-    let mut visited = rustc_hash::FxHashSet::default();
-    while let Some(root) = roots.pop() {
-        ctx.db.unwind_if_revision_cancelled();
-        if !visited.insert(root) {
-            continue;
-        }
-        let range = ctx.expr_diagnostic_range(root);
-        let mut pending = vec![HirNode::Expr(root)];
-        while let Some(node) = pending.pop() {
-            each_child(body, node, |child| pending.push(child));
-            let HirNode::Expr(id) = node else {
-                continue;
-            };
-            let Some(Some(ptr)) = ctx.bwsm.source_map.expr_map_back.get(id) else {
-                continue;
-            };
-            let Some(ty) = ctx.in_progress.expr_tys.get(id) else {
-                continue;
-            };
-            if !range.contains_range(ptr.range) {
-                continue;
-            }
-            if matches!(ty, InferTy::Resolved(t) if t.has_error(ctx.db)) {
-                return true;
-            }
-            if let Some(binding) = crate::refinements::resolve_local(id, body, ctx.scopes())
-                && let Some(initializer) = inferred_val_initializer(body, binding)
-            {
-                roots.push(initializer);
-            }
-        }
-    }
-    false
-}
-
-/// The expression that gives an immutable Kotlin local its inferred type.
-fn inferred_val_initializer<'db>(
-    body: &vlie_hir::Body<'db>,
-    binding: vlie_hir::BindingId<'db>,
-) -> Option<ExprId<'db>> {
-    let &stmt = body.local_declarations.get(binding)?;
-    match body.stmts[stmt] {
-        vlie_hir::Stmt::Let {
-            type_ref: None,
-            initializer,
-            is_mutable: false,
-            ..
-        } => initializer,
-        _ => None,
-    }
 }
 
 // ── Applicability and specificity (JLS §15.12.2, §18.5.1, §18.5.4) ──────
@@ -3201,7 +2565,11 @@ fn needs_boxing<'db>(db: &'db dyn vlie_salsa::Db, param: Type<'db>, arg: Type<'d
 /// takes a different number of arguments rules the candidate out — without
 /// this, a constraint the engine cannot decompose says nothing, and
 /// `map(BiFunction)` and `map(Function)` both looked applicable to `(k, v) ->`.
-fn lambda_arity_fits<'db>(ctx: &InferenceContext<'db>, param: Type<'db>, arg: Type<'db>) -> bool {
+pub(super) fn lambda_arity_fits<'db>(
+    ctx: &InferenceContext<'db>,
+    param: Type<'db>,
+    arg: Type<'db>,
+) -> bool {
     let TypeKind::Function { params: arity, .. } = arg.kind(ctx.db) else {
         return true;
     };
@@ -3218,37 +2586,12 @@ fn lambda_arity_fits<'db>(ctx: &InferenceContext<'db>, param: Type<'db>, arg: Ty
     }
 }
 
-/// Whether `ty` is known to be no function where the Kotlin parameter type
-/// `param` is a function type, which only a function's value meets. A
-/// library class counts only when it is a Kotlin builtin, since another one
-/// may implement a function type the walk can't read.
-fn is_no_function_for<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>, param: Type<'db>) -> bool {
-    if super::flow::is_java(ctx) || !matches!(param.kind(ctx.db), TypeKind::Function { .. }) {
-        return false;
-    }
-    match ty.kind(ctx.db) {
-        TypeKind::Applied { .. }
-            if crate::kotlin_view::primitive_of(ctx.db, ty).is_some()
-                || crate::kotlin_view::is_unit(ctx.db, ty)
-                || crate::kotlin_view::array_element(ctx.db, ctx.view, ty).is_some() =>
-        {
-            true
-        }
-        TypeKind::IntegerLiteral(_) => true,
-        TypeKind::TypeParam { .. } => super::receivers::member_classes(ctx, ty)
-            .into_iter()
-            .all(|bound| is_no_function_for(ctx, bound, param)),
-        TypeKind::Applied { .. } => super::resolve::member_closure_complete(ctx, ty),
-        _ => false,
-    }
-}
-
 /// A candidate's own type parameters as they stand in its parameter types —
 /// their owner and declared bounds, the declaring class's type variables in
 /// a bound taking the site's arguments as the parameters' do — or `None`
 /// when no parameter names one, as after explicit type arguments took their
 /// place.
-fn candidate_generics<'db>(
+pub(super) fn candidate_generics<'db>(
     ctx: &InferenceContext<'db>,
     sig: &Candidate<'db>,
 ) -> Option<(TypeId<'db>, Vec<Vec<Type<'db>>>)> {
@@ -3334,6 +2677,7 @@ pub(super) fn is_applicable<'db>(
     exprs: &[ExprId<'db>],
     phase: Phase,
 ) -> bool {
+    debug_assert!(super::flow::is_java(ctx));
     let db = ctx.db;
     if !sig.type_args_fit() {
         return false;
@@ -3356,22 +2700,14 @@ pub(super) fn is_applicable<'db>(
     if phase == Phase::Strict && pairs.iter().any(|(p, a)| needs_boxing(db, *p, *a)) {
         return false;
     }
-    if pairs
-        .iter()
-        .any(|(p, a)| !lambda_arity_fits(ctx, *p, *a) || is_no_function_for(ctx, *a, *p))
-    {
+    if pairs.iter().any(|(p, a)| !lambda_arity_fits(ctx, *p, *a)) {
         return false;
     }
     let generics = candidate_generics(ctx, sig);
     // Each pair's argument expression: `invocation_pairs` pairs one argument
     // with one parameter in every phase.
-    let java = super::flow::is_java(ctx);
     let paired = exprs.len() == pairs.len();
-    let expr_at = |index: usize| {
-        (java && paired)
-            .then(|| exprs.get(index).copied())
-            .flatten()
-    };
+    let expr_at = |index: usize| paired.then(|| exprs.get(index).copied()).flatten();
     let mut joined: Vec<super::solve::Joined<'db>> = Vec::new();
     // The caller's own type variables are fixed types here, not variables to
     // solve (JLS 4.10.2): `int` is no argument for an `E...` of the class
@@ -3439,14 +2775,8 @@ pub(super) fn is_applicable<'db>(
         };
         // A Java type has no nullness (JLS 4.1), whatever a declaration's
         // annotations give it.
-        let (arg, param) = if java {
-            (
-                arg.with_nullability_stripped(db),
-                param.with_nullability_stripped(db),
-            )
-        } else {
-            (arg, param)
-        };
+        let arg = arg.with_nullability_stripped(db);
+        let param = param.with_nullability_stripped(db);
         let ok = match phase {
             Phase::Strict => checker.is_subtype_or_primitive_widening(arg, param),
             Phase::Loose | Phase::Variable => checker.is_assignable(arg, param),
@@ -3875,16 +3205,6 @@ fn more_specific<'db>(
     args: &[ExprId<'db>],
 ) -> bool {
     let db = ctx.db;
-    if !super::flow::is_java(ctx) {
-        let receiver =
-            |candidate: &Candidate<'db>| super::extension::receiver_class(ctx, &candidate.name);
-        if let Some(other) = receiver(b)
-            && !receiver(a)
-                .is_some_and(|ty| SubtypeChecker::new(db, ctx.view).is_subtype(ty, other))
-        {
-            return false;
-        }
-    }
     // `args` is empty where the caller has no argument expressions to hand,
     // and the call's arity is then unknown here.
     let arity = (!args.is_empty()).then_some(args.len());
@@ -3906,9 +3226,6 @@ fn more_specific<'db>(
     let mut checker = SubtypeChecker::with_rigid(db, ctx.view, rigid);
     let mut open: Vec<(Type<'db>, Type<'db>)> = Vec::new();
     for (i, (sa, sb)) in params_a.into_iter().zip(params_b).enumerate() {
-        if is_no_function_for(ctx, sa, sb) {
-            return false;
-        }
         if generics
             .as_ref()
             .is_some_and(|(owner, _)| sb.mentions_type_param_of(db, *owner))
@@ -3944,8 +3261,6 @@ fn more_specific<'db>(
             continue;
         }
         if !checker.is_subtype_or_primitive_widening(sa, sb)
-            && !(crate::kotlin_view::is_kotlin(ctx.view)
-                && crate::kotlin_view::is_preferred_number(db, sa, sb))
             && !args
                 .get(i)
                 .is_some_and(|&arg| functional_more_specific(ctx, arg, sa, sb))
@@ -4004,45 +3319,11 @@ fn applicable_indices<'db>(
         potential.get(i).is_none_or(|p| p.in_phase(phase))
             && is_applicable(ctx, &lists[i], args, exprs, phase)
     };
-    let (phase, applicable) = PHASES.into_iter().find_map(|phase| {
+    debug_assert!(super::flow::is_java(ctx));
+    PHASES.into_iter().find_map(|phase| {
         let applicable: Vec<usize> = (0..lists.len()).filter(|&i| applies(phase, i)).collect();
         (!applicable.is_empty()).then_some((phase, applicable))
-    })?;
-    if super::flow::is_java(ctx) || phase == Phase::Variable {
-        return Some((phase, applicable));
-    }
-    // Kotlin has no phases: a `vararg` function competes with the others by
-    // the types its elements take.
-    let competing: Vec<usize> = (0..lists.len())
-        .filter(|&i| {
-            applicable.contains(&i)
-                || (takes_elements(ctx, &lists[i], args) && applies(Phase::Variable, i))
-        })
-        .collect();
-    if competing.len() == applicable.len() {
-        return Some((phase, applicable));
-    }
-    Some((Phase::Variable, competing))
-}
-
-/// Whether the Kotlin `vararg` function `candidate` takes each argument past
-/// its other parameters as an element. An element type the call infers is
-/// left out: a function that isn't generic is chosen before it.
-fn takes_elements<'db>(
-    ctx: &InferenceContext<'db>,
-    candidate: &Candidate<'db>,
-    args: &[Type<'db>],
-) -> bool {
-    let Some((element, fixed)) = candidate.params.split_last() else {
-        return false;
-    };
-    candidate.varargs
-        && args.len() > fixed.len()
-        && !element.has_type_param(ctx.db)
-        && !matches!(element.kind(ctx.db), TypeKind::Array(_))
-        && args[fixed.len()..]
-            .iter()
-            .all(|arg| SubtypeChecker::new(ctx.db, ctx.view).is_subtype(*arg, *element))
+    })
 }
 
 /// Whether a candidate's functional arguments can meet its parameters, by
@@ -4726,9 +4007,7 @@ fn most_specific<'db>(
     applicable: &[&Candidate<'db>],
     args: &[ExprId<'db>],
 ) -> Option<usize> {
-    if super::flow::is_java(ctx)
-        && let Some(best) = java_most_specific(ctx, phase, applicable, args)
-    {
+    if let Some(best) = java_most_specific(ctx, phase, applicable, args) {
         return Some(best);
     }
     let mut best = 0;
@@ -4739,7 +4018,6 @@ fn most_specific<'db>(
         }
         if !more_specific(ctx, current, candidate, phase, args)
             || (current.is_abstract && !candidate.is_abstract)
-            || kotlin_specificity_rank(candidate) < kotlin_specificity_rank(current)
         {
             best = i;
         }
@@ -4940,66 +4218,14 @@ fn related_interfaces<'db>(
     base_a == base_b || reaches(a, *base_b) || reaches(b, *base_a)
 }
 
-/// Kotlin overload resolution prefers fixed arity, then fewer omitted
-/// default arguments, when the candidates are otherwise equally specific.
-fn kotlin_specificity_rank(candidate: &Candidate<'_>) -> (bool, usize) {
-    candidate
-        .kotlin_mapping
-        .map_or((candidate.varargs, 0), |mapping| {
-            (mapping.varargs, mapping.omitted_defaults)
-        })
-}
-
-/// Whether the applicable set has a single most specific member
-/// (§15.12.2.5). A Java invocation asks [`java_most_specific`].
-///
-/// For Kotlin, candidates with identical parameter lists and variable arity
-/// are collapsed first. Distinct overloads whose signatures become identical
-/// through argument mapping still compete. Equivalent library extensions
-/// can share a signature when receiver and parameter specificity tie.
+/// Whether Java specificity identifies a unique declaration.
 fn has_unique_most_specific<'db>(
     ctx: &InferenceContext<'db>,
     phase: Phase,
     applicable: &[&Candidate<'db>],
     args: &[ExprId<'db>],
 ) -> bool {
-    if super::flow::is_java(ctx) {
-        return java_most_specific(ctx, phase, applicable, args).is_some();
-    }
-    let library_extension = |candidate: &Candidate<'db>| {
-        super::extension::library_value_parameters(ctx, &candidate.name).is_some()
-    };
-    let mut distinct: Vec<&Candidate<'db>> = Vec::new();
-    for cand in applicable {
-        if !distinct.iter().any(|d| {
-            kotlin_specificity_rank(d).0 == kotlin_specificity_rank(cand).0
-                && d.params == cand.params
-                && (d.name == cand.name
-                    || (d.kotlin_mapping.is_none() && cand.kotlin_mapping.is_none())
-                    || (kotlin_specificity_rank(d) == kotlin_specificity_rank(cand)
-                        && library_extension(d)
-                        && library_extension(cand)
-                        && more_specific(ctx, d, cand, phase, args)
-                        && more_specific(ctx, cand, d, phase, args)))
-        }) {
-            distinct.push(cand);
-        }
-    }
-    let dominators = distinct
-        .iter()
-        .enumerate()
-        .filter(|(i, sig)| {
-            distinct.iter().enumerate().all(|(j, other)| {
-                // Mutually specific overloads are ranked by vararg and
-                // omitted defaults.
-                *i == j
-                    || (more_specific(ctx, sig, other, phase, args)
-                        && !(kotlin_specificity_rank(sig) > kotlin_specificity_rank(other)
-                            && more_specific(ctx, other, sig, phase, args)))
-            })
-        })
-        .count();
-    dominators == 1
+    java_most_specific(ctx, phase, applicable, args).is_some()
 }
 
 /// The position in `applicable` of the one method a Java invocation selects
@@ -5442,14 +4668,23 @@ pub(super) fn maybe_emit_platform_coercion<'db>(
     expr: ExprId<'db>,
     ty: &InferTy<'db>,
 ) {
+    use vlie_hir::Expr;
     use vlie_types::Nullability;
     if super::flow::is_java(ctx) {
+        return;
+    }
+    // Only a member that the source names or indexes counts as a dispatch,
+    // and not the function an operator calls.
+    if matches!(
+        ctx.bwsm.body.exprs[expr],
+        Expr::BinaryOp { .. } | Expr::UnaryOp { .. } | Expr::WhenIn { .. }
+    ) {
         return;
     }
     // The iterator steps have no explicit receiver in source. Their shared
     // report site is for convention failures, not a second coercion on the
     // iterable that already receives the `iterator()` receiver check.
-    if let vlie_hir::Expr::Call {
+    if let Expr::Call {
         method_name, args, ..
     } = &ctx.bwsm.body.exprs[expr]
         && [

@@ -5,7 +5,7 @@ use vlie_hir::{ClassRefTarget, Expr, ExprId, LiteralKind, UnaryOp};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeKind};
 
 use crate::SubtypeChecker;
-use crate::context::{InferenceContext, resolve_type_ref_with_owner};
+use crate::context::{Expected, InferenceContext, resolve_type_ref_with_owner};
 
 use super::call::schedule_call;
 use super::drive::{
@@ -41,7 +41,15 @@ pub(super) fn eval_one<'db>(
     stack: &mut Vec<Step<'db>>,
 ) {
     vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::EvalOne, || {
+        // The frame lies around every step the expression schedules.
+        let informed = super::implicit_it::informed_frame(ctx, expr_id);
+        if informed.is_some() {
+            stack.push(Step::PopExpected);
+        }
         eval_one_counted(ctx, expr_id, stack);
+        if let Some(frame) = informed {
+            stack.push(Step::PushExpected(frame));
+        }
     });
 }
 
@@ -71,7 +79,7 @@ fn eval_one_counted<'db>(
             push_post(stack, PostStep::Expr(expr_id));
             // Neither the array nor the index is a poly context.
             let java = super::flow::is_java(ctx);
-            super::drive::sched_operand(stack, *index, java);
+            super::operator_call::schedule_argument(ctx, stack, expr_id, *index, java);
             super::drive::sched_operand(stack, *base, java);
         }
 
@@ -84,7 +92,7 @@ fn eval_one_counted<'db>(
                 // has (`flow::schedule_if`, JLS 14.10, 14.12-14.14):
                 // `while (inv.getArgument(4))` infers `Boolean` and unboxes.
                 let bool_ty = InferTy::Resolved(ctx.value_type(PrimitiveType::Boolean));
-                super::drive::sched_child_with_expected(stack, *inner, Some(bool_ty));
+                super::drive::sched_child_with_expected(stack, *inner, Expected::Type(bool_ty));
             } else {
                 super::drive::sched_operand(stack, *inner, java);
             }
@@ -107,7 +115,7 @@ fn eval_one_counted<'db>(
                 sched_child(stack, *target);
             } else {
                 let expected = super::property::assigned_type(ctx, *target);
-                sched_child_with_expected(stack, *value, Some(expected));
+                sched_child_with_expected(stack, *value, Expected::Type(expected));
                 // The receiver runs before the value. An indexed target is a
                 // call of `set`, so it isn't read as one of `get`.
                 // A name is a use of the variable, so its resolution is
@@ -117,6 +125,16 @@ fn eval_one_counted<'db>(
                         sched_child(stack, *index);
                         sched_child(stack, *base);
                     }
+                    Expr::Call {
+                        receiver: Some(base),
+                        args,
+                        ..
+                    } if super::call::is_index_call(ctx, *target) => {
+                        for &index in args.iter().rev() {
+                            sched_child(stack, index);
+                        }
+                        sched_child(stack, *base);
+                    }
                     _ => sched_child(stack, *target),
                 }
             }
@@ -124,7 +142,7 @@ fn eval_one_counted<'db>(
 
         Expr::CompoundAssign { target, value, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
-            sched_child(stack, *value);
+            super::operator_call::schedule_argument(ctx, stack, expr_id, *value, false);
             sched_child(stack, *target);
         }
 
@@ -156,7 +174,7 @@ fn eval_one_counted<'db>(
 
         Expr::ForEach { source, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
-            sched_child_with_expected(stack, *source, None);
+            sched_child_with_expected(stack, *source, Expected::Nothing);
         }
 
         Expr::Break { value, .. } => {
@@ -206,9 +224,10 @@ fn eval_one_counted<'db>(
                 // the return-target stack instead: the enclosing method's or
                 // lambda's return type, and nothing else (JLS §14.17).
                 if matches!(ctx.fim().language, vlie_common::Language::Java) {
-                    super::drive::sched_child_with_expected(stack, v, ctx.return_target());
+                    super::drive::sched_child_with_expected(stack, v, ctx.return_target().into());
                 } else {
                     let target = super::func::kotlin_return_target(ctx, expr_id, *target);
+                    super::implicit_it::inform_by_return(ctx, &target, v);
                     super::drive::sched_child_with_expected(stack, v, target);
                 }
             }
@@ -220,7 +239,7 @@ fn eval_one_counted<'db>(
             // statements see no target, so its value takes the switch
             // expression's own target from the yield-target stack (JLS §15.28).
             if matches!(ctx.fim().language, vlie_common::Language::Java) {
-                super::drive::sched_child_with_expected(stack, *value, ctx.yield_target());
+                super::drive::sched_child_with_expected(stack, *value, ctx.yield_target().into());
             } else {
                 sched_child(stack, *value);
             }
@@ -242,7 +261,7 @@ fn eval_one_counted<'db>(
                         Nullability::NotNull,
                     ))
                 });
-            super::drive::sched_child_with_expected(stack, *e, throwable);
+            super::drive::sched_child_with_expected(stack, *e, throwable.into());
         }
 
         Expr::New { args, outer, .. } => {
@@ -251,10 +270,10 @@ fn eval_one_counted<'db>(
             // constructor chosen, never the type the creation itself is
             // expected to have (JLS 15.9.3), so none is inherited.
             for &arg in args.iter().rev() {
-                super::drive::sched_child_with_expected(stack, arg, None);
+                super::drive::sched_child_with_expected(stack, arg, Expected::Nothing);
             }
             if let Some(o) = *outer {
-                super::drive::sched_child_with_expected(stack, o, None);
+                super::drive::sched_child_with_expected(stack, o, Expected::Nothing);
             }
         }
 
@@ -268,11 +287,12 @@ fn eval_one_counted<'db>(
             let expected =
                 super::func::superclass_constructor_signature(ctx, expr_id, base_type, args);
             for (i, &arg) in args.iter().enumerate().rev() {
-                let expected = expected.as_ref().and_then(|e| e.get(i)?.clone());
+                let expected = expected.as_ref().and_then(|e| e.get(i).cloned());
+                let expected = expected.unwrap_or(Expected::Unknown);
                 super::drive::sched_child_with_expected(stack, arg, expected);
             }
             if let Some(o) = *outer {
-                super::drive::sched_child_with_expected(stack, o, None);
+                super::drive::sched_child_with_expected(stack, o, Expected::Nothing);
             }
         }
         Expr::ArrayNew {
@@ -288,10 +308,10 @@ fn eval_one_counted<'db>(
             // one argument of a varargs `E...` whose `E` is itself an array.
             if let Some(init) = *initializer {
                 let ty = array_creation_type(ctx, element_type, dimensions.len());
-                sched_child_with_expected(stack, init, Some(InferTy::Resolved(ty)));
+                sched_child_with_expected(stack, init, Expected::Type(InferTy::Resolved(ty)));
             }
             for &dim in dimensions.iter().rev() {
-                sched_child_with_expected(stack, dim, None);
+                sched_child_with_expected(stack, dim, Expected::Nothing);
             }
         }
 
@@ -304,7 +324,11 @@ fn eval_one_counted<'db>(
             let expected_elem = expected_array_component(ctx, element_type);
             push_post(stack, PostStep::Expr(expr_id));
             for &e in elements.iter().rev() {
-                sched_child_with_expected(stack, e, expected_elem.map(InferTy::Resolved));
+                sched_child_with_expected(
+                    stack,
+                    e,
+                    Expected::of_argument(expected_elem.map(InferTy::Resolved)),
+                );
             }
         }
 
@@ -442,7 +466,11 @@ fn eval_one_counted<'db>(
                         ctx.expr_position(expr_id),
                     ))
                 });
-                sched_child_with_expected(stack, operand, expected);
+                sched_child_with_expected(stack, operand, expected.into());
+            } else if operand_is_function {
+                // `{ it } as (Int) -> Int` has no target to take `it` from:
+                // kotlinc types a literal under a cast on its own.
+                sched_child_with_expected(stack, operand, Expected::Nothing);
             } else {
                 sched_child(stack, operand);
             }
@@ -464,7 +492,7 @@ fn eval_one_counted<'db>(
             // takes none either.
             let standalone = super::flow::is_java(ctx) || is_arithmetic(*op);
             if !super::flow::narrows_rhs(*op) {
-                super::drive::sched_operand(stack, *rhs, standalone);
+                super::operator_call::schedule_argument(ctx, stack, expr_id, *rhs, standalone);
             }
             super::drive::sched_operand(stack, *lhs, standalone);
         }
@@ -504,7 +532,7 @@ fn eval_one_counted<'db>(
             }
             super::class_facts::schedule_statements(ctx, stack, expr_id, stmts);
             if isolate {
-                stack.push(Step::PushExpected(None));
+                stack.push(Step::PushExpected(Expected::Nothing));
             }
         }
 
@@ -536,7 +564,7 @@ fn eval_one_counted<'db>(
                 if super::flow::is_java(ctx) {
                     stack.push(Step::PopExpected);
                     sched_child(stack, r);
-                    stack.push(Step::PushExpected(None));
+                    stack.push(Step::PushExpected(Expected::Nothing));
                 } else {
                     sched_child(stack, r);
                 }
@@ -672,8 +700,12 @@ pub(super) fn post_expr<'db>(
                 let target_ty = ctx.expr_ty(target);
                 let value_ty = ctx.expr_ty(value);
                 super::flow::check_java_assignment(ctx, value, &value_ty, &target_ty);
+                clear_narrowings_for_target(ctx, target);
+            } else {
+                super::operator_call::record_indexed_assignment(ctx, target, value);
+                let stored = ctx.expr_ty(value);
+                super::flow::narrow_to_assigned(ctx, target, Some(stored));
             }
-            clear_narrowings_for_target(ctx, target);
             let ty = if java {
                 ctx.expr_ty(target)
             } else {
@@ -684,22 +716,6 @@ pub(super) fn post_expr<'db>(
 
         Expr::CompoundAssign { target, value, op } => {
             let target = *target;
-            if super::flow::is_java(ctx) {
-                check_java_compound_assignment(ctx, expr_id, target, *value, *op);
-            } else {
-                check_kotlin_compound_assignment(ctx, expr_id, target, *value, *op);
-                super::assign_operator::record_kotlin_compound_assignment(
-                    ctx, expr_id, target, *value, *op,
-                );
-                // `plusAssign` changes the value the property holds and
-                // leaves the property as it is.
-                if ctx.compound_assign_operators.get(&expr_id)
-                    != Some(&vlie_hir::CompoundAssignOperator::Assign)
-                {
-                    super::setter_access::check(ctx, target);
-                }
-            }
-            clear_narrowings_for_target(ctx, target);
             // JLS §15.26.2: a compound assignment's value — and thus its
             // type when used as an expression, not just a statement — is
             // the (possibly narrowed) result stored back into the
@@ -707,6 +723,23 @@ pub(super) fn post_expr<'db>(
             // is ordinary, valid Java; typing the right-hand side as
             // Unit read as a type mismatch against `n`'s declared type.
             let ty = ctx.expr_ty(target);
+            if super::flow::is_java(ctx) {
+                check_java_compound_assignment(ctx, expr_id, target, *value, *op);
+                clear_narrowings_for_target(ctx, target);
+            } else {
+                let reported = check_kotlin_compound_assignment(ctx, expr_id, target, *value, *op);
+                let stored = super::assign_operator::record_kotlin_compound_assignment(
+                    ctx, expr_id, target, *value, *op, reported,
+                );
+                // `plusAssign` changes the value the target holds and
+                // leaves the target as it is.
+                if ctx.compound_assign_operators.get(&expr_id)
+                    != Some(&vlie_hir::CompoundAssignOperator::Assign)
+                {
+                    super::setter_access::check(ctx, target);
+                    super::flow::narrow_to_assigned(ctx, target, stored);
+                }
+            }
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -740,7 +773,19 @@ pub(super) fn post_expr<'db>(
                 super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
             }
             super::setter_access::check(ctx, target);
-            clear_narrowings_for_target(ctx, target);
+            // The variable keeps its type, which `inc` and `dec` return.
+            if super::flow::is_java(ctx) {
+                clear_narrowings_for_target(ctx, target);
+            } else {
+                let convention = if symbol == "++" {
+                    vlie_resolve::ConventionName::Inc
+                } else {
+                    vlie_resolve::ConventionName::Dec
+                };
+                let stored =
+                    super::operator_call::record_increment(ctx, expr_id, target, convention);
+                super::flow::narrow_to_assigned(ctx, target, stored);
+            }
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -914,7 +959,7 @@ pub(super) fn post_expr<'db>(
                         .get(&expr_id)
                         .is_some_and(|i| i.is_unchecked());
                     let own = if unchecked {
-                        ctx.push_expected(None);
+                        ctx.push_expected(Expected::Nothing);
                         let own = super::resolve::resolve_new_expr_type(
                             ctx, expr_id, type_ref, args, outer_ty, diamond,
                         );
@@ -1378,13 +1423,7 @@ pub(super) fn post_expr<'db>(
         Expr::WhenIn {
             subject, container, ..
         } => {
-            super::operator_call::infer_operator_call(
-                ctx,
-                expr_id,
-                *container,
-                vlie_resolve::ConventionName::Contains,
-                &[*subject],
-            );
+            super::operator_call::infer_when_in(ctx, expr_id, *subject, *container);
             let boolean = ctx.value_type(PrimitiveType::Boolean);
             ctx.in_progress
                 .record_expr(expr_id, InferTy::Resolved(boolean));
@@ -2197,19 +2236,20 @@ fn java_unary_type<'db>(
 /// a matching `*Assign` member or in-scope extension operator (e.g.
 /// `plusAssign`). When the target is a non-lvalue and provably lacks such an
 /// operator, report `K21003` (`KVariableExpected`) at the target expression.
+/// Whether it did.
 fn check_kotlin_compound_assignment<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     target: ExprId<'db>,
     value: ExprId<'db>,
     op: vlie_hir::BinaryOp,
-) {
+) -> bool {
     use vlie_hir::BinaryOp;
     use vlie_resolve::ConventionName;
 
     // Parenthesized LHS is already reported by `KWrappedLhsInAssignment` (K01066).
     if ctx.bwsm.source_map.parenthesized.contains_key(&target) {
-        return;
+        return false;
     }
     let conventions: &[ConventionName] = match op {
         BinaryOp::Add => &[ConventionName::PlusAssign],
@@ -2217,7 +2257,7 @@ fn check_kotlin_compound_assignment<'db>(
         BinaryOp::Mul => &[ConventionName::TimesAssign],
         BinaryOp::Div => &[ConventionName::DivAssign],
         BinaryOp::Mod => &[ConventionName::RemAssign, ConventionName::ModAssign],
-        _ => return,
+        _ => return false,
     };
     let mut inner = target;
     while let Expr::Annotated { expr, .. } = &ctx.bwsm.body.exprs[inner] {
@@ -2248,9 +2288,10 @@ fn check_kotlin_compound_assignment<'db>(
             | Expr::ArrayInit { .. }
     );
     if !definitely_not_lvalue {
-        return;
+        return false;
     }
-    if super::call::value_lacks_operators(ctx, expr_id, target, value, conventions) {
+    let reported = super::call::value_lacks_operators(ctx, expr_id, target, value, conventions);
+    if reported {
         ctx.in_progress
             .diagnostics
             .push(vlie_common::Diagnostic::new(
@@ -2258,6 +2299,7 @@ fn check_kotlin_compound_assignment<'db>(
                 ctx.expr_diagnostic_range(target),
             ));
     }
+    reported
 }
 
 /// A Java compound assignment `t op= v` is `t = (T) (t op v)` (JLS

@@ -18,7 +18,8 @@ use crate::types::{Namespace, ResolvedName};
 
 use super::{
     InnerClassSupertypes, anonymous_class_scope, capture_site, enclosing_class_members,
-    resolve_name_via_import_map, shared, walk_implicit_receivers, walk_scope_tower_locals,
+    kotlin_call_locals, resolve_name_via_import_map, shared, walk_implicit_receivers,
+    walk_scope_tower_locals,
 };
 
 type Names<'db> = SmallVec<[ResolvedName<'db>; 1]>;
@@ -30,6 +31,7 @@ type Answers<'db> = FxHashMap<SmolStr, Answer<'db>>;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
     Visible(Namespace),
+    KotlinCallee(Namespace),
     Any(Namespace),
     JavaCallee,
     /// Kotlin extension properties, which no other mode finds.
@@ -39,12 +41,12 @@ pub(super) enum Mode {
 impl Mode {
     fn namespace(self) -> Namespace {
         match self {
-            Self::Visible(ns) | Self::Any(ns) => ns,
+            Self::Visible(ns) | Self::Any(ns) | Self::KotlinCallee(ns) => ns,
             Self::JavaCallee | Self::ExtensionProperty => Namespace::Value,
         }
     }
 
-    fn check_access(self) -> bool {
+    pub(super) fn check_access(self) -> bool {
         !matches!(self, Self::Any(_))
     }
 }
@@ -214,7 +216,7 @@ impl<'db> Lookup<'_, 'db> {
             self.imports,
             self.func,
             name,
-            self.mode.check_access(),
+            self.mode,
             supertypes,
             &|c| self.keep(shared::filter_ns(c, self.mode.namespace())),
         );
@@ -229,15 +231,47 @@ impl<'db> Lookup<'_, 'db> {
         let mut inner = self.func;
         while let Some(site) = capture_site(self.db, inner) {
             let owner = site.owner;
-            let found = self.keep(
-                site.body
-                    .scopes
-                    .bindings_named(site.scope, name)
-                    .map(|(_, binding)| ResolvedName::Captured { owner, binding })
-                    .collect(),
-            );
-            if let Some(nearest) = found.into_iter().next() {
-                return smallvec![nearest];
+            if let Mode::KotlinCallee(ns) = self.mode {
+                let at = match site.class {
+                    vlie_hir::InnerClass::Local(index) => vlie_hir::body_sites(self.db, owner)
+                        .local_class_scope(index as usize)
+                        .map(|scope| scope.declared.start()),
+                    vlie_hir::InnerClass::Anonymous(index) => site
+                        .body
+                        .body
+                        .anonymous_classes
+                        .get(index as usize)
+                        .and_then(|info| info.declaration_site.as_ref())
+                        .map(|ptr| ptr.range.start()),
+                };
+                let found = kotlin_call_locals(
+                    self.db,
+                    &super::UseSite {
+                        imports: self.imports,
+                        func: owner,
+                        body: &site.body,
+                        scope: site.scope,
+                    },
+                    name,
+                    at,
+                    ns,
+                    true,
+                    &|name| self.takes(name),
+                );
+                if !found.is_empty() {
+                    return found;
+                }
+            } else {
+                let found = self.keep(
+                    site.body
+                        .scopes
+                        .bindings_named(site.scope, name)
+                        .map(|(_, binding)| ResolvedName::Captured { owner, binding })
+                        .collect(),
+                );
+                if let Some(nearest) = found.into_iter().next() {
+                    return smallvec![nearest];
+                }
             }
             inner = owner;
         }
@@ -274,7 +308,10 @@ impl<'db> Lookup<'_, 'db> {
         let scopes = &self.body.scopes;
         let mut conditional = false;
         if ns != Namespace::Type
-            && !matches!(self.mode, Mode::JavaCallee | Mode::ExtensionProperty)
+            && !matches!(
+                self.mode,
+                Mode::JavaCallee | Mode::ExtensionProperty | Mode::KotlinCallee(_)
+            )
             && let Some((declaring, binding)) = scopes
                 .bindings_named(self.scope, name)
                 .find(|(_, binding)| self.takes(&ResolvedName::Local(*binding)))
@@ -309,15 +346,21 @@ impl<'db> Lookup<'_, 'db> {
                 },
                 name,
                 access,
+                self.mode == Mode::KotlinCallee(Namespace::Both),
                 &|found| self.keep(shared::filter_ns(found, ns)),
             );
             if !found.is_empty() {
                 return found;
             }
         }
-        let members = enclosing_class_members(db, self.func, name, access, &|c| {
-            self.keep(shared::filter_ns(c, ns))
-        });
+        let members = enclosing_class_members(
+            db,
+            self.func,
+            name,
+            access,
+            self.mode == Mode::KotlinCallee(Namespace::Both),
+            &|c| self.keep(shared::filter_ns(c, ns)),
+        );
         if !members.is_empty() {
             return members;
         }

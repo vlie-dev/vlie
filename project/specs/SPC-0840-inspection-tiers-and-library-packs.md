@@ -40,11 +40,20 @@ states:
 
 ## Scope
 
-This specification defines where Vlie's diagnostics are implemented (the Rust binary and Starlark processor plugins), how they run incrementally on source, and how the edit latency budget is evaluated. Diagnostic codes and `.vlie.toml` `[lint]` configuration live in `SPC-0250` and `SPC-0770`, source suppression lives in `SPC-0240`, and the Starlark extension runtime lives in `SPC-0330`.
+This specification defines where Vlie's diagnostics are implemented (the
+Rust binary and Starlark processor plugins), how they run incrementally
+on source, and how the edit latency budget is evaluated. Diagnostic
+codes and `.vlie.toml` `[lint]` configuration live in `SPC-0250` and
+`SPC-0770`, source suppression lives in `SPC-0240`, and the Starlark
+extension runtime lives in `SPC-0330`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 
 ## Behaviour
 
@@ -58,40 +67,97 @@ flowchart TD
 
 ### Placement model
 
-A check's placement follows what it inspects, and each check has one implementation (`REQ-1419`, `REQ-7140`):
+A check's placement follows what it inspects, and each check has one
+implementation (`REQ-1419`, `REQ-7140`):
 
 | Place             | Owns                                                                                                              | Language | Implemented surface                                                                                                 |
 | ----------------- | ----------------------------------------------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------- |
 | The `vlie` binary | Language and JDK/stdlib compiler-parity checks, built-in advisory checks, and core semantic analyses (`REQ-1423`) | Rust     | Compiler parity and sixteen built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `K46001`) |
 | Processor plugins | The members a Java annotation processor generates, and the diagnostics it reports                                 | Starlark | The bundled `extensions/lombok/` and project plugins in `.vlie/extensions/`                                         |
 
-`Manifest::parse` accepts `kinds = ["plugin"]` only, so an extension of any other kind is refused. Project configuration under `[lint.rules]` is keyed by Vlie diagnostic code.
+`Manifest::parse` accepts `kinds = ["plugin"]` only, so an extension of
+any other kind is refused. Project configuration under `[lint.rules]` is
+keyed by Vlie diagnostic code.
 
-Running on source needs no compiled classes, so a diagnostic is available while a file is edited. It relies on Vlie's own symbol resolution, type inference, control-flow graphs, and dataflow analyses.
+Running on source needs no compiled classes, so a diagnostic is
+available while a file is edited. It relies on Vlie's own symbol
+resolution, type inference, control-flow graphs, and dataflow analyses.
 
 ### What runs today
 
-- **Incremental source-based execution (`REQ-7205`)**: Every implemented diagnostic runs directly on source inside Salsa tracked stage queries (`vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`, `vlie-analysis`) with no bytecode compilation step and no whole-project batch prerequisite. Both `vlie check` and `vlie lsp` read the reports of the untracked diagnostic composer through the analysis driver. In editor sessions, `vlie lsp` (`crates/vlie-lsp/src/diagnostics.rs` and `crates/vlie-lsp/src/delivery.rs`) refreshes diagnostics incrementally on `textDocument/didChange` in both push mode (200 ms debounce) and pull mode (`textDocument/diagnostic` with a content-hashed `resultId`).
-- **Built-in language and JDK/stdlib diagnostics (`REQ-1423`)**: All implemented Java and Kotlin compiler-parity checks and the sixteen implemented built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `K46001`) run in Rust inside the core analysis crates.
+- **Incremental source-based execution (`REQ-7205`)**: Every implemented
+  diagnostic runs directly on source inside Salsa tracked stage queries
+  (`vlie-parser`, `vlie-resolve`, `vlie-infer`, `vlie-cfg`,
+  `vlie-analysis`) with no bytecode compilation step and no
+  whole-project batch prerequisite. Both `vlie check` and `vlie lsp`
+  read the reports of the untracked diagnostic composer through the
+  analysis driver. In editor sessions, `vlie lsp`
+  (`crates/vlie-lsp/src/diagnostics.rs` and
+  `crates/vlie-lsp/src/delivery.rs`) refreshes diagnostics incrementally
+  on `textDocument/didChange` in both push mode (200 ms debounce) and
+  pull mode (`textDocument/diagnostic` with a content-hashed
+  `resultId`).
+- **Built-in language and JDK/stdlib diagnostics (`REQ-1423`)**: All
+  implemented Java and Kotlin compiler-parity checks and the sixteen
+  implemented built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`,
+  `J54001`–`J54006`, `K46001`) run in Rust inside the core analysis
+  crates.
 - **Bundled and project Starlark processor plugins**:
-- `crates/vlie-starlark` parses and validates `vlie-extension.toml` manifests (`vlie_ext_abi::API_VERSION = 1.5.0`, `kinds = ["plugin"]`, rejecting unknown fields and unsupported kinds) and evaluates `members(cls)` under deterministic tick and heap budgets (`Budget`).
-- `extensions/lombok/` (`vlie-extension.toml` and `lombok.star`) is compiled into the binary and models Lombok 1.18 synthetic members, modifier and annotation changes, `val`/`var`, `@SneakyThrows`, `@ExtensionMethod`, `@Delegate`, `@FieldNameConstants`, `lombok.config`, and plugin-emitted diagnostics (`J33059`, `J33060`).
-- `crates/vlie-workspace/src/extensions.rs` discovers project extensions under `.vlie/extensions/<dir>/` (rejecting symlinks, oversized files, and duplicate IDs) and applies `.vlie.toml` `[extensions].enable` and `[extensions].disable`.
-- `crates/vlie-def/src/extensions.rs` activates plugins per Java compilation via `[enable].processor` (matching `META-INF/services/javax.annotation.processing.Processor`) or `[enable].always`. `vlie-def` links `vlie-starlark` directly.
-- `Manifest::parse` validates the optional `[enable].library = "group:artifact"` and `library_versions` metadata. Activation reads only `[enable].processor` and `[enable].always`.
-- **Failure isolation for processor plugins**: When a Starlark processor plugin raises an error, exceeds its tick or heap budget, or returns an invalid member, the class receives none of that plugin's members and reports `J33058 ExtensionFailed` while all other analysis continues (`REQ-1448`).
+- `crates/vlie-starlark` parses and validates `vlie-extension.toml`
+  manifests (API versions `2.0.0` and `1.5.0`, `kinds = ["plugin"]`,
+  rejecting unknown fields and unsupported kinds) and evaluates
+  `members(cls)` under deterministic tick and heap budgets (`Budget`).
+- `extensions/lombok/` (`vlie-extension.toml` and `lombok.star`) is
+  compiled into the binary and models Lombok 1.18 synthetic members,
+  modifier and annotation changes, `val`/`var`, `@SneakyThrows`,
+  `@ExtensionMethod`, `@Delegate`, `@FieldNameConstants`,
+  `lombok.config`, and plugin-emitted diagnostics (`J33059`, `J33060`).
+- `crates/vlie-workspace/src/extensions.rs` discovers project extensions
+  under `.vlie/extensions/<dir>/` (rejecting symlinks, oversized files,
+  and duplicate IDs) and applies `.vlie.toml` `[extensions].enable` and
+  `[extensions].disable`.
+- `crates/vlie-def/src/extensions.rs` activates plugins per Java
+  compilation via `[enable].processor` (matching
+  `META-INF/services/javax.annotation.processing.Processor`) or
+  `[enable].always`. `vlie-def` links `vlie-starlark` directly.
+- `Manifest::parse` validates the optional
+  `[enable].library = "group:artifact"` and `library_versions` metadata.
+  Activation reads only `[enable].processor` and `[enable].always`.
+- **Failure isolation for processor plugins**: When a Starlark processor
+  plugin raises an error, exceeds its tick or heap budget, or returns an
+  invalid or unsupported member or fact, the class receives none of that
+  plugin's members or facts and reports `J33058 ExtensionFailed` while
+  all other analysis continues (`REQ-1448`).
 
 ### Edit latency evaluation (`REQ-7112`)
 
-`cargo xtask bench edit` evaluates the 50 ms budget for recomputing a changed file's diagnostics. It loads a corpus project in process, analyzes every file once, inserts a statement into the first method body of the median-size Java file, and times `Session::diagnostics` for that file alone; the minimum over `--runs` is the `body:file` figure. The report prints each project's figure with a `within` or `OVER` verdict against `EDIT_BUDGET` (50 ms) and the work each phase re-ran.
+`cargo xtask bench edit` evaluates the 50 ms budget for recomputing a
+changed file's diagnostics. It loads a corpus project in process,
+analyzes every file once, inserts a statement into the first method body
+of the median-size Java file, and times `Session::diagnostics` for that
+file alone; the minimum over `--runs` is the `body:file` figure. The
+report prints each project's figure with a `within` or `OVER` verdict
+against `EDIT_BUDGET` (50 ms) and the work each phase re-ran.
 
-- `--all-diagnostics` calls `Session::enable_all_diagnostics` before the initial analysis, which clears disabled rules and categories and the severity floor, turns linting of generated files on and gives every configurable code a level, so the measurement includes every off-by-default advisory that exists.
-- `--check` exits non-zero when any project's `body:file` minimum exceeds the budget, naming the project, the edited file and the figure.
-- The timing is a local evaluation and no CI job gates it, because absolute timings on shared runners are noisy. The verdict holds for the advisory catalog present when it is measured, so it is measured again as the catalog grows.
+- `--all-diagnostics` calls `Session::enable_all_diagnostics` before the
+  initial analysis, which clears disabled rules and categories and the
+  severity floor, turns linting of generated files on and gives every
+  configurable code a level, so the measurement includes every
+  off-by-default advisory that exists.
+- `--check` exits non-zero when any project's `body:file` minimum
+  exceeds the budget, naming the project, the edited file and the
+  figure.
+- The timing is a local evaluation and no CI job gates it, because
+  absolute timings on shared runners are noisy. The verdict holds for
+  the advisory catalog present when it is measured, so it is measured
+  again as the catalog grows.
 
 #### Latest figures
 
-The budget does not hold on the probe set. Measured with `--all-diagnostics --runs 3` at revision `48d6fbd5` with this evaluation's changes applied, `dist` profile, auto worker count, warm stub cache, linux aarch64 with 6 available cores:
+The budget does not hold on the probe set. Measured with
+`--all-diagnostics --runs 3` at revision `48d6fbd5` with this
+evaluation's changes applied, `dist` profile, auto worker count, warm
+stub cache, linux aarch64 with 6 available cores:
 
 | Project            | `body:file` minimum | Verdict      |
 | ------------------ | ------------------- | ------------ |
@@ -101,8 +167,16 @@ The budget does not hold on the probe set. Measured with `--all-diagnostics --ru
 | `jackson-databind` | 141,422.4 ms        | over         |
 | `pmd`              | no figure           | not measured |
 
-The machine carried a load average of 100 to 165 from unrelated processes, so the times are inflated and are not a baseline for comparing changes. The `hikaricp` project model is partial because its build fails in one step. `pmd` has no figure: its run did not finish within one hour on that machine.
+The machine carried a load average of 100 to 165 from unrelated
+processes, so the times are inflated and are not a baseline for
+comparing changes. The `hikaricp` project model is partial because its
+build fails in one step. `pmd` has no figure: its run did not finish
+within one hour on that machine.
 
 ## Failure paths
 
-Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. Partial workspace or per-file failures isolate the failing unit and report diagnostics cleanly.
+Invalid CLI arguments, unreadable configuration files, missing
+toolchains, or unavailable external tools return structured non-zero
+exit statuses and actionable error messages rather than panicking.
+Partial workspace or per-file failures isolate the failing unit and
+report diagnostics cleanly.

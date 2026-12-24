@@ -162,7 +162,8 @@ struct ImplicitReturn<'db> {
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
 enum ImplicitTypeSource<'db> {
-    Function,
+    /// Every implicit type the body reads.
+    Body,
     /// The implicit type a property's value forwards, if it forwards one.
     Property(Option<FunctionLoc<'db>>),
 }
@@ -170,7 +171,7 @@ enum ImplicitTypeSource<'db> {
 impl<'db> ImplicitTypeSource<'db> {
     fn reads<'a>(&'a self, inference: &'a InferenceResult<'db>) -> &'a [FunctionLoc<'db>] {
         match self {
-            Self::Function => inference.implicit_returns_read(),
+            Self::Body => inference.implicit_returns_read(),
             Self::Property(read) => read.as_slice(),
         }
     }
@@ -182,7 +183,7 @@ impl<'db> ImplicitTypeSource<'db> {
         pending: &mut Vec<FunctionLoc<'db>>,
     ) {
         match self {
-            Self::Function => {
+            Self::Body => {
                 pending.extend_from_slice(inference_cyclic(db, body).implicit_returns_read());
             }
             Self::Property(read) => {
@@ -201,7 +202,7 @@ fn implicit_return_cycle_initial<'db>(
     counters::CYCLE_SEEDS.incr();
     ImplicitReturn {
         ty: None,
-        source: ImplicitTypeSource::Function,
+        source: ImplicitTypeSource::Body,
         acyclic: false,
     }
 }
@@ -216,13 +217,28 @@ fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitRetu
     let Some(body_expr) = bwsm.body.body_expr else {
         return ImplicitReturn {
             ty: Some(vlie_types::Type::new_error(db)),
-            source: ImplicitTypeSource::Function,
+            source: ImplicitTypeSource::Body,
             acyclic: true,
         };
     };
     let inference = inference_cyclic(db, func);
     let tail = inference.expr_types.get(body_expr);
-    let source = if is_property_body(db, func) {
+    // A property's value has a type of its own unless it forwards another. A
+    // read of the property inside it is an error until that type is known, so
+    // a type with an error inside may depend on any read: `val x = { x }` has
+    // no type, not one that gains a layer each time it is inferred.
+    let is_open = tail.is_some_and(|ty| {
+        let is_nested = match ty.kind(db) {
+            vlie_types::TypeKind::Error => false,
+            vlie_types::TypeKind::Applied { args, outer, .. } => {
+                !args.is_empty() || outer.is_some()
+            }
+            _ => true,
+        };
+        is_nested && ty.has_error(db)
+    });
+    let forwards = is_property_body(db, func) && !is_open;
+    let source = if forwards {
         let mut value = body_expr;
         while let Some(tail) = walk::block_value(&bwsm.body, value) {
             value = tail;
@@ -233,7 +249,7 @@ fn implicit_return<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> ImplicitRetu
             .map(|read| read.function);
         ImplicitTypeSource::Property(forwarded)
     } else {
-        ImplicitTypeSource::Function
+        ImplicitTypeSource::Body
     };
     let reads = source.reads(&inference);
     let acyclic = tail.is_some() && reads.iter().all(|&f| implicit_return(db, f).acyclic);
@@ -6986,6 +7002,56 @@ class A {
             return None;
         }
         jar
+    }
+
+    #[test]
+    fn comparable_extrema_choose_fixed_library_overloads() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        for (ty, callee, arguments, arity) in [
+            ("String", "maxOf", "a, b", 2),
+            ("String", "minOf", "a, b, \"x\"", 3),
+            ("Choice", "maxOf", "a, b, Choice.C", 3),
+            ("Choice", "minOf", "a, b", 2),
+        ] {
+            let source = format!(
+                "fun check(a: {ty}, b: {ty}) = {callee}({arguments})\nenum class Choice {{ A, B, C }}"
+            );
+            let (mut test_db, file) = TestDb::single_kotlin(&source);
+            if over_stdlib(&mut test_db, stdlib.clone()).is_none() {
+                return;
+            }
+            let db = test_db.db();
+            let result = inference(db, func_loc(db, file));
+            assert!(
+                result.diagnostics.is_empty(),
+                "{source}: {:?}",
+                result.diagnostics
+            );
+            let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+            let selected = result.call_resolutions.iter().find_map(|(_, def)| {
+                let DefKind::Function(member) = def.kind else {
+                    return None;
+                };
+                let declaration = vlie_def::type_decl_in(db, view, member.owner);
+                let function = declaration.kotlin_member(member.index)?.function()?;
+                (function.name == callee).then(|| {
+                    (
+                        function.value_parameters.len(),
+                        function
+                            .value_parameters
+                            .iter()
+                            .any(|p| p.vararg_element_type.is_some()),
+                    )
+                })
+            });
+            assert_eq!(
+                selected,
+                Some((arity, false)),
+                "wrong overload for {source}"
+            );
+        }
     }
 
     #[test]

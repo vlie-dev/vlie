@@ -1,0 +1,65 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+package p
+
+class Sum
+class Item
+class V {
+    operator fun plus(o: V): Sum = Sum()
+    operator fun get(i: Int): Item = Item()
+    operator fun contains(i: Int): Boolean = true
+    operator fun inc(): V = this
+}
+
+operator fun V.unaryMinus(): Item = Item()
+operator fun V.compareTo(o: V): Int = 0
+
+fun results(a: V, b: V) {
+    val sum = a + b
+    val item = a[1]
+    val negated = -a
+    val inside = 1 !in a
+    val less = a < b
+    var next = a
+    val before = next++
+}
+
+## Inference: V.plus
+  170..176    " Sum()"              Call                Sum
+
+## Inference: V.get
+  213..220    " Item()"             Call                Item
+
+## Inference: V.contains
+  265..270    " true"               Literal             Boolean
+
+## Inference: V.inc
+  298..303    " this"               This                V
+
+## Inference: unaryMinus
+  342..349    " Item()"             Call                Item
+
+## Inference: compareTo
+  387..389    " 0"                  Literal             Int
+
+## Inference: results
+  430..432    " a"                  Path                V
+  434..436    " b"                  Path                V
+  430..436    " a + b"              BinaryOp            Sum
+  451..453    " a"                  Path                V
+  454..455    "1"                   Literal             Int
+  451..456    " a[1]"               Index               Item
+  476..477    "a"                   Path                V
+  474..477    " -a"                 UnaryOp             Item
+  494..496    " 1"                  Literal             Int
+  500..502    " a"                  Path                V
+  494..502    " 1 !in a"            BinaryOp            Boolean
+  517..519    " a"                  Path                V
+  521..523    " b"                  Path                V
+  517..523    " a < b"              BinaryOp            Boolean
+  538..540    " a"                  Path                V
+  557..562    " next"               Path                V
+  557..564    " next++"             PostIncrement       V
+  414..566    " {"                  Block               Unit

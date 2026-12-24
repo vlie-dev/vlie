@@ -50,32 +50,76 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                  |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Live**                                                                                                                                                                                                                               |
-| Owning crates / modules | `vlie-common::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `tests.rs`), `vlie-analysis` (`suppression.rs`, `driver.rs`), `vlie-lsp::diagnostics`, `src/output.rs` |
+| Field                   | Value                                                                                                                                                                                                                                               |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Live**                                                                                                                                                                                                                                            |
+| Owning crates / modules | `vlie-common::diagnostics` (`mod.rs`, `category.rs`, `descriptor.rs`, `diagnostic.rs`, `kind.rs`, `meta/mod.rs`, `severity.rs`, `tests.rs`), `vlie-analysis` (`suppression.rs`, `driver.rs`), `vlie-lsp::diagnostics`, `crates/vlied/src/output.rs` |
 
-The `<Lang><MM><NNN>` code format, theme numbering (`Category` / `ThemeKind`), single-source `diagnostics!` descriptor table, severity and consumer mappings, inline suppression, and automated catalog invariant tests are implemented and enforced in CI.
+The `<Lang><MM><NNN>` code format, theme numbering (`Category` /
+`ThemeKind`), single-source `diagnostics!` descriptor table, severity
+and consumer mappings, inline suppression, and automated catalog
+invariant tests are implemented and enforced in CI.
 
 ## Scope
 
-This specification defines how Vlie identifies every built-in diagnostic, groups diagnostics into subject themes, assigns default severities and consumer mappings, defines each diagnostic once in code and in the catalog, and preserves code stability across releases. Per-theme code cards live in the Java (`SPC-1000`) and Kotlin (`SPC-1500`) diagnostics catalogs; the runtime `Diagnostic` struct lives in `SPC-0230`; stage composition and suppression mechanics live in `SPC-0240`; lint configurability and `.vlie.toml` live in `SPC-0250` and `SPC-0770`.
+This specification defines how Vlie identifies every built-in
+diagnostic, groups diagnostics into subject themes, assigns default
+severities and consumer mappings, defines each diagnostic once in code
+and in the catalog, and preserves code stability across releases.
+Per-theme code cards live in the Java (`SPC-1000`) and Kotlin
+(`SPC-1500`) diagnostics catalogs; the runtime `Diagnostic` struct lives
+in `SPC-0230`; stage composition and suppression mechanics live in
+`SPC-0240`; lint configurability and `.vlie.toml` live in `SPC-0250` and
+`SPC-0770`.
 
 ## Boundary
 
-This specification governs the owning workspace crate(s) listed in `## Status`. Callers interact exclusively through the public traits, Salsa queries, and data structures documented in `## Behaviour`; cross-layer dependencies follow the workspace layer hierarchy enforced by `crates/vlie-testsuite/tests/layers.rs`.
+This specification governs the owning workspace crate(s) listed in
+`## Status`. Callers interact exclusively through the public traits,
+Salsa queries, and data structures documented in `## Behaviour`;
+cross-layer dependencies follow the workspace layer hierarchy enforced
+by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
 ### Code format and theme bands
 
-Every built-in diagnostic code has the format `<Lang><MM><NNN>` (for example, `J13006` or `K12012`), carrying no severity letter (`REQ-3416`, `REQ-3428`). Numeric Vlie codes stay decoupled from compiler keys (which are internal, umbrella-shaped, and renamed across compiler versions) and avoid kebab-case aliases that would double the stable identifier surface:
+Every built-in diagnostic code has the format `<Lang><MM><NNN>` (for
+example, `J13006` or `K12012`), carrying no severity letter (`REQ-3416`,
+`REQ-3428`). Numeric Vlie codes stay decoupled from compiler keys (which
+are internal, umbrella-shaped, and renamed across compiler versions) and
+avoid kebab-case aliases that would double the stable identifier
+surface:
 
-- `<Lang>`: `J` for Java or `K` for Kotlin. Java and Kotlin catalogs are completely separate and never merged or cross-referenced (`REQ-3402`, `REQ-7703`), so each language evolves independently without one code straddling two type systems or differing compiler severities (for example, unreachable code is an `Error` in `javac` as `J20001` and a `Warning` in `kotlinc` as `K20003`, and `K03007` has no Java twin because duplicate Java top-level declarations are reported by `J05001`). Messages, examples, and recovery are authored per language even when analogous concepts share a theme `MM`; promoting a language-specific code to shared is safer than splitting a shared code after release. Re-evaluate separation only if the no-shared-semantic-codes constraint is lifted or if paired Java and Kotlin cards for analogous concepts persistently drift out of sync in message or recovery so duplication costs exceed independence.
-- `<MM>` records the two-digit subject theme at assignment, independent of the detecting stage (`REQ-3413`). A theme number has the same meaning in both languages.
-- `<NNN>`: three-digit sequence number (`001`–`999`) assigned when a diagnostic is implemented and finalized (`REQ-3403`). Three digits accommodate compiler-rule themes that exceed 99 codes (for example, Java syntax theme `01` holds 101). Unimplemented catalog entries use the pending marker `<Lang><MM>NNN` (`REQ-0512`).
+- `<Lang>`: `J` for Java or `K` for Kotlin. Java and Kotlin catalogs are
+  completely separate and never merged or cross-referenced (`REQ-3402`,
+  `REQ-7703`), so each language evolves independently without one code
+  straddling two type systems or differing compiler severities (for
+  example, unreachable code is an `Error` in `javac` as `J20001` and a
+  `Warning` in `kotlinc` as `K20003`, and `K03007` has no Java twin
+  because duplicate Java top-level declarations are reported by
+  `J05001`). Messages, examples, and recovery are authored per language
+  even when analogous concepts share a theme `MM`; promoting a
+  language-specific code to shared is safer than splitting a shared code
+  after release. Re-evaluate separation only if the
+  no-shared-semantic-codes constraint is lifted or if paired Java and
+  Kotlin cards for analogous concepts persistently drift out of sync in
+  message or recovery so duplication costs exceed independence.
+- `<MM>` records the two-digit subject theme at assignment, independent
+  of the detecting stage (`REQ-3413`). A theme number has the same
+  meaning in both languages.
+- `<NNN>`: three-digit sequence number (`001`–`999`) assigned when a
+  diagnostic is implemented and finalized (`REQ-3403`). Three digits
+  accommodate compiler-rule themes that exceed 99 codes (for example,
+  Java syntax theme `01` holds 101). Unimplemented catalog entries use
+  the pending marker `<Lang><MM>NNN` (`REQ-0512`).
 
-`Category` (`crates/vlie-common/src/diagnostics/category.rs`) identifies the subject used for configuration. By default, `DiagnosticKind::category` looks up the code’s original `MM` in `Category::from_mm`. A descriptor can name a different current theme with `theme = ...` while preserving the original identifier (`REQ-3416`, `REQ-9202`). The `themes!` table defines the following bands.
+`Category` (`crates/vlie-common/src/diagnostics/category.rs`) identifies
+the subject used for configuration. By default,
+`DiagnosticKind::category` looks up the code’s original `MM` in
+`Category::from_mm`. A descriptor can name a different current theme
+with `theme = ...` while preserving the original identifier (`REQ-3416`,
+`REQ-9202`). The `themes!` table defines the following bands.
 
 | `MM` band                      | `ThemeKind`                          | Defined themes in `Category::ALL`                                        | Purpose                                                                                                   |
 | ------------------------------ | ------------------------------------ | ------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
@@ -88,54 +132,223 @@ Every built-in diagnostic code has the format `<Lang><MM><NNN>` (for example, `J
 | `90`–`99`                      | `None` (`Category::Internal`)        | Not in `Category::ALL` (`J90001`, `K90001`, `J90002`, `K90002`)          | Internal Vlie failures surfaced on recovered stage or unit panics and depth-limit truncation (`REQ-9888`) |
 | —                              | `None` (`Category::Custom(SmolStr)`) | Not in `Category::ALL`                                                   | Placeholder for extension rule categories; unused by built-in diagnostics (`REQ-3411`)                    |
 
-A numbered theme holds either compiler rules (`00`–`39`) or advisories (`40`–`89`), with the compilation theme `33` also holding Vlie-only codes `J33058`, `J33061`, and `J33062`. Compiler-rule themes `28` (`documentation-comment-syntax`), `29` (`unused-and-redundant-code-warnings`), `30` (`deprecation-and-opt-in`), `31` (`serialization-rules`), `32` (`suspicious-construct-warnings`), and `33` (`compilation`) all carry active codes; in the advisory range (`40`–`83`), themes `43` (`J43001`–`J43006`), `46` (`K46001`), `50` (`J50001`–`J50003`) and `54` (`J54001`–`J54006`) carry active codes. An advisory theme aims to hold at most ~60 codes per language because larger groups mix rules a user wants to keep with rules a user wants to silence, making the theme switch too coarse; growing past ~60 signals splitting the theme, and cross-cutting toggles across subjects belong in a separate tag or preset grouping rather than coarsened subject themes.
+A numbered theme holds either compiler rules (`00`–`39`) or advisories
+(`40`–`89`), with the compilation theme `33` also holding Vlie-only
+codes `J33058`, `J33061`, and `J33062`. Compiler-rule themes `28`
+(`documentation-comment-syntax`), `29`
+(`unused-and-redundant-code-warnings`), `30` (`deprecation-and-opt-in`),
+`31` (`serialization-rules`), `32` (`suspicious-construct-warnings`),
+and `33` (`compilation`) all carry active codes; in the advisory range
+(`40`–`83`), themes `43` (`J43001`–`J43006`), `46` (`K46001`), `50`
+(`J50001`–`J50003`) and `54` (`J54001`–`J54006`) carry active codes. An
+advisory theme aims to hold at most ~60 codes per language because
+larger groups mix rules a user wants to keep with rules a user wants to
+silence, making the theme switch too coarse; growing past ~60 signals
+splitting the theme, and cross-cutting toggles across subjects belong in
+a separate tag or preset grouping rather than coarsened subject themes.
 
 ### Severity levels and consumer mappings
 
-Default severity is a descriptor field (`LevelRule`), never encoded in the code string (`REQ-3416`), so correcting a level renames no code; `changing_a_level_changes_no_code` builds the same descriptor at `Error` and at `Warning` with the `diagnostics!` macro and checks that every other field, the code included, is unchanged. A level may depend on a Kotlin language feature the file enables (`LevelRule::Gated`, `REQ-3418`), resolved per file by `vlie_salsa::diagnostic_level` (`SPC-0230`). A condition reported by `javac` or `kotlinc` as a warning defaults to `Warning`, never `Error` (`REQ-9200`): `K03006` (`OPERATOR_RENAMED_ON_IMPORT`) and `K11010` (`TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`) are warnings, and `K01066` (`WRAPPED_LHS_IN_ASSIGNMENT`) is a warning until the file enables `ForbidParenthesizedLhsInAssignments`. Every consumer maps the four `Severity` variants consistently (`REQ-3410`):
+Default severity is a descriptor field (`LevelRule`), never encoded in
+the code string (`REQ-3416`), so correcting a level renames no code;
+`changing_a_level_changes_no_code` builds the same descriptor at `Error`
+and at `Warning` with the `diagnostics!` macro and checks that every
+other field, the code included, is unchanged. A level may depend on a
+Kotlin language feature the file enables (`LevelRule::Gated`,
+`REQ-3418`), resolved per file by `vlie_salsa::diagnostic_level`
+(`SPC-0230`). A condition reported by `javac` or `kotlinc` as a warning
+defaults to `Warning`, never `Error` (`REQ-9200`): `K03006`
+(`OPERATOR_RENAMED_ON_IMPORT`) and `K11010`
+(`TAIL_RECURSION_IN_TRY_IS_NOT_SUPPORTED`) are warnings, and `K01066`
+(`WRAPPED_LHS_IN_ASSIGNMENT`) is a warning until the file enables
+`ForbidParenthesizedLhsInAssignments`. Every consumer maps the four
+`Severity` variants consistently (`REQ-3410`):
 
-| `Severity`    | LSP `DiagnosticSeverity` (`vlie-lsp::diagnostics`) | CLI `--fail-on` (`src/main.rs`)      | Plain / JSON label (`src/output.rs`) | SARIF 2.1.0 level (`src/output.rs`, `REQ-3228`) |
-| ------------- | -------------------------------------------------- | ------------------------------------ | ------------------------------------ | ----------------------------------------------- |
-| `Error`       | `Error` (1)                                        | Non-zero (default `--fail-on error`) | `error`                              | `error`                                         |
-| `Warning`     | `Warning` (2)                                      | Zero by default                      | `warning`                            | `warning`                                       |
-| `Information` | `Information` (3)                                  | Zero by default                      | `information`                        | `note`                                          |
-| `Hint`        | `Hint` (4)                                         | Zero by default                      | `hint`                               | `note`                                          |
+| `Severity`    | LSP `DiagnosticSeverity` (`vlie-lsp::diagnostics`) | CLI `--fail-on` (`crates/vlied/src/main.rs`) | Plain / JSON label (`crates/vlied/src/output.rs`) | SARIF 2.1.0 level (`crates/vlied/src/output.rs`, `REQ-3228`) |
+| ------------- | -------------------------------------------------- | -------------------------------------------- | ------------------------------------------------- | ------------------------------------------------------------ |
+| `Error`       | `Error` (1)                                        | Non-zero (default `--fail-on error`)         | `error`                                           | `error`                                                      |
+| `Warning`     | `Warning` (2)                                      | Zero by default                              | `warning`                                         | `warning`                                                    |
+| `Information` | `Information` (3)                                  | Zero by default                              | `information`                                     | `note`                                                       |
+| `Hint`        | `Hint` (4)                                         | Zero by default                              | `hint`                                            | `note`                                                       |
 
-`DiagnosticKind::configurable_at` (`crates/vlie-common/src/diagnostics/meta/mod.rs`) keeps hard compiler errors and `Category::Internal` diagnostics fixed so users cannot silence them (`REQ-3425`), judged at the file's level before configuration, so a feature-gated diagnostic is configurable where it is a warning and fixed where it is a compiler error. Compiler-mirror warnings (`Counterpart::Javac` / `Counterpart::Kotlinc`), option-gated compiler diagnostics (such as `-Xdoclint`), and `Counterpart::VlieOnly` advisories are configurable; setting `[lint].enabled = false` turns off `VlieOnly` advisories while leaving compiler-mirror warnings enabled (`REQ-3431`).
+`DiagnosticKind::configurable_at`
+(`crates/vlie-common/src/diagnostics/meta/mod.rs`) keeps hard compiler
+errors and `Category::Internal` diagnostics fixed so users cannot
+silence them (`REQ-3425`), judged at the file's level before
+configuration, so a feature-gated diagnostic is configurable where it is
+a warning and fixed where it is a compiler error. Compiler-mirror
+warnings (`Counterpart::Javac` / `Counterpart::Kotlinc`), option-gated
+compiler diagnostics (such as `-Xdoclint`), and `Counterpart::VlieOnly`
+advisories are configurable; setting `[lint].enabled = false` turns off
+`VlieOnly` advisories while leaving compiler-mirror warnings enabled
+(`REQ-3431`).
 
 ### Single-source descriptor table and catalog cards
 
-Every built-in diagnostic is defined once in the `diagnostics!` macro table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
+Every built-in diagnostic is defined once in the `diagnostics!` macro
+table in `crates/vlie-common/src/diagnostics/kind.rs` (`REQ-3415`):
 
-- Each entry declares its `DiagnosticKind` variant, code string, mandatory compiler counterpart (`javac[...]`, `kotlinc[...]`, or `vlie_only`; an entry without one doesn't compile), message template with `{0}`/`{1}` positional placeholders rendered once by `Diagnostic::message` (`REQ-0514`, `REQ-3423`), optional `level` (defaults to `LevelRule::Fixed(Severity::Error)`; `level = Warning => Error @ "Feature"` declares a `LevelRule::Gated` level), optional `tag` (`Unnecessary` or `Deprecated`), optional `lint` category with an optional `mandatory` marker, optional `default = off`, optional `doclint` group, and optional `stage` (`JavacStage`).
-- `diagnostics!` generates `DiagnosticKind::ALL`, `code`, `name` (the Rust variant identifier), `message`, `level_rule`, `counterpart`, `enabled_by_default`, `mandatory_javac_warning`, `doclint_group`, `tag`, `javac_lint`, and `javac_stage`.
-- `crates/vlie-common/src/diagnostics/meta/mod.rs` provides derived methods (`category`, `language`, `default_severity`, `level`, `configurable`, `configurable_at`, `suppressed_by_code`, `suppressed_by_lint_or_code`, `suppressed_by_kotlinc_or_code`).
-- Unit tests in `crates/vlie-common/src/diagnostics/tests.rs` enforce that every descriptor states every field with a non-empty, language-appropriate counterpart, code uniqueness, theme/language agreement, counterpart/theme-kind agreement (with `J33058`, `J33061`, and `J33062`, Vlie-only compilation advisories in theme `33`, as exceptions), advisory-theme isolation from compiler mirrors, Java warning lint-category requirements, default state, mandatory and doclint agreement with `javac`, that no Kotlin counterpart names a retired K1 diagnostic (`REQ-7710`), that every gated level names a known Kotlin feature, and the 999-code-per-theme ceiling.
+- Each entry declares its `DiagnosticKind` variant, code string,
+  mandatory compiler counterpart (`javac[...]`, `kotlinc[...]`, or
+  `vlie_only`; an entry without one doesn't compile), message template
+  with `{0}`/`{1}` positional placeholders rendered once by
+  `Diagnostic::message` (`REQ-0514`, `REQ-3423`), optional `level`
+  (defaults to `LevelRule::Fixed(Severity::Error)`;
+  `level = Warning => Error @ "Feature"` declares a `LevelRule::Gated`
+  level), optional `tag` (`Unnecessary` or `Deprecated`), optional
+  `lint` category with an optional `mandatory` marker, optional
+  `default = off`, optional `doclint` group, and optional `stage`
+  (`JavacStage`).
+- `diagnostics!` generates `DiagnosticKind::ALL`, `code`, `name` (the
+  Rust variant identifier), `message`, `level_rule`, `counterpart`,
+  `enabled_by_default`, `mandatory_javac_warning`, `doclint_group`,
+  `tag`, `javac_lint`, and `javac_stage`.
+- `crates/vlie-common/src/diagnostics/meta/mod.rs` provides derived
+  methods (`category`, `language`, `default_severity`, `level`,
+  `configurable`, `configurable_at`, `suppressed_by_code`,
+  `suppressed_by_lint_or_code`, `suppressed_by_kotlinc_or_code`).
+- Unit tests in `crates/vlie-common/src/diagnostics/tests.rs` enforce
+  that every descriptor states every field with a non-empty,
+  language-appropriate counterpart, code uniqueness, theme/language
+  agreement, counterpart/theme-kind agreement (with `J33058`, `J33061`,
+  `J33062`, and `J33063`, Vlie-only compilation advisories and notices
+  in theme `33`, as exceptions), advisory-theme isolation from compiler
+  mirrors, Java warning lint-category requirements, default state,
+  mandatory and doclint agreement with `javac`, that no Kotlin
+  counterpart names a retired K1 diagnostic (`REQ-7710`), that every
+  gated level names a known Kotlin feature, and the 999-code-per-theme
+  ceiling.
 
-Catalog cards in the Java and Kotlin theme specifications follow a uniform contract:
+Catalog cards in the Java and Kotlin theme specifications follow a
+uniform contract:
 
-- An implemented, finalized card uses `## <Code> <Name>` with no separator (`REQ-0511`) and states its trigger condition, message, detection (Vlie's own stage, model, and predicate, with any compiler key in a trailing `Compiler ref:` clause), emitting stage, and recovery (poison value, sibling isolation, and fix metadata) (`REQ-7750`, `REQ-7751`, `REQ-7756`). Theme specifications in the Wave-7 format record concrete recovery (poison values and sibling isolation) in a theme-level `## Failure paths` section rather than repeating a per-card `Recovery:` field.
-- A reserved card uses the pending marker `<Lang><MM>NNN` with a `> **Reserved.**` note naming its blocker (`REQ-0512`, `REQ-7907`). Diagnostics that the current infrastructure cannot detect soundly stay reserved with a named blocker rather than shipping false-positive-prone approximations, and type-dependent checks do not ship as structural text approximations across typealiases and imports. The gold harness wires both the detected JDK runtime image and the Kotlin standard library (`crates/vlie-gold/src/lib.rs`), making stdlib types available in gold tests (`REQ-0520`).
-- Duplicate same-language cards are collapsed to one canonical card with a cross-reference (`REQ-7754`); Java and Kotlin cards are never merged across languages (`REQ-7703`).
+- An implemented, finalized card uses `## <Code> <Name>` with no
+  separator (`REQ-0511`) and states its trigger condition, message,
+  detection (Vlie's own stage, model, and predicate, with any compiler
+  key in a trailing `Compiler ref:` clause), emitting stage, and
+  recovery (poison value, sibling isolation, and fix metadata)
+  (`REQ-7750`, `REQ-7751`, `REQ-7756`). Theme specifications in the
+  Wave-7 format record concrete recovery (poison values and sibling
+  isolation) in a theme-level `## Failure paths` section rather than
+  repeating a per-card `Recovery:` field.
+- A reserved card uses the pending marker `<Lang><MM>NNN` with a
+  `> **Reserved.**` note naming its blocker (`REQ-0512`, `REQ-7907`).
+  Diagnostics that the current infrastructure cannot detect soundly stay
+  reserved with a named blocker rather than shipping
+  false-positive-prone approximations, and type-dependent checks do not
+  ship as structural text approximations across typealiases and imports.
+  The gold harness wires both the detected JDK runtime image and the
+  Kotlin standard library (`crates/vlie-gold/src/lib.rs`), making stdlib
+  types available in gold tests (`REQ-0520`).
+- Duplicate same-language cards are collapsed to one canonical card with
+  a cross-reference (`REQ-7754`); Java and Kotlin cards are never merged
+  across languages (`REQ-7703`).
 
 ### Emission, recovery, and range rules
 
-Each diagnostic condition has one owning stage (`REQ-0515`, `REQ-3407`, `REQ-7752`, `REQ-7753`), either as a model by-product (`lexer_diagnostics`, `parse`, `file_import_map`, `infer_body`) or from an analysis pass (`syntax_check_diagnostics` in `vlie-parser`, `flow_diagnostics` in `vlie-cfg`, `semantic_diagnostics` / `compilation_diagnostics` / `class_file_diagnostics` in `vlie-analysis`). A small set of codes emit from two stages and deduplicate in `all_diagnostics` (`J06010`, Java version-gate codes, and `J90002`/`K90002`), and `K04002` currently spans three stages (`SPC-1550`).
+Each diagnostic condition has one owning stage (`REQ-0515`, `REQ-3407`,
+`REQ-7752`, `REQ-7753`), either as a model by-product
+(`lexer_diagnostics`, `parse`, `file_import_map`, `infer_body`) or from
+an analysis pass (`syntax_check_diagnostics` in `vlie-parser`,
+`flow_diagnostics` in `vlie-cfg`, `semantic_diagnostics` /
+`compilation_diagnostics` / `class_file_diagnostics` in
+`vlie-analysis`). A small set of codes emit from two stages and
+deduplicate in `all_diagnostics` (`J06010`, Java version-gate codes, and
+`J90002`/`K90002`), and `K04002` currently spans three stages
+(`SPC-1550`).
 
-- Resolution and type failures produce absorbing `ResolvedName::Error` and `TypeKind::Error` values so one root cause emits one diagnostic while sibling nodes continue to be analyzed (`REQ-3408`). When two checks could fire on one root cause, the less precise check defers to the more precise diagnostic (for example, `SuperIsNotAnExpression` accepts `super?.` for `K12003`; `K16001` precedes the supertype-kind and final-class codes of the supertype list (`K13002`, `K13013`–`K13018`); `K13012` defers abstract `super` calls to `K07005`; `K04003` defers unreadable properties to `K04002`). Deferral couples the less precise check to the precise check's coverage, so regression fixtures pin each deferred pair to single-reporting; stop deferring if the reference compiler (`javac` or `kotlinc`) itself reports both diagnostics for that root cause.
-- `Diagnostic::new` and `Diagnostic::with_args` enforce `!range.is_empty` via `debug_assert!` only (not in release builds, `REQ-3405`). `InferenceContext::expr_range` (`crates/vlie-infer/src/context.rs`) intentionally returns an empty `TextRange::default` for synthetic or desugared expressions because callers rely on emptiness as a synthetic-expression detection signal. Every diagnostic emitter on expressions therefore resolves ranges through `InferenceContext::expr_diagnostic_range`, which checks in order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_sites` (`crates/vlie-hir/src/source_map.rs`, for precise per-construct overrides such as enhanced-`for` `next` and try-with-resources `close`), and (3) a receiver/`LocalRef` walk (`Call.receiver`, `FieldAccess.receiver`, and `LocalRef` -> `binding_range`). This eliminates zero-width diagnostics that editors and CLI users cannot see or act on; ancestor fallback ranges can be wider than the synthesized call, so constructs needing a tighter anchor register an entry in `BodySourceMap::report_sites`.
-- Two explicit constructors produce empty ranges where a condition genuinely has no source span: `Diagnostic::at_point(kind, offset)` for missing tokens and EOF (`REQ-5354`), and `Diagnostic::of_compilation(kind, args)` at offset `0` for compilation-level diagnostics (`REQ-9996`, `REQ-9997`).
+- Resolution and type failures produce absorbing `ResolvedName::Error`
+  and `TypeKind::Error` values so one root cause emits one diagnostic
+  while sibling nodes continue to be analyzed (`REQ-3408`). When two
+  checks could fire on one root cause, the less precise check defers to
+  the more precise diagnostic (for example, `SuperIsNotAnExpression`
+  accepts `super?.` for `K12003`; `K16001` precedes the supertype-kind
+  and final-class codes of the supertype list (`K13002`,
+  `K13013`–`K13018`); `K13012` defers abstract `super` calls to
+  `K07005`; `K04003` defers unreadable properties to `K04002`). Deferral
+  couples the less precise check to the precise check's coverage, so
+  regression fixtures pin each deferred pair to single-reporting; stop
+  deferring if the reference compiler (`javac` or `kotlinc`) itself
+  reports both diagnostics for that root cause.
+- `Diagnostic::new` and `Diagnostic::with_args` enforce
+  `!range.is_empty` via `debug_assert!` only (not in release builds,
+  `REQ-3405`). `InferenceContext::expr_range`
+  (`crates/vlie-infer/src/context.rs`) intentionally returns an empty
+  `TextRange::default` for synthetic or desugared expressions because
+  callers rely on emptiness as a synthetic-expression detection signal.
+  Every diagnostic emitter on expressions therefore resolves ranges
+  through `InferenceContext::expr_diagnostic_range`, which checks in
+  order: (1) non-empty `expr_range`, (2) `BodySourceMap::report_sites`
+  (`crates/vlie-hir/src/source_map.rs`, for precise per-construct
+  overrides such as enhanced-`for` `next` and try-with-resources
+  `close`), and (3) a receiver/`LocalRef` walk (`Call.receiver`,
+  `FieldAccess.receiver`, and `LocalRef` -> `binding_range`). This
+  eliminates zero-width diagnostics that editors and CLI users cannot
+  see or act on; ancestor fallback ranges can be wider than the
+  synthesized call, so constructs needing a tighter anchor register an
+  entry in `BodySourceMap::report_sites`.
+- Two explicit constructors produce empty ranges where a condition
+  genuinely has no source span: `Diagnostic::at_point(kind, offset)` for
+  missing tokens and EOF (`REQ-5354`), and
+  `Diagnostic::of_compilation(kind, args)` at offset `0` for
+  compilation-level diagnostics (`REQ-9996`, `REQ-9997`).
 
 ### Stability, granularity, and suppression
 
-- Finalized codes never change meaning, and a retired code is never reused (`REQ-3400`, `REQ-0800`; `SPC-0785`); splits or merges retain the old code as deprecated alongside the new ones (`REQ-3406`).
-- Structurally distinct conditions receive distinct codes with static message templates rather than umbrella codes differentiated by free-text arguments, while a condition the reference compiler reports under the same rule as an existing code extends that code instead of minting a redundant code (for example, primary- and secondary-constructor violations share `K14005 KConstructorInObjectOrInterface`) (`REQ-7707`, `REQ-7708`, `REQ-9205`). Each distinct condition has its own code and a static message template. A catalog test rejects a template that carries its condition in a placeholder after a colon, and a source test rejects an emitter that passes a string literal as a diagnostic argument unless a review lists it as a displayed name, type, modifier or connective; only the failure-detail templates of `J06009`, `J33010`, `J33047`, `J33053`, `J33058`, `J90001`, and `K90001` forward free text (`REQ-9205`). Because Vlie serves as an IDE and AI context provider, codes are split per actionable quick-fix and machine-readable context payload rather than collapsed to `javac` or `kotlinc` compiler-key groupings: beyond splitting `javac`'s `prob.found.req` and `cant.apply.symbol` by `compiler.misc.*` reason fragment, Vlie splits `kotlinc`'s string-payload `INFERENCE_ERROR`/`NEW_INFERENCE_ERROR` into structured theme-10 sub-codes (`K10001`–`K10009`), places nullability-caused mismatches in theme `12` (`K12001`, `REQ-7709`), and splits `SMARTCAST_IMPOSSIBLE` (theme `17`), `UNRESOLVED_REFERENCE` (theme `06`), and `INVISIBLE_REFERENCE` (theme `04`) by cause. Split codes may share a compiler key narrowed by `key(fragment)`/`key[kind]` or carry no single compiler key (`vlie_only` or omitted `Compiler ref:`). Re-evaluate a split if split codes under one compiler key yield no distinct quick-fix or context payload, if cross-validation against `javac`/`kotlinc` shows per-fragment codes misattribute causes more often than the umbrella code, if catalog navigation cost outweighs independent toggling, or if compilers merge two conditions into one rule.
-- Inline suppression (`SPC-0240`) matches Vlie codes exactly in Java `@SuppressWarnings`, Kotlin `@Suppress`, and `// noinspection` (`REQ-3412`). Java annotations also match the descriptor's javac lint category subject to the category exceptions (`REQ-3434`). Kotlin annotations also match `Counterpart::Kotlinc` names ignoring ASCII case (`REQ-3427`). These matches require a configurable per-file base level (`REQ-3425`).
+- Finalized codes never change meaning, and a retired code is never
+  reused (`REQ-3400`, `REQ-0800`; `SPC-0785`); splits or merges retain
+  the old code as deprecated alongside the new ones (`REQ-3406`).
+- Structurally distinct conditions receive distinct codes with static
+  message templates rather than umbrella codes differentiated by
+  free-text arguments, while a condition the reference compiler reports
+  under the same rule as an existing code extends that code instead of
+  minting a redundant code (for example, primary- and
+  secondary-constructor violations share
+  `K14005 KConstructorInObjectOrInterface`) (`REQ-7707`, `REQ-7708`,
+  `REQ-9205`). Each distinct condition has its own code and a static
+  message template. A catalog test rejects a template that carries its
+  condition in a placeholder after a colon, and a source test rejects an
+  emitter that passes a string literal as a diagnostic argument unless a
+  review lists it as a displayed name, type, modifier or connective;
+  only the failure-detail templates of `J06009`, `J33010`, `J33047`,
+  `J33053`, `J33058`, `J90001`, and `K90001` forward free text
+  (`REQ-9205`). Because Vlie serves as an IDE and AI context provider,
+  codes are split per actionable quick-fix and machine-readable context
+  payload rather than collapsed to `javac` or `kotlinc` compiler-key
+  groupings: beyond splitting `javac`'s `prob.found.req` and
+  `cant.apply.symbol` by `compiler.misc.*` reason fragment, Vlie splits
+  `kotlinc`'s string-payload `INFERENCE_ERROR`/`NEW_INFERENCE_ERROR`
+  into structured theme-10 sub-codes (`K10001`–`K10009`), places
+  nullability-caused mismatches in theme `12` (`K12001`, `REQ-7709`),
+  and splits `SMARTCAST_IMPOSSIBLE` (theme `17`), `UNRESOLVED_REFERENCE`
+  (theme `06`), and `INVISIBLE_REFERENCE` (theme `04`) by cause. Split
+  codes may share a compiler key narrowed by `key(fragment)`/`key[kind]`
+  or carry no single compiler key (`vlie_only` or omitted
+  `Compiler ref:`). Re-evaluate a split if split codes under one
+  compiler key yield no distinct quick-fix or context payload, if
+  cross-validation against `javac`/`kotlinc` shows per-fragment codes
+  misattribute causes more often than the umbrella code, if catalog
+  navigation cost outweighs independent toggling, or if compilers merge
+  two conditions into one rule.
+- Inline suppression (`SPC-0240`) matches Vlie codes exactly in Java
+  `@SuppressWarnings`, Kotlin `@Suppress`, and `// noinspection`
+  (`REQ-3412`). Java annotations also match the descriptor's javac lint
+  category subject to the category exceptions (`REQ-3434`). Kotlin
+  annotations also match `Counterpart::Kotlinc` names ignoring ASCII
+  case (`REQ-3427`). These matches require a configurable per-file base
+  level (`REQ-3425`).
 
 ### Corpus coverage tracking
 
-`DiagnosticKind::ALL` serves as the catalog denominator for `cargo xtask check-corpus`, which reports which implemented codes were observed vs. unexercised across corpus projects without hardcoding catalog totals.
+`DiagnosticKind::ALL` serves as the catalog denominator for
+`cargo xtask check-corpus`, which reports which implemented codes were
+observed vs. unexercised across corpus projects without hardcoding
+catalog totals.
 
 ## Failure paths
 
-Invalid CLI arguments, unreadable configuration files, missing toolchains, or unavailable external tools return structured non-zero exit statuses and actionable error messages rather than panicking. Partial workspace or per-file failures isolate the failing unit and report diagnostics cleanly.
+Invalid CLI arguments, unreadable configuration files, missing
+toolchains, or unavailable external tools return structured non-zero
+exit statuses and actionable error messages rather than panicking.
+Partial workspace or per-file failures isolate the failing unit and
+report diagnostics cleanly.

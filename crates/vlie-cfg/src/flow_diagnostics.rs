@@ -967,9 +967,9 @@ impl<'a, 'db> Walker<'a, 'db> {
             return Some(arg_index);
         };
         let trailing = if self.source_map.trailing_lambda_calls.contains(&call_expr) {
-            vlie_def::TrailingLambda::Present
+            vlie_def::LastArgument::ToLastParameter
         } else {
-            vlie_def::TrailingLambda::Absent
+            vlie_def::LastArgument::InOrder
         };
         vlie_def::map_kotlin_call_args(params, args.len(), arg_names, trailing)?
             .get(arg_index)
@@ -1154,7 +1154,7 @@ fn base_type_id<'db>(db: &'db dyn Db, ty: vlie_types::Type<'db>) -> Option<TypeI
 /// `final`-violation checks do. A lambda's own locals, read
 /// from its graph's declarations, are not captures. One diagnostic is
 /// emitted per captured binding read, and one per assignment.
-fn collect_effectively_final_captures<'db>(
+pub(crate) fn collect_effectively_final_captures<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     scopes: &vlie_hir::BodyScopes<'db>,
     cfg: &crate::Cfg<'db>,
@@ -1578,6 +1578,13 @@ struct CaptureFrame<'db> {
     locals: rustc_hash::FxHashSet<BindingId<'db>>,
 }
 
+enum CaptureTask<'db> {
+    Visit(ExprId<'db>),
+    VisitGuard(ExprId<'db>),
+    PushFrame(CaptureFrame<'db>),
+    PopFrame,
+}
+
 struct CaptureCollector<'a, 'db> {
     body: &'a Body<'db>,
     scopes: &'a vlie_hir::BodyScopes<'db>,
@@ -1648,7 +1655,38 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
         self.report(b, target, context);
     }
 
-    fn walk(&mut self, expr: ExprId<'db>) {
+    fn walk(&mut self, root: ExprId<'db>) {
+        use CaptureTask::{PopFrame, PushFrame, Visit, VisitGuard};
+
+        let mut tasks = vec![Visit(root)];
+        while let Some(task) = tasks.pop() {
+            let start = tasks.len();
+            match task {
+                Visit(expr) => self.schedule_expr(expr, &mut tasks),
+                VisitGuard(guard) => {
+                    // A guard's use of an outer local requires effective finality
+                    // (JLS 6.3.2). Its own instanceof bindings are local to it.
+                    let frame = CaptureFrame {
+                        context: "a guard",
+                        forbids_assignment: false,
+                        locals: self.type_test_bindings(guard),
+                    };
+                    tasks.extend([PushFrame(frame), Visit(guard), PopFrame]);
+                }
+                PushFrame(frame) => self.frames.push(frame),
+                PopFrame => {
+                    self.frames.pop();
+                }
+            }
+            // Only reverse the tasks just scheduled. Pending siblings keep
+            // their order, and a frame encloses exactly its own visit.
+            tasks[start..].reverse();
+        }
+    }
+
+    fn schedule_expr(&mut self, expr: ExprId<'db>, tasks: &mut Vec<CaptureTask<'db>>) {
+        use CaptureTask::{PopFrame, PushFrame, Visit, VisitGuard};
+
         match &self.body.exprs[expr] {
             Expr::LocalRef(_) | Expr::Path(_) => {
                 if let Some(b) = self.local_at(expr) {
@@ -1656,29 +1694,25 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
                 }
             }
             Expr::Lambda { body, .. } => {
-                let body = *body;
-                let locals = self.lambda_locals.get(&expr).cloned().unwrap_or_default();
-                self.frames.push(CaptureFrame {
+                let frame = CaptureFrame {
                     context: "a lambda expression",
                     forbids_assignment: true,
-                    locals,
-                });
-                self.walk(body);
-                self.frames.pop();
+                    locals: self.lambda_locals.get(&expr).cloned().unwrap_or_default(),
+                };
+                tasks.extend([PushFrame(frame), Visit(*body), PopFrame]);
             }
             Expr::Assign { target, value } => {
                 let (target, value) = (*target, *value);
                 self.maybe_assignment(target);
-                self.walk(value);
+                tasks.push(Visit(value));
                 if self.local_at(target).is_none() {
-                    self.walk(target);
+                    tasks.push(Visit(target));
                 }
             }
             Expr::CompoundAssign { target, value, .. } => {
                 let (target, value) = (*target, *value);
                 self.maybe_assignment(target);
-                self.walk(value);
-                self.walk(target);
+                tasks.extend([Visit(value), Visit(target)]);
             }
             Expr::PreIncrement { target }
             | Expr::PreDecrement { target }
@@ -1686,77 +1720,47 @@ impl<'a, 'db> CaptureCollector<'a, 'db> {
             | Expr::PostDecrement { target } => {
                 let target = *target;
                 self.maybe_assignment(target);
-                self.walk(target);
+                tasks.push(Visit(target));
             }
-            // A guard reads its locals by a rule of its own.
             Expr::Match {
                 scrutinee, arms, ..
             } => {
-                let (scrutinee, arms) = (*scrutinee, arms.clone());
-                self.walk(scrutinee);
+                tasks.push(Visit(*scrutinee));
                 for arm in arms.iter() {
-                    each_pat_expr(self.body, arm.pat, |condition| self.walk(condition));
-                    if let Some(guard) = arm.guard {
-                        self.walk_guard(guard);
-                    }
-                    self.walk(arm.body);
+                    each_pat_expr(self.body, arm.pat, |condition| tasks.push(Visit(condition)));
+                    tasks.extend(arm.guard.map(VisitGuard));
+                    tasks.push(Visit(arm.body));
                 }
             }
-            _ => {
-                for child in child_exprs(self.body, expr) {
-                    self.walk(child);
-                }
-            }
+            _ => each_child(self.body, HirNode::Expr(expr), |child| match child {
+                HirNode::Expr(child) => tasks.push(Visit(child)),
+                HirNode::Stmt(_) => each_child(self.body, child, |inner| {
+                    tasks.extend(inner.as_expr().map(Visit));
+                }),
+            }),
         }
     }
 
-    /// A guard's uses of locals declared outside it must be effectively final
-    /// (JLS 6.3.2); a binding its own `instanceof` declares is no capture.
-    fn walk_guard(&mut self, guard: ExprId<'db>) {
-        let mut locals = rustc_hash::FxHashSet::default();
-        self.type_test_bindings(guard, &mut locals);
-        self.frames.push(CaptureFrame {
-            context: "a guard",
-            forbids_assignment: false,
-            locals,
-        });
-        self.walk(guard);
-        self.frames.pop();
-    }
-
-    fn type_test_bindings(
-        &self,
-        expr: ExprId<'db>,
-        out: &mut rustc_hash::FxHashSet<BindingId<'db>>,
-    ) {
-        match &self.body.exprs[expr] {
-            Expr::TypeCheck {
-                expr: inner,
-                binding,
-                ..
-            } => {
-                out.extend(*binding);
-                self.type_test_bindings(*inner, out);
+    fn type_test_bindings(&self, guard: ExprId<'db>) -> rustc_hash::FxHashSet<BindingId<'db>> {
+        let mut bindings = rustc_hash::FxHashSet::default();
+        let mut operands = vec![guard];
+        while let Some(expr) = operands.pop() {
+            match &self.body.exprs[expr] {
+                Expr::TypeCheck {
+                    expr: inner,
+                    binding,
+                    ..
+                } => {
+                    bindings.extend(*binding);
+                    operands.push(*inner);
+                }
+                Expr::BinaryOp { lhs, rhs, .. } => operands.extend([*rhs, *lhs]),
+                Expr::UnaryOp { expr: inner, .. } => operands.push(*inner),
+                _ => {}
             }
-            Expr::BinaryOp { lhs, rhs, .. } => {
-                self.type_test_bindings(*lhs, out);
-                self.type_test_bindings(*rhs, out);
-            }
-            Expr::UnaryOp { expr: inner, .. } => self.type_test_bindings(*inner, out),
-            _ => {}
         }
+        bindings
     }
-}
-
-/// The child expressions of `expr`, those of a block's statements included,
-/// in source order.
-fn child_exprs<'db>(body: &Body<'db>, expr: ExprId<'db>) -> Vec<ExprId<'db>> {
-    let mut children = Vec::new();
-    each_child(body, HirNode::Expr(expr), |child| match child {
-        HirNode::Expr(child) => children.push(child),
-        HirNode::Stmt(_) => each_child(body, child, |inner| children.extend(inner.as_expr())),
-    });
-    children
 }
 
 /// The expression `expr` annotates, itself when it has no annotation.

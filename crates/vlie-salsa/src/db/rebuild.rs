@@ -41,6 +41,7 @@ impl VlieDatabase {
     pub fn rebuild_into(&self, mut fresh: VlieDatabase) -> VlieDatabase {
         debug_assert!(fresh.files.is_empty(), "rebuild into an empty database");
         fresh.availability = Arc::new(AtomicU8::new(self.availability.load(Ordering::Acquire)));
+        fresh.full_parse_observations = Arc::new((*self.full_parse_observations).clone());
         let mut files: Vec<(FileId, SourceFile, Durability)> = self
             .files
             .iter()
@@ -142,19 +143,23 @@ impl VlieDatabase {
                     old.generated_classes(self).clone(),
                 )
             }),
-            self.diagnostics_config().map(|old| {
-                DiagnosticsConfig::builder(
-                    old.disabled_rules(self).clone(),
-                    old.disabled_categories(self).clone(),
-                    old.severity_overrides(self).clone(),
-                    old.category_overrides(self).clone(),
-                    old.lint_enabled(self),
-                    old.lint_default_severity(self),
-                    old.min_severity(self),
-                )
-                .lint_generated(old.lint_generated(self))
-                .new(db)
-            }),
+            self.diagnostics_configs()
+                .iter()
+                .map(|(root, old)| {
+                    let config = DiagnosticsConfig::builder(
+                        old.disabled_rules(self).clone(),
+                        old.disabled_categories(self).clone(),
+                        old.severity_overrides(self).clone(),
+                        old.category_overrides(self).clone(),
+                        old.lint_enabled(self),
+                        old.lint_default_severity(self),
+                        old.min_severity(self),
+                    )
+                    .lint_generated(old.lint_generated(self))
+                    .new(db);
+                    (root.clone(), config)
+                })
+                .collect(),
             self.extension_set().map(|old| {
                 ExtensionSet::new(
                     db,

@@ -3,7 +3,7 @@
 
 //! The versioned data model of Vlie's extensions (ADR-0686, SPC-0330).
 //!
-//! A plugin reads one Java class as [`ClassDecl`] and returns a
+//! A plugin reads one class as [`ClassDecl`] and returns a
 //! [`PluginOutput`] of [`Member`]s and [`Fact`]s. These types are the
 //! contract an extension is written against, so they stay stable within a
 //! minor release while the item tree they are made from changes; `vlie-def`
@@ -34,6 +34,12 @@ pub enum ClassKind {
     Enum,
     Record,
     Annotation,
+    Object,
+    CompanionObject,
+    ValueClass,
+    FunInterface,
+    TypeAlias,
+    FileFacade,
 }
 
 impl ClassKind {
@@ -45,6 +51,12 @@ impl ClassKind {
             ClassKind::Enum => "enum",
             ClassKind::Record => "record",
             ClassKind::Annotation => "annotation",
+            ClassKind::Object => "object",
+            ClassKind::CompanionObject => "companion_object",
+            ClassKind::ValueClass => "value_class",
+            ClassKind::FunInterface => "fun_interface",
+            ClassKind::TypeAlias => "type_alias",
+            ClassKind::FileFacade => "file_facade",
         }
     }
 }
@@ -55,6 +67,7 @@ pub enum Access {
     Public,
     Protected,
     Package,
+    Internal,
     Private,
 }
 
@@ -65,6 +78,7 @@ impl Access {
             Access::Public => "public",
             Access::Protected => "protected",
             Access::Package => "package",
+            Access::Internal => "internal",
             Access::Private => "private",
         }
     }
@@ -75,10 +89,50 @@ impl Access {
             "public" => Some(Access::Public),
             "protected" => Some(Access::Protected),
             "package" => Some(Access::Package),
+            "internal" => Some(Access::Internal),
             "private" => Some(Access::Private),
             _ => None,
         }
     }
+}
+
+/// Declaration inheritance modality.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Modality {
+    Final,
+    Open,
+    Abstract,
+    Sealed,
+}
+
+impl Modality {
+    /// The spelling used by extensions.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Final => "final",
+            Self::Open => "open",
+            Self::Abstract => "abstract",
+            Self::Sealed => "sealed",
+        }
+    }
+
+    /// Parse a modality supplied by an extension.
+    pub fn parse(name: &str) -> Option<Self> {
+        match name {
+            "final" => Some(Self::Final),
+            "open" => Some(Self::Open),
+            "abstract" => Some(Self::Abstract),
+            "sealed" => Some(Self::Sealed),
+            _ => None,
+        }
+    }
+}
+
+/// Kotlin function type family.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FunctionKind {
+    Function,
+    Reflective,
 }
 
 /// Whether a type admits `null`, as the source's annotations say.
@@ -138,6 +192,15 @@ pub enum Type {
     },
     /// A type parameter's bound `A & B`.
     Intersection(Vec<Type>),
+    /// Kotlin function type.
+    Function {
+        receiver: Option<Box<Type>>,
+        params: Vec<Type>,
+        ret: Box<Type>,
+        suspend: bool,
+        kind: FunctionKind,
+        nullable: Nullness,
+    },
     /// A type the API has no form for, such as one the source left
     /// erroneous; a plugin can only hand it back.
     Other,
@@ -223,15 +286,46 @@ pub struct ConstructorDecl {
 /// A method the class declares.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MethodDecl {
+    pub modality: Modality,
+    pub receiver: Option<Type>,
     pub slot: u32,
     pub name: SmolStr,
     pub params: Vec<ParamDecl>,
-    pub returns: Type,
+    /// Written return type, or `None` if Kotlin leaves it inferred. Java void is explicit.
+    pub returns: Option<Type>,
     pub access: Access,
     pub modifiers: Vec<SmolStr>,
     pub annotations: Vec<AnnotationDecl>,
     pub type_params: Vec<TypeParamDecl>,
     pub throws: Vec<Type>,
+}
+
+/// A Kotlin property declared in source.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PropertyDecl {
+    pub slot: u32,
+    pub name: SmolStr,
+    pub ty: Option<Type>,
+    pub receiver: Option<Type>,
+    pub access: Access,
+    pub modality: Modality,
+    pub modifiers: Vec<SmolStr>,
+    pub annotations: Vec<AnnotationDecl>,
+    pub is_var: bool,
+    pub has_initializer: bool,
+}
+
+/// A property supplied by an extension.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PropertyOut {
+    pub name: SmolStr,
+    pub ty: Type,
+    pub receiver: Option<Type>,
+    pub access: Access,
+    pub modality: Modality,
+    pub modifiers: Vec<SmolStr>,
+    pub annotations: Vec<AnnotationDecl>,
+    pub is_var: bool,
 }
 
 /// A type nested in the class.
@@ -271,10 +365,12 @@ pub struct ImportDecl {
     pub star: bool,
 }
 
-/// One Java class as its file declares it: what a plugin's `members(cls)`
+/// One class as its file declares it: what a plugin's `members(cls)`
 /// receives.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct ClassDecl {
+    pub modality: Modality,
+    pub properties: Vec<PropertyDecl>,
     pub name: SmolStr,
     pub kind: ClassKind,
     pub access: Access,
@@ -300,9 +396,8 @@ pub struct ClassDecl {
 }
 
 impl ClassDecl {
-    /// Whether the class, one of its fields, methods or constructors, or one
-    /// of its record
-    /// components carries an annotation whose qualified name is among
+    /// Whether the class, one of its fields, properties, methods, constructors,
+    /// or record components carries an annotation whose qualified name is among
     /// `names`: the classes a plugin is called for.
     pub fn mentions_any(&self, names: &[SmolStr]) -> bool {
         let hit = |annotations: &[AnnotationDecl]| {
@@ -313,6 +408,7 @@ impl ClassDecl {
             })
         };
         hit(&self.annotations)
+            || self.properties.iter().any(|p| hit(&p.annotations))
             || self.fields.iter().any(|f| hit(&f.annotations))
             || self.record_components.iter().any(|c| hit(&c.annotations))
             || self.methods.iter().any(|m| hit(&m.annotations))
@@ -470,6 +566,7 @@ pub struct EnumConstantOut {
 /// A member a plugin adds.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Member {
+    Property(Box<PropertyOut>),
     Method(MethodOut),
     Constructor(ConstructorOut),
     Field(FieldOut),
@@ -481,12 +578,22 @@ pub enum Member {
 /// members (ADR-0687).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Fact {
-    /// Set the access, `static` or `final` of the class (`slot` `None`) or
-    /// of its source field, method, constructor or nested type at `slot`.
+    /// Add a non-null class or function supertype to the class.
+    AddSupertype(Type),
+    /// Add a companion object with the supplied members.
+    SynthesizeCompanion(Vec<Member>),
+    /// Add a named nested object with the supplied members.
+    SynthesizeObject { name: SmolStr, members: Vec<Member> },
+    /// Add a declaration to the enclosing file, outside the class.
+    /// Constructors and enum constants are not file-level declarations.
+    SynthesizeTopLevel(Box<Member>),
+    /// Set the modality, access, `static` or `final` of the class (`slot` `None`) or
+    /// of its source field, property, method, constructor or nested type at `slot`.
     /// A field's `ty` is replaced, and `annotations` are appended to the
     /// declaration (API 1.2).
     Modify {
         slot: Option<u32>,
+        modality: Option<Modality>,
         access: Option<Access>,
         is_static: Option<bool>,
         is_final: Option<bool>,

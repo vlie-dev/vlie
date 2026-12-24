@@ -12,9 +12,11 @@ revised: 2026-12-23
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-Every tracked function MUST take the one `Db` trait defined in `vlie-salsa` rather than a per-domain database trait.
+Every tracked function MUST take the one `Db` trait defined in
+`vlie-salsa` rather than a per-domain database trait.
 
 ## REQ-1031
 
@@ -24,7 +26,8 @@ Every tracked function MUST take the one `Db` trait defined in `vlie-salsa` rath
 - verification: judgement
 - verifier: person
 
-A component other than the LSP main loop or the CLI main thread MUST NOT mutate database inputs; request handlers read from snapshots.
+A component other than the LSP main loop or the CLI main thread MUST NOT
+mutate database inputs; request handlers read from snapshots.
 
 ## REQ-1032
 
@@ -32,9 +35,11 @@ A component other than the LSP main loop or the CLI main thread MUST NOT mutate 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/src/vfs_bridge.rs, crates/vlie-workspace/src/bootstrap.rs]
+- tests: [crates/vlie-salsa/src/vfs_bridge.rs,
+  crates/vlie-workspace/src/bootstrap.rs]
 
-The system MUST NOT create a second `SourceFile` input for a `FileId` that already has one; an existing input is updated through its setters.
+The system MUST NOT create a second `SourceFile` input for a `FileId`
+that already has one; an existing input is updated through its setters.
 
 ## REQ-1033
 
@@ -42,9 +47,15 @@ The system MUST NOT create a second `SourceFile` input for a `FileId` that alrea
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-salsa/src/vfs_bridge.rs, crates/vlie-parser/tests/it/edit_durability.rs, crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-lsp/src/document/tests.rs]
+- tests: [crates/vlie-salsa/src/vfs_bridge.rs,
+  crates/vlie-parser/tests/it/edit_durability.rs,
+  crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs,
+  crates/vlie-lsp/src/document/tests.rs]
 
-Input writes MUST carry the durability of their source: `LOW` for editor overlays, `MEDIUM` for saved files and `DiagnosticsConfig`, and `HIGH` for JDK and dependency stubs.
+Input writes MUST carry the durability of their source: `LOW` for editor
+overlays, `MEDIUM` for saved files and `DiagnosticsConfig`, and `HIGH`
+for JDK and dependency stubs.
 
 ## REQ-1034
 
@@ -52,9 +63,12 @@ Input writes MUST carry the durability of their source: `LOW` for editor overlay
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-A Salsa input, tracked struct, or query result MUST NOT hold a `SyntaxNode`; a `SyntaxNode` lives only for short operations such as lowering, formatting, or cursor lookup.
+A Salsa input, tracked struct, or query result MUST NOT hold a
+`SyntaxNode`; a `SyntaxNode` lives only for short operations such as
+lowering, formatting, or cursor lookup.
 
 ## REQ-1035
 
@@ -62,9 +76,11 @@ A Salsa input, tracked struct, or query result MUST NOT hold a `SyntaxNode`; a `
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-analysis/src/lib.rs, crates/vlie-analysis/src/incremental_property.rs]
+- tests: [crates/vlie-analysis/src/lib.rs,
+  crates/vlie-analysis/src/incremental_property.rs]
 
-A change of availability level MUST NOT invalidate any memoized query result.
+A change of availability level MUST NOT invalidate any memoized query
+result.
 
 ## REQ-1036
 
@@ -72,9 +88,12 @@ A change of availability level MUST NOT invalidate any memoized query result.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-Every Salsa struct field and every tracked function MUST declare its return mode explicitly as `returns(ref)`, `returns(clone)`, or `returns(copy)`.
+Every Salsa struct field and every tracked function MUST declare its
+return mode explicitly as `returns(ref)`, `returns(clone)`, or
+`returns(copy)`.
 
 ## REQ-1037
 
@@ -82,9 +101,11 @@ Every Salsa struct field and every tracked function MUST declare its return mode
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-The `PartialEq` of a value Salsa stores MUST NOT compare a summary, such as a collection length, in place of the value's full structure.
+The `PartialEq` of a value Salsa stores MUST NOT compare a summary, such
+as a collection length, in place of the value's full structure.
 
 ## REQ-1038
 
@@ -92,11 +113,18 @@ The `PartialEq` of a value Salsa stores MUST NOT compare a summary, such as a co
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-Every hand-written `impl PartialEq` in a workspace crate MUST appear, with a justification, in the `REVIEWED` table of `crates/vlie-salsa/tests/it/partial_eq_guard.rs`.
+Every hand-written `impl PartialEq` in a workspace crate MUST appear,
+with a justification, in the `REVIEWED` table of
+`crates/vlie-salsa/tests/it/partial_eq_guard.rs`.
 
-Because Salsa backdates query memos using `PartialEq`, a manual implementation that omits or summarizes fields can silently suppress invalidation across revisions; requiring an explicit reviewed entry prevents unverified `PartialEq` implementations from entering the workspace.
+Because Salsa backdates query memos using `PartialEq`, a manual
+implementation that omits or summarizes fields can silently suppress
+invalidation across revisions; requiring an explicit reviewed entry
+prevents unverified `PartialEq` implementations from entering the
+workspace.
 
 ## REQ-1039
 
@@ -104,9 +132,15 @@ Because Salsa backdates query memos using `PartialEq`, a manual implementation t
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-parser/src/parser/reparse.rs, crates/vlie-parser/src/queries.rs, crates/vlie-analysis/src/incremental_property.rs, tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java, tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt]
+- tests: [crates/vlie-parser/src/parser/reparse.rs,
+  crates/vlie-parser/src/queries.rs,
+  crates/vlie-analysis/src/incremental_property.rs,
+  tests/diagnostics/java/11-call-application/EditChangesGenericMethodBound.java,
+  tests/diagnostics/kotlin/10-type-inference/EditDeclaringOneReturnTypeBreaksTheCycle.kt]
 
-After any input mutation, a query result computed incrementally MUST equal the result a fresh database computes on the post-mutation state., high)
+After any input mutation, a query result computed incrementally MUST
+equal the result a fresh database computes on the post-mutation state.,
+high)
 
 ## REQ-1040
 
@@ -116,7 +150,9 @@ After any input mutation, a query result computed incrementally MUST equal the r
 - verification: static
 - tests: [crates/vlie-salsa/tests/it/salsa_value_guard.rs]
 
-Each use of `unsafe(non_salsa_values)` on a tracked function MUST carry a `// SAFETY:` comment naming the specific blocker that makes the `SalsaValue` derive impossible.
+Each use of `unsafe(non_salsa_values)` on a tracked function MUST carry
+a `// SAFETY:` comment naming the specific blocker that makes the
+`SalsaValue` derive impossible.
 
 ## REQ-1041
 
@@ -134,9 +170,11 @@ The Salsa query graph MUST NOT be serialized to disk.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-A parallel API MUST NOT require the database handle to implement `Sync`; it bounds the handle on `Db + Clone + Send`.
+A parallel API MUST NOT require the database handle to implement `Sync`;
+it bounds the handle on `Db + Clone + Send`.
 
 ## REQ-1043
 
@@ -146,7 +184,8 @@ A parallel API MUST NOT require the database handle to implement `Sync`; it boun
 - verification: judgement
 - verifier: person
 
-A parallel pipeline MUST create one database handle per worker thread and reuse it across that worker's items, never one per work item.
+A parallel pipeline MUST create one database handle per worker thread
+and reuse it across that worker's items, never one per work item.
 
 ## REQ-1044
 
@@ -154,9 +193,11 @@ A parallel pipeline MUST create one database handle per worker thread and reuse 
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-The input handles `SourceFile`, `ClasspathInput`, `Workspace`, `DiagnosticsConfig`, and `FileId` MUST implement `Send` and `Sync`.
+The input handles `SourceFile`, `ClasspathInput`, `Workspace`,
+`DiagnosticsConfig`, and `FileId` MUST implement `Send` and `Sync`.
 
 ## REQ-1045
 
@@ -164,7 +205,8 @@ The input handles `SourceFile`, `ClasspathInput`, `Workspace`, `DiagnosticsConfi
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
 A Cargo build profile of the workspace MUST NOT set `panic = "abort"`.
 
@@ -176,7 +218,8 @@ A Cargo build profile of the workspace MUST NOT set `panic = "abort"`.
 - verification: static
 - tests: [crates/vlie-salsa/tests/it/salsa_value_guard.rs]
 
-A value Salsa retains across revisions MUST implement `SalsaValue` unless its type is `'static`.
+A value Salsa retains across revisions MUST implement `SalsaValue`
+unless its type is `'static`.
 
 ## REQ-1047
 
@@ -194,11 +237,15 @@ The `vlie-common` crate MUST NOT depend on `salsa`.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-The `REVIEWED` table of `crates/vlie-salsa/tests/it/partial_eq_guard.rs` MUST NOT list a `PartialEq` implementation that no longer exists in the workspace.
+The `REVIEWED` table of `crates/vlie-salsa/tests/it/partial_eq_guard.rs`
+MUST NOT list a `PartialEq` implementation that no longer exists in the
+workspace.
 
-Keeping stale entries in the allowlist would silently permit a future type with the same name to bypass `PartialEq` backdating review.
+Keeping stale entries in the allowlist would silently permit a future
+type with the same name to bypass `PartialEq` backdating review.
 
 ## REQ-1060
 
@@ -206,9 +253,15 @@ Keeping stale entries in the allowlist would silently permit a future type with 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/invalidation.rs, crates/vlie-def/src/queries.rs, crates/vlie-def/tests/warm_top_levels.rs, crates/vlie-def/tests/warm_types.rs, tests/diagnostics/kotlin/06-resolution/ImportedPackageTypeAlias.kt]
+- tests: [crates/vlie-lsp/tests/it/invalidation.rs,
+  crates/vlie-def/src/queries.rs,
+  crates/vlie-def/tests/warm_top_levels.rs,
+  crates/vlie-def/tests/warm_types.rs,
+  tests/diagnostics/kotlin/06-resolution/ImportedPackageTypeAlias.kt]
 
-An edit confined to a function body MUST NOT invalidate any cross-file query, including name resolution, type inference of other functions, and symbol indexes.
+An edit confined to a function body MUST NOT invalidate any cross-file
+query, including name resolution, type inference of other functions, and
+symbol indexes.
 
 ## REQ-1061
 
@@ -216,9 +269,11 @@ An edit confined to a function body MUST NOT invalidate any cross-file query, in
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-salsa/tests/it/partial_eq_guard.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-The global analysis queries `item_tree`, `diet_cst`, and `workspace_type_index` MUST NOT be LRU-evicted.
+The global analysis queries `item_tree`, `diet_cst`, and
+`workspace_type_index` MUST NOT be LRU-evicted.
 
 ## REQ-1062
 
@@ -226,7 +281,8 @@ The global analysis queries `item_tree`, `diet_cst`, and `workspace_type_index` 
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-salsa/tests/it/partial_eq_guard.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 For a 50K-file project, the analysis working set SHOULD stay under 2 GB.
 
@@ -236,9 +292,11 @@ For a 50K-file project, the analysis working set SHOULD stay under 2 GB.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/tests/it/partial_eq_guard.rs, crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-salsa/tests/it/partial_eq_guard.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
-A semantic query result MUST NOT change when only trivia, whitespace or comments, changes in its input.
+A semantic query result MUST NOT change when only trivia, whitespace or
+comments, changes in its input.
 
 ## REQ-1065
 
@@ -248,9 +306,13 @@ A semantic query result MUST NOT change when only trivia, whitespace or comments
 - verification: static
 - elaborates: SPC-0120
 
-A Salsa tracked query that declares `cycle_fn` or `cycle_initial` MUST NOT declare `lru`.
+A Salsa tracked query that declares `cycle_fn` or `cycle_initial` MUST
+NOT declare `lru`.
 
-Salsa cannot distinguish a memo slot cleared by LRU eviction from one left empty by a panicked cycle head, so evicting a fixpoint query causes subsequent reads in the same revision to fail with `PropagatedPanic` even though no query panicked.
+Salsa cannot distinguish a memo slot cleared by LRU eviction from one
+left empty by a panicked cycle head, so evicting a fixpoint query causes
+subsequent reads in the same revision to fail with `PropagatedPanic`
+even though no query panicked.
 
 ## REQ-7920
 
@@ -258,9 +320,11 @@ Salsa cannot distinguish a memo slot cleared by LRU eviction from one left empty
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-A change of the server's availability level MUST NOT cancel valid in-flight Salsa queries.
+A change of the server's availability level MUST NOT cancel valid
+in-flight Salsa queries.
 
 ## REQ-7921
 
@@ -268,9 +332,11 @@ A change of the server's availability level MUST NOT cancel valid in-flight Sals
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-Error types produced while recovering from a query cycle MUST NOT trigger further fixpoint iterations.
+Error types produced while recovering from a query cycle MUST NOT
+trigger further fixpoint iterations.
 
 ## REQ-7927
 
@@ -280,7 +346,8 @@ Error types produced while recovering from a query cycle MUST NOT trigger furthe
 - verification: behavioural
 - tests: [crates/vlie-salsa/tests/it/availability_levels.rs]
 
-Salsa MUST NOT backdate `type_decl` past an edit to a type's `extends` clause.
+Salsa MUST NOT backdate `type_decl` past an edit to a type's `extends`
+clause.
 
 ## REQ-8302
 
@@ -288,9 +355,11 @@ Salsa MUST NOT backdate `type_decl` past an edit to a type's `extends` clause.
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-LSP request handlers MUST read from `Clone` snapshots of the database rather than `Snapshot<T>`.
+LSP request handlers MUST read from `Clone` snapshots of the database
+rather than `Snapshot<T>`.
 
 ## REQ-8303
 
@@ -298,9 +367,12 @@ LSP request handlers MUST read from `Clone` snapshots of the database rather tha
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-def/src/persist.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-def/src/persist.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-The item tree and type index SHOULD persist across sessions, so the per-file workspace indexing cost is paid once per project rather than once per session.
+The item tree and type index SHOULD persist across sessions, so the
+per-file workspace indexing cost is paid once per project rather than
+once per session.
 
 ## REQ-8304
 
@@ -310,27 +382,41 @@ The item tree and type index SHOULD persist across sessions, so the per-file wor
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlie-def/src/persist.rs]
 
-Analysis results MUST NOT depend on whether a previous session warmed a persisted index.
+Analysis results MUST NOT depend on whether a previous session warmed a
+persisted index.
 
 ## REQ-8305
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-def/src/persist.rs, crates/vlie-service/src/usages.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-def/src/persist.rs,
+  crates/vlie-service/src/usages.rs,
+  crates/vlie-service/tests/usage_freshness.rs,
+  crates/vlie-service/tests/scale.rs,
+  crates/vlie-service/src/dependencies/graph.rs,
+  crates/vlie-stubs/src/class_references.rs,
+  crates/vlie-service/src/subtype_edges.rs, tests/it/smoke.rs]
 
-When a file changes, a persisted index MUST invalidate every entry that depends on it, including entries in other files, such as subtypes of a changed supertype.
+When a file changes, a persisted index MUST invalidate every entry that
+depends on it, including entries in other files, such as subtypes of a
+changed supertype.
 
 ## REQ-8306
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs]
+- tests: [crates/vlie-def/src/persist/workspace.rs,
+  crates/vlie-store/tests/processes.rs, tests/it/smoke.rs,
+  tests/it/doctor_cli.rs, crates/vlied/src/doctor.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-A persisted workspace index SHOULD live under `~/.cache/vlie/`, keyed on the project model and toolchain with the same salt discipline as the stub cache.
+A persisted workspace index SHOULD live under `~/.cache/vlie/`, keyed on
+the project model and toolchain with the same salt discipline as the
+stub cache.
 
 ## REQ-8307
 
@@ -338,9 +424,12 @@ A persisted workspace index SHOULD live under `~/.cache/vlie/`, keyed on the pro
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
-When a Salsa-stored value's `PartialEq` cannot see content changes, its update MUST always invalidate rather than let that equality decide backdating.
+When a Salsa-stored value's `PartialEq` cannot see content changes, its
+update MUST always invalidate rather than let that equality decide
+backdating.
 
 ## REQ-8309
 
@@ -348,12 +437,17 @@ When a Salsa-stored value's `PartialEq` cannot see content changes, its update M
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
-- tests: [crates/vlie-lsp/src/cancellation.rs, crates/vlie-lsp/src/executor.rs]
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
+- tests: [crates/vlie-lsp/src/cancellation.rs,
+  crates/vlie-lsp/src/executor.rs]
 
-While a document is unchanged, a diagnostics pull for it MUST return an answer other than a cancellation within one retry, even after a cycle in its analysis panicked earlier in the same revision.
+While a document is unchanged, a diagnostics pull for it MUST return an
+answer other than a cancellation within one retry, even after a cycle in
+its analysis panicked earlier in the same revision.
 
-A retryable cancellation that repeats on every subsequent retry stalls diagnostics for the document until the next edit.
+A retryable cancellation that repeats on every subsequent retry stalls
+diagnostics for the document until the next edit.
 
 ## REQ-8311
 
@@ -361,12 +455,16 @@ A retryable cancellation that repeats on every subsequent retry stalls diagnosti
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-lsp/src/logging.rs]
 
-When a query panics inside a Salsa cycle, the server MUST log the panic's message and source location once, before any request that propagates the panic fails.
+When a query panics inside a Salsa cycle, the server MUST log the
+panic's message and source location once, before any request that
+propagates the panic fails.
 
-Logging only the downstream propagation hides the original panic and prevents root-cause diagnosis.
+Logging only the downstream propagation hides the original panic and
+prevents root-cause diagnosis.
 
 ## REQ-9101
 
@@ -374,7 +472,8 @@ Logging only the downstream propagation hides the original panic and prevents ro
 - status: approved
 - revised: 2026-12-19
 - verification: static
-- tests: [crates/vlie-salsa/tests/it/availability_levels.rs, crates/vlie-salsa/tests/it/partial_eq_guard.rs]
+- tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
+  crates/vlie-salsa/tests/it/partial_eq_guard.rs]
 
 The `vlie-salsa` crate MUST NOT depend on parser-specific types.
 
@@ -386,7 +485,9 @@ The `vlie-salsa` crate MUST NOT depend on parser-specific types.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When inference types `this` inside an anonymous class method, it MUST resolve to the anonymous class's own type without a circular Salsa query dependency.
+When inference types `this` inside an anonymous class method, it MUST
+resolve to the anonymous class's own type without a circular Salsa query
+dependency.
 
 ## REQ-9103
 
@@ -396,7 +497,8 @@ When inference types `this` inside an anonymous class method, it MUST resolve to
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-A member the item-tree collector synthesizes without a CST node of its own MUST NOT shift the `FileAstId` of any item collected after it.
+A member the item-tree collector synthesizes without a CST node of its
+own MUST NOT shift the `FileAstId` of any item collected after it.
 
 ## REQ-9105
 
@@ -406,4 +508,5 @@ A member the item-tree collector synthesizes without a CST node of its own MUST 
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs]
 
-When an import's resolution changes, the `FileImportMap` query MUST report its value as changed to dependent queries.
+When an import's resolution changes, the `FileImportMap` query MUST
+report its value as changed to dependent queries.

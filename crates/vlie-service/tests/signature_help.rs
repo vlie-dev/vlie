@@ -274,15 +274,18 @@ fn kotlin_library_extensions_take_the_receiver_element_type() {
     let cases: [(&str, &[&str]); 3] = [
         (
             "fun f() { listOf<Int>().map(|) }",
-            &["map(transform: (Int) -> R)"],
+            &["inline fun <R> Iterable<Int>.map(transform: (Int) -> R): List<R>"],
         ),
         (
             "fun f(l: List<Int>) { l.map { it }.filter(|) }",
-            &["filter(predicate: (Int) -> Boolean)"],
+            &["inline fun Iterable<Int>.filter(predicate: (Int) -> Boolean): List<Int>"],
         ),
         (
             "fun f(l: List<Int>) { l.plusElement(|) }",
-            &["plusElement(element: Int)", "plusElement(element: Int)"],
+            &[
+                "inline fun Collection<Int>.plusElement(element: Int): List<Int>",
+                "inline fun Iterable<Int>.plusElement(element: Int): List<Int>",
+            ],
         ),
     ];
     for (text, expected) in cases {
@@ -292,8 +295,12 @@ fn kotlin_library_extensions_take_the_receiver_element_type() {
     // `SetsKt` and `CollectionsKt` both declare a `plus` a set takes.
     let text = "fun f(s: Set<Int>) { s.plus(|) }";
     let labels = labels_over(Language::Kotlin, text, stdlib);
-    let single = labels.iter().filter(|l| *l == "plus(element: Int)").count();
-    assert!(single >= 2, "{labels:?}");
+    for expected in [
+        "operator fun Set<Int>.plus(element: Int): Set<Int>",
+        "operator fun Iterable<Int>.plus(element: Int): List<Int>",
+    ] {
+        assert!(labels.iter().any(|label| label == expected), "{labels:?}");
+    }
 }
 
 /// The type arguments inference keeps for a call follow an edit.

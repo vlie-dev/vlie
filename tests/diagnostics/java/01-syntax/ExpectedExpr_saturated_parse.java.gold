@@ -1,0 +1,209 @@
+## Source
+//! verdict: javac 25.0.5 reject h=df2380d6d12a66e6 compiler.err.illegal.start.of.expr@3:14 compiler.err.illegal.start.of.expr@4:14 compiler.err.illegal.start.of.expr@5:14 compiler.err.illegal.start.of.expr@6:14 compiler.err.illegal.start.of.expr@7:14 compiler.err.illegal.start.of.expr@8:14 compiler.err.illegal.start.of.expr@9:14 compiler.err.illegal.start.of.expr@10:14 compiler.err.illegal.start.of.expr@11:14 compiler.err.illegal.start.of.expr@12:14 compiler.err.illegal.start.of.expr@13:15 compiler.err.illegal.start.of.expr@14:15 compiler.err.illegal.start.of.expr@15:15 compiler.err.illegal.start.of.expr@16:15 compiler.err.illegal.start.of.expr@17:15 compiler.err.illegal.start.of.expr@18:15 compiler.err.illegal.start.of.expr@19:15 compiler.err.illegal.start.of.expr@20:15 compiler.err.illegal.start.of.expr@21:15 compiler.err.illegal.start.of.expr@22:15 compiler.err.illegal.start.of.expr@23:15 compiler.err.illegal.start.of.expr@24:15 compiler.err.illegal.start.of.expr@25:15 compiler.err.illegal.start.of.expr@26:15 compiler.err.illegal.start.of.expr@27:15 compiler.err.illegal.start.of.expr@28:15 compiler.err.illegal.start.of.expr@29:15 compiler.err.illegal.start.of.expr@30:15 compiler.err.illegal.start.of.expr@31:15 compiler.err.illegal.start.of.expr@32:15 compiler.err.illegal.start.of.expr@33:15 compiler.err.illegal.start.of.expr@34:15 compiler.err.illegal.start.of.expr@35:15 compiler.err.illegal.start.of.expr@36:15 compiler.err.illegal.start.of.expr@37:15 compiler.err.illegal.start.of.expr@38:15 compiler.err.illegal.start.of.expr@39:15 compiler.err.illegal.start.of.expr@40:15 compiler.err.illegal.start.of.expr@41:15 compiler.err.illegal.start.of.expr@42:15 compiler.err.illegal.start.of.expr@43:15 compiler.err.illegal.start.of.expr@44:15 compiler.err.illegal.start.of.expr@45:15 compiler.err.illegal.start.of.expr@46:15 compiler.err.illegal.start.of.expr@47:15 compiler.err.illegal.start.of.expr@48:15 compiler.err.illegal.start.of.expr@49:15 compiler.err.illegal.start.of.expr@50:15 compiler.err.illegal.start.of.expr@51:15 compiler.err.illegal.start.of.expr@52:15 compiler.err.illegal.start.of.expr@53:15 compiler.err.illegal.start.of.expr@54:15 compiler.err.illegal.start.of.expr@55:15 compiler.err.illegal.start.of.expr@56:15 compiler.err.illegal.start.of.expr@57:15 compiler.err.illegal.start.of.expr@58:15 compiler.err.illegal.start.of.expr@59:15 compiler.err.illegal.start.of.expr@60:15 compiler.err.illegal.start.of.expr@61:15 compiler.err.illegal.start.of.expr@62:15 compiler.err.illegal.start.of.expr@63:15 compiler.err.illegal.start.of.expr@64:15 compiler.err.illegal.start.of.expr@65:15 compiler.err.illegal.start.of.expr@66:15 compiler.err.illegal.start.of.expr@67:15 compiler.err.illegal.start.of.expr@68:15 compiler.err.illegal.start.of.expr@69:15 compiler.err.illegal.start.of.expr@70:15 compiler.err.illegal.start.of.expr@71:15 compiler.err.illegal.start.of.expr@72:15 compiler.err.illegal.start.of.expr@73:15 compiler.err.illegal.start.of.expr@74:15 compiler.err.illegal.start.of.expr@75:15 compiler.err.illegal.start.of.expr@76:15 compiler.err.illegal.start.of.expr@77:15 compiler.err.illegal.start.of.expr@78:15 compiler.err.illegal.start.of.expr@79:15 compiler.err.illegal.start.of.expr@80:15 compiler.err.illegal.start.of.expr@81:15 compiler.err.illegal.start.of.expr@82:15 compiler.err.illegal.start.of.expr@83:15 compiler.err.illegal.start.of.expr@84:15 compiler.err.illegal.start.of.expr@85:15 compiler.err.illegal.start.of.expr@86:15 compiler.err.illegal.start.of.expr@87:15 compiler.err.illegal.start.of.expr@88:15 compiler.err.illegal.start.of.expr@89:15 compiler.err.illegal.start.of.expr@90:15 compiler.err.illegal.start.of.expr@91:15 compiler.err.illegal.start.of.expr@92:15 compiler.err.illegal.start.of.expr@93:15 compiler.err.illegal.start.of.expr@94:15 compiler.err.illegal.start.of.expr@95:15 compiler.err.illegal.start.of.expr@96:15 compiler.err.illegal.start.of.expr@97:15 compiler.err.illegal.start.of.expr@98:15 compiler.err.illegal.start.of.expr@99:15 compiler.err.illegal.start.of.expr@100:15 compiler.err.illegal.start.of.expr@101:15 compiler.err.illegal.start.of.expr@102:15 compiler.err.illegal.start.of.expr@103:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@104:24
+class SaturatedParse {
+    int x0 = ; //~ J01008
+    int x1 = ; //~ J01008
+    int x2 = ; //~ J01008
+    int x3 = ; //~ J01008
+    int x4 = ; //~ J01008
+    int x5 = ; //~ J01008
+    int x6 = ; //~ J01008
+    int x7 = ; //~ J01008
+    int x8 = ; //~ J01008
+    int x9 = ; //~ J01008
+    int x10 = ; //~ J01008
+    int x11 = ; //~ J01008
+    int x12 = ; //~ J01008
+    int x13 = ; //~ J01008
+    int x14 = ; //~ J01008
+    int x15 = ; //~ J01008
+    int x16 = ; //~ J01008
+    int x17 = ; //~ J01008
+    int x18 = ; //~ J01008
+    int x19 = ; //~ J01008
+    int x20 = ; //~ J01008
+    int x21 = ; //~ J01008
+    int x22 = ; //~ J01008
+    int x23 = ; //~ J01008
+    int x24 = ; //~ J01008
+    int x25 = ; //~ J01008
+    int x26 = ; //~ J01008
+    int x27 = ; //~ J01008
+    int x28 = ; //~ J01008
+    int x29 = ; //~ J01008
+    int x30 = ; //~ J01008
+    int x31 = ; //~ J01008
+    int x32 = ; //~ J01008
+    int x33 = ; //~ J01008
+    int x34 = ; //~ J01008
+    int x35 = ; //~ J01008
+    int x36 = ; //~ J01008
+    int x37 = ; //~ J01008
+    int x38 = ; //~ J01008
+    int x39 = ; //~ J01008
+    int x40 = ; //~ J01008
+    int x41 = ; //~ J01008
+    int x42 = ; //~ J01008
+    int x43 = ; //~ J01008
+    int x44 = ; //~ J01008
+    int x45 = ; //~ J01008
+    int x46 = ; //~ J01008
+    int x47 = ; //~ J01008
+    int x48 = ; //~ J01008
+    int x49 = ; //~ J01008
+    int x50 = ; //~ J01008
+    int x51 = ; //~ J01008
+    int x52 = ; //~ J01008
+    int x53 = ; //~ J01008
+    int x54 = ; //~ J01008
+    int x55 = ; //~ J01008
+    int x56 = ; //~ J01008
+    int x57 = ; //~ J01008
+    int x58 = ; //~ J01008
+    int x59 = ; //~ J01008
+    int x60 = ; //~ J01008
+    int x61 = ; //~ J01008
+    int x62 = ; //~ J01008
+    int x63 = ; //~ J01008
+    int x64 = ; //~ J01008
+    int x65 = ; //~ J01008
+    int x66 = ; //~ J01008
+    int x67 = ; //~ J01008
+    int x68 = ; //~ J01008
+    int x69 = ; //~ J01008
+    int x70 = ; //~ J01008
+    int x71 = ; //~ J01008
+    int x72 = ; //~ J01008
+    int x73 = ; //~ J01008
+    int x74 = ; //~ J01008
+    int x75 = ; //~ J01008
+    int x76 = ; //~ J01008
+    int x77 = ; //~ J01008
+    int x78 = ; //~ J01008
+    int x79 = ; //~ J01008
+    int x80 = ; //~ J01008
+    int x81 = ; //~ J01008
+    int x82 = ; //~ J01008
+    int x83 = ; //~ J01008
+    int x84 = ; //~ J01008
+    int x85 = ; //~ J01008
+    int x86 = ; //~ J01008
+    int x87 = ; //~ J01008
+    int x88 = ; //~ J01008
+    int x89 = ; //~ J01008
+    int x90 = ; //~ J01008
+    int x91 = ; //~ J01008
+    int x92 = ; //~ J01008
+    int x93 = ; //~ J01008
+    int x94 = ; //~ J01008
+    int x95 = ; //~ J01008
+    int x96 = ; //~ J01008
+    int x97 = ; //~ J01008
+    int x98 = ; //~ J01008
+    int x99 = ; //~ J01008
+    int x100 = ;
+    int incompatible = true;
+}
+
+## Diagnostics
+  (count: 100)
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  3:14..3:15    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  4:14..4:15    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  5:14..5:15    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  6:14..6:15    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  7:14..7:15    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  8:14..8:15    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  9:14..9:15    ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  10:14..10:15  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  11:14..11:15  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  12:14..12:15  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  13:15..13:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  14:15..14:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  15:15..15:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  16:15..16:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  17:15..17:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  18:15..18:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  19:15..19:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  20:15..20:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  21:15..21:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  22:15..22:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  23:15..23:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  24:15..24:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  25:15..25:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  26:15..26:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  27:15..27:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  28:15..28:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  29:15..29:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  30:15..30:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  31:15..31:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  32:15..32:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  33:15..33:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  34:15..34:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  35:15..35:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  36:15..36:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  37:15..37:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  38:15..38:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  39:15..39:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  40:15..40:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  41:15..41:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  42:15..42:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  43:15..43:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  44:15..44:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  45:15..45:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  46:15..46:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  47:15..47:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  48:15..48:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  49:15..49:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  50:15..50:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  51:15..51:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  52:15..52:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  53:15..53:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  54:15..54:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  55:15..55:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  56:15..56:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  57:15..57:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  58:15..58:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  59:15..59:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  60:15..60:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  61:15..61:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  62:15..62:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  63:15..63:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  64:15..64:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  65:15..65:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  66:15..66:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  67:15..67:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  68:15..68:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  69:15..69:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  70:15..70:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  71:15..71:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  72:15..72:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  73:15..73:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  74:15..74:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  75:15..75:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  76:15..76:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  77:15..77:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  78:15..78:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  79:15..79:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  80:15..80:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  81:15..81:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  82:15..82:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  83:15..83:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  84:15..84:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  85:15..85:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  86:15..86:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  87:15..87:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  88:15..88:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  89:15..89:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  90:15..90:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  91:15..91:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  92:15..92:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  93:15..93:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  94:15..94:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  95:15..95:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  96:15..96:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  97:15..97:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  98:15..98:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  99:15..99:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  100:15..100:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  101:15..101:16  ";"
+J01008    JExpectedExpr                        An expression is required here (e.g. a variable, literal, or method call). Provide a valid expression.  102:15..102:16  ";"

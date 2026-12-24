@@ -441,27 +441,33 @@ fn mask_reserved_method_parameter_flags(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// A bounds-checked reader over class-file bytes, big-endian as the format is.
-struct ClassCursor<'a> {
+pub(crate) struct ClassCursor<'a> {
     bytes: &'a [u8],
     at: usize,
 }
 
 impl<'a> ClassCursor<'a> {
-    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+    /// A cursor at the constant pool's count, past the magic number and the
+    /// version.
+    pub(crate) fn at_pool(bytes: &'a [u8]) -> Self {
+        ClassCursor { bytes, at: 8 }
+    }
+
+    pub(crate) fn take(&mut self, len: usize) -> Option<&'a [u8]> {
         let slice = self.bytes.get(self.at..self.at.checked_add(len)?)?;
         self.at += len;
         Some(slice)
     }
 
-    fn skip(&mut self, len: usize) -> Option<()> {
+    pub(crate) fn skip(&mut self, len: usize) -> Option<()> {
         self.take(len).map(|_| ())
     }
 
-    fn u1(&mut self) -> Option<u8> {
+    pub(crate) fn u1(&mut self) -> Option<u8> {
         self.take(1).map(|b| b[0])
     }
 
-    fn u2(&mut self) -> Option<u16> {
+    pub(crate) fn u2(&mut self) -> Option<u16> {
         self.take(2).map(|b| u16::from_be_bytes([b[0], b[1]]))
     }
 

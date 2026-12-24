@@ -25,6 +25,10 @@ updates:
       day: monday
       time: "09:00"
       timezone: UTC
+    # `vsce` refuses types newer than the oldest VS Code the extension supports,
+    # so this version moves together with `engines.vscode`.
+    ignore:
+      - dependency-name: "@types/vscode"
     groups:
       npm-minor-and-patch:
         applies-to: version-updates

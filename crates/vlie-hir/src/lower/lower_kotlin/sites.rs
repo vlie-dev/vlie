@@ -11,9 +11,11 @@ use text_size::TextRange;
 use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
+use crate::source_map::IMPLICIT_PARAMETER;
 use crate::source_map::KotlinSites;
 use crate::source_map::LocalClassScope;
-use crate::{Body, BodySourceMap, Expr, ExprId};
+use crate::source_map::ParameterlessLambda;
+use crate::{Body, BodySourceMap, Expr, ExprId, InnerClass};
 
 /// The Kotlin sites of `body`, read from `root`, the syntax tree of its file.
 pub(crate) fn record<'db>(
@@ -38,31 +40,40 @@ pub(crate) fn record<'db>(
             .flatten()
     };
     let mut context_parameters = ContextParameters::default();
-    let mut implicit_lambdas = ImplicitLambdas::default();
     // A lambda literal with no parameter list may take the implicit `it`.
-    for (id, expr) in body.exprs.iter() {
-        if matches!(expr, Expr::Lambda { .. })
-            && node_of(id).is_some_and(|node| declares_no_parameter_list(&node))
-        {
-            sites.implicit_parameter_lambdas.insert(id);
-        }
+    let parameterless: Vec<(ExprId<'db>, SyntaxNode)> = body
+        .exprs
+        .iter()
+        .filter(|(_, expr)| matches!(expr, Expr::Lambda { .. }))
+        .filter_map(|(id, _)| Some((id, node_of(id)?)))
+        .filter(|(_, node)| declares_no_parameter_list(node))
+        .collect();
+    let mut lambdas = ParameterlessLambdas {
+        own: parameterless
+            .iter()
+            .map(|(id, node)| (node.clone(), *id))
+            .collect(),
+        seen_inside: FxHashMap::default(),
+    };
+    for (id, node) in &parameterless {
+        let around = lambdas.around(node);
+        sites.implicit_parameter_lambdas.insert(*id, around);
     }
     // Inference classifies only a simple name from the syntax.
     for (id, expr) in body.exprs.iter() {
-        // `it()` has no expression for its callee, so the call stands for it.
-        if let Expr::Call {
-            receiver: None,
-            method_name,
-            ..
-        } = expr
-            && method_name.as_str() == "it"
-            && let Some(node) = node_of(id)
-            && let Some(first) = implicit_lambdas.first_use(&node, id)
-        {
-            sites.implicit_it.insert(id, first);
-        }
-        let Expr::Path(path) = expr else {
-            continue;
+        let path = match expr {
+            Expr::Path(path) => path,
+            Expr::Call {
+                receiver: None,
+                method_name,
+                ..
+            } if method_name.as_str() == IMPLICIT_PARAMETER => {
+                if let Some(lambda) = node_of(id).and_then(|node| lambdas.around(&node)) {
+                    sites.implicit_it.insert(id, lambda);
+                }
+                continue;
+            }
+            _ => continue,
         };
         let [name] = &*path.segments else {
             continue;
@@ -80,15 +91,54 @@ pub(crate) fn record<'db>(
                 sites.dotted_names.insert(id, names);
             }
         }
-        if name.as_str() == "it"
-            && let Some(first) = implicit_lambdas.first_use(&node, id)
+        if name.as_str() == IMPLICIT_PARAMETER
+            && let Some(lambda) = lambdas.around(&node)
         {
-            sites.implicit_it.insert(id, first);
+            sites.implicit_it.insert(id, lambda);
         }
         if context_parameters.names(&node, name.as_str()) {
             sites.context_parameter_names.insert(id);
         }
     }
+    for (binding, ptr) in source_map.binding_map_back.iter() {
+        let Some(ptr) = ptr.as_ref() else {
+            continue;
+        };
+        if !matches!(
+            ptr.kind,
+            SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_PROPERTY_DECL
+                | SyntaxKind::KT_DESTRUCTURING_COMPONENT
+        ) {
+            continue;
+        }
+        if let Some(block) = ptr.to_node(root).and_then(|node| {
+            node.ancestors().skip(1).find(|parent| {
+                matches!(
+                    parent.kind(),
+                    SyntaxKind::KT_BLOCK | SyntaxKind::KT_LAMBDA_EXPR
+                )
+            })
+        }) {
+            sites
+                .local_declaration_blocks
+                .insert(binding, block.text_range());
+        }
+    }
+    let anonymous = (0..)
+        .zip(&body.anonymous_classes)
+        .filter_map(|(index, class)| {
+            let node = class.declaration_site.as_ref()?.to_node(root)?;
+            Some((InnerClass::Anonymous(index), node))
+        });
+    let local = (0..).zip(&body.local_classes).filter_map(|(index, class)| {
+        let node = class.declaration_site.to_node(root)?;
+        Some((InnerClass::Local(index), node))
+    });
+    sites.class_lambdas = anonymous
+        .chain(local)
+        .filter_map(|(class, node)| Some((class, lambdas.around(&node)?)))
+        .collect();
     sites.local_classes = body
         .local_classes
         .iter()
@@ -123,26 +173,45 @@ fn in_qualifier_position(node: &SyntaxNode) -> bool {
     false
 }
 
-/// The first `it` of each lambda that declares no parameter list, which
-/// gives it the implicit parameter `it`, and `None` for a lambda that
-/// declares one, read once per lambda: a lambda's children are read for its
-/// first `it`, not again for each.
-#[derive(Default)]
-struct ImplicitLambdas<'db> {
-    first: FxHashMap<SyntaxNode, Option<ExprId<'db>>>,
+/// The lambdas written without a parameter list around the nodes of a body.
+///
+/// The names and lambdas inside one lambda ask the same question, so its
+/// answer is kept and each lambda's own ancestors are walked once.
+struct ParameterlessLambdas<'db> {
+    /// The body's own such lambdas.
+    own: FxHashMap<SyntaxNode, ExprId<'db>>,
+    /// The innermost such lambda a node directly inside each lambda sees,
+    /// that lambda itself where it is one.
+    seen_inside: FxHashMap<SyntaxNode, Option<ParameterlessLambda<'db>>>,
 }
 
-impl<'db> ImplicitLambdas<'db> {
-    /// The first `it` of the nearest lambda around `node`, the name `id`,
-    /// when that lambda declares no parameter list.
-    fn first_use(&mut self, node: &SyntaxNode, id: ExprId<'db>) -> Option<ExprId<'db>> {
-        let lambda = node
+impl<'db> ParameterlessLambdas<'db> {
+    /// The innermost lambda written without a parameter list that encloses
+    /// `node`, `node` itself left out. A lambda that declares parameters, or
+    /// an empty list, hides none of those around it.
+    fn around(&mut self, node: &SyntaxNode) -> Option<ParameterlessLambda<'db>> {
+        let mut passed = Vec::new();
+        let mut found = None;
+        for lambda in node
             .ancestors()
-            .find(|a| a.kind() == SyntaxKind::KT_LAMBDA_EXPR)?;
-        *self
-            .first
-            .entry(lambda)
-            .or_insert_with_key(|lambda| declares_no_parameter_list(lambda).then_some(id))
+            .skip(1)
+            .filter(|a| a.kind() == SyntaxKind::KT_LAMBDA_EXPR)
+        {
+            if let Some(&seen) = self.seen_inside.get(&lambda) {
+                found = seen;
+                break;
+            }
+            let parameterless = declares_no_parameter_list(&lambda);
+            let own = self.own.get(&lambda).copied();
+            passed.push(lambda);
+            if parameterless {
+                found = Some(own.map_or(ParameterlessLambda::Enclosing, ParameterlessLambda::Own));
+                break;
+            }
+        }
+        self.seen_inside
+            .extend(passed.into_iter().map(|lambda| (lambda, found)));
+        found
     }
 }
 

@@ -4,10 +4,11 @@
 //! HIR type inference result and compact immutable side tables (ADR-0774).
 
 use vlie_common::Diagnostic;
-use vlie_types::Type;
+use vlie_types::{Type, TypeKind};
 
 use crate::{
-    BindingId, DefId, ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, PatId, ScopeIdx,
+    BindingId, DefId, ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, ParameterlessLambda,
+    PatId, ScopeIdx,
 };
 
 /// A copyable integer-backed key usable in [`SparseMap`] and [`SparseSet`].
@@ -356,20 +357,48 @@ pub struct InferenceExtras<'db> {
     /// The operator each Kotlin compound assignment selects, keyed by the
     /// assignment, for one whose selection is decided.
     pub compound_assign_operators: SparseMap<ExprId<'db>, CompoundAssignOperator>,
+    /// The function each Kotlin operator calls whose result isn't the
+    /// expression's type: the `compareTo` of a comparison, the `inc` or `dec`
+    /// of an increment or a decrement, the function a compound assignment
+    /// selects, and the `set` of an indexed assignment, keyed by the indexed
+    /// target. An operator typed as the call it stands for is in
+    /// [`InferenceResult::call_resolutions`].
+    pub operator_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
     /// The Kotlin lambda arguments a `callsInPlace` contract of the chosen
     /// callee runs at least once, `EXACTLY_ONCE` or `AT_LEAST_ONCE`, before
     /// the call completes.
     pub lambdas_called_in_place: SparseSet<ExprId<'db>>,
     /// The receiver of each Kotlin function literal that has one, by the
-    /// scope of the literal's body, in a body that declares classes: a
-    /// member of such a class inside the literal has it for a receiver too.
+    /// scope of the literal's body. A member of a class declared inside the
+    /// literal has it for a receiver too, and completion offers its members.
     pub lambda_receivers: SparseMap<ScopeIdx<'db>, Type<'db>>,
     /// The Kotlin lambdas that give no value: their function type, or the
     /// method of the interface they convert to, returns `Unit` or `void`.
     pub discarded_lambda_values: SparseSet<ExprId<'db>>,
+    /// The type of the implicit parameter `it` of each Kotlin lambda
+    /// converted to a functional interface, whose own type, the interface,
+    /// doesn't say it as a function type does.
+    pub converted_lambda_params: SparseMap<ExprId<'db>, Type<'db>>,
     /// The smart casts in force where a Kotlin body declares each of its
     /// classes that has any, which its members' bodies start from.
     pub class_facts: Box<[(InnerClass, Facts<'db>)]>,
+    /// What `it` names where a Kotlin body declares each of its classes that
+    /// a lambda without a parameter list surrounds, and so what an `it` in
+    /// the class's members names.
+    pub class_implicit_params: Box<[(InnerClass, ImplicitParam<'db>)]>,
+}
+
+/// The implicit parameter `it` of the Kotlin lambdas written without a
+/// parameter list around a place.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ImplicitParam<'db> {
+    /// A lambda whose target takes one parameter names it `it`, and it has
+    /// this type.
+    Typed(Type<'db>),
+    /// No target gives a lambda one parameter, so `it` is no lambda's.
+    Absent,
+    /// The target of a lambda isn't known, so `it` may be its parameter.
+    Unknown,
 }
 
 /// One fact a type test or a null check establishes about a place.
@@ -398,9 +427,8 @@ pub enum NarrowTarget<'db> {
         /// The local in that body.
         binding: BindingId<'db>,
     },
-    /// The implicit parameter of a Kotlin lambda, by the first `it` that
-    /// names it.
-    ImplicitIt(ExprId<'db>),
+    /// The implicit parameter `it` of a Kotlin lambda.
+    ImplicitIt(ParameterlessLambda<'db>),
     /// A property, whose name identifies one slot only within a receiver.
     Property {
         /// The class of the receiver.
@@ -447,10 +475,13 @@ impl<'db> InferenceExtras<'db> {
             && self.implicit_returns_read.is_empty()
             && self.implicit_return_calls.is_empty()
             && self.compound_assign_operators.is_empty()
+            && self.operator_resolutions.is_empty()
             && self.lambdas_called_in_place.is_empty()
             && self.lambda_receivers.is_empty()
             && self.discarded_lambda_values.is_empty()
+            && self.converted_lambda_params.is_empty()
             && self.class_facts.is_empty()
+            && self.class_implicit_params.is_empty()
     }
 }
 
@@ -636,6 +667,18 @@ impl<'db> InferenceResult<'db> {
             .map_or(&[], |(_, facts)| facts)
     }
 
+    /// What `it` names where the body declares `class`, narrowed by the smart
+    /// casts in force there. Unknown for a class the walk never reached.
+    pub fn class_implicit_param(&self, class: InnerClass) -> ImplicitParam<'db> {
+        self.extras
+            .as_deref()
+            .and_then(|extras| {
+                let mut recorded = extras.class_implicit_params.iter();
+                recorded.find(|(of, _)| *of == class)
+            })
+            .map_or(ImplicitParam::Unknown, |&(_, param)| param)
+    }
+
     /// Returns the inferred supertype of anonymous class `anon_idx`, if any.
     #[inline]
     pub fn anonymous_supertype(&self, anon_idx: u32) -> Option<Type<'db>> {
@@ -722,6 +765,41 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .is_some_and(|extras| extras.discarded_lambda_values.contains(lambda))
+    }
+
+    /// The type of the implicit parameter `it` of the Kotlin lambda `lambda`,
+    /// whether it is a function or converts to a functional interface. `None`
+    /// for a lambda whose type is a function of no parameter or of several.
+    pub fn implicit_lambda_param(
+        &self,
+        lambda: ExprId<'db>,
+        db: &'db dyn vlie_salsa::Db,
+    ) -> Option<Type<'db>> {
+        if let TypeKind::Function { params, .. } = self.expr_types.get(lambda)?.kind(db) {
+            return match params[..] {
+                [only] => Some(only),
+                _ => None,
+            };
+        }
+        let extras = self.extras.as_deref()?;
+        extras.converted_lambda_params.get(lambda).copied()
+    }
+
+    /// Returns the function the Kotlin operator `expr` calls when the
+    /// expression doesn't take its type from it (see
+    /// [`InferenceExtras::operator_resolutions`]), if any.
+    #[inline]
+    pub fn operator_resolution(&self, expr: ExprId<'db>) -> Option<&DefId<'db>> {
+        self.extras.as_deref()?.operator_resolutions.get(expr)
+    }
+
+    /// Returns every `(ExprId, DefId)` pair [`Self::operator_resolution`]
+    /// answers from, in ascending expression order.
+    #[inline]
+    pub fn operator_resolutions(&self) -> &[(ExprId<'db>, DefId<'db>)] {
+        self.extras
+            .as_deref()
+            .map_or(&[], |e| e.operator_resolutions.as_slice())
     }
 
     /// The receiver of the function literal whose body's scope is `scope`

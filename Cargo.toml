@@ -1,5 +1,8 @@
 [workspace]
-members = ["crates/vlie-common", "crates/vlie-parser", "crates/vlie-formatter", "crates/vlie-xtask", "crates/vlie-corpus", "crates/vlie-bench", "crates/vlie-oracle", "crates/vlie-vfs", "crates/vlie-salsa", "crates/vlie-def", "crates/vlie-project", "crates/vlie-stubs", "crates/vlie-hir", "crates/vlie-resolve", "crates/vlie-types", "crates/vlie-infer", "crates/vlie-cfg", "crates/vlie-workspace", "crates/vlie-gold", "crates/vlie-analysis", "crates/vlie-testsuite", "crates/vlie-store", "crates/vlie-lsp", "crates/vlie-service", "crates/vlie-ipc", "crates/vlie-ext-abi", "crates/vlie-starlark", "crates/vlie-mcp"]
+members = ["crates/vlie-common", "crates/vlie-parser", "crates/vlie-formatter", "crates/vlie-xtask", "crates/vlie-corpus", "crates/vlie-bench", "crates/vlie-oracle", "crates/vlie-vfs", "crates/vlie-salsa", "crates/vlie-def", "crates/vlie-project", "crates/vlie-stubs", "crates/vlie-hir", "crates/vlie-resolve", "crates/vlie-types", "crates/vlie-infer", "crates/vlie-cfg", "crates/vlie-workspace", "crates/vlie-gold", "crates/vlie-analysis", "crates/vlie-testsuite", "crates/vlie-store", "crates/vlie-lsp", "crates/vlie-service", "crates/vlie-ipc", "crates/vlie-ext-abi", "crates/vlie-starlark", "crates/vlie-mcp", "crates/vlied"]
+# The client and its engine are built together, so a plain `cargo build`
+# never leaves `vlie` without its sibling.
+default-members = [".", "crates/vlied"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -142,61 +145,37 @@ path = "src/main.rs"
 [lints]
 workspace = true
 
+# The thin client depends on no engine crate (`REQ-6222`); the engine is
+# `crates/vlied`.
 [dependencies]
-anstream = "1"
 clap = { version = "4", features = ["derive"] }
-globset = "0.4"
-mimalloc = { workspace = true }
-# `mi_collect`, which the language server calls to give freed pages back
-# once it drops memos (ADR-0871).
-libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
-rowan = "0.17"
-rustc-hash = { workspace = true }
-serde = { version = "1", features = ["derive"] }
-similar = "3"
 serde_json = { workspace = true }
-thiserror = "2"
-toml = "1"
-tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
-vlie-analysis = { path = "crates/vlie-analysis" }
-vlie-common = { path = "crates/vlie-common" }
-vlie-def = { path = "crates/vlie-def" }
-vlie-formatter = { path = "crates/vlie-formatter" }
-vlie-hir = { path = "crates/vlie-hir" }
-vlie-infer = { path = "crates/vlie-infer" }
-vlie-ipc = { path = "crates/vlie-ipc" }
-vlie-lsp = { path = "crates/vlie-lsp" }
-vlie-mcp = { path = "crates/vlie-mcp" }
-vlie-parser = { path = "crates/vlie-parser" }
-vlie-project = { path = "crates/vlie-project" }
-vlie-salsa = { path = "crates/vlie-salsa" }
-vlie-service = { path = "crates/vlie-service" }
-vlie-store = { path = "crates/vlie-store" }
-vlie-stubs = { path = "crates/vlie-stubs" }
-vlie-vfs = { path = "crates/vlie-vfs" }
-vlie-workspace = { path = "crates/vlie-workspace" }
-xxhash-rust = { workspace = true }
-
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-# `vlie check --watch` ends on the console's Ctrl+C (REQ-8265).
-[target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [dev-dependencies]
-salsa = "0.28"
+# The doctor test trusts a fixture workspace in a trust list of its own.
+vlie-project = { path = "crates/vlie-project" }
+# The workspace benchmark test names the store format directory.
+vlie-store = { path = "crates/vlie-store" }
 parking_lot = { workspace = true }
 pulldown-cmark = { version = "0.13", default-features = false }
 shlex = "2"
 tempfile = "3"
+toml = "1"
 yaml-rust2 = { version = "0.13", default-features = false }
 zip = { workspace = true }
 
+# The watch smoke test sends the child `SIGINT`.
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+
 # The watch smoke test sends the console's Ctrl+Break to the child.
 [target.'cfg(windows)'.dev-dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Threading",
+] }
 
 [lib]
 name = "vlie"
@@ -205,7 +184,3 @@ path = "src/lib.rs"
 [[test]]
 name = "it"
 path = "tests/it/main.rs"
-
-[features]
-## Forward `vlie-common`'s allocation counters, for `VLIE_ALLOC_STATS=1`.
-alloc-stats = ["vlie-common/alloc-stats"]

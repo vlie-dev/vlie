@@ -54,15 +54,35 @@ states:
 
 ## Scope
 
-This specification defines the Visual Studio Code extension in `editors/vscode/`: activation, server discovery and lifecycle, contributed Java and Kotlin languages, settings schema synchronization, workspace trust enforcement, library and debug document handling, security boundaries, and failure paths. Server-side LSP behavior and the client contract belong to `SPC-0880`. Release packaging and Marketplace/Open VSX publishing belong to `SPC-0884`.
+This specification defines the Visual Studio Code extension in
+`editors/vscode/`: activation, server discovery and lifecycle,
+contributed Java and Kotlin languages, settings schema synchronization,
+workspace trust enforcement, library and debug document handling,
+security boundaries, and failure paths. Server-side LSP behavior and the
+client contract belong to `SPC-0880`. Release packaging and
+Marketplace/Open VSX publishing belong to `SPC-0884`.
 
 ## Boundary
 
-The extension is a thin TypeScript client (`engines.vscode: "^1.91.0"`) over `vlie lsp` on stdio using `vscode-languageclient` 12. It holds no Java or Kotlin analyzer, starts no JVM of its own, depends on no other extension, and bundles no Java runtime, `.jar`, debugger, project wizard, or build-task runner (REQ-0906, REQ-0926, REQ-0930). One `vlie` language client per window serves Java and Kotlin from the server's single unified semantic model (REQ-0901, REQ-0907, REQ-0910).
+The extension is a thin TypeScript client (`engines.vscode: "^1.91.0"`)
+over `vlie lsp` on stdio using `vscode-languageclient` 12. It holds no
+Java or Kotlin analyzer, starts no JVM of its own, depends on no other
+extension, and bundles no Java runtime, `.jar`, debugger, project
+wizard, or build-task runner (REQ-0906, REQ-0926, REQ-0930). One `vlie`
+language client per window serves Java and Kotlin from the server's
+single unified semantic model (REQ-0901, REQ-0907, REQ-0910).
 
-Keeping all analysis in `vlie lsp` ensures the extension cannot disagree with the server and preserves identical answers across every editor plugin. Using `vscode-languageclient` delegates dynamic registration, work-done progress, and workspace configuration rather than maintaining a hand-written LSP client.
+Keeping all analysis in `vlie lsp` ensures the extension cannot disagree
+with the server and preserves identical answers across every editor
+plugin. Using `vscode-languageclient` delegates dynamic registration,
+work-done progress, and workspace configuration rather than maintaining
+a hand-written LSP client.
 
-Keeping `engines.vscode: "^1.91.0"` pins the extension runtime to VS Code 1.91's Node.js 20.9 host (`esbuild --target=node20`), which holds Mocha at 11 (Mocha 12 is ESM-only and cannot be `require`d by the 1.91 host), while TypeScript stays on 6.0 until `typescript-eslint` supports TypeScript 7.0.
+Keeping `engines.vscode: "^1.91.0"` pins the extension runtime to VS
+Code 1.91's Node.js 20.9 host (`esbuild --target=node20`), which holds
+Mocha at 11 (Mocha 12 is ESM-only and cannot be `require`d by the 1.91
+host), while TypeScript stays on 6.0 until `typescript-eslint` supports
+TypeScript 7.0.
 
 | Surface                        | Current implementation (`editors/vscode/package.json` and `src/`)                                                                                                                                                                                                                                                                                                                     |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -80,63 +100,283 @@ Keeping `engines.vscode: "^1.91.0"` pins the extension runtime to VS Code 1.91's
 
 ### Activation and server lifecycle
 
-- **Activation and single client:** The extension activates on `onLanguage:java` or `onLanguage:kotlin` (`package.json`) and starts one `LanguageClient` with id `vlie` per window speaking LSP 3.18 (`src/extension.ts`, REQ-0901, REQ-0907, REQ-0910). With `extensionKind: ["workspace"]`, remote windows run the extension on the machine holding the workspace (REQ-0923).
-- **Binary discovery:** `locateServer` (`src/server.ts`, `src/lookup.ts`) probes candidates in order:
+- **Activation and single client:** The extension activates on
+  `onLanguage:java` or `onLanguage:kotlin` (`package.json`) and starts
+  one `LanguageClient` with id `vlie` per window speaking LSP 3.18
+  (`src/extension.ts`, REQ-0901, REQ-0907, REQ-0910). With
+  `extensionKind: ["workspace"]`, remote windows run the extension on
+  the machine holding the workspace (REQ-0923).
+- **Binary discovery:** `locateServer` (`src/server.ts`,
+  `src/lookup.ts`) probes candidates in order:
 
 1. `vlie.server.path` (if non-empty after trimming),
-2. the bundled binary at `<extensionPath>/server/vlie` (`vlie.exe` on Windows),
+2. the bundled pair at `<extensionPath>/server/`, starting `vlie`
+   (`vlie.exe` on Windows),
 3. each directory on `PATH`.
 
-Bundled precedes `PATH` so a stale `vlie` on `PATH` cannot silently override the version-matched bundled binary (developers override with `vlie.server.path`). A candidate is accepted only if executing `<candidate> version` succeeds and prints `vlie <version>` on stdout, turning opaque spawn failures into actionable per-candidate diagnostics (REQ-0902, REQ-0927).
+Bundled precedes `PATH` so a stale `vlie` on `PATH` cannot silently
+override the version-matched bundled binary (developers override with
+`vlie.server.path`). A candidate is accepted only if `vlied`
+(`vlied.exe` on Windows) exists beside the client as specified in
+`SPC-0880` and executing `<candidate> version` succeeds and prints
+`vlie <version>` on stdout, turning opaque spawn failures into
+actionable per-candidate diagnostics (REQ-0902, REQ-0927).
 
-- **Process launch:** The extension spawns `<found> lsp` with no other flags over stdio (omitting `TransportKind.stdio`, which would inject `--stdio`), merging `vlie.server.env` over `process.env` via `serverEnv` (`src/extension.ts`, `src/server.ts`, REQ-0908, REQ-0909). `vlie.server.env` passes arbitrary string entries through unchecked because `SPC-0880`, not the extension, owns which variables the server reads.
-- **Version check:** For any non-bundled binary (`source !== "bundled"`), `versionWarning` (`src/version.ts`) compares `serverInfo.version` against `package.json`'s `vlieVersion`. If the major or minor version differs (or fails to parse), the extension shows one warning per session and keeps the server running (REQ-6000, REQ-6018).
-- **Command handling:** The extension registers no command ID advertised by the server's `executeCommandProvider` (REQ-0915). `executeCommand` middleware (`src/references.ts`, `src/extension.ts`) intercepts `vlie.showReferences`, converts the protocol URI, position, and locations, and runs `editor.action.showReferences` locally without calling the server (REQ-0904).
-- **Version display:** The extension writes its full server release version from `vlieVersion` to the Vlie output channel at activation. The **Vlie: Show Version** command displays that same version.
-- **Output and status item:** `LanguageClient` leaves `stdioOptions` and `traceOutputChannel` unset so `vscode-languageclient`'s default stderr pipe writes every server stderr line into the single `Vlie` log output channel at `error` level (visible under every log level except `Off`, including crashes before `initialize` while `vlie.trace.server` is `off`) alongside `$/logTrace` (`REQ-0932`). `vlie.trace.server` binds automatically because the `LanguageClient` id is `vlie`. Stderr lines are never parsed to assign per-level severities because `SPC-0880` defines server stderr as unstructured plain text (`REQ-0906`) and panics carry no level. The server therefore sends each warning and error event once, typed, through `window/logMessage` (a `window/showMessage` notice also sends a `Warning` log message, because the client doesn't log the popup), which the client shows at the server's severity, and writes it to stderr only while no session is attached or the send fails; the `error` label that the client gives every stderr line thus appears only on startup failures, panics, and other unstructured output. The `vlie.status` language status item tracks `starting`, `indexing` (via `IndexingTracker` in `src/status.ts` watching `handleWorkDoneProgress` tokens whose title is `"Indexing"`), `ready`, `stopped`, and `failed` (`Vlie: Error`), and clicking it runs `vlie.showOutput` (REQ-0901). The **Vlie: Sync failed** error state shows the affected folder paths from `vlie/syncStatus` (SPC-0880). The extension ignores malformed sync status payloads. Choosing **Show Log** from a sync failure opens the Vlie output channel.
-- **Crash handling:** The client's `closed` handler (`src/messages.ts`) returns `CloseAction.DoNotRestart` and reports an unexpected exit once with **Restart** and **Show Output** actions; the extension never auto-restarts a crashed server (REQ-0928). `vscode-languageclient`'s default handler auto-restarts up to four times in three minutes, hiding deterministic crashes behind a restart loop, so `CloseAction.DoNotRestart` surfaces an honest error once with a manual **Restart** action.
+- **Process launch:** The extension spawns `<found> lsp` with no other
+  flags over stdio (omitting `TransportKind.stdio`, which would inject
+  `--stdio`), merging `vlie.server.env` over `process.env` via
+  `serverEnv` (`src/extension.ts`, `src/server.ts`, REQ-0908, REQ-0909).
+  `vlie.server.env` passes arbitrary string entries through unchecked
+  because `SPC-0880`, not the extension, owns which variables the server
+  reads.
+- **Version check:** For any non-bundled binary
+  (`source !== "bundled"`), `versionWarning` (`src/version.ts`) compares
+  `serverInfo.version` against `package.json`'s `vlieVersion`. If the
+  major or minor version differs (or fails to parse), the extension
+  shows one warning per session and keeps the server running (REQ-6000,
+  REQ-6018).
+- **Command handling:** The extension registers no command ID advertised
+  by the server's `executeCommandProvider` (REQ-0915). `executeCommand`
+  middleware (`src/references.ts`, `src/extension.ts`) intercepts
+  `vlie.showReferences`, converts the protocol URI, position, and
+  locations, and runs `editor.action.showReferences` locally without
+  calling the server (REQ-0904).
+- **Version display:** The extension writes its full server release
+  version from `vlieVersion` to the Vlie output channel at activation.
+  The **Vlie: Show Version** command displays that same version.
+- **Output and status item:** `LanguageClient` leaves `stdioOptions` and
+  `traceOutputChannel` unset so `vscode-languageclient`'s default stderr
+  pipe writes every server stderr line into the single `Vlie` log output
+  channel at `error` level (visible under every log level except `Off`,
+  including crashes before `initialize` while `vlie.trace.server` is
+  `off`) alongside `$/logTrace` (`REQ-0932`). `vlie.trace.server` binds
+  automatically because the `LanguageClient` id is `vlie`. Stderr lines
+  are never parsed to assign per-level severities because `SPC-0880`
+  defines server stderr as unstructured plain text (`REQ-0906`) and
+  panics carry no level. The server therefore sends each warning and
+  error event once, typed, through `window/logMessage` (a
+  `window/showMessage` notice also sends a `Warning` log message,
+  because the client doesn't log the popup), which the client shows at
+  the server's severity, and writes it to stderr only while no session
+  is attached or the send fails; the `error` label that the client gives
+  every stderr line thus appears only on startup failures, panics, and
+  other unstructured output. The `vlie.status` language status item
+  tracks `starting`, `indexing` (via `IndexingTracker` in
+  `src/status.ts` watching `handleWorkDoneProgress` tokens whose title
+  is `"Indexing"`), `ready`, `stopped`, and `failed` (`Vlie: Error`),
+  and clicking it runs `vlie.showOutput` (REQ-0901). The **Vlie: Sync
+  failed** error state shows the affected folder paths from
+  `vlie/syncStatus` (SPC-0880). The extension ignores malformed sync
+  status payloads. Choosing **Show Log** from a sync failure opens the
+  Vlie output channel.
+- **Crash handling:** The client's `closed` handler (`src/messages.ts`)
+  returns `CloseAction.DoNotRestart` and reports an unexpected exit once
+  with **Restart** and **Show Output** actions; the extension never
+  auto-restarts a crashed server (REQ-0928). `vscode-languageclient`'s
+  default handler auto-restarts up to four times in three minutes,
+  hiding deterministic crashes behind a restart loop, so
+  `CloseAction.DoNotRestart` surfaces an honest error once with a manual
+  **Restart** action.
 
 ### Languages and grammars
 
-- **Bundled language assets:** `scripts/assets.ts` copies the generated TextMate grammars (`syntaxes/java.tmLanguage.json`, `syntaxes/kotlin.tmLanguage.json`), language configurations (`language-configuration/java.json`, `language-configuration/kotlin.json`, mapping only `comments`, `brackets`, `autoClosingPairs`, and `surroundingPairs` with no `indentationRules` or `onEnterRules`), and third-party licenses from the monorepo's `grammars/` directory (REQ-0917, REQ-0918, REQ-0931). These generated files are committed so grammar updates are reviewable diffs and builds work offline, while CI runs `npm run assets -- --check` to prevent hand-edits or drift from `grammars/`.
-- **Formatting:** No VS Code `indentationRules` or `onEnterRules` are shipped so indentation never diverges from the server's cross-editor `textDocument/onTypeFormatting`. `package.json` sets `editor.formatOnType: true` in `configurationDefaults` only for `[java]` and `[kotlin]` because VS Code disables it globally by default (users can override this per language). The extension performs no client-side formatting, enforced statically by `eslint.config.mjs` via `no-restricted-properties` banning `vscode.languages.registerDocumentFormattingEditProvider`, `registerDocumentRangeFormattingEditProvider`, and `registerOnTypeFormattingEditProvider` (REQ-0920). VS Code can request document formatting through `editor.formatOnSave` (REQ-0901). Independently, `vlie.formatOnSave` enables server edits in `textDocument/willSaveWaitUntil` and defaults to `false`.
-- **Per-language toggle:** `vlie.java.enabled` and `vlie.kotlin.enabled` (both default `true`) filter the client's `documentSelector` (covering both `file` and `vlie-lib` schemes). Changing either setting disposes the current `LanguageClient` and creates a new one (`src/extension.ts`), because `vscode-languageclient` reads `documentSelector` only at construction time. Disabling a language removes its LSP editor features while leaving its TextMate grammar, language configuration, and presence in the server's semantic model intact (REQ-0919).
+- **Bundled language assets:** `scripts/assets.ts` copies the generated
+  TextMate grammars (`syntaxes/java.tmLanguage.json`,
+  `syntaxes/kotlin.tmLanguage.json`), language configurations
+  (`language-configuration/java.json`,
+  `language-configuration/kotlin.json`, mapping only `comments`,
+  `brackets`, `autoClosingPairs`, and `surroundingPairs` with no
+  `indentationRules` or `onEnterRules`), and third-party licenses from
+  the monorepo's `grammars/` directory (REQ-0917, REQ-0918, REQ-0931).
+  These generated files are committed so grammar updates are reviewable
+  diffs and builds work offline, while CI runs
+  `npm run assets -- --check` to prevent hand-edits or drift from
+  `grammars/`.
+- **Formatting:** No VS Code `indentationRules` or `onEnterRules` are
+  shipped so indentation never diverges from the server's cross-editor
+  `textDocument/onTypeFormatting`. `package.json` sets
+  `editor.formatOnType: true` in `configurationDefaults` only for
+  `[java]` and `[kotlin]` because VS Code disables it globally by
+  default (users can override this per language). The extension performs
+  no client-side formatting, enforced statically by `eslint.config.mjs`
+  via `no-restricted-properties` banning
+  `vscode.languages.registerDocumentFormattingEditProvider`,
+  `registerDocumentRangeFormattingEditProvider`, and
+  `registerOnTypeFormattingEditProvider` (REQ-0920). VS Code can request
+  document formatting through `editor.formatOnSave` (REQ-0901).
+  Independently, `vlie.formatOnSave` enables server edits in
+  `textDocument/willSaveWaitUntil` and defaults to `false`.
+- **Per-language toggle:** `vlie.java.enabled` and `vlie.kotlin.enabled`
+  (both default `true`) filter the client's `documentSelector` (covering
+  both `file` and `vlie-lib` schemes). Changing either setting disposes
+  the current `LanguageClient` and creates a new one
+  (`src/extension.ts`), because `vscode-languageclient` reads
+  `documentSelector` only at construction time. Disabling a language
+  removes its LSP editor features while leaving its TextMate grammar,
+  language configuration, and presence in the server's semantic model
+  intact (REQ-0919).
 
 ### Settings and workspace trust
 
-- **Schema synchronization:** `scripts/settings.ts` reads `schema/settings.schema.json` (refreshed via `vlie lsp --settings-schema`), writes every property into `package.json`'s `Vlie Server` configuration section at `resource` scope, and rejects collisions with extension-owned settings. CI runs `npm run settings -- --check` against the recorded schema (REQ-0911).
-- **Restricted Mode and `initializationOptions.trusted`:** `package.json` declares `untrustedWorkspaces.supported: "limited"` rather than `false` because indexing only reads files, so keeping analysis active lets users navigate untrusted repositories safely. On startup, the extension forwards `trusted: vscode.workspace.isTrusted` in `initializationOptions` beside `telemetry` so the server enforces the same trust boundary directly (`REQ-0756`, `SPC-0880`). `restrictedConfigurations` restricts `vlie.server.path`, `vlie.server.env`, and `vlie.sync` so VS Code ignores workspace values while untrusted (REQ-0914). Client-side middleware remains active as defense-in-depth and handles the first-sync explanation: `adjustSettings` (`src/trust.ts`) rewrites `vlie.sync` to `"ask"` in `workspace/configuration` responses whenever the workspace is untrusted or the first-sync explanation has not been accepted (REQ-0912). Trust follows VS Code's whole-workspace trust model rather than per-folder trust in multi-root workspaces.
-- **Sync gating in untrusted workspaces:** Running `vlie.sync` in an untrusted workspace is intercepted by `executeCommand` middleware and refused with a warning offering **Manage Workspace Trust** (REQ-0913). Server `window/showMessageRequest` sync prompts (matched by `isSyncPrompt` in `src/trust.ts` against the exact action titles `["Sync", "Not now"]` fixed in `SPC-0880` and guarded by the untrusted integration test against title drift) are answered with `null` and show one Restricted Mode notice per session (REQ-0912, REQ-0913).
-- **Granting trust:** When `onDidGrantWorkspaceTrust` fires (`src/extension.ts`), the extension stops and restarts the server whenever the server started in an untrusted session (`!started.trusted`, so the restarted server receives `initializationOptions.trusted: true`) or the newly effective `vlie.server.env` or non-empty `vlie.server.path` differs from what was launched; otherwise it sends `workspace/didChangeConfiguration` so the server re-pulls settings. Every server replacement (this one, `vlie.restartServer`, and the `vlie.java.enabled` or `vlie.kotlin.enabled` toggle) runs through one serialized `replaceClient` in `src/extension.ts`: it clears the current client, retires it with `retireClient` (`src/restart.ts`), and starts a new `LanguageClient`, so a retired client is never started again. `retireClient` first lets a start still in flight settle, then stops and disposes the client, and logs any failed start, stop (including a shutdown timeout), or dispose to the Vlie output channel without throwing, so the replacement always starts with the current `trusted` value and registers the server commands, including `vlie.sync`, again. A server that ignores `shutdown` is killed by the client shortly after the stop rejects; the retired client's later state changes and exit are ignored, so they neither change the status item nor report a crash of the replacement (REQ-0928).
-- **First-sync confirmation:** Before the first sync in a trusted workspace (`context.workspaceState` key `vlie.syncExplained`), the extension shows a modal confirmation (`SYNC_EXPLANATION` in `src/trust.ts`) explaining that sync runs a JDK and the project's Maven or Gradle build tool, and accepts the prompt only when the user selects **Sync** (REQ-0921). Until accepted, `adjustSettings` clamps `vlie.sync` to `"ask"`. The server's offer to sync a never-synced folder (`REQ-9953`) uses the same action titles, so the trust gate and this confirmation apply to it too. A confirmation that answers a server prompt shows the prompt's message, which names the folder, above the explanation, so each of several offers is decided on its own (`answerSyncPrompt` in `src/trust.ts`).
-- **Telemetry:** Both `initializationOptions.telemetry` and `workspace/configuration` `vlie.telemetry` evaluate to `true` only when `vscode.env.isTelemetryEnabled` and `vlie.telemetry` are both `true` (`src/extension.ts`, `src/trust.ts`), respecting VS Code's global telemetry setting without teaching the server about VS Code. `vscode.env.onDidChangeTelemetryEnabled` immediately sends `workspace/didChangeConfiguration`. The extension collects no telemetry of its own and drops server `telemetry/event` notifications because no telemetry endpoint is defined (REQ-0922).
+- **Schema synchronization:** `scripts/settings.ts` reads
+  `schema/settings.schema.json` (refreshed via
+  `vlie lsp --settings-schema`), writes every property into
+  `package.json`'s `Vlie Server` configuration section at `resource`
+  scope, and rejects collisions with extension-owned settings. CI runs
+  `npm run settings -- --check` against the recorded schema (REQ-0911).
+- **Restricted Mode and `initializationOptions.trusted`:**
+  `package.json` declares `untrustedWorkspaces.supported: "limited"`
+  rather than `false` because indexing only reads files, so keeping
+  analysis active lets users navigate untrusted repositories safely. On
+  startup, the extension forwards `trusted: vscode.workspace.isTrusted`
+  in `initializationOptions` beside `telemetry` so the server enforces
+  the same trust boundary directly (`REQ-0756`, `SPC-0880`).
+  `restrictedConfigurations` restricts `vlie.server.path`,
+  `vlie.server.env`, and `vlie.sync` so VS Code ignores workspace values
+  while untrusted (REQ-0914). Client-side middleware remains active as
+  defense-in-depth and handles the first-sync explanation:
+  `adjustSettings` (`src/trust.ts`) rewrites `vlie.sync` to `"ask"` in
+  `workspace/configuration` responses whenever the workspace is
+  untrusted or the first-sync explanation has not been accepted
+  (REQ-0912). Trust follows VS Code's whole-workspace trust model rather
+  than per-folder trust in multi-root workspaces.
+- **Sync gating in untrusted workspaces:** Running `vlie.sync` in an
+  untrusted workspace is intercepted by `executeCommand` middleware and
+  refused with a warning offering **Manage Workspace Trust** (REQ-0913).
+  Server `window/showMessageRequest` sync prompts (matched by
+  `isSyncPrompt` in `src/trust.ts` against the exact action titles
+  `["Sync", "Not now"]` fixed in `SPC-0880` and guarded by the untrusted
+  integration test against title drift) are answered with `null` and
+  show one Restricted Mode notice per session (REQ-0912, REQ-0913).
+- **Granting trust:** When `onDidGrantWorkspaceTrust` fires
+  (`src/extension.ts`), the extension stops and restarts the server
+  whenever the server started in an untrusted session
+  (`!started.trusted`, so the restarted server receives
+  `initializationOptions.trusted: true`) or the newly effective
+  `vlie.server.env` or non-empty `vlie.server.path` differs from what
+  was launched; otherwise it sends `workspace/didChangeConfiguration` so
+  the server re-pulls settings. Every server replacement (this one,
+  `vlie.restartServer`, and the `vlie.java.enabled` or
+  `vlie.kotlin.enabled` toggle) runs through one serialized
+  `replaceClient` in `src/extension.ts`: it clears the current client,
+  retires it with `retireClient` (`src/restart.ts`), and starts a new
+  `LanguageClient`, so a retired client is never started again.
+  `retireClient` first lets a start still in flight settle, then stops
+  and disposes the client, and logs any failed start, stop (including a
+  shutdown timeout), or dispose to the Vlie output channel without
+  throwing, so the replacement always starts with the current `trusted`
+  value and registers the server commands, including `vlie.sync`, again.
+  A server that ignores `shutdown` is killed by the client shortly after
+  the stop rejects; the retired client's later state changes and exit
+  are ignored, so they neither change the status item nor report a crash
+  of the replacement (REQ-0928).
+- **First-sync confirmation:** Before the first sync in a trusted
+  workspace (`context.workspaceState` key `vlie.syncExplained`), the
+  extension shows a modal confirmation (`SYNC_EXPLANATION` in
+  `src/trust.ts`) explaining that sync runs a JDK and the project's
+  Maven or Gradle build tool, and accepts the prompt only when the user
+  selects **Sync** (REQ-0921). Until accepted, `adjustSettings` clamps
+  `vlie.sync` to `"ask"`. The server's offer to sync a never-synced
+  folder (`REQ-9953`) uses the same action titles, so the trust gate and
+  this confirmation apply to it too. A confirmation that answers a
+  server prompt shows the prompt's message, which names the folder,
+  above the explanation, so each of several offers is decided on its own
+  (`answerSyncPrompt` in `src/trust.ts`).
+- **Telemetry:** Both `initializationOptions.telemetry` and
+  `workspace/configuration` `vlie.telemetry` evaluate to `true` only
+  when `vscode.env.isTelemetryEnabled` and `vlie.telemetry` are both
+  `true` (`src/extension.ts`, `src/trust.ts`), respecting VS Code's
+  global telemetry setting without teaching the server about VS Code.
+  `vscode.env.onDidChangeTelemetryEnabled` immediately sends
+  `workspace/didChangeConfiguration`. The extension collects no
+  telemetry of its own and drops server `telemetry/event` notifications
+  because no telemetry endpoint is defined (REQ-0922).
 
 ### Library documents and debug views
 
-- **Library URIs (`vlie-lib:`):** `vscode-languageclient`'s built-in `workspace/textDocumentContent` feature serves `vlie-lib:` documents directly, so the extension registers no custom content provider for `vlie-lib:`. `documentSelector` includes `{ scheme: "vlie-lib", language }` for each enabled language so hover, go-to-definition, references, and other LSP features work inside read-only library classes served by the server (REQ-0916). `protocolUri` (`src/library.ts`) normalizes `vlie-lib:/...` back to `vlie-lib:///...` in `uriConverters.code2Protocol` because VS Code prints the empty authority away; the server accepts both spellings, so the conversion only serves servers that take the three-slash form alone.
-- **Debug views (`vlie-debug:`):** `vlie-debug:` is owned exclusively by the extension. On `State.Running`, the extension reads `capabilities.experimental.vlie.requests` (`advertisedRequests` in `src/debug.ts`) and sets context keys `vlie.request.syntaxTree`, `vlie.request.itemTree`, and `vlie.request.metrics` so each debug command is offered only while the running server advertises its request (REQ-0925). Invoking a command sends the corresponding custom request (`vlie/syntaxTree`, `vlie/itemTree`, or `vlie/metrics`) and displays the response in a read-only `vlie-debug:` text document (`*.txt` with server tree text verbatim and unparsed, because `SPC-0880` defines those texts as human-readable snapshots whose shape follows server internals, or `metrics.json` as 2-space indented JSON), updating it in place on re-run. Read-only text documents are chosen over a webview or sidebar tree view so users can search, copy, and save snapshots for bug reports without parsing, and views intentionally capture point-in-time snapshots without live cursor tracking or auto-refresh on edits so debug views never consume the server's interactive editing budget on keystrokes. If a document tree request returns `null`, the command shows an information message naming the file, leaves any existing `vlie-debug:` view of that document untouched, and opens no empty tab, because an empty view would misread as an empty parsed tree in a bug report (REQ-0933).
+- **Library URIs (`vlie-lib:`):** `vscode-languageclient`'s built-in
+  `workspace/textDocumentContent` feature serves `vlie-lib:` documents
+  directly, so the extension registers no custom content provider for
+  `vlie-lib:`. `documentSelector` includes
+  `{ scheme: "vlie-lib", language }` for each enabled language so hover,
+  go-to-definition, references, and other LSP features work inside
+  read-only library classes served by the server (REQ-0916).
+  `protocolUri` (`src/library.ts`) normalizes `vlie-lib:/...` back to
+  `vlie-lib:///...` in `uriConverters.code2Protocol` because VS Code
+  prints the empty authority away; the server accepts both spellings, so
+  the conversion only serves servers that take the three-slash form
+  alone.
+- **Debug views (`vlie-debug:`):** `vlie-debug:` is owned exclusively by
+  the extension. On `State.Running`, the extension reads
+  `capabilities.experimental.vlie.requests` (`advertisedRequests` in
+  `src/debug.ts`) and sets context keys `vlie.request.syntaxTree`,
+  `vlie.request.itemTree`, and `vlie.request.metrics` so each debug
+  command is offered only while the running server advertises its
+  request (REQ-0925). Invoking a command sends the corresponding custom
+  request (`vlie/syntaxTree`, `vlie/itemTree`, or `vlie/metrics`) and
+  displays the response in a read-only `vlie-debug:` text document
+  (`*.txt` with server tree text verbatim and unparsed, because
+  `SPC-0880` defines those texts as human-readable snapshots whose shape
+  follows server internals, or `metrics.json` as 2-space indented JSON),
+  updating it in place on re-run. Read-only text documents are chosen
+  over a webview or sidebar tree view so users can search, copy, and
+  save snapshots for bug reports without parsing, and views
+  intentionally capture point-in-time snapshots without live cursor
+  tracking or auto-refresh on edits so debug views never consume the
+  server's interactive editing budget on keystrokes. If a document tree
+  request returns `null`, the command shows an information message
+  naming the file, leaves any existing `vlie-debug:` view of that
+  document untouched, and opens no empty tab, because an empty view
+  would misread as an empty parsed tree in a bug report (REQ-0933).
 
 ### Installed package checks
 
 The VS Code `client-e2e` job uses the local bundled package and
-`@vscode/test-electron` to exercise the editor contract with the real release
-server on Maven and Gradle fixtures, as specified by SPC-0880.
+`@vscode/test-electron` to exercise the editor contract with the real
+release server on Maven and Gradle fixtures, as specified by SPC-0880.
 
 ### Security
 
-Vlie protects the user's machine from untrusted workspace content across the extension, language server, CLI, and Starlark runtime against these ranked threats:
+Vlie protects the user's machine from untrusted workspace content across
+the extension, language server, CLI, and Starlark runtime against these
+ranked threats:
 
-1. **Build-script execution on sync (CLI and LSP):** Sync invokes a repository's `gradlew`, `mvnw`, or build scripts; the workspace-trust gate in `vlie_project::sync`, `sync_gradle`, `sync_maven`, and `ensure_model_current` enforces per-user trust (`trust.toml` outside every workspace, or explicit client trust such as `initializationOptions.trusted: true` from a trust-aware editor and the corpus harness) across every in-tree caller before starting any build process, refusing untrusted syncs immediately without prompting and with exit code `2` on the CLI (`REQ-0669`, `REQ-0756`, `REQ-0757`, `REQ-0913`).
-2. **Agent-driven self-trust or extension trust escalation:** Granting and revoking trust (`vlie sync --trust`, `vlie trust --revoke`) exist only as CLI verbs; the Starlark extension runtime (`vlie-starlark`) exposes no trust-grant or trust-mutation capability (`REQ-0758`).
-3. **Repository-controlled trust list location, nested clone, or symlink escape:** Any `trust.toml` path resolving inside the workspace (such as through a repository-supplied `XDG_CONFIG_HOME`) is ignored on lookup and rejected on grant, workspace roots are canonicalized with symbolic links followed before lookup so a link escaping a trusted root stays untrusted, and nested builds inherit outer trust only inside the trusted root and without crossing into a separate nested VCS root (`REQ-0758`).
-4. **Workspace-chosen server binary:** Workspace values of `vlie.server.path` are ignored in Restricted Mode (`REQ-0914`).
-5. **Workspace-chosen environment variables:** Workspace values of `vlie.server.env` (for example `LD_PRELOAD`) are ignored in Restricted Mode (`REQ-0914`).
+1. **Build-script execution on sync (CLI and LSP):** Sync invokes a
+   repository's `gradlew`, `mvnw`, or build scripts; the workspace-trust
+   gate in `vlie_project::sync`, `sync_gradle`, `sync_maven`, and
+   `ensure_model_current` enforces per-user trust (`trust.toml` outside
+   every workspace, or explicit client trust such as
+   `initializationOptions.trusted: true` from a trust-aware editor and
+   the corpus harness) across every in-tree caller before starting any
+   build process, refusing untrusted syncs immediately without prompting
+   and with exit code `2` on the CLI (`REQ-0669`, `REQ-0756`,
+   `REQ-0757`, `REQ-0913`).
+2. **Agent-driven self-trust or extension trust escalation:** Granting
+   and revoking trust (`vlie sync --trust`, `vlie trust --revoke`) exist
+   only as CLI verbs; the Starlark extension runtime (`vlie-starlark`)
+   exposes no trust-grant or trust-mutation capability (`REQ-0758`).
+3. **Repository-controlled trust list location, nested clone, or symlink
+   escape:** Any `trust.toml` path resolving inside the workspace (such
+   as through a repository-supplied `XDG_CONFIG_HOME`) is ignored on
+   lookup and rejected on grant, workspace roots are canonicalized with
+   symbolic links followed before lookup so a link escaping a trusted
+   root stays untrusted, and nested builds inherit outer trust only
+   inside the trusted root and without crossing into a separate nested
+   VCS root (`REQ-0758`).
+4. **Workspace-chosen server binary:** Workspace values of
+   `vlie.server.path` are ignored in Restricted Mode (`REQ-0914`).
+5. **Workspace-chosen environment variables:** Workspace values of
+   `vlie.server.env` (for example `LD_PRELOAD`) are ignored in
+   Restricted Mode (`REQ-0914`).
 
 ## Failure paths
 
+The `PATH` summary reports a missing sibling engine and invalid version
+output when it encounters those failures.
+
 | Condition                                          | Current behavior                                                                                                                                                                                                                                           |
 | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No candidate binary runs                           | Logs and shows one error listing `vlie.server.path` (if set), the bundled path, a single `PATH` summary, and a link to `https://github.com/vlie-dev/vlie/releases/tag/v<version>` with **Open Release Page**; sets status item to `Vlie: Error` (REQ-0927) |
+| No candidate passes discovery                      | Logs and shows one error listing `vlie.server.path` (if set), the bundled path, a single `PATH` summary, and a link to `https://github.com/vlie-dev/vlie/releases/tag/v<version>` with **Open Release Page**; sets status item to `Vlie: Error` (REQ-0927) |
 | Server does not complete shutdown during a restart | Logs the failure to the `Vlie` output channel, kills the old process, ignores its later exit, and starts one replacement client whose commands, including `vlie.sync`, are registered (REQ-0928)                                                           |
 | Server exits without `shutdown`                    | Sets status item to `Vlie: Error`, shows one error with **Restart** and **Show Output**, and never restarts automatically (REQ-0928)                                                                                                                       |
 | Virtual workspace                                  | VS Code refuses activation and displays `virtualWorkspaces.description` explaining that Vlie reads files and build tools from disk (REQ-0924)                                                                                                              |

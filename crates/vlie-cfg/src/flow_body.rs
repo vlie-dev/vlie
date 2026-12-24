@@ -153,6 +153,22 @@ impl<'db> FlowBody<'db> {
         }
     }
 
+    /// Java lambda and switch-guard capture diagnostics over `graph`.
+    /// Returns an empty list for a Kotlin body.
+    pub fn java_capture_diagnostics(&self, graph: &Cfg<'db>) -> Vec<vlie_common::Diagnostic> {
+        let mut diagnostics = Vec::new();
+        if let Some(java) = &self.java {
+            crate::flow::collect_effectively_final_captures(
+                &self.bwsm,
+                &java.scopes,
+                graph,
+                &crate::not_effectively_final(graph),
+                &mut diagnostics,
+            );
+        }
+        diagnostics
+    }
+
     /// Liveness over `graph` for every local.
     pub fn liveness(&self, graph: &Cfg<'db>) -> LivenessResult<'db> {
         crate::liveness(graph, |_| true)

@@ -5,61 +5,76 @@ All notable changes to Vlie will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
-Before 1.0, a release (`0.0.N-pre-alpha` or minor) may break a public surface (diagnostic codes,
-`.vlie.toml`, the command line, output schemas, extension APIs, LSP custom
-requests) only with an entry under a **Breaking** heading in its section.
+Before 1.0, a release (`0.0.N-pre-alpha` or minor) may break a public
+surface (diagnostic codes, `.vlie.toml`, the command line, output
+schemas, extension APIs, LSP custom requests) only with an entry under a
+**Breaking** heading in its section.
 
 ## [Unreleased]
 
+### Breaking
+
+- Vlie is two binaries: the `vlie` command runs `vlied`, the engine
+  beside it. Install both from one build in the same directory; a lone
+  `vlie`, or one beside a `vlied` of another build, reports a broken
+  installation. `vlie version --json` also prints `build_id`.
+
 ### Fixed
 
-- The language server no longer publishes type errors for unresolved names while
-  it is still indexing and loading the classpath.
+- The language server no longer publishes type errors for unresolved
+  names while it is still indexing and loading the classpath.
 - `vlie check` exits `2` for a project path that is missing or is not a
   directory, instead of reporting a clean run.
 
 ### Added
 
-- Vim integration: the `coc-vlie` extension for coc.nvim, published to npm with
-  each release, and ALE linters for `vlie check` and `vlie lsp`.
+- Vim integration: the `coc-vlie` extension for coc.nvim, published to
+  npm with each release, and ALE linters for `vlie check` and
+  `vlie lsp`.
 
 ### Changed
 
-- Windows release binaries are signed with Authenticode through Azure Artifact
-  Signing and a trusted timestamp, and the release workflow verifies the
-  signed archives before publishing. `tools/verify-windows-release.ps1`
-  verifies a downloaded archive.
-- The language server's default `[analysis].memory_limit` is 1907 MiB instead of
-  476 MiB, so it keeps more analysis results in memory on large workspaces.
+- Windows release binaries are signed with Authenticode through Azure
+  Artifact Signing and a trusted timestamp, and the release workflow
+  verifies the signed archives before publishing.
+  `tools/verify-windows-release.ps1` verifies a downloaded archive.
+- The language server's default `[analysis].memory_limit` is 1907 MiB
+  instead of 476 MiB, so it keeps more analysis results in memory on
+  large workspaces.
 
 ### Known issues
 
-- The v0.0.1 Alpine x64 and ARM64 VSIX packages have not been installed and
-  verified in Dev Containers.
+- The v0.0.1 Alpine x64 and ARM64 VSIX packages have not been installed
+  and verified in Dev Containers.
 
 ## [0.0.1] - 2026-12-21
 
-First public pre-alpha of Vlie, a native language server and command-line
-analyzer for Java and Kotlin.
+First public pre-alpha of Vlie, a native language server and
+command-line analyzer for Java and Kotlin.
 
 ### Added
 
 - `vlie check` reports diagnostics in text, JSON, and SARIF. Use
   `vlie fmt --check` to verify formatting in CI.
-- `vlie lsp` serves diagnostics, navigation, completion, formatting, rename,
-  and selected code actions over LSP for Java and Kotlin.
+- `vlie lsp` serves diagnostics, navigation, completion, formatting,
+  rename, and selected code actions over LSP for Java and Kotlin.
 - `vlie sync --trust` imports modules, compiler options, classpaths, and
   generated source roots from Maven and Gradle projects, including mixed
-  workspaces and Android debug variants. Analysis uses the imported model.
-- Java analysis and formatting cover Java 8–25. The Kotlin frontend parses and
-  checks language versions through 2.4. Compiler-oracle suites compare selected
-  cases with `javac` and `kotlinc` as coverage expands.
-- Starlark rules and the bundled Lombok extension support custom analysis.
-- GitHub release assets include a server archive and a platform-specific VSIX
-  for Windows, macOS, and Linux on x64 and ARM64. Linux has separate glibc and
-  musl builds. Each VSIX bundles the matching server for its workspace host.
+  workspaces and Android debug variants. Analysis uses the imported
+  model.
+- Java analysis and formatting cover Java 8–25. The Kotlin frontend
+  parses and checks language versions through 2.4. Compiler-oracle
+  suites compare selected cases with `javac` and `kotlinc` as coverage
+  expands.
+- Starlark rules and the bundled Lombok extension support custom
+  analysis.
+- GitHub release assets include a server archive and a platform-specific
+  VSIX for Windows, macOS, and Linux on x64 and ARM64. Linux has
+  separate glibc and musl builds. Each VSIX bundles the matching server
+  for its workspace host.
 
 ### Security
 
 - Updated the VS Code test toolchain to `cross-spawn` 7.1.2 and
-  `serialize-javascript` 7.1.5 while retaining the VS Code 1.91 test host.
+  `serialize-javascript` 7.1.5 while retaining the VS Code 1.91 test
+  host.

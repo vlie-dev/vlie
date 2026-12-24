@@ -77,21 +77,37 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                        |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                              |
-| Owning crates / modules | `crates/vlie-bench/src/lsp_client.rs` and `crates/vlie-bench/src/lsp_client/process.rs`, `crates/vlie-bench/src/servers.rs`, `crates/vlie-bench/src/install.rs`, `crates/vlie-bench/src/facts/`, `crates/vlie-bench/src/bench/servers/`, `crates/vlie-bench/servers/`, `tools/javac-oracle/JavacOracle.java` |
-| Governing ADRs          | —                                                                                                                                                                                                                                                                                                            |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented**                                                                                                                                                                                                                                                                                                                                                |
+| Owning crates / modules | `crates/vlie-bench/src/lsp_client.rs`, `crates/vlie-bench/src/lsp_client/process.rs`, and `crates/vlie-bench/src/lsp_client/in_flight.rs`, `crates/vlie-bench/src/servers.rs`, `crates/vlie-bench/src/install.rs`, `crates/vlie-bench/src/facts/`, `crates/vlie-bench/src/bench/servers/`, `crates/vlie-bench/servers/`, `tools/javac-oracle/JavacOracle.java` |
+| Governing ADRs          | —                                                                                                                                                                                                                                                                                                                                                              |
 
 ## Scope
 
-`cargo xtask bench servers` measures Vlie alongside other open-source Java language servers on the same real-world projects, through one shared Language Server Protocol (LSP) client, judging every response against ground-truth facts derived from `javac`. This specification owns the CLI surface, LSP client timestamping, declarative server descriptions, installation and pinned JDK management, `JavacOracle` facts derivation and answer checks, scenario catalog (`A`–`Q`), process-tree resource sampler, progress log, and JSON report/record format.
+`cargo xtask bench servers` measures Vlie alongside other open-source
+Java language servers on the same real-world projects, through one
+shared Language Server Protocol (LSP) client, judging every response
+against ground-truth facts derived from `javac`. This specification owns
+the CLI surface, LSP client timestamping, declarative server
+descriptions, installation and pinned JDK management, `JavacOracle`
+facts derivation and answer checks, scenario catalog (`A`–`Q`),
+process-tree resource sampler, progress log, and JSON report/record
+format.
 
-Vlie's standalone latency budgets, `bench lsp`, work counters, and other performance instruments belong to `SPC-0830`.
+Vlie's standalone latency budgets, `bench lsp`, work counters, and other
+performance instruments belong to `SPC-0830`.
 
 ## Boundary
 
-Downloaded server archives, VSIX packages, Git source tarballs, and Temurin JDK archives cross a trust boundary and are verified against committed SHA-256 digests before unpacking or execution; mismatched downloads are deleted immediately (`REQ-3972`). Source builds (such as `java-language-server`'s `mvn package`) execute build scripts from the pinned commit with developer privileges and fetch unpinned Maven dependencies. Committed TOML descriptions ensure launch commands go through code review.
+Downloaded server archives, VSIX packages, Git source tarballs, and
+Temurin JDK archives cross a trust boundary and are verified against
+committed SHA-256 digests before unpacking or execution; mismatched
+downloads are deleted immediately (`REQ-3972`). Source builds (such as
+`java-language-server`'s `mvn package`) execute build scripts from the
+pinned commit with developer privileges and fetch unpinned Maven
+dependencies. Committed TOML descriptions ensure launch commands go
+through code review.
 
 ## Behaviour
 
@@ -138,14 +154,42 @@ flowchart LR
 
 ### The LSP client
 
-`crates/vlie-bench/src/lsp_client.rs` and `crates/vlie-bench/src/lsp_client/process.rs` is the sole LSP client in `vlie-bench`, shared by `bench servers` and `bench lsp`:
+`crates/vlie-bench/src/lsp_client.rs`,
+`crates/vlie-bench/src/lsp_client/process.rs`, and
+`crates/vlie-bench/src/lsp_client/in_flight.rs` form the sole LSP client
+in `vlie-bench`, shared by `bench servers` and `bench lsp`:
 
-- **Byte-level clocks (`REQ-3930`, `REQ-3932`, `REQ-3977`):** Using a custom byte-clocked client rather than a third-party LSP library ensures timestamps are captured on raw bytes before JSON deserialization. The writer stamps `Instant::now` before writing the first byte of a framed message; the dedicated reader thread stamps each `read` return and records both the first-byte and last-byte instants of every framed message before JSON deserialization. Standard latency is `first - sent`; list-shaped responses also measure `last - sent`. Both `stdio` and TCP `socket` transports run through the same reader (`Client::over`). Client and clock overhead must stay under 1 ms at p50 on an echo server so it remains finer than the syntax latency budget.
-- **Concurrency and protocol handling:** Tracks arbitrarily many in-flight requests by JSON-RPC `id`, supports `$/cancelRequest`, replies to server-initiated requests (including `workspace/configuration`) via a closure backed by the server's description, buffers out-of-band notifications, and maintains monotonic document versions per open URI.
+- **Byte-level clocks (`REQ-3930`, `REQ-3932`, `REQ-3977`):** Using a
+  custom byte-clocked client rather than a third-party LSP library
+  ensures timestamps are captured on raw bytes before JSON
+  deserialization. The writer stamps `Instant::now` before writing the
+  first byte of a framed message; the dedicated reader thread stamps
+  each `read` return and records both the first-byte and last-byte
+  instants of every framed message before JSON deserialization. Standard
+  latency is `first - sent`; list-shaped responses also measure
+  `last - sent`. Both `stdio` and TCP `socket` transports run through
+  the same reader (`Client::over`). Client and clock overhead must stay
+  under 1 ms at p50 on an echo server so it remains finer than the
+  syntax latency budget.
+- **Concurrency and protocol handling:** Tracks arbitrarily many
+  in-flight requests by JSON-RPC `id`, supports `$/cancelRequest`,
+  replies to server-initiated requests (including
+  `workspace/configuration`) via a closure backed by the server's
+  description, buffers out-of-band notifications, and maintains
+  monotonic document versions per open URI.
 
 ### Server descriptions and installation
 
-No code path names a specific server (`REQ-3970`). Every server — including Vlie itself through `vlie.toml` — runs through the same declarative description format in `crates/vlie-bench/servers/<id>.toml` (`crates/vlie-bench/src/servers.rs`) and the same LSP client so Vlie receives no privileged code path. If a reference server requires launch or readiness logic that declarative TOML fields cannot express, add a named hook via a new decision rather than hardcoding server names in shared code. Review pinned server versions in `crates/vlie-bench/servers/*.toml` at each Vlie release so comparisons do not run against stale reference servers.
+No code path names a specific server (`REQ-3970`). Every server —
+including Vlie itself through `vlie.toml` — runs through the same
+declarative description format in `crates/vlie-bench/servers/<id>.toml`
+(`crates/vlie-bench/src/servers.rs`) and the same LSP client so Vlie
+receives no privileged code path. If a reference server requires launch
+or readiness logic that declarative TOML fields cannot express, add a
+named hook via a new decision rather than hardcoding server names in
+shared code. Review pinned server versions in
+`crates/vlie-bench/servers/*.toml` at each Vlie release so comparisons
+do not run against stale reference servers.
 
 | Field               | Content                                                                                                                                                                                                                          |
 | ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -163,43 +207,108 @@ No code path names a specific server (`REQ-3970`). Every server — including Vl
 
 Committed server descriptions (`crates/vlie-bench/servers/`):
 
-| ID                     | Server                                      | Pinned version      | License      | Import                | Persists state                                                                      |
-| ---------------------- | ------------------------------------------- | ------------------- | ------------ | --------------------- | ----------------------------------------------------------------------------------- |
-| `vlie`                 | Vlie (`cargo build --profile dist -p vlie`) | `workspace`         | `Apache-2.0` | `model` (`vlie sync`) | Yes (`XDG_CACHE_HOME={state}/cache`, `{project}/.vlie/cache`)                       |
-| `jdtls`                | Eclipse JDT LS                              | `1.63.0`            | `EPL-2.0`    | `self`                | Yes (`{state}`, `{project}/**/.project`, `.classpath`, `.settings`, `.factorypath`) |
-| `nbcode`               | Apache NetBeans `nbcode`                    | `31.0.1`            | `Apache-2.0` | `self`                | Yes (`{state}`)                                                                     |
-| `java-language-server` | `java-language-server`                      | `0.2.49+58daaa29a0` | `MIT`        | `self`                | No (`persists = false`)                                                             |
+| ID                     | Server                                               | Pinned version      | License      | Import                | Persists state                                                                      |
+| ---------------------- | ---------------------------------------------------- | ------------------- | ------------ | --------------------- | ----------------------------------------------------------------------------------- |
+| `vlie`                 | Vlie (`cargo build --profile dist -p vlie -p vlied`) | `workspace`         | `Apache-2.0` | `model` (`vlie sync`) | Yes (`XDG_CACHE_HOME={state}/cache`, `{project}/.vlie/cache`)                       |
+| `jdtls`                | Eclipse JDT LS                                       | `1.63.0`            | `EPL-2.0`    | `self`                | Yes (`{state}`, `{project}/**/.project`, `.classpath`, `.settings`, `.factorypath`) |
+| `nbcode`               | Apache NetBeans `nbcode`                             | `31.0.1`            | `Apache-2.0` | `self`                | Yes (`{state}`)                                                                     |
+| `java-language-server` | `java-language-server`                               | `0.2.49+58daaa29a0` | `MIT`        | `self`                | No (`persists = false`)                                                             |
 
-Installation (`crates/vlie-bench/src/install.rs`) runs before any measurement clock starts (`REQ-3971`, `REQ-3973`):
+Installation (`crates/vlie-bench/src/install.rs`) runs before any
+measurement clock starts (`REQ-3971`, `REQ-3973`):
 
-- Installs the pinned shared Eclipse Temurin JDK 25 (`servers/jdk.toml`, currently `jdk-25.0.5.1+2`) for the host platform (`macos-aarch64`, `macos-x64`, `linux-x64`, `linux-aarch64`) under `~/.cache/vlie/bench/install/jdk/`. JDK 25 is pinned because Eclipse JDT LS requires JDK 25, making it the shared release every compared JVM server can run on. Every JVM server uses this JDK rather than `JAVA_HOME`/`PATH` (`REQ-3974`), with `--heap` (default `8g`) and `-XX:+UseG1GC` (`REQ-3940`).
-- Downloads archives/VSIX/Git tarballs via `curl --compressed` (`crates/vlie-bench/src/install.rs::fetch`) so gzip-encoded downloads (such as VS Marketplace VSIXs) are decoded before SHA-256 verification, verifies SHA-256 (deleting and skipping the server on mismatch, `REQ-3972`), unpacks via `tar` or `unzip`, runs any `build` commands with `JAVA_HOME` set to the pinned JDK, verifies `entry`, and writes a `.vlie-bench-installed` fingerprint marker.
-- `--prune` removes any cached server or JDK version not pinned by the current descriptions. When the install cache exceeds 10 GB, a notice is printed once.
+- Installs the pinned shared Eclipse Temurin JDK 25 (`servers/jdk.toml`,
+  currently `jdk-25.0.5.1+2`) for the host platform (`macos-aarch64`,
+  `macos-x64`, `linux-x64`, `linux-aarch64`) under
+  `~/.cache/vlie/bench/install/jdk/`. JDK 25 is pinned because Eclipse
+  JDT LS requires JDK 25, making it the shared release every compared
+  JVM server can run on. Every JVM server uses this JDK rather than
+  `JAVA_HOME`/`PATH` (`REQ-3974`), with `--heap` (default `8g`) and
+  `-XX:+UseG1GC` (`REQ-3940`).
+- Downloads archives/VSIX/Git tarballs via `curl --compressed`
+  (`crates/vlie-bench/src/install.rs::fetch`) so gzip-encoded downloads
+  (such as VS Marketplace VSIXs) are decoded before SHA-256
+  verification, verifies SHA-256 (deleting and skipping the server on
+  mismatch, `REQ-3972`), unpacks via `tar` or `unzip`, runs any `build`
+  commands with `JAVA_HOME` set to the pinned JDK, verifies `entry`, and
+  writes a `.vlie-bench-installed` fingerprint marker.
+- `--prune` removes any cached server or JDK version not pinned by the
+  current descriptions. When the install cache exceeds 10 GB, a notice
+  is printed once.
 
 ### Run lifecycle and milestones
 
 Before any server runs on a project (once per project, untimed):
 
-1. **Build preparation (`REQ-3982`):** `prepare_build` runs `mvn -B -q -DskipTests -Dmaven.javadoc.skip=true dependency:go-offline test-compile` or `./gradlew --quiet compileJava compileTestJava -x test` inside the corpus project (cached by a marker file) so dependencies, plugins, generated sources, and classes exist on disk for every server.
-2. **Facts derivation:** `facts::derive` runs `JavacOracle.java` on the pinned JDK and caches the resulting JSONL file under `~/.cache/vlie/bench/facts/`.
-3. **Per-server clone and model import (`REQ-3939`):** Copies the project to `target/bench/servers/<server>-<project>/project` using copy-on-write (`cp -c -R` on macOS, `cp --reflink=auto -R` on Linux). For `import.kind = "model"` servers, runs the import command in the clone and records `A7` (plus `of which the Maven build phase` parsed from `Maven build phase:` on stderr, `REQ-3983`).
-4. **Priming:** Deletes all `state.paths` and runs one untimed priming session of group `B`, dropping its results.
+1. **Build preparation (`REQ-3982`):** `prepare_build` runs
+   `mvn -B -q -DskipTests -Dmaven.javadoc.skip=true dependency:go-offline test-compile`
+   or `./gradlew --quiet compileJava compileTestJava -x test` inside the
+   corpus project (cached by a marker file) so dependencies, plugins,
+   generated sources, and classes exist on disk for every server.
+2. **Facts derivation:** `facts::derive` runs `JavacOracle.java` on the
+   pinned JDK and caches the resulting JSONL file under
+   `~/.cache/vlie/bench/facts/`.
+3. **Per-server clone and model import (`REQ-3939`):** Copies the
+   project to `target/bench/servers/<server>-<project>/project` using
+   copy-on-write (`cp -c -R` on macOS, `cp --reflink=auto -R` on Linux).
+   For `import.kind = "model"` servers, runs the import command in the
+   clone and records `A7` (plus `of which the Maven build phase` parsed
+   from `Maven build phase:` on stderr, `REQ-3983`).
+4. **Priming:** Deletes all `state.paths` and runs one untimed priming
+   session of group `B`, dropping its results.
 
 For each of `--runs` iterations per server:
 
-1. **Cold session (`REQ-3935`, `REQ-3936`):** Deletes all `state.paths`, reads every file under the clone, installation, and JDK to warm the OS page cache, records `N4` state size before spawn, spawns the server with `client-capabilities.json` and `trace: "off"` (`REQ-3941`), runs the six startup milestones (`B1`–`B6`, plus `A1`–`A4`), runs `A5` and all selected scenario groups (`C`–`Q`, with round 0 reported separately under `REQ-3978` and excluded from warm pools under `REQ-3938`), closes all documents to settle memory (`N3`), shuts down (`A6`, `N1`), and records `N4` state size after exit.
-2. **Standalone sessions:** When groups `M` or `Q` are enabled, spawns separate sessions on the post-run state for `M3` (requests before indexed, `REQ-3962`) and `Q5` (disk discovery with `didChangeWatchedFiles.dynamicRegistration = false`, `REQ-3996`).
-3. **Warm session:** If `state.persists` is true, warms the page cache again and runs a second session keeping the server's persisted caches as the cold session left them, timing all six milestones as `warm` (without repeating groups `C`–`Q`). If `state.persists` is false (`java-language-server`), no second session runs; warm request figures come from rounds `1..` in the same process (`REQ-3937`).
-4. **Additional `A3` first-file cold sessions:** When group `A` is enabled, runs cold sessions after the warm session (so warm state is preserved) for the smallest class, a test file, and the deepest file (`REQ-3953`).
-5. **End-to-end `A8` totals (`REQ-3981`):** Synthesizes `A8` for cold milestones `B2`–`B6` by adding `A7` for `model` servers and copying `B2`–`B6` unchanged for `self`-importing servers.
+1. **Cold session (`REQ-3935`, `REQ-3936`):** Deletes all `state.paths`,
+   reads every file under the clone, installation, and JDK to warm the
+   OS page cache, records `N4` state size before spawn, spawns the
+   server with `client-capabilities.json` and `trace: "off"`
+   (`REQ-3941`), runs the six startup milestones (`B1`–`B6`, plus
+   `A1`–`A4`), runs `A5` and all selected scenario groups (`C`–`Q`, with
+   round 0 reported separately under `REQ-3978` and excluded from warm
+   pools under `REQ-3938`), closes all documents to settle memory
+   (`N3`), shuts down (`A6`, `N1`), and records `N4` state size after
+   exit.
+2. **Standalone sessions:** When groups `M` or `Q` are enabled, spawns
+   separate sessions on the post-run state for `M3` (requests before
+   indexed, `REQ-3962`) and `Q5` (disk discovery with
+   `didChangeWatchedFiles.dynamicRegistration = false`, `REQ-3996`).
+3. **Warm session:** If `state.persists` is true, warms the page cache
+   again and runs a second session keeping the server's persisted caches
+   as the cold session left them, timing all six milestones as `warm`
+   (without repeating groups `C`–`Q`). If `state.persists` is false
+   (`java-language-server`), no second session runs; warm request
+   figures come from rounds `1..` in the same process (`REQ-3937`).
+4. **Additional `A3` first-file cold sessions:** When group `A` is
+   enabled, runs cold sessions after the warm session (so warm state is
+   preserved) for the smallest class, a test file, and the deepest file
+   (`REQ-3953`).
+5. **End-to-end `A8` totals (`REQ-3981`):** Synthesizes `A8` for cold
+   milestones `B2`–`B6` by adding `A7` for `model` servers and copying
+   `B2`–`B6` unchanged for `self`-importing servers.
 
-**Six milestones (`REQ-3933`, `REQ-3934`):** Timed from process spawn in `milestones.rs`: `B1` (`initialize` answer), `B2` (first passing `documentSymbol` on the largest file <= 5,000 lines), `B3` (first passing `definition` on a project call site), `B4` (first diagnostics reporting a planted `VlieBenchPlanted.java` type error, pulled or pushed), `B5` (all `readiness.indexed` notifications received + passing workspace probe), and `B6` (all `readiness.settled` notifications received + passing workspace probe). A server that reaches `B3` is marked `imported = true`; otherwise `imported = false` (`REQ-3947`).
+**Six milestones (`REQ-3933`, `REQ-3934`):** Timed from process spawn in
+`milestones.rs`: `B1` (`initialize` answer), `B2` (first passing
+`documentSymbol` on the largest file <= 5,000 lines), `B3` (first
+passing `definition` on a project call site), `B4` (first diagnostics
+reporting a planted `VlieBenchPlanted.java` type error, pulled or
+pushed), `B5` (all `readiness.indexed` notifications received + passing
+workspace probe), and `B6` (all `readiness.settled` notifications
+received + passing workspace probe). A server that reaches `B3` is
+marked `imported = true`; otherwise `imported = false` (`REQ-3947`).
 
-**Live progress log (`REQ-3985`):** `Session` appends JSONL records to `target/bench/servers/<server>-<project>/logs/progress.jsonl` on session `start`, session `end`, and each recorded `sample` (`t`, `server`, `project`, `session`, `id`, `figure`, `unit`, `outcome`, `value`, `round`).
+**Live progress log (`REQ-3985`):** `Session` appends JSONL records to
+`target/bench/servers/<server>-<project>/logs/progress.jsonl` on session
+`start`, session `end`, and each recorded `sample` (`t`, `server`,
+`project`, `session`, `id`, `figure`, `unit`, `outcome`, `value`,
+`round`).
 
 ### Outcomes
 
-Every sample ends in one `Outcome` (`crates/vlie-bench/src/bench/servers/outcome.rs`). Only `passed` samples contribute timing/memory values; all outcomes are tallied per scenario (`passed K/N, ...`):
+Every sample ends in one `Outcome`
+(`crates/vlie-bench/src/bench/servers/outcome.rs`). Only `passed`
+samples contribute timing/memory values; all outcomes are tallied per
+scenario (`passed K/N, ...`):
 
 | Outcome       | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -213,24 +322,120 @@ Every sample ends in one `Outcome` (`crates/vlie-bench/src/bench/servers/outcome
 | `cached`      | Whole-document request resent with no intervening edit (`REQ-3952`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `no site`     | Project contains no position of the category the scenario requires (or per-site in `E17` when a member-select statement has no trailing `;` to remove); scenario still emits a row (`REQ-4012`)                                                                                                                                                                                                                                                                                                                                                                              |
 
-`Session::provider_options` (`session.rs`, `REQ-3990`) computes effective provider options (such as `completionProvider` `resolveProvider` / `triggerCharacters`, `signatureHelpProvider` `triggerCharacters`, `diagnosticProvider`, and `documentOnTypeFormattingProvider`) by taking `initialize.capabilities[capability]` (`true` becomes `{}`; `false`, `0`, `null`, or absent becomes `null`) and overlaying `registerOptions` from every matching `client/registerCapability` notification in arrival order (mapped via `REGISTERED_AS`). `Session::offers` delegates to `!provider_options(...).is_null`.
+`Session::provider_options` (`session.rs`, `REQ-3990`) computes
+effective provider options (such as `completionProvider`
+`resolveProvider` / `triggerCharacters`, `signatureHelpProvider`
+`triggerCharacters`, `diagnosticProvider`, and
+`documentOnTypeFormattingProvider`) by taking
+`initialize.capabilities[capability]` (`true` becomes `{}`; `false`,
+`0`, `null`, or absent becomes `null`) and overlaying `registerOptions`
+from every matching `client/registerCapability` notification in arrival
+order (mapped via `REGISTERED_AS`). `Session::offers` delegates to
+`!provider_options(...).is_null`.
 
 ### Expected answers and judgment rules
 
-Expected answers come from `javac` rather than Vlie (avoiding self-grading) or server majority (which skews whenever a server fails to import a build). `tools/javac-oracle/JavacOracle.java` compiles each project's Java sources (excluding `module-info.java`) using the pinned JDK's `javac` compiler API with source roots and classpath from `.vlie/project.json`. It emits JSONL facts (`File`, `Decl`, `Block`, `Comment`, `Ref`, `Select`, `Scope`, `Super`, `Call`, `Import`, `Lit`, `Tag`, `Label`, `Diag`, `Summary`) cached under `~/.cache/vlie/bench/facts/` using a 128-bit `Xxh3` key covering the format version, `JavacOracle.java` bytes, `java -version`, classpath archive paths, and source paths/bytes. Because `JavacOracle.java` reads `.vlie/project.json`, derivation fails if `javac` reports more unresolved symbols than `--max-unresolved`, guarding against grading all servers against a broken `vlie sync` classpath (if `--max-unresolved` fires persistently, reading each build tool's classpath directly is the fallback). Revisit `JavacOracle` facts or matching rules if more than 1% of samples on a reference project fail for every compared server simultaneously due to `javac`/server disagreement.
+Expected answers come from `javac` rather than Vlie (avoiding
+self-grading) or server majority (which skews whenever a server fails to
+import a build). `tools/javac-oracle/JavacOracle.java` compiles each
+project's Java sources (excluding `module-info.java`) using the pinned
+JDK's `javac` compiler API with source roots and classpath from
+`.vlie/project.json`. It emits JSONL facts (`File`, `Decl`, `Block`,
+`Comment`, `Ref`, `Select`, `Scope`, `Super`, `Call`, `Import`, `Lit`,
+`Tag`, `Label`, `Diag`, `Summary`) cached under
+`~/.cache/vlie/bench/facts/` using a 128-bit `Xxh3` key covering the
+format version, `JavacOracle.java` bytes, `java -version`, classpath
+archive paths, and source paths/bytes. Because `JavacOracle.java` reads
+`.vlie/project.json`, derivation fails if `javac` reports more
+unresolved symbols than `--max-unresolved`, guarding against grading all
+servers against a broken `vlie sync` classpath (if `--max-unresolved`
+fires persistently, reading each build tool's classpath directly is the
+fallback). Revisit `JavacOracle` facts or matching rules if more than 1%
+of samples on a reference project fail for every compared server
+simultaneously due to `javac`/server disagreement.
 
-Position selection (`crates/vlie-bench/src/facts/positions.rs`, `REQ-3951`) orders candidate sites in each `Category` by path and byte offset, taking first, last, and evenly spaced entries up to `--positions` with UTF-16 columns, producing identical positions for every server on a given revision.
+Position selection (`crates/vlie-bench/src/facts/positions.rs`,
+`REQ-3951`) orders candidate sites in each `Category` by path and byte
+offset, taking first, last, and evenly spaced entries up to
+`--positions` with UTF-16 columns, producing identical positions for
+every server on a given revision.
 
-Judgment rules (`crates/vlie-bench/src/bench/servers/judge.rs`, `crates/vlie-bench/src/facts/check.rs`) stay deliberately loose on full ranges, diagnostic codes and wording, and hover prose beyond declared types so every correct server passes regardless of cosmetic formatting; subset checks (such as references on a common name) record the returned count beside pass/fail, and edit expectations (signature edits, removed imports, planted syntax errors) are derived from cached facts by construction rather than a second `javac` compile:
+Judgment rules (`crates/vlie-bench/src/bench/servers/judge.rs`,
+`crates/vlie-bench/src/facts/check.rs`) stay deliberately loose on full
+ranges, diagnostic codes and wording, and hover prose beyond declared
+types so every correct server passes regardless of cosmetic formatting;
+subset checks (such as references on a common name) record the returned
+count beside pass/fail, and edit expectations (signature edits, removed
+imports, planted syntax errors) are derived from cached facts by
+construction rather than a second `javac` compile:
 
-- **Locations, symbols, and diagnostics:** A location passes if it names the expected file and its range contains the expected identifier; symbol lists pass if all expected names appear; diagnostics pass when an error covers the expected line (a missing brace passes on an error ending at or after the previous token's line).
-- **Completions (`REQ-3992`, `REQ-4008`):** A completion passes when an item's label starts with the expected label; an empty expectation passes only on an empty list (comment sites exclude Javadoc comments). `check::completion_covers` — which excuses a missing label when `isIncomplete: true` and `items` is non-empty (an empty incomplete list still fails) — is used only by `E1` (whose empty-prefix list is refined by `E2`'s typed keystrokes), whereas `E2` and all single-shot completion scenarios (`E7`, `E9`, etc.) require `check::completion_has`. `E15` resolves after a prefix that retains its label and avoids member types for the import case; `E13` prefers a method not declared on `java.lang.Object`.
-- **Edits, rename, formatting, and refactoring (`REQ-3994`, `REQ-3998`, `REQ-4002`, `REQ-4006`, `REQ-4010`):** For signature edits (`C3`/`D2`), `JavacOracle.java` emits `"overrides": true` on `decl` facts using `Elements.overrides` and `Elements.hides` across all supertypes (catching overrides without `@Override`), and `Category::SignatureEdit` (`facts/edits.rs::edit_breaks_every_call`) admits only methods with `!method.overrides && calls.all(|c| c.overloads <= 1)` so `javac` breaks every call site (while `Category::MethodWithCallers` for `G8`/`J2` keeps overriding and overloaded methods; if a compared project has fewer than 20 qualifying `SignatureEdit` sites, switch site validation for that project to compiling each candidate edit with `javac`). Removed imports expect errors on uses; formatting expects a second pass to produce zero edits; `J3` judges on-type formatting after a newline by indentation; `L5` stops on a line and checks names referenced up to it; `I2` rename avoids methods overriding library methods, verifies the full override family plus type imports and constructors by applying the returned edits to scratch copies under temp storage (without mutating the watched clone), and passes only when every `javac`-resolved occurrence is renamed and every other character stays unchanged independent of how edits are chunked, verified from cached facts without recompiling per sample (following `SPC-0360`'s rename scope; a compared server whose own specification defines a different rename scope requires per-server expected-edit rules); `I3` passes if any code action inserts the expected import; `K3` targets statement labels and matching `break`/`continue`; supertypes ignore `java.lang.Object`.
-- **Concurrency and file discovery (`REQ-3946`, `REQ-3996`):** `M2` cancels each superseded completion and counts `stale` only when an answer belongs to an older text than current when sent (ignoring older completions unanswered 2 s after the newest); `Q5` runs in a session with `didChangeWatchedFiles.dynamicRegistration = false`, uses a 15 s timeout, and records `not offered` if the server still attempts `client/registerCapability` for `workspace/didChangeWatchedFiles`.
+- **Locations, symbols, and diagnostics:** A location passes if it names
+  the expected file and its range contains the expected identifier;
+  symbol lists pass if all expected names appear; diagnostics pass when
+  an error covers the expected line (a missing brace passes on an error
+  ending at or after the previous token's line).
+- **Completions (`REQ-3992`, `REQ-4008`):** A completion passes when an
+  item's label starts with the expected label; an empty expectation
+  passes only on an empty list (comment sites exclude Javadoc comments).
+  `check::completion_covers` — which excuses a missing label when
+  `isIncomplete: true` and `items` is non-empty (an empty incomplete
+  list still fails) — is used only by `E1` (whose empty-prefix list is
+  refined by `E2`'s typed keystrokes), whereas `E2` and all single-shot
+  completion scenarios (`E7`, `E9`, etc.) require
+  `check::completion_has`. `E15` resolves after a prefix that retains
+  its label and avoids member types for the import case; `E13` prefers a
+  method not declared on `java.lang.Object`.
+- **Edits, rename, formatting, and refactoring (`REQ-3994`, `REQ-3998`,
+  `REQ-4002`, `REQ-4006`, `REQ-4010`):** For signature edits
+  (`C3`/`D2`), `JavacOracle.java` emits `"overrides": true` on `decl`
+  facts using `Elements.overrides` and `Elements.hides` across all
+  supertypes (catching overrides without `@Override`), and
+  `Category::SignatureEdit` (`facts/edits.rs::edit_breaks_every_call`)
+  admits only methods with
+  `!method.overrides && calls.all(|c| c.overloads <= 1)` so `javac`
+  breaks every call site (while `Category::MethodWithCallers` for
+  `G8`/`J2` keeps overriding and overloaded methods; if a compared
+  project has fewer than 20 qualifying `SignatureEdit` sites, switch
+  site validation for that project to compiling each candidate edit with
+  `javac`). Removed imports expect errors on uses; formatting expects a
+  second pass to produce zero edits; `J3` judges on-type formatting
+  after a newline by indentation; `L5` stops on a line and checks names
+  referenced up to it; `I2` rename avoids methods overriding library
+  methods, verifies the full override family plus type imports and
+  constructors by applying the returned edits to scratch copies under
+  temp storage (without mutating the watched clone), and passes only
+  when every `javac`-resolved occurrence is renamed and every other
+  character stays unchanged independent of how edits are chunked,
+  verified from cached facts without recompiling per sample (following
+  `SPC-0360`'s rename scope; a compared server whose own specification
+  defines a different rename scope requires per-server expected-edit
+  rules); `I3` passes if any code action inserts the expected import;
+  `K3` targets statement labels and matching `break`/`continue`;
+  supertypes ignore `java.lang.Object`.
+- **Concurrency and file discovery (`REQ-3946`, `REQ-3996`):** `M2`
+  cancels each superseded completion and counts `stale` only when an
+  answer belongs to an older text than current when sent (ignoring older
+  completions unanswered 2 s after the newest); `Q5` runs in a session
+  with `didChangeWatchedFiles.dynamicRegistration = false`, uses a 15 s
+  timeout, and records `not offered` if the server still attempts
+  `client/registerCapability` for `workspace/didChangeWatchedFiles`.
 
 ### Scenarios
 
-Each scenario is declared as a Rust `Spec` value in `crates/vlie-bench/src/bench/servers/catalog.rs` and implemented under `crates/vlie-bench/src/bench/servers/scenarios/` rather than an external data file because paced edits, cancellation, and file-system events require timed sequences. The full catalog runs by default (never a random subset) so runs stay comparable over time, using `--project` and `--group` to narrow interactive runs; if a full 5-project, 4-server run exceeds 24 hours on the reference machine, split the catalog into a default set and an extended set by a new decision. The default projects are `jackson-databind`, `rxjava`, `spoon`, `guava`, and `checkstyle` (pure-Java modules, Maven/Gradle, no native modules, `REQ-3979`). Each new Java LSP request class Vlie gains adds a scenario to `CATALOG` and the table below; unit test `the_catalog_matches_the_specification` enforces exact parity between `CATALOG` and this table:
+Each scenario is declared as a Rust `Spec` value in
+`crates/vlie-bench/src/bench/servers/catalog.rs` and implemented under
+`crates/vlie-bench/src/bench/servers/scenarios/` rather than an external
+data file because paced edits, cancellation, and file-system events
+require timed sequences. The full catalog runs by default (never a
+random subset) so runs stay comparable over time, using `--project` and
+`--group` to narrow interactive runs; if a full 5-project, 4-server run
+exceeds 24 hours on the reference machine, split the catalog into a
+default set and an extended set by a new decision. The default projects
+are `jackson-databind`, `rxjava`, `spoon`, `guava`, and `checkstyle`
+(pure-Java modules, Maven/Gradle, no native modules, `REQ-3979`). Each
+new Java LSP request class Vlie gains adds a scenario to `CATALOG` and
+the table below; unit test `the_catalog_matches_the_specification`
+enforces exact parity between `CATALOG` and this table:
 
 | Group | Identifiers and what each measures                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -252,24 +457,57 @@ Each scenario is declared as a Rust `Spec` value in `crates/vlie-bench/src/bench
 | P     | P1 symbols, completion and diagnostics on copies with a missing closing brace and a missing semicolon (`REQ-3965`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Q     | Q1 a file created on disk; Q2 a file deleted on disk; Q3 a client rename through `willRenameFiles`; Q4 200 files changed at once; Q5 discovery with the watcher capability off (`REQ-3966`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 
-Groups `F`–`L` cover every Java editing request advertised by at least one compared server (`REQ-3960`), and all edits flow through `textDocument/didChange` (`REQ-3954`).
+Groups `F`–`L` cover every Java editing request advertised by at least
+one compared server (`REQ-3960`), and all edits flow through
+`textDocument/didChange` (`REQ-3954`).
 
 ### Resources
 
-`crates/vlie-bench/src/bench/servers/sampler.rs` spawns a background thread that refreshes process memory and accumulated CPU time every 100 ms via `sysinfo`, walking the full descendant tree rooted at the server PID (capturing child Maven/Gradle processes):
+`crates/vlie-bench/src/bench/servers/sampler.rs` spawns a background
+thread that refreshes process memory and accumulated CPU time every 100
+ms via `sysinfo`, walking the full descendant tree rooted at the server
+PID (capturing child Maven/Gradle processes):
 
-- Reports peak process-tree RSS (`N1`) and RSS at each milestone (`REQ-3967`).
-- After closing all open documents, polls until RSS stays within 2% for 5 s, or takes the last reading after 60 s (`N3`, `REQ-3968`).
-- Computes user + system CPU seconds per scenario group (`N2`, `REQ-3969`) and disk bytes of `state.paths` before spawn and after exit (`N4`).
+- Reports peak process-tree RSS (`N1`) and RSS at each milestone
+  (`REQ-3967`).
+- After closing all open documents, polls until RSS stays within 2% for
+  5 s, or takes the last reading after 60 s (`N3`, `REQ-3968`).
+- Computes user + system CPU seconds per scenario group (`N2`,
+  `REQ-3969`) and disk bytes of `state.paths` before spawn and after
+  exit (`N4`).
 
 ### Report, record, and testing
 
-`crates/vlie-bench/src/bench/servers/record.rs` and `stats.rs` summarize and serialize every run:
+`crates/vlie-bench/src/bench/servers/record.rs` and `stats.rs` summarize
+and serialize every run:
 
-- **Per-request scenarios (`REQ-3948`, `REQ-3949`):** Pools warm `passed` samples across runs and prints `p50`, `p95`, `p99`, `max`, and sample count `(n=...)`, plus round-0 minimum separately (`REQ-3978`). `p95` with `< 20` samples or `p99` with `< 100` samples prints as `max <v>`.
-- **Per-run scenarios (`REQ-3950`):** Reports minimum across runs with spread percentage.
-- **Provenance (`REQ-3931`, `REQ-3942`):** Every scenario records explicit `start` and `stop` protocol events. `ComparisonRecord` stores `conditions` (revision, profile, machine, jobs, cache), `comparison` (JDK release, heap, collector, page-cache state, network state, position rule, runs), and per-server `id`, `name`, `version`, `settings`, and `import` mode. Saved to `target/bench/<revision>-servers-<label>.json`.
-- **Unit tests:** `vlie-bench` tests verify client byte-level timestamping within 1 ms at p50 over TCP sockets, split first-byte vs. last-byte timing on large answers, out-of-order request multiplexing, server-initiated `workspace/configuration` replies, description validation (OSI license allowlist, SHA-256 presence, `{state}`/`{project}` confinement, committed TOML validation), catalog-to-spec parity (`the_catalog_matches_the_specification`), facts cache hashing, position-rule determinism, progress JSONL output, sampler settling/CPU math, and record serialization. No timing is gated in CI.
+- **Per-request scenarios (`REQ-3948`, `REQ-3949`):** Pools warm
+  `passed` samples across runs and prints `p50`, `p95`, `p99`, `max`,
+  and sample count `(n=...)`, plus round-0 minimum separately
+  (`REQ-3978`). `p95` with `< 20` samples or `p99` with `< 100` samples
+  prints as `max <v>`.
+- **Per-run scenarios (`REQ-3950`):** Reports minimum across runs with
+  spread percentage.
+- **Provenance (`REQ-3931`, `REQ-3942`):** Every scenario records
+  explicit `start` and `stop` protocol events. `ComparisonRecord` stores
+  `conditions` (revision, profile, machine, jobs, cache), `comparison`
+  (JDK release, heap, collector, page-cache state, network state,
+  position rule, runs), and per-server `id`, `name`, `version`,
+  `settings`, and `import` mode. Saved to
+  `target/bench/<revision>-servers-<label>.json`.
+- **Unit tests:** `vlie-bench` tests verify client byte-level
+  timestamping within 1 ms at p50 over TCP sockets, split first-byte vs.
+  last-byte timing on large answers, out-of-order request multiplexing,
+  server-initiated `workspace/configuration` replies, description
+  validation (OSI license allowlist, SHA-256 presence,
+  `{state}`/`{project}` confinement, committed TOML validation),
+  catalog-to-spec parity (`the_catalog_matches_the_specification`),
+  facts cache hashing, position-rule determinism, progress JSONL output,
+  sampler settling/CPU math, and record serialization. The nightly
+  Vlie-only LSP budget gate is specified in SPC-0830. Its Java and
+  Kotlin sessions share the comparison soak schedule, process-tree
+  sampler, and RSS growth threshold. The gate tests verify that 20%
+  injected RSS growth fails the budget.
 
 ## Failure paths
 

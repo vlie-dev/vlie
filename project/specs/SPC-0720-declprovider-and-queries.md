@@ -33,39 +33,141 @@ states:
 
 ## Scope
 
-This specification covers the `DeclProvider` abstraction and its `TypeDecl` wrapper, the Salsa declaration and visibility queries in `vlie-def`, JVM name projection for Kotlin declarations, companion-object resolution, and declaration/member lookup for local and anonymous classes in `vlie-hir` and `vlie-infer`.
+This specification covers the `DeclProvider` abstraction and its
+`TypeDecl` wrapper, the Salsa declaration and visibility queries in
+`vlie-def`, JVM name projection for Kotlin declarations,
+companion-object resolution, and declaration/member lookup for local and
+anonymous classes in `vlie-hir` and `vlie-infer`.
 
-It reads per-file `ItemTree`s (`SPC-0710`) and bytecode `ClassStub`s (`SPC-0730`, `SPC-0740`). The high-level identifier and cross-language model is specified in `SPC-0700`.
+It reads per-file `ItemTree`s (`SPC-0710`) and bytecode `ClassStub`s
+(`SPC-0730`, `SPC-0740`). The high-level identifier and cross-language
+model is specified in `SPC-0700`.
 
 ## Boundary
 
-`vlie_def::DeclProvider` (`crates/vlie-def/src/decl_provider.rs`) is a `Send + Sync + Debug + 'static` trait. `TypeDecl` delegates to the provider in `TypeDeclKind` and shares a lazily initialized `Arc<OnceLock<MemberIndex>>` (`all`, `by_index`, `by_name`).
+`vlie_def::DeclProvider` (`crates/vlie-def/src/decl_provider.rs`) is a
+`Send + Sync + Debug + 'static` trait. `TypeDecl` delegates to the
+provider in `TypeDeclKind` and shares a lazily initialized
+`Arc<OnceLock<MemberIndex>>` (`all`, `by_index`, `by_name`).
 
 Core declaration methods:
 
-- **Identity and shape:** `fqn`, `origin`, `kind` (`DeclKind`), `visibility`, `modifiers`, `annotations`, `source_location`, `class_copy`, `with_compilation`, `references_workspace_type`.
-- **Generics and hierarchy:** `type_params`, `type_param_bounds`, `type_param_bound_vars`, `type_param_annotations`, `superclass`, `interfaces`, `supertype_type_args`, `supertype_enclosing_type_args`, `nested_types`, `permitted_subtypes`.
-- **Members:** `members`, `member`, `members_by_name`, `member_type_ref`, `member_param_type_refs`, `member_param_count`, `member_declares_type_params`, `member_generic_signature`, `member_throws`, `member_constant`, `member_is_kotlin_property`, `member_kotlin_param_shape`, `member_kotlin_value_params`, `member_calls_in_place`, `member_param_allows_non_local_return`, `member_deprecation`, `member_preview_api`, `member_restricted`, `member_safe_varargs`, `member_polymorphic_signature`, `member_param_requires_identity`.
-- **Language and class-file metadata:** `is_inner_class`, `is_anonymous_class`, `is_value_based`, `type_param_requires_identity`, `profile`, `is_documented`, `class_file_targets`, `deprecation`, `deprecated_by_doc`, `preview_api`, `rejected_at`, `read_notes`, `companion_object_name`, `companion_fact`, `is_kotlin_file_facade`, `is_kotlin_class`, `record_component_type_refs`, `underlying_type`.
+- **Identity and shape:** `fqn`, `origin`, `kind` (`DeclKind`),
+  `visibility`, `modifiers`, `annotations`, `source_location`,
+  `class_copy`, `with_compilation`, `references_workspace_type`.
+- **Generics and hierarchy:** `type_params`, `type_param_bounds`,
+  `type_param_bound_vars`, `type_param_annotations`, `superclass`,
+  `interfaces`, `supertype_type_args`, `supertype_enclosing_type_args`,
+  `nested_types`, `permitted_subtypes`.
+- **Members:** `members`, `member`, `members_by_name`,
+  `member_type_ref`, `member_param_type_refs`, `member_param_count`,
+  `member_declares_type_params`, `member_generic_signature`,
+  `member_throws`, `member_constant`, `member_is_kotlin_property`,
+  `member_kotlin_param_shape`, `member_kotlin_value_params`,
+  `member_calls_in_place`, `member_param_allows_non_local_return`,
+  `member_deprecation`, `member_preview_api`, `member_restricted`,
+  `member_safe_varargs`, `member_polymorphic_signature`,
+  `member_param_requires_identity`.
+- **Language and class-file metadata:** `is_inner_class`,
+  `is_anonymous_class`, `is_value_based`,
+  `type_param_requires_identity`, `profile`, `is_documented`,
+  `class_file_targets`, `deprecation`, `deprecated_by_doc`,
+  `preview_api`, `rejected_at`, `read_notes`, `companion_object_name`,
+  `companion_fact`, `is_kotlin_file_facade`, `is_kotlin_class`,
+  `record_component_type_refs`, `underlying_type`.
 
 Notes on specific methods:
 
-- `superclass` and `interfaces` remain plain trait methods (never tracked queries calling into `inherited_nested_types`) because nested-type inheritance carries a thread-local cycle guard outside Salsa.
-- Class-file-only attributes (`member_throws`, `permitted_subtypes`, `record_component_type_refs`, `member_constant`, `read_notes`, `rejected_at`, `class_file_targets`, `profile`, `is_value_based`, `preview_api`, `member_restricted`) answer for `BytecodeTypeDecl` and keep defaults on source providers, where consumers read the file's `ItemTree` or `vlie-resolve` directly (`REQ-9772`). `member_throws` preserves generic thrown type variables as `TypeRef::TypeVariable` for call-site instantiation.
-- `BytecodeTypeDecl` reads Kotlin facts from the stub's Kotlin model: a class type parameter takes the declaration-site variance its metadata states (`out` as `Variance::Covariant`, `in` as `Variance::Contravariant`); a stub `Visibility::Internal` maps to `Visibility::Internal`; and `member_type_ref` and `member_param_type_refs` give a type its own outermost nullability from the member's `nullability` and `param_nullability` when the stub states one (from Kotlin metadata or a nullability annotation), and the class's `nullability_default` otherwise.
-- `TypeDecl::all_supertypes_resolved` checks the resolved superclass and interface list separately against the source declaration or class-file stub. An implicit superclass cannot account for an unresolved interface. Local and anonymous classes track resolution in the body that supplies their supertypes.
-- `member_polymorphic_signature` reads `MemberStub::polymorphic_signature` for bytecode or evaluates the shared `vlie_stubs::is_signature_polymorphic` predicate for source declarations (declared directly in `java.lang.invoke.MethodHandle` or `java.lang.invoke.VarHandle`, `native`, with a sole `java.lang.Object[]` parameter, without checking `@PolymorphicSignature` or `VARARGS`). Other providers return false.
-- `TypeDecl::eq` compares `type_index` and the declaration kind structurally, leaving out only the member cache the kind determines, so Salsa never backdates `type_decl` past a real declaration edit (`REQ-7927`).
+- `superclass` and `interfaces` remain plain trait methods (never
+  tracked queries calling into `inherited_nested_types`) because
+  nested-type inheritance carries a thread-local cycle guard outside
+  Salsa.
+- Class-file-only attributes (`member_throws`, `permitted_subtypes`,
+  `record_component_type_refs`, `member_constant`, `read_notes`,
+  `rejected_at`, `class_file_targets`, `profile`, `is_value_based`,
+  `preview_api`, `member_restricted`) answer for `BytecodeTypeDecl` and
+  keep defaults on source providers, where consumers read the file's
+  `ItemTree` or `vlie-resolve` directly (`REQ-9772`). `member_throws`
+  preserves generic thrown type variables as `TypeRef::TypeVariable` for
+  call-site instantiation.
+- `BytecodeTypeDecl` reads Kotlin facts from the stub's Kotlin model: a
+  class type parameter takes the declaration-site variance its metadata
+  states (`out` as `Variance::Covariant`, `in` as
+  `Variance::Contravariant`); a stub `Visibility::Internal` maps to
+  `Visibility::Internal`; and `member_type_ref` and
+  `member_param_type_refs` give a type its own outermost nullability
+  from the member's `nullability` and `param_nullability` when the stub
+  states one (from Kotlin metadata or a nullability annotation), and the
+  class's `nullability_default` otherwise.
+- `TypeDecl::all_supertypes_resolved` checks the resolved superclass and
+  interface list separately against the source declaration or class-file
+  stub. An implicit superclass cannot account for an unresolved
+  interface. Local and anonymous classes track resolution in the body
+  that supplies their supertypes.
+- `member_polymorphic_signature` reads
+  `MemberStub::polymorphic_signature` for bytecode or evaluates the
+  shared `vlie_stubs::is_signature_polymorphic` predicate for source
+  declarations (declared directly in `java.lang.invoke.MethodHandle` or
+  `java.lang.invoke.VarHandle`, `native`, with a sole
+  `java.lang.Object[]` parameter, without checking
+  `@PolymorphicSignature` or `VARARGS`). Other providers return false.
+- `TypeDecl::eq` compares `type_index` and the declaration kind
+  structurally, leaving out only the member cache the kind determines,
+  so Salsa never backdates `type_decl` past a real declaration edit
+  (`REQ-7927`).
 
 ## Behaviour
 
-`TypeRef::Annotated` preserves type-use annotations through JVM projection. `@JvmWildcard` forces a wildcard in supported variant collection and comparable positions, and `@JvmSuppressWildcards` leaves the mapped argument unwrapped. Explicit Kotlin use-site variance remains part of the type.
+`TypeRef::Annotated` preserves type-use annotations through JVM
+projection. `@JvmWildcard` forces a wildcard in supported variant
+collection and comparable positions, and `@JvmSuppressWildcards` leaves
+the mapped argument unwrapped. Explicit Kotlin use-site variance remains
+part of the type.
 
-Only files marked `@file:JvmMultifileClass` share a source facade in the same package and compilation. Parameters of resolved value classes, including nested, imported and library classes, project to their underlying JVM types in unboxed positions. A source representation resolves in its declaring file. A type parameter erases to its first bound or Object. A `kotlin.Result` parameter alone unboxes without triggering name mangling, so `resumeWith` keeps its name. A member returning `Result` or taking another value class uses the complete descriptor, including `Result`, for its suffix. The Kotlin ABI suffix uses the first five MD5 digest bytes of the Kotlin signature encoded in URL-safe Base64 without padding. Methods and property accessors use the signature before erasure, including the receiver, context parameters and any setter value. An internal member's module suffix follows the value-class hash. An explicit `@JvmName` fixes the name without either suffix. `@JvmRecord` exposes primary constructor properties as Java record components with same-name accessors.
+Only files marked `@file:JvmMultifileClass` share a source facade in the
+same package and compilation. Parameters of resolved value classes,
+including nested, imported and library classes, project to their
+underlying JVM types in unboxed positions. A source representation
+resolves in its declaring file. A type parameter erases to its first
+bound or Object. A `kotlin.Result` parameter alone unboxes without
+triggering name mangling, so `resumeWith` keeps its name. A member
+returning `Result` or taking another value class uses the complete
+descriptor, including `Result`, for its suffix. The Kotlin ABI suffix
+uses the first five MD5 digest bytes of the Kotlin signature encoded in
+URL-safe Base64 without padding. Methods and property accessors use the
+signature before erasure, including the receiver, context parameters and
+any setter value. An internal member's module suffix follows the
+value-class hash. An explicit `@JvmName` fixes the name without either
+suffix. `@JvmRecord` exposes primary constructor properties as Java
+record components with same-name accessors.
 
-Class checks include value classes and interface checks include fun interfaces. Kotlin annotation classes implement `kotlin.Annotation` as an interface. The JVM projection supplies Java roots Object, Enum and Record for the corresponding Kotlin declarations.
+Class checks include value classes and interface checks include fun
+interfaces. Kotlin annotation classes implement `kotlin.Annotation` as
+an interface. The JVM projection supplies Java roots Object, Enum and
+Record for the corresponding Kotlin declarations.
 
-`TypeDecl::kotlin_member` exposes the Kotlin record associated with a bytecode member. `kotlin_return_type`, `kotlin_receiver_type`, `kotlin_value_parameters` and `kotlin_type_parameters` adapt the source signature for Kotlin calls while Java reads the JVM descriptor. The declaration adapter uses metadata for parameter defaults, modifiers and property relationships. `kotlin_member_constant` reads a compiled constant through its property metadata and linked JVM field so Kotlin consumers retain unsigned widths. `member_constant` reads the JVM field value. A class view carries its compilation platform. Non-JVM views exclude JDK classes and cannot fall back to a class copy found only on a JVM classpath. JVM projection accounts for internal module suffixes, accessor JVM names, extension and context parameters, synthetic visibility and declared exceptions.
+`TypeDecl::kotlin_member` exposes the Kotlin record associated with a
+bytecode member, and `TypeDecl::kotlin_class_info` exposes class-level
+metadata. The signature renderer uses the declaration model’s conversion
+functions for JVM and Kotlin metadata types. The metadata type adapter
+recovers suspend-function results from lowered continuation parameters
+and omits the continuation from the source-level function type.
+`jvm_member_is_vararg` exposes the bytecode member’s JVM variadic flag
+independently of Kotlin value parameters. `kotlin_return_type`,
+`kotlin_receiver_type`, `kotlin_context_parameter_types`,
+`kotlin_value_parameters` and `kotlin_type_parameters` adapt the source
+signature for Kotlin calls while Java reads the JVM descriptor. The
+declaration adapter uses metadata for parameter names, defaults, vararg
+positions, modifiers and property relationships. Kotlin constructor
+metadata supplies the same value-parameter records as function metadata.
+`kotlin_member_constant` reads a compiled constant through its property
+metadata and linked JVM field so Kotlin consumers retain unsigned
+widths. `member_constant` reads the JVM field value. A class view
+carries its compilation platform. Non-JVM views exclude JDK classes and
+cannot fall back to a class copy found only on a JVM classpath. JVM
+projection accounts for internal module suffixes, accessor JVM names,
+extension and context parameters, synthetic visibility and declared
+exceptions.
 
 ### Provider implementations
 
@@ -81,8 +183,17 @@ Class checks include value classes and interface checks include fun interfaces. 
 
 Notes on specific providers:
 
-- **`SourceFacadeDecl` vs. JVM facades:** `SourceFacadeDecl` serves only the declared view (Kotlin names, indexed by top-level item position in `ItemTree`, used by Kotlin resolution and `declared_member`). Java reads the synthetic facade class with JVM names from `jvm_projection` via `jvm_type_decl`.
-- **`DeclOrigin::BytecodeMethodTypeParams` copy retention:** Unlike `DeclOrigin::Bytecode` (which carries no archive identity), `BytecodeMethodTypeParams` retains `(jar_index, class_path, member_index)` because `member_index` indexes a single archive copy's member list; `method_type_param_owner` mints it from the copy that listed the method.
+- **`SourceFacadeDecl` vs. JVM facades:** `SourceFacadeDecl` serves only
+  the declared view (Kotlin names, indexed by top-level item position in
+  `ItemTree`, used by Kotlin resolution and `declared_member`). Java
+  reads the synthetic facade class with JVM names from `jvm_projection`
+  via `jvm_type_decl`.
+- **`DeclOrigin::BytecodeMethodTypeParams` copy retention:** Unlike
+  `DeclOrigin::Bytecode` (which carries no archive identity),
+  `BytecodeMethodTypeParams` retains
+  `(jar_index, class_path, member_index)` because `member_index` indexes
+  a single archive copy's member list; `method_type_param_owner` mints
+  it from the copy that listed the method.
 
 ### Declaration and visibility queries
 
@@ -108,60 +219,353 @@ Notes on specific providers:
 
 Key query invariants and contracts:
 
-- **`actual` identity across compilations.** `canonical_in_view(db, view, tid)` maps an `expect` class, or a class nested in one, to the nearest `actual` of the same name that the view's compilation sees and that a source set refining the `expect`'s declares (`REQ-2547`). The substitution applies wherever the platform one does, so a common signature that names the `expect` class and a platform file that names the `actual` agree. A common compilation sees no `actual` and keeps the `expect` class. An `actual typealias` supplies no class, and the name keeps the `expect` identity in every compilation. `expect_class_files`, private to `vlie-def`, lists the shared source sets' files that declare an `expect` class. It reads no item tree in a workspace without refinement edges.
-- **Platform identity across compilations.** javac searches the platform before the class path, which holds the output of other compilations. `canonical_in_view(db, view, tid)` maps a source declaration from another compilation to the bytecode identity of the same binary name in the reader's platform. It joins nested class names with a dollar sign for lookup. The identity comes from the selected class file's binary name, as a descriptor naming it resolves: the outermost `$`-separated prefix the reader's view holds as a class, then each member class below it, the path `declared_nested_type_id_in` gives. A source top-level `Box$Lid` and a source member class `Box.Lid` therefore read one platform class, and a patch holding `Box$Lid` without `Box` supplies the identity `classpath_type_id` gives `Box$Lid`. The selected archive must be the reader's module patch or a visible JDK archive. An ordinary dependency cannot replace source. At `--release N`, a class absent from the platform at `N` keeps its source identity (`REQ-7931`, `REQ-7932`).
-- **Source precedence.** The compiling source set keeps its own declarations. A patched source file and a module that declares `java.lang.Object` also keep their source identities. `compilation_of_file` uses the file's explicit compilation. Without one, it falls back to the assigned module's `main` compilation when the workspace records no compilations or the recorded table holds that `main`, and otherwise gives no compilation. `ClassViewKey::of_file` and `visible_types` both read it, so a file's lookups and its class view agree. A pooled read has no compilation and keeps source identities.
-- **Reading declarations.** `SourceTypeDecl::with_compilation` shares the file header and class item. The compilation participates in structural equality, while the shared derived member index does not (`REQ-7927`). Both the declared and JVM views resolve supertypes, class and method bounds, and concrete supertype arguments in their lexical scope and apply the reader's platform identity. Supertype argument lookup compares the resolved supertype in that same view.
-- **Signature types.** Inference resolves written types with the declaring file's imports and class path. A common declaration's signature therefore names only what the common source set's class path holds, in a platform compilation too. Where only the platform source set depends on a library, a common signature that names one of its classes has an unknown type in every compilation, and a member access on it reports nothing. The platform source set's own signatures resolve the library. `canonicalize_type_in_view` applies the reader's platform identities throughout the resulting type, including type arguments, enclosing types, array elements, function types, and intersection bounds. It reuses unchanged types. This applies to constructor and method parameters, results, throws clauses, field and record component types, and override checks. `vlie_infer::inferred_member_return_type` applies it to the type a Kotlin expression body infers for a function with no written result, after any projection to the Java view, so another compilation's `fun echo(x: MessageInfo) = x` returns the reader's platform `MessageInfo` as its parameter does. The Kotlin and Java semantic checks that compare a written type of another declaration, such as an overridden result, an overridden property's type, a type parameter's bound or an opt-in marker, read it with `resolve_type_ref_in_class_in` and the checked file's view, so an `expect` class in a common signature is the `actual` the file sees.
-- **Cost.** `platform_shadowable_files`, private to `vlie-def`, indexes files declaring a top-level class also present in a JDK or patch archive, and files declaring a member class whose binary name a patch archive holds, even without its top-level class. A JDK holds every class enclosing a class it holds, so its member classes need no separate scan. When it and `expect_class_files` are both empty, `has_reader_dependent_sources` is false, which skips type traversal and per-compilation substitution queries. Only classes from candidate files need a memoized platform lookup.
+- **`actual` identity across compilations.**
+  `canonical_in_view(db, view, tid)` maps an `expect` class, or a class
+  nested in one, to the nearest `actual` of the same name that the
+  view's compilation sees and that a source set refining the `expect`'s
+  declares (`REQ-2547`). The substitution applies wherever the platform
+  one does, so a common signature that names the `expect` class and a
+  platform file that names the `actual` agree. A common compilation sees
+  no `actual` and keeps the `expect` class. An `actual typealias`
+  supplies no class, and the name keeps the `expect` identity in every
+  compilation. `expect_class_files`, private to `vlie-def`, lists the
+  shared source sets' files that declare an `expect` class. It reads no
+  item tree in a workspace without refinement edges.
+- **Platform identity across compilations.** javac searches the platform
+  before the class path, which holds the output of other compilations.
+  `canonical_in_view(db, view, tid)` maps a source declaration from
+  another compilation to the bytecode identity of the same binary name
+  in the reader's platform. It joins nested class names with a dollar
+  sign for lookup. The identity comes from the selected class file's
+  binary name, as a descriptor naming it resolves: the outermost
+  `$`-separated prefix the reader's view holds as a class, then each
+  member class below it, the path `declared_nested_type_id_in` gives. A
+  source top-level `Box$Lid` and a source member class `Box.Lid`
+  therefore read one platform class, and a patch holding `Box$Lid`
+  without `Box` supplies the identity `classpath_type_id` gives
+  `Box$Lid`. The selected archive must be the reader's module patch or a
+  visible JDK archive. An ordinary dependency cannot replace source. At
+  `--release N`, a class absent from the platform at `N` keeps its
+  source identity (`REQ-7931`, `REQ-7932`).
+- **Source precedence.** The compiling source set keeps its own
+  declarations. A patched source file and a module that declares
+  `java.lang.Object` also keep their source identities.
+  `compilation_of_file` uses the file's explicit compilation. Without
+  one, it falls back to the assigned module's `main` compilation when
+  the workspace records no compilations or the recorded table holds that
+  `main`, and otherwise gives no compilation. `ClassViewKey::of_file`
+  and `visible_types` both read it, so a file's lookups and its class
+  view agree. A pooled read has no compilation and keeps source
+  identities.
+- **Reading declarations.** `SourceTypeDecl::with_compilation` shares
+  the file header and class item. The compilation participates in
+  structural equality, while the shared derived member index does not
+  (`REQ-7927`). Both the declared and JVM views resolve supertypes,
+  class and method bounds, and concrete supertype arguments in their
+  lexical scope and apply the reader's platform identity. Supertype
+  argument lookup compares the resolved supertype in that same view.
+- **Signature types.** Inference resolves written types with the
+  declaring file's imports and class path. A common declaration's
+  signature therefore names only what the common source set's class path
+  holds, in a platform compilation too. Where only the platform source
+  set depends on a library, a common signature that names one of its
+  classes has an unknown type in every compilation, and a member access
+  on it reports nothing. The platform source set's own signatures
+  resolve the library. `canonicalize_type_in_view` applies the reader's
+  platform identities throughout the resulting type, including type
+  arguments, enclosing types, array elements, function types, and
+  intersection bounds. It reuses unchanged types. This applies to
+  constructor and method parameters, results, throws clauses, field and
+  record component types, and override checks.
+  `vlie_infer::inferred_member_return_type` applies it to the type a
+  Kotlin expression body infers for a function with no written result,
+  after any projection to the Java view, so another compilation's
+  `fun echo(x: MessageInfo) = x` returns the reader's platform
+  `MessageInfo` as its parameter does. The Kotlin and Java semantic
+  checks that compare a written type of another declaration, such as an
+  overridden result, an overridden property's type, a type parameter's
+  bound or an opt-in marker, read it with `resolve_type_ref_in_class_in`
+  and the checked file's view, so an `expect` class in a common
+  signature is the `actual` the file sees.
+- **Cost.** `platform_shadowable_files`, private to `vlie-def`, indexes
+  files declaring a top-level class also present in a JDK or patch
+  archive, and files declaring a member class whose binary name a patch
+  archive holds, even without its top-level class. A JDK holds every
+  class enclosing a class it holds, so its member classes need no
+  separate scan. When it and `expect_class_files` are both empty,
+  `has_reader_dependent_sources` is false, which skips type traversal
+  and per-compilation substitution queries. Only classes from candidate
+  files need a memoized platform lookup.
 
-- `compilation_sees` shares the file-to-file compilation visibility predicate with editor consumers. The asking file sees as the compilation its class view reads through: its own, else its module's `main`, else the whole workspace. `class_copy_decl_of` reads a bytecode provider from a specific archive copy. `source_package_members` finds the functions and properties, extensions included, that Kotlin source declares in a package under a name and that the requesting file's compilation sees. `source_facade` reads the per-file `indexed_file_types` projection (`SPC-0120`), so a body edit leaves the tables that join many files' facades valid.
-- **Lazy classpath and JDK resolution:** `workspace_type_index` holds source types and Kotlin source facades only, while JDK (`lib/modules`, `rt.jar`, or per-compilation `lib/ct.sym` at `--release N`) and dependency JAR types from `.vlie/project.json` are interned on demand via `classpath_type_id` (`REQ-8666`, `REQ-8667`, `REQ-9773`, `REQ-9775`).
-- **Package enumeration:** `ScopedTypeIndex::types_in_package` merges source names with top-level classpath names in the package, then resolves each name from the requesting file's view. The same source precedence and release selection apply to enumeration and individual lookups.
-- **Shared index with memoized module visibility:** `workspace_type_index` stores all module declarations under `(package, name)`. For disk scans, a missing entry in `ModuleAssignments` identifies catch-all files, whose declarations only fill vacant slots. Module declarations participate even with an incomplete dependency classpath. Filtering a single-winner global map loses shadow candidates from dependent modules, while per-module indexes duplicate shared dependencies; storing each declaration once in `workspace_type_index` and filtering/ranking via memoized `module_visibility(db, assignments)` keeps lookup to one hash probe per candidate.
-- **Ranking and non-transitivity:** A module's own declarations rank `0`, followed by direct `module_deps` in project-model/classpath order without closing transitively over a dependency's private `implementation` edges (Maven and Gradle resolved classpaths already include exported transitive dependencies). Modules with unknown edges rank last (`u32::MAX`) and preserve two-pass catch-all ordering from `workspace_type_index`.
-- **View-scoped member indices:** A member index belongs to the `SourceView` that produced it. Cross-view readers (editor services and `DeclOrigin::MethodTypeParams`) map projected JVM member indices back to Kotlin declarations via `JvmProjection::kotlin_decl` through `declared_member` and `declared_member_loc`.
-- **Facade-only classpath package lookup:** `classpath_package_member` restricts matches strictly to Kotlin file facades (`is_kotlin_file_facade`, `@Metadata` container kind `k` in `{2, 4, 5}`, including `-Xmultifile-parts-inherit` `k = 5` parts where `kotlin-stdlib` places `apply`, `let`, and `run`) so ordinary Java `public static` methods in star-imported or implicitly imported packages never answer unqualified Kotlin calls (`REQ-2516`).
-- The facade index retains overloads in classpath order within each name. `classpath_package_member` returns the first match. `classpath_package_members` returns the whole range for named and on-demand imports.
-- **Transitive supertype closure:** Parameterized supertype closure is provided by `vlie_infer::supertypes::parameterized_supertypes` / `supertypes_in_view` (Salsa-tracked, view-scoped via `ClassViewKey` with `view_matters` pooling and cycle recovery).
+- `compilation_sees` shares the file-to-file compilation visibility
+  predicate with editor consumers. The asking file sees as the
+  compilation its class view reads through: its own, else its module's
+  `main`, else the whole workspace. `class_copy_decl_of` reads a
+  bytecode provider from a specific archive copy.
+  `source_package_members` finds the functions and properties,
+  extensions included, that Kotlin source declares in a package under a
+  name and that the requesting file's compilation sees. `source_facade`
+  reads the per-file `indexed_file_types` projection (`SPC-0120`), so a
+  body edit leaves the tables that join many files' facades valid.
+- **Lazy classpath and JDK resolution:** `workspace_type_index` holds
+  source types and Kotlin source facades only, while JDK (`lib/modules`,
+  `rt.jar`, or per-compilation `lib/ct.sym` at `--release N`) and
+  dependency JAR types from `.vlie/project.json` are interned on demand
+  via `classpath_type_id` (`REQ-8666`, `REQ-8667`, `REQ-9773`,
+  `REQ-9775`).
+- **Package enumeration:** `ScopedTypeIndex::types_in_package` merges
+  source names with top-level classpath names in the package, then
+  resolves each name from the requesting file's view. The same source
+  precedence and release selection apply to enumeration and individual
+  lookups.
+- **Shared index with memoized module visibility:**
+  `workspace_type_index` stores all module declarations under
+  `(package, name)`. For disk scans, a missing entry in
+  `ModuleAssignments` identifies catch-all files, whose declarations
+  only fill vacant slots. Module declarations participate even with an
+  incomplete dependency classpath. Filtering a single-winner global map
+  loses shadow candidates from dependent modules, while per-module
+  indexes duplicate shared dependencies; storing each declaration once
+  in `workspace_type_index` and filtering/ranking via memoized
+  `module_visibility(db, assignments)` keeps lookup to one hash probe
+  per candidate.
+- **Ranking and non-transitivity:** A module's own declarations rank
+  `0`, followed by direct `module_deps` in project-model/classpath order
+  without closing transitively over a dependency's private
+  `implementation` edges (Maven and Gradle resolved classpaths already
+  include exported transitive dependencies). Modules with unknown edges
+  rank last (`u32::MAX`) and preserve two-pass catch-all ordering from
+  `workspace_type_index`.
+- **View-scoped member indices:** A member index belongs to the
+  `SourceView` that produced it. Cross-view readers (editor services and
+  `DeclOrigin::MethodTypeParams`) map projected JVM member indices back
+  to Kotlin declarations via `JvmProjection::kotlin_decl` through
+  `declared_member` and `declared_member_loc`.
+- **Facade-only classpath package lookup:** `classpath_package_member`
+  restricts matches strictly to Kotlin file facades
+  (`is_kotlin_file_facade`, `@Metadata` container kind `k` in
+  `{2, 4, 5}`, including `-Xmultifile-parts-inherit` `k = 5` parts where
+  `kotlin-stdlib` places `apply`, `let`, and `run`) so ordinary Java
+  `public static` methods in star-imported or implicitly imported
+  packages never answer unqualified Kotlin calls (`REQ-2516`).
+- The facade index retains overloads in classpath order within each
+  name. `classpath_package_member` returns the first match.
+  `classpath_package_members` returns the whole range for named and
+  on-demand imports.
+- **Transitive supertype closure:** Parameterized supertype closure is
+  provided by `vlie_infer::supertypes::parameterized_supertypes` /
+  `supertypes_in_view` (Salsa-tracked, view-scoped via `ClassViewKey`
+  with `view_matters` pooling and cycle recovery).
 
 ### JVM name projection (`jvm_names.rs`)
 
-Alongside `jvm_projection.rs`, `crates/vlie-def/src/jvm_names.rs` computes the JVM names under which Java code sees Kotlin declarations (`JvmName`, `JvmNameKind`, `Container`, `facade_class`, `property`, `function`, `class`, and `library_property`) and maps Java accessor names back to Kotlin property names (`kotlin_property_of_java_accessor`, `kotlin_property_of_java_getter`):
+Alongside `jvm_projection.rs`, `crates/vlie-def/src/jvm_names.rs`
+computes the JVM names under which Java code sees Kotlin declarations
+(`JvmName`, `JvmNameKind`, `Container`, `facade_class`, `property`,
+`function`, `class`, and `library_property`) and maps Java accessor
+names back to Kotlin property names (`kotlin_property_of_java_accessor`,
+`kotlin_property_of_java_getter`):
 
-- **Design rationale:** JVM names are projected from source `ItemTree`s and bytecode `@Metadata` rather than indexing compiled workspace bytecode (which requires a build and goes stale between builds) or computing names only inside find references (which prevents word-filter pre-screening).
-- **Invariants:** `jvm_names` omits the `$module` suffix on Kotlin `internal` members because `jvm_projection` supplies the compilation-specific suffix and the word index uses prefix matching and marks names fixed by `@JvmName` or `@file:JvmName` with `pinned = true` so cross-language rename leaves them unchanged.
+- **Design rationale:** JVM names are projected from source `ItemTree`s
+  and bytecode `@Metadata` rather than indexing compiled workspace
+  bytecode (which requires a build and goes stale between builds) or
+  computing names only inside find references (which prevents
+  word-filter pre-screening).
+- **Invariants:** `jvm_names` omits the `$module` suffix on Kotlin
+  `internal` members because `jvm_projection` supplies the
+  compilation-specific suffix and the word index uses prefix matching
+  and marks names fixed by `@JvmName` or `@file:JvmName` with
+  `pinned = true` so cross-language rename leaves them unchanged.
 
 ### Companion objects
 
-When a call or property read follows a bare Kotlin class name (such as `Result.success(x)`), lookup hops to the companion first via `vlie_def::companion_type_id`, which reads `DeclProvider::companion_object_name` (from the `ItemTree`'s nested `CompanionObject` for source or `@Metadata`'s `ProtoBuf.Class.companion_object_name` field 4 for bytecode) and resolves the ordinary nested type under that name via `declared_nested_type_id` (`REQ-3009`).
+When a call or property read follows a bare Kotlin class name (such as
+`Result.success(x)`), lookup hops to the companion first via
+`vlie_def::companion_type_id`, which reads
+`DeclProvider::companion_object_name` (from the `ItemTree`'s nested
+`CompanionObject` for source or `@Metadata`'s
+`ProtoBuf.Class.companion_object_name` field 4 for bytecode) and
+resolves the ordinary nested type under that name via
+`declared_nested_type_id` (`REQ-3009`).
 
-- **Uniform name-based lookup rationale:** Resolving a companion by simple name works uniformly across source and bytecode, whereas an `ItemTree`-only `u32` index accessor cannot answer for bytecode classes. Because a companion's members live on the companion type (JVM `Outer$Companion`) rather than on `Outer`—including `@InlineOnly` companion members like `kotlin.Result.Companion.success` emitted `private` on `Outer$Companion` and reconciled by metadata enrichment—name-based nested-type lookup handles both uniformly.
-- **Unnamed companions:** Recording an unnamed source `companion object` as `Companion` (never `None`) during extraction (`REQ-3010`) matches Kotlin's implicit source name (`Outer.Companion`) and compiled JVM nested class (`Outer$Companion`), keeping it reachable by nested-type lookup and `TypeId` minting.
-- **Companion facts:** `DeclProvider::companion_fact` returns `CompanionFact::Declared(name)`, `CompanionFact::Absent`, or `CompanionFact::Unknown`. A source declaration (item tree) and a bytecode declaration with Kotlin metadata answer `Declared` or `Absent`; a builtin answers from its table (`Byte`, `Short`, `Int`, `Long`, `Float`, `Double`, `Char`, `Boolean`, `String`, and `Enum` have a `Companion`). A readable class file with no `@Metadata` is a Java class and answers `Absent`; a class file javac cannot read, a class whose `@Metadata` failed to decode (`KotlinClassInfo::metadata_undecoded`), and every declaration that cannot carry Kotlin facts answer `Unknown`, so a caller concludes a missing companion only from `Absent` (`REQ-9947`).
-- **Cost and metadata dependency:** Each companion hop pays a `companion_object_name` read plus nested-type resolution rather than a stored link, and bytecode companion lookup depends on `@Metadata` carrying `ProtoBuf.Class.companion_object_name` matching the compiled nested class name.
+- **Uniform name-based lookup rationale:** Resolving a companion by
+  simple name works uniformly across source and bytecode, whereas an
+  `ItemTree`-only `u32` index accessor cannot answer for bytecode
+  classes. Because a companion's members live on the companion type (JVM
+  `Outer$Companion`) rather than on `Outer`—including `@InlineOnly`
+  companion members like `kotlin.Result.Companion.success` emitted
+  `private` on `Outer$Companion` and reconciled by metadata
+  enrichment—name-based nested-type lookup handles both uniformly.
+- **Unnamed companions:** Recording an unnamed source `companion object`
+  as `Companion` (never `None`) during extraction (`REQ-3010`) matches
+  Kotlin's implicit source name (`Outer.Companion`) and compiled JVM
+  nested class (`Outer$Companion`), keeping it reachable by nested-type
+  lookup and `TypeId` minting.
+- **Companion facts:** `DeclProvider::companion_fact` returns
+  `CompanionFact::Declared(name)`, `CompanionFact::Absent`, or
+  `CompanionFact::Unknown`. A source declaration (item tree) and a
+  bytecode declaration with Kotlin metadata answer `Declared` or
+  `Absent`; a builtin answers from its table (`Byte`, `Short`, `Int`,
+  `Long`, `Float`, `Double`, `Char`, `Boolean`, `String`, and `Enum`
+  have a `Companion`). A readable class file with no `@Metadata` is a
+  Java class and answers `Absent`; a class file javac cannot read, a
+  class whose `@Metadata` failed to decode
+  (`KotlinClassInfo::metadata_undecoded`), and every declaration that
+  cannot carry Kotlin facts answer `Unknown`, so a caller concludes a
+  missing companion only from `Absent` (`REQ-9947`).
+- **Cost and metadata dependency:** Each companion hop pays a
+  `companion_object_name` read plus nested-type resolution rather than a
+  stored link, and bytecode companion lookup depends on `@Metadata`
+  carrying `ProtoBuf.Class.companion_object_name` matching the compiled
+  nested class name.
 
 ### Local and anonymous classes
 
-Because `vlie-def` sits below `vlie-hir` and `vlie-resolve` in the crate DAG (`ItemTree` never descends into function bodies, and `DeclProvider` has no `FileImportMap`), `type_decl` returns `ErrorDecl` for `DeclOrigin::Local`, `DeclOrigin::Anonymous`, and `DeclOrigin::InnerMethodTypeParams`. Lowering (`vlie-hir`) records `LocalClassInfo` and `AnonymousClassInfo` on `Body` using unresolved `TypeRef`s—never storing resolved `Type<'db>` values across Salsa query boundaries (`REQ-3015`)—and semantic lookup routes through `vlie_hir::local_anon_lookup`, `vlie_infer::supertypes::{local_supertypes, anonymous_supertypes}`, and `vlie_infer::walk::resolve::enclosing_class_type`:
+Because `vlie-def` sits below `vlie-hir` and `vlie-resolve` in the crate
+DAG (`ItemTree` never descends into function bodies, and `DeclProvider`
+has no `FileImportMap`), `type_decl` returns `ErrorDecl` for
+`DeclOrigin::Local`, `DeclOrigin::Anonymous`, and
+`DeclOrigin::InnerMethodTypeParams`. Lowering (`vlie-hir`) records
+`LocalClassInfo` and `AnonymousClassInfo` on `Body` using unresolved
+`TypeRef`s—never storing resolved `Type<'db>` values across Salsa query
+boundaries (`REQ-3015`)—and semantic lookup routes through
+`vlie_hir::local_anon_lookup`,
+`vlie_infer::supertypes::{local_supertypes, anonymous_supertypes}`, and
+`vlie_infer::walk::resolve::enclosing_class_type`:
 
-- **Whole-class and body member extraction (`REQ-3014`, `REQ-5721`):** Java local-class member lookup uses whole-class re-extraction (`local_class_item` -> `vlie_def::class_item_from_node` -> `java::class::collect_class`) rather than per-method `CstPtr` lookup (`LocalClassInfo::methods`), a `CstPtr`-with-fallback split, or duplicating `synthesize_record_members`/`synthesize_enum_members` in `vlie-hir`. Synthesized members (record component accessors, canonical constructor, enum `values`/`valueOf`) have no `METHOD_DECL` CST node for a `CstPtr` list to hold; a fallback split entrenches two disagreeing mechanisms; and whole-class extraction keeps synthesis in one collector while exposing real parameter types for overload resolution. `anonymous_class_members` extracts the body of a Java anonymous class via `vlie_def::java_anonymous_class_members` and the body of a Kotlin object expression via `vlie_def::kotlin_object_literal_members`, which reads it as an `object` declaration's body, and `local_or_anon_members`, `local_or_anon_methods`, `local_or_anon_member_method`, `local_or_anon_member_field`, and `local_field_type_ref` expose members in collector index order. `local_class_item` and `local_or_anon_members` are plain helpers (not standalone Salsa queries) that re-run the collector over one class body behind the already-memoized `full_cst` and `function_body` queries (cost proportional to one class body per lookup), and no second `CstPtr`-based lookup mechanism exists beside them.
-- **Inner-method type parameters and helper alignment:** `vlie_hir::local_anon_lookup` exposes `body_class_type_id`, `inner_method_owner_class`, `inner_method_type_params`, and `inner_method_member` for `DeclOrigin::InnerMethodTypeParams`. `inner_method_member` maps HIR's `InnerMember::Method` position to the collector slot in `local_or_anon_members` by document-order `(name, is_constructor)` ordinal, relying on synthesized members being appended after declared ones.
-- **Type parameters and supertype substitution (`REQ-3011`, `REQ-3016`, `REQ-3017`):** `LocalClassInfo::type_params` stores full `Box<[TypeParam]>` (not bare names) so declared bounds are available for `check_type_param_against` and the declared-bound fallback, avoiding CST re-parsing on every supertype step inside `parameterized_supertypes`. Consumers read class and inner-method type parameters uniformly through `vlie_hir::class_type_params(db, view, tid)`. `supertypes::local_supertypes` resolves `superclass`/`interfaces` in the enclosing scopes with the local class's own parameters bound to `TypeKind::TypeParam { owner: tid, index }` first and substitutes afterward via `substitute_owner_type_params(db, owner, ty, solved, on_missing = None)` rather than substituting eagerly during resolution, preserving unsubstituted `TypeParam` identity where needed (completion, `this`-typing) without duplicating resolver entry points and leaving unsupplied parameters in place for raw local types (`REQ-3016`). `substitute_owner_type_params` in `crates/vlie-infer/src/context.rs` is the single `db`-level substitution walk shared across method type parameters (`Some(Error)`), class type parameters (`Some(Object)`), and local-class supertypes (`None`) (`REQ-3017`).
-- **Member types of local and anonymous classes (`REQ-3012`, `REQ-3013`):** Member types declared inside a local or anonymous class are stored as sibling `LocalClassInfo` entries carrying `parent_local_index` or `parent_anonymous_index`. Keeping them as sibling entries preserves `vlie-salsa`'s `DeclOrigin::Local` shape without introducing a separate `DeclOrigin::LocalNested` variant across every matching crate, letting `class_item_from_node`, `local_or_anon_method_item`, `local_field_type_ref`, and `local_supertypes` key directly on `declaration_site` and `local_index`.
-- **Mandatory filter invariant:** Because parent linkage is data rather than tree structure, every consumer scanning `Body::local_classes` by simple name in a method body must filter `parent_local_index.is_none && parent_anonymous_index.is_none` (JLS 8.1.3), and member-type lookup must go through `local_member_type_index`, `anonymous_member_type_index`, or `local_or_anon_member_type`.
-- **Canonical `TypeId` invariant:** Every `DeclOrigin::Local` `TypeId` producer must mint through `vlie_hir::local_class_type_id` so `(origin, FqName)` agrees everywhere (`Outer.Inner`).
-- **Invalidation cost:** Adding or removing a nested local class shifts `local_index` values in that body, invalidating downstream queries keyed by `DeclOrigin::Local`.
-- **Diamond and qualified anonymous creations (`REQ-5723`):** `AnonymousClassInfo` records `diamond` (`new Out<> {}`, inferred supertype arguments vs. raw `new Out {}`) and `qualified` (`outer.new Inner {}`). For a qualified creation, the creating body's inference stores the resolved supertype in `InferenceResult::anonymous_supertypes` with nullness stripped (`with_nullability_stripped`), matching how written supertype clauses resolve. When `AnonymousClassInfo::qualified` is set, `anonymous_clause_supertypes` reads only `InferenceResult::anonymous_supertypes` (falling back to `Object` when unrecorded) and never resolves `base_type` in the lexical scope where the creation is written. A qualified `Expr::NewAnonymous` types as the resolved member class type rather than the anonymous class `TypeId` because the creation's own walk reads supertypes before the creating body records them.
-- **Lexical signature scope chain:** Types in signatures of local or anonymous class members resolve innermost-first (`supertypes::body_class_scope_name` / `resolve_body_class_signature_type`) across the local class itself, enclosing local/anonymous classes and their inherited member types, enclosing method type parameters, and enclosing named classes via `LocalTypeLookup`. A name written in a body names a local class from its declaration to the end of the innermost block that holds the declaration (`BodySites::local_class_scope`), in both languages.
-- **Layering trade-off:** Vlie carries three supertype paths (`DeclProvider`, `local_supertypes`, `anonymous_supertypes`) and the sibling `LocalClassInfo` list because `vlie-def` sits below `vlie-hir` and lacks `FileImportMap`. `LocalClassInfo` records the local classes of Java and Kotlin bodies.
+- **Whole-class and body member extraction (`REQ-3014`, `REQ-5721`):**
+  Java local-class member lookup uses whole-class re-extraction
+  (`local_class_item` -> `vlie_def::class_item_from_node` ->
+  `java::class::collect_class`) rather than per-method `CstPtr` lookup
+  (`LocalClassInfo::methods`), a `CstPtr`-with-fallback split, or
+  duplicating `synthesize_record_members`/`synthesize_enum_members` in
+  `vlie-hir`. Synthesized members (record component accessors, canonical
+  constructor, enum `values`/`valueOf`) have no `METHOD_DECL` CST node
+  for a `CstPtr` list to hold; a fallback split entrenches two
+  disagreeing mechanisms; and whole-class extraction keeps synthesis in
+  one collector while exposing real parameter types for overload
+  resolution. `anonymous_class_members` extracts the body of a Java
+  anonymous class via `vlie_def::java_anonymous_class_members` and the
+  body of a Kotlin object expression via
+  `vlie_def::kotlin_object_literal_members`, which reads it as an
+  `object` declaration's body, and `local_or_anon_members`,
+  `local_or_anon_methods`, `local_or_anon_member_method`,
+  `local_or_anon_member_field`, and `local_field_type_ref` expose
+  members in collector index order. `local_class_item` and
+  `local_or_anon_members` are plain helpers (not standalone Salsa
+  queries) that re-run the collector over one class body behind the
+  already-memoized `full_cst` and `function_body` queries (cost
+  proportional to one class body per lookup), and no second
+  `CstPtr`-based lookup mechanism exists beside them.
+- **Inner-method type parameters and helper alignment:**
+  `vlie_hir::local_anon_lookup` exposes `body_class_type_id`,
+  `inner_method_owner_class`, `inner_method_type_params`, and
+  `inner_method_member` for `DeclOrigin::InnerMethodTypeParams`.
+  `inner_method_member` maps HIR's `InnerMember::Method` position to the
+  collector slot in `local_or_anon_members` by document-order
+  `(name, is_constructor)` ordinal, relying on synthesized members being
+  appended after declared ones.
+- **Type parameters and supertype substitution (`REQ-3011`, `REQ-3016`,
+  `REQ-3017`):** `LocalClassInfo::type_params` stores full
+  `Box<[TypeParam]>` (not bare names) so declared bounds are available
+  for `check_type_param_against` and the declared-bound fallback,
+  avoiding CST re-parsing on every supertype step inside
+  `parameterized_supertypes`. Consumers read class and inner-method type
+  parameters uniformly through
+  `vlie_hir::class_type_params(db, view, tid)`.
+  `supertypes::local_supertypes` resolves `superclass`/`interfaces` in
+  the enclosing scopes with the local class's own parameters bound to
+  `TypeKind::TypeParam { owner: tid, index }` first and substitutes
+  afterward via
+  `substitute_owner_type_params(db, owner, ty, solved, on_missing = None)`
+  rather than substituting eagerly during resolution, preserving
+  unsubstituted `TypeParam` identity where needed (completion,
+  `this`-typing) without duplicating resolver entry points and leaving
+  unsupplied parameters in place for raw local types (`REQ-3016`).
+  `substitute_owner_type_params` in `crates/vlie-infer/src/context.rs`
+  is the single `db`-level substitution walk shared across method type
+  parameters (`Some(Error)`), class type parameters (`Some(Object)`),
+  and local-class supertypes (`None`) (`REQ-3017`).
+- **Member types of local and anonymous classes (`REQ-3012`,
+  `REQ-3013`):** Member types declared inside a local or anonymous class
+  are stored as sibling `LocalClassInfo` entries carrying
+  `parent_local_index` or `parent_anonymous_index`. Keeping them as
+  sibling entries preserves `vlie-salsa`'s `DeclOrigin::Local` shape
+  without introducing a separate `DeclOrigin::LocalNested` variant
+  across every matching crate, letting `class_item_from_node`,
+  `local_or_anon_method_item`, `local_field_type_ref`, and
+  `local_supertypes` key directly on `declaration_site` and
+  `local_index`.
+- **Mandatory filter invariant:** Because parent linkage is data rather
+  than tree structure, every consumer scanning `Body::local_classes` by
+  simple name in a method body must filter
+  `parent_local_index.is_none && parent_anonymous_index.is_none` (JLS
+  8.1.3), and member-type lookup must go through
+  `local_member_type_index`, `anonymous_member_type_index`, or
+  `local_or_anon_member_type`.
+- **Canonical `TypeId` invariant:** Every `DeclOrigin::Local` `TypeId`
+  producer must mint through `vlie_hir::local_class_type_id` so
+  `(origin, FqName)` agrees everywhere (`Outer.Inner`).
+- **Invalidation cost:** Adding or removing a nested local class shifts
+  `local_index` values in that body, invalidating downstream queries
+  keyed by `DeclOrigin::Local`.
+- **Diamond and qualified anonymous creations (`REQ-5723`):**
+  `AnonymousClassInfo` records `diamond` (`new Out<> {}`, inferred
+  supertype arguments vs. raw `new Out {}`) and `qualified`
+  (`outer.new Inner {}`). For a qualified creation, the creating body's
+  inference stores the resolved supertype in
+  `InferenceResult::anonymous_supertypes` with nullness stripped
+  (`with_nullability_stripped`), matching how written supertype clauses
+  resolve. When `AnonymousClassInfo::qualified` is set,
+  `anonymous_clause_supertypes` reads only
+  `InferenceResult::anonymous_supertypes` (falling back to `Object` when
+  unrecorded) and never resolves `base_type` in the lexical scope where
+  the creation is written. A qualified `Expr::NewAnonymous` types as the
+  resolved member class type rather than the anonymous class `TypeId`
+  because the creation's own walk reads supertypes before the creating
+  body records them.
+- **Lexical signature scope chain:** Types in signatures of local or
+  anonymous class members resolve innermost-first
+  (`supertypes::body_class_scope_name` /
+  `resolve_body_class_signature_type`) across the local class itself,
+  enclosing local/anonymous classes and their inherited member types,
+  enclosing method type parameters, and enclosing named classes via
+  `LocalTypeLookup`. A name written in a body names a local class from
+  its declaration to the end of the innermost block that holds the
+  declaration (`BodySites::local_class_scope`), in both languages.
+- **Layering trade-off:** Vlie carries three supertype paths
+  (`DeclProvider`, `local_supertypes`, `anonymous_supertypes`) and the
+  sibling `LocalClassInfo` list because `vlie-def` sits below `vlie-hir`
+  and lacks `FileImportMap`. `LocalClassInfo` records the local classes
+  of Java and Kotlin bodies.
 
 ### Unified local and anonymous class call resolution
 
-While `type_decl` returns `ErrorDecl` for `DeclOrigin::Local` and `DeclOrigin::Anonymous`, Java calls on local and anonymous classes participate in the same single-pass `CallSelection`: `receiver_call_candidates` (`walk/call.rs`) gathers methods from `vlie_hir::local_or_anon_methods` followed by non-overridden supertype methods and selects via `select_through_receiver`. Kotlin calls use `kotlin_call::receiver_members` and `type_selected_member`.
+While `type_decl` returns `ErrorDecl` for `DeclOrigin::Local` and
+`DeclOrigin::Anonymous`, Java calls on local and anonymous classes
+participate in the same single-pass `CallSelection`:
+`receiver_call_candidates` (`walk/call.rs`) gathers methods from
+`vlie_hir::local_or_anon_methods` followed by non-overridden supertype
+methods and selects via `select_through_receiver`. Kotlin calls use
+`kotlin_call::receiver_members` and `type_selected_member`.
 
 ## Failure paths
 
-- Any `TypeId` with an unhandled `DeclOrigin` (including `Local`, `Anonymous`, `InnerMethodTypeParams`), a missing `FileId`, a missing class path, or an unparseable classpath stub resolves to `TypeDecl::error(0)` (`ErrorDecl`).
-- Override checking (`vlie-analysis/src/semantic/java/inheritance.rs`, `vlie-infer/src/abstract_members.rs`), field access (`vlie-infer/src/walk/resolve.rs`), deprecation, name resolution, and `vlie-service::implementation` route through `vlie_hir::local_or_anon_members` and `local_or_anon_methods`; `vlie-service` IDE callers that consult only `type_decl` (`hover.rs`, `navigation.rs`, `signature.rs`, `hierarchy.rs`, `rename.rs`, `references.rs`) see zero declared members on local and anonymous classes.
-- `DeclProvider::superclass` and `DeclProvider::interfaces` resolve `TypeRef`s inside `vlie-def` without `vlie-resolve`'s `FileImportMap`; supertypes referenced solely through explicit or star imports can be missed when queried through `DeclProvider` directly rather than through import-aware resolution.
+- Any `TypeId` with an unhandled `DeclOrigin` (including `Local`,
+  `Anonymous`, `InnerMethodTypeParams`), a missing `FileId`, a missing
+  class path, or an unparseable classpath stub resolves to
+  `TypeDecl::error(0)` (`ErrorDecl`).
+- Override checking (`vlie-analysis/src/semantic/java/inheritance.rs`,
+  `vlie-infer/src/abstract_members.rs`), field access
+  (`vlie-infer/src/walk/resolve.rs`), deprecation, name resolution, and
+  `vlie-service::implementation` route through
+  `vlie_hir::local_or_anon_members` and `local_or_anon_methods`; IDE
+  callers that consult only `type_decl` see zero declared members on
+  local and anonymous classes. Navigation, references, implementation,
+  and rename read anonymous methods and properties through the HIR body
+  member collector and map member indices to their source declarations.
+- `DeclProvider::superclass` and `DeclProvider::interfaces` resolve
+  `TypeRef`s inside `vlie-def` without `vlie-resolve`'s `FileImportMap`;
+  supertypes referenced solely through explicit or star imports can be
+  missed when queried through `DeclProvider` directly rather than
+  through import-aware resolution.

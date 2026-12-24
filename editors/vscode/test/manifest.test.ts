@@ -23,7 +23,10 @@ interface Manifest {
     configurationDefaults: Record<string, Record<string, unknown>>;
     commands: { command: string }[];
     menus: { commandPalette: { command: string; when: string }[] };
-    configuration: { title: string; properties: Record<string, { type: string }> }[];
+    configuration: {
+      title: string;
+      properties: Record<string, { type: string; description?: string }>;
+    }[];
   };
 }
 
@@ -206,5 +209,14 @@ describe("hiding one language (REQ-0919)", () => {
     ) as Record<string, { type: string; default?: unknown }>;
     expect(properties["vlie.java.enabled"]).toMatchObject({ type: "boolean", default: true });
     expect(properties["vlie.kotlin.enabled"]).toMatchObject({ type: "boolean", default: true });
+  });
+});
+
+describe("the release installation (REQ-9967)", () => {
+  it("documents both sibling executables for the server path setting", () => {
+    const configuration = manifest.contributes.configuration.find((c) => c.title === "Vlie");
+    expect(configuration?.properties["vlie.server.path"]?.description).toMatch(
+      /`vlie`.*sibling `vlied`/,
+    );
   });
 });

@@ -70,6 +70,7 @@ impl Resume {
         let (sender, receiver) = oneshot::channel();
         let wanted = SnapshotWanted {
             waits_for_index: false,
+            waits_for_membership: false,
             hand: Box::new(move |state: &mut ServerState| {
                 // A run that stopped waiting takes no snapshot.
                 if !sender.is_closed() {

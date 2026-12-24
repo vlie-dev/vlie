@@ -12,9 +12,11 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When the suspend modifier appears twice in a Kotlin function type, the parser MUST report K02001 DuplicateSuspendModifier.
+When the suspend modifier appears twice in a Kotlin function type, the
+parser MUST report K02001 DuplicateSuspendModifier.
 
 ## REQ-5652
 
@@ -23,7 +25,8 @@ When the suspend modifier appears twice in a Kotlin function type, the parser MU
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin function-type parameter has a default value, the parser MUST report K02002 FunTypeParamNoDefault.
+When a Kotlin function-type parameter has a default value, the parser
+MUST report K02002 FunTypeParamNoDefault.
 
 ## REQ-5653
 
@@ -31,9 +34,11 @@ When a Kotlin function-type parameter has a default value, the parser MUST repor
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a modifier other than suspend appears on a Kotlin function-type parameter, the parser MUST report K02003 ModifierNotAllowedInFunType.
+When a modifier other than suspend appears on a Kotlin function-type
+parameter, the parser MUST report K02003 ModifierNotAllowedInFunType.
 
 ## REQ-5654
 
@@ -41,9 +46,11 @@ When a modifier other than suspend appears on a Kotlin function-type parameter, 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When val or var appears on a Kotlin function-type parameter, the parser MUST report K02004 ValVarNotAllowedInFunType.
+When val or var appears on a Kotlin function-type parameter, the parser
+MUST report K02004 ValVarNotAllowedInFunType.
 
 ## REQ-5655
 
@@ -52,7 +59,8 @@ When val or var appears on a Kotlin function-type parameter, the parser MUST rep
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin catch-clause parameter has a default value, the parser MUST report K02005 CatchParamNoDefault.
+When a Kotlin catch-clause parameter has a default value, the parser
+MUST report K02005 CatchParamNoDefault.
 
 ## REQ-5656
 
@@ -60,9 +68,11 @@ When a Kotlin catch-clause parameter has a default value, the parser MUST report
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a modifier keyword appears before the loop variable in a Kotlin for header, the parser MUST report K02006 ModifierNotAllowedInForParam.
+When a modifier keyword appears before the loop variable in a Kotlin for
+header, the parser MUST report K02006 ModifierNotAllowedInForParam.
 
 ## REQ-5657
 
@@ -70,9 +80,11 @@ When a modifier keyword appears before the loop variable in a Kotlin for header,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When val or var appears before the loop variable in a Kotlin for header, the parser MUST report K02007 ValVarNotAllowedInForParam.
+When val or var appears before the loop variable in a Kotlin for header,
+the parser MUST report K02007 ValVarNotAllowedInForParam.
 
 ## REQ-5658
 
@@ -80,9 +92,11 @@ When val or var appears before the loop variable in a Kotlin for header, the par
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When val or var appears before the parameter name in a Kotlin catch clause, the parser MUST report K02008 ValVarNotAllowedInCatchParam.
+When val or var appears before the parameter name in a Kotlin catch
+clause, the parser MUST report K02008 ValVarNotAllowedInCatchParam.
 
 ## REQ-5659
 
@@ -90,9 +104,12 @@ When val or var appears before the parameter name in a Kotlin catch clause, the 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a modifier keyword appears more than once on the same Kotlin declaration, the syntax analysis MUST report K02009 DuplicateModifier at the repeated occurrence.
+When a modifier keyword appears more than once on the same Kotlin
+declaration, the syntax analysis MUST report K02009 DuplicateModifier at
+the repeated occurrence.
 
 ## REQ-5660
 
@@ -101,7 +118,9 @@ When a modifier keyword appears more than once on the same Kotlin declaration, t
 - revised: 2026-12-19
 - verification: behavioural
 
-When one Kotlin modifier list holds two visibility modifiers, or abstract with final, or open with final, the syntax analysis MUST report K02010 ConflictingModifiers.
+When one Kotlin modifier list holds two visibility modifiers, or
+abstract with final, or open with final, the syntax analysis MUST report
+K02010 ConflictingModifiers.
 
 ## REQ-5661
 
@@ -109,9 +128,11 @@ When one Kotlin modifier list holds two visibility modifiers, or abstract with f
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin modifier is applied to a declaration kind it does not apply to, the syntax analysis MUST report K02011 ModifierNotApplicable.
+When a Kotlin modifier is applied to a declaration kind it does not
+apply to, the syntax analysis MUST report K02011 ModifierNotApplicable.
 
 ## REQ-5662
 
@@ -119,9 +140,11 @@ When a Kotlin modifier is applied to a declaration kind it does not apply to, th
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin val property declares a set accessor, the syntax analysis MUST report K02012 ValWithSetter once for each setter.
+When a Kotlin val property declares a set accessor, the syntax analysis
+MUST report K02012 ValWithSetter once for each setter.
 
 ## REQ-5663
 
@@ -130,7 +153,8 @@ When a Kotlin val property declares a set accessor, the syntax analysis MUST rep
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin const val declaration has no initializer, the syntax analysis MUST report K02013 ConstWithoutInitializer.
+When a Kotlin const val declaration has no initializer, the syntax
+analysis MUST report K02013 ConstWithoutInitializer.
 
 ## REQ-5664
 
@@ -139,7 +163,9 @@ When a Kotlin const val declaration has no initializer, the syntax analysis MUST
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin const val's innermost declaration frame is a class body or a function body rather than the file top level or an object, the syntax analysis MUST report K02014 ConstInWrongScope.
+When a Kotlin const val's innermost declaration frame is a class body or
+a function body rather than the file top level or an object, the syntax
+analysis MUST report K02014 ConstInWrongScope.
 
 ## REQ-5665
 
@@ -147,9 +173,12 @@ When a Kotlin const val's innermost declaration frame is a class body or a funct
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedPropertyIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedPropertyIsFlagged.kt]
 
-When an abstract Kotlin property has an initializer, a delegate, or an accessor body, the syntax analysis MUST report K02015 AbstractPropertyWithInitializer.
+When an abstract Kotlin property has an initializer, a delegate, or an
+accessor body, the syntax analysis MUST report K02015
+AbstractPropertyWithInitializer.
 
 ## REQ-5666
 
@@ -158,7 +187,8 @@ When an abstract Kotlin property has an initializer, a delegate, or an accessor 
 - revised: 2026-12-19
 - verification: behavioural
 
-When the lateinit modifier is applied to a Kotlin val property, the syntax analysis MUST report K02016 LateinitOnVal.
+When the lateinit modifier is applied to a Kotlin val property, the
+syntax analysis MUST report K02016 LateinitOnVal.
 
 ## REQ-5667
 
@@ -167,7 +197,8 @@ When the lateinit modifier is applied to a Kotlin val property, the syntax analy
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin lateinit property has an initializer, the syntax analysis MUST report K02017 LateinitWithInitializer.
+When a Kotlin lateinit property has an initializer, the syntax analysis
+MUST report K02017 LateinitWithInitializer.
 
 ## REQ-5668
 
@@ -176,7 +207,8 @@ When a Kotlin lateinit property has an initializer, the syntax analysis MUST rep
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin property getter declares a non-empty parameter list, the syntax analysis MUST report K02018 GetterWithExplicitParameters.
+When a Kotlin property getter declares a non-empty parameter list, the
+syntax analysis MUST report K02018 GetterWithExplicitParameters.
 
 ## REQ-5669
 
@@ -185,7 +217,9 @@ When a Kotlin property getter declares a non-empty parameter list, the syntax an
 - revised: 2026-12-19
 - verification: behavioural
 
-When an abstract Kotlin property's nearest enclosing class is not an interface, abstract, enum, or sealed class, the syntax analysis MUST report K02019 AbstractPropertyInNonAbstractClass.
+When an abstract Kotlin property's nearest enclosing class is not an
+interface, abstract, enum, or sealed class, the syntax analysis MUST
+report K02019 AbstractPropertyInNonAbstractClass.
 
 ## REQ-5670
 
@@ -194,7 +228,8 @@ When an abstract Kotlin property's nearest enclosing class is not an interface, 
 - revised: 2026-12-19
 - verification: behavioural
 
-When an abstract Kotlin function has a block or expression body, the syntax analysis MUST report K02020 AbstractFunctionWithBody.
+When an abstract Kotlin function has a block or expression body, the
+syntax analysis MUST report K02020 AbstractFunctionWithBody.
 
 ## REQ-5671
 
@@ -203,7 +238,9 @@ When an abstract Kotlin function has a block or expression body, the syntax anal
 - revised: 2026-12-19
 - verification: behavioural
 
-When an external Kotlin function has a body other than the definedExternally form, the syntax analysis MUST report K02021 ExternalFunctionWithBody.
+When an external Kotlin function has a body other than the
+definedExternally form, the syntax analysis MUST report K02021
+ExternalFunctionWithBody.
 
 ## REQ-5672
 
@@ -212,7 +249,9 @@ When an external Kotlin function has a body other than the definedExternally for
 - revised: 2026-12-19
 - verification: behavioural
 
-When an abstract Kotlin function's nearest enclosing class is not an interface, abstract, enum, or sealed class, the syntax analysis MUST report K02022 AbstractFunctionInNonAbstractClass.
+When an abstract Kotlin function's nearest enclosing class is not an
+interface, abstract, enum, or sealed class, the syntax analysis MUST
+report K02022 AbstractFunctionInNonAbstractClass.
 
 ## REQ-5673
 
@@ -221,7 +260,10 @@ When an abstract Kotlin function's nearest enclosing class is not an interface, 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin function, secondary-constructor, or primary-constructor parameter list holds more than one vararg parameter, the syntax analysis MUST report K02023 MultipleVarargParameters at each vararg after the first.
+When a Kotlin function, secondary-constructor, or primary-constructor
+parameter list holds more than one vararg parameter, the syntax analysis
+MUST report K02023 MultipleVarargParameters at each vararg after the
+first.
 
 ## REQ-5674
 
@@ -229,9 +271,14 @@ When a Kotlin function, secondary-constructor, or primary-constructor parameter 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/src/queries.rs, tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody.kt]
+- tests: [crates/vlie-parser/src/queries.rs,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/ConcreteFunctionWithoutBody.kt]
 
-In both diet and full mode, the parser MUST report K02024 ConcreteFunctionWithoutBody once for each parsed named Kotlin function declaration that lacks a body and requires one. Abstract, external, and expect functions and functions in an interface, expect, or external context are exempt.
+In both diet and full mode, the parser MUST report K02024
+ConcreteFunctionWithoutBody once for each parsed named Kotlin function
+declaration that lacks a body and requires one. Abstract, external, and
+expect functions and functions in an interface, expect, or external
+context are exempt.
 
 ## REQ-5675
 
@@ -239,9 +286,12 @@ In both diet and full mode, the parser MUST report K02024 ConcreteFunctionWithou
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin destructuring declaration has no equals-sign initializer, including one that uses by delegation instead, the syntax analysis MUST report K02025 InitializerRequiredForDestructuringDeclaration.
+When a Kotlin destructuring declaration has no equals-sign initializer,
+including one that uses by delegation instead, the syntax analysis MUST
+report K02025 InitializerRequiredForDestructuringDeclaration.
 
 ## REQ-5676
 
@@ -250,7 +300,9 @@ When a Kotlin destructuring declaration has no equals-sign initializer, includin
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin local or property val or var has neither a declared type nor an initializer, the syntax analysis MUST report K02026 VariableWithNoTypeNoInitializer.
+When a Kotlin local or property val or var has neither a declared type
+nor an initializer, the syntax analysis MUST report K02026
+VariableWithNoTypeNoInitializer.
 
 ## REQ-5677
 
@@ -258,9 +310,13 @@ When a Kotlin local or property val or var has neither a declared type nor an in
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a Kotlin interface property, a property with no backing field, or a property with a conflicting explicit field declaration has an initializer, the syntax analysis MUST report K02027 PropertyInitializerError.
+When a Kotlin interface property, a property with no backing field, or a
+property with a conflicting explicit field declaration has an
+initializer, the syntax analysis MUST report K02027
+PropertyInitializerError.
 
 ## REQ-5678
 
@@ -268,9 +324,12 @@ When a Kotlin interface property, a property with no backing field, or a propert
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOnFunctionParameterIsFlagged.kt, tests/diagnostics/kotlin/02-modifiers-and-declaration/VarOnSecondaryConstructorParameterIsFlagged.kt]
+- tests:
+  [tests/diagnostics/kotlin/02-modifiers-and-declaration/ValOnFunctionParameterIsFlagged.kt,
+  tests/diagnostics/kotlin/02-modifiers-and-declaration/VarOnSecondaryConstructorParameterIsFlagged.kt]
 
-When a Kotlin function or secondary-constructor parameter carries val or var, the syntax analysis MUST report K02028 ValOrVarOnParameter.
+When a Kotlin function or secondary-constructor parameter carries val or
+var, the syntax analysis MUST report K02028 ValOrVarOnParameter.
 
 ## REQ-5679
 
@@ -279,4 +338,6 @@ When a Kotlin function or secondary-constructor parameter carries val or var, th
 - revised: 2026-12-19
 - verification: behavioural
 
-When noinline or crossinline marks a value parameter of a Kotlin function that is not inline, the syntax analysis MUST report K02029 InlineParameterModifierWithoutInline.
+When noinline or crossinline marks a value parameter of a Kotlin
+function that is not inline, the syntax analysis MUST report K02029
+InlineParameterModifierWithoutInline.

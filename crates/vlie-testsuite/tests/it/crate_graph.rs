@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 /// Each crate's layer, lowest first. A crate's `[dependencies]` and
 /// `[build-dependencies]` name only crates of a lower layer.
 const LAYERS: &[(&str, u8)] = &[
+    ("vlie", 0),
     ("vlie-common", 0),
     ("vlie-ext-abi", 0),
     ("vlie-ipc", 0),
@@ -37,7 +38,8 @@ const LAYERS: &[(&str, u8)] = &[
     ("vlie-mcp", 10),
     ("vlie-corpus", 10),
     ("vlie-oracle", 10),
-    ("vlie-bench", 11),
+    ("vlied", 11),
+    ("vlie-bench", 12),
     ("vlie-testsuite", 11),
 ];
 
@@ -52,11 +54,14 @@ fn crates_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("..")
 }
 
-/// Every workspace crate with the workspace crates it names in `sections`.
+/// Every workspace crate, the root package included, with the workspace crates
+/// it names in `sections`.
 fn dependencies(sections: &[&str]) -> BTreeMap<String, Vec<String>> {
     let mut graph = BTreeMap::new();
-    for entry in std::fs::read_dir(crates_dir()).expect("the crates directory must be readable") {
-        let dir = entry.expect("a crates entry must be readable").path();
+    let members = std::fs::read_dir(crates_dir())
+        .expect("the crates directory must be readable")
+        .map(|entry| entry.expect("a crates entry must be readable").path());
+    for dir in members.chain([crates_dir().join("..")]) {
         let manifest = dir.join("Cargo.toml");
         if !manifest.is_file() {
             continue;
@@ -85,7 +90,7 @@ fn dependencies(sections: &[&str]) -> BTreeMap<String, Vec<String>> {
                         .get("package")
                         .and_then(toml::Value::as_str)
                         .unwrap_or(key);
-                    if package.starts_with("vlie-") {
+                    if package.starts_with("vlie-") || package == "vlie" || package == "vlied" {
                         named.push(package.to_string());
                     }
                 }
@@ -113,6 +118,13 @@ fn dependencies_flow_to_lower_layers_only() {
             );
         }
     }
+}
+
+/// REQ-0762: the client links no other crate of the workspace.
+#[test]
+fn the_client_depends_on_no_workspace_crate() {
+    let graph = dependencies(&["dependencies", "build-dependencies"]);
+    assert_eq!(graph["vlie"], Vec::<String>::new());
 }
 
 /// REQ-1000: the VFS and the Salsa database stay independent of each other,

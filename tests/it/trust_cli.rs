@@ -13,7 +13,7 @@ const MAVEN_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Maven bu
                              run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
 
 fn vlie_with_config(xdg_config: &Path) -> Command {
-    let mut cmd = Command::new(crate::vlie_bin());
+    let mut cmd = crate::vlie_command();
     cmd.env("XDG_CONFIG_HOME", xdg_config);
     cmd.env("VLIE_STORE", "0");
     cmd
@@ -103,7 +103,7 @@ fn piped_sync_strips_escape_sequences_from_build_failure_text() {
 /// REQ-0721: top-level `vlie --help` stays within 1,200 characters.
 #[test]
 fn top_level_help_stays_within_1200_characters() {
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .arg("--help")
         .output()
         .expect("failed to run vlie --help");
@@ -229,7 +229,7 @@ fn trust_cli_grants_lists_revokes_and_rejects_in_workspace_or_missing_home() {
     let canonical = fs::canonicalize(ws.path()).unwrap();
 
     // Missing HOME and XDG_CONFIG_HOME: refuses sync and refuses --trust.
-    let no_home = Command::new(crate::vlie_bin())
+    let no_home = crate::vlie_command()
         .env_remove("XDG_CONFIG_HOME")
         .env_remove("HOME")
         .env_remove("USERPROFILE")
@@ -807,4 +807,67 @@ fn trust_cli_prints_error_causes_and_never_runs_cloned_nested_repo_on_check() {
         !marker.exists(),
         "cloned Maven wrapper must never execute even during outer auto-sync"
     );
+}
+
+/// REQ-1132: `vlie check` reports the stale-model info diagnostic on the
+/// changed build file when it answers from a model no sync brought up to
+/// date: under `--no-sync`, after a failed sync and after a cached failure.
+#[cfg(unix)]
+#[test]
+fn a_check_that_answers_from_a_stale_model_reports_it() {
+    const STALE: &str =
+        "build.gradle.kts:1:1: information[J33063]: Project model is stale. Run `vlie sync`.";
+
+    let xdg = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    write_fake_gradle_workspace(ws.path(), None);
+    let root = ws.path().to_str().unwrap();
+    let out = vlie_with_config(xdg.path())
+        .args(["sync", "--trust", "--project-dir", root])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let runs = || {
+        fs::read_to_string(ws.path().join("sync-count.log"))
+            .unwrap()
+            .lines()
+            .count()
+    };
+    let check = |args: &[&str]| {
+        let out = vlie_with_config(xdg.path())
+            .arg("check")
+            .args(args)
+            .arg(root)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0), "{out:?}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let reported = |stdout: &str| stdout.lines().filter(|line| *line == STALE).count();
+    let edit = |marker: &str| {
+        let script =
+            format!("plugins {{ java }}\napply(from = \"gradle/extra.gradle.kts\")\n// {marker}\n");
+        fs::write(ws.path().join("build.gradle.kts"), script).unwrap();
+    };
+
+    assert_eq!(reported(&check(&["--no-sync"])), 0, "a current model");
+
+    edit("edit 1");
+    let stale = check(&["--no-sync"]);
+    assert_eq!(reported(&stale), 1, "{stale}");
+    assert_eq!(runs(), 1, "`--no-sync` starts no build");
+    let errors_only = check(&["--no-sync", "--min-severity", "error"]);
+    assert_eq!(reported(&errors_only), 0, "{errors_only}");
+
+    let synced = check(&[]);
+    assert_eq!(reported(&synced), 0, "a successful sync: {synced}");
+    assert_eq!(runs(), 2);
+
+    edit("BROKEN_BUILD");
+    let failed = check(&[]);
+    assert_eq!(reported(&failed), 1, "a failed sync: {failed}");
+    assert_eq!(runs(), 3);
+    let cached = check(&[]);
+    assert_eq!(reported(&cached), 1, "a cached failure: {cached}");
+    assert_eq!(runs(), 3);
 }

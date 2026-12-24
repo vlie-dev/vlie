@@ -326,7 +326,7 @@ fn find_vlie(root: &Path, given: Option<&Path>) -> Result<PathBuf> {
             return Ok(path);
         }
     }
-    bail!("no vlie binary found — run `cargo build -p vlie` first, or pass --vlie")
+    bail!("no vlie binary found — run `cargo build -p vlie -p vlied` first, or pass --vlie")
 }
 
 /// Copies every Java and Kotlin file under `paths` into a generated project

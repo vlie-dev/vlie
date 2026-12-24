@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { createHash } from "node:crypto";
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,6 +17,7 @@ import {
   locateServer,
   missingServerMessage,
   parseChecksum,
+  realEffects,
   releaseUrl,
   serverEnv,
   verifyChecksum,
@@ -52,6 +53,7 @@ function input(overrides: Partial<LookupInput> = {}): LookupInput {
 function effects(options: {
   runs?: Record<string, string>;
   files?: Record<string, Uint8Array | string>;
+  engines?: string[];
 }): Effects & { downloads: string[]; probed: string[] } {
   const downloads: string[] = [];
   const probed: string[] = [];
@@ -79,8 +81,16 @@ function effects(options: {
       }
       return Promise.resolve(typeof body === "string" ? new TextEncoder().encode(body) : body);
     },
-    async extract(_archive, file, into) {
-      await writeFile(join(into, file), "#!/bin/sh\necho vlie\n");
+    async hasEngine(path, windows) {
+      return (
+        (options.engines ?? Object.keys(options.runs ?? {})).includes(path) ||
+        realEffects.hasEngine(path, windows)
+      );
+    },
+    async extract(_archive, files, into) {
+      for (const file of files) {
+        await writeFile(join(into, file), "#!/bin/sh\necho vlie\n");
+      }
     },
   };
 }
@@ -155,6 +165,61 @@ describe("locateServer", () => {
     expect((await stat(cached)).mode & 0o111).not.toBe(0);
   });
 
+  it("installs the bundled pair with downloads disabled", async () => {
+    const bundle = join(storage, "bundle");
+    await mkdir(bundle);
+    const files = release();
+    for (const name of [ARCHIVE, `${ARCHIVE}.sha256`]) {
+      await writeFile(join(bundle, name), files[releaseUrl(VERSION, name)]!);
+    }
+    const fx = effects({});
+    const { found } = await locateServer(input({ bundle, download: false }), fx);
+    expect(found?.source).toBe("release");
+    expect(fx.downloads).toEqual([]);
+    const cached = cachedBinary(storage, VERSION, "linux-x64-glibc");
+    expect((await stat(join(dirname(cached), "vlied"))).mode & 0o111).not.toBe(0);
+  });
+
+  it("skips a client without a sibling from both user settings and PATH", async () => {
+    const fx = effects({
+      runs: { "/mine/vlie": `vlie ${VERSION}`, "/usr/bin/vlie": `vlie ${VERSION}` },
+      engines: [],
+    });
+    const { found, tried } = await locateServer(
+      input({ setting: "/mine/vlie", download: false }),
+      fx,
+    );
+    expect(found).toBeUndefined();
+    expect(
+      tried.filter(({ reason }) => reason === "has no sibling engine").map(({ source }) => source),
+    ).toEqual(["setting", "path"]);
+  });
+
+  it.skipIf(process.platform === "win32").each([
+    ["linux", "vlie", "vlied"],
+    ["win32", "vlie.exe", "vlied.exe"],
+  ] as const)(
+    "looks for the engine on the correct side of a %s client symlink",
+    async (platform, clientName, engineName) => {
+      const installed = join(storage, "installed");
+      await mkdir(installed);
+      await writeFile(join(installed, clientName), `#!vlie ${VERSION}`);
+      await writeFile(join(installed, engineName), "");
+      const link = join(storage, clientName);
+      await symlink(join(installed, clientName), link);
+      const lookup = input({ platform, setting: link, download: false, envPath: undefined });
+      const fx = effects({});
+
+      if (platform === "win32") {
+        const result = await locateServer(lookup, fx);
+        expect(result.found).toBeUndefined();
+        expect(result.tried[0]?.reason).toBe("has no sibling engine");
+        await writeFile(join(storage, engineName), "");
+      }
+      expect((await locateServer(lookup, fx)).found?.path).toBe(link);
+    },
+  );
+
   it("uses the cache offline, without downloading", async () => {
     await locateServer(input(), effects({ files: release() }));
     const offline = effects({});
@@ -190,6 +255,7 @@ describe("locateServer", () => {
   });
 
   it.each([
+    ["is valid but has no engine", `#!vlie ${VERSION}`],
     ["doesn't run", "truncated"],
     ["is another version", "#!vlie 0.0.2"],
   ])("replaces a cached binary that %s, once", async (_, content) => {
@@ -233,6 +299,15 @@ describe("locateServer", () => {
 });
 
 describe("installRelease", () => {
+  it("leaves no cached client when extraction supplies no engine", async () => {
+    const fx = effects({ files: release() });
+    fx.extract = async (_archive, _files, into) => writeFile(join(into, "vlie"), "client");
+    await expect(installRelease(storage, VERSION, "linux-x64-glibc", fx)).rejects.toThrow(
+      /no sibling engine/,
+    );
+    await expect(readdir(join(storage, "server", VERSION))).resolves.toEqual([]);
+  });
+
   it("rejects a binary of another version and leaves nothing cached", async () => {
     const fx = effects({ files: release() });
     fx.probe = () => Promise.resolve("vlie 0.0.2\n");

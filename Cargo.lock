@@ -1605,6 +1605,41 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jiff"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9d5393684dfd5427b4d4082e58d89fcbf1d7ed781ccb099fa4abd2274a77c2ec"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "log",
+ "portable-atomic",
+ "portable-atomic-util",
+ "serde_core",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b1f918f02a7e79250969f68b51dd20caaf737427f9d48d66067690338cbce62c"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b59343d353d716f83000dd6cb7aad197cdb44001e4ada78d71f93d4e57bb851b"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "jobserver"
 version = "0.1.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2245,6 +2280,15 @@ name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "postcard"
@@ -3683,45 +3727,17 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 name = "vlie"
 version = "0.0.1"
 dependencies = [
- "anstream",
  "clap",
- "globset",
  "libc",
- "libmimalloc-sys",
- "mimalloc",
  "parking_lot 0.13.0",
  "pulldown-cmark",
- "rowan",
- "rustc-hash 2.1.4",
- "salsa",
- "serde",
  "serde_json",
  "shlex",
- "similar",
  "tempfile",
- "thiserror",
  "toml",
- "tracing",
- "tracing-subscriber",
- "vlie-analysis",
- "vlie-common",
- "vlie-def",
- "vlie-formatter",
- "vlie-hir",
- "vlie-infer",
- "vlie-ipc",
- "vlie-lsp",
- "vlie-mcp",
- "vlie-parser",
  "vlie-project",
- "vlie-salsa",
- "vlie-service",
  "vlie-store",
- "vlie-stubs",
- "vlie-vfs",
- "vlie-workspace",
  "windows-sys 0.61.2",
- "xxhash-rust",
  "yaml-rust2",
  "zip",
 ]
@@ -3768,7 +3784,6 @@ dependencies = [
  "sysinfo",
  "tempfile",
  "toml",
- "vlie",
  "vlie-analysis",
  "vlie-cfg",
  "vlie-common",
@@ -3780,6 +3795,7 @@ dependencies = [
  "vlie-project",
  "vlie-salsa",
  "vlie-stubs",
+ "vlied",
  "walkdir",
  "xxhash-rust",
 ]
@@ -3858,6 +3874,7 @@ dependencies = [
  "rustc-hash 2.1.4",
  "salsa",
  "serde",
+ "serde_json",
  "smallvec",
  "smol_str",
  "tempfile",
@@ -3866,6 +3883,7 @@ dependencies = [
  "vlie-common",
  "vlie-ext-abi",
  "vlie-parser",
+ "vlie-project",
  "vlie-salsa",
  "vlie-starlark",
  "vlie-store",
@@ -4070,6 +4088,7 @@ name = "vlie-project"
 version = "0.0.1"
 dependencies = [
  "dirs",
+ "jiff",
  "parking_lot 0.13.0",
  "regex-lite",
  "roxmltree",
@@ -4175,6 +4194,7 @@ dependencies = [
  "thiserror",
  "toml",
  "tracing",
+ "unicode-ident",
  "vlie-ext-abi",
 ]
 
@@ -4302,6 +4322,51 @@ dependencies = [
  "serde",
  "serde_json",
  "ungrammar",
+]
+
+[[package]]
+name = "vlied"
+version = "0.0.1"
+dependencies = [
+ "anstream",
+ "clap",
+ "globset",
+ "libc",
+ "libmimalloc-sys",
+ "mimalloc",
+ "parking_lot 0.13.0",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde",
+ "serde_json",
+ "similar",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "vlie",
+ "vlie-analysis",
+ "vlie-common",
+ "vlie-def",
+ "vlie-formatter",
+ "vlie-hir",
+ "vlie-infer",
+ "vlie-ipc",
+ "vlie-lsp",
+ "vlie-mcp",
+ "vlie-parser",
+ "vlie-project",
+ "vlie-salsa",
+ "vlie-service",
+ "vlie-store",
+ "vlie-stubs",
+ "vlie-vfs",
+ "vlie-workspace",
+ "windows-sys 0.61.2",
+ "xxhash-rust",
+ "zip",
 ]
 
 [[package]]

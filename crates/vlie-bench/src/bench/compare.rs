@@ -120,10 +120,8 @@ fn format_value(unit: Unit, value: f64) -> String {
     }
 }
 
-pub(crate) fn run(args: &CompareArgs) -> Result<()> {
-    let root = probe::workspace_root()?;
-    let base = Record::load(&root, &args.base)?;
-    let change = Record::load(&root, &args.change)?;
+/// Gate records can only be compared under identical measurement conditions.
+fn validate_records(base: &Record, change: &Record) -> Result<()> {
     if base.kind != change.kind {
         bail!(
             "cannot compare a `{}` record with a `{}` record",
@@ -131,6 +129,25 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
             change.kind
         );
     }
+
+    if base.kind == "lsp-gate" {
+        let (b, c) = (&base.conditions, &change.conditions);
+        if b.machine != c.machine
+            || b.profile != c.profile
+            || b.jobs != c.jobs
+            || b.cache != c.cache
+        {
+            bail!("LSP gate records require the same runner class and measurement conditions");
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn run(args: &CompareArgs) -> Result<()> {
+    let root = probe::workspace_root()?;
+    let base = Record::load(&root, &args.base)?;
+    let change = Record::load(&root, &args.change)?;
+    validate_records(&base, &change)?;
 
     println!("base:   {}", base.conditions.describe());
     println!("change: {}", change.conditions.describe());
@@ -202,8 +219,8 @@ pub(crate) fn run(args: &CompareArgs) -> Result<()> {
     };
     for project in regressed {
         println!(
-            "  cargo flamegraph --profile dist --bin vlie -o target/bench/{}-{}-{project}.svg \
-             -- check tests/.cache/check-corpus/{project}{jobs}",
+            "  cargo flamegraph --profile dist -p vlied --bin vlied -o target/bench/{}-{}-{project}.svg \
+             -- --oneshot check tests/.cache/check-corpus/{project}{jobs}",
             change.conditions.revision, change.label
         );
     }
@@ -269,6 +286,18 @@ mod tests {
                 figures,
             }],
         }
+    }
+
+    #[test]
+    fn nightly_records_compare_only_on_the_same_runner_class() {
+        let mut base = record("4", vec![]);
+        base.kind = "lsp-gate".into();
+        let mut change = base.clone();
+        assert!(validate_records(&base, &change).is_ok());
+        change.conditions.machine = "another runner class".into();
+        assert!(validate_records(&base, &change).is_err());
+        change.kind = "lsp".into();
+        assert!(validate_records(&base, &change).is_err());
     }
 
     /// Phase times compare only between two `--jobs 1` records, and counts

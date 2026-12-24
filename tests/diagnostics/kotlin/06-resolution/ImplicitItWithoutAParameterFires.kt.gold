@@ -1,0 +1,43 @@
+## Source
+class Box {
+    fun size() = 1
+}
+
+fun interface Sizer {
+    fun of(box: Box): Int
+}
+
+fun interface Total {
+    fun of(left: Box, right: Box): Int
+}
+
+fun sized(sizer: Sizer) {}
+
+fun total(total: Total) {}
+
+fun later(task: () -> Unit) {}
+
+val empty: () -> Int = { it.hashCode() } //~ K06004
+val listed: () -> Int = { -> it.hashCode() } //~ K06004
+val named: (Box) -> Int = { box -> it.size() } //~ K06004
+
+fun calls() {
+    later { it } //~ K06004
+    later { it() } //~ K06004
+    later { later { it } } //~ K06004
+    total { left, right -> it } //~ K06004
+    sized { it.missing() } //~ K06004
+    Sizer { it.missing() } //~ K06004
+}
+
+## Diagnostics
+  (count: 9)
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  19:26..19:28  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  20:30..20:32  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  21:36..21:38  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  24:13..24:15  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  25:13..25:17  "it()"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  26:21..26:23  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'it'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  27:28..27:30  "it"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  28:13..28:25  "it.missing()"
+K06004    KUnresolvedReference                 Unresolved reference 'missing'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  29:13..29:25  "it.missing()"

@@ -1,11 +1,21 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Kotlin call resolution through a receiver: the members a call through a
-//! receiver type chooses among, its own and inherited ones together, which
-//! the shared selection (`overload::CallSelection`) selects among once
-//! (ADR-0862 step 4, SPC-0550 "Inherited member lookup"), and how a Kotlin
-//! call's explicit type arguments narrow its candidates.
+//! Kotlin overload resolution (SPC-0550). Receiver members form one level;
+//! lexical declarations, implicit receivers, and imports supply further
+//! levels through the scope resolver. Selection compares applicable candidates
+//! within a level, and the next level is queried only after an applicability miss.
+
+mod diagnostics;
+mod selection;
+
+pub(super) use diagnostics::{
+    KotlinChoice, declared_param_refs, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
+    diagnose_kt_named_arguments, diagnose_kt_spread_errors, kotlin_choice,
+    kotlin_overload_ambiguity, kt_argument_mapping, kt_arguments_are_judged, kt_candidate_params,
+    mentions_function_type, report_kotlin_overload, required_parameters,
+};
+pub(super) use selection::{KotlinSelection, select_reference};
 
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
@@ -88,7 +98,11 @@ pub(super) fn receiver_members<'db>(
                     .collect();
                 let overridden = met.iter().any(|(declaring, params, m)| {
                     *declaring != class
-                        && *params == erased
+                        && params.len() == erased.len()
+                        && params
+                            .iter()
+                            .zip(&erased)
+                            .all(|(a, b)| is_same_parameter(ctx, *a, *b))
                         && m.candidate.varargs == candidate.varargs
                 });
                 if !overridden {
@@ -100,14 +114,31 @@ pub(super) fn receiver_members<'db>(
     met.into_iter().map(|(_, _, member)| member).collect()
 }
 
-/// Whether a Kotlin call through a receiver that finds no member of its
-/// arity may answer with a member of another arity, as a best-effort type
-/// for a call nothing else resolves.
+/// Whether the erased parameter types `a` and `b` are one Kotlin type: an
+/// override can state another nullability than the platform type it
+/// overrides, and `IntRange.contains(Int)` overrides the
+/// `contains(java.lang.Integer)` its type argument gives `ClosedRange`.
+fn is_same_parameter<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> bool {
+    let primitive = |ty| crate::kotlin_view::primitive_of(ctx.db, ty);
+    match (a.kind(ctx.db), b.kind(ctx.db)) {
+        (TypeKind::Applied { base: a, .. }, TypeKind::Applied { base: b, .. })
+            if vlie_def::same_mapped_type(ctx.db, ctx.view.target_platform(ctx.db), *a, *b) =>
+        {
+            true
+        }
+        (a_kind, b_kind) => {
+            a_kind == b_kind || (primitive(a).is_some() && primitive(a) == primitive(b))
+        }
+    }
+}
+
+/// Whether a Kotlin call through a receiver may recover through a declaration
+/// that does not take its arguments after the applicable candidates run out.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(super) enum ArityFallback {
-    /// It may, because no extension of the name is in scope.
+    /// Use the nearest declaration for recovery.
     Allowed,
-    /// It may not, because an extension in scope is still to be asked.
+    /// Continue the applicable-candidate search without recovery.
     Refused,
 }
 
@@ -135,18 +166,18 @@ pub(super) fn type_receiver_call<'db>(
     if members.is_empty() {
         return None;
     }
-    let mut candidates: Vec<_> = members.iter().map(|m| m.candidate.clone()).collect();
-    for candidate in &mut candidates {
-        apply_argument_mapping(ctx, candidate, call.expr_id, call.args);
-    }
     let witnesses = super::overload::explicit_type_arg_types(
         ctx,
         call.type_args,
         ctx.expr_position(call.expr_id),
     );
-    let selection = super::overload::CallSelection::of_candidates(
+    let selection = KotlinSelection::of_candidates(
         ctx,
-        candidates,
+        members.iter().filter(|member| {
+            fallback == ArityFallback::Allowed || (member.candidate.accessible && !matches!(&member.candidate.name,
+                ResolvedName::Member { owner, member_index } if super::resolve::kotlin_member_hidden(ctx, lookup.tid, *owner, *member_index)))
+        }).map(|m| m.candidate.clone()).collect(),
+        call.expr_id,
         call.arg_tys,
         call.args,
         &witnesses,
@@ -170,22 +201,26 @@ pub(super) fn type_receiver_call<'db>(
                     ctx,
                     call.expr_id,
                     members.iter().map(|member| member.candidate.name.clone()),
-                    call.args,
                 );
                 Some(InferTy::Resolved(members[0].candidate.result.read(ctx)))
             }
         };
     };
-    // An extension in scope answers before a member the call can't reach.
-    if fallback == ArityFallback::Refused
-        && let ResolvedName::Member {
-            owner,
-            member_index,
-        } = &candidate.name
-        && super::resolve::kotlin_member_hidden(ctx, lookup.tid, *owner, *member_index)
-    {
-        return None;
+    if super::call::is_written_receiver_call(ctx, call.expr_id) {
+        kotlin_overload_ambiguity(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            &selection,
+            call.arg_tys,
+            lookup.written,
+        );
     }
+    super::call::check_ambiguous_context_argument(
+        ctx,
+        call.expr_id,
+        selection.context_parameters(&candidate.name),
+    );
     // An inner supertype carries the enclosing type the clause naming it
     // gives (`extends Out<Long>.A`), which a return type naming an
     // enclosing class's parameter reads.
@@ -206,7 +241,6 @@ pub(super) fn type_receiver_call<'db>(
         ctx,
         call.expr_id,
         members.iter().map(|member| member.candidate.name.clone()),
-        call.args,
     );
     Some(match result {
         InferTy::Resolved(t) => {
@@ -226,10 +260,23 @@ pub(super) fn apply_argument_mapping<'db>(
     call: vlie_hir::ExprId<'db>,
     args: &[vlie_hir::ExprId<'db>],
 ) {
+    let last_argument = super::call::last_argument_of(ctx, call);
+    map_arguments(ctx, candidate, call, args, last_argument);
+}
+
+/// [`apply_argument_mapping`] for a call whose last argument is passed as
+/// `last_argument` says.
+pub(super) fn map_arguments<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &mut Candidate<'db>,
+    call: vlie_hir::ExprId<'db>,
+    args: &[vlie_hir::ExprId<'db>],
+    last_argument: vlie_def::LastArgument,
+) {
     if candidate.params.is_empty() {
         return;
     }
-    let source = super::overload::kt_candidate_params(ctx, &candidate.name);
+    let source = kt_candidate_params(ctx, &candidate.name);
     let from_source = source.is_some();
     let Some(params) = source.or_else(|| classpath_parameters(ctx, &candidate.name)) else {
         return;
@@ -238,12 +285,9 @@ pub(super) fn apply_argument_mapping<'db>(
         return;
     }
     let arg_names = super::call::call_arg_names(ctx, call);
-    let Some(mapping) = vlie_def::map_kotlin_call_args(
-        &params,
-        args.len(),
-        &arg_names,
-        super::call::trailing_lambda_of(ctx, call),
-    ) else {
+    let Some(mapping) =
+        vlie_def::map_kotlin_call_args(&params, args.len(), &arg_names, last_argument)
+    else {
         return;
     };
     let vararg = params.iter().position(|param| param.is_vararg);

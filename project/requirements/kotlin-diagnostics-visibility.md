@@ -12,9 +12,20 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/04-visibility-and-access/ExposedInTypeArgument.kt, tests/diagnostics/kotlin/04-visibility-and-access/ExposedPropertyAndParam.kt, tests/diagnostics/kotlin/04-visibility-and-access/ExposedReturnType.kt, tests/diagnostics/kotlin/04-visibility-and-access/ExposedByConstructor.kt, tests/diagnostics/kotlin/04-visibility-and-access/ExposedSupertypeKind.kt]
+- tests:
+  [tests/diagnostics/kotlin/04-visibility-and-access/ExposedInTypeArgument.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedPropertyAndParam.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedReturnType.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedByConstructor.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedSupertypeKind.kt]
 
-When a type named in a Kotlin declaration's header is internal or private, itself or through a class around it, and strictly less visible than the declaration's effective visibility, the semantic analysis MUST report K04001 ExposedVisibility. A constructor parameter MUST be compared with the constructor's visibility and a `val` or `var` parameter with its property's too. A supertype MUST be compared only when a class extends a class or an interface extends an interface.
+When a type named in a Kotlin declaration's header is internal or
+private, itself or through a class around it, and strictly less visible
+than the declaration's effective visibility, the semantic analysis MUST
+report K04001 ExposedVisibility. A constructor parameter MUST be
+compared with the constructor's visibility and a `val` or `var`
+parameter with its property's too. A supertype MUST be compared only
+when a class extends a class or an interface extends an interface.
 
 ## REQ-5752
 
@@ -22,13 +33,35 @@ When a type named in a Kotlin declaration's header is internal or private, itsel
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/04-visibility-and-access/ExtensionBesideHiddenMemberIsClean.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateFromOtherClass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateTopLevelFromSamePackage.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateTopLevelViaImport.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleInternalAcrossCompilations.kt, tests/diagnostics/kotlin/04-visibility-and-access/InternalThroughRefinedFriendIsClean.kt, tests/diagnostics/kotlin/04-visibility-and-access/ExtensionBesideInaccessibleMemberIsClean.kt, tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleFunctionTypedPropertyCallIsFlagged.kt, tests/diagnostics/kotlin/04-visibility-and-access/PrivateExtensionOfAnotherFileThroughReceiver.kt, tests/diagnostics/kotlin/04-visibility-and-access/InternalExtensionOfAnotherModuleThroughReceiver.kt, tests/diagnostics/kotlin/04-visibility-and-access/PrivateExtensionIsNoCandidateForAnUnknownReceiver.kt, crates/vlie-service/tests/invisible_reference.rs]
+- tests:
+  [tests/diagnostics/kotlin/04-visibility-and-access/ExtensionBesideHiddenMemberIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateFromOtherClass.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateTopLevelFromSamePackage.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisiblePrivateTopLevelViaImport.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleInternalAcrossCompilations.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InternalThroughRefinedFriendIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExtensionBesideInaccessibleMemberIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleFunctionTypedPropertyCallIsFlagged.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/PrivateExtensionOfAnotherFileThroughReceiver.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InternalExtensionOfAnotherModuleThroughReceiver.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/PrivateExtensionIsNoCandidateForAnUnknownReceiver.kt,
+  crates/vlie-service/tests/invisible_reference.rs]
 
-When a Kotlin member access on a directly typed receiver resolves to a private member outside its declaring class, to a protected member outside its owner and subtypes, or to an internal source member outside the compilation’s refinement and friend access, the semantic analysis MUST report K04002 InvisibleReference. A call through a receiver with no member of the name that resolves only to an extension its visibility hides, private to another file or internal to a module that is no friend, MUST report it as well.
+When a Kotlin member access on a directly typed receiver resolves to a
+private member outside its declaring class, to a protected member
+outside its owner and subtypes, or to an internal source member outside
+the compilation’s refinement and friend access, the semantic analysis
+MUST report K04002 InvisibleReference. A call through a receiver with no
+member of the name that resolves only to an extension its visibility
+hides, private to another file or internal to a module that is no
+friend, MUST report it as well.
 
-A call or a property access that an extension in scope answers in the inaccessible member's place MUST NOT report K04002, as kotlinc selects the extension.
+A call or a property access that an extension in scope answers in the
+inaccessible member's place MUST NOT report K04002, as kotlinc selects
+the extension.
 
-Hover and go to definition on a member access that K04002 flags MUST answer with the declaration the access names.
+Hover and go to definition on a member access that K04002 flags MUST
+answer with the declaration the access names.
 
 ## REQ-5753
 
@@ -36,9 +69,18 @@ Hover and go to definition on a member access that K04002 flags MUST answer with
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterFromOtherClass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaParam.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaThisSubclass.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfAnyWrite.kt, tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfPackageQualifiedProperty.kt, tests/it/multiplatform.rs]
+- tests:
+  [tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterFromOtherClass.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaParam.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaThisSubclass.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfAnyWrite.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfPackageQualifiedProperty.kt,
+  tests/it/multiplatform.rs]
 
-When Kotlin code writes a readable property through `=`, a compound assignment that writes back, `++` or `--`, and the property's private, protected or internal setter is not visible there, the type inference MUST report K04003 InvisibleSetter.
+When Kotlin code writes a readable property through `=`, a compound
+assignment that writes back, `++` or `--`, and the property's private,
+protected or internal setter is not visible there, the type inference
+MUST report K04003 InvisibleSetter.
 
 ## REQ-5754
 
@@ -46,6 +88,12 @@ When Kotlin code writes a readable property through `=`, a compound assignment t
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeBareReference.kt, tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeRecoveryContinues.kt, tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.kt, tests/it/multiplatform.rs]
+- tests:
+  [tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeBareReference.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeRecoveryContinues.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InaccessibleTypeViaQualifiedChain.kt,
+  tests/it/multiplatform.rs]
 
-When a bare or qualified Kotlin type reference resolves to a type whose own access modifier forbids use at the reference site, the type inference MUST report K04004 InaccessibleType.
+When a bare or qualified Kotlin type reference resolves to a type whose
+own access modifier forbids use at the reference site, the type
+inference MUST report K04004 InaccessibleType.

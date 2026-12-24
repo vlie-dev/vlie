@@ -1,0 +1,135 @@
+## Source
+class Made : Sizer by (Sizer { 1 }) { }
+
+class Wrapped : Sizer by wrap(Sizer { 1 }) { }
+
+val made = object : Sizer by (Sizer { 1 }) { }
+
+## CST
+KT_SOURCE_FILE
+  KT_CLASS_DECL
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Made"
+    KT_SUPER_TYPE_LIST
+      WHITESPACE " "
+      COLON ":"
+      KT_DELEGATION_SPECIFIER
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Sizer"
+        WHITESPACE " "
+        IDENT "by"
+        KT_PAREN_EXPR
+          WHITESPACE " "
+          L_PAREN "("
+          KT_CALL_EXPR
+            KT_NAME_EXPR
+              KT_NAME_REF
+                IDENT "Sizer"
+            KT_LAMBDA_EXPR
+              WHITESPACE " "
+              L_BRACE "{"
+              KT_BLOCK
+                KT_LITERAL_EXPR
+                  WHITESPACE " "
+                  INT_LITERAL "1"
+              WHITESPACE " "
+              R_BRACE "}"
+          R_PAREN ")"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_CLASS_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_CLASS_KW "class"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "Wrapped"
+    KT_SUPER_TYPE_LIST
+      WHITESPACE " "
+      COLON ":"
+      KT_DELEGATION_SPECIFIER
+        KT_USER_TYPE
+          KT_NAME_REF
+            WHITESPACE " "
+            IDENT "Sizer"
+        WHITESPACE " "
+        IDENT "by"
+        KT_CALL_EXPR
+          KT_NAME_EXPR
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "wrap"
+          KT_VALUE_ARG_LIST
+            L_PAREN "("
+            KT_VALUE_ARG
+              KT_CALL_EXPR
+                KT_NAME_EXPR
+                  KT_NAME_REF
+                    IDENT "Sizer"
+                KT_LAMBDA_EXPR
+                  WHITESPACE " "
+                  L_BRACE "{"
+                  KT_BLOCK
+                    KT_LITERAL_EXPR
+                      WHITESPACE " "
+                      INT_LITERAL "1"
+                  WHITESPACE " "
+                  R_BRACE "}"
+            R_PAREN ")"
+    KT_CLASS_BODY
+      WHITESPACE " "
+      L_BRACE "{"
+      WHITESPACE " "
+      R_BRACE "}"
+  KT_PROPERTY_DECL
+    NEWLINE "\n"
+    NEWLINE "\n"
+    KT_VAL_KW "val"
+    KT_NAME
+      WHITESPACE " "
+      IDENT "made"
+    WHITESPACE " "
+    EQ "="
+    KT_OBJECT_LITERAL
+      WHITESPACE " "
+      KT_OBJECT_KW "object"
+      KT_SUPER_TYPE_LIST
+        WHITESPACE " "
+        COLON ":"
+        KT_DELEGATION_SPECIFIER
+          KT_USER_TYPE
+            KT_NAME_REF
+              WHITESPACE " "
+              IDENT "Sizer"
+          WHITESPACE " "
+          IDENT "by"
+          KT_PAREN_EXPR
+            WHITESPACE " "
+            L_PAREN "("
+            KT_CALL_EXPR
+              KT_NAME_EXPR
+                KT_NAME_REF
+                  IDENT "Sizer"
+              KT_LAMBDA_EXPR
+                WHITESPACE " "
+                L_BRACE "{"
+                KT_BLOCK
+                  KT_LITERAL_EXPR
+                    WHITESPACE " "
+                    INT_LITERAL "1"
+                WHITESPACE " "
+                R_BRACE "}"
+            R_PAREN ")"
+      KT_CLASS_BODY
+        WHITESPACE " "
+        L_BRACE "{"
+        WHITESPACE " "
+        R_BRACE "}"
+  NEWLINE "\n"

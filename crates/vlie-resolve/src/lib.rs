@@ -61,12 +61,13 @@ pub use receivers::{
     type_var_member_type, type_var_offers_member,
 };
 pub use resolve::{
-    CapturedLocal, InnerClassSupertypes, UseSite, WrittenSupertypes, capture_site, captured_local,
-    enclosing_type_ids, inner_class_supertype_ids, is_inherited, is_inherited_by, is_visible,
-    members_over_type_closure, package_class, resolve_callee_in_body, resolve_extension_in_body,
-    resolve_extension_in_body_any, resolve_extension_in_written_scopes,
-    resolve_extension_property_in_body, resolve_name_in_body, resolve_name_in_body_any,
-    resolve_name_in_class, resolve_path, visible_by_origin, visible_names_at,
+    CapturedLocal, InnerClassSupertypes, UseSite, WrittenSupertypes, capture_scope, capture_site,
+    captured_local, enclosing_type_ids, inner_class_supertype_ids, is_inherited, is_inherited_by,
+    is_visible, members_over_type_closure, package_class, resolve_callee_in_body,
+    resolve_extension_in_body, resolve_extension_in_body_any, resolve_extension_in_written_scopes,
+    resolve_extension_property_in_body, resolve_kotlin_call_in_body, resolve_name_in_body,
+    resolve_name_in_body_any, resolve_name_in_class, resolve_path, visible_by_origin,
+    visible_names_at,
 };
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, ScopeData, ScopeIdx, ScopeKind,

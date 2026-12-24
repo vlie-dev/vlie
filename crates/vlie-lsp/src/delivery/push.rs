@@ -12,10 +12,9 @@ use std::path::PathBuf;
 use gen_lsp_types::{PublishDiagnosticsNotification, PublishDiagnosticsParams, Uri};
 use rustc_hash::FxHashSet;
 use vlie_common::FileId;
-use vlie_salsa::VlieDatabase;
 use vlie_service::diagnostics::DiagnosticScope;
 
-use crate::diagnostics::{FileReport, compilation_reports};
+use crate::diagnostics::{Descriptors, FileReport};
 use crate::executor::{Reruns, Snapshots, on_each_job, on_job, spawn_resuming_job};
 use crate::router::Router;
 use crate::server::ServerState;
@@ -38,6 +37,8 @@ struct Computed {
     generation: u64,
     reports: Vec<ComputedReport>,
     descriptors: Vec<(PathBuf, FileReport)>,
+    /// The files whose lists are published as documents, not as build files.
+    documents: Vec<PathBuf>,
     scope: Publish,
 }
 
@@ -77,25 +78,41 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
     targets.sort_unstable_by_key(|t| (Some(t.file) != active, t.file));
     let batch = Batch::new(state, targets);
     let generation = state.delivery.generation;
+    // An open build file's list is its document's, which holds what goes on
+    // it, and so is the list of a closed one that is still rechecked.
+    let documents: Vec<PathBuf> = state
+        .open
+        .keys()
+        .cloned()
+        .chain(
+            state
+                .delivery
+                .prior_diagnostics
+                .values()
+                .filter_map(uri::to_path),
+        )
+        .collect();
     spawn_resuming_job(state, "publish", Reruns::AFTER_INTERNAL, move |snapshots| {
-        let (db, reports) = compute(snapshots, &batch)?;
+        let (reports, mut descriptors) = compute(snapshots, &batch)?;
+        for path in &documents {
+            descriptors.take(path);
+        }
         Some(Computed {
             generation,
             reports,
-            descriptors: compilation_reports(&db, batch.config, batch.rendering),
+            descriptors: descriptors.into_reports().collect(),
+            documents: documents.clone(),
             scope: scope.clone(),
         })
     });
 }
 
 /// The reports of every target of `batch`, rendered on the snapshot of the
-/// round that finished clean, with that snapshot; `None` when the run's
-/// snapshots gave out first.
-fn compute(
-    snapshots: &mut Snapshots,
-    batch: &Batch,
-) -> Option<(VlieDatabase, Vec<ComputedReport>)> {
+/// round that finished clean, with what goes on the build files that aren't
+/// targets; `None` when the run's snapshots gave out first.
+fn compute(snapshots: &mut Snapshots, batch: &Batch) -> Option<(Vec<ComputedReport>, Descriptors)> {
     let Analyzed { db, plan, reports } = batch.diagnostics(snapshots, |_, _, _| {})?;
+    let mut descriptors = batch.descriptors(&db);
     let computed = batch
         .targets
         .iter()
@@ -105,15 +122,19 @@ fn compute(
             if range.is_empty() && target.version.is_some() {
                 return None;
             }
+            let mut report = batch.render(&db, &reports[range]);
+            if let Some(path) = uri::to_path(&target.uri) {
+                descriptors.merge_into(&path, &mut report);
+            }
             Some(ComputedReport {
                 file: target.file,
                 uri: target.uri.clone(),
                 version: target.version,
-                report: batch.render(&db, &reports[range]),
+                report,
             })
         })
         .collect();
-    Some((db, computed))
+    Some((computed, descriptors))
 }
 
 pub(super) fn register(router: &mut Router<ServerState>) {
@@ -123,7 +144,7 @@ pub(super) fn register(router: &mut Router<ServerState>) {
             return;
         }
         publish_computed(state, computed.reports);
-        publish_descriptors(state, computed.descriptors);
+        publish_descriptors(state, &computed.documents, computed.descriptors);
         if !matches!(computed.scope, Publish::WillSave(_)) {
             let open: FxHashSet<_> = state.open.values().map(|doc| doc.file).collect();
             state.delivery.closed = state
@@ -175,7 +196,7 @@ fn tick(state: &mut ServerState) {
         "publish-closed",
         Reruns::AFTER_INTERNAL,
         move |snapshots| {
-            let (_, reports) = compute(snapshots, &batch)?;
+            let (reports, _) = compute(snapshots, &batch)?;
             Some(Closed {
                 generation,
                 reports,
@@ -225,7 +246,27 @@ fn publish_computed(state: &mut ServerState, reports: Vec<ComputedReport>) {
     }
 }
 
-fn publish_descriptors(state: &mut ServerState, descriptors: Vec<(PathBuf, FileReport)>) {
+fn publish_descriptors(
+    state: &mut ServerState,
+    documents: &[PathBuf],
+    descriptors: Vec<(PathBuf, FileReport)>,
+) {
+    // What a document's list replaced is published again once it has none.
+    for path in documents.iter().chain(state.open.keys()) {
+        state.delivery.published_descriptors.remove(path);
+    }
+    // A file that no longer is a build file with something on it is cleared.
+    let gone: Vec<PathBuf> = state
+        .delivery
+        .published_descriptors
+        .keys()
+        .filter(|held| !descriptors.iter().any(|(path, _)| path == *held))
+        .cloned()
+        .collect();
+    for path in gone {
+        state.delivery.published_descriptors.remove(&path);
+        super::clear(&state.client, uri::from_path(&path));
+    }
     for (path, report) in descriptors {
         let last = state.delivery.published_descriptors.get(&path);
         // An empty report goes out only to clear one the client holds.
@@ -273,9 +314,9 @@ mod tests {
                 )]
                 .into(),
                 partial: true,
+                capped: false,
                 elapsed: Duration::ZERO,
             }],
-            None,
             crate::diagnostics::Rendering::default(),
         );
         for supports_data in [false, true] {

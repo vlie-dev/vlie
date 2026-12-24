@@ -8,7 +8,9 @@ use vlie_resolve::{ConventionName, Namespace, ResolvedName, resolve_name_in_body
 use vlie_salsa::{DeclOrigin, FqName, TypeId, WellKnownType};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
-use crate::context::{InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params};
+use crate::context::{
+    Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params,
+};
 use crate::declared_bounds::applied_bound_parts;
 use crate::refinements::{NarrowTarget, Narrowing};
 use crate::subtype_checker::SubtypeChecker;
@@ -245,12 +247,12 @@ pub(super) fn schedule_call<'db>(
         // to the whole outer `Tuple2<Object, Object>` instead of leaving it
         // to solve from `empty()`'s own (lack of) argument context — nesting
         // the outer type inside itself one level deeper than real.
-        sched_child_with_expected(stack, r, None);
+        sched_child_with_expected(stack, r, Expected::Nothing);
     }
     // The outer instance of `outer.super(...)` is a standalone expression
     // too, evaluated before the receiver and the arguments (JLS 8.8.7.1).
     if let Some(o) = outer {
-        sched_child_with_expected(stack, o, None);
+        sched_child_with_expected(stack, o, Expected::Nothing);
     }
 }
 
@@ -292,27 +294,14 @@ pub(super) fn post_call_receiver<'db>(
     }
     let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
     super::contracts::record_in_place_lambda_args(ctx, expr_id, receiver_ty.as_ref());
-    let (receiver_ty, method_name) =
-        called_function(ctx, expr_id, receiver, receiver_ty, method_name, args);
+    let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
     let no_known_args = vec![None; args.len()];
     // Per-arg expected types from the signature, when resolvable (PCLA /
     // builder inference G2).
-    let sig_param_types = resolve_call_signature(
-        ctx,
-        expr_id,
-        receiver_ty.as_ref(),
-        method_name,
-        args,
-        &no_known_args,
-    );
+    let expected = callee.expected(ctx, expr_id, args, &no_known_args);
     // Inventory row 28: no target where the overloads disagree.
-    let disagree = super::func::positions_candidates_disagree_on(
-        ctx,
-        expr_id,
-        receiver_ty.as_ref(),
-        method_name,
-        args,
-    );
+    let disagree = callee.disagreements(ctx, expr_id, args);
+    let expected_at = |i: usize| agreed_expected(&expected, &disagree, i);
 
     // A callback argument (lambda/method-ref literal) — purely
     // structural, the same syntactic test `builder_lambda_args_for`
@@ -343,37 +332,27 @@ pub(super) fn post_call_receiver<'db>(
     let mixed = !callback_positions.is_empty() && !plain_positions.is_empty();
 
     if !mixed {
-        let scheduled: Vec<(ExprId<'db>, Option<InferTy<'db>>)> = args
+        let scheduled: Vec<(ExprId<'db>, Expected<'db>)> = args
             .iter()
             .enumerate()
-            .map(|(i, a)| {
-                (
-                    *a,
-                    sig_param_types
-                        .as_ref()
-                        .and_then(|pts| pts.get(i).cloned().flatten())
-                        .filter(|_| !disagree[i]),
-                )
-            })
+            .map(|(i, a)| (*a, expected_at(i)))
             .collect();
         push_post(stack, PostStep::CallAfterArgs(expr_id));
         for (a, expected) in scheduled.into_iter().rev() {
             sched_child_with_expected(stack, a, expected);
         }
+        super::implicit_it::record_open_call(
+            ctx,
+            expr_id,
+            std::iter::empty(),
+            callback_positions.len(),
+        );
         return;
     }
 
-    let plain_scheduled: Vec<(ExprId<'db>, Option<InferTy<'db>>)> = plain_positions
+    let plain_scheduled: Vec<(ExprId<'db>, Expected<'db>)> = plain_positions
         .iter()
-        .map(|&i| {
-            (
-                args[i],
-                sig_param_types
-                    .as_ref()
-                    .and_then(|pts| pts.get(i).cloned().flatten())
-                    .filter(|_| !disagree[i]),
-            )
-        })
+        .map(|&i| (args[i], expected_at(i)))
         .collect();
 
     push_post(stack, PostStep::CallAfterArgs(expr_id));
@@ -389,9 +368,20 @@ pub(super) fn post_call_receiver<'db>(
     }
 }
 
+/// What a call expects of its argument `i`: what `expected` says, unless
+/// `disagree` says that the functions the call can mean expect different
+/// types there. That they expect nothing is what all of them say.
+fn agreed_expected<'db>(expected: &[Expected<'db>], disagree: &[bool], i: usize) -> Expected<'db> {
+    match expected.get(i) {
+        Some(Expected::Nothing) => Expected::Nothing,
+        Some(expected) if !disagree[i] => expected.clone(),
+        _ => Expected::Unknown,
+    }
+}
+
 /// Whether the argument `arg` is a callback, a lambda or a method reference,
 /// which a Kotlin call types after its plain arguments.
-fn is_callback_argument<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
+pub(super) fn is_callback_argument<'db>(ctx: &InferenceContext<'db>, arg: ExprId<'db>) -> bool {
     matches!(
         ctx.bwsm.body.exprs[arg],
         Expr::Lambda { .. } | Expr::MethodRef { .. }
@@ -413,8 +403,7 @@ pub(super) fn post_call_plain_args<'db>(
         return;
     };
     let receiver_ty = receiver.map(|r| ctx.call_receiver_ty(expr_id, r));
-    let (receiver_ty, method_name) =
-        called_function(ctx, expr_id, receiver, receiver_ty, method_name, args);
+    let callee = callee(ctx, expr_id, receiver, receiver_ty, method_name, args);
     let known_arg_tys: Vec<Option<Type<'db>>> = args
         .iter()
         .map(|&a| {
@@ -425,24 +414,17 @@ pub(super) fn post_call_plain_args<'db>(
             }
         })
         .collect();
-    let refined_sig = resolve_call_signature(
-        ctx,
-        expr_id,
-        receiver_ty.as_ref(),
-        method_name,
-        args,
-        &known_arg_tys,
-    );
+    let expected = callee.expected(ctx, expr_id, args, &known_arg_tys);
     for (i, &a) in args.iter().enumerate().rev() {
         if !is_callback_argument(ctx, a) {
             continue;
         }
-        let expected = refined_sig
-            .as_ref()
-            .and_then(|pts| pts.get(i).cloned().flatten())
-            .filter(|_| !disagree[i]);
+        let expected = agreed_expected(&expected, disagree, i);
         sched_child_with_expected(stack, a, expected);
     }
+    let plain = known_arg_tys.iter().copied().flatten();
+    let callbacks = args.len() - plain.clone().count();
+    super::implicit_it::record_open_call(ctx, expr_id, plain, callbacks);
 }
 
 /// A call's step once its receiver and arguments are typed: select the
@@ -459,7 +441,18 @@ pub(super) fn post_call_args<'db>(ctx: &mut InferenceContext<'db>, expr_id: Expr
     else {
         return;
     };
-    let ty = infer_call_combine(ctx, expr_id, *receiver, method_name, args, type_args);
+    let ty = match (
+        super::operator_call::lowered_convention(ctx, expr_id),
+        *receiver,
+    ) {
+        (Some(convention), Some(receiver)) => {
+            let receiver_ty = ctx.call_receiver_ty(expr_id, receiver);
+            super::flow::check_unsafe_call(ctx, expr_id, receiver, &receiver_ty, method_name);
+            super::operator_call::infer_operator_call(ctx, expr_id, receiver, convention, args)
+                .unwrap_or_else(|| ctx.error_ty())
+        }
+        _ => infer_call_combine(ctx, expr_id, *receiver, method_name, args, type_args),
+    };
     ctx.in_progress.record_expr(expr_id, ty);
 }
 
@@ -486,6 +479,47 @@ pub(super) fn infer_for_each<'db>(
     infer_call_combine(ctx, expr_id, Some(source), op.method_name(), &[], &[])
 }
 
+/// The class nested in `outer_ty` that the Kotlin call `outer.name(..)`
+/// constructs where `outer` is the name of that type. An inner class needs an
+/// instance of the outer one.
+fn nested_class_of_name<'db>(
+    ctx: &InferenceContext<'db>,
+    outer: ExprId<'db>,
+    outer_ty: Type<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let TypeKind::Applied { base, .. } = outer_ty.kind(ctx.db) else {
+        return None;
+    };
+    if !ctx.in_progress.is_type_name(outer) {
+        return None;
+    }
+    super::resolve::qualified_nested_class(ctx, *base, name)
+        .filter(|nested| !is_kotlin_inner_class(ctx, *nested))
+}
+
+/// The class that the Kotlin call `expr_id`, `outer.name(..)`, constructs
+/// through the name of a package or of a type around it, where `outer_ty` is
+/// the type of `outer`.
+pub(super) fn qualified_constructed_class<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    outer_ty: &InferTy<'db>,
+    name: &str,
+) -> Option<TypeId<'db>> {
+    let Expr::Call {
+        receiver: Some(outer),
+        ..
+    } = ctx.bwsm.body.exprs[expr_id]
+    else {
+        return None;
+    };
+    package_qualified_class(ctx, expr_id, outer, name).or_else(|| match outer_ty {
+        InferTy::Resolved(ty) => nested_class_of_name(ctx, outer, *ty, name),
+        _ => None,
+    })
+}
+
 /// Whether `expr_id`'s call syntax is a Kotlin infix expression (`a to2 b`)
 /// rather than a plain dot-call. Infix calls desugar to the identical
 /// `Expr::Call { receiver: Some(_), .. }` shape as a dot-call — the only
@@ -500,11 +534,25 @@ fn is_infix_call_expr<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) ->
         .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_INFIX_EXPR)
 }
 
+/// Whether `expr_id` is the `get` call that a Kotlin index expression with
+/// several indices, `a[i, j]`, is lowered to.
+pub(super) fn is_index_call<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
+    ctx.bwsm
+        .source_map
+        .expr_map_back
+        .get(expr_id)
+        .and_then(|opt| opt.as_ref())
+        .is_some_and(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_INDEX_EXPR)
+}
+
 /// Whether `expr_id` is a call the source writes through its receiver by
 /// name, `r.f()`, `r?.f()` or `r f x`, or by an index, `r[i]`, and not one a
 /// loop or a destructuring declaration desugars to: kotlinc reports a
 /// receiver that no extension of the name takes at the first.
-fn is_written_receiver_call<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>) -> bool {
+pub(super) fn is_written_receiver_call<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+) -> bool {
     use vlie_common::SyntaxKind;
     // A safe call's own `Call` has no syntax of its own, the `SafeCall`
     // around it has, and both name the member they select.
@@ -716,7 +764,7 @@ pub(super) fn value_lacks_operators<'db>(
     conventions: &[ConventionName],
 ) -> bool {
     use super::candidate::{Candidate, Receiver};
-    use super::overload::CallSelection;
+    use super::kotlin_call::KotlinSelection;
 
     let operand = |ty: InferTy<'db>| match ty {
         InferTy::Resolved(ty) => ty,
@@ -737,7 +785,7 @@ pub(super) fn value_lacks_operators<'db>(
                 let result = candidate.result.probe();
                 result.has_error(ctx.db) || crate::kotlin_view::is_unit(ctx.db, result)
             }
-            && CallSelection::among(ctx, vec![candidate], types, args)
+            && KotlinSelection::among(ctx, vec![candidate], types, args)
                 .applicable_candidate()
                 .is_some()
     };
@@ -790,28 +838,50 @@ pub(super) fn value_callee_type<'db>(
     call: ExprId<'db>,
     best: &ResolvedName<'db>,
 ) -> Option<InferTy<'db>> {
-    match best {
-        // A call reads the value as any other read does, smart casts
-        // included.
-        ResolvedName::Local(b) => ctx.binding_types.get(b).map(|declared| match declared {
-            InferTy::Resolved(ty) => {
-                InferTy::Resolved(ctx.callee_type(call, &NarrowTarget::Local(*b), *ty))
-            }
-            other => other.clone(),
-        }),
+    let declared = declared_value_callee_type(ctx, best)?;
+    let target = match *best {
+        ResolvedName::Local(binding) => NarrowTarget::Local(binding),
+        ResolvedName::Captured { owner, binding } => NarrowTarget::Captured { owner, binding },
+        _ => return Some(declared),
+    };
+    Some(match declared {
+        InferTy::Resolved(ty) => InferTy::Resolved(ctx.callee_type(call, &target, ty)),
+        other => other,
+    })
+}
+
+/// The declared type of a callable value, before call-site smart casts.
+pub(super) fn declared_value_callee_type<'db>(
+    ctx: &InferenceContext<'db>,
+    best: &ResolvedName<'db>,
+) -> Option<InferTy<'db>> {
+    match *best {
+        ResolvedName::Local(binding) => ctx.binding_types.get(&binding).cloned(),
         ResolvedName::Captured { owner, binding } => {
-            let (owner, binding) = (*owner, *binding);
-            let declared = super::class_facts::captured_declared_type(ctx, owner, binding)?;
-            let target = NarrowTarget::Captured { owner, binding };
-            Some(InferTy::Resolved(ctx.callee_type(call, &target, declared)))
+            super::class_facts::captured_declared_type(ctx, owner, binding).map(InferTy::Resolved)
         }
         ResolvedName::Member {
             owner,
             member_index,
-        } if super::resolve::member_is_value(ctx, *owner, *member_index) => Some(
-            super::resolve::member_type_from_index(ctx, *owner, *member_index),
+        } if super::resolve::member_is_value(ctx, owner, member_index) => Some(
+            super::resolve::member_type_from_index(ctx, owner, member_index),
         ),
         _ => None,
+    }
+}
+
+/// Whether the callable is a local function declaration, including one
+/// captured from the body that declares the class.
+pub(super) fn is_local_function_declaration<'db>(
+    ctx: &InferenceContext<'db>,
+    name: &ResolvedName<'db>,
+) -> bool {
+    match *name {
+        ResolvedName::Local(binding) => ctx.bwsm.source_map.is_kotlin_local_function(binding),
+        ResolvedName::Captured { owner, binding } => vlie_hir::function_body(ctx.db, owner)
+            .source_map
+            .is_kotlin_local_function(binding),
+        _ => false,
     }
 }
 
@@ -825,12 +895,12 @@ pub(super) fn local_accepts<'db>(
     call: ExprId<'db>,
     args: &[InferTy<'db>],
 ) -> bool {
-    let declared = local_function_parameters(ctx, binding, params.len());
+    let declared = local_function_parameters(&ctx.bwsm, binding, params.len());
     let Some(mapped) = vlie_def::map_kotlin_call_args(
         &declared,
         args.len(),
         &call_arg_names(ctx, call),
-        trailing_lambda_of(ctx, call),
+        last_argument_of(ctx, call),
     ) else {
         return false;
     };
@@ -866,11 +936,11 @@ pub(super) fn local_extension_result<'db>(
 }
 
 /// The function literal of the local function `binding` names.
-fn local_function<'db>(
-    ctx: &InferenceContext<'db>,
+pub(super) fn local_function<'db>(
+    bws: &vlie_hir::BodyWithSourceMap<'db>,
     binding: vlie_hir::BindingId<'db>,
 ) -> Option<ExprId<'db>> {
-    let body = &ctx.bwsm.body;
+    let body = &bws.body;
     let &stmt = body.local_declarations.get(binding)?;
     let vlie_hir::Stmt::Let {
         initializer: Some(value),
@@ -879,38 +949,21 @@ fn local_function<'db>(
     else {
         return None;
     };
-    super::func::is_kotlin_local_function(ctx, *value).then_some(*value)
-}
-
-/// The position of the `vararg` parameter of the local function `binding`
-/// names.
-pub(super) fn local_vararg<'db>(
-    ctx: &InferenceContext<'db>,
-    binding: vlie_hir::BindingId<'db>,
-) -> Option<usize> {
-    let Expr::Lambda {
-        params,
-        signature: Some(signature),
-        ..
-    } = &ctx.bwsm.body.exprs[local_function(ctx, binding)?]
-    else {
-        return None;
-    };
-    params
-        .iter()
-        .position(|&param| Some(param) == signature.vararg)
+    bws.source_map
+        .is_kotlin_local_function(binding)
+        .then_some(*value)
 }
 
 /// The parameters of the local function `binding` names, `count` of them,
 /// each with its name, whether it has a default value and whether it is a
 /// `vararg`. A value of a function type gives its parameters none of those.
-fn local_function_parameters<'db>(
-    ctx: &InferenceContext<'db>,
+pub(super) fn local_function_parameters<'db>(
+    bws: &vlie_hir::BodyWithSourceMap<'db>,
     binding: vlie_hir::BindingId<'db>,
     count: usize,
 ) -> Vec<vlie_def::KotlinValueParam> {
-    let body = &ctx.bwsm.body;
-    let (params, signature) = match local_function(ctx, binding).map(|f| &body.exprs[f]) {
+    let body = &bws.body;
+    let (params, signature) = match local_function(bws, binding).map(|f| &body.exprs[f]) {
         Some(Expr::Lambda {
             params, signature, ..
         }) => (&params[..], signature.as_deref()),
@@ -935,50 +988,159 @@ fn local_function_parameters<'db>(
         .collect()
 }
 
-/// The receiver type and the name of the function that the Kotlin call
-/// `expr_id` with a callback argument selects: a call of a value of a class
-/// type, a name in scope or a property of `receiver`, stands for the call of
-/// its `invoke` operator, which gives the callback its expected type. Any
-/// other call keeps `receiver_ty` and `name`.
-fn called_function<'a, 'db>(
+/// What a Kotlin call passes its arguments to.
+enum Callee<'a, 'db> {
+    /// A function of this name: a member or an extension of the receiver's
+    /// type, or without a receiver, one in scope.
+    Function(Option<InferTy<'db>>, &'a str),
+    /// A value of a function type, which declares these parameters.
+    Value(Vec<Type<'db>>),
+}
+
+impl<'db> Callee<'_, 'db> {
+    /// What the callee expects of each argument, as far as the types
+    /// `known_arg_tys` of the arguments typed so far tell. Empty when it is
+    /// no function of the name that takes the arguments.
+    fn expected(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        args: &[ExprId<'db>],
+        known_arg_tys: &[Option<Type<'db>>],
+    ) -> Vec<Expected<'db>> {
+        match self {
+            Self::Function(receiver, name) => {
+                resolve_call_signature(ctx, expr_id, receiver.as_ref(), name, args, known_arg_tys)
+                    .unwrap_or_default()
+            }
+            Self::Value(params) => params
+                .iter()
+                .map(|&param| Expected::Type(InferTy::Resolved(param)))
+                .collect(),
+        }
+    }
+
+    /// The argument positions at which the functions the call can mean
+    /// expect different types.
+    fn disagreements(
+        &self,
+        ctx: &InferenceContext<'db>,
+        expr_id: ExprId<'db>,
+        args: &[ExprId<'db>],
+    ) -> Vec<bool> {
+        match self {
+            Self::Function(receiver, name) => super::func::positions_candidates_disagree_on(
+                ctx,
+                expr_id,
+                receiver.as_ref(),
+                name,
+                args,
+            ),
+            Self::Value(_) => vec![false; args.len()],
+        }
+    }
+}
+
+/// What the Kotlin call `expr_id` of `name` on `receiver`, of type
+/// `receiver_ty`, passes a callback argument to. A call of a value, a name in
+/// scope or a property of `receiver`, calls the function its function type
+/// describes, or for a class type, its `invoke` operator. A call without a
+/// callback argument keeps its receiver and name, since only a callback needs
+/// the parameters before it is typed.
+fn callee<'a, 'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: Option<ExprId<'db>>,
     receiver_ty: Option<InferTy<'db>>,
     name: &'a str,
     args: &[ExprId<'db>],
-) -> (Option<InferTy<'db>>, &'a str) {
+) -> Callee<'a, 'db> {
     if super::flow::is_java(ctx) || !args.iter().any(|&arg| is_callback_argument(ctx, arg)) {
-        return (receiver_ty, name);
+        return Callee::Function(receiver_ty, name);
     }
     let value = match (receiver, &receiver_ty) {
-        (None, _) => {
-            let scopes = ctx.scopes();
-            let scope = scopes.expr_scopes.get(&expr_id).copied();
-            vlie_resolve::resolve_callee_in_body(
-                ctx.db,
-                ctx.fim(),
-                ctx.func,
-                &ctx.bwsm,
-                scope.unwrap_or(scopes.root),
-                name,
-                &crate::InferredSupertypes,
-            )
-            .first()
-            .and_then(|callee| value_callee_type(ctx, expr_id, callee))
-        }
-        (Some(_), Some(InferTy::Resolved(site))) if !has_member_function(ctx, *site, name) => {
-            property_of_receiver(ctx, receiver, &receiver_ty, name)
-                .map(|property| InferTy::Resolved(property.ty))
+        (None, _) => match super::implicit_it::implicit_it(ctx, expr_id) {
+            Some(it) => super::implicit_it::callee_type(ctx, expr_id, it).map(InferTy::Resolved),
+            None => value_in_scope(ctx, expr_id, name),
+        },
+        (Some(_), Some(InferTy::Resolved(site))) => {
+            called_through_receiver(ctx, expr_id, receiver, &receiver_ty, *site, name)
         }
         _ => None,
     };
-    match value {
-        Some(InferTy::Resolved(ty)) if matches!(ty.kind(ctx.db), TypeKind::Applied { .. }) => {
-            (Some(InferTy::Resolved(ty)), ConventionName::Invoke.as_str())
-        }
-        _ => (receiver_ty, name),
+    let Some(InferTy::Resolved(value)) = value else {
+        return Callee::Function(receiver_ty, name);
+    };
+    match value.kind(ctx.db) {
+        TypeKind::Applied { .. } => Callee::Function(
+            Some(InferTy::Resolved(value)),
+            ConventionName::Invoke.as_str(),
+        ),
+        // An extension function type takes its receiver before the call's
+        // dot or as the first argument.
+        TypeKind::Function {
+            receiver, params, ..
+        } => match receiver {
+            Some(own) if args.len() == params.len() + 1 => Callee::Value(
+                std::iter::once(*own)
+                    .chain(params.iter().copied())
+                    .collect(),
+            ),
+            _ if args.len() == params.len() => Callee::Value(params.to_vec()),
+            _ => Callee::Function(receiver_ty, name),
+        },
+        _ => Callee::Function(receiver_ty, name),
     }
+}
+
+/// The type of the value that the bare call `expr_id` of `name` calls, when
+/// the name is that of a value in scope and not of a function.
+fn value_in_scope<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    name: &str,
+) -> Option<InferTy<'db>> {
+    let scopes = ctx.scopes();
+    let scope = scopes.expr_scopes.get(&expr_id).copied();
+    vlie_resolve::resolve_callee_in_body(
+        ctx.db,
+        ctx.fim(),
+        ctx.func,
+        &ctx.bwsm,
+        scope.unwrap_or(scopes.root),
+        name,
+        &crate::InferredSupertypes,
+    )
+    .first()
+    .and_then(|callee| value_callee_type(ctx, expr_id, callee))
+}
+
+/// The type of the value that the call `expr_id` of `name` on `receiver`, of
+/// the type `site`, calls: the receiver itself for `f.invoke { .. }` on a
+/// function type, a property of the receiver, or a value in scope of a
+/// function type with a receiver. `None` when `site` has a function `name`.
+fn called_through_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Option<ExprId<'db>>,
+    receiver_ty: &Option<InferTy<'db>>,
+    site: Type<'db>,
+    name: &str,
+) -> Option<InferTy<'db>> {
+    if matches!(site.kind(ctx.db), TypeKind::Function { .. }) {
+        return (name == ConventionName::Invoke.as_str()).then_some(InferTy::Resolved(site));
+    }
+    if has_member_function(ctx, site, name) {
+        return None;
+    }
+    if let Some(property) = property_of_receiver(ctx, receiver, receiver_ty, name) {
+        return Some(InferTy::Resolved(property.ty));
+    }
+    value_in_scope(ctx, expr_id, name).filter(|value| {
+        matches!(value, InferTy::Resolved(ty)
+            if matches!(ty.kind(ctx.db), TypeKind::Function { .. }))
+            && super::invoke::takes_receiver(ctx, value, site)
+    })
 }
 
 /// Whether the class of `site` has a function `name`, its own or inherited.
@@ -1115,6 +1277,17 @@ pub(super) fn value_not_invokable<'db>(
     }
 }
 
+/// Forget what an earlier typing of the call `expr_id` inferred, and note
+/// that a Kotlin one is typed against a target.
+pub(super) fn begin_call<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
+    ctx.inferred_invocations.remove(&expr_id);
+    ctx.in_progress.call_candidates.remove(&expr_id);
+    ctx.in_progress.refused_call_candidates.remove(&expr_id);
+    if !super::flow::is_java(ctx) && matches!(ctx.current_expected(), Some(InferTy::Resolved(_))) {
+        ctx.targeted_calls.insert(expr_id);
+    }
+}
+
 /// Resolve and type a call given that its receiver and arguments have already
 /// been evaluated (their types read from [`InferenceContext::expr_ty`]).
 pub(super) fn infer_call_combine<'db>(
@@ -1125,12 +1298,7 @@ pub(super) fn infer_call_combine<'db>(
     args: &[ExprId<'db>],
     type_args: &[vlie_def::TypeRef],
 ) -> InferTy<'db> {
-    ctx.inferred_invocations.remove(&expr_id);
-    ctx.in_progress.call_candidates.remove(&expr_id);
-    ctx.in_progress.refused_call_candidates.remove(&expr_id);
-    if !super::flow::is_java(ctx) && matches!(ctx.current_expected(), Some(InferTy::Resolved(_))) {
-        ctx.targeted_calls.insert(expr_id);
-    }
+    begin_call(ctx, expr_id);
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
     let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
     if !super::flow::is_java(ctx)
@@ -1592,8 +1760,34 @@ pub(super) fn extensions_in_scope<'db>(
     name: &str,
     receiver: Type<'db>,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    extensions_in_scope_matching(ctx, expr, name, receiver, &|_| true)
+}
+
+/// The extensions [`extensions_in_scope`] finds among those `accepts` takes:
+/// one it doesn't hides none further out.
+pub(super) fn extensions_in_scope_matching<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    let accepts = |candidate: &ResolvedName<'db>| {
+        ctx.reads_if(|| {
+            let recursive = matches!(
+                *candidate,
+                ResolvedName::Member { owner, member_index }
+                    if super::property::depends_on_itself(ctx, owner, member_index)
+            );
+            !recursive
+                && takes_receiver(ctx, candidate, Some(receiver))
+                && value_callee_type(ctx, expr, candidate)
+                    .is_none_or(|value| super::invoke::takes_receiver(ctx, &value, receiver))
+                && accepts(candidate)
+        })
+    };
     let scopes = ctx.scopes();
-    vlie_resolve::resolve_extension_in_body(
+    let found = vlie_resolve::resolve_kotlin_call_in_body(
         ctx.db,
         &vlie_resolve::UseSite {
             imports: ctx.fim(),
@@ -1606,29 +1800,30 @@ pub(super) fn extensions_in_scope<'db>(
                 .unwrap_or(scopes.root),
         },
         name,
+        ctx.expr_position(expr),
+        Namespace::Value,
         &crate::InferredSupertypes,
-        &|candidate| {
-            ctx.reads_if(|| {
-                let recursive = matches!(
-                    *candidate,
-                    ResolvedName::Member { owner, member_index }
-                        if super::property::depends_on_itself(ctx, owner, member_index)
-                );
-                !recursive
-                    && takes_receiver(ctx, candidate, Some(receiver))
-                    && value_callee_type(ctx, expr, candidate)
-                        .is_none_or(|value| super::invoke::takes_receiver(ctx, &value, receiver))
-            })
-        },
-    )
+        &accepts,
+    );
+    // Lexical lookup reads the classes around the body and no receiver that a
+    // function literal or an extension gives, whose members are nearer than
+    // any declaration but a local one.
+    if matches!(
+        found.first(),
+        Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
+    ) {
+        return found;
+    }
+    let given = super::receivers::member_extensions(ctx, expr, name, &accepts);
+    if given.is_empty() { found } else { given }
 }
 
 /// How kotlinc reports a Kotlin call through a receiver that no member and
 /// no extension in scope takes.
-enum ReceiverMiss {
+pub(super) enum ReceiverMiss {
     /// `UNRESOLVED_REFERENCE`: no scope the file writes or declares has an
-    /// extension of the name. A default import whose receiver doesn't fit
-    /// is skipped as if it weren't there.
+    /// extension of the name. A default import whose receiver class doesn't
+    /// fit is skipped as if it weren't there.
     Unresolved,
     /// `UNRESOLVED_REFERENCE_WRONG_RECEIVER`: one extension of the name is
     /// in those scopes, and it takes another receiver.
@@ -1638,12 +1833,25 @@ enum ReceiverMiss {
     NoneApplicable,
 }
 
+impl ReceiverMiss {
+    /// The diagnostic of the miss.
+    pub(super) fn diagnostic(self) -> vlie_common::DiagnosticKind {
+        match self {
+            ReceiverMiss::Unresolved => vlie_common::DiagnosticKind::KUnresolvedReference,
+            ReceiverMiss::WrongReceiver => {
+                vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
+            }
+            ReceiverMiss::NoneApplicable => vlie_common::DiagnosticKind::KInapplicableCandidate,
+        }
+    }
+}
+
 /// How kotlinc reports the Kotlin call `expr` through `receiver` to `name`,
 /// which declares no member of the name and which no extension in scope
 /// takes. A receiver whose class or a supertype no source or library
 /// declares has members that can't all be known, so its miss is reported
 /// by name.
-fn receiver_miss<'db>(
+pub(super) fn receiver_miss<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
@@ -1682,7 +1890,16 @@ fn receiver_miss<'db>(
         !platform
             || !source_function_modifiers(ctx, candidate).contains(vlie_def::Modifiers::EXPECT)
     };
-    let nearest = extensions(&counts);
+    let mut nearest = extensions(&counts);
+    // A receiver that is a type parameter is a class every value has until
+    // its bounds are read, so kotlinc keeps such a default import.
+    nearest.extend(vlie_resolve::resolve_extension_in_body(
+        ctx.db,
+        &site,
+        name,
+        &crate::InferredSupertypes,
+        &|candidate| counts(candidate) && extends_its_type_parameter(ctx, candidate),
+    ));
     let Some(one) = nearest.first() else {
         return ReceiverMiss::Unresolved;
     };
@@ -1695,6 +1912,24 @@ fn receiver_miss<'db>(
     } else {
         ReceiverMiss::NoneApplicable
     }
+}
+
+/// Whether the extension function `candidate` has a type parameter of its
+/// own for its receiver type, as `T.rangeTo` does.
+fn extends_its_type_parameter<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &ResolvedName<'db>,
+) -> bool {
+    is_extension_function(ctx, candidate)
+        && super::candidate::Candidate::extension_function(ctx, candidate).is_some_and(|function| {
+            matches!(
+                function
+                    .params
+                    .first()
+                    .map(|receiver| receiver.kind(ctx.db)),
+                Some(TypeKind::TypeParam { .. })
+            )
+        })
 }
 
 /// The modifiers of the top-level source function `name` names, none for
@@ -1730,7 +1965,7 @@ fn source_function_modifiers<'db>(
 /// unresolved receiver, or one whose class no library on the classpath
 /// declares, has members nobody can list, so a call through it that finds
 /// none can't tell what it misses.
-fn members_are_known<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> bool {
+pub(super) fn members_are_known<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> bool {
     matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
         && !receiver.has_error(ctx.db)
         && super::resolve::every_class_is_declared(ctx, receiver)
@@ -1743,7 +1978,7 @@ fn members_are_known<'db>(ctx: &InferenceContext<'db>, receiver: Type<'db>) -> b
 /// reports the access, as kotlinc's `INVISIBLE_REFERENCE` does. None for a
 /// receiver whose members aren't all known, which may have a member of the
 /// name that the call reaches.
-fn hidden_extensions_in_scope<'db>(
+pub(super) fn hidden_extensions_in_scope<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
@@ -1939,26 +2174,27 @@ fn extension_receiver<'db>(
         _ => return ExtensionReceiver::NotAFunction,
     };
     let decl = ctx.type_decl(owner);
-    if decl.is_kotlin_file_facade(ctx.db) {
-        // A source file's facade numbers its members as the file's items.
-        if let DeclOrigin::Source(file) = owner.origin(ctx.db) {
-            return top_level(file, member_index);
-        }
+    let facade = decl.is_kotlin_file_facade(ctx.db);
+    // A source file's facade numbers its members as the file's items.
+    if facade && let DeclOrigin::Source(file) = owner.origin(ctx.db) {
+        return top_level(file, member_index);
+    }
+    let library = |receiver: vlie_def::TypeRef| {
+        let params = super::overload::method_type_params(ctx, candidate)
+            .map(|(owner, _)| vlie_hir::class_type_params(ctx.db, ctx.view, owner));
+        let params: Vec<_> = params
+            .iter()
+            .flat_map(|params| params.iter())
+            .map(|p| (p.name.as_str(), &*p.bounds))
+            .collect();
+        receiver_classes(ctx, ctx.fim(), &receiver, &params)
+    };
+    let receiver = decl.kotlin_receiver_type(member_index);
+    if facade || receiver.is_some() {
         if super::resolve::member_is_value(ctx, owner, member_index) {
             return ExtensionReceiver::NotAFunction;
         }
-        return ExtensionReceiver::Library(decl.kotlin_receiver_type(member_index).map(
-            |receiver| {
-                let params = super::overload::method_type_params(ctx, candidate)
-                    .map(|(owner, _)| vlie_hir::class_type_params(ctx.db, ctx.view, owner));
-                let params: Vec<_> = params
-                    .iter()
-                    .flat_map(|params| params.iter())
-                    .map(|p| (p.name.as_str(), &*p.bounds))
-                    .collect();
-                receiver_classes(ctx, ctx.fim(), &receiver, &params)
-            },
-        ));
+        return ExtensionReceiver::Library(receiver.map(library));
     }
     let DeclOrigin::Source(file) = owner.origin(ctx.db) else {
         return ExtensionReceiver::NotAFunction;
@@ -2411,7 +2647,7 @@ fn infer_call<'db>(
         && let Some(tid) =
             receiver.and_then(|r| package_qualified_class(ctx, expr_id, r, method_name))
     {
-        return infer_constructor_call(ctx, &call, tid);
+        return infer_constructor_call(ctx, &call, tid, None);
     }
     if let Some(recv) = &receiver_ty
         && let InferTy::Resolved(recv_type) = recv
@@ -2444,16 +2680,8 @@ fn infer_call<'db>(
     // declares, so its constructors come before the companion's functions. An
     // inner class needs an instance of the outer one.
     let nested = match (receiver, &receiver_ty) {
-        (Some(outer), Some(InferTy::Resolved(ty)))
-            if kotlin_caller && ctx.in_progress.is_type_name(outer) =>
-        {
-            match ty.kind(ctx.db) {
-                TypeKind::Applied { base, .. } => {
-                    super::resolve::qualified_nested_class(ctx, *base, method_name)
-                        .filter(|nested| !is_kotlin_inner_class(ctx, *nested))
-                }
-                _ => None,
-            }
+        (Some(outer), Some(InferTy::Resolved(ty))) if kotlin_caller => {
+            nested_class_of_name(ctx, outer, *ty, method_name)
         }
         _ => None,
     };
@@ -2463,7 +2691,7 @@ fn infer_call<'db>(
             vlie_def::DeclKind::Class | vlie_def::DeclKind::ValueClass
         )
     {
-        return infer_constructor_call(ctx, &call, nested);
+        return infer_constructor_call(ctx, &call, nested, None);
     }
 
     // `C.f(x)` where `C` is a *class name* is shorthand for
@@ -2497,7 +2725,7 @@ fn infer_call<'db>(
 
     // `Outer.Object(x)` calls the `invoke` of an object nested in the class.
     if let Some(nested) = nested {
-        return infer_constructor_call(ctx, &call, nested);
+        return infer_constructor_call(ctx, &call, nested, None);
     }
 
     // An intersection receiver (`A & B`) has the members of *all* its
@@ -2537,7 +2765,13 @@ fn infer_call<'db>(
     if let Some(classes) = member_classes {
         if kotlin_caller {
             for class in classes {
-                if let Some(result) = lookup_receiver_method(ctx, &call, class) {
+                if let Some(lookup) = SelectionLookup::at_site(ctx, &call, class)
+                    && let Some(result) = super::kotlin_call::type_receiver_call(
+                        ctx,
+                        &lookup,
+                        super::kotlin_call::ArityFallback::Refused,
+                    )
+                {
                     return finish_receiver_call(ctx, &call, class, result);
                 }
             }
@@ -2569,6 +2803,16 @@ fn infer_call<'db>(
         if let Some(result) = lookup_receiver_method(ctx, &call, site) {
             return finish_receiver_call(ctx, &call, site, result);
         }
+    }
+
+    // `it(..)` calls the function that a lambda's implicit parameter holds.
+    let implicit_it = (kotlin_caller && receiver.is_none())
+        .then(|| super::implicit_it::implicit_it(ctx, expr_id))
+        .flatten();
+    if let Some(it) = implicit_it
+        && let Some(result) = super::invoke::implicit_it_call(ctx, &call, it)
+    {
+        return result;
     }
 
     // A bare call inside a builder lambda's body (`buildList { add(x) }`)
@@ -2660,17 +2904,16 @@ fn infer_call<'db>(
     } else if java_explicit_receiver {
         Default::default()
     } else if kotlin_caller && let Some(InferTy::Resolved(actual)) = &receiver_ty {
-        extensions_in_scope(ctx, expr_id, method_name, *actual)
+        super::extension::call_names(
+            ctx,
+            &call,
+            *actual,
+            super::kotlin_call::ArityFallback::Allowed,
+        )
     } else if kotlin_caller && receiver.is_none() {
         let callees = super::bare_call::callees(ctx, &call);
-        // A class's constructors are candidates beside the functions of its
-        // name, so one is called when no function takes the arguments.
-        if !callees.applicable
-            && !callees.names.is_empty()
-            && let Some(class) =
-                constructible_class_named(ctx, None, method_name, ctx.expr_position(expr_id))
-        {
-            return infer_constructor_call(ctx, &call, class);
+        if let [ResolvedName::Type(class)] = &callees.names[..] {
+            return infer_constructor_call(ctx, &call, *class, None);
         }
         implicit_extension = callees.extended;
         takes_call = callees.applicable;
@@ -2794,6 +3037,8 @@ fn infer_call<'db>(
         ResolvedName::Local(binding) => {
             local_extension_result(ctx, *binding, expr_id, call.arg_tys).is_some()
         }
+        ResolvedName::Captured { .. } => super::extension::candidate(ctx, expr_id, c)
+            .is_some_and(|candidate| super::bare_call::takes_arguments(ctx, &call, candidate)),
         ResolvedName::Extension { .. } | ResolvedName::TopLevelFn { .. } => true,
         ResolvedName::Member { owner, .. } => {
             ctx.type_decl(*owner).is_kotlin_file_facade(ctx.db) || is_extension_function(ctx, c)
@@ -2886,17 +3131,6 @@ fn infer_call<'db>(
         _ => candidates,
     };
 
-    // `it()` invokes the implicit lambda parameter, which no scope declares.
-    if receiver.is_none()
-        && kotlin_caller
-        && candidates.is_empty()
-        && method_name == "it"
-        && let Some(first) = ctx.kotlin_sites().implicit_it.get(&expr_id).copied()
-        && let Some(declared) = super::receivers::implicit_lambda_param(ctx, expr_id)
-    {
-        return super::invoke::implicit_it_call(ctx, &call, first, declared);
-    }
-
     if candidates.is_empty() {
         // K06006 (call form): `o.Nested()` constructs a nested class through an
         // instance receiver instead of the enclosing class name. The receiver is an
@@ -2914,7 +3148,7 @@ fn infer_call<'db>(
         {
             // `outer.Inner()` creates an inner class on its instance.
             if is_kotlin_inner_class(ctx, nested) {
-                return infer_constructor_call(ctx, &call, nested);
+                return infer_constructor_call(ctx, &call, nested, None);
             }
             let owner_label = ctx.type_printer().display_type(*recv_t);
             ctx.in_progress
@@ -2928,6 +3162,10 @@ fn infer_call<'db>(
                     ],
                 ));
             return ctx.error_ty();
+        }
+        // `it(..)`, whose value takes no such call.
+        if let Some(it) = implicit_it {
+            return super::invoke::refused_implicit_it_call(ctx, &call, it);
         }
         // K14031/K14032 (use-site constructor-call resolution): a bare
         // (no-receiver) Kotlin call whose name is not a value anywhere in the
@@ -2950,7 +3188,7 @@ fn infer_call<'db>(
                 ctx.expr_position(expr_id),
             )
         {
-            return infer_constructor_call(ctx, &call, tid);
+            return infer_constructor_call(ctx, &call, tid, None);
         }
         // Java reports the terse `UnresolvedMethod` (J06005); Kotlin's use-site
         // unresolved reference is K06004, carrying the callee name for the hint.
@@ -3077,15 +3315,7 @@ fn infer_call<'db>(
         }
         let kind = match &receiver_ty {
             Some(InferTy::Resolved(recv_t)) if kotlin && is_written_receiver_call(ctx, expr_id) => {
-                match receiver_miss(ctx, expr_id, method_name, *recv_t) {
-                    ReceiverMiss::Unresolved => vlie_common::DiagnosticKind::KUnresolvedReference,
-                    ReceiverMiss::WrongReceiver => {
-                        vlie_common::DiagnosticKind::KUnresolvedReferenceWrongReceiver
-                    }
-                    ReceiverMiss::NoneApplicable => {
-                        vlie_common::DiagnosticKind::KInapplicableCandidate
-                    }
-                }
+                receiver_miss(ctx, expr_id, method_name, *recv_t).diagnostic()
             }
             _ if kotlin => vlie_common::DiagnosticKind::KUnresolvedReference,
             _ => vlie_common::DiagnosticKind::UnresolvedMethod,
@@ -3110,59 +3340,86 @@ fn infer_call<'db>(
         return ctx.error_ty();
     }
 
-    // A Kotlin class beside functions of its name, as a factory function has,
-    // offers its constructors to the same call. Where no function takes the
-    // arguments, the call is a construction.
-    let arg_names = call_arg_names(ctx, expr_id);
-    let constructible = if receiver.is_none() && kotlin_caller {
-        constructible_class_named(
-            ctx,
-            package.as_deref(),
-            method_name,
-            ctx.expr_position(expr_id),
-        )
-    } else {
-        None
-    };
-    if let Some(tid) = constructible
-        && !super::overload::kt_function_takes(ctx, expr_id, &candidates, &arg_names, args.len())
+    // A package-qualified call can name both a classifier and functions.
+    // Offer all of them to the same selection, just as a lexical level does.
+    let mut candidates = candidates;
+    if kotlin_caller
+        && let Some(package) = package.as_deref()
+        && let Some(class) = vlie_def::resolve_type_id_from(ctx.db, ctx.file, package, method_name)
     {
-        return infer_constructor_call(ctx, &call, tid);
+        let class = vlie_def::canonical_in_view(ctx.db, ctx.view, class);
+        if !kotlin_constructors(ctx, class).is_empty() {
+            candidates.push(ResolvedName::Type(class));
+        }
     }
+    let arg_names = call_arg_names(ctx, expr_id);
 
-    // 3-phase overload resolution + most-specific (JLS §15.12.2). With no
-    // most specific applicable method this call site, typing an expression,
-    // recovers through the candidate `CallSelection::typed_candidate` takes,
-    // to keep a plausible type flowing rather than poisoning everything
-    // downstream with `Error`. `diagnose_call_application` below reads the
-    // same selection and is the one that reports J11001/J11002/J11003.
+    // Java selects in JLS 15.12.2 phases; Kotlin selects within the applicable
+    // scope level. Typing and diagnostics consume the language's selection.
     let is_implicit_self =
         receiver.is_none() && implicit_extension.is_none() && package_functions.is_empty();
     let receiver_type = match &receiver_ty {
         Some(InferTy::Resolved(t)) => Some(*t),
         _ => implicit_extension,
     };
-    let sole = super::overload::sole_meaning(&candidates).cloned();
+    let sole = super::overload::sole_meaning(&candidates)
+        .filter(|name| {
+            !kotlin_caller
+                || (!matches!(name, ResolvedName::Type(_))
+                    && !(candidates.len() > 1
+                        && matches!(name, ResolvedName::Local(_) | ResolvedName::Captured { .. })))
+        })
+        .cloned();
     // A Java call is diagnosed against its selection whatever the name
     // means; a Kotlin call whose name has one meaning needs none.
-    let selection = (sole.is_none() || super::flow::is_java(ctx)).then(|| {
-        let mut lists = super::overload::candidate_param_lists(
-            ctx,
-            &candidates,
-            is_implicit_self,
-            receiver_type,
-        );
+    let lists = || {
         if kotlin_caller {
-            for candidate in &mut lists {
-                super::kotlin_call::apply_argument_mapping(ctx, candidate, expr_id, args);
-            }
+            candidates
+                .iter()
+                .flat_map(|name| match *name {
+                    ResolvedName::Type(class) => kotlin_constructors(ctx, class),
+                    _ if receiver_type.is_some() && !is_implicit_self => {
+                        super::extension::candidate(ctx, expr_id, name)
+                            .into_iter()
+                            .collect()
+                    }
+                    _ => super::bare_call::candidates_for_bare(ctx, expr_id, name),
+                })
+                .collect()
+        } else {
+            super::overload::candidate_param_lists(
+                ctx,
+                &candidates,
+                is_implicit_self,
+                receiver_type,
+            )
         }
-        let witnesses =
-            super::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id));
-        super::overload::CallSelection::of_candidates(ctx, lists, &arg_tys, args, &witnesses)
+    };
+    let witnesses =
+        super::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id));
+    let selection = (!kotlin_caller).then(|| {
+        super::overload::CallSelection::of_candidates(ctx, lists(), &arg_tys, args, &witnesses)
+    });
+    let kotlin_selection = (kotlin_caller && sole.is_none()).then(|| {
+        super::kotlin_call::KotlinSelection::of_candidates(
+            ctx,
+            lists(),
+            expr_id,
+            &arg_tys,
+            args,
+            &witnesses,
+        )
     });
     if let Some(selection) = &selection {
         selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
+    } else if let Some(selection) = &kotlin_selection {
+        selection.record_navigation_candidates(
+            ctx,
+            expr_id,
+            selection
+                .candidates()
+                .map(|candidate| candidate.name.clone()),
+        );
     } else {
         ctx.in_progress.call_candidates.remove(&expr_id);
     }
@@ -3173,7 +3430,39 @@ fn infer_call<'db>(
                 .and_then(|selection| selection.typed_candidate(args.len()))
                 .map(|sig| sig.name.clone())
         })
+        .or_else(|| {
+            kotlin_selection
+                .as_ref()
+                .and_then(|selection| selection.typed_candidate(args.len()))
+                .map(|sig| sig.name.clone())
+        })
         .unwrap_or_else(|| candidates[0].clone());
+
+    if kotlin_caller && let Some(selection) = &kotlin_selection {
+        let selected = selection.typed_candidate(args.len());
+        let constructor = match best {
+            ResolvedName::Type(class) => Some(class),
+            ResolvedName::Member { owner, .. }
+                if selected.is_some_and(|candidate| {
+                    candidate.method_name == vlie_def::CONSTRUCTOR_NAME
+                }) =>
+            {
+                Some(owner)
+            }
+            _ => None,
+        };
+        if let Some(class) = constructor {
+            super::kotlin_call::kotlin_overload_ambiguity(
+                ctx,
+                expr_id,
+                method_name,
+                selection,
+                &arg_tys,
+                receiver_type,
+            );
+            return infer_constructor_call(ctx, &call, class, selection.applicable_candidate());
+        }
+    }
 
     // J11001/J11002/J11003: diagnose a call that overload selection could not
     // satisfy (wrong arity, no applicable overload, or an argument type mismatch).
@@ -3195,26 +3484,27 @@ fn infer_call<'db>(
         .map_or(super::overload::Applicability::Applies, |diagnosis| {
             diagnosis.applicability
         });
-    // K11002/K11003/K11004-1107/K11008-1109: the Kotlin argument-mapping
-    // diagnostics. Mutually exclusive and priority-ordered so a single malformed
-    // call gets exactly one diagnostic — arity first (a wrong count makes every
-    // later check meaningless), then named-argument shape, then spread shape,
-    // then argument-type applicability. Kotlin-only. A constructor that
-    // competes with the functions can take what none of them does, and its
-    // parameters aren't matched here, so such a call stays silent.
-    let kt_argument_diagnostic_fired = constructible.is_some()
-        || super::overload::diagnose_kt_arity(ctx, expr_id, method_name, &candidates, args.len())
-        || super::overload::diagnose_kt_named_arguments(
-            ctx,
-            expr_id,
-            method_name,
-            &candidates,
-            args,
-            &arg_names,
-        )
-        || super::overload::diagnose_kt_spread_errors(ctx, &candidates, args, is_implicit_self);
-    if !kt_argument_diagnostic_fired && let Some(selection) = &selection {
-        super::overload::diagnose_kt_inapplicable_candidate(
+    // K11002-K11009: report argument count, named arguments, spread shape and
+    // applicability in priority order, so one malformed call gets one diagnosis.
+    let kt_argument_diagnostic_fired =
+        super::kotlin_call::diagnose_kt_arity(ctx, expr_id, method_name, &candidates, args.len())
+            || super::kotlin_call::diagnose_kt_named_arguments(
+                ctx,
+                expr_id,
+                method_name,
+                &candidates,
+                args,
+                &arg_names,
+            )
+            || super::kotlin_call::diagnose_kt_spread_errors(
+                ctx,
+                expr_id,
+                &candidates,
+                args,
+                is_implicit_self,
+            );
+    if !kt_argument_diagnostic_fired && let Some(selection) = &kotlin_selection {
+        super::kotlin_call::diagnose_kt_inapplicable_candidate(
             ctx,
             expr_id,
             method_name,
@@ -3226,10 +3516,10 @@ fn infer_call<'db>(
     // A receiver that's still an inference variable hasn't constrained
     // the extension overloads yet. Only a bare call needs no receiver.
     if kotlin_caller
-        && (is_implicit_self || receiver_type.is_some())
-        && let Some(selection) = &selection
+        && (is_implicit_self || receiver_type.is_some() && is_written_receiver_call(ctx, expr_id))
+        && let Some(selection) = &kotlin_selection
     {
-        super::overload::kotlin_overload_ambiguity(
+        super::kotlin_call::kotlin_overload_ambiguity(
             ctx,
             expr_id,
             method_name,
@@ -3242,15 +3532,8 @@ fn infer_call<'db>(
     record_call_resolution(ctx, expr_id, &best);
     record_value_callee(ctx, expr_id, &best);
 
-    // K06017: the resolved callee declares one or more `context(...)` parameters
-    // (Kotlin 2.4+) and, for at least one of them, more than one enclosing
-    // context parameter/receiver matches its type. Kotlin-only (context
-    // parameters do not exist in Java).
-    if matches!(
-        ctx.fim().language,
-        vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
-    ) {
-        check_ambiguous_context_argument(ctx, expr_id, &best);
+    if let Some(selection) = &kotlin_selection {
+        check_ambiguous_context_argument(ctx, expr_id, selection.context_parameters(&best));
     }
 
     // Local functions overload each other, and a call that none of several
@@ -3319,32 +3602,13 @@ fn infer_call<'db>(
         }
     }
 
-    // Structural self-recursion fact: the resolved callee is the function that
-    // contains this call. Recorded for both K11001 (below) and K11010
-    // `TailRecursionInTry`, computed downstream in `vlie-cfg` from this set —
-    // no argument typing involved, so no Kotlin false-positive risk.
-    let is_self_recursive = resolved_is_enclosing_fn(ctx, &best);
-    if is_self_recursive {
-        ctx.in_progress.self_recursive_calls.insert(expr_id);
-    }
-
-    // K11001: a Kotlin `inline` function that calls itself cannot be expanded at the
-    // call site. Emit when the resolved target is the enclosing function and it is
-    // `inline`. Structural (no argument typing), so no Kotlin false-positive risk.
-    if super::resolve::enclosing_is_inline(ctx) && is_self_recursive {
-        ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::new(
-                vlie_common::DiagnosticKind::KRecursionInInline,
-                ctx.expr_diagnostic_range(expr_id),
-            ));
-    }
+    check_self_recursion(ctx, expr_id, &best);
 
     // An unchecked invocation infers its type arguments from its arguments
     // alone, the target taking only the erased result (JLS 18.5.2.1).
     let unchecked = super::flow::is_java(ctx) && is_unchecked_invocation(ctx, expr_id, &best);
     if unchecked {
-        ctx.push_expected(None);
+        ctx.push_expected(Expected::Nothing);
     }
     let result = infer_call_result(
         ctx,
@@ -3378,7 +3642,20 @@ pub(super) fn record_call_resolution<'db>(
     expr_id: ExprId<'db>,
     function: &ResolvedName<'db>,
 ) {
-    let member = match *function {
+    let member = called_member(ctx, function);
+    if member.is_some() {
+        ctx.in_progress.call_resolutions.insert(expr_id, member);
+    }
+}
+
+/// The class member that a call of `function` is recorded as: a top-level
+/// function is a member of its file's facade class. `None` for a name that
+/// is no class's member, such as a local function.
+pub(super) fn called_member<'db>(
+    ctx: &InferenceContext<'db>,
+    function: &ResolvedName<'db>,
+) -> Option<(TypeId<'db>, u32)> {
+    match *function {
         ResolvedName::Member {
             owner,
             member_index,
@@ -3393,9 +3670,6 @@ pub(super) fn record_call_resolution<'db>(
             .and_then(|sf| vlie_def::source_facade(ctx.db, sf))
             .map(|facade| (facade, item_index)),
         _ => None,
-    };
-    if member.is_some() {
-        ctx.in_progress.call_resolutions.insert(expr_id, member);
     }
 }
 
@@ -3486,7 +3760,7 @@ pub(super) fn finish_receiver_call<'db>(
         // 18.5.2.1); what that typing reports was reported the first time.
         if is_unchecked_invocation(ctx, expr_id, &best) {
             let reported = ctx.in_progress.diagnostics.len();
-            ctx.push_expected(None);
+            ctx.push_expected(Expected::Nothing);
             if let Some(own) = lookup_method_in_type(
                 ctx,
                 expr_id,
@@ -3733,7 +4007,16 @@ pub(super) fn infer_call_result<'db>(
         }),
         _ => None,
     };
-    let return_ty = resolve_call_return_type(ctx, &best, &arg_tys, effective_receiver_ty);
+    let return_ty = match &best {
+        ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } if receiver_ty.is_none() && receiver.is_none() => {
+            let extended = super::resolve::implicit_receiver_for_owner(ctx, *owner);
+            super::resolve::member_type_on_extension_receiver(ctx, *owner, *member_index, extended)
+        }
+        _ => resolve_call_return_type(ctx, &best, &arg_tys, effective_receiver_ty),
+    };
 
     if let Some(recv_ty) = receiver_ty {
         maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
@@ -3751,31 +4034,66 @@ fn is_kotlin_inner_class(ctx: &InferenceContext<'_>, class: TypeId<'_>) -> bool 
     }
 }
 
-/// The class that `name(..)` constructs at `at`, when a type of that name is
-/// in scope, or in `package` for a call that names one, and has constructors a
-/// call can invoke.
-fn constructible_class_named<'db>(
+/// The accessible Kotlin constructors of `class`, with class parameters open
+/// for inference. A default constructor is represented even for a non-generic
+/// class so it can compete with functions of the same name.
+pub(super) fn kotlin_constructors<'db>(
     ctx: &InferenceContext<'db>,
-    package: Option<&str>,
-    name: &str,
-    at: Option<rowan::TextSize>,
-) -> Option<TypeId<'db>> {
-    let tid = match package {
-        Some(package) => vlie_def::resolve_type_id_from(ctx.db, ctx.file, package, name)
-            .map(|tid| vlie_def::canonical_in_view(ctx.db, ctx.view, tid)),
-        None => super::resolve::resolve_name_as_type_id(ctx, name, at),
-    }?;
-    let decl = ctx.type_decl(tid);
-    let modifiers = decl.modifiers(ctx.db);
-    let constructible = matches!(
-        decl.kind(ctx.db),
+    class: TypeId<'db>,
+) -> Vec<super::candidate::Candidate<'db>> {
+    use super::candidate::{Candidate, CandidateResult, Site, TypeArgFit};
+    let decl = ctx.type_decl(class);
+    let local = vlie_hir::local_class_item(ctx.db, class);
+    let kind = local
+        .as_ref()
+        .map_or_else(|| decl.kind(ctx.db), |class| class.kind.into());
+    let modifiers = local
+        .as_ref()
+        .map_or_else(|| decl.modifiers(ctx.db), |class| class.modifiers);
+    if !matches!(
+        kind,
         vlie_def::DeclKind::Class
             | vlie_def::DeclKind::ValueClass
             | vlie_def::DeclKind::Record
             | vlie_def::DeclKind::AnnotationDecl
-    ) && !modifiers.is_sealed()
-        && !modifiers.contains(vlie_def::Modifiers::ABSTRACT);
-    constructible.then_some(tid)
+    ) || modifiers.is_sealed()
+    {
+        return Vec::new();
+    }
+    let Some(constructors) = creation_constructors(ctx, class, true) else {
+        return Vec::new();
+    };
+    if let Some((_, mut candidates)) = diamond_constructor_candidates(ctx, class, true) {
+        candidates.retain(|candidate| {
+            matches!(candidate.name, ResolvedName::Type(_))
+                || constructors.candidates.contains(&candidate.name)
+        });
+        return candidates;
+    }
+    if constructors.default_only {
+        return vec![Candidate {
+            name: ResolvedName::Type(class),
+            method_name: smol_str::SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME),
+            type_params: None,
+            params: Vec::new(),
+            kotlin_mapping: None,
+            result: CandidateResult::declared(super::resolve::identity_class_type(ctx, class)),
+            varargs: false,
+            polymorphic_signature: false,
+            throws: Vec::new(),
+            thrown: Vec::new(),
+            accessible: true,
+            is_abstract: false,
+            cls_subst: None,
+            type_arg_fit: TypeArgFit::Fits,
+            called_on: None,
+        }];
+    }
+    constructors
+        .candidates
+        .iter()
+        .filter_map(|name| Candidate::of(ctx, name, Site::ImplicitSelf))
+        .collect()
 }
 
 /// The type of `call`, a Kotlin call of the name of the class `tid`.
@@ -3796,13 +4114,19 @@ fn infer_constructor_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     tid: TypeId<'db>,
+    selected: Option<&super::candidate::Candidate<'db>>,
 ) -> InferTy<'db> {
     let expr_id = call.expr_id;
     let name = ctx.selected_name_range(expr_id);
     super::resolve::report_inaccessible_type(ctx, tid, name);
     let decl = ctx.type_decl(tid);
-    let kind = decl.kind(ctx.db);
-    let modifiers = decl.modifiers(ctx.db);
+    let local = vlie_hir::local_class_item(ctx.db, tid);
+    let kind = local
+        .as_ref()
+        .map_or_else(|| decl.kind(ctx.db), |class| class.kind.into());
+    let modifiers = local
+        .as_ref()
+        .map_or_else(|| decl.modifiers(ctx.db), |class| class.modifiers);
     let is_class = matches!(
         kind,
         vlie_def::DeclKind::Class | vlie_def::DeclKind::ValueClass
@@ -3819,30 +4143,38 @@ fn infer_constructor_call<'db>(
     let constructors = is_class
         .then(|| creation_constructors(ctx, tid, true))
         .flatten();
-    let accessible = constructors.as_ref().map_or(&[][..], |c| &c.candidates);
-    // A generic class's constructor infers the class's type arguments.
-    let candidates = match diamond_constructor_candidates(ctx, tid, true).filter(|_| is_class) {
-        Some((_, mut generic)) => {
-            generic.retain(|c| accessible.is_empty() || accessible.contains(&c.name));
-            generic
-        }
-        None => accessible
-            .iter()
-            .filter_map(|name| {
-                let site = super::candidate::Site::ImplicitSelf;
-                super::candidate::Candidate::of(ctx, name, site)
-            })
-            .collect(),
-    };
-    // A sealed class's constructors are protected unless they are private.
-    let constructs = !modifiers.is_sealed()
-        && constructors.as_ref().is_some_and(|constructors| {
-            constructors.default_only && call.args.is_empty()
-                || !accessible.is_empty()
-                    && candidates
-                        .iter()
-                        .any(|c| super::bare_call::takes_arguments(ctx, call, c.clone()))
-        });
+    let selection = selected.is_none().then(|| {
+        let candidates = kotlin_constructors(ctx, tid);
+        let witnesses = super::overload::explicit_type_arg_types(
+            ctx,
+            call.type_args,
+            ctx.expr_position(call.expr_id),
+        );
+        super::kotlin_call::KotlinSelection::of_candidates(
+            ctx,
+            candidates,
+            call.expr_id,
+            call.arg_tys,
+            call.args,
+            &witnesses,
+        )
+    });
+    if let Some(selection) = &selection {
+        super::kotlin_call::kotlin_overload_ambiguity(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            selection,
+            call.arg_tys,
+            None,
+        );
+    }
+    let selected = selected.or_else(|| {
+        selection
+            .as_ref()
+            .and_then(|selection| selection.applicable_candidate())
+    });
+    let constructs = selected.is_some();
     let callable = match kind {
         vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject => Some(tid),
         _ if constructs => None,
@@ -3885,51 +4217,35 @@ fn infer_constructor_call<'db>(
             ));
         return ctx.error_ty();
     }
-    record_kotlin_constructor_candidates(ctx, call, accessible, candidates.clone());
-    record_constructor_call(ctx, expr_id, tid, call.args.len());
-    if matches!(
-        kind,
-        vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
-    ) {
-        super::lambda_values::record_interface_construction(
+    if let Some(selection) = &selection {
+        selection.record_navigation_candidates(
             ctx,
             expr_id,
-            tid,
-            call.args,
-            call.type_args,
+            selection
+                .candidates()
+                .map(|candidate| candidate.name.clone()),
         );
+    }
+    if let Some(ResolvedName::Member {
+        owner,
+        member_index,
+    }) = selected.map(|candidate| &candidate.name)
+        && matches!(tid.origin(ctx.db), DeclOrigin::Bytecode)
+    {
+        ctx.in_progress
+            .constructor_resolutions
+            .insert(expr_id, (*owner, *member_index));
+    } else {
+        record_constructor_call(ctx, expr_id, tid, call.args.len());
     }
     let Some(constructors) = constructors else {
         return class;
     };
-    if constructs {
-        return generic_class_type(ctx, call, tid, candidates).unwrap_or(class);
+    if let Some(constructor) = selected {
+        return generic_class_type(ctx, call, tid, constructor).unwrap_or(class);
     }
     report_hidden_constructors(ctx, call, tid, &constructors);
     class
-}
-
-/// Retain failed Kotlin constructor selection for definition navigation.
-fn record_kotlin_constructor_candidates<'db>(
-    ctx: &mut InferenceContext<'db>,
-    call: &ReceiverCall<'_, 'db>,
-    names: &[ResolvedName<'db>],
-    mut candidates: Vec<super::candidate::Candidate<'db>>,
-) {
-    if candidates.is_empty() {
-        return;
-    }
-    for candidate in &mut candidates {
-        super::kotlin_call::apply_argument_mapping(ctx, candidate, call.expr_id, call.args);
-    }
-    let selection = super::overload::CallSelection::of_candidates(
-        ctx,
-        candidates,
-        call.arg_tys,
-        call.args,
-        &[],
-    );
-    selection.record_navigation_candidates(ctx, call.expr_id, names.iter().cloned(), call.args);
 }
 
 /// Records the constructor of the Kotlin library class `tid` that the
@@ -3971,37 +4287,24 @@ fn record_constructor_call<'db>(
 }
 
 /// The type of the Kotlin constructor call `call` of the generic class
-/// `tid`, whose accessible constructors are `candidates`: its type arguments
-/// are the ones the call writes, or those its arguments and its target give.
-/// `None` when they leave one unknown, or the call names or leaves out
-/// arguments, which selection reads by position.
+/// `tid`, using the chosen `constructor`. Its type arguments are the ones
+/// the call writes, or those its arguments and its target give.
+/// `None` when they leave a class parameter unknown.
 fn generic_class_type<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     tid: TypeId<'db>,
-    candidates: Vec<super::candidate::Candidate<'db>>,
+    constructor: &super::candidate::Candidate<'db>,
 ) -> Option<InferTy<'db>> {
-    let names_arguments = matches!(&ctx.bwsm.body.exprs[call.expr_id],
-        Expr::Call { arg_names, .. } if arg_names.iter().any(Option::is_some));
-    if names_arguments {
-        return None;
-    }
     let count = vlie_hir::class_type_params(ctx.db, ctx.view, tid).len();
     if count == 0 || !call.type_args.is_empty() && call.type_args.len() != count {
         return None;
     }
-    let arg_types: Vec<Type<'db>> = call
-        .arg_tys
-        .iter()
-        .map(|ty| super::overload::arg_type(ctx, ty))
-        .collect();
-    let selection = super::overload::CallSelection::among(ctx, candidates, &arg_types, call.args);
-    let constructor = selection.applicable_candidate()?.clone();
     let reported = ctx.in_progress.diagnostics.len();
     let result = resolve_generic_method(
         ctx,
         call.expr_id,
-        &constructor,
+        constructor,
         call.arg_tys,
         call.args,
         call.type_args,
@@ -4095,29 +4398,11 @@ fn maybe_narrow_throw_contract<'db>(
 /// concern, and nothing to check). More than one match for any single required
 /// type reports the diagnostic once and stops — one ambiguous requirement is
 /// enough to flag the call.
-fn check_ambiguous_context_argument<'db>(
+pub(super) fn check_ambiguous_context_argument<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
-    best: &ResolvedName<'db>,
+    callee_context_params: &[Type<'db>],
 ) {
-    let callee_context_params: Box<[vlie_def::ParamItem]> = match best {
-        ResolvedName::TopLevelFn { file, item_index } => {
-            with_top_level_fn_item(ctx, *file, *item_index, |_, m| m.context_params.clone())
-                .unwrap_or_default()
-        }
-        ResolvedName::Member {
-            owner,
-            member_index,
-        }
-        | ResolvedName::Extension {
-            receiver: owner,
-            member_index,
-        } => with_method_item(ctx, *owner, *member_index, |_, m, _| {
-            m.context_params.clone()
-        })
-        .unwrap_or_default(),
-        _ => Box::new([]),
-    };
     if callee_context_params.is_empty() {
         return;
     }
@@ -4132,8 +4417,7 @@ fn check_ambiguous_context_argument<'db>(
         .collect();
 
     let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
-    for required in callee_context_params.iter() {
-        let required_ty = resolve_type_ref_impl(ctx.db, ctx.fim(), &required.type_ref);
+    for &required_ty in callee_context_params {
         if matches!(required_ty.kind(ctx.db), TypeKind::Error) {
             continue;
         }
@@ -4153,59 +4437,6 @@ fn check_ambiguous_context_argument<'db>(
             return;
         }
     }
-}
-
-/// Walk the item tree to find the `FunctionItem` for `(owner, member_index)`
-/// and invoke `f` with it. Returns `None` if the owner/member can't be
-/// resolved to a method (e.g. it's a field, or the class can't be found).
-fn with_method_item<'db, R>(
-    ctx: &mut InferenceContext<'db>,
-    owner: TypeId<'db>,
-    member_index: u32,
-    f: impl FnOnce(
-        &mut InferenceContext<'db>,
-        &vlie_def::FunctionItem,
-        Arc<vlie_resolve::FileImportMap<'db>>,
-    ) -> R,
-) -> Option<R> {
-    use vlie_def::{MemberItem, class_item_for_fqn};
-    // A local or anonymous class's method, read off its own declaration in
-    // the calling body's file, which declares it.
-    if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
-        let m = vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index)?;
-        let owner_fim = vlie_resolve::file_import_map(ctx.db, ctx.db.lookup_file(ctx.file)?);
-        return Some(f(ctx, &m, owner_fim));
-    }
-    let DeclOrigin::Source(file_id) = owner.origin(ctx.db) else {
-        return None;
-    };
-    let sf = ctx.db.lookup_file(file_id)?;
-    let tree = ctx.declarations(sf);
-    let cls = class_item_for_fqn(tree, &owner.fqn(ctx.db))?;
-    let member = cls.members.get(member_index as usize)?;
-    let MemberItem::Method(m) = member else {
-        return None;
-    };
-    let owner_fim = vlie_resolve::file_import_map(ctx.db, sf);
-    Some(f(ctx, m, owner_fim))
-}
-
-/// Walk the item tree to find the top-level `FunctionItem` at `item_index` and
-/// invoke `f` with it. Returns `None` if the item is not a top-level function.
-fn with_top_level_fn_item<'db, R>(
-    ctx: &mut InferenceContext<'db>,
-    file: vlie_common::FileId,
-    item_index: u32,
-    f: impl FnOnce(&mut InferenceContext<'db>, &vlie_def::FunctionItem) -> R,
-) -> Option<R> {
-    use vlie_def::Item;
-    let sf = ctx.db.lookup_file(file)?;
-    let tree = ctx.declarations(sf);
-    let Some(Item::Function(m)) = tree.items.get(item_index as usize) else {
-        return None;
-    };
-    let m = m.clone();
-    Some(f(ctx, &m))
 }
 
 /// The invocation type of a call to the generic method `candidate` (JLS
@@ -5077,6 +5308,12 @@ pub(super) fn mint_postponed_var_id<'db>(expr_id: ExprId<'db>, type_param_index:
     (expr_id.into_raw().into_u32() << 8) | type_param_index as u32
 }
 
+/// The call that the postponed type variable `id` belongs to, which
+/// [`mint_postponed_var_id`] made the id from.
+pub(super) fn postponed_var_call<'db>(id: InferVarId) -> ExprId<'db> {
+    ExprId::from_raw(la_arena::RawIdx::from_u32(id.0 >> 8))
+}
+
 /// Whether `ty` is, or structurally contains (through `Applied`/`Array`
 /// nesting, or a `Function` type's receiver/params/return), a
 /// `TypeKind::Postponed` variable matching `id`.
@@ -5714,7 +5951,11 @@ fn creation_constructors<'db>(
             }
         }
         matches!(base.origin_ref(ctx.db), DeclOrigin::Source(_))
-            && decl.kind(ctx.db) == vlie_def::DeclKind::Class
+            && (decl.kind(ctx.db) == vlie_def::DeclKind::Class
+                || decl.kind(ctx.db) == vlie_def::DeclKind::AnnotationDecl
+                    && !super::flow::is_java(ctx)
+                    && vlie_def::declaring_language(ctx.db, ctx.view, base)
+                        .is_some_and(|language| language.is_kotlin()))
     };
     Some(CreationConstructors {
         candidates,
@@ -5757,11 +5998,20 @@ pub(super) fn check_supertype_constructor<'db>(
             super::candidate::Candidate::of(ctx, name, super::candidate::Site::ImplicitSelf)
         })
         .collect();
-    record_kotlin_constructor_candidates(ctx, &call, &constructors.candidates, candidates);
-    let accessible = constructors.candidates.iter().any(|name| {
-        super::candidate::Candidate::of(ctx, name, super::candidate::Site::ImplicitSelf)
-            .is_some_and(|candidate| super::bare_call::takes_arguments(ctx, &call, candidate))
-    });
+    let selection = super::kotlin_call::KotlinSelection::of_candidates(
+        ctx,
+        candidates,
+        call.expr_id,
+        call.arg_tys,
+        call.args,
+        &[],
+    );
+    selection.record_navigation_candidates(
+        ctx,
+        call.expr_id,
+        constructors.candidates.iter().cloned(),
+    );
+    let accessible = selection.applicable_candidate().is_some();
     if !accessible {
         report_hidden_constructors(ctx, &call, *base, &constructors);
     }
@@ -6421,7 +6671,7 @@ fn retype_poly_argument_in_place<'db>(
             return None;
         };
         let (base, outer) = (*base, *outer);
-        ctx.push_expected(Some(InferTy::Resolved(target)));
+        ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
         let solved = infer_anonymous_diamond(ctx, arg_id, base, &args);
         ctx.pop_expected();
         if let Some((inferred_args, true)) = solved {
@@ -6458,7 +6708,7 @@ fn retype_poly_argument_in_place<'db>(
             InferTy::Resolved(t) => Some(t),
             _ => None,
         });
-        ctx.push_expected(Some(InferTy::Resolved(target)));
+        ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
         let ty =
             super::resolve::resolve_new_expr_type(ctx, arg_id, &type_ref, &args, outer_ty, true);
         ctx.pop_expected();
@@ -6485,8 +6735,16 @@ fn retype_poly_argument_in_place<'db>(
     // records for the argument is put back, so none is ever recorded.
     let recorded = ctx.recorded_ty(arg_id);
     let keep_before = std::mem::replace(&mut ctx.keep_target_captures, true);
-    ctx.push_expected(Some(InferTy::Resolved(target)));
-    let ty = infer_call_combine(ctx, arg_id, receiver, &method_name, &args, &type_args);
+    ctx.push_expected(Expected::Type(InferTy::Resolved(target)));
+    // A range or an index expression lowered to a call is an operator's.
+    let operator = super::operator_call::lowered_convention(ctx, arg_id);
+    let ty = match (operator, receiver) {
+        (Some(convention), Some(receiver)) => {
+            super::operator_call::infer_operator_call(ctx, arg_id, receiver, convention, &args)
+                .unwrap_or_else(|| ctx.error_ty())
+        }
+        _ => infer_call_combine(ctx, arg_id, receiver, &method_name, &args, &type_args),
+    };
     ctx.pop_expected();
     ctx.keep_target_captures = keep_before;
     if let InferTy::Resolved(t) = ty
@@ -6709,7 +6967,7 @@ pub(super) fn diamond_applicability_fails<'db>(
     let Some(made) = made_diamond_selection(ctx, expr_id, tid, args) else {
         return false;
     };
-    ctx.push_expected(None);
+    ctx.push_expected(Expected::Nothing);
     let solved = solve_diamond(ctx, expr_id, made, args);
     ctx.pop_expected();
     solved.is_some_and(|d| !d.consistent)
@@ -7524,16 +7782,16 @@ fn from_package(ctx: &InferenceContext<'_>) -> String {
         .unwrap_or_default()
 }
 
-/// Whether the Kotlin call `call` writes its last argument as a lambda after
-/// the parentheses.
-pub(super) fn trailing_lambda_of<'db>(
+/// Which parameter the last argument of the Kotlin call `call` is passed to:
+/// the last one for a lambda written after the parentheses.
+pub(super) fn last_argument_of<'db>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,
-) -> vlie_def::TrailingLambda {
+) -> vlie_def::LastArgument {
     if ctx.bwsm.source_map.trailing_lambda_calls.contains(&call) {
-        vlie_def::TrailingLambda::Present
+        vlie_def::LastArgument::ToLastParameter
     } else {
-        vlie_def::TrailingLambda::Absent
+        vlie_def::LastArgument::InOrder
     }
 }
 
@@ -7543,7 +7801,7 @@ pub(super) fn trailing_lambda_of<'db>(
 /// method the call resolved to, or of every class-file constructor of the
 /// arguments' count a construction may choose. A positional argument meets
 /// the parameter at its index; any other keeps its report.
-fn settle_unstable_smartcast_arguments<'db>(
+pub(super) fn settle_unstable_smartcast_arguments<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     method_name: &str,
@@ -7629,6 +7887,34 @@ pub(super) fn call_arg_names<'db>(
     match &ctx.bwsm.body.exprs[expr_id] {
         vlie_hir::Expr::Call { arg_names, .. } => arg_names.clone(),
         _ => Box::new([]),
+    }
+}
+
+/// Record structural self-recursion and diagnose a recursive inline call.
+pub(super) fn check_self_recursion<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    best: &ResolvedName<'db>,
+) {
+    // Structural self-recursion fact: the resolved callee is the function that
+    // contains this call. Recorded for both K11001 (below) and K11010
+    // `TailRecursionInTry`, computed downstream in `vlie-cfg` from this set —
+    // no argument typing involved, so no Kotlin false-positive risk.
+    let is_self_recursive = resolved_is_enclosing_fn(ctx, best);
+    if is_self_recursive {
+        ctx.in_progress.self_recursive_calls.insert(expr_id);
+    }
+
+    // K11001: a Kotlin `inline` function that calls itself cannot be expanded at the
+    // call site. Emit when the resolved target is the enclosing function and it is
+    // `inline`. Structural (no argument typing), so no Kotlin false-positive risk.
+    if super::resolve::enclosing_is_inline(ctx) && is_self_recursive {
+        ctx.in_progress
+            .diagnostics
+            .push(vlie_common::Diagnostic::new(
+                vlie_common::DiagnosticKind::KRecursionInInline,
+                ctx.expr_diagnostic_range(expr_id),
+            ));
     }
 }
 

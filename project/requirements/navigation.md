@@ -14,7 +14,8 @@ revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/word_filter.rs]
 
-The word index MUST NOT omit a file that contains a reference to the queried name; it may over-include.
+The word index MUST NOT omit a file that contains a reference to the
+queried name; it may over-include.
 
 ## REQ-1316
 
@@ -24,7 +25,8 @@ The word index MUST NOT omit a file that contains a reference to the queried nam
 - verification: behavioural
 - tests: [crates/vlie-service/src/workspace_symbols.rs]
 
-Declaration-index search MUST be case-insensitive in exact, prefix, and fuzzy subsequence modes.
+Declaration-index search MUST be case-insensitive in exact, prefix, and
+fuzzy subsequence modes.
 
 ## REQ-1317
 
@@ -32,9 +34,11 @@ Declaration-index search MUST be case-insensitive in exact, prefix, and fuzzy su
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/tests/scale.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/tests/scale.rs]
 
-A fuzzy `workspace/symbol` query over 1M symbols SHOULD complete in under 10 ms.
+A fuzzy `workspace/symbol` query over 1M symbols SHOULD complete in
+under 10 ms.
 
 ## REQ-1318
 
@@ -42,9 +46,11 @@ A fuzzy `workspace/symbol` query over 1M symbols SHOULD complete in under 10 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/tests/scale.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/tests/scale.rs]
 
-Rebuilding the symbol index after one file changes SHOULD take under 5 ms.
+Rebuilding the symbol index after one file changes SHOULD take under 5
+ms.
 
 ## REQ-1319
 
@@ -52,7 +58,8 @@ Rebuilding the symbol index after one file changes SHOULD take under 5 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/tests/scale.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/tests/scale.rs]
 
 Updating the word index for one file SHOULD take under 1 ms.
 
@@ -64,7 +71,8 @@ Updating the word index for one file SHOULD take under 1 ms.
 - verification: evaluation
 - tests: [crates/vlie-service/tests/scale.rs]
 
-A warm start that reuses persisted library indexes SHOULD complete in under 2 s.
+A warm start that reuses persisted library indexes SHOULD complete in
+under 2 s.
 
 ## REQ-1322
 
@@ -72,9 +80,15 @@ A warm start that reuses persisted library indexes SHOULD complete in under 2 s.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-stubs/tests/it/jar_integration.rs, crates/vlie-stubs/src/disk_cache.rs, crates/vlie-stubs/src/library_symbols.rs, crates/vlie-stubs/src/symbol_cache.rs, crates/vlie-stubs/tests/it/library_symbols.rs, crates/vlie-service/tests/scale.rs]
+- tests: [crates/vlie-stubs/tests/it/jar_integration.rs,
+  crates/vlie-stubs/src/disk_cache.rs,
+  crates/vlie-stubs/src/library_symbols.rs,
+  crates/vlie-stubs/src/symbol_cache.rs,
+  crates/vlie-stubs/tests/it/library_symbols.rs,
+  crates/vlie-service/tests/scale.rs]
 
-Library declaration indexes MUST be persisted on disk keyed by JAR content hash, so a cold start does not rebuild them.
+Library declaration indexes MUST be persisted on disk keyed by JAR
+content hash, so a cold start does not rebuild them.
 
 ## REQ-1323
 
@@ -84,7 +98,8 @@ Library declaration indexes MUST be persisted on disk keyed by JAR content hash,
 - verification: static
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-Reference and navigation results MUST identify a declaration by `DefId`, not by name.
+Reference and navigation results MUST identify a declaration by `DefId`,
+not by name.
 
 ## REQ-1330
 
@@ -92,9 +107,11 @@ Reference and navigation results MUST identify a declaration by `DefId`, not by 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-A navigation target's `DefId` MUST stay valid as long as its declaration exists, even when the file is edited.
+A navigation target's `DefId` MUST stay valid as long as its declaration
+exists, even when the file is edited.
 
 ## REQ-1332
 
@@ -102,12 +119,18 @@ A navigation target's `DefId` MUST stay valid as long as its declaration exists,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-06 to fix every failed comparison scenario
+- imposed: the owner's instruction of 2026-12-06 to fix every failed
+  comparison scenario
 - tests: [crates/vlie-service/src/navigation.rs]
 
-Go to definition MUST answer the declaration for every name in Java source that resolves to one, including an annotation's name, the type of a class literal, each segment of a qualified type name, and an annotation element's name.
+Go to definition MUST answer the declaration for every name in Java
+source that resolves to one, including an annotation's name, the type of
+a class literal, each segment of a qualified type name, and an
+annotation element's name.
 
-An annotation, a class literal, and a nested type reached through its owner are names the user reads and jumps from as often as any other, and returning `null` for them reads as a declaration that does not exist.
+An annotation, a class literal, and a nested type reached through its
+owner are names the user reads and jumps from as often as any other, and
+returning `null` for them reads as a declaration that does not exist.
 
 ## REQ-1334
 
@@ -115,12 +138,20 @@ An annotation, a class literal, and a nested type reached through its owner are 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
-- tests: [crates/vlie-service/src/hover.rs, crates/vlie-service/src/navigation.rs, crates/vlie-service/src/references.rs]
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
+- tests: [crates/vlie-service/src/hover.rs,
+  crates/vlie-service/src/navigation.rs,
+  crates/vlie-service/src/references.rs]
 
-Every name in an annotation's element values that resolves to a declaration MUST be found by references and rename and answered by go to definition and hover.
+Every name in an annotation's element values that resolves to a
+declaration MUST be found by references and rename and answered by go to
+definition and hover.
 
-Expressions such as `@JsonDeserialize(builder = T.class)` and `include = JsonTypeInfo.As.X` name types and constants the user renames and jumps from, and a rename that skips them leaves code that no longer compiles.
+Expressions such as `@JsonDeserialize(builder = T.class)` and
+`include = JsonTypeInfo.As.X` name types and constants the user renames
+and jumps from, and a rename that skips them leaves code that no longer
+compiles.
 
 ## REQ-1335
 
@@ -130,7 +161,12 @@ Expressions such as `@JsonDeserialize(builder = T.class)` and `include = JsonTyp
 - verification: behavioural
 - tests: [crates/vlie-service/src/references.rs]
 
-Find references MUST limit its candidate files by the symbol's visibility: the declaring file for a private or local symbol, the package for a package-private one, the declaring compilation and compilations granted access through directed friend or refinement edges for a Kotlin `internal` one, and the workspace plus dependencies for a public or protected one.
+Find references MUST limit its candidate files by the symbol's
+visibility: the declaring file for a private or local symbol, the
+package for a package-private one, the declaring compilation and
+compilations granted access through directed friend or refinement edges
+for a Kotlin `internal` one, and the workspace plus dependencies for a
+public or protected one.
 
 ## REQ-1336
 
@@ -140,17 +176,21 @@ Find references MUST limit its candidate files by the symbol's visibility: the d
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-Find references on a Kotlin property MUST search for the property name, its getter name, and its setter name.
+Find references on a Kotlin property MUST search for the property name,
+its getter name, and its setter name.
 
 ## REQ-1337
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/rename/tests.rs]
 
-Find references on an overridable member MUST include, recursively, references to its overrides and implementations.
+Find references on an overridable member MUST include, recursively,
+references to its overrides and implementations.
 
 ## REQ-1339
 
@@ -160,7 +200,8 @@ Find references on an overridable member MUST include, recursively, references t
 - verification: evaluation
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-Find references on a package-private symbol SHOULD complete in under 50 ms.
+Find references on a package-private symbol SHOULD complete in under 50
+ms.
 
 ## REQ-1340
 
@@ -170,7 +211,8 @@ Find references on a package-private symbol SHOULD complete in under 50 ms.
 - verification: evaluation
 - tests: [crates/vlie-service/tests/sweep.rs]
 
-Find references on a public symbol with a common name SHOULD complete in under 200 ms.
+Find references on a public symbol with a common name SHOULD complete in
+under 200 ms.
 
 ## REQ-1342
 
@@ -178,12 +220,17 @@ Find references on a public symbol with a common name SHOULD complete in under 2
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
 - tests: [crates/vlie-service/src/hover.rs]
 
-Hover on a local variable or parameter MUST show the declared or inferred binding type, except at a Kotlin use where a smart cast narrows it. There it MUST show the narrowed type.
+Hover on a local variable or parameter MUST show the declared or
+inferred binding type, except at a Kotlin use where a smart cast narrows
+it. There it MUST show the narrowed type.
 
-Capture conversion changes the type of each use site, so hovering a use would otherwise show `Class<capture of ?>` where the source code declares `Class<?>`.
+Capture conversion changes the type of each use site, so hovering a use
+would otherwise show `Class<capture of ?>` where the source code
+declares `Class<?>`.
 
 ## REQ-1344
 
@@ -191,12 +238,17 @@ Capture conversion changes the type of each use site, so hovering a use would ot
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
 - tests: [crates/vlie-service/src/workspace_symbols.rs]
 
-A workspace symbol whose name's capital letters match a query of capitals in order MUST rank above a symbol matched only by a case-insensitive prefix.
+A workspace symbol whose name's capital letters match a query of
+capitals in order MUST rank above a symbol matched only by a
+case-insensitive prefix.
 
-A user who types `AD` for `AbstractDeserializer` intends the camel-case abbreviation, and prefix matches such as `ADMIN` and `add` would otherwise crowd it out of a capped result list.
+A user who types `AD` for `AbstractDeserializer` intends the camel-case
+abbreviation, and prefix matches such as `ADMIN` and `add` would
+otherwise crowd it out of a capped result list.
 
 ## REQ-1345
 
@@ -204,8 +256,11 @@ A user who types `AD` for `AbstractDeserializer` intends the camel-case abbrevia
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
-A completion request MUST return within 50 ms wall clock at p95, including on large codebases.
+A completion request MUST return within 50 ms wall clock at p95,
+including on large codebases.
 
 ## REQ-1346
 
@@ -214,7 +269,8 @@ A completion request MUST return within 50 ms wall clock at p95, including on la
 - revised: 2026-12-19
 - verification: behavioural
 
-When completion fails, it MUST return an empty list without crashing the server.
+When completion fails, it MUST return an empty list without crashing the
+server.
 
 - tests: [crates/vlie-service/src/completion.rs]
 
@@ -226,7 +282,9 @@ When completion fails, it MUST return an empty list without crashing the server.
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs]
 
-Completion MUST return at most 100 candidates, chosen by score from at most 1,000 gathered candidates. The gathered candidates are the best ranked, whatever order they were found in.
+Completion MUST return at most 100 candidates, chosen by score from at
+most 1,000 gathered candidates. The gathered candidates are the best
+ranked, whatever order they were found in.
 
 ## REQ-1348
 
@@ -234,7 +292,8 @@ Completion MUST return at most 100 candidates, chosen by score from at most 1,00
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/completion.rs, crates/vlie-lsp/src/recency.rs]
+- tests: [crates/vlie-lsp/src/completion.rs,
+  crates/vlie-lsp/src/recency.rs]
 
 Accepting a completion MUST NOT invalidate any Salsa query.
 
@@ -246,7 +305,9 @@ Accepting a completion MUST NOT invalidate any Salsa query.
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs]
 
-When accepting a candidate would import a simple name that an existing import already binds to a different FQN, completion MUST insert the fully qualified name at the call site instead of adding an import.
+When accepting a candidate would import a simple name that an existing
+import already binds to a different FQN, completion MUST insert the
+fully qualified name at the call site instead of adding an import.
 
 ## REQ-1351
 
@@ -256,7 +317,9 @@ When accepting a candidate would import a simple name that an existing import al
 - verification: behavioural
 - tests: [crates/vlie-service/src/imports.rs]
 
-In a Kotlin file, an import added by completion MUST be inserted into the import block in alphabetical order, respecting the formatter's grouping rules.
+In a Kotlin file, an import added by completion MUST be inserted into
+the import block in alphabetical order, respecting the formatter's
+grouping rules.
 
 ## REQ-1352
 
@@ -264,9 +327,11 @@ In a Kotlin file, an import added by completion MUST be inserted into the import
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/completion/callables.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/src/completion/callables.rs]
 
-After a Kotlin `?.` safe call, completion MUST NOT offer a member that requires a non-nullable receiver.
+After a Kotlin `?.` safe call, completion MUST NOT offer a member that
+requires a non-nullable receiver.
 
 ## REQ-1353
 
@@ -274,9 +339,11 @@ After a Kotlin `?.` safe call, completion MUST NOT offer a member that requires 
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/tests/sweep.rs]
 
-Inside an import directive, completion MUST offer only types and packages.
+Inside an import directive, completion MUST offer only types and
+packages.
 
 ## REQ-1354
 
@@ -284,9 +351,12 @@ Inside an import directive, completion MUST offer only types and packages.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs, crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/tests/sweep.rs]
 
-Completion MUST restrict members to those visible from the current module, package and enclosing class and applicable to the receiver. It MUST rank compatible expected types using semantic types.
+Completion MUST restrict members to those visible from the current
+module, package and enclosing class and applicable to the receiver. It
+MUST rank compatible expected types using semantic types.
 
 ## REQ-1355
 
@@ -294,9 +364,15 @@ Completion MUST restrict members to those visible from the current module, packa
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/completion.rs, crates/vlie-lsp/src/executor/superseding.rs, crates/vlie-lsp/src/executor.rs, crates/vlie-lsp/tests/it/session/middleware.rs]
+- tests: [crates/vlie-lsp/src/completion.rs,
+  crates/vlie-lsp/src/executor/superseding.rs,
+  crates/vlie-lsp/src/executor.rs,
+  crates/vlie-lsp/tests/it/session/middleware.rs]
 
-When a newer `textDocument/completion` request arrives for the same document, the LSP main loop MUST cancel the earlier in-flight completion request with `-32800 RequestCancelled`, without cancelling completions for other documents or other request methods for the same document.
+When a newer `textDocument/completion` request arrives for the same
+document, the LSP main loop MUST cancel the earlier in-flight completion
+request with `-32800 RequestCancelled`, without cancelling completions
+for other documents or other request methods for the same document.
 
 ## REQ-1356
 
@@ -306,7 +382,8 @@ When a newer `textDocument/completion` request arrives for the same document, th
 - verification: behavioural
 - tests: [crates/vlie-service/src/completion.rs]
 
-Completion context detection MUST take the syntax after the cursor into account, such as a `)` that closes a parameter list.
+Completion context detection MUST take the syntax after the cursor into
+account, such as a `)` that closes a parameter list.
 
 ## REQ-1358
 
@@ -314,12 +391,16 @@ Completion context detection MUST take the syntax after the cursor into account,
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- imposed: the owner's instruction of 2026-12-07 to fix every failure of the correctness pass
+- imposed: the owner's instruction of 2026-12-07 to fix every failure of
+  the correctness pass
 - tests: [crates/vlie-service/src/inline_values.rs]
 
-Inline values MUST cover the bindings visible on the line where the stopped location ends, including those declared on that line.
+Inline values MUST cover the bindings visible on the line where the
+stopped location ends, including those declared on that line.
 
-The stop line is where a debugger paused execution, and a parameter declared on that line, as in `setHeight(int h) { _height = h; }`, is one of the values the user expects to inspect.
+The stop line is where a debugger paused execution, and a parameter
+declared on that line, as in `setHeight(int h) { _height = h; }`, is one
+of the values the user expects to inspect.
 
 ## REQ-1365
 
@@ -327,7 +408,10 @@ The stop line is where a debugger paused execution, and a parameter declared on 
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp.rs, crates/vlie-bench/src/bench/lsp/report.rs]
+- tests: [crates/vlie-bench/src/bench/lsp.rs,
+  crates/vlie-bench/src/bench/lsp/report.rs,
+  crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
 Hover MUST respond within 100 ms.
 
@@ -337,9 +421,12 @@ Hover MUST respond within 100 ms.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
-Signature help MUST respond within 50 ms, because it fires on every keystroke inside an argument list.
+Signature help MUST respond within 50 ms, because it fires on every
+keystroke inside an argument list.
 
 ## REQ-1367
 
@@ -347,8 +434,13 @@ Signature help MUST respond within 50 ms, because it fires on every keystroke in
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/hover.rs,
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/signature/tests.rs,
+  crates/vlie-service/tests/signature_help.rs]
 
-When a Java symbol is hovered from a Kotlin file, hover MUST render it in Kotlin style with platform-type nullability shown as `T!`.
+When a Java symbol is hovered from a Kotlin file, hover MUST render it
+in Kotlin style with platform-type nullability shown as `T!`.
 
 ## REQ-1368
 
@@ -358,7 +450,8 @@ When a Java symbol is hovered from a Kotlin file, hover MUST render it in Kotlin
 - verification: behavioural
 - tests: [crates/vlie-service/src/hover.rs]
 
-The hover range MUST cover the hovered name token only, not the whole qualified expression.
+The hover range MUST cover the hovered name token only, not the whole
+qualified expression.
 
 ## REQ-1369
 
@@ -368,7 +461,9 @@ The hover range MUST cover the hovered name token only, not the whole qualified 
 - verification: behavioural
 - tests: [crates/vlie-service/src/signature/tests.rs]
 
-Signature help MUST return accessible overloads of the callee, including inherited methods and applicable Kotlin extensions, with `activeSignature` set to the best match.
+Signature help MUST return accessible overloads of the callee, including
+inherited methods and applicable Kotlin extensions, with
+`activeSignature` set to the best match.
 
 ## REQ-1370
 
@@ -386,7 +481,8 @@ Signature help MUST trigger on `(` and `,` in both Java and Kotlin.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/queries.rs, crates/vlie-lsp/tests/it/invalidation.rs]
+- tests: [crates/vlie-def/src/queries.rs,
+  crates/vlie-lsp/tests/it/invalidation.rs]
 
 A comment-only edit MUST NOT invalidate the `ItemTree`.
 
@@ -396,8 +492,13 @@ A comment-only edit MUST NOT invalidate the `ItemTree`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/hover.rs,
+  crates/vlie-service/src/library/tests.rs,
+  crates/vlie-service/src/signature/tests.rs,
+  crates/vlie-service/tests/signature_help.rs]
 
-Hover MUST render a signature in the language of the file being hovered, Kotlin style in a `.kt` file and Java style in a `.java` file.
+Hover MUST render a signature in the language of the file being hovered,
+Kotlin style in a `.kt` file and Java style in a `.java` file.
 
 ## REQ-1380
 
@@ -405,9 +506,12 @@ Hover MUST render a signature in the language of the file being hovered, Kotlin 
 - status: approved
 - revised: 2026-12-24
 - verification: evaluation
-- tests: [crates/vlie-bench/src/bench/lsp/tokens.rs]
+- tests: [crates/vlie-bench/src/bench/lsp/tokens.rs,
+  crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
-A cold full-semantic token request for a 1,000-line file MUST complete within 30 ms at p95.
+A cold full-semantic token request for a 1,000-line file MUST complete
+within 30 ms at p95.
 
 ## REQ-1381
 
@@ -415,7 +519,10 @@ A cold full-semantic token request for a 1,000-line file MUST complete within 30
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-bench/src/bench/lsp/tokens.rs,
+  crates/vlie-bench/src/bench/lsp/gate.rs,
+  .github/workflows/bench-lsp.yml]
 
 A cached semantic-token delta request MUST complete within 5 ms at p95.
 
@@ -426,7 +533,8 @@ A cached semantic-token delta request MUST complete within 5 ms at p95.
 - revised: 2026-12-19
 - verification: behavioural
 
-When a semantic token and a lexical token start at the same offset, the semantic token MUST win.
+When a semantic token and a lexical token start at the same offset, the
+semantic token MUST win.
 
 ## REQ-1383
 
@@ -434,9 +542,11 @@ When a semantic token and a lexical token start at the same offset, the semantic
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/refresh.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-lsp/src/refresh.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-When availability advances, the server MUST send `workspace/semanticTokens/refresh`.
+When availability advances, the server MUST send
+`workspace/semanticTokens/refresh`.
 
 ## REQ-1384
 
@@ -444,9 +554,11 @@ When availability advances, the server MUST send `workspace/semanticTokens/refre
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-service/src/semantic_tokens/tests.rs, crates/vlie-lsp/tests/it/session.rs]
+- tests: [crates/vlie-service/src/semantic_tokens/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs]
 
-The server MUST serve lexical semantic tokens for an open file before name resolution for the open file is available.
+The server MUST serve lexical semantic tokens for an open file before
+name resolution for the open file is available.
 
 ## REQ-7431
 
@@ -454,9 +566,12 @@ The server MUST serve lexical semantic tokens for an open file before name resol
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
-- tests: [crates/vlie-service/src/references.rs, crates/vlie-service/src/word_filter.rs]
+- tests: [crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/word_filter.rs]
 
-Find-references SHOULD narrow the files it resolves to those whose identifiers contain the target name before running semantic resolution on any of them.
+Find-references SHOULD narrow the files it resolves to those whose
+identifiers contain the target name before running semantic resolution
+on any of them.
 
 ## REQ-7432
 
@@ -464,9 +579,14 @@ Find-references SHOULD narrow the files it resolves to those whose identifiers c
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-service/tests/scale.rs, crates/vlie-service/src/workspace_symbols.rs, crates/vlie-stubs/src/disk_cache.rs, crates/vlie-stubs/src/symbol_cache.rs, crates/vlie-stubs/tests/it/library_symbols.rs]
+- tests: [crates/vlie-service/tests/scale.rs,
+  crates/vlie-service/src/workspace_symbols.rs,
+  crates/vlie-stubs/src/disk_cache.rs,
+  crates/vlie-stubs/src/symbol_cache.rs,
+  crates/vlie-stubs/tests/it/library_symbols.rs]
 
-Symbol indexes built for classpath archives MUST survive a server restart, so that a warm start does not rebuild them.
+Symbol indexes built for classpath archives MUST survive a server
+restart, so that a warm start does not rebuild them.
 
 ## REQ-7433
 
@@ -474,9 +594,13 @@ Symbol indexes built for classpath archives MUST survive a server restart, so th
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/references.rs, crates/vlie-service/src/text_search.rs, crates/vlie-service/src/usages.rs]
+- tests: [crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/text_search.rs,
+  crates/vlie-service/src/usages.rs]
 
-Every result of find-references and go-to-definition MUST be confirmed by semantic resolution. Each package segment in a qualified name MUST refer to the full package prefix through that segment.
+Every result of find-references and go-to-definition MUST be confirmed
+by semantic resolution. Each package segment in a qualified name MUST
+refer to the full package prefix through that segment.
 
 ## REQ-7434
 
@@ -484,9 +608,11 @@ Every result of find-references and go-to-definition MUST be confirmed by semant
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/tests/scale.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/tests/scale.rs]
 
-Symbol indexing SHOULD serve `workspace/symbol`, go-to-definition, and find-references on Java and Kotlin workspaces of 50K or more files.
+Symbol indexing SHOULD serve `workspace/symbol`, go-to-definition, and
+find-references on Java and Kotlin workspaces of 50K or more files.
 
 ## REQ-8600
 
@@ -496,7 +622,8 @@ Symbol indexing SHOULD serve `workspace/symbol`, go-to-definition, and find-refe
 - verification: behavioural
 - tests: [crates/vlie-service/src/workspace_symbols.rs]
 
-Workspace symbol search MUST support exact, prefix, fuzzy (edit distance up to 2), and camel-case subsequence matching, ranked by relevance.
+Workspace symbol search MUST support exact, prefix, fuzzy (edit distance
+up to 2), and camel-case subsequence matching, ranked by relevance.
 
 ## REQ-8601
 
@@ -504,19 +631,26 @@ Workspace symbol search MUST support exact, prefix, fuzzy (edit distance up to 2
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/workspace_symbols.rs, crates/vlie-def/src/source_callables.rs]
+- tests: [crates/vlie-service/src/workspace_symbols.rs,
+  crates/vlie-def/src/source_callables.rs]
 
-When a file changes, only the symbol index of its source root MUST be rebuilt, leaving library symbol indexes untouched.
+When a file changes, only the symbol index of its source root MUST be
+rebuilt, leaving library symbol indexes untouched.
 
 ## REQ-8604
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-service/src/references.rs, crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/rename/tests.rs,
+  crates/vlie-service/src/implementation.rs]
 
-Find-references on a method MUST include references to the methods it overrides and the methods that override it.
+Find references and rename on a method or Kotlin property MUST include
+the members it overrides and the members that override it, including
+Java accessor methods that share the property override relation.
 
 ## REQ-8606
 
@@ -524,9 +658,12 @@ Find-references on a method MUST include references to the methods it overrides 
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/navigation.rs, crates/vlie-service/tests/overload_navigation.rs]
+- tests: [crates/vlie-service/src/navigation.rs,
+  crates/vlie-service/tests/overload_navigation.rs]
 
-Go-to-definition MUST navigate from local variables, parameters, fields, methods, types, packages, and imports, and return every candidate for an overloaded or ambiguous reference.
+Go-to-definition MUST navigate from local variables, parameters, fields,
+methods, types, packages, and imports, and return every candidate for an
+overloaded or ambiguous reference.
 
 ## REQ-8607
 
@@ -534,9 +671,11 @@ Go-to-definition MUST navigate from local variables, parameters, fields, methods
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/implementation.rs, crates/vlie-service/src/library/tests.rs]
+- tests: [crates/vlie-service/src/implementation.rs,
+  crates/vlie-service/src/library/tests.rs]
 
-Go-to-type-definition MUST navigate to the definition of the inferred type of the expression at the cursor.
+Go-to-type-definition MUST navigate to the definition of the inferred
+type of the expression at the cursor.
 
 ## REQ-8608
 
@@ -544,9 +683,13 @@ Go-to-type-definition MUST navigate to the definition of the inferred type of th
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/implementation.rs, crates/vlie-service/src/multiplatform_tests.rs]
+- tests: [crates/vlie-service/src/implementation.rs,
+  crates/vlie-service/src/multiplatform_tests.rs]
 
-Go-to-implementation MUST return every implementing type of an interface or abstract class and every overriding method of a method. On a Kotlin `expect` class, function or property it MUST also return every matching `actual` declaration in the source sets that refine the `expect`'s.
+Go-to-implementation MUST return every implementing type of an interface
+or abstract class and every overriding method of a method. On a Kotlin
+`expect` class, function or property it MUST also return every matching
+`actual` declaration in the source sets that refine the `expect`'s.
 
 ## REQ-8609
 
@@ -554,9 +697,11 @@ Go-to-implementation MUST return every implementing type of an interface or abst
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs, crates/vlie-lsp/tests/it/conformance.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-lsp/tests/it/conformance.rs]
 
-Navigation to a library declaration MUST open a decompiled view or stub file for it.
+Navigation to a library declaration MUST open a decompiled view or stub
+file for it.
 
 ## REQ-9934
 
@@ -564,8 +709,18 @@ Navigation to a library declaration MUST open a decompiled view or stub file for
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session.rs, crates/vlie-service/src/imports.rs]
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/imports.rs]
 
-In a Java file, an import added by completion or a code action MUST be inserted at its sorted position in the import block: among non-static single-type and on-demand imports in path order, before any static imports by default or after them when the file's `static_imports` setting is `"first"` (`REQ-3313`), or after the package declaration (or at the top of the file if there is no package declaration) when the file has no imports.
+In a Java file, an import added by completion or a code action MUST be
+inserted at its sorted position in the import block: among non-static
+single-type and on-demand imports in path order, before any static
+imports by default or after them when the file's `static_imports`
+setting is `"first"` (`REQ-3313`), or after the package declaration (or
+at the top of the file if there is no package declaration) when the file
+has no imports.
 
-Appending a non-static import after the last existing import would place it among static imports (for example, inserting `import java.util.List;` after `import static org.junit.Assert.assertEquals;`), forcing a subsequent organize-imports pass to relocate it.
+Appending a non-static import after the last existing import would place
+it among static imports (for example, inserting `import java.util.List;`
+after `import static org.junit.Assert.assertEquals;`), forcing a
+subsequent organize-imports pass to relocate it.

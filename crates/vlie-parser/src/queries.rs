@@ -333,17 +333,23 @@ pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
 /// parse of the same text either way (REQ-1039).
 #[salsa::tracked(lru = 64, returns(clone))]
 pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
-    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Parse, || {
-        let content = file.content(db);
-        let language = file.language(db);
-        let path = file.path(db);
-        if let Some(base) = file.reparse_base(db)
-            && let Some(parse) = reparse_from(&base, path, content, language, ParseMode::Full)
-        {
-            return parse;
-        }
-        run_parser(path, content, language, ParseMode::Full)
-    })
+    // Observe actual execution, including parses forced by unrelated features.
+    // Neither the timing nor the observation cache participates in the query result.
+    db.full_parse_observations()
+        .measure(file.file_id(db), file.content_hash(db), || {
+            vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Parse, || {
+                let content = file.content(db);
+                let language = file.language(db);
+                let path = file.path(db);
+                if let Some(base) = file.reparse_base(db)
+                    && let Some(parse) =
+                        reparse_from(&base, path, content, language, ParseMode::Full)
+                {
+                    return parse;
+                }
+                run_parser(path, content, language, ParseMode::Full)
+            })
+        })
 }
 
 /// The incremental `mode` parse of `content` from `base`, or `None` when the

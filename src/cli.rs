@@ -1,0 +1,435 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The `vlie` command line (`SPC-0750`), parsed by the `vlie` client and by
+//! the `vlied` engine it runs, so both read one surface.
+
+use std::ffi::{OsStr, OsString};
+use std::io::Write as _;
+use std::path::PathBuf;
+
+use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+
+use crate::terminal::{ColorChoice, TerminalState};
+use crate::usage::UsageError;
+
+/// The parsed `vlie` command line.
+#[derive(Parser)]
+#[command(
+    name = "vlie",
+    about = "Vlie — headless semantic platform for the JVM ecosystem",
+    version
+)]
+pub struct Cli {
+    /// Select the output format.
+    #[arg(long, short = 'f', value_enum, default_value = "text", global = true)]
+    pub format: OutputFormat,
+
+    /// Explicit .vlie.toml path (default: search upward from project root).
+    #[arg(long, value_name = "PATH", global = true)]
+    pub config: Option<PathBuf>,
+
+    /// Color output; a non-empty NO_COLOR turns auto off.
+    #[arg(long, value_enum, default_value = "auto", global = true)]
+    pub color: ColorChoice,
+
+    /// Suppress non-error status output on stderr.
+    #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
+    pub quiet: bool,
+
+    /// Show verbose status or build-system output.
+    #[arg(long, short = 'v', global = true)]
+    pub verbose: bool,
+
+    #[command(subcommand)]
+    pub command: Option<Commands>,
+}
+
+/// The `vlie` subcommands.
+#[derive(Subcommand)]
+pub enum Commands {
+    /// Extract Gradle or Maven project model into .vlie/project.json.
+    Sync {
+        /// Project root (default: current directory).
+        #[arg(long, default_value = ".")]
+        project_dir: PathBuf,
+
+        /// Override detected build system: gradle | maven.
+        #[arg(long, value_parser = parse_build_system)]
+        build_system: Option<BuildSystem>,
+
+        /// Skip network dependency downloads (use local cache only).
+        #[arg(long)]
+        offline: bool,
+
+        /// Compile the whole Maven project, even one built since it last
+        /// changed or with no annotation processor.
+        #[arg(long)]
+        build: bool,
+
+        /// Discard the existing model and rebuild it from the build tool,
+        /// reusing nothing an earlier or interrupted sync left.
+        #[arg(long)]
+        resync: bool,
+
+        /// Whether the sync captures the diagnostics the build's own javac
+        /// reports while it compiles: `on` captures them into
+        /// .vlie/captured.json, `off` builds no capture plugin and
+        /// replaces an earlier capture with a record that says it is off.
+        /// The model is the same either way.
+        #[arg(long, value_enum, default_value = "on")]
+        capture: CaptureArg,
+
+        /// Trust the workspace before syncing.
+        #[arg(long)]
+        trust: bool,
+    },
+    /// Write a commented default .vlie.toml in the current directory.
+    Init {
+        /// Record the build system in the file: gradle | maven.
+        #[arg(long, value_parser = parse_build_system)]
+        build_system: Option<BuildSystem>,
+
+        /// Set `[project] java_version` to N.
+        #[arg(long, value_name = "N")]
+        java_version: Option<u8>,
+
+        /// Set `[project] kotlin_version` to the latest supported release.
+        #[arg(long)]
+        kotlin: bool,
+    },
+    /// List or revoke trusted workspaces.
+    Trust {
+        /// Revoke trust for DIR (default: current directory).
+        #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = ".")]
+        revoke: Option<PathBuf>,
+    },
+    /// Diagnose workspace setup.
+    #[command(long_about = "Diagnose workspace setup. Supports --format text and --format json.")]
+    Doctor {
+        /// Workspace directory (defaults to the current directory).
+        #[arg(long, default_value = ".", value_name = "DIR")]
+        project: PathBuf,
+    },
+    /// Analyze a project's source files and report diagnostics.
+    Check {
+        /// Project root (default: current directory).
+        #[arg(default_value = ".")]
+        project_dir: PathBuf,
+
+        /// Watch for file changes and re-run diagnostics on each change.
+        #[arg(long, short)]
+        watch: bool,
+
+        /// Write formatted diagnostics to a file instead of stdout.
+        #[arg(long, short = 'o', value_name = "FILE")]
+        output: Option<PathBuf>,
+
+        /// Skip automatic sync and the missing-model hint.
+        #[arg(long)]
+        no_sync: bool,
+
+        /// Analysis worker threads; 0 auto-detects. Overrides VLIE_JOBS and
+        /// `[analysis] jobs` in .vlie.toml.
+        #[arg(long, short = 'j')]
+        jobs: Option<usize>,
+
+        /// Analyse only this file. The workspace is still indexed in full, so
+        /// the file's dependency cone resolves — this is what an editor does
+        /// when a project is loaded and one file is opened.
+        #[arg(long)]
+        file: Option<PathBuf>,
+
+        /// Report only diagnostics at least this severe.
+        #[arg(long, value_enum)]
+        min_severity: Option<SeverityFloor>,
+
+        /// Exit 1 when a reported diagnostic is at least this severe.
+        /// Not valid with `--watch`, which never exits on a threshold.
+        #[arg(long, value_enum, default_value = "error", conflicts_with = "watch")]
+        fail_on: SeverityFloor,
+
+        /// Print the CST of `--file` as JSON and exit, running no analysis.
+        #[arg(
+            long,
+            requires = "file",
+            conflicts_with_all = ["watch", "min_severity", "fail_on", "output"]
+        )]
+        dump_cst: bool,
+    },
+    /// Format Java and Kotlin source files.
+    Fmt {
+        /// Files, directories, or glob patterns to format (default: current directory).
+        paths: Vec<PathBuf>,
+
+        /// Exit 1 if any file would be reformatted without writing changes.
+        #[arg(long)]
+        check: bool,
+
+        /// Print a unified diff of formatting changes without writing files.
+        #[arg(long)]
+        diff: bool,
+
+        /// Organize each file's imports before formatting it: remove duplicate
+        /// imports (and, in Java, unused ones) and order the rest.
+        #[arg(long)]
+        organize_imports: bool,
+
+        /// Bypass any format cache and reformat every target file.
+        #[arg(long)]
+        no_cache: bool,
+
+        /// Format only files changed since this git ref (`git merge-base HEAD <REF>`).
+        #[arg(long, value_name = "REF")]
+        changed_since: Option<String>,
+
+        /// Read source text from stdin and write formatted output to stdout.
+        #[arg(long)]
+        stdin: bool,
+
+        /// Language for `--stdin` (`java` or `kotlin`).
+        #[arg(long, value_name = "LANG")]
+        language: Option<String>,
+
+        /// Logical path of the `--stdin` input: settings resolve against it
+        /// (it need not exist) and its extension names the language.
+        #[arg(long, value_name = "PATH")]
+        stdin_filepath: Option<PathBuf>,
+    },
+    /// Serve the Language Server Protocol over stdio or emit settings schema.
+    Lsp {
+        /// Print the editor settings the server reads as a JSON Schema
+        /// document, and exit.
+        #[arg(long)]
+        settings_schema: bool,
+    },
+    /// Serve the Model Context Protocol over stdio.
+    #[command(hide = true)]
+    Mcp {
+        /// Workspace directory (default: current directory).
+        #[arg(long, value_name = "DIR", default_value = ".")]
+        root: PathBuf,
+    },
+    /// Print version information.
+    Version {
+        /// Emit version information as JSON.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Measure memory and latency in-process.
+    #[command(hide = true)]
+    Bench {
+        #[command(subcommand)]
+        scenario: BenchScenario,
+    },
+    /// Panic on a spawned thread, to test the process-wide panic hook.
+    #[command(hide = true, name = "panic-probe")]
+    PanicProbe {
+        /// Panic inside an isolation boundary, which recovers from it.
+        #[arg(long)]
+        caught: bool,
+    },
+}
+
+/// The `vlie bench` scenarios.
+#[derive(Subcommand)]
+pub enum BenchScenario {
+    /// Index one large workspace and report its memory and latency numbers.
+    Workspace {
+        /// The workspace root, holding `.vlie/project.json`.
+        project_dir: PathBuf,
+        /// Timing runs; the minimum and spread are reported.
+        #[arg(long, default_value = "5")]
+        runs: usize,
+        /// Files sampled for the retained-memory measurement.
+        #[arg(long, default_value = "500")]
+        sample: usize,
+        /// Run one measurement in this process: `timings` or `retained`.
+        #[arg(long, hide = true)]
+        child: Option<String>,
+    },
+}
+
+/// The output format `--format` selects.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+#[clap(rename_all = "lower")]
+pub enum OutputFormat {
+    /// Human-readable terminal output (1-indexed, optional ANSI color).
+    #[value(help = None)]
+    Text,
+    /// Single-line 1-indexed format with no ANSI sequences (`REQ-3214`).
+    #[value(help = None)]
+    Compact,
+    /// Line-delimited JSON with 0-indexed LSP ranges (`REQ-3212`, `REQ-3213`).
+    #[value(help = None)]
+    Json,
+    /// Pretty-printed SARIF 2.1.0 document (`REQ-3228`).
+    #[value(help = None)]
+    Sarif,
+    /// Structured JSON format with CST/scope context (`REQ-3230`).
+    #[value(help = None)]
+    Agent,
+}
+
+/// A severity named on the command line: the `--min-severity` floor and the
+/// `--fail-on` threshold.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum SeverityFloor {
+    // Errors only.
+    Error,
+    // Warnings and errors.
+    Warning,
+    // Information and above.
+    Information,
+    // Every severity.
+    Hint,
+}
+
+/// The choices of `vlie sync --capture`.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum CaptureArg {
+    // Capture the build's javac diagnostics.
+    On,
+    // Build no capture plugin.
+    Off,
+}
+
+/// The build systems `--build-system` names.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum BuildSystem {
+    /// Gradle.
+    Gradle,
+    /// Maven.
+    Maven,
+}
+
+fn parse_build_system(value: &str) -> Result<BuildSystem, &'static str> {
+    match value {
+        "gradle" => Ok(BuildSystem::Gradle),
+        "maven" => Ok(BuildSystem::Maven),
+        _ => Err("expected 'gradle' or 'maven'"),
+    }
+}
+
+/// A parsed command line and the color decision taken for it.
+pub struct Invocation {
+    /// The command line.
+    pub cli: Cli,
+    /// Whether ANSI color may be written.
+    pub color: bool,
+    /// The `--color` request the decision came from.
+    pub color_choice: ColorChoice,
+}
+
+/// Parses `args`, the program name first.
+///
+/// # Errors
+///
+/// Returns the exit code of a run that ends here: `0` once help or the version
+/// has been printed, `2` once a usage error has been reported on stderr
+/// (`REQ-0731`).
+pub fn parse(args: &[OsString]) -> Result<Invocation, i32> {
+    // The one color decision (REQ-0736), taken before clap renders anything.
+    let terminal = TerminalState::detect();
+    let color_choice = ColorChoice::from_args(args);
+    let color = terminal.color(color_choice);
+    let parsed = command(color)
+        .try_get_matches_from(args)
+        .and_then(|matches| Cli::from_arg_matches(&matches));
+    match parsed {
+        Ok(cli) => match validate(&cli) {
+            Ok(()) => Ok(Invocation {
+                cli,
+                color,
+                color_choice,
+            }),
+            Err(message) => Err(usage_error(args, message).report()),
+        },
+        Err(err) if err.use_stderr() => {
+            Err(UsageError::from_clap(&Cli::command(), &lossy(args), &err).report())
+        }
+        Err(help_or_version) => {
+            // A closed stdout leaves nothing to report the failure to.
+            let _ = help_or_version.print();
+            Err(0)
+        }
+    }
+}
+
+/// The usage error for `message` in the command `args` invoke.
+pub fn usage_error<S: AsRef<OsStr>>(args: &[S], message: impl Into<String>) -> UsageError {
+    UsageError::new(&Cli::command(), &lossy(args), message)
+}
+
+fn lossy<S: AsRef<OsStr>>(args: &[S]) -> Vec<String> {
+    args.iter()
+        .map(|arg| arg.as_ref().to_string_lossy().into_owned())
+        .collect()
+}
+
+/// The command line with clap's own styling pinned to the color decision, so
+/// help follows it rather than clap's environment sniffing.
+fn command(color: bool) -> clap::Command {
+    Cli::command().color(if color {
+        clap::ColorChoice::Always
+    } else {
+        clap::ColorChoice::Never
+    })
+}
+
+/// Enforce cross-subcommand option invariants that `clap`'s per-level
+/// `conflicts_with` cannot check on `global = true` flags (`SPC-0750`,
+/// `REQ-0731`).
+fn validate(cli: &Cli) -> Result<(), &'static str> {
+    if cli.quiet && cli.verbose {
+        return Err("the argument '--quiet' cannot be used with '--verbose'");
+    }
+    if matches!(cli.command, Some(Commands::Doctor { .. }))
+        && !matches!(cli.format, OutputFormat::Text | OutputFormat::Json)
+    {
+        return Err("doctor supports only --format text or json");
+    }
+    Ok(())
+}
+
+/// Prints `vlie <version>`, or the JSON object with the version and the
+/// `build_id` when `json` is set (`REQ-9962`).
+pub fn print_version(json: bool) {
+    let mut stdout = std::io::stdout().lock();
+    // A reader that closed the pipe wants no more output, and no panic.
+    let _ = if json {
+        let payload = serde_json::json!({
+            "name": "vlie",
+            "version": crate::version(),
+            "build_id": crate::BUILD_ID,
+        });
+        writeln!(stdout, "{payload}")
+    } else {
+        writeln!(stdout, "vlie {}", crate::version())
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// SPC-0750, REQ-0731: `--quiet` and `--verbose` conflict even when split
+    /// across a subcommand boundary in either order.
+    #[test]
+    fn quiet_and_verbose_conflict_across_subcommand_boundaries() {
+        for subcmd in ["version", "check", "sync"] {
+            for argv in [["vlie", "-q", subcmd, "-v"], ["vlie", "-v", subcmd, "-q"]] {
+                let cli = Cli::try_parse_from(argv).expect("cross-level flags parse");
+                assert_eq!(
+                    validate(&cli),
+                    Err("the argument '--quiet' cannot be used with '--verbose'"),
+                    "{argv:?}"
+                );
+            }
+        }
+        for argv in [["vlie", "-q", "version"], ["vlie", "-v", "sync"]] {
+            let cli = Cli::try_parse_from(argv).expect("single flag parses");
+            assert!(validate(&cli).is_ok(), "{argv:?}");
+        }
+    }
+}

@@ -12,9 +12,15 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt, tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/UnresolvedInBoundAndReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedNullableAndQualified.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedSupertype.kt,
+  tests/diagnostics/kotlin/06-resolution/NestedTypeAliases.kt]
 
-When a named Kotlin type reference in a type position is not an in-scope type parameter or same-file type and resolves to no declaration, the semantic analysis MUST report K06001 UnresolvedTypeRef.
+When a named Kotlin type reference in a type position is not an in-scope
+type parameter or same-file type and resolves to no declaration, the
+semantic analysis MUST report K06001 UnresolvedTypeRef.
 
 ## REQ-5852
 
@@ -22,9 +28,14 @@ When a named Kotlin type reference in a type position is not an in-scope type pa
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/ReturnLabelTargets.kt, crates/vlie-parser/src/ast/kotlin/labels.rs]
+- tests: [tests/diagnostics/kotlin/06-resolution/ReturnLabelTargets.kt,
+  crates/vlie-parser/src/ast/kotlin/labels.rs]
 
-When a Kotlin labeled return names a label that matches no explicit label, no implicit label of a function literal or an anonymous function and no name of a function around it, the semantic analysis MUST report K06002 UnresolvedLabel. A function literal or an anonymous function with an explicit label has no implicit one.
+When a Kotlin labeled return names a label that matches no explicit
+label, no implicit label of a function literal or an anonymous function
+and no name of a function around it, the semantic analysis MUST report
+K06002 UnresolvedLabel. A function literal or an anonymous function with
+an explicit label has no implicit one.
 
 ## REQ-5853
 
@@ -33,7 +44,8 @@ When a Kotlin labeled return names a label that matches no explicit label, no im
 - revised: 2026-12-19
 - verification: behavioural
 
-When a qualified Kotlin type reference names an entry of an enum declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
+When a qualified Kotlin type reference names an entry of an enum
+declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 
 ## REQ-5854
 
@@ -41,9 +53,22 @@ When a qualified Kotlin type reference names an entry of an enum declaration, th
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt, tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseOfUnknownMember.kt, tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt, tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasUnknownMember.kt, crates/vlie-def/src/type_aliases.rs, tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt, tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsClean.kt, tests/diagnostics/kotlin/23-exceptions/CatchParameterResolvesInItsBlockIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseOfUnknownMember.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasUnknownMember.kt,
+  crates/vlie-def/src/type_aliases.rs,
+  tests/diagnostics/kotlin/06-resolution/QualifiedNestedClassConstructorCallsAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsClean.kt,
+  tests/diagnostics/kotlin/23-exceptions/CatchParameterResolvesInItsBlockIsClean.kt]
 
-When a Kotlin callee, bare name, qualifier segment, or member access resolves to no value anywhere in the resolution tower, the type inference MUST report K06004 UnresolvedReference.
+When a Kotlin callee, bare name, qualifier segment, or member access
+resolves to no value anywhere in the resolution tower, the type
+inference MUST report K06004 UnresolvedReference.
 
 ## REQ-5855
 
@@ -51,9 +76,38 @@ When a Kotlin callee, bare name, qualifier segment, or member access resolves to
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/BareCompanionValueClean.kt, tests/diagnostics/kotlin/06-resolution/BuiltinCompanionValueClean.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsArgument.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsExpressionBody.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsLocalValue.kt, tests/diagnostics/kotlin/06-resolution/ClassifierBuiltinAsValue.kt, tests/diagnostics/kotlin/06-resolution/ClassifierUnitAsValueClean.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionBuiltinAny.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionEnumClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionInterface.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionSiblingRecovery.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionValueClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionAbstractClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionJavaClassFile.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionJavaRecord.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionSameNameFactoryFunction.kt, tests/diagnostics/kotlin/06-resolution/CompanionValueHasCompanionTypeClean.kt, tests/diagnostics/kotlin/06-resolution/CompanionValueIsNotItsClassTypeFlagged.kt, tests/diagnostics/kotlin/06-resolution/ClassifierInParenthesesIsAQualifierClean.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionObjectKindsAreValuesClean.kt, crates/vlie-def/src/decl_provider.rs, crates/vlie-stubs/src/kotlin_metadata.rs]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/BareCompanionValueClean.kt,
+  tests/diagnostics/kotlin/06-resolution/BuiltinCompanionValueClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierAsArgument.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierAsExpressionBody.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierAsLocalValue.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierBuiltinAsValue.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierUnitAsValueClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionBuiltinAny.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionEnumClass.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionInterface.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionSiblingRecovery.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionValueClass.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionAbstractClass.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionJavaClassFile.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionJavaRecord.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionSameNameFactoryFunction.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionValueHasCompanionTypeClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionValueIsNotItsClassTypeFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierInParenthesesIsAQualifierClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionObjectKindsAreValuesClean.kt,
+  crates/vlie-def/src/decl_provider.rs,
+  crates/vlie-stubs/src/kotlin_metadata.rs]
 
-When a Kotlin name in bare value position resolves only to a classifier that is not an object, type inference MUST treat the classifier as a value only through its companion object and MUST report K06009 NoCompanionObject (REQ-9947) when the classifier is proven to have none. Type inference MUST NOT report K06005 ResolutionToClassifier for that condition, because `kotlinc` 2.x reports `NO_COMPANION_OBJECT` for a standalone classifier and reserves `RESOLUTION_TO_CLASSIFIER` for call resolution.
+When a Kotlin name in bare value position resolves only to a classifier
+that is not an object, type inference MUST treat the classifier as a
+value only through its companion object and MUST report K06009
+NoCompanionObject (REQ-9947) when the classifier is proven to have none.
+Type inference MUST NOT report K06005 ResolutionToClassifier for that
+condition, because `kotlinc` 2.x reports `NO_COMPANION_OBJECT` for a
+standalone classifier and reserves `RESOLUTION_TO_CLASSIFIER` for call
+resolution.
 
 ## REQ-5856
 
@@ -62,7 +116,10 @@ When a Kotlin name in bare value position resolves only to a classifier that is 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin nested class is reached, as a reference or a constructor call, through a receiver that is an instance value rather than a static type reference, the type inference MUST report K06006 NestedClassViaInstance.
+When a Kotlin nested class is reached, as a reference or a constructor
+call, through a receiver that is an instance value rather than a static
+type reference, the type inference MUST report K06006
+NestedClassViaInstance.
 
 ## REQ-5857
 
@@ -70,9 +127,18 @@ When a Kotlin nested class is reached, as a reference or a constructor call, thr
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/InvokeNonCallableLocalVal.kt, tests/diagnostics/kotlin/06-resolution/UncallableLocalHidesNoFunctionIsClean.kt, tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt, tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt, tests/diagnostics/kotlin/06-resolution/LocalExtensionFunctionsTakeTheirReceiver.kt, tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoFunction.kt, tests/diagnostics/kotlin/06-resolution/NonInvokableValueDoesNotHideFunctionIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/InvokeNonCallableLocalVal.kt,
+  tests/diagnostics/kotlin/06-resolution/UncallableLocalHidesNoFunctionIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/PropertyThatCantBeInvokedIsFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/QualifiedCallBesideSameNamedValueIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LocalExtensionFunctionsTakeTheirReceiver.kt,
+  tests/diagnostics/kotlin/06-resolution/ValuesWithNoInvokeHideNoFunction.kt,
+  tests/diagnostics/kotlin/06-resolution/NonInvokableValueDoesNotHideFunctionIsClean.kt]
 
-When a Kotlin call's callee is a value whose fully known type is neither a function type nor reachable by any invoke member or extension, the type inference MUST report K06007 FunctionExpected.
+When a Kotlin call's callee is a value whose fully known type is neither
+a function type nor reachable by any invoke member or extension, the
+type inference MUST report K06007 FunctionExpected.
 
 ## REQ-5858
 
@@ -80,9 +146,32 @@ When a Kotlin call's callee is a value whose fully known type is neither a funct
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt, tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt, tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt, tests/it/kotlin_source_sets.rs, tests/diagnostics/kotlin/06-resolution/StringContainsStringIsClean.kt, tests/diagnostics/kotlin/06-resolution/StringContainsCharIsClean.kt, tests/diagnostics/kotlin/06-resolution/StringContainsRegexIsClean.kt, crates/vlie-infer/src/lib.rs, tests/diagnostics/kotlin/06-resolution/LibraryExtensionIntExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionDoubleExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionOtherExtremaIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionArraySortIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionRegexSplitIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt, tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt, tests/diagnostics/kotlin/06-resolution/LibraryExtensionArrayBoundReceiverIsClean.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/OverloadPrefersFewerOmittedDefaults.kt,
+  tests/diagnostics/kotlin/06-resolution/ReorderedOverloadsAreAmbiguous.kt,
+  tests/it/kotlin_source_sets.rs,
+  tests/diagnostics/kotlin/06-resolution/StringContainsStringIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/StringContainsCharIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/StringContainsRegexIsClean.kt,
+  crates/vlie-infer/src/lib.rs,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionIntExtremaIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionDoubleExtremaIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionOtherExtremaIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionArraySortIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionRegexSplitIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LibraryExtensionArrayBoundReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewCascade.kt,
+  tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt]
 
-When two or more Kotlin overload candidates are applicable to a call's inferred argument types and Kotlin's specificity rules yield no unique most specific candidate, the type inference MUST report K06008 OverloadResolutionAmbiguity.
+When two or more Kotlin overload candidates are applicable to a call's
+inferred argument types and Kotlin's specificity rules yield no unique
+most specific candidate, the type inference MUST report K06008
+OverloadResolutionAmbiguity.
 
 ## REQ-5860
 
@@ -91,7 +180,9 @@ When two or more Kotlin overload candidates are applicable to a call's inferred 
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin dotted path in value position names a package as a whole and no type, the semantic analysis MUST report K06010 ExpressionExpectedPackageFound.
+When a Kotlin dotted path in value position names a package as a whole
+and no type, the semantic analysis MUST report K06010
+ExpressionExpectedPackageFound.
 
 ## REQ-5861
 
@@ -99,9 +190,25 @@ When a Kotlin dotted path in value position names a package as a whole and no ty
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/WrongReceiverExtension.kt, tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileWithOtherReceiverFires.kt, tests/diagnostics/kotlin/06-resolution/ReceiverMeetsTypeParameterBounds.kt, tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafeInfixAndIndexCalls.kt, tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt, tests/diagnostics/kotlin/06-resolution/ExtensionsOfOtherReceiversFireNoneApplicable.kt, tests/diagnostics/kotlin/06-resolution/ActualExtensionOfAnotherReceiverFiresOnce.kt, tests/it/multiplatform.rs]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/WrongReceiverExtension.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionOfAnotherFileWithOtherReceiverFires.kt,
+  tests/diagnostics/kotlin/06-resolution/ReceiverMeetsTypeParameterBounds.kt,
+  tests/diagnostics/kotlin/06-resolution/WrongReceiverThroughSafeInfixAndIndexCalls.kt,
+  tests/diagnostics/kotlin/06-resolution/DefaultImportOfAnotherReceiverLeavesNameUnresolved.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionsOfOtherReceiversFireNoneApplicable.kt,
+  tests/diagnostics/kotlin/06-resolution/ActualExtensionOfAnotherReceiverFiresOnce.kt,
+  tests/it/multiplatform.rs]
 
-When a Kotlin member access finds no class member but same-file extensions of that name exist and the receiver is compatible with none of their resolved receivers, the type inference MUST report K06011 UnresolvedReferenceWrongReceiver. A call written through a receiver that no member answers MUST report it when exactly one extension function of the name is in a scope other than the default imports and it doesn't take the receiver; several such extensions MUST report K11003 InapplicableCandidate, and extensions of the name that only default imports bring in MUST leave the call to K06004 UnresolvedReference.
+When a Kotlin member access finds no class member but same-file
+extensions of that name exist and the receiver is compatible with none
+of their resolved receivers, the type inference MUST report K06011
+UnresolvedReferenceWrongReceiver. A call written through a receiver that
+no member answers MUST report it when exactly one extension function of
+the name is in a scope other than the default imports and it doesn't
+take the receiver; several such extensions MUST report K11003
+InapplicableCandidate, and extensions of the name that only default
+imports bring in MUST leave the call to K06004 UnresolvedReference.
 
 ## REQ-5862
 
@@ -110,7 +217,9 @@ When a Kotlin member access finds no class member but same-file extensions of th
 - revised: 2026-12-19
 - verification: behavioural
 
-When an unqualified Kotlin callable reference names an annotation class constructor, the type inference MUST report K06012 CallableReferenceLhsNotAClass.
+When an unqualified Kotlin callable reference names an annotation class
+constructor, the type inference MUST report K06012
+CallableReferenceLhsNotAClass.
 
 ## REQ-5863
 
@@ -118,9 +227,12 @@ When an unqualified Kotlin callable reference names an annotation class construc
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/06-resolution,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a named Kotlin import resolves to a class present in the classpath index whose class file fails to parse, the import map MUST report K06013 DeserializationError.
+When a named Kotlin import resolves to a class present in the classpath
+index whose class file fails to parse, the import map MUST report K06013
+DeserializationError.
 
 ## REQ-5864
 
@@ -128,9 +240,12 @@ When a named Kotlin import resolves to a class present in the classpath index wh
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution, crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [tests/diagnostics/kotlin/06-resolution,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
-When a named Kotlin import resolves to a loadable classpath class whose immediate superclass or interface resolves nowhere in source or on the classpath, the import map MUST report K06014 MissingDependencyClass.
+When a named Kotlin import resolves to a loadable classpath class whose
+immediate superclass or interface resolves nowhere in source or on the
+classpath, the import map MUST report K06014 MissingDependencyClass.
 
 ## REQ-5865
 
@@ -138,9 +253,17 @@ When a named Kotlin import resolves to a loadable classpath class whose immediat
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityComponentN.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityHasNext.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityIterator.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityIteratorInScript.kt, tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityHasNextInScript.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityComponentN.kt,
+  tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityHasNext.kt,
+  tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityIterator.kt,
+  tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityIteratorInScript.kt,
+  tests/diagnostics/kotlin/06-resolution/ConventionCallAmbiguityHasNextInScript.kt]
 
-When a Kotlin delegate, for-loop, or destructuring convention function resolves to two or more arity-applicable members in the receiver's member closure, the type inference MUST report K06015 ConventionCallAmbiguity.
+When a Kotlin delegate, for-loop, or destructuring convention function
+resolves to two or more arity-applicable members in the receiver's
+member closure, the type inference MUST report K06015
+ConventionCallAmbiguity.
 
 ## REQ-5866
 
@@ -148,18 +271,28 @@ When a Kotlin delegate, for-loop, or destructuring convention function resolves 
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityClassMember.kt, tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityLocalVal.kt, tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityParameter.kt]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityClassMember.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityLocalVal.kt,
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityParameter.kt]
 
-When a bare Kotlin when-arm name is both an enum constant or direct sealed object subtype of the subject type and an ordinary local, parameter, or enclosing-class member, the type inference MUST report K06016 ContextSensitiveResolutionAmbiguity.
+When a bare Kotlin when-arm name is both an enum constant or direct
+sealed object subtype of the subject type and an ordinary local,
+parameter, or enclosing-class member, the type inference MUST report
+K06016 ContextSensitiveResolutionAmbiguity.
 
 ## REQ-5867
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt]
 
-When more than one context parameter of the nearest enclosing Kotlin function matches a context parameter required by a called function, the type inference MUST report K06017 AmbiguousContextArgument.
+When more than one context parameter of the nearest enclosing Kotlin
+function matches a context parameter required by a called function, the
+type inference MUST report K06017 AmbiguousContextArgument.
 
 ## REQ-9947
 
@@ -167,11 +300,41 @@ When more than one context parameter of the nearest enclosing Kotlin function ma
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [tests/diagnostics/kotlin/06-resolution/BareCompanionValueClean.kt, tests/diagnostics/kotlin/06-resolution/BuiltinCompanionValueClean.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsArgument.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsExpressionBody.kt, tests/diagnostics/kotlin/06-resolution/ClassifierAsLocalValue.kt, tests/diagnostics/kotlin/06-resolution/ClassifierBuiltinAsValue.kt, tests/diagnostics/kotlin/06-resolution/ClassifierUnitAsValueClean.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionBuiltinAny.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionEnumClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionInterface.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionSiblingRecovery.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionValueClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionAbstractClass.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionJavaClassFile.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionJavaRecord.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionSameNameFactoryFunction.kt, tests/diagnostics/kotlin/06-resolution/CompanionValueHasCompanionTypeClean.kt, tests/diagnostics/kotlin/06-resolution/CompanionValueIsNotItsClassTypeFlagged.kt, tests/diagnostics/kotlin/06-resolution/ClassifierInParenthesesIsAQualifierClean.kt, tests/diagnostics/kotlin/06-resolution/NoCompanionObjectKindsAreValuesClean.kt, crates/vlie-def/src/decl_provider.rs, crates/vlie-stubs/src/kotlin_metadata.rs, tests/it/multiplatform.rs]
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/BareCompanionValueClean.kt,
+  tests/diagnostics/kotlin/06-resolution/BuiltinCompanionValueClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierAsArgument.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierAsExpressionBody.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierAsLocalValue.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierBuiltinAsValue.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierUnitAsValueClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionBuiltinAny.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionEnumClass.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionInterface.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionSiblingRecovery.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionValueClass.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionAbstractClass.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionJavaClassFile.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionJavaRecord.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionSameNameFactoryFunction.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionValueHasCompanionTypeClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CompanionValueIsNotItsClassTypeFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/ClassifierInParenthesesIsAQualifierClean.kt,
+  tests/diagnostics/kotlin/06-resolution/NoCompanionObjectKindsAreValuesClean.kt,
+  crates/vlie-def/src/decl_provider.rs,
+  crates/vlie-stubs/src/kotlin_metadata.rs, tests/it/multiplatform.rs]
 
-When a Kotlin expression is a bare class, interface, or enum class name with no companion object standing where a value is expected (such as `val x = Foo`), type inference MUST report K06009 NoCompanionObject at that name.
+When a Kotlin expression is a bare class, interface, or enum class name
+with no companion object standing where a value is expected (such as
+`val x = Foo`), type inference MUST report K06009 NoCompanionObject at
+that name.
 
-A classifier that has a companion object (such as `String`) is a valid value expression and MUST NOT trigger K06009. A member access through a class name without a companion object MUST NOT trigger K06009, matching `kotlinc` 2.x, which reports `NO_COMPANION_OBJECT` only on the bare value-position expression and reports an unresolved reference on member access.
+A classifier that has a companion object (such as `String`) is a valid
+value expression and MUST NOT trigger K06009. A member access through a
+class name without a companion object MUST NOT trigger K06009, matching
+`kotlinc` 2.x, which reports `NO_COMPANION_OBJECT` only on the bare
+value-position expression and reports an unresolved reference on member
+access.
 
 ## REQ-9948
 
@@ -180,6 +343,14 @@ A classifier that has a companion object (such as `String`) is a valid value exp
 - revised: 2026-12-19
 - verification: behavioural
 
-When a Kotlin member access uses a source class or interface name as its receiver, as in `Foo.bar` or `J.stat`, the selector names no nested type, enum entry, companion member or static member, and the class's fully known closure has no companion object, the type inference MUST report K06004 UnresolvedReference at the access.
+When a Kotlin member access uses a source class or interface name as its
+receiver, as in `Foo.bar` or `J.stat`, the selector names no nested
+type, enum entry, companion member or static member, and the class's
+fully known closure has no companion object, the type inference MUST
+report K06004 UnresolvedReference at the access.
 
-kotlinc 2.x reports `UNRESOLVED_REFERENCE` there, for a Kotlin class and a Java one alike, because the class name reaches only its static scope and that scope holds no such member. A Java static getter `getStat()` gives no property `stat`, since Kotlin reads only instance getters as properties.
+kotlinc 2.x reports `UNRESOLVED_REFERENCE` there, for a Kotlin class and
+a Java one alike, because the class name reaches only its static scope
+and that scope holds no such member. A Java static getter `getStat()`
+gives no property `stat`, since Kotlin reads only instance getters as
+properties.

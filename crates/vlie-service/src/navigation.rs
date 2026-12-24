@@ -83,17 +83,50 @@ pub(crate) fn destination(
     }
 }
 
-/// The symbol the name at `offset` declares or names, which go to
-/// definition, find references and rename all start from.
+/// The symbol the name at `offset` declares or names, or the function the
+/// Kotlin operator there calls, which go to definition and find references
+/// start from.
 pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<DefKind<'db>> {
     symbols_at(db, file, offset, false).into_iter().next()
 }
 
+/// The symbol the name at `offset` declares or names, whatever operator
+/// touches the name: what an editor renames there.
+pub(crate) fn named_symbol_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<DefKind<'db>> {
+    symbols_with(db, file, false, |root| identifier_at(root, offset))
+        .into_iter()
+        .next()
+}
+
+/// The symbols at `offset`: every candidate of a call selection rejected when
+/// `overloads` asks for them, and then a constructor delegation too.
 fn symbols_at<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
     overloads: bool,
+) -> Vec<DefKind<'db>> {
+    symbols_with(db, file, overloads, |root| {
+        use_at(root, offset).or_else(|| {
+            if overloads {
+                delegation_at(root, offset)
+            } else {
+                None
+            }
+        })
+    })
+}
+
+/// The symbols of the token that `find` selects in the tree of `file`.
+fn symbols_with<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    overloads: bool,
+    find: impl FnOnce(&SyntaxNode) -> Option<SyntaxToken>,
 ) -> Vec<DefKind<'db>> {
     let level = db.availability();
     if level < AvailabilityLevel::FullyParsed {
@@ -101,21 +134,29 @@ fn symbols_at<'db>(
     }
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    let Some(token) = identifier_at(&root, offset).or_else(|| {
-        if overloads {
-            delegation_at(&root, offset)
-        } else {
-            None
-        }
-    }) else {
+    let Some(token) = find(&root) else {
         return Vec::new();
     };
+    let lookup = if overloads {
+        BodyLookup::Overloads
+    } else {
+        BodyLookup::Declared
+    };
+    if crate::spelling::is_operator_use(&token) {
+        // An operator names only the functions its expression calls.
+        return if level == AvailabilityLevel::FullSemantic {
+            in_body(db, file, &token, lookup)
+        } else {
+            Vec::new()
+        };
+    }
     // A Kotlin `val` parameter is a constructor parameter too, and the
     // property it declares is the symbol a user means at its name. A local
     // is never a declaration node's name, so the declarations, found from
     // the file's spans, come before the locals, whose search walks every
     // body of the file (BUG-0906).
     if let Some(symbol) = header_parameter_declared_here(db, file, &token)
+        .or_else(|| anonymous_member_declared_here(db, file, &token))
         .or_else(|| declared_here(db, file, &token))
         .or_else(|| local_declared_here(db, file, &token))
         .or_else(|| in_annotation(db, file, &token))
@@ -123,14 +164,14 @@ fn symbols_at<'db>(
         return vec![symbol];
     }
     if level == AvailabilityLevel::FullSemantic {
-        let symbols = in_body(db, file, &token, overloads);
+        let symbols = in_body(db, file, &token, lookup);
         if !symbols.is_empty() {
             return symbols;
         }
     }
     class_type_parameter(db, file, &token)
         .or_else(|| in_header(db, file, &token))
-        .or_else(|| imported_member(db, file, &token))
+        .or_else(|| imported_member(db, file, &token, false))
         .into_iter()
         .collect()
 }
@@ -212,14 +253,23 @@ fn import_ending_at(token: &SyntaxToken) -> Option<Vec<SyntaxToken>> {
 /// `import static p.Util.pad;`, or a Kotlin import of a class's member or of
 /// a top-level function or property. Every overload shares the name; the
 /// first stands for them, as it does for an import's own semantics.
-fn imported_member<'db>(
+pub(crate) fn imported_member<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     token: &SyntaxToken,
+    projected: bool,
 ) -> Option<DefKind<'db>> {
     let segments = import_ending_at(token)?;
     let (_, qualifier) = segments.split_last()?;
     let name = vlie_parser::identifier_name(token.text());
+    if projected
+        && let Some(owner) = resolve_segments(db, file, qualifier, &[])
+        && let Some(member) = type_decl(db, view_of(db, file), owner)
+            .members_by_name(db, &vlie_def::Name::new(name))
+            .first()
+    {
+        return Some(crate::symbol::member_symbol(owner, member));
+    }
     imported_class_members(db, file, qualifier, name)
         .into_iter()
         .next()
@@ -417,23 +467,42 @@ fn class_type_parameter<'db>(
     None
 }
 
-/// The range of the name at `offset`, which a go-to link starts from
-/// (SPC-0280).
+/// The range of the name or the Kotlin operator at `offset`, which a go-to
+/// link starts from (SPC-0280).
 pub fn name_at(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<TextRange> {
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
-    identifier_at(&root, offset)
+    use_at(&root, offset)
         .or_else(|| delegation_at(&root, offset))
         .map(|token| token.text_range())
 }
 
+/// The token at `offset` that can use a symbol: an identifier, or a Kotlin
+/// operator that can call a function by convention. Where the two touch, as
+/// in `a+b`, the one that starts at `offset` comes first, so the start of
+/// every range that find references reports selects its own token.
+pub(crate) fn use_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
+    token_that(root, offset, |token| {
+        token.kind() == SyntaxKind::IDENT || crate::spelling::is_operator_use(token)
+    })
+}
+
 /// The identifier at `offset`, the one after it when two touch.
 pub(crate) fn identifier_at(root: &SyntaxNode, offset: TextSize) -> Option<SyntaxToken> {
+    token_that(root, offset, |token| token.kind() == SyntaxKind::IDENT)
+}
+
+/// The token at `offset` that `matches`, the one after it when two do.
+fn token_that(
+    root: &SyntaxNode,
+    offset: TextSize,
+    matches: impl Fn(&SyntaxToken) -> bool,
+) -> Option<SyntaxToken> {
     let at = vlie_parser::positioning::token_at_offset(root, offset);
     at.clone()
         .right_biased()
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
-        .or_else(|| at.left_biased().filter(|t| t.kind() == SyntaxKind::IDENT))
+        .filter(&matches)
+        .or_else(|| at.left_biased().filter(&matches))
 }
 
 /// A constructor delegation keyword in callee position.
@@ -606,6 +675,44 @@ pub(crate) fn declaration_named(
         ast_id: vlie_def::FileAstId(u32::try_from(index).ok()?),
     };
     Some((location, declaration))
+}
+
+/// A member of an anonymous expression is absent from the file's item tree.
+fn anonymous_member_declared_here<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let declaration = token.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::METHOD_DECL | SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL
+        )
+    })?;
+    let body = declaration.parent()?;
+    if !matches!(
+        body.kind(),
+        SyntaxKind::CLASS_BODY | SyntaxKind::KT_CLASS_BODY
+    ) || !body.parent().is_some_and(|parent| {
+        matches!(
+            parent.kind(),
+            SyntaxKind::NEW_EXPR | SyntaxKind::KT_OBJECT_LITERAL
+        )
+    }) || header_name(&declaration)?.text_range() != token.text_range()
+    {
+        return None;
+    }
+    let owner = crate::hierarchy::anonymous_at(db, file, token.text_range().start())?;
+    let (_, members) = crate::hierarchy::anonymous_members(db, owner)?;
+    let (index, _) = members
+        .into_iter()
+        .find(|(_, node)| node.text_range() == declaration.text_range())?;
+    let member = vlie_hir::MemberId::new(owner, index);
+    Some(if declaration.kind() == SyntaxKind::KT_PROPERTY_DECL {
+        DefKind::Property(member)
+    } else {
+        DefKind::Function(member)
+    })
 }
 
 /// The type or member declaration whose own name `token` is. A Kotlin
@@ -836,13 +943,33 @@ pub(crate) fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
     None
 }
 
-/// The definition inference recorded for an expression around `token` in
+/// Which inference symbols a body lookup returns.
+#[derive(Copy, Clone)]
+enum BodyLookup {
+    Declared,
+    Overloads,
+    Projected,
+}
+
+/// The inferred symbol in the caller's analysis view, for rendering its
+/// signature with the projected JVM name and parameters.
+pub(crate) fn projected_in_body<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    in_body(db, file, token, BodyLookup::Projected)
+        .into_iter()
+        .next()
+}
+
+/// The definitions inference recorded for an expression around `token` in
 /// the body that holds it.
 fn in_body<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     token: &SyntaxToken,
-    overloads: bool,
+    lookup: BodyLookup,
 ) -> Vec<DefKind<'db>> {
     let range = token.text_range();
     let mut best: Option<(TextRange, FunctionLoc<'_>, ExprId<'_>)> = None;
@@ -898,12 +1025,10 @@ fn in_body<'db>(
                 return true;
             }
             crate::spelling::Spellings::of(db, symbol)
-                .and_then(|spellings| {
-                    crate::spelling::name_token(&node, &spellings, crate::spelling::NameRole::Use)
-                })
-                .is_some_and(|named| named == *token)
+                .and_then(|spellings| crate::spelling::use_token(&node, &spellings))
+                .is_some_and(|used| used.token() == token)
         };
-        if overloads {
+        if matches!(lookup, BodyLookup::Overloads) {
             let mut candidates = Vec::new();
             for def in inference.call_candidates(expr) {
                 let symbol = crate::symbol::declared_symbol(db, view, &def.kind);
@@ -915,14 +1040,40 @@ fn in_body<'db>(
                 return candidates;
             }
         }
-        if let Some(symbol) = crate::spelling::resolutions(db, view, &inference, expr)
-            .into_iter()
-            .find(names_token)
-        {
-            return vec![symbol];
+        for raw in crate::spelling::raw_resolutions(&inference, expr) {
+            let symbol = class_property(db, crate::symbol::declared_symbol(db, view, &raw));
+            if names_token(&symbol) {
+                return vec![if matches!(lookup, BodyLookup::Projected) {
+                    raw
+                } else {
+                    symbol
+                }];
+            }
         }
     }
     Vec::new()
+}
+
+/// The syntax declaration of an anonymous method or property, in collector order.
+pub(crate) fn anonymous_member_node(
+    db: &dyn Db,
+    member: vlie_hir::MemberId<'_>,
+) -> Option<(FileId, SyntaxNode)> {
+    let (file, members) = crate::hierarchy::anonymous_members(db, member.owner)?;
+    let (_, node) = members
+        .into_iter()
+        .find(|(index, _)| *index == member.index)?;
+    Some((file, node))
+}
+
+/// The declaration of a member whose owner is inside a body.
+pub(crate) fn body_member_item(
+    db: &dyn Db,
+    member: vlie_hir::MemberId<'_>,
+) -> Option<vlie_def::MemberItem> {
+    vlie_hir::local_or_anon_members(db, member.owner)?
+        .get(member.index as usize)
+        .cloned()
 }
 
 /// The name source code spells `kind` with: a constructor is spelled with
@@ -938,6 +1089,14 @@ pub(crate) fn def_name<'db>(
         DefKind::Type(tid) => tid.fqn(db).class_path.last().cloned(),
         DefKind::Constructor(member) => member.owner.fqn(db).class_path.last().cloned(),
         DefKind::Function(member) | DefKind::Field(member) | DefKind::Property(member) => {
+            if let Some(item) = body_member_item(db, *member) {
+                return match item {
+                    vlie_def::MemberItem::Method(m) => Some(m.name.as_str().into()),
+                    vlie_def::MemberItem::Property(p) => Some(p.name.as_str().into()),
+                    vlie_def::MemberItem::Field(f) => Some(f.name.as_str().into()),
+                    _ => None,
+                };
+            }
             let found = type_decl(db, view, member.owner).member(db, member.index)?;
             Some(found.name.as_str().into())
         }
@@ -983,14 +1142,13 @@ pub(crate) fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
         }
         // Nor do its members have an item: each is the child of its class
         // body at the member's index.
-        DefKind::Function(member)
+        DefKind::Function(member) | DefKind::Property(member)
             if matches!(
                 member.owner.origin(db),
                 vlie_salsa::DeclOrigin::Anonymous { .. }
             ) =>
         {
-            let (file, members) = crate::hierarchy::anonymous_members(db, member.owner)?;
-            let (_, node) = members.into_iter().find(|(i, _)| *i == member.index)?;
+            let (file, node) = anonymous_member_node(db, *member)?;
             Some(NavTarget {
                 file,
                 full_range: node.text_range(),
@@ -1144,8 +1302,12 @@ pub(crate) fn class_property<'db>(db: &'db dyn Db, symbol: DefKind<'db>) -> DefK
     else {
         return symbol;
     };
-    if body_owner.owner(db) != vlie_hir::BodyOwner::ClassInit || body_owner.inner_path(db).is_some()
-    {
+    let class_init = if let Some(step) = body_owner.inner_step(db) {
+        step.member == vlie_hir::InnerMember::ClassInit
+    } else {
+        body_owner.owner(db) == vlie_hir::BodyOwner::ClassInit
+    };
+    if !class_init {
         return symbol;
     }
     declared_property(db, body_owner, binding).unwrap_or(symbol)
@@ -1170,6 +1332,9 @@ fn declared_property<'db>(
     };
     if !declares {
         return None;
+    }
+    if body_owner.inner_step(db).is_some() {
+        return anonymous_member_declared_here(db, source, &header_name(&node)?);
     }
     let tree = vlie_def::queries::item_tree(db, source);
     let fqn = vlie_def::compute_fqn(body_owner.file(db), tree, body_owner.item_loc(db)?);

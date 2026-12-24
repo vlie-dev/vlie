@@ -79,8 +79,12 @@ pub(crate) fn spawn_resuming_job<E, W>(
 
 /// Run the work `prepare` gives as background job `kind`, as [`spawn_job`]
 /// describes.
-fn spawn_prepared<E, P, W>(state: &mut ServerState, kind: &'static str, reruns: Reruns, prepare: P)
-where
+pub(crate) fn spawn_prepared<E, P, W>(
+    state: &mut ServerState,
+    kind: &'static str,
+    reruns: Reruns,
+    prepare: P,
+) where
     E: Send + 'static,
     P: Fn(&ServerState) -> W + Send + Sync + 'static,
     W: Work<Output = E>,
@@ -200,11 +204,21 @@ pub(crate) fn on_job<E: Send + 'static>(
     router: &mut Router<ServerState>,
     handler: impl Fn(&mut ServerState, E) + Send + 'static,
 ) {
+    on_job_if(router, move |state, value| {
+        handler(state, value);
+        true
+    });
+}
+
+/// Handle the latest result and trace its completion only if it was delivered.
+pub(crate) fn on_job_if<E: Send + 'static>(
+    router: &mut Router<ServerState>,
+    handler: impl Fn(&mut ServerState, E) -> bool + Send + 'static,
+) {
     router.event::<Finished<E>>(move |state, finished| {
-        if state.jobs.is_latest(finished.kind, finished.generation) {
-            handler(state, finished.value);
-            // A client tracing the server, or a benchmark, learns the
-            // background work is done.
+        if state.jobs.is_latest(finished.kind, finished.generation)
+            && handler(state, finished.value)
+        {
             crate::window::trace(state, format!("{} finished", finished.kind), String::new);
         }
         ControlFlow::Continue(())

@@ -28,19 +28,39 @@ states:
 | Parent specification    | `SPC-0500` (type representation)                                                                               |
 | Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints) |
 
-`TypePrinter` and structured `TypePart` rendering cover all 13 `TypeKind` variants, Kotlin and Java styles, nullability suffixes, parenthesization, short and qualified `FqName` formatting, mapped-type spelling in the requesting file's language, and depth truncation.
+`TypePrinter` and structured `TypePart` rendering cover all 13
+`TypeKind` variants, Kotlin and Java styles, nullability suffixes,
+parenthesization, short and qualified `FqName` formatting, mapped-type
+spelling in the requesting file's language, and depth truncation.
 
 ## Scope
 
-This specification defines `TypePrinter` and `TypePart`, which render interned `Type` and `TypeArg` values as human-readable text (or clickable declaration-linked parts) for diagnostics, hover, signature help, and inlay hints in Kotlin or Java style. It is a child of `SPC-0500`.
+This specification defines `TypePrinter` and `TypePart`, which render
+interned `Type` and `TypeArg` values as human-readable text (or
+clickable declaration-linked parts) for diagnostics, hover, signature
+help, and inlay hints in Kotlin or Java style. It is a child of
+`SPC-0500`.
 
 ## Boundary
 
-- `TypePrinter` and `TypePart` live in `vlie-infer` (`crates/vlie-infer/src/type_printer.rs`) and are re-exported at the crate root.
-- `Type` does not implement `std::fmt::Display` because rendering a Salsa-interned type requires `&dyn Db` (to resolve class, alias, and type-parameter names) together with a caller-selected language style, which `Display` cannot accept without hidden global state or guessing.
-- One `TypePrinter` owns formatting for both Kotlin and Java rather than separate per-language formatters, so diagnostics, hover, signature help, and inlay hints share one traversal, depth-truncation policy, name-formatting rule, and `TypePart` merging pass while varying surface syntax through `use_kotlin_style`.
-- Type-parameter names are resolved through `vlie_hir::class_type_params(db, ClassViewKey::POOL, owner)` (which covers source classes, bytecode classes, local classes, and method type-parameter owners), falling back to `T<index>` when unavailable.
-- `TypePrinter` does not take a compilation `ClassViewKey`; it always reads parameter names from `ClassViewKey::POOL`.
+- `TypePrinter` and `TypePart` live in `vlie-infer`
+  (`crates/vlie-infer/src/type_printer.rs`) and are re-exported at the
+  crate root.
+- `Type` does not implement `std::fmt::Display` because rendering a
+  Salsa-interned type requires `&dyn Db` (to resolve class, alias, and
+  type-parameter names) together with a caller-selected language style,
+  which `Display` cannot accept without hidden global state or guessing.
+- One `TypePrinter` owns formatting for both Kotlin and Java rather than
+  separate per-language formatters, so diagnostics, hover, signature
+  help, and inlay hints share one traversal, depth-truncation policy,
+  name-formatting rule, and `TypePart` merging pass while varying
+  surface syntax through `use_kotlin_style`.
+- Type-parameter names are resolved through
+  `vlie_hir::class_type_params(db, ClassViewKey::POOL, owner)` (which
+  covers source classes, bytecode classes, local classes, and method
+  type-parameter owners), falling back to `T<index>` when unavailable.
+- `TypePrinter` does not take a compilation `ClassViewKey`; it always
+  reads parameter names from `ClassViewKey::POOL`.
 
 ```rust
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,8 +92,13 @@ impl<'db> TypePrinter<'db> {
 
 ### Defaults and structured output
 
-- `TypePrinter::new(db)` defaults to `max_depth = 3`, `use_kotlin_style = true`, and `use_short_names = true` (REQ-2100).
-- `display_parts` returns `Vec<TypePart<'db>>`, merging adjacent unnamed text chunks and attaching `names: Some(type_id)` to each rendered `Applied` class name and `Alias` name so editor features (hover, inlay hints) can link rendered types to their declarations. `display_type` concatenates `display_parts`.
+- `TypePrinter::new(db)` defaults to `max_depth = 3`,
+  `use_kotlin_style = true`, and `use_short_names = true` (REQ-2100).
+- `display_parts` returns `Vec<TypePart<'db>>`, merging adjacent unnamed
+  text chunks and attaching `names: Some(type_id)` to each rendered
+  `Applied` class name and `Alias` name so editor features (hover, inlay
+  hints) can link rendered types to their declarations. `display_type`
+  concatenates `display_parts`.
 
 ### Display per kind
 
@@ -97,11 +122,26 @@ All 14 `TypeKind` variants render as follows (REQ-2101):
 | `InferVar { .. }`                        | `<postponed>` (fixup turns leaked vars into `Error` -> `<error>`)      | `<postponed>`                                                          |
 | `Captured { upper, lower, .. }`          | `capture of ?`, `capture of ? extends U`, or `capture of ? super L`    | `capture of ?`, `capture of ? extends U`, or `capture of ? super L`    |
 
-`Captured` renders from its bounds alone: `capture of ? super L` when `lower` is `Some(L)`, `capture of ?` when `lower` is `None` and `upper` is `java.lang.Object`, and `capture of ? extends U` otherwise. `TypePrinter` prints captures by their wildcard without `CAP#n` numbering or a `where` clause, so two distinct captures of the same wildcard display identically. Because `write_kind` prints `Captured.upper` directly, F-bounded capture self-placeholders (`index | 0x8000`) miss `class_type_params` and fall back to `T<index>` (such as `T32768`). In Kotlin style, `Array(Primitive(Int))` renders as `IntArray` (`kotlin.IntArray` when `use_short_names` is `false`), `Array(Primitive)` stands only for a JVM `int[]`; a Kotlin array of `Int` elements, a literal `[1, 2, 3]` or `T[]` with `T` solved to `Int`, is `Array(kotlin.Int)` and renders as `Array<Int>`. The other primitive arrays render likewise as `BooleanArray`, `ByteArray`, `ShortArray`, `LongArray`, `FloatArray`, `DoubleArray`, and `CharArray`.
+`Captured` renders from its bounds alone: `capture of ? super L` when
+`lower` is `Some(L)`, `capture of ?` when `lower` is `None` and `upper`
+is `java.lang.Object`, and `capture of ? extends U` otherwise.
+`TypePrinter` prints captures by their wildcard without `CAP#n`
+numbering or a `where` clause, so two distinct captures of the same
+wildcard display identically. Because `write_kind` prints
+`Captured.upper` directly, F-bounded capture self-placeholders
+(`index | 0x8000`) miss `class_type_params` and fall back to `T<index>`
+(such as `T32768`). In Kotlin style, `Array(Primitive(Int))` renders as
+`IntArray` (`kotlin.IntArray` when `use_short_names` is `false`),
+`Array(Primitive)` stands only for a JVM `int[]`; a Kotlin array of
+`Int` elements, a literal `[1, 2, 3]` or `T[]` with `T` solved to `Int`,
+is `Array(kotlin.Int)` and renders as `Array<Int>`. The other primitive
+arrays render likewise as `BooleanArray`, `ByteArray`, `ShortArray`,
+`LongArray`, `FloatArray`, `DoubleArray`, and `CharArray`.
 
 ### Nullability suffix and parenthesization
 
-- **Kotlin style** appends a nullability suffix after the rendered kind (REQ-2102):
+- **Kotlin style** appends a nullability suffix after the rendered kind
+  (REQ-2102):
 
 | `Nullability` | Suffix   | Example   |
 | ------------- | -------- | --------- |
@@ -109,12 +149,17 @@ All 14 `TypeKind` variants render as follows (REQ-2101):
 | `Nullable`    | `?`      | `String?` |
 | `Unknown`     | `!`      | `String!` |
 
-- **Java style** suppresses all nullability suffixes (`""`), because Java surface syntax has no `?` or `!` markers.
-- **Parenthesization** (REQ-2104): When a non-empty nullability suffix is present (Kotlin style only), `Function` and `Intersection` types are wrapped in parentheses so `((Int) -> Unit)?` and `(A & B)?` stay distinct from `(Int) -> Unit?` and `A & B?`.
+- **Java style** suppresses all nullability suffixes (`""`), because
+  Java surface syntax has no `?` or `!` markers.
+- **Parenthesization** (REQ-2104): When a non-empty nullability suffix
+  is present (Kotlin style only), `Function` and `Intersection` types
+  are wrapped in parentheses so `((Int) -> Unit)?` and `(A & B)?` stay
+  distinct from `(Int) -> Unit?` and `A & B?`.
 
 ### Type argument display
 
-`display_type_arg` renders `TypeArg` variants according to style (REQ-2103):
+`display_type_arg` renders `TypeArg` variants according to style
+(REQ-2103):
 
 | `TypeArg`          | Kotlin style | Java style    |
 | ------------------ | ------------ | ------------- |
@@ -125,28 +170,52 @@ All 14 `TypeKind` variants render as follows (REQ-2101):
 
 ### Short vs. qualified names
 
-When `use_short_names` is `true`, a class name is the last segment of `FqName::class_path` (`String`, or `<empty>` if the path is empty) (REQ-2106). When `false`, it is `package.Outer.Inner` (omitting the leading dot when `package` is empty). For `Applied { outer: Some(outer), .. }`, `outer` is rendered recursively and the inner class always appends `.SimpleName`. `display_primitive` qualifies a Kotlin primitive as `kotlin.Int` when `use_short_names` is `false`; Java style always emits `int`. An `Alias` renders its alias name through the same short or qualified rule and never translates it.
+When `use_short_names` is `true`, a class name is the last segment of
+`FqName::class_path` (`String`, or `<empty>` if the path is empty)
+(REQ-2106). When `false`, it is `package.Outer.Inner` (omitting the
+leading dot when `package` is empty). For
+`Applied { outer: Some(outer), .. }`, `outer` is rendered recursively
+and the inner class always appends `.SimpleName`. `display_primitive`
+qualifies a Kotlin primitive as `kotlin.Int` when `use_short_names` is
+`false`; Java style always emits `int`. An `Alias` renders its alias
+name through the same short or qualified rule and never translates it.
 
 ### Mapped-type spelling
 
-The class name of an `Applied` base is spelled in the language of the requesting file (REQ-2152):
+The class name of an `Applied` base is spelled in the language of the
+requesting file (REQ-2152):
 
-- **Kotlin style** renders a mapped JVM class by its Kotlin name, using `vlie_def::kotlin_mapped_name`: `java.util.List<java.lang.String>` reads `List<String>` (short) or `kotlin.collections.List<kotlin.String>` (qualified).
-- **Java style** renders a mapped Kotlin class by its JVM name, using `vlie_def::jvm_mapped_name` for the JVM platform: `kotlin.collections.List<kotlin.String>` reads `List<String>` (short) or `java.util.List<java.lang.String>` (qualified).
+- **Kotlin style** renders a mapped JVM class by its Kotlin name, using
+  `vlie_def::kotlin_mapped_name`: `java.util.List<java.lang.String>`
+  reads `List<String>` (short) or
+  `kotlin.collections.List<kotlin.String>` (qualified).
+- **Java style** renders a mapped Kotlin class by its JVM name, using
+  `vlie_def::jvm_mapped_name` for the JVM platform:
+  `kotlin.collections.List<kotlin.String>` reads `List<String>` (short)
+  or `java.util.List<java.lang.String>` (qualified).
 - A class that is not mapped renders its stored `FqName` in both styles.
-- `TypePart::names` stays the underlying `TypeId`, so a link targets the declaration the type holds, whichever spelling the text shows.
+- `TypePart::names` stays the underlying `TypeId`, so a link targets the
+  declaration the type holds, whichever spelling the text shows.
 
 ### Depth truncation
 
-Whenever `write_type` enters with `depth >= max_depth`, it emits `...` instead of recursing further (REQ-2105). Depth increments by 1 when descending into:
+Whenever `write_type` enters with `depth >= max_depth`, it emits `...`
+instead of recursing further (REQ-2105). Depth increments by 1 when
+descending into:
 
 - `Applied` type arguments and `Applied.outer`,
 - `Array` element type,
 - `Function` receiver, parameter types, and return type,
 - `Intersection` components,
 - `Captured` upper or lower bound,
-- `Flexible.lower`: the flexible type emits `...` when `depth + 1 >= max_depth` and otherwise renders `lower`'s kind at `depth + 1`, so a leaf `lower` never renders past `max_depth`.
+- `Flexible.lower`: the flexible type emits `...` when
+  `depth + 1 >= max_depth` and otherwise renders `lower`'s kind at
+  `depth + 1`, so a leaf `lower` never renders past `max_depth`.
 
 ## Failure paths
 
-Unresolved names, cyclic type definitions, and malformed signatures lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading type-mismatch diagnostics while preserving downstream inference progress. Recursive type traversal and constraint solving enforce bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.
+Unresolved names, cyclic type definitions, and malformed signatures
+lower to `Ty::Error` (`TypeKind::Error`), which suppresses cascading
+type-mismatch diagnostics while preserving downstream inference
+progress. Recursive type traversal and constraint solving enforce
+bounded depth and cycle guards, and Salsa cancellation unwinds cleanly.

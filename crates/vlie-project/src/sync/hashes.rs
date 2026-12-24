@@ -24,7 +24,9 @@ use walkdir::WalkDir;
 
 use crate::trust::strip_verbatim_prefix;
 
+use super::build_inputs::{BuildInputs, resolved};
 use super::config::ProjectConfig;
+use super::model_file::PROJECT_CONFIG_PATH;
 
 /// Read buffer size when streaming build files into xxHash3.
 const HASH_BUFFER_BYTES: usize = 8_192;
@@ -40,6 +42,16 @@ pub fn collect_build_file_hashes(
     config: Option<&ProjectConfig>,
 ) -> BTreeMap<String, String> {
     collect_build_files(root, config).hashes
+}
+
+/// The digests [`collect_build_file_hashes`] computes, with the places a
+/// change to them can come from.
+pub(super) fn build_files_and_inputs(
+    root: &Path,
+    config: Option<&ProjectConfig>,
+) -> (BTreeMap<String, String>, BuildInputs) {
+    let collector = collect_build_files(root, config);
+    (collector.hashes, collector.inputs)
 }
 
 /// The digests [`collect_build_file_hashes`] computes, with the canonical
@@ -59,6 +71,7 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
         .unwrap_or_else(|_| strip_verbatim_prefix(root));
 
     let mut collector = BuildFileCollector::new(canonical_root);
+    collector.expect_file(&collector.canonical_root.join(PROJECT_CONFIG_PATH));
     collector.collect_tree(&collector.canonical_root.clone());
 
     if let Some(cfg) = config {
@@ -71,6 +84,10 @@ fn collect_build_files(root: &Path, config: Option<&ProjectConfig>) -> BuildFile
         for included in &cfg.included_builds {
             let dir = resolve_against(&collector.canonical_root, included);
             collector.enqueue_build_dir(dir);
+        }
+        // A removed file is an input still: it can come back.
+        for key in cfg.build_files.iter().flat_map(BTreeMap::keys) {
+            collector.expect_file(&collector.canonical_root.join(key));
         }
     }
 
@@ -89,6 +106,7 @@ struct BuildFileCollector {
     canonical_root: PathBuf,
     hashes: BTreeMap<String, String>,
     visited_files: FxHashSet<PathBuf>,
+    inputs: BuildInputs,
     visited_dirs: FxHashSet<PathBuf>,
     /// Each Gradle script scanned, with the root of the build it was read in.
     scanned_scripts: FxHashSet<(PathBuf, PathBuf)>,
@@ -105,6 +123,7 @@ impl BuildFileCollector {
             canonical_root,
             hashes: BTreeMap::new(),
             visited_files: FxHashSet::default(),
+            inputs: BuildInputs::default(),
             visited_dirs: FxHashSet::default(),
             scanned_scripts: FxHashSet::default(),
             pending_build_dirs: Vec::new(),
@@ -115,9 +134,16 @@ impl BuildFileCollector {
         }
     }
 
+    /// Record that the collector looks at `path`, found or not.
+    fn expect_file(&mut self, path: &Path) {
+        self.inputs.add_file(resolved(path));
+    }
+
     fn enqueue_build_dir(&mut self, dir: PathBuf) {
         if dir.is_dir() {
             self.pending_build_dirs.push(dir);
+        } else {
+            self.expect_file(&dir);
         }
     }
 
@@ -128,6 +154,7 @@ impl BuildFileCollector {
         if !self.visited_dirs.insert(canon_dir.clone()) {
             return;
         }
+        self.inputs.add_tree(canon_dir.clone());
 
         let walk = WalkDir::new(&canon_dir)
             .follow_links(false)
@@ -171,6 +198,7 @@ impl BuildFileCollector {
             "settings.gradle.kts",
         ] {
             let candidate = dir.join(name);
+            self.expect_file(&candidate);
             if candidate.is_file() {
                 self.record_file(&candidate, &build_root);
             }
@@ -178,10 +206,13 @@ impl BuildFileCollector {
         let buildsrc = dir.join("buildSrc");
         if buildsrc.is_dir() {
             self.collect_buildsrc_tree(&buildsrc, &build_root);
+        } else {
+            self.expect_file(&buildsrc);
         }
     }
 
     fn collect_buildsrc_tree(&mut self, buildsrc_dir: &Path, build_root: &Path) {
+        self.inputs.add_tree(resolved(buildsrc_dir));
         let walk = WalkDir::new(buildsrc_dir)
             .follow_links(false)
             .sort_by_file_name()
@@ -227,6 +258,9 @@ impl BuildFileCollector {
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
+        // A link is an input under its own path too.
+        self.inputs.add_file(path.to_path_buf());
+        self.inputs.add_file(canonical.clone());
         if self.visited_files.insert(canonical.clone()) {
             let Ok(digest) = hash_file_xxh3(&canonical) else {
                 return;
@@ -322,12 +356,14 @@ impl BuildFileCollector {
         } else {
             candidate
         };
+        self.expect_file(&parent_pom);
         if parent_pom.is_file() {
             let build_root = self.canonical_root.clone();
             self.record(&parent_pom, &build_root, InputOrigin::ParentPom);
             if let Some(parent_dir) = parent_pom.parent() {
                 for mvn_cfg in [".mvn/maven.config", ".mvn/extensions.xml"] {
                     let candidate_cfg = parent_dir.join(mvn_cfg);
+                    self.expect_file(&candidate_cfg);
                     if candidate_cfg.is_file() {
                         self.record_file(&candidate_cfg, &build_root);
                     }
@@ -350,10 +386,11 @@ impl BuildFileCollector {
             }
         }
         for catalog in extract_version_catalogs(&text) {
-            if let Some(resolved) = resolve_gradle_path(&catalog, settings_dir, build_root, false)
-                && resolved.is_file()
-            {
-                self.record_file(&resolved, build_root);
+            if let Some(file) = resolve_gradle_path(&catalog, settings_dir, build_root, false) {
+                self.expect_file(&file);
+                if file.is_file() {
+                    self.record_file(&file, build_root);
+                }
             }
         }
     }
@@ -366,11 +403,13 @@ impl BuildFileCollector {
             return;
         };
         for (raw_path, from_root_project) in extract_apply_from(&text) {
-            if let Some(resolved) =
+            if let Some(file) =
                 resolve_gradle_path(&raw_path, script_dir, build_root, from_root_project)
-                && resolved.is_file()
             {
-                self.record_applied(&resolved, build_root);
+                self.expect_file(&file);
+                if file.is_file() {
+                    self.record_applied(&file, build_root);
+                }
             }
         }
     }
@@ -395,7 +434,7 @@ fn resolve_against(base: &Path, target: &str) -> PathBuf {
     base.join(target_path)
 }
 
-fn is_pruned_dir(name: &str, inside_buildsrc: bool) -> bool {
+pub(super) fn is_pruned_dir(name: &str, inside_buildsrc: bool) -> bool {
     if matches!(
         name,
         ".git"
@@ -417,7 +456,7 @@ fn is_pruned_dir(name: &str, inside_buildsrc: bool) -> bool {
     !inside_buildsrc && name == "src"
 }
 
-fn is_inside_buildsrc(path: &Path, build_root: &Path) -> bool {
+pub(super) fn is_inside_buildsrc(path: &Path, build_root: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(build_root) else {
         return false;
     };
@@ -455,7 +494,7 @@ fn is_gradle_script(name: &str) -> bool {
     name.ends_with(".gradle") || name.ends_with(".gradle.kts")
 }
 
-fn is_tracked_build_file(path: &Path, build_root: &Path) -> bool {
+pub(super) fn is_tracked_build_file(path: &Path, build_root: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };

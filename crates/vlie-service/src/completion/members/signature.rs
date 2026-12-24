@@ -9,7 +9,7 @@ use vlie_def::{Name, TypeRef};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 use vlie_types::{Type, TypeKind};
 
-use crate::hover::type_ref_text;
+use crate::render::type_ref_text;
 
 /// What makes a method the one a subtype redeclares (JLS 8.4.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -72,7 +72,7 @@ impl WrittenParam {
             } if qualifier.is_empty() && type_args.is_empty() && variables.contains(name) => {
                 Self::Variable
             }
-            _ => Self::Type(erased(&type_ref_text(ty, kotlin))),
+            _ => Self::Type(erased(&type_ref_text(ty, kotlin)).replace(['!', '?'], "")),
         }
     }
 }
@@ -141,6 +141,18 @@ mod tests {
 
     use crate::completion::tests::labels;
     use crate::completion::{CompletionItem, Completions, completion};
+
+    #[test]
+    fn unresolved_kotlin_override_matches_java_platform_parameter() {
+        let mut db = TestDb::new();
+        db.add_java("package p; public class Base<E> { public void put(String s) {} }");
+        let text = "import p.Base\nclass Sub : Base<Int>() { override fun put(s: String) {} fun f() { this. } }";
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let offset = TextSize::from((text.find("this.").unwrap() + 5) as u32);
+        let found = completion(db.db(), file, offset);
+        assert_eq!(named(&found, "put").len(), 1, "{:?}", labels(&found));
+    }
 
     /// The items of `found` labeled `label`.
     fn named<'a>(found: &'a Completions, label: &str) -> Vec<&'a CompletionItem> {

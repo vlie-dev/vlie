@@ -90,11 +90,29 @@ states:
 
 ## Scope
 
-The parser converts the filtered stream of meaningful tokens into a flat sequence of parser events without allocating tree nodes (`REQ-1680`). It owns the Java 25 grammar (through JEP 511 `import module`), the Kotlin 2.4 grammar (`KotlinVersion::LATEST`, `SPC-0180`), typed parser diagnostics, diet mode, and body-level incremental reparsing. Error recovery budgets belong to `SPC-0440`, event-to-CST construction belongs to `SPC-0450`, and Salsa parse queries belong to `SPC-0470`.
+The parser converts the filtered stream of meaningful tokens into a flat
+sequence of parser events without allocating tree nodes (`REQ-1680`). It
+owns the Java 25 grammar (through JEP 511 `import module`), the Kotlin
+2.4 grammar (`KotlinVersion::LATEST`, `SPC-0180`), typed parser
+diagnostics, diet mode, and body-level incremental reparsing. Error
+recovery budgets belong to `SPC-0440`, event-to-CST construction belongs
+to `SPC-0450`, and Salsa parse queries belong to `SPC-0470`.
 
-Both the Java and Kotlin parsers are hand-written recursive-descent parsers with Pratt expression parsing sharing one `Parser` core (`crates/vlie-parser/src/parser/core.rs`). Hand-written recursive descent with Pratt parsing is chosen over parser generators (`lalrpop`) or Tree-sitter because IDE-grade error recovery, contextual and soft keywords, and Kotlin newline sensitivity require direct control over grammar recovery and lookahead. The higher maintenance cost is mitigated by shared event, marker, and token-set infrastructure and reference-compiler corpus conformance tests.
+Both the Java and Kotlin parsers are hand-written recursive-descent
+parsers with Pratt expression parsing sharing one `Parser` core
+(`crates/vlie-parser/src/parser/core.rs`). Hand-written recursive
+descent with Pratt parsing is chosen over parser generators (`lalrpop`)
+or Tree-sitter because IDE-grade error recovery, contextual and soft
+keywords, and Kotlin newline sensitivity require direct control over
+grammar recovery and lookahead. The higher maintenance cost is mitigated
+by shared event, marker, and token-set infrastructure and
+reference-compiler corpus conformance tests.
 
-Deterministic CI work-count gating lives in `crates/vlie-testsuite/tests/counts.rs`, and local parser throughput and keystroke measurements run via `cargo xtask bench parse`, `cargo xtask bench keystroke`, and `cargo xtask bench compare` (`SPC-0830`, targeting 100 MB/s parser throughput).
+Deterministic CI work-count gating lives in
+`crates/vlie-testsuite/tests/counts.rs`, and local parser throughput and
+keystroke measurements run via `cargo xtask bench parse`,
+`cargo xtask bench keystroke`, and `cargo xtask bench compare`
+(`SPC-0830`, targeting 100 MB/s parser throughput).
 
 ## Boundary
 
@@ -110,7 +128,17 @@ Public entry points in `crates/vlie-parser/src/parser/mod.rs`:
 | `parse_java_expr`, `parse_java_type`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Sub-grammar entry points for testing                                                                                          |
 | `parse_java_raw`, `parse_kotlin_raw`                                                                     | Event-only parsers returning event count for parser benchmarking                                                              |
 
-In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`), `Language::KotlinScript` routes to `parse_kotlin_script` (producing `KT_SOURCE_FILE` with statements beside declarations) and `Language::Java` routes to `parse_java_at` with the file's `path`, so a `module-info.java` takes the module entry point in `diet_cst` and `full_cst` alike. Every caller that holds a Java file's path passes it on too: `vlie-corpus`, `vlie-gold`, the edit transaction's syntax guard, `vlie fmt` (`format_source_at`), the agent output's re-parse, and `declaration_hash_of_text`. Text that is no file's, such as a library document, a completion probe or a range-format probe, is read as an ordinary compilation unit.
+In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`),
+`Language::KotlinScript` routes to `parse_kotlin_script` (producing
+`KT_SOURCE_FILE` with statements beside declarations) and
+`Language::Java` routes to `parse_java_at` with the file's `path`, so a
+`module-info.java` takes the module entry point in `diet_cst` and
+`full_cst` alike. Every caller that holds a Java file's path passes it
+on too: `vlie-corpus`, `vlie-gold`, the edit transaction's syntax guard,
+`vlie fmt` (`format_source_at`), the agent output's re-parse, and
+`declaration_hash_of_text`. Text that is no file's, such as a library
+document, a completion probe or a range-format probe, is read as an
+ordinary compilation unit.
 
 `ParseMode` controls body expansion:
 
@@ -119,15 +147,30 @@ In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`), `Language::Kotli
 | `Full`      | Every body is expanded into CST nodes (default)                                                                          |
 | `Diet`      | Method and function bodies become `BLOCK_STUB` or `EXPRESSION_BODY_STUB`; structural declarations stay full (`REQ-1681`) |
 
-`expand_kotlin_declaration_stub` provides a transient fragment parse for declaration hashing (`SPC-0270`). It accepts a lossless Kotlin `EXPRESSION_BODY_STUB` or accessor `BLOCK_STUB` containing a function, class, object, or interface keyword, and parses the fragment using the full expression or block grammar. The original diet tree and its diagnostics stay intact.
+`expand_kotlin_declaration_stub` provides a transient fragment parse for
+the declaration hash and the declaration links (`SPC-0270`). It accepts
+a lossless Kotlin `EXPRESSION_BODY_STUB` or accessor `BLOCK_STUB`
+containing a function, class, object, or interface keyword, and parses
+the fragment using the full expression or block grammar. The original
+diet tree and its diagnostics stay intact.
 
-`Parse<T: AstNode>` holds a `rowan::GreenNode` and `Arc<[Diagnostic]>` and exposes `tree -> T`, `green -> &GreenNode`, `errors -> &[Diagnostic]`, and `ok -> bool`. `VlieLang` implements `rowan::Language` over `SyntaxKind`, defining `SyntaxNode`, `SyntaxToken`, `AstNode`, `JavaFile` (`SOURCE_FILE`), and `KotlinFile` (`KT_SOURCE_FILE`).
+`Parse<T: AstNode>` holds a `rowan::GreenNode` and `Arc<[Diagnostic]>`
+and exposes `tree -> T`, `green -> &GreenNode`,
+`errors -> &[Diagnostic]`, and `ok -> bool`. `VlieLang` implements
+`rowan::Language` over `SyntaxKind`, defining `SyntaxNode`,
+`SyntaxToken`, `AstNode`, `JavaFile` (`SOURCE_FILE`), and `KotlinFile`
+(`KT_SOURCE_FILE`).
 
 ## Behaviour
 
 ### Token source
 
-`TokenSource<'t>` (`crates/vlie-parser/src/parser/token_source.rs`) makes one pass over raw lexer tokens, recording cumulative byte offsets (with an end sentinel) and the raw indices of non-trivia tokens (`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`, `LINE_COMMENT`, `BLOCK_COMMENT`, `DOC_COMMENT`, `SHEBANG`, and `BOM`. Raw tokens remain accessible for trivia attachment by `TreeSink`.
+`TokenSource<'t>` (`crates/vlie-parser/src/parser/token_source.rs`)
+makes one pass over raw lexer tokens, recording cumulative byte offsets
+(with an end sentinel) and the raw indices of non-trivia tokens
+(`!tok.kind.is_trivia`). Trivia comprises `WHITESPACE`, `NEWLINE`,
+`LINE_COMMENT`, `BLOCK_COMMENT`, `DOC_COMMENT`, `SHEBANG`, and `BOM`.
+Raw tokens remain accessible for trivia attachment by `TreeSink`.
 
 | Method                                                   | Result                                                                 |
 | -------------------------------------------------------- | ---------------------------------------------------------------------- |
@@ -144,9 +187,20 @@ In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`), `Language::Kotli
 
 `Parser<'t>` (`crates/vlie-parser/src/parser/core.rs`) holds:
 
-- Cursor and output: `source: TokenSource<'t>`, `pos`, `events: Vec<Event>`, `fuel: Cell<u32>` (default 256), `pending_split: Option<SyntaxKind>`, `mode: ParseMode`
-- Language/nesting context: `newline_depth` (Kotlin; `0` means newlines are significant), `no_inferred_lambda` (Java `when` guards), `no_trailing_lambda` (Kotlin delegation), `class_body_depth`, `function_body_depth`, `class_body_inside_function_depth`, `method_body_required`, `implicit_no_body_depth`
-- Diagnostic state: `error_count` (capped at `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`, `context_error_code` (Kotlin), `last_error_offset`, `frontier: Option<ErrorFrontier>` (Java)
+- Cursor and output: `source: TokenSource<'t>`, `pos`,
+  `events: Vec<Event>`, `fuel: Cell<u32>` (default 256),
+  `pending_split: Option<SyntaxKind>`, `mode: ParseMode`
+- Language/nesting context: `newline_depth` (Kotlin; `0` means newlines
+  are significant), `no_inferred_lambda` (Java `when` guards),
+  `no_trailing_lambda` (Kotlin delegation, where a `{` after `by expr`
+  starts the class body; off inside the expression's brackets, so
+  `by (Sizer { 1 }) { }` keeps its lambda), `class_body_depth`,
+  `function_body_depth`, `class_body_inside_function_depth`,
+  `method_body_required`, `implicit_no_body_depth`
+- Diagnostic state: `error_count` (capped at
+  `MAX_ERRORS_PER_FILE = 100`), `premature_eof_emitted`,
+  `context_error_code` (Kotlin), `last_error_offset`,
+  `frontier: Option<ErrorFrontier>` (Java)
 
 Core operations:
 
@@ -161,11 +215,25 @@ Core operations:
 | `bump_split(consumed, remainder)`                               | Split Java `>>` / `>>>` by emitting `n_raw_tokens: 0` for `consumed` and storing `remainder` in `pending_split`               |
 | `eat(kind)`                                                     | Consume and return `true` if `at(kind)`                                                                                       |
 | `checkpoint` / `rollback(cp)`                                   | Snapshot and restore `pos`, `events.len`, `pending_split`, error counters/offsets, and `ErrorFrontier` state for speculation  |
-| `refuel`                                                        | Reset fuel to 256 after detecting exhaustion                                                                                  |
+| `refuel`                                                        | Reset fuel to 256 after exhaustion or a completed expression that advanced the token position                                 |
 | `skip_to_recovery_point(pred)`                                  | Skip at most `MAX_RECOVERY_TOKENS` tokens up to a token where `pred` holds, wrapping them in one `ERROR` node, reporting none |
 | `depth_exceeded(kind)`                                          | Report `JInternalLimit` / `KInternalLimit` and wrap remaining tokens up to `;` or closing delimiter in `ERROR`                |
 
-Java and Kotlin share one parser infrastructure (`Parser`, `Marker`, `Event`, `TokenSource`, `TreeSink`) rather than per-language machinery because both require identical lossless green-tree construction; sharing avoids duplicating structural machinery and keeps invariant fixes (fuel, error budget, checkpoint rollback, trivia attachment, losslessness) in one place. As an accepted trade-off, `Parser` carries language-specific hooks used by only one language (`bump_split` for Java `>>`/`>>>`, `newline_depth`/`context_error_code`/`no_trailing_lambda` for Kotlin, `ErrorFrontier`/`no_inferred_lambda` for Java), and any change to shared invariants (`Parser` fuel, error budget, rollback, or `TreeSink`) must pass both Java and Kotlin parser suites. Splitting the shared infrastructure is warranted only if Kotlin's newline significance or another language's grammar forces changes to `Parser` or `TreeSink` that break or measurably slow the Java parser, or if the two parsers diverge until most of the shared API becomes language-specific.
+Java and Kotlin share one parser infrastructure (`Parser`, `Marker`,
+`Event`, `TokenSource`, `TreeSink`) rather than per-language machinery
+because both require identical lossless green-tree construction; sharing
+avoids duplicating structural machinery and keeps invariant fixes (fuel,
+error budget, checkpoint rollback, trivia attachment, losslessness) in
+one place. As an accepted trade-off, `Parser` carries language-specific
+hooks used by only one language (`bump_split` for Java `>>`/`>>>`,
+`newline_depth`/`context_error_code`/`no_trailing_lambda` for Kotlin,
+`ErrorFrontier`/`no_inferred_lambda` for Java), and any change to shared
+invariants (`Parser` fuel, error budget, rollback, or `TreeSink`) must
+pass both Java and Kotlin parser suites. Splitting the shared
+infrastructure is warranted only if Kotlin's newline significance or
+another language's grammar forces changes to `Parser` or `TreeSink` that
+break or measurably slow the Java parser, or if the two parsers diverge
+until most of the shared API becomes language-specific.
 
 ### Events and markers
 
@@ -179,21 +247,32 @@ Java and Kotlin share one parser infrastructure (`Parser`, `Marker`, `Event`, `T
 | `Placeholder` | none                                                                                                        | Reserved slot pushed by `p.start`, overwritten by `complete` or skipped on `abandon`                                    |
 | `Error`       | `offset: Option<u32>`, `kind`, `expected: Box<[SyntaxKind]>`, `span: ErrorSpan`, `reported_at: Option<u32>` | Typed diagnostic with optional expected tokens, span shape (`NextToken`, `Over(end)`, `Point`), and javac report offset |
 
-`Marker` and `CompletedMarker` (`crates/vlie-parser/src/parser/marker.rs`):
+`Marker` and `CompletedMarker`
+(`crates/vlie-parser/src/parser/marker.rs`):
 
 - `p.start` returns a `#[must_use]` `Marker`.
-- `complete(p, kind)` overwrites the `Placeholder` with `Start`, pushes `Finish`, and returns a `CompletedMarker`.
-- `abandon(p)` leaves the `Placeholder` (skipped by `TreeSink`) and clears any dangling `forward_parent` if created by `precede`.
-- Dropping an uncompleted `Marker` panics in debug builds unless the thread is already panicking (`REQ-1684`).
-- `CompletedMarker::precede(p)` wraps a completed node in a new parent for Pratt left-recursion; `change_kind(p, kind)` rewrites the `Start` event's kind in place.
+- `complete(p, kind)` overwrites the `Placeholder` with `Start`, pushes
+  `Finish`, and returns a `CompletedMarker`.
+- `abandon(p)` leaves the `Placeholder` (skipped by `TreeSink`) and
+  clears any dangling `forward_parent` if created by `precede`.
+- Dropping an uncompleted `Marker` panics in debug builds unless the
+  thread is already panicking (`REQ-1684`).
+- `CompletedMarker::precede(p)` wraps a completed node in a new parent
+  for Pratt left-recursion; `change_kind(p, kind)` rewrites the `Start`
+  event's kind in place.
 
 ### Token sets
 
-Operators (`0x0300+`) and keywords (`0x0400+`) are tested with `p.at(kind)` or `p.at_ident(text)`. Keywords spelled the same in both languages (such as `class` and `if`) have distinct `SyntaxKind` variants (`CLASS_KW` vs. `KT_CLASS_KW`), so shared code matches both variants or calls `is_keyword`.
+Operators (`0x0300+`) and keywords (`0x0400+`) are tested with
+`p.at(kind)` or `p.at_ident(text)`. Keywords spelled the same in both
+languages (such as `class` and `if`) have distinct `SyntaxKind` variants
+(`CLASS_KW` vs. `KT_CLASS_KW`), so shared code matches both variants or
+calls `is_keyword`.
 
 ### Diagnostics
 
-Every parser diagnostic names a typed `DiagnosticKind` variant (`REQ-1683`):
+Every parser diagnostic names a typed `DiagnosticKind` variant
+(`REQ-1683`):
 
 | Code range         | Language | Category                              |
 | ------------------ | -------- | ------------------------------------- |
@@ -204,25 +283,181 @@ Every parser diagnostic names a typed `DiagnosticKind` variant (`REQ-1683`):
 | `K01020–K01049`    | Kotlin   | Unexpected token                      |
 | `K01050–K01071`    | Kotlin   | Structural and type-expression errors |
 
-- **Java error reporting**: `parse_java`, `parse_java_module`, and `parse_java_raw` enable `ErrorFrontier` via `report_one_error_per_fault(lexer::java::lexer_faults(..))` so errors at or before the furthest fault (or inside a lexer-faulted token) are suppressed and loops resynchronize via `java::recovery::resync_after_fault`. Helpers include `error_diagnostic`, `error_at_token`, `error_after_previous`, `error_found_at`, `error_reported_at`, `error_before_current`, `missing_token_diagnostic`, `error_and_bump_diagnostic`, and `expect_diagnostic` (which emits `JPrematureEOF` once at EOF).
-- **Kotlin error reporting**: each parser calling `kt_expect` sets `p.context_error_code` first and restores it afterward (`REQ-1685`). `kt_expect` emits a point at the preceding token’s end when the expected token is absent, or at the current token’s start when there is no preceding token. A missing typealias `=` points at the current token. `context_kind` asserts in debug builds when no context code is set and returns `KUnexpectedInDeclaration` in release builds. `kt_expect_in` temporarily overrides the context code. `kt_expect_block_close(had_content)` emits a missing-token point at most once at EOF, using the context code or `KExpectedRBrace` when the context is unset and the block is empty. `error_context_diagnostic(fallback)` uses its fallback when the context is unset.
-- **Missing-body diagnostics**: the Java parser emits `J02016 JIllegalMethodBody` in both diet and full mode for a concrete, non-abstract, non-native method outside an interface/annotation body (`java/declarations/01_modifiers_and_annotations.rs:12-19`, `04_class_body_and_members.rs:533-540`). The Kotlin parser emits `K02024 KConcreteFunctionWithoutBody` in both modes for a named function that lacks a required body (`REQ-5674`). Both parsers wrap the missing-body site in an `ERROR` node. Abstract-with-body (`J02006`) and native-with-body (`J02007`) are reported by syntax analysis (`SPC-0460`).
+- **Java error reporting**: `parse_java`, `parse_java_module`, and
+  `parse_java_raw` enable `ErrorFrontier` via
+  `report_one_error_per_fault(lexer::java::lexer_faults(..))` so errors
+  at or before the furthest fault (or inside a lexer-faulted token) are
+  suppressed and loops resynchronize via
+  `java::recovery::resync_after_fault`. Helpers include
+  `error_diagnostic`, `error_at_token`, `error_after_previous`,
+  `error_found_at`, `error_reported_at`, `error_before_current`,
+  `missing_token_diagnostic`, `error_and_bump_diagnostic`, and
+  `expect_diagnostic` (which emits `JPrematureEOF` once at EOF).
+- **Kotlin error reporting**: each parser calling `kt_expect` sets
+  `p.context_error_code` first and restores it afterward (`REQ-1685`).
+  `kt_expect` emits a point at the preceding token’s end when the
+  expected token is absent, or at the current token’s start when there
+  is no preceding token. A missing typealias `=` points at the current
+  token. `context_kind` asserts in debug builds when no context code is
+  set and returns `KUnexpectedInDeclaration` in release builds.
+  `kt_expect_in` temporarily overrides the context code.
+  `kt_expect_block_close(had_content)` emits a missing-token point at
+  most once at EOF, using the context code or `KExpectedRBrace` when the
+  context is unset and the block is empty.
+  `error_context_diagnostic(fallback)` uses its fallback when the
+  context is unset.
+- **Missing-body diagnostics**: the Java parser emits
+  `J02016 JIllegalMethodBody` in both diet and full mode for a concrete,
+  non-abstract, non-native method outside an interface/annotation body
+  (`java/declarations/01_modifiers_and_annotations.rs:12-19`,
+  `04_class_body_and_members.rs:533-540`). The Kotlin parser emits
+  `K02024 KConcreteFunctionWithoutBody` in both modes for a named
+  function that lacks a required body (`REQ-5674`). Both parsers wrap
+  the missing-body site in an `ERROR` node. Abstract-with-body
+  (`J02006`) and native-with-body (`J02007`) are reported by syntax
+  analysis (`SPC-0460`).
 
 ### Java grammar
 
-The operand of a method reference such as `int::new` is a primitive type. The validator reports that a constructor reference requires a reference type. Array dimensions in a class literal or method reference can carry annotations. A bare primitive in value position and an annotated type without a class literal or method reference use `ERROR` recovery so lowering can map a missing expression to the fault.
+The operand of a method reference such as `int::new` is a primitive
+type. The validator reports that a constructor reference requires a
+reference type. Array dimensions in a class literal or method reference
+can carry annotations. A bare primitive in value position and an
+annotated type without a class literal or method reference use `ERROR`
+recovery so lowering can map a missing expression to the fault.
 
-Entry point `java::declarations::parse_compilation_unit(p)` under `crates/vlie-parser/src/parser/java/`:
+Entry point `java::declarations::parse_compilation_unit(p)` under
+`crates/vlie-parser/src/parser/java/`:
 
-- Modules: `declarations/01_modifiers_and_annotations.rs`–`08_helpers.rs`, `expressions/01_binding_powers.rs`–`05_expression_parsers.rs`, `statements/01_public_api.rs`–`04_disambiguation_helpers.rs`, `types/00_prelude.rs`–`03_speculation.rs`, `patterns.rs`, `recovery.rs`, `module_info.rs`.
-- **Declarations**: compilation unit (`package`, `import`, `import static`, JEP 511 `import module`, stray-semicolon handling before imports), `CLASS_DECL`, `INTERFACE_DECL`, `ENUM_DECL`, `RECORD_DECL`, `ANNOTATION_DECL`, `permits` clauses, implicit classes (`CLASS_DECL` wrapping `CLASS_BODY`), a misplaced `MODULE_DECL`, methods, constructors, compact record constructors, and fields with multi-declarator fields wrapped in one `FIELD_DECL` holding one `DECLARATOR` per variable (`REQ-8064`). `sealed`, `non-sealed`, `record`, and `permits` act as keywords only contextually (`REQ-8065`). Declaration annotations attach through `MODIFIER_LIST` (`REQ-8066`); annotations between method type parameters and result stay on the result type node (wrapping `void` in `PRIMITIVE_TYPE`), while annotations between constructor type parameters and name report `J01048` in an `ERROR` node.
-- **Types**: 8 primitives, `void`, annotated array dimensions, qualified/generic/inner types (`Outer<T>.Inner<U>`), type parameters, and wildcards `?`, `? extends T`, `? super T` (`REQ-8057`). Generic closing splits `>>` and `>>>` with `bump_split` (handling triple-nested generics like `A<B<C<D>>>`), leaving them as shift operators in expressions (`REQ-8052`).
-- **Statements**: blocks, local variables (including `var` as contextual type, `final`, multi-declarators), `if`, `for`, enhanced `for`, `while`, `do`-`while`, `switch`, try-with-resources, `return`, `throw`, `break`, `continue`, `assert`, `synchronized`, labeled, `yield`, local types, empty, and expression statements (`REQ-8068`, `REQ-8058`). `looks_like_local_var` disambiguates `Foo<Bar> x` from `Foo < Bar` (`REQ-8069`); it and `looks_like_foreach` step over a type's segments and dimensions with the annotations before each (`Outer<T>.@A Inner x`, `Map.@A Entry e`). It treats a primitive or array type whose `[]` dimensions end in `.` (`int[].class.getName();`, `Integer[].class.toString();`) as the start of a class-literal expression statement, as is a statement that starts with `void` or a primitive keyword the declaration check rejects. `looks_like_yield_stmt` distinguishes `yield` statements from expression statements (`yield++;`, `yield[0]`, `yield = x`) by checking follower tokens rather than switch-body nesting; `yield ++x;` and `yield --x;` are yield statements and only `++` or `--` followed by `;` makes the identifier an operand (`REQ-1692`, `REQ-8070`).
-- **Expressions**: Pratt parser covering all 15 Java precedence levels (`REQ-8059`). `parse_paren_or_cast_or_lambda` combines `analyze_parens`, `looks_like_lambda` / `looks_like_explicit_lambda`, and `looks_like_cast` to distinguish casts, parenthesized expressions, and lambdas (`REQ-8060`). At a `when` guard's own level (`no_inferred_lambda`), `x ->`, `(x) ->`, and `(x, y) ->` are not parsed as lambdas so `->` terminates the guard, while ` ->` and explicitly typed lambdas remain lambdas; nested delimiters clear the flag. Supports both parameter-list (including varargs `(String a, String... rest)`) and single-identifier lambdas (`REQ-8061`), arrow and colon `switch` expressions (`REQ-8062`), and method references including explicit type arguments (`Type::<T>method`, `REQ-8063`).
-- **Speculative parsing and lookahead**: multi-token Java ambiguities (cast vs. parenthesized expression vs. lambda, `<` type arguments vs. comparison, `>>`/`>>>` generic close vs. shift, generic local variable vs. expression statement, switch pattern vs. constant label) use targeted `checkpoint`/`rollback` speculation and lookahead heuristics rather than single-token lookahead (which misparses common Java syntax) or unbounded backtracking (which makes parse work unpredictable). Ambiguous constructs can be scanned twice, and heuristic routers (such as switch case labels and statement lookahead) can misroute unanticipated shapes; because `Parser` fuel resets to 256 on every `bump`, bounded speculation relies on explicit token caps (100 tokens in `looks_like_lambda`, 200 tokens in `skip_type_args_speculative` and `skip_type_args`) and delimiter bailouts rather than fuel alone. Revisit bounded speculation if a conformance corpus file exposes an ambiguity requiring unbounded lookahead, or if profiling shows speculative re-parsing dominating parse time on files with dense casts, lambdas, or generics.
-- **Type arguments in expressions**: After a name, the parser recognizes a parameterized method-reference qualifier only when an exactly balanced type-argument list ends before `::`, a qualified type segment, or an array dimension (JLS 15.13). For `>>` and `>>>`, the continuation is the token after the whole closer. Surplus angles and other continuations leave the operators to Pratt parsing. The probe rolls back on both outcomes. The selected qualifier parses with the ordinary type grammar as a `CLASS_TYPE` or `ARRAY_TYPE` inside the reference's `NAME_EXPR`. In type positions and where invocation syntax already permits explicit arguments, the structural probe accepts closers that also close an enclosing list and can recover a missing `>` before a name. The surrounding production parses and diagnoses its own continuation (REQ-8052, REQ-8059, REQ-8063).
-- **Patterns**: type patterns, nested record patterns, and unnamed patterns in `instanceof` and `switch` labels (`REQ-8072`), plus `when` guards (`REQ-8073`).
-- **Modules**: `module_info::parse_module_file` parses a descriptor as the unit prologue shared with the ordinary compilation unit (`parse_unit_prologue`: an optional `package` declaration and the imports, stray semicolons before an import included) followed by zero or more module declarations; a second declaration stays a second `MODULE_DECL` for the duplicate-module check, and an empty descriptor is a tree with no declaration and no parser error. `module_info::parse_module_decl` is the one `MODULE_DECL` production: `ModifierList 'open'? 'module' Name MODULE_BODY`, the node's first child being the declaration's `MODIFIER_LIST` (its annotations, as on every declaration, and any modifier written there, which `J02010` reports at the `module` word) and the `open` word a child of the node, with the module name as dotted `NAME_REF`s; a missing `module` word is one `J01006` and the name after it is read as the module's. A file with no module declaration past the prologue is an ordinary compilation unit from there on (javac's single-module mode accepts it, and `J25044` reports it only where a module source path wants a declaration). After a descriptor's declarations, the rest of the file is one `J01039` reported where the last declaration ends, with its tokens in one `ERROR` node, and a semicolon before a declaration is `J01083`. The ordinary compilation unit recovers a misplaced declaration through the same production when modifiers, then `open module Name` or `module Name`, start a type declaration (the `module` word must follow `open`), so a misplaced declaration and a descriptor's declaration have one tree shape and the semantic check reports `J25033` at its `module` word. It parses `[open] module Name { ... }` with `requires [static] [transitive]`, `exports ... [to ...]`, `opens ... [to ...]`, `uses`, and `provides ... with ...` (`REQ-8075`). All 10 restricted module keywords (`module`, `open`, `requires`, `exports`, `opens`, `uses`, `provides`, `to`, `with`, `transitive`) are lexed as `IDENT` and matched by text (`at_ident`/`current_text`), while `static` remains `STATIC_KW`; `transitive` followed by `;` or `.` is parsed as a module name rather than a modifier (JLS 7.7.1). Dispatching `module-info.java` to `parse_java_module` by filename avoids speculative lookahead over contextual `IDENT` tokens, at the cost of requiring callers to supply the filename: a module declaration in an unsaved or differently named buffer is an ordinary compilation unit's misplaced declaration.
+- Modules:
+  `declarations/01_modifiers_and_annotations.rs`–`08_helpers.rs`,
+  `expressions/01_binding_powers.rs`–`05_expression_parsers.rs`,
+  `statements/01_public_api.rs`–`04_disambiguation_helpers.rs`,
+  `types/00_prelude.rs`–`03_speculation.rs`, `patterns.rs`,
+  `recovery.rs`, `module_info.rs`.
+- **Declarations**: compilation unit (`package`, `import`,
+  `import static`, JEP 511 `import module`, stray-semicolon handling
+  before imports), `CLASS_DECL`, `INTERFACE_DECL`, `ENUM_DECL`,
+  `RECORD_DECL`, `ANNOTATION_DECL`, `permits` clauses, implicit classes
+  (`CLASS_DECL` wrapping `CLASS_BODY`), a misplaced `MODULE_DECL`,
+  methods, constructors, compact record constructors, and fields with
+  multi-declarator fields wrapped in one `FIELD_DECL` holding one
+  `DECLARATOR` per variable (`REQ-8064`). `sealed`, `non-sealed`,
+  `record`, and `permits` act as keywords only contextually
+  (`REQ-8065`). Declaration annotations attach through `MODIFIER_LIST`
+  (`REQ-8066`); annotations between method type parameters and result
+  stay on the result type node (wrapping `void` in `PRIMITIVE_TYPE`),
+  while annotations between constructor type parameters and name report
+  `J01048` in an `ERROR` node.
+- **Types**: 8 primitives, `void`, annotated array dimensions,
+  qualified/generic/inner types (`Outer<T>.Inner<U>`), type parameters,
+  and wildcards `?`, `? extends T`, `? super T` (`REQ-8057`). Generic
+  closing splits `>>` and `>>>` with `bump_split` (handling
+  triple-nested generics like `A<B<C<D>>>`), leaving them as shift
+  operators in expressions (`REQ-8052`).
+- **Statements**: blocks, local variables (including `var` as contextual
+  type, `final`, multi-declarators), `if`, `for`, enhanced `for`,
+  `while`, `do`-`while`, `switch`, try-with-resources, `return`,
+  `throw`, `break`, `continue`, `assert`, `synchronized`, labeled,
+  `yield`, local types, empty, and expression statements (`REQ-8068`,
+  `REQ-8058`). `looks_like_local_var` disambiguates `Foo<Bar> x` from
+  `Foo < Bar` (`REQ-8069`); it and `looks_like_foreach` step over a
+  type's segments and dimensions with the annotations before each
+  (`Outer<T>.@A Inner x`, `Map.@A Entry e`). It treats a primitive or
+  array type whose `[]` dimensions end in `.` (`int[].class.getName();`,
+  `Integer[].class.toString();`) as the start of a class-literal
+  expression statement, as is a statement that starts with `void` or a
+  primitive keyword the declaration check rejects.
+  `looks_like_yield_stmt` distinguishes `yield` statements from
+  expression statements (`yield++;`, `yield[0]`, `yield = x`) by
+  checking follower tokens rather than switch-body nesting; `yield ++x;`
+  and `yield --x;` are yield statements and only `++` or `--` followed
+  by `;` makes the identifier an operand (`REQ-1692`, `REQ-8070`).
+- **Expressions**: Pratt parser covering all 15 Java precedence levels
+  (`REQ-8059`). `parse_paren_or_cast_or_lambda` combines
+  `analyze_parens`, `looks_like_lambda` / `looks_like_explicit_lambda`,
+  and `looks_like_cast` to distinguish casts, parenthesized expressions,
+  and lambdas (`REQ-8060`). At a `when` guard's own level
+  (`no_inferred_lambda`), `x ->`, `(x) ->`, and `(x, y) ->` are not
+  parsed as lambdas so `->` terminates the guard, while ` ->` and
+  explicitly typed lambdas remain lambdas; nested delimiters clear the
+  flag. Supports both parameter-list (including varargs
+  `(String a, String... rest)`) and single-identifier lambdas
+  (`REQ-8061`), arrow and colon `switch` expressions (`REQ-8062`), and
+  method references including explicit type arguments
+  (`Type::<T>method`, `REQ-8063`).
+- **Speculative parsing and lookahead**: multi-token Java ambiguities
+  (cast vs. parenthesized expression vs. lambda, `<` type arguments vs.
+  comparison, `>>`/`>>>` generic close vs. shift, generic local variable
+  vs. expression statement, switch pattern vs. constant label) use
+  targeted `checkpoint`/`rollback` speculation and lookahead heuristics
+  rather than single-token lookahead (which misparses common Java
+  syntax) or unbounded backtracking (which makes parse work
+  unpredictable). Ambiguous constructs can be scanned twice, and
+  heuristic routers (such as switch case labels and statement lookahead)
+  can misroute unanticipated shapes; because `Parser` fuel resets to 256
+  on every `bump`, bounded speculation relies on explicit token caps
+  (100 tokens in `looks_like_lambda`, 200 tokens in
+  `skip_type_args_speculative` and `skip_type_args`) and delimiter
+  bailouts rather than fuel alone. Revisit bounded speculation if a
+  conformance corpus file exposes an ambiguity requiring unbounded
+  lookahead, or if profiling shows speculative re-parsing dominating
+  parse time on files with dense casts, lambdas, or generics.
+- **Type arguments in expressions**: After a name, the parser recognizes
+  a parameterized method-reference qualifier only when an exactly
+  balanced type-argument list ends before `::`, a qualified type
+  segment, or an array dimension (JLS 15.13). For `>>` and `>>>`, the
+  continuation is the token after the whole closer. Surplus angles and
+  other continuations leave the operators to Pratt parsing. The probe
+  rolls back on both outcomes. The selected qualifier parses with the
+  ordinary type grammar as a `CLASS_TYPE` or `ARRAY_TYPE` inside the
+  reference's `NAME_EXPR`. In type positions and where invocation syntax
+  already permits explicit arguments, the structural probe accepts
+  closers that also close an enclosing list and can recover a missing
+  `>` before a name. The surrounding production parses and diagnoses its
+  own continuation (REQ-8052, REQ-8059, REQ-8063).
+- **Patterns**: type patterns, nested record patterns, and unnamed
+  patterns in `instanceof` and `switch` labels (`REQ-8072`), plus `when`
+  guards (`REQ-8073`).
+- **Modules**: `module_info::parse_module_file` parses a descriptor as
+  the unit prologue shared with the ordinary compilation unit
+  (`parse_unit_prologue`: an optional `package` declaration and the
+  imports, stray semicolons before an import included) followed by zero
+  or more module declarations; a second declaration stays a second
+  `MODULE_DECL` for the duplicate-module check, and an empty descriptor
+  is a tree with no declaration and no parser error.
+  `module_info::parse_module_decl` is the one `MODULE_DECL` production:
+  `ModifierList 'open'? 'module' Name MODULE_BODY`, the node's first
+  child being the declaration's `MODIFIER_LIST` (its annotations, as on
+  every declaration, and any modifier written there, which `J02010`
+  reports at the `module` word) and the `open` word a child of the node,
+  with the module name as dotted `NAME_REF`s; a missing `module` word is
+  one `J01006` and the name after it is read as the module's. A file
+  with no module declaration past the prologue is an ordinary
+  compilation unit from there on (javac's single-module mode accepts it,
+  and `J25044` reports it only where a module source path wants a
+  declaration). After a descriptor's declarations, the rest of the file
+  is one `J01039` reported where the last declaration ends, with its
+  tokens in one `ERROR` node, and a semicolon before a declaration is
+  `J01083`. The ordinary compilation unit recovers a misplaced
+  declaration through the same production when modifiers, then
+  `open module Name` or `module Name`, start a type declaration (the
+  `module` word must follow `open`), so a misplaced declaration and a
+  descriptor's declaration have one tree shape and the semantic check
+  reports `J25033` at its `module` word. It parses
+  `[open] module Name { ... }` with `requires [static] [transitive]`,
+  `exports ... [to ...]`, `opens ... [to ...]`, `uses`, and
+  `provides ... with ...` (`REQ-8075`). All 10 restricted module
+  keywords (`module`, `open`, `requires`, `exports`, `opens`, `uses`,
+  `provides`, `to`, `with`, `transitive`) are lexed as `IDENT` and
+  matched by text (`at_ident`/`current_text`), while `static` remains
+  `STATIC_KW`; `transitive` followed by `;` or `.` is parsed as a module
+  name rather than a modifier (JLS 7.7.1). Dispatching
+  `module-info.java` to `parse_java_module` by filename avoids
+  speculative lookahead over contextual `IDENT` tokens, at the cost of
+  requiring callers to supply the filename: a module declaration in an
+  unsaved or differently named buffer is an ordinary compilation unit's
+  misplaced declaration.
 
 Java infix binding powers (`java/expressions/01_binding_powers.rs`):
 
@@ -244,16 +479,106 @@ Java infix binding powers (`java/expressions/01_binding_powers.rs`):
 
 ### Kotlin grammar
 
-Entry point `kotlin::declarations::parse_source_file(p)` under `crates/vlie-parser/src/parser/kotlin/`:
+Entry point `kotlin::declarations::parse_source_file(p)` under
+`crates/vlie-parser/src/parser/kotlin/`:
 
-- Modules: `newlines.rs`, `declarations/01_source_file.rs`–`10_init_block.rs`, `expressions/01_public_api.rs`–`09_label.rs`, `statements/00_block_and_dispatch.rs`–`04_control_body.rs`, `types/01_public_api.rs`–`07_disambiguation.rs`.
-- **Newline significance**: `disable_newlines`, `enable_newlines`, `with_disabled_newlines`, and `with_newlines_reset` track `newline_depth` inside `()`, `[]`, and `<>` (`REQ-8090`). A `${ ... }` interpolation keeps the depth of the code around its string (`REQ-8116`). `newlines.rs` owns the operators that may start a continuing line, in the predicate `is_continuation_op`, which the Pratt loop and the diet scanner (`diet_skip_expression`) share. In the Pratt loop (`expressions/02_pratt_loop.rs`), a significant newline ends an expression when `Parser::interrupted_with_newline` reports it, that is, unless `is_continuation_op` accepts the next token: `.`, `?.`, `:`, `as`, `as?`, `?:`, `&&`, or `||` (`REQ-1686`). `in`, `!in`, `is`, `!is`, `::`, comparison and equality operators, ranges, arithmetic operators, and brackets do not continue across a preceding newline (`REQ-1687`, `REQ-8097`). A newline after any binary operator never ends the expression.
-- **Declarations**: `@file:` annotations, optional `package`, `import ... [as Alias]`, classes, interfaces, objects, companion objects, data/enum/sealed/value classes (`REQ-8107`), functions and properties with separate extension receiver types (`REQ-8108`), type aliases, secondary constructors, `init` blocks (`REQ-8109`), full soft-keyword modifier and use-site annotation set (`REQ-8110`), primary constructor `val`/`var` properties (`REQ-8111`), contextual soft keywords (`REQ-8117`), and contextual `get`/`set` property accessors (`REQ-8118`). For named receiver types, both functions and properties attach a trailing `?` to `KT_NULLABLE_TYPE` inside `KT_RECEIVER_TYPE`. A parenthesized receiver (`fun (T & Any).f()`) sits in `KT_RECEIVER_TYPE` as well. In a block or script, a parenthesized type followed by the receiver separator and a name starts a named function declaration. The parser splits a fused `?.` so the dot separates the receiver from the member name. Only an `enum class` body holds enum entries. A `context(...)` list takes `name: Type` parameters or bare types, each of them any type including a generic or qualified one. A function or accessor takes a `contract [...]` clause before or after its `where` list, and an unclosed clause ends at the body. `looks_like_paren_receiver` preserves `KT_DESTRUCTURING_DECL` for `val (a, b)\n a` and `val (a, b) by ...` (`REQ-1688`).
-- **Types**: user types, nullable types (extra `?` nests `KT_NULLABLE_TYPE` and emits `K12012`), function types with an optional receiver and context list (`A.(B) -> C`, `suspend (T).(A) -> B`, `A?.() -> B`, `context(C) () -> D`), parenthesized types, and definitely-non-null types (`T & Any`, `REQ-8092`), `in`/`out` variance and `*` star projections (`REQ-8093`), and `where` constraint lists (`REQ-8094`), whose last constraint ends at a `,`, a body or initializer, a newline, or a same-line `get`/`set` accessor.
-- **Expressions**: Pratt loop covering all 14 Kotlin precedence levels (`REQ-8095`) with prefix parsing, postfix suffixes (calls, indexing with an optional trailing comma, member/safe access including the parenthesized selector `a?.(f)()`, `!!` postfix non-null `REQ-8101`, same-line trailing lambdas with their annotations and label unless `no_trailing_lambda` `REQ-8098`), infix calls interrupted by newlines (`REQ-8099`), type-operand `as`/`as?`/`is`/`!is` and expression-operand `in`/`!in` (`REQ-8100`), `when` with/without subject and guards (`REQ-8102`), whose brace-delimited branch bodies share the lambda parameter lookahead to distinguish a lambda from a block, `if`-`else` expressions (`REQ-8103`), `try`/`catch`/`finally` expressions (`REQ-8104`), object literals, lambdas (`has_lambda_params` reads the parameter list up to `->` by its shape, so a comparison or a function type in the body doesn't look like one; after a comma, which no expression has there, a malformed list only needs an `->` before the next brace or `;`), jumps (`REQ-8105`), labeled expressions (`this@label`, `super@label`, `REQ-8106`; a label follows its keyword directly, and an `@` on the next line starts an annotation), annotated expressions with `@A` or a bracketed list `@[A B(x)]` (each annotation is one `KT_ANNOTATION_ENTRY`, as on a declaration, `REQ-8110`), and string templates (`$name`, `${expr}`, nested and multi-line, `REQ-8115`).
-- **Statements**: `for`/`while`/`do`-`while` loops including destructuring (`REQ-8112`), assignments and compound assignments (`KT_ASSIGNMENT_STMT` wherever an expression is parsed, so an assignment used as a value keeps the same node and is reported by a syntax check, `REQ-8113`), positional destructuring (`val (a, b) = pair`, `REQ-8114`), and Kotlin 2.4 name-based destructuring in `statements/03_destructuring.rs`, `statements/00_block_and_dispatch.rs` and `expressions/06_helpers.rs`: `[x, y]` (`REQ-8157`), `(val first, val second) = expr` (`REQ-8158`), and `(name = property)` (`REQ-8159`). Each entry is a `KT_DESTRUCTURING_COMPONENT` inside the `KT_DESTRUCTURING_DECL`, in declarations, `for` loops and lambda parameters alike, so a soft keyword before `]` or `)` (`{ [index, value] -> ... }`) is the entry name, not a modifier. A statement starting with `(` or `[` followed by optional annotations, modifier keywords and `val`/`var` is a full-form destructuring declaration (`(@Ann val a, var b: String = second) = x`, `[val a, var b] = x`) and entries may span lines; a parenthesized annotated expression (`(@Ann x as T)`) or collection literal (`[x, y]`) is an expression. `val (a, b)` followed by an identifier on a new line or by `by` stays a `KT_DESTRUCTURING_DECL` rather than a parenthesized receiver type (`REQ-1688`).
+- Modules: `newlines.rs`,
+  `declarations/01_source_file.rs`–`10_init_block.rs`,
+  `expressions/01_public_api.rs`–`09_label.rs`,
+  `statements/00_block_and_dispatch.rs`–`04_control_body.rs`,
+  `types/01_public_api.rs`–`07_disambiguation.rs`.
+- **Newline significance**: `disable_newlines`, `enable_newlines`,
+  `with_disabled_newlines`, and `with_newlines_reset` track
+  `newline_depth` inside `()`, `[]`, and `<>` (`REQ-8090`). A `${ ... }`
+  interpolation keeps the depth of the code around its string
+  (`REQ-8116`). `newlines.rs` owns the operators that may start a
+  continuing line, in the predicate `is_continuation_op`, which the
+  Pratt loop and the diet scanner (`diet_skip_expression`) share. In the
+  Pratt loop (`expressions/02_pratt_loop.rs`), a significant newline
+  ends an expression when `Parser::interrupted_with_newline` reports it,
+  that is, unless `is_continuation_op` accepts the next token: `.`,
+  `?.`, `:`, `as`, `as?`, `?:`, `&&`, or `||` (`REQ-1686`). `in`, `!in`,
+  `is`, `!is`, `::`, comparison and equality operators, ranges,
+  arithmetic operators, and brackets do not continue across a preceding
+  newline (`REQ-1687`, `REQ-8097`). A newline after any binary operator
+  never ends the expression.
+- **Declarations**: `@file:` annotations, optional `package`,
+  `import ... [as Alias]`, classes, interfaces, objects, companion
+  objects, data/enum/sealed/value classes (`REQ-8107`), functions and
+  properties with separate extension receiver types (`REQ-8108`), type
+  aliases, secondary constructors, `init` blocks (`REQ-8109`), full
+  soft-keyword modifier and use-site annotation set (`REQ-8110`),
+  primary constructor `val`/`var` properties (`REQ-8111`), contextual
+  soft keywords (`REQ-8117`), and contextual `get`/`set` property
+  accessors (`REQ-8118`). For named receiver types, both functions and
+  properties attach a trailing `?` to `KT_NULLABLE_TYPE` inside
+  `KT_RECEIVER_TYPE`. A parenthesized receiver (`fun (T & Any).f()`)
+  sits in `KT_RECEIVER_TYPE` as well. In a block or script, a
+  parenthesized type followed by the receiver separator and a name
+  starts a named function declaration. The parser splits a fused `?.` so
+  the dot separates the receiver from the member name. Only an
+  `enum class` body holds enum entries. A `context(...)` list takes
+  `name: Type` parameters or bare types, each of them any type including
+  a generic or qualified one. A function or accessor takes a
+  `contract [...]` clause before or after its `where` list, and an
+  unclosed clause ends at the body. `looks_like_paren_receiver`
+  preserves `KT_DESTRUCTURING_DECL` for `val (a, b)\n a` and
+  `val (a, b) by ...` (`REQ-1688`).
+- **Types**: user types, nullable types (extra `?` nests
+  `KT_NULLABLE_TYPE` and emits `K12012`), function types with an
+  optional receiver and context list (`A.(B) -> C`,
+  `suspend (T).(A) -> B`, `A?.() -> B`, `context(C) () -> D`),
+  parenthesized types, and definitely-non-null types (`T & Any`,
+  `REQ-8092`), `in`/`out` variance and `*` star projections
+  (`REQ-8093`), and `where` constraint lists (`REQ-8094`), whose last
+  constraint ends at a `,`, a body or initializer, a newline, or a
+  same-line `get`/`set` accessor.
+- **Expressions**: Pratt loop covering all 14 Kotlin precedence levels
+  (`REQ-8095`) with prefix parsing, postfix suffixes (calls, indexing
+  with an optional trailing comma, member/safe access including the
+  parenthesized selector `a?.(f)()`, `!!` postfix non-null `REQ-8101`,
+  same-line trailing lambdas with their annotations and label unless
+  `no_trailing_lambda` `REQ-8098`), infix calls interrupted by newlines
+  (`REQ-8099`), type-operand `as`/`as?`/`is`/`!is` and
+  expression-operand `in`/`!in` (`REQ-8100`), `when` with/without
+  subject and guards (`REQ-8102`), whose brace-delimited branch bodies
+  share the lambda parameter lookahead to distinguish a lambda from a
+  block, `if`-`else` expressions (`REQ-8103`), `try`/`catch`/`finally`
+  expressions (`REQ-8104`), object literals, lambdas
+  (`has_lambda_params` reads the parameter list up to `->` by its shape,
+  so a comparison or a function type in the body doesn't look like one;
+  after a comma, which no expression has there, a malformed list only
+  needs an `->` before the next brace or `;`), jumps (`REQ-8105`),
+  labeled expressions (`this@label`, `super@label`, `REQ-8106`; a label
+  follows its keyword directly, and an `@` on the next line starts an
+  annotation), annotated expressions with `@A` or a bracketed list
+  `@[A B(x)]` (each annotation is one `KT_ANNOTATION_ENTRY`, as on a
+  declaration, `REQ-8110`), and string templates (`$name`, `${expr}`,
+  nested and multi-line, `REQ-8115`).
+- **Statements**: `for`/`while`/`do`-`while` loops including
+  destructuring (`REQ-8112`), assignments and compound assignments
+  (`KT_ASSIGNMENT_STMT` wherever an expression is parsed, so an
+  assignment used as a value keeps the same node and is reported by a
+  syntax check, `REQ-8113`), positional destructuring
+  (`val (a, b) = pair`, `REQ-8114`), and Kotlin 2.4 name-based
+  destructuring in `statements/03_destructuring.rs`,
+  `statements/00_block_and_dispatch.rs` and `expressions/06_helpers.rs`:
+  `[x, y]` (`REQ-8157`), `(val first, val second) = expr` (`REQ-8158`),
+  and `(name = property)` (`REQ-8159`). Each entry is a
+  `KT_DESTRUCTURING_COMPONENT` inside the `KT_DESTRUCTURING_DECL`, in
+  declarations, `for` loops and lambda parameters alike, so a soft
+  keyword before `]` or `)` (`{ [index, value] -> ... }`) is the entry
+  name, not a modifier. A statement starting with `(` or `[` followed by
+  optional annotations, modifier keywords and `val`/`var` is a full-form
+  destructuring declaration (`(@Ann val a, var b: String = second) = x`,
+  `[val a, var b] = x`) and entries may span lines; a parenthesized
+  annotated expression (`(@Ann x as T)`) or collection literal
+  (`[x, y]`) is an expression. `val (a, b)` followed by an identifier on
+  a new line or by `by` stays a `KT_DESTRUCTURING_DECL` rather than a
+  parenthesized receiver type (`REQ-1688`).
 
-Kotlin infix binding powers (`kotlin/expressions/05_infix_binding_power.rs`):
+Kotlin infix binding powers
+(`kotlin/expressions/05_infix_binding_power.rs`):
 
 | Level          | Operators           | Left BP | Right BP | `InfixKind` |
 | -------------- | ------------------- | ------- | -------- | ----------- |
@@ -278,20 +603,72 @@ Kotlin infix binding powers (`kotlin/expressions/05_infix_binding_power.rs`):
 | `BLOCK_STUB`           | `{ ... }` | Java method/constructor bodies and static/instance initializers; Kotlin non-inline function, constructor, `init`, and accessor bodies |
 | `EXPRESSION_BODY_STUB` | `= expr`  | Kotlin non-inline expression bodies, non-`const` property `= expr` initializers, and property `by` delegate expressions               |
 
-Abstract methods and bodyless declarations produce no stub (`REQ-1690`). Kotlin `inline fun` bodies (both block and expression bodies) stay parsed in full in `ParseMode::Diet` (`REQ-1691`) because call sites need inline bodies for inlining and non-local return analysis; every declaration inside such a body, including local properties and delegates, parses as it does in a full parse, and the body reparse of a diet `KT_BLOCK` keeps that context. The `const` and `inline` modifiers that select these paths are read from the modifier list the parser consumes, behind any annotation form or `context(...)` clause. Kotlin block stubs match braces through `diet_skip_block`. Java member-body stubs and full bodies use the same access-modifier recovery boundary, including the following member’s annotation and modifier prefix (`SPC-0440`).
+Abstract methods and bodyless declarations produce no stub (`REQ-1690`).
+Kotlin `inline fun` bodies (both block and expression bodies) stay
+parsed in full in `ParseMode::Diet` (`REQ-1691`) because call sites need
+inline bodies for inlining and non-local return analysis; every
+declaration inside such a body, including local properties and
+delegates, parses as it does in a full parse, and the body reparse of a
+diet `KT_BLOCK` keeps that context. The `const` and `inline` modifiers
+that select these paths are read from the modifier list the parser
+consumes, behind any annotation form or `context(...)` clause. Kotlin
+block stubs match braces through `diet_skip_block`. Java member-body
+stubs and full bodies use the same access-modifier recovery boundary,
+including the following member’s annotation and modifier prefix
+(`SPC-0440`).
 
-Kotlin expression bodies, non-`const` property initializers, accessor expression bodies, and property delegates share one diet scanner (`diet_skip_expression`) that tracks `()`, `[]`, and `{}` nesting and ends a stub where the full parser ends the expression. If the first token after `=` or `by` is a declaration keyword that cannot start an expression, such as `val` or `class`, the scanner leaves that token for the enclosing declaration list; the same keyword later in the expression ends it unless it follows `.`, `?.`, or `::`, where it is a member name. At the outer level `;`, an unmatched closer, or EOF ends the stub. A newline ends it when the expression is complete and the next token cannot continue it: the previous token must be able to end an expression, so an operator, `?:`, `as`, `else`, the `)` closing an `if`, `while`, `for`, `when`, or `catch` header, or a trailing `and`/`or`/`shl`-style infix name keeps the scan going, and the next token must be neither a token `is_continuation_op` accepts nor `else`, `catch`, or `finally`. An expression such as `object : T {}` can therefore start on the line after `=`, and a script statement or sibling accessor on the next line stays outside the stub. A declaration after an empty body or delegate stays available to item-tree extraction (`REQ-3002`).
+Kotlin expression bodies, non-`const` property initializers, accessor
+expression bodies, and property delegates share one diet scanner
+(`diet_skip_expression`) that tracks `()`, `[]`, and `{}` nesting and
+ends a stub where the full parser ends the expression. If the first
+token after `=` or `by` is a declaration keyword that cannot start an
+expression, such as `val` or `class`, the scanner leaves that token for
+the enclosing declaration list; the same keyword later in the expression
+ends it unless it follows `.`, `?.`, or `::`, where it is a member name.
+At the outer level `;`, an unmatched closer, or EOF ends the stub. A
+newline ends it when the expression is complete and the next token
+cannot continue it: the previous token must be able to end an
+expression, so an operator, `?:`, `as`, `else`, the `)` closing an `if`,
+`while`, `for`, `when`, or `catch` header, or a trailing
+`and`/`or`/`shl`-style infix name keeps the scan going, and the next
+token must be neither a token `is_continuation_op` accepts nor `else`,
+`catch`, or `finally`. An expression such as `object : T {}` can
+therefore start on the line after `=`, and a script statement or sibling
+accessor on the next line stays outside the stub. A declaration after an
+empty body or delegate stays available to item-tree extraction
+(`REQ-3002`).
 
-A property keeps its initializer expression in full only when its modifiers (found through annotations and `context(...)` clauses) include `const` (`REQ-8130`, `REQ-1780`); every other initializer is an `EXPRESSION_BODY_STUB` that begins at `=`, so the property node holds the stub in place of a direct `=` token. Declaration extraction reads only explicit property types, so a stubbed initializer of an inferred-type property loses nothing it needs, and the property's initializer and delegate flags equal those of a full parse. Body diagnostics come from `full_cst`, which parses every initializer.
+A property keeps its initializer expression in full only when its
+modifiers (found through annotations and `context(...)` clauses) include
+`const` (`REQ-8130`, `REQ-1780`); every other initializer is an
+`EXPRESSION_BODY_STUB` that begins at `=`, so the property node holds
+the stub in place of a direct `=` token. Declaration extraction reads
+only explicit property types, so a stubbed initializer of an
+inferred-type property loses nothing it needs, and the property's
+initializer and delegate flags equal those of a full parse. Body
+diagnostics come from `full_cst`, which parses every initializer.
 
 ### Incremental reparse
 
-`crates/vlie-parser/src/parser/reparse.rs` implements body-level CST reparsing for single open-document edits (`REQ-1693`):
+`crates/vlie-parser/src/parser/reparse.rs` implements body-level CST
+reparsing for single open-document edits (`REQ-1693`):
 
-1. `find_reparse_boundary` locates the innermost reparse-boundary ancestor whose brace interior (`{`..`}` excluding the braces themselves) strictly contains the edit range.
-2. `parse_body` re-lexes only that body's edited text, verifies that delimiters pair strictly inside the body (`delimiters_pair_within_body`), parses with the matching body entry point (`java::statements::parse_body`, `kotlin::statements::parse_block`, or `diet_skip_block`), and checks that the green node has the expected kind and exact byte length.
-3. `incremental_reparse` splices the replacement green node into the old tree via `SyntaxNode::replace_with`, verifies total byte length (and full text equality in debug builds), and merges/shifts diagnostics outside the body with the body's new diagnostics (`REQ-8081`).
-4. Any edit outside a reparse boundary (such as signatures, imports, or field initializers) or any failed guard returns `None`, falling back to a full parse (`REQ-8082`).
+1. `find_reparse_boundary` locates the innermost reparse-boundary
+   ancestor whose brace interior (`{`..`}` excluding the braces
+   themselves) strictly contains the edit range.
+2. `parse_body` re-lexes only that body's edited text, verifies that
+   delimiters pair strictly inside the body
+   (`delimiters_pair_within_body`), parses with the matching body entry
+   point (`java::statements::parse_body`,
+   `kotlin::statements::parse_block`, or `diet_skip_block`), and checks
+   that the green node has the expected kind and exact byte length.
+3. `incremental_reparse` splices the replacement green node into the old
+   tree via `SyntaxNode::replace_with`, verifies total byte length (and
+   full text equality in debug builds), and merges/shifts diagnostics
+   outside the body with the body's new diagnostics (`REQ-8081`).
+4. Any edit outside a reparse boundary (such as signatures, imports, or
+   field initializers) or any failed guard returns `None`, falling back
+   to a full parse (`REQ-8082`).
 
 Reparse boundaries by mode:
 
@@ -302,13 +679,35 @@ Reparse boundaries by mode:
 
 ### Grammar coverage and fixture contract
 
-- **Per-form CST fixture contract**: every Java and Kotlin grammar form carries a requirement in `SPC-0410` or `SPC-0430` and at least one pinned layer gold fixture under `tests/layers/cst/<lang>/` (or `tests/layers/lexer/<lang>/` / a lexer unit test). Lossless tree verification cannot detect a misshaped CST, and the conformance corpus requires a download (excluded from pull-request CI per `REQ-9401`) and cannot isolate which grammar form regressed.
-- **Contextual and soft keyword contract**: contextual and soft keyword lists in both parsers are part of the compatibility contract so existing code can keep using those words as identifiers outside their contextual positions.
+- **Per-form CST fixture contract**: every Java and Kotlin grammar form
+  carries a requirement in `SPC-0410` or `SPC-0430` and at least one
+  pinned layer gold fixture under `tests/layers/cst/<lang>/` (or
+  `tests/layers/lexer/<lang>/` / a lexer unit test). Lossless tree
+  verification cannot detect a misshaped CST, and the conformance corpus
+  requires a download (excluded from pull-request CI per `REQ-9401`) and
+  cannot isolate which grammar form regressed.
+- **Contextual and soft keyword contract**: contextual and soft keyword
+  lists in both parsers are part of the compatibility contract so
+  existing code can keep using those words as identifiers outside their
+  contextual positions.
 
 ### Operator grouping (`REQ-9011`)
 
-Binary, unary, postfix, ternary, assignment, `instanceof`, range, infix, elvis, `is`, `in`, and `as` expressions nest by the precedence and associativity of the Java and Kotlin language grammars. Left-associative binary chains nest to the left; Java ternary and assignment expressions nest to the right. A wrong grouping need not produce a compiler diagnostic, so `crates/vlie-parser/tests/it/operator_precedence.rs` renders each operator expression as one parenthesized group and asserts each adjacent precedence pair of both languages, the left associativity of Kotlin elvis, infix, and range chains, and Kotlin statement-level assignment.
+Binary, unary, postfix, ternary, assignment, `instanceof`, range, infix,
+elvis, `is`, `in`, and `as` expressions nest by the precedence and
+associativity of the Java and Kotlin language grammars. Left-associative
+binary chains nest to the left; Java ternary and assignment expressions
+nest to the right. A wrong grouping need not produce a compiler
+diagnostic, so `crates/vlie-parser/tests/it/operator_precedence.rs`
+renders each operator expression as one parenthesized group and asserts
+each adjacent precedence pair of both languages, the left associativity
+of Kotlin elvis, infix, and range chains, and Kotlin statement-level
+assignment.
 
 ## Failure paths
 
-Malformed or incomplete source tokens produce error nodes and recovery diagnostics without panicking; deeply nested syntax respects parser recursion limits and emits structured diagnostics rather than exhausting the stack. Salsa cancellation unwinds cleanly out of parse queries without corrupting cached syntax trees.
+Malformed or incomplete source tokens produce error nodes and recovery
+diagnostics without panicking; deeply nested syntax respects parser
+recursion limits and emits structured diagnostics rather than exhausting
+the stack. Salsa cancellation unwinds cleanly out of parse queries
+without corrupting cached syntax trees.

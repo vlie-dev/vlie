@@ -89,27 +89,74 @@ states:
 | Implemented codes (`kind.rs`) | **73** (`72 Error`, `1 Warning` default / feature-gated `K01066`, `0 Information`, `0 Hint`): `K01001`–`K01073`                    |
 | Emitting crate                | `vlie-parser` (`parser/kotlin/` and `parser/core.rs` for 69 parser codes; `analysis/kotlin/syntax_shape.rs` for `K01064`–`K01067`) |
 
-All 73 descriptors are declared in `crates/vlie-common/src/diagnostics/kind.rs` with `Counterpart::Kotlinc` (`SYNTAX` for grammar-recovery codes and named FIR factories for `K01064`–`K01067` and `K01071`). Seventy-two use `LevelRule::Fixed(Severity::Error)`, and `K01066` uses `LevelRule::Gated` (`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`).
+All 73 descriptors are declared in
+`crates/vlie-common/src/diagnostics/kind.rs` with `Counterpart::Kotlinc`
+(`SYNTAX` for grammar-recovery codes and named FIR factories for
+`K01064`–`K01067` and `K01071`). Seventy-two use
+`LevelRule::Fixed(Severity::Error)`, and `K01066` uses
+`LevelRule::Gated`
+(`Warning => Error @ "ForbidParenthesizedLhsInAssignments"`).
 
 ## Scope
 
-Theme `01` (`syntax`) covers Kotlin grammar and syntactic-shape errors: missing required tokens, unexpected tokens in declaration, statement, expression, or type positions, malformed constructs, and expression-versus-statement shape violations. The whole-catalog contract lives in `SPC-1500`.
+Theme `01` (`syntax`) covers Kotlin grammar and syntactic-shape errors:
+missing required tokens, unexpected tokens in declaration, statement,
+expression, or type positions, malformed constructs, and
+expression-versus-statement shape violations. The whole-catalog contract
+lives in `SPC-1500`.
 
 ## Boundary
 
-- Sixty-nine codes (`K01001`–`K01063`, `K01068`–`K01073`) are model by-products of the recursive-descent Kotlin parser (`crates/vlie-parser/src/parser/kotlin/`), recorded into the parse result as the CST is built, carried in `parser_diagnostics` and `full_cst.errors`, and surfaced by `syntax_diagnostics`.
-- Body-level parser diagnostics such as `K01021` (`UnexpectedInStatement`) surface only through `full_cst` and `syntax_diagnostics`; diet parses (`parser_diagnostics`) stub non-inline function bodies.
-- Four syntactic-shape codes (`K01064`–`K01067`) are emitted by syntax analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) over the green tree without resolution or CFG construction, and grouped in theme `01` by subject.
-- `kotlinc` collapses most parser errors into generic `expecting '<tok>'` or `SYNTAX` reports; Vlie emits one context-specific code per grammar position so quick-fixes, editor tooling, and AI consumers receive exact syntactic context without parsing diagnostic text. The trade-off is that parser codes do not map 1-to-1 to `kotlinc` keys. This split is revisited only if quick-fix and editor layers do not key on individual parser codes, or if maintaining `context_error_code` across grammar rules causes recurring wrong-code gold diffs. Java (`J`) and Kotlin (`K`) catalogs are separate (`SPC-0780`).
+- Sixty-nine codes (`K01001`–`K01063`, `K01068`–`K01073`) are model
+  by-products of the recursive-descent Kotlin parser
+  (`crates/vlie-parser/src/parser/kotlin/`), recorded into the parse
+  result as the CST is built, carried in `parser_diagnostics` and
+  `full_cst.errors`, and surfaced by `syntax_diagnostics`.
+- Body-level parser diagnostics such as `K01021`
+  (`UnexpectedInStatement`) surface only through `full_cst` and
+  `syntax_diagnostics`; diet parses (`parser_diagnostics`) stub
+  non-inline function bodies.
+- Four syntactic-shape codes (`K01064`–`K01067`) are emitted by syntax
+  analysis (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`)
+  over the green tree without resolution or CFG construction, and
+  grouped in theme `01` by subject.
+- `kotlinc` collapses most parser errors into generic
+  `expecting '<tok>'` or `SYNTAX` reports; Vlie emits one
+  context-specific code per grammar position so quick-fixes, editor
+  tooling, and AI consumers receive exact syntactic context without
+  parsing diagnostic text. The trade-off is that parser codes do not map
+  1-to-1 to `kotlinc` keys. This split is revisited only if quick-fix
+  and editor layers do not key on individual parser codes, or if
+  maintaining `context_error_code` across grammar rules causes recurring
+  wrong-code gold diffs. Java (`J`) and Kotlin (`K`) catalogs are
+  separate (`SPC-0780`).
 
 ## Behaviour
 
-Every code in this theme except `K01066` has fixed `Error` severity and is non-configurable. `K01066` (`KWrappedLhsInAssignment`) defaults to `Warning` (configurable and suppressible, counting its own check executions when enabled) and escalates to non-configurable `Error` in files where `ForbidParenthesizedLhsInAssignments` is enabled (`REQ-3418`, `REQ-3425`).
+Every code in this theme except `K01066` has fixed `Error` severity and
+is non-configurable. `K01066` (`KWrappedLhsInAssignment`) defaults to
+`Warning` (configurable and suppressible, counting its own check
+executions when enabled) and escalates to non-configurable `Error` in
+files where `ForbidParenthesizedLhsInAssignments` is enabled
+(`REQ-3418`, `REQ-3425`).
 
 ### Shared parser mechanism
 
-- Grammar rules set `context_error_code = Some(<kind>)` (or call `kt_expect_in(token, kind)`) before expecting a token or checking an identifier or body. When `kt_expect` or `kt_expect_in` fails, it reports the context diagnostic as a point at the preceding token’s end, or at the current token’s start when there is no preceding token (`crates/vlie-parser/src/parser/core.rs`). A missing typealias `=` points at the current token, matching kotlinc. Block-close recovery and the trailing `while` header of a `do` loop use the same preceding-token anchor. The trailing header reports `K01011` for missing `while`, `K01007` for missing `(`, and `K01001` for missing `)`.
-- `error_diagnostic` records at most one non-bump diagnostic per byte offset and caps parser errors at `MAX_ERRORS_PER_FILE` (100). `error_and_bump_context_diagnostic` wraps the unexpected token in an `ERROR` node and advances past it.
+- Grammar rules set `context_error_code = Some(<kind>)` (or call
+  `kt_expect_in(token, kind)`) before expecting a token or checking an
+  identifier or body. When `kt_expect` or `kt_expect_in` fails, it
+  reports the context diagnostic as a point at the preceding token’s
+  end, or at the current token’s start when there is no preceding token
+  (`crates/vlie-parser/src/parser/core.rs`). A missing typealias `=`
+  points at the current token, matching kotlinc. Block-close recovery
+  and the trailing `while` header of a `do` loop use the same
+  preceding-token anchor. The trailing header reports `K01011` for
+  missing `while`, `K01007` for missing `(`, and `K01001` for missing
+  `)`.
+- `error_diagnostic` records at most one non-bump diagnostic per byte
+  offset and caps parser errors at `MAX_ERRORS_PER_FILE` (100).
+  `error_and_bump_context_diagnostic` wraps the unexpected token in an
+  `ERROR` node and advances past it.
 
 ### Expected-token codes
 
@@ -186,30 +233,118 @@ Every code in this theme except `K01066` has fixed `Error` severity and is non-c
 
 ### Additional parser codes
 
-- **`K01068` `ThrowRequiresExpression`** (`REQ-5618`): `parse_prefix` (`expressions/03_prefix_parsing.rs`) finds no expression after `throw` (the next token closes the statement or block). Emitted at the `throw` keyword range with message `"'throw' requires an expression"`.
-- **`K01069` `EmptyCallArgument`** (`REQ-5619`): The value-argument-list parser (`expressions/06_helpers.rs`) reaches `,` or `)` with no expression in the current slot; each empty slot is reported independently with message `"call argument is empty"`.
-- **`K01070` `EmptyParenthesizedExpression`** (`REQ-5620`): `expressions/03_prefix_parsing.rs` encounters `)` immediately after `(` (`` is not a Kotlin expression). Message: `"parenthesized expression is empty"`.
-- **`K01071` `ExpressionBodyIsDeclaration`** (`REQ-5621`): After a function's `=` (`declarations/06_function_declaration.rs`), `is_expression_body_declaration` starts on `@` and looks past annotations and modifier keywords to `class` or `interface`. Message: `"expression expected, but a declaration was found"`; `kotlinc` `EXPRESSION_EXPECTED`.
-- **`K01072` `SpaceBeforeLabel`** (`REQ-5622`): `parse_label_ref` (`expressions/09_label.rs`) finds a space or comment between `return`, `break`, `continue`, `this` or `super` and the `@` of its label on the same line. The label still attaches to the keyword. An `@` on the next line starts an annotation. Message: `"A label reference must follow its keyword directly, as in 'return@label'. Remove the space or comment before '@'."`.
-- **`K01073` `MissingStatementSeparator`** (`REQ-6951`): `recover_missing_separator` (`statements/00_block_and_dispatch.rs`) finds a token that starts a statement on the line where the statement before it ends, in a block, a lambda or a script, and `parse_property_decl` finds a declaration keyword or `@` in that place after a member or top-level property. A line break inside a comment ends no line. A token that starts no statement gets the code of the construct it stands in. Message: `"Two statements or declarations on one line need a ';' between them. Add ';', or start a new line."`.
+- **`K01068` `ThrowRequiresExpression`** (`REQ-5618`): `parse_prefix`
+  (`expressions/03_prefix_parsing.rs`) finds no expression after `throw`
+  (the next token closes the statement or block). Emitted at the `throw`
+  keyword range with message `"'throw' requires an expression"`.
+- **`K01069` `EmptyCallArgument`** (`REQ-5619`): The value-argument-list
+  parser (`expressions/06_helpers.rs`) reaches `,` or `)` with no
+  expression in the current slot; each empty slot is reported
+  independently with message `"call argument is empty"`.
+- **`K01070` `EmptyParenthesizedExpression`** (`REQ-5620`):
+  `expressions/03_prefix_parsing.rs` encounters `)` immediately after
+  `(` (`` is not a Kotlin expression). Message:
+  `"parenthesized expression is empty"`.
+- **`K01071` `ExpressionBodyIsDeclaration`** (`REQ-5621`): After a
+  function's `=` (`declarations/06_function_declaration.rs`),
+  `is_expression_body_declaration` starts on `@` and looks past
+  annotations and modifier keywords to `class` or `interface`. Message:
+  `"expression expected, but a declaration was found"`; `kotlinc`
+  `EXPRESSION_EXPECTED`.
+- **`K01072` `SpaceBeforeLabel`** (`REQ-5622`): `parse_label_ref`
+  (`expressions/09_label.rs`) finds a space or comment between `return`,
+  `break`, `continue`, `this` or `super` and the `@` of its label on the
+  same line. The label still attaches to the keyword. An `@` on the next
+  line starts an annotation. Message:
+  `"A label reference must follow its keyword directly, as in 'return@label'. Remove the space or comment before '@'."`.
+- **`K01073` `MissingStatementSeparator`** (`REQ-6951`):
+  `recover_missing_separator` (`statements/00_block_and_dispatch.rs`)
+  finds a token that starts a statement on the line where the statement
+  before it ends, in a block, a lambda or a script, and
+  `parse_property_decl` finds a declaration keyword or `@` in that place
+  after a member or top-level property. A line break inside a comment
+  ends no line. A token that starts no statement gets the code of the
+  construct it stands in. Message:
+  `"Two statements or declarations on one line need a ';' between them. Add ';', or start a new line."`.
 
 ### Syntax-analysis shape codes
 
-Emitted by `crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs` during `syntax_check_diagnostics`:
+Emitted by `crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`
+during `syntax_check_diagnostics`:
 
-- **`K01064` `SuperIsNotAnExpression`** (`REQ-5614`): A `KT_SUPER_EXPR` node is not the first child of a `KT_DOT_EXPR` (`super.member`) or `KT_SAFE_ACCESS_EXPR` (`super?.member`, which defers to `K12003` in `vlie-infer`). Message: `"'super' cannot be used as a value. Only member access such as 'super.member' is allowed."`; `kotlinc` `SUPER_IS_NOT_AN_EXPRESSION`.
-- **`K01065` `AssignmentInExpressionContext`** (`REQ-5615`): A `KT_ASSIGNMENT_STMT` or assignment-operator `KT_BINARY_EXPR` sits in a value-required position (`is_value_required`, shared with `K22004`). An annotated assignment inherits the value requirement of the position occupied by the annotation wrapper. Message: `"An assignment cannot be used as an expression. Use '==' for comparison, or assign on its own line."`; `kotlinc` `ASSIGNMENT_IN_EXPRESSION_CONTEXT`.
-- **`K01066` `WrappedLhsInAssignment`** (`REQ-5616`, `REQ-3418`): The first child (left-hand side) of an assignment node is a `KT_PAREN_EXPR`. Level: `Warning => Error @ "ForbidParenthesizedLhsInAssignments"` (`LevelRule::Gated`); configurable where the feature is off and fixed at `Error` where the feature is on. Message: `"The left-hand side of an assignment cannot be parenthesized. Remove the parentheses."`; `kotlinc` `WRAPPED_LHS_IN_ASSIGNMENT_WARNING`, `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`.
-- **`K01067` `InvalidIfAsExpression`** (`REQ-5617`): A `KT_IF_EXPR` without `KT_ELSE_KW` sits in a value-required position (`is_value_required`). Message: `"An 'if' used as an expression must have an 'else' branch. Add 'else', or use the 'if' as a statement."`; `kotlinc` `INVALID_IF_AS_EXPRESSION`.
+- **`K01064` `SuperIsNotAnExpression`** (`REQ-5614`): A `KT_SUPER_EXPR`
+  node is not the first child of a `KT_DOT_EXPR` (`super.member`) or
+  `KT_SAFE_ACCESS_EXPR` (`super?.member`, which defers to `K12003` in
+  `vlie-infer`). Message:
+  `"'super' cannot be used as a value. Only member access such as 'super.member' is allowed."`;
+  `kotlinc` `SUPER_IS_NOT_AN_EXPRESSION`.
+- **`K01065` `AssignmentInExpressionContext`** (`REQ-5615`): A
+  `KT_ASSIGNMENT_STMT` or assignment-operator `KT_BINARY_EXPR` sits in a
+  value-required position (`is_value_required`, shared with `K22004`).
+  An annotated assignment inherits the value requirement of the position
+  occupied by the annotation wrapper. Message:
+  `"An assignment cannot be used as an expression. Use '==' for comparison, or assign on its own line."`;
+  `kotlinc` `ASSIGNMENT_IN_EXPRESSION_CONTEXT`.
+- **`K01066` `WrappedLhsInAssignment`** (`REQ-5616`, `REQ-3418`): The
+  first child (left-hand side) of an assignment node is a
+  `KT_PAREN_EXPR`. Level:
+  `Warning => Error @ "ForbidParenthesizedLhsInAssignments"`
+  (`LevelRule::Gated`); configurable where the feature is off and fixed
+  at `Error` where the feature is on. Message:
+  `"The left-hand side of an assignment cannot be parenthesized. Remove the parentheses."`;
+  `kotlinc` `WRAPPED_LHS_IN_ASSIGNMENT_WARNING`,
+  `WRAPPED_LHS_IN_ASSIGNMENT_ERROR`.
+- **`K01067` `InvalidIfAsExpression`** (`REQ-5617`): A `KT_IF_EXPR`
+  without `KT_ELSE_KW` sits in a value-required position
+  (`is_value_required`). Message:
+  `"An 'if' used as an expression must have an 'else' branch. Add 'else', or use the 'if' as a statement."`;
+  `kotlinc` `INVALID_IF_AS_EXPRESSION`.
 
 ## Failure paths
 
-- Single-token `ERROR` nodes and a 256-unit fuel guard support recovery. A `package` directive in statement position is recovered as one `ERROR` node through the end of the statement (`SPC-0190`). `context_kind` in `crates/vlie-parser/src/parser/core.rs` asserts in debug builds if `context_error_code` is unset. In release builds the expectation reports `K01020` as a catch-all (`REQ-7600`).
-- `K01001`, `K01002`, `K01003`, `K01005`, `K01008`, `K01011`: the diagnostic is recorded without skipping a token; the node completes at the current offset and the enclosing rule resumes under the fuel guard.
-- `K01004`, `K01060`: recorded without skipping; receiver parsing continues with the name or treats the preceding type as the function-type receiver.
-- `K01006`, `K01007`, `K01009`, `K01012`–`K01019`, `K01050`: the offending token is wrapped in an `ERROR` node and skipped so the construct continues (an absent body parses as empty).
-- `K01010`, `K01023`: `parse_type` returns `None` and leaves the type slot empty. `K01022`, `K01045`: the Pratt parser stops when no expression starts at the current token. The required-expression entry point after `=`, `by`, or a compound assignment operator emits `K01022` with an empty `ERROR` node and leaves the current token for the enclosing construct. HIR lowers a missing property initializer represented by this node as `Some(Expr::Missing)`. `K01059`: type parsing continues with the parsed side.
-- For unexpected tokens, list, body, and clause codes `K01020`, `K01021`, `K01024`–`K01044`, `K01046`–`K01049`, and `K01055`–`K01058` wrap and bump the offending token and resume at the construct's synchronization set.
-- `K01051`, `K01053`, `K01054`: the Pratt loop retains the left-hand side as the elvis, cast, or range result. `K01052`: the Pratt loop continues at the next token. `K01061`, `K01062`: the postfix loop continues on the base expression. `K01063`: the partial `try` expression is returned.
-- `K01064`: the standalone `super` lowers as an error value. `K01065`: the assignment lowers so surrounding branches keep analyzing. `K01066`: the parentheses are unwrapped to reach the inner target. `K01067`: an error-typed `else` branch is synthesized so the `if` expression continues typing.
-- `K01068`: `throw` stays as an `ERROR`-wrapped expression. `K01069`: the empty argument slot is skipped. `K01070`: the empty parentheses stay as an `ERROR` node. `K01071`: the declaration is parsed and attached for navigation while the function body types as an error expression. `K01072`: the label is parsed as if it followed the keyword directly. `K01073`: a keyword starts the next statement or declaration, and any other statement start is wrapped in an `ERROR` node with the tokens up to the end of the line, `;` or a brace.
+- Single-token `ERROR` nodes and a 256-unit fuel guard support recovery.
+  A `package` directive in statement position is recovered as one
+  `ERROR` node through the end of the statement (`SPC-0190`).
+  `context_kind` in `crates/vlie-parser/src/parser/core.rs` asserts in
+  debug builds if `context_error_code` is unset. In release builds the
+  expectation reports `K01020` as a catch-all (`REQ-7600`).
+- `K01001`, `K01002`, `K01003`, `K01005`, `K01008`, `K01011`: the
+  diagnostic is recorded without skipping a token; the node completes at
+  the current offset and the enclosing rule resumes under the fuel
+  guard.
+- `K01004`, `K01060`: recorded without skipping; receiver parsing
+  continues with the name or treats the preceding type as the
+  function-type receiver.
+- `K01006`, `K01007`, `K01009`, `K01012`–`K01019`, `K01050`: the
+  offending token is wrapped in an `ERROR` node and skipped so the
+  construct continues (an absent body parses as empty).
+- `K01010`, `K01023`: `parse_type` returns `None` and leaves the type
+  slot empty. `K01022`, `K01045`: the Pratt parser stops when no
+  expression starts at the current token. The required-expression entry
+  point after `=`, `by`, or a compound assignment operator emits
+  `K01022` with an empty `ERROR` node and leaves the current token for
+  the enclosing construct. HIR lowers a missing property initializer
+  represented by this node as `Some(Expr::Missing)`. `K01059`: type
+  parsing continues with the parsed side.
+- For unexpected tokens, list, body, and clause codes `K01020`,
+  `K01021`, `K01024`–`K01044`, `K01046`–`K01049`, and `K01055`–`K01058`
+  wrap and bump the offending token and resume at the construct's
+  synchronization set.
+- `K01051`, `K01053`, `K01054`: the Pratt loop retains the left-hand
+  side as the elvis, cast, or range result. `K01052`: the Pratt loop
+  continues at the next token. `K01061`, `K01062`: the postfix loop
+  continues on the base expression. `K01063`: the partial `try`
+  expression is returned.
+- `K01064`: the standalone `super` lowers as an error value. `K01065`:
+  the assignment lowers so surrounding branches keep analyzing.
+  `K01066`: the parentheses are unwrapped to reach the inner target.
+  `K01067`: an error-typed `else` branch is synthesized so the `if`
+  expression continues typing.
+- `K01068`: `throw` stays as an `ERROR`-wrapped expression. `K01069`:
+  the empty argument slot is skipped. `K01070`: the empty parentheses
+  stay as an `ERROR` node. `K01071`: the declaration is parsed and
+  attached for navigation while the function body types as an error
+  expression. `K01072`: the label is parsed as if it followed the
+  keyword directly. `K01073`: a keyword starts the next statement or
+  declaration, and any other statement start is wrapped in an `ERROR`
+  node with the tokens up to the end of the line, `;` or a brace.

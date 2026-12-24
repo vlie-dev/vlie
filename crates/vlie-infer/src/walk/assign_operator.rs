@@ -7,153 +7,317 @@
 //! `a = a.op(b)`, which writes a new value to `a`. Each is applicable when a
 //! member of `a`'s type or an extension in scope whose receiver `a`'s type
 //! satisfies accepts `b`, and the value operator also needs its result to be
-//! assignable back to `a`. A Kotlin built-in type takes the operators the
-//! language gives it instead, because its JVM signatures can't tell a
-//! read-only collection from a mutable one. Flow analysis reads the selection
-//! to tell whether the assignment writes its target local.
+//! assignable back to `a`. Where both apply, a target that can't be
+//! reassigned takes the assignment operator and any other is ambiguous. A
+//! Kotlin built-in type takes the operators the language gives it instead,
+//! because its JVM signatures can't tell a read-only collection from a
+//! mutable one. Flow analysis reads the selection to tell whether the
+//! assignment writes its target local, and the function it calls is recorded
+//! with those of the other operators.
 
-use vlie_hir::{BinaryOp, CompoundAssignOperator, ExprId};
+use vlie_common::DiagnosticKind;
+use vlie_def::{MemberDeclKind, Modifiers};
+use vlie_hir::{BinaryOp, CompoundAssignOperator, Expr, ExprId};
+use vlie_resolve::{ConventionName, ResolvedName};
+use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::InferenceContext;
 use crate::subtype_checker::SubtypeChecker;
 
-use super::candidate::Candidate;
-use super::overload::CallSelection;
+use super::call::ReceiverCall;
+use super::operator_call::{self, IndexedWrite};
+use super::operator_selection::{self, Miss, Reported, Selected, Selection};
 
 /// Record the operator the Kotlin compound assignment `expr_id`, `target op=
-/// value`, selects. Nothing is recorded when neither operator applies, or
-/// when both do, where the choice rests on whether the target can be
-/// reassigned: kotlinc takes the assignment operator for a target that
-/// can't, and reports an ambiguity for one that can.
+/// value`, selects. Nothing is recorded when neither operator applies or
+/// kotlinc finds the two ambiguous, which are reported at the operator
+/// unless the assignment is `reported` already, or when an operand's type is
+/// unknown. Returns the type of the value that the value operator writes.
 pub(super) fn record_kotlin_compound_assignment<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     target: ExprId<'db>,
     value: ExprId<'db>,
     op: BinaryOp,
-) {
-    let Some((assign_name, value_name)) = operator_names(op) else {
-        return;
+    reported: bool,
+) -> Option<InferTy<'db>> {
+    let (assign_name, value_name) = operator_names(op)?;
+    // A body typed again keeps only its last selection.
+    ctx.compound_assign_operators.remove(&expr_id);
+    ctx.operator_resolutions.remove(&expr_id);
+    ctx.operator_resolutions.remove(&target);
+    let assignment = Assignment {
+        expr_id,
+        target,
+        receiver: ctx.expr_ty(target),
+        args: [value],
+        arg_tys: operator_selection::argument_types(ctx, &[value]),
+        op,
     };
-    let target_ty = match ctx.expr_ty(target) {
-        InferTy::Var(_) => return,
-        ty => super::overload::arg_type(ctx, &ty),
-    };
-    if matches!(target_ty.kind(ctx.db), TypeKind::Error) {
-        return;
+    if operator_selection::is_unknown(ctx.db, &assignment.receiver) {
+        return None;
     }
-    let selected = match built_in(ctx, target_ty, op) {
-        Some(selected) => selected,
-        None => declared(ctx, expr_id, target_ty, (assign_name, value_name), value),
-    };
-    if let Some(selected) = selected {
-        ctx.compound_assign_operators.insert(expr_id, selected);
+    let diagnostics = ctx.in_progress.diagnostics.len();
+    let stored =
+        if operator_call::is_built_in(ctx, value_name, &assignment.receiver, &assignment.args) {
+            Some(assignment.take_built_in(ctx))
+        } else {
+            assignment.take_declared(ctx, assign_name, value_name)
+        };
+    if reported {
+        ctx.in_progress.diagnostics.truncate(diagnostics);
+    }
+    stored
+}
+
+/// A Kotlin compound assignment whose target's type is known.
+struct Assignment<'db> {
+    expr_id: ExprId<'db>,
+    target: ExprId<'db>,
+    /// The type of the target.
+    receiver: InferTy<'db>,
+    args: [ExprId<'db>; 1],
+    arg_tys: Vec<InferTy<'db>>,
+    op: BinaryOp,
+}
+
+impl<'db> Assignment<'db> {
+    fn call(&self, name: ConventionName) -> ReceiverCall<'_, 'db> {
+        ReceiverCall {
+            expr_id: self.expr_id,
+            method_name: name.as_str(),
+            args: &self.args,
+            arg_tys: &self.arg_tys,
+            type_args: &[],
+        }
+    }
+
+    /// Take the value operator that a built-in class declares for both
+    /// operands, whose result the walk types itself.
+    fn take_built_in(&self, ctx: &mut InferenceContext<'db>) -> InferTy<'db> {
+        ctx.compound_assign_operators
+            .insert(self.expr_id, CompoundAssignOperator::Value);
+        let value = ctx.expr_ty(self.args[0]);
+        let stored = super::flow::binary_op_combine(
+            ctx,
+            self.expr_id,
+            self.receiver.clone(),
+            value,
+            self.op,
+        );
+        self.write_back(ctx, stored.clone());
+        stored
+    }
+
+    /// The type of the values the target can hold, a local variable's
+    /// declared one whatever its smart cast.
+    fn written_type(&self, ctx: &InferenceContext<'db>) -> Type<'db> {
+        crate::refinements::resolve_local(self.target, &ctx.bwsm.body, ctx.scopes())
+            .and_then(|local| ctx.binding_types.get(&local))
+            .map_or_else(
+                || super::overload::arg_type(ctx, &self.receiver),
+                |ty| super::overload::arg_type(ctx, ty),
+            )
+    }
+
+    /// Take the assignment operator `assign_name` or the value operator
+    /// `value_name`, as the functions the two select and the target decide.
+    /// Returns the type of the value that the value operator writes.
+    fn take_declared(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        assign_name: ConventionName,
+        value_name: ConventionName,
+    ) -> Option<InferTy<'db>> {
+        let (assign_call, value_call) = (self.call(assign_name), self.call(value_name));
+        let target_ty = super::overload::arg_type(ctx, &self.receiver);
+        let only = built_in(ctx, target_ty, self.op);
+        let select = |name: &ReceiverCall<'_, 'db>| {
+            operator_selection::select(ctx, name, self.target, &self.receiver)
+        };
+        let assign = match only {
+            Some(CompoundAssignOperator::Value) => None,
+            _ => Some(select(&assign_call)),
+        };
+        let value = match only {
+            Some(CompoundAssignOperator::Assign) => None,
+            _ => Some(select(&value_call)),
+        };
+        if matches!(assign, Some(Selection::Unknown)) || matches!(value, Some(Selection::Unknown)) {
+            return None;
+        }
+        match (assign, value) {
+            (Some(Selection::Unique(assign)), Some(Selection::Unique(value))) => {
+                self.take_applicable(ctx, &assign, *value, &value_call);
+            }
+            (Some(Selection::Unique(function)), _) => self.take_assign(ctx, &function),
+            (_, Some(Selection::Unique(function))) => {
+                operator_call::record(ctx, self.expr_id, &function);
+                let stored =
+                    operator_call::result_type(ctx, &value_call, &self.receiver, *function);
+                if assignable(
+                    ctx,
+                    super::overload::arg_type(ctx, &stored),
+                    self.written_type(ctx),
+                ) {
+                    return Some(self.take_value(ctx, stored));
+                }
+                ctx.operator_resolutions.remove(&self.expr_id);
+            }
+            // kotlinc reports the assignment operator unless only the value
+            // operator's name resolves.
+            (Some(assign), value) => {
+                let unresolved = |call: &ReceiverCall<'_, 'db>, missed: &Selection<'db>| {
+                    operator_selection::is_unresolved(ctx, call, target_ty, missed)
+                };
+                let (call, missed) = match &value {
+                    Some(value)
+                        if unresolved(&assign_call, &assign) && !unresolved(&value_call, value) =>
+                    {
+                        (&value_call, value)
+                    }
+                    _ => (&assign_call, &assign),
+                };
+                operator_call::report_at_operator(ctx, call, &self.receiver, missed);
+            }
+            (None, Some(value)) => {
+                operator_call::report_at_operator(ctx, &value_call, &self.receiver, &value);
+            }
+            (None, None) => {}
+        }
+        None
+    }
+
+    /// Take one of the operators `assign` and `value`, which both apply.
+    fn take_applicable(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        assign: &Selected<'db>,
+        value: Selected<'db>,
+        value_call: &ReceiverCall<'_, 'db>,
+    ) {
+        let stored = operator_call::result_type(ctx, value_call, &self.receiver, value);
+        let written = self.written_type(ctx);
+        if !assignable(ctx, super::overload::arg_type(ctx, &stored), written) {
+            self.take_assign(ctx, assign);
+            return;
+        }
+        match self.reassignable(ctx, stored) {
+            Some(false) => self.take_assign(ctx, assign),
+            Some(true) => {
+                let range = operator_call::operator_range(ctx, self.expr_id);
+                super::kotlin_call::report_kotlin_overload(
+                    ctx,
+                    DiagnosticKind::KOverloadResolutionAmbiguity,
+                    range,
+                    &format!("{}=", super::flow::binary_symbol(self.op)),
+                );
+            }
+            None => {}
+        }
+    }
+
+    fn take_assign(&self, ctx: &mut InferenceContext<'db>, function: &Selected<'db>) {
+        ctx.compound_assign_operators
+            .insert(self.expr_id, CompoundAssignOperator::Assign);
+        operator_call::record(ctx, self.expr_id, function);
+    }
+
+    /// Take the value operator, whose result, of type `stored`, the
+    /// assignment writes to its target.
+    fn take_value(&self, ctx: &mut InferenceContext<'db>, stored: InferTy<'db>) -> InferTy<'db> {
+        ctx.compound_assign_operators
+            .insert(self.expr_id, CompoundAssignOperator::Value);
+        self.write_back(ctx, stored.clone());
+        stored
+    }
+
+    /// Resolve the `set` that `a[i] op= v` stores the value operator's
+    /// result, of type `stored`, with. Without one kotlinc finds no `op=`.
+    fn write_back(&self, ctx: &mut InferenceContext<'db>, stored: InferTy<'db>) {
+        if let Some(write) = IndexedWrite::of(ctx, self.target, self.expr_id, stored) {
+            let selection = match write.select(ctx) {
+                Selection::Absent(Miss::Arguments(_)) => Selection::Absent(Miss::Receiver),
+                selection => selection,
+            };
+            let at = Reported::at(operator_call::operator_range(ctx, self.expr_id));
+            write.settle(ctx, &selection, at);
+        }
+    }
+
+    /// Whether a value of type `stored` can be written to the target: a
+    /// `var`, an array's element or an index expression whose `set` takes
+    /// the value. `None` when the target's declaration isn't known.
+    fn reassignable(&self, ctx: &InferenceContext<'db>, stored: InferTy<'db>) -> Option<bool> {
+        let mut target = self.target;
+        loop {
+            target = match &ctx.bwsm.body.exprs[target] {
+                Expr::Annotated { expr, .. } => *expr,
+                Expr::SafeCall { call, .. } => *call,
+                _ => break,
+            };
+        }
+        if operator_call::index_target(ctx, target).is_some() {
+            let Some(write) = IndexedWrite::of(ctx, target, self.expr_id, stored) else {
+                return Some(true);
+            };
+            return match write.select(ctx) {
+                Selection::Unique(_) => Some(true),
+                Selection::Ambiguous | Selection::Absent(_) => Some(false),
+                Selection::Unknown => None,
+            };
+        }
+        if !matches!(
+            ctx.bwsm.body.exprs[target],
+            Expr::Path(_) | Expr::FieldAccess { .. }
+        ) {
+            return Some(false);
+        }
+        if let Some(local) = crate::refinements::resolve_local(target, &ctx.bwsm.body, ctx.scopes())
+        {
+            return Some(ctx.bwsm.body.bindings[local].is_mutable);
+        }
+        if let Some(Some((owner, member_index))) = ctx.in_progress.field_resolutions.get(target) {
+            return is_var(ctx, *owner, *member_index);
+        }
+        match ctx.in_progress.path_resolutions.get(target)? {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => is_var(ctx, *owner, *member_index),
+            _ => None,
+        }
     }
 }
 
-/// The selection the declarations of a target type's operators make: its
-/// members and the extensions in scope.
-fn declared<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    target_ty: Type<'db>,
-    (assign_name, value_name): (&str, &str),
-    value: ExprId<'db>,
-) -> Option<CompoundAssignOperator> {
-    let value_ty = ctx.expr_ty(value);
-    let assign = operator_result(ctx, expr_id, target_ty, assign_name, value, &value_ty).is_some();
-    let rebinds = operator_result(ctx, expr_id, target_ty, value_name, value, &value_ty)
-        .is_some_and(|result| assignable(ctx, result, target_ty));
-    match (assign, rebinds) {
-        (true, false) => Some(CompoundAssignOperator::Assign),
-        (false, true) => Some(CompoundAssignOperator::Value),
+/// Whether the member `member_index` of `owner` is a property or a field that
+/// can be written; `None` for any other member, such as the getter a Kotlin
+/// read of a Java property names.
+fn is_var<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>, member_index: u32) -> Option<bool> {
+    let member = ctx.type_decl(owner).member(ctx.db, member_index)?;
+    match member.kind {
+        MemberDeclKind::Property { is_var, .. } => Some(is_var),
+        MemberDeclKind::Field { .. } => Some(!member.modifiers.contains(Modifiers::FINAL)),
         _ => None,
     }
 }
 
 /// The assignment operator's name and the value operator's for `op`.
-fn operator_names(op: BinaryOp) -> Option<(&'static str, &'static str)> {
+pub(super) fn operator_names(op: BinaryOp) -> Option<(ConventionName, ConventionName)> {
+    use ConventionName as C;
     Some(match op {
-        BinaryOp::Add => ("plusAssign", "plus"),
-        BinaryOp::Sub => ("minusAssign", "minus"),
-        BinaryOp::Mul => ("timesAssign", "times"),
-        BinaryOp::Div => ("divAssign", "div"),
-        BinaryOp::Mod => ("remAssign", "rem"),
+        BinaryOp::Add => (C::PlusAssign, C::Plus),
+        BinaryOp::Sub => (C::MinusAssign, C::Minus),
+        BinaryOp::Mul => (C::TimesAssign, C::Times),
+        BinaryOp::Div => (C::DivAssign, C::Div),
+        BinaryOp::Mod => (C::RemAssign, C::Rem),
         _ => return None,
     })
-}
-
-/// The result type of the function `name` the call `target.name(value)`
-/// selects: a member of `target_ty`, else an extension in scope whose
-/// receiver `target_ty` satisfies.
-fn operator_result<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    target_ty: Type<'db>,
-    name: &str,
-    value: ExprId<'db>,
-    value_ty: &InferTy<'db>,
-) -> Option<Type<'db>> {
-    let args = [value];
-    let arg_types = [super::overload::arg_type(ctx, value_ty)];
-    let select = |candidates: Vec<Candidate<'db>>| {
-        CallSelection::among(ctx, candidates, &arg_types, &args)
-            .applicable_candidate()
-            .map(|candidate| candidate.result.probe())
-    };
-    select(member_candidates(
-        ctx, expr_id, target_ty, name, &args, value_ty,
-    ))
-    .or_else(|| select(extension_candidates(ctx, expr_id, target_ty, name)))
-}
-
-/// The member functions named `name` of `target_ty`, its own and inherited
-/// ones, each read as a member of the target's type.
-fn member_candidates<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    target_ty: Type<'db>,
-    name: &str,
-    args: &[ExprId<'db>],
-    value_ty: &InferTy<'db>,
-) -> Vec<Candidate<'db>> {
-    let call = super::call::ReceiverCall {
-        expr_id,
-        method_name: name,
-        args,
-        arg_tys: std::slice::from_ref(value_ty),
-        type_args: &[],
-    };
-    let Some(lookup) = super::call::SelectionLookup::at_site(ctx, &call, target_ty) else {
-        return Vec::new();
-    };
-    super::kotlin_call::receiver_members(
-        ctx,
-        lookup.tid,
-        &lookup.receiver_args,
-        lookup.written,
-        &lookup.supers,
-        name,
-    )
-    .into_iter()
-    .map(|member| member.candidate)
-    .collect()
-}
-
-/// The extension functions named `name` in scope at `expr_id` whose receiver
-/// `target_ty` satisfies, each with its receiver left out of its
-/// parameters.
-fn extension_candidates<'db>(
-    ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    target_ty: Type<'db>,
-    name: &str,
-) -> Vec<Candidate<'db>> {
-    super::call::extensions_in_scope(ctx, expr_id, name, target_ty)
-        .iter()
-        .filter_map(|resolved| super::extension::candidate(ctx, resolved))
-        .collect()
 }
 
 /// Whether the value operator's `result` can be assigned back to a target of
@@ -180,27 +344,23 @@ fn assignable<'db>(ctx: &InferenceContext<'db>, result: Type<'db>, target_ty: Ty
     SubtypeChecker::new(ctx.db, ctx.view).is_subtype(class(*base), class(*target))
 }
 
-/// The selection for a Kotlin built-in type, or `None` for any other type:
-/// the operators the language and `kotlin.collections` give it, which its
-/// JVM signatures can't tell, since they erase a read-only collection and a
-/// mutable one to the same `java.util` interface. A number, character or
-/// string only has the value operators. A mutable collection, a `java.util`
-/// one included, takes `plusAssign`/`minusAssign`, and a read-only one
-/// `plus`/`minus`; neither has another operator.
+/// The one operator that a compound assignment to a collection `target_ty`
+/// can call, or `None` for any other type and operator:
+/// `kotlin.collections` gives a mutable collection, a `java.util` one
+/// included, `plusAssign` and `minusAssign`, and a read-only one `plus` and
+/// `minus`. JVM signatures can't tell the two, since they erase both to the
+/// same `java.util` interface.
 fn built_in<'db>(
     ctx: &InferenceContext<'db>,
     target_ty: Type<'db>,
     op: BinaryOp,
-) -> Option<Option<CompoundAssignOperator>> {
+) -> Option<CompoundAssignOperator> {
     use vlie_salsa::WellKnownType as W;
 
-    let db = ctx.db;
-    if crate::kotlin_view::primitive_of(db, target_ty)
-        .is_some_and(|p| p != vlie_types::PrimitiveType::Boolean)
-        || target_ty.is_bare(db, W::KotlinString)
-    {
-        return Some(Some(CompoundAssignOperator::Value));
+    if !matches!(op, BinaryOp::Add | BinaryOp::Sub) {
+        return None;
     }
+    let db = ctx.db;
     let well_known = |t: Type<'db>| match t.kind(db) {
         TypeKind::Applied { base, .. } => W::of(&base.fqn(db)),
         _ => None,
@@ -226,16 +386,12 @@ fn built_in<'db>(
             Some(W::KotlinCollection | W::KotlinList | W::KotlinSet | W::KotlinMap)
         )
     };
-    let selected = if read_only(target_ty) {
-        CompoundAssignOperator::Value
-    } else if mutable(target_ty)
+    if read_only(target_ty) {
+        return Some(CompoundAssignOperator::Value);
+    }
+    let is_mutable = mutable(target_ty)
         || crate::supertypes::parameterized_supertypes(db, ctx.view, target_ty)
             .iter()
-            .any(|&sup| mutable(sup))
-    {
-        CompoundAssignOperator::Assign
-    } else {
-        return None;
-    };
-    Some(matches!(op, BinaryOp::Add | BinaryOp::Sub).then_some(selected))
+            .any(|&sup| mutable(sup));
+    is_mutable.then_some(CompoundAssignOperator::Assign)
 }

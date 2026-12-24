@@ -26,7 +26,7 @@ use vlie_parser::{ParseMode, SyntaxNode};
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
 /// The budget for formatting a 1,000-line file, in seconds (REQ-3902).
-const BUDGET: f64 = 0.1;
+const BUDGET: f64 = super::budgets::Budget::Formatting.seconds();
 
 /// The methods each generated file holds: seven lines each, which with the
 /// class around them makes just over 1,000 lines.

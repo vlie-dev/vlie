@@ -8,10 +8,10 @@
 //! The hints read only what inference recorded for the bodies the requested
 //! range touches. A binding's type comes from `binding_types`, a property's
 //! from its value or getter, an expression-bodied function's from its body,
-//! and an implicit `it`'s from its lambda's function type. Parameter hints
-//! read the call's resolution. Each label part that shows a class names it,
-//! so the editor can lead from `Helper` in `: Map<String, Helper>` to its
-//! declaration.
+//! and an implicit `it`'s from its lambda's function type or the interface the
+//! lambda converts to. Parameter hints read the call's resolution. Each label
+//! part that shows a class names it, so the editor can lead from `Helper` in
+//! `: Map<String, Helper>` to its declaration.
 
 use std::sync::Arc;
 
@@ -330,28 +330,25 @@ impl<'db> Hinter<'_, 'db> {
         }
     }
 
-    /// `it: T` after the `{` of a Kotlin lambda whose function type takes
-    /// one parameter, which the lambda names implicitly.
+    /// `it: T` after the `{` of a Kotlin lambda whose function type, or the
+    /// functional interface it converts to, takes one parameter, which the
+    /// lambda names implicitly.
     fn it_hint(
         &self,
         inference: &vlie_hir::InferenceResult<'db>,
         lambda: ExprId<'db>,
         out: &mut Vec<InlayHint>,
     ) {
-        let Some(ty) = inference.expr_types.get(lambda) else {
+        let Some(it) = inference.implicit_lambda_param(lambda, self.db) else {
             return;
         };
-        let TypeKind::Function { params, .. } = ty.kind(self.db) else {
-            return;
-        };
-        let ([it], Some(Some(ptr))) = (&params[..], self.body.source_map.expr_map_back.get(lambda))
-        else {
+        let Some(Some(ptr)) = self.body.source_map.expr_map_back.get(lambda) else {
             return;
         };
         let Some(offset) = lambda_brace_end(self.root, ptr.range) else {
             return;
         };
-        let Some(parts) = self.type_parts(*it, "it: ") else {
+        let Some(parts) = self.type_parts(it, "it: ") else {
             return;
         };
         out.push(InlayHint {
@@ -437,7 +434,7 @@ impl<'db> Hinter<'_, 'db> {
             let Some(found) = decl.member(self.db, member.index) else {
                 continue;
             };
-            let params = crate::hover::parameters(self.db, view, member);
+            let params = crate::render::parameters(self.db, view, member);
             let kind = crate::symbol::member_symbol(member.owner, &found);
             let callee = SymbolId::of(
                 self.db,

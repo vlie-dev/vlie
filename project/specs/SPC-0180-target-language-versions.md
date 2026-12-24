@@ -30,7 +30,13 @@ states:
 
 ## Scope
 
-This specification defines the Java and Kotlin language versions Vlie models, how target versions and preview/compiler settings resolve per file and per compilation, and how syntax and semantic version gates enforce release thresholds (`J27NNN`, `K27NNN`, and version-conditional checks). Diagnostic descriptors live in `crates/vlie-common/src/diagnostics/kind.rs`, and `.vlie.toml` parsing is specified in SPC-0770.
+This specification defines the Java and Kotlin language versions Vlie
+models, how target versions and preview/compiler settings resolve per
+file and per compilation, and how syntax and semantic version gates
+enforce release thresholds (`J27NNN`, `K27NNN`, and version-conditional
+checks). Diagnostic descriptors live in
+`crates/vlie-common/src/diagnostics/kind.rs`, and `.vlie.toml` parsing
+is specified in SPC-0770.
 
 ## Boundary
 
@@ -41,27 +47,83 @@ This specification defines the Java and Kotlin language versions Vlie models, ho
 | Java     | 8 (`JavaVersion::MIN`)     | 25, latest LTS (`JavaVersion::LATEST`)       | 9, 10 (restricted `var`), 11, 14, 15, 16, 17 (`strictfp` lint), 21, 22, 25, preview-only (JEP 507) |
 | Kotlin   | 1.0 (`KotlinVersion::MIN`) | 2.4, latest stable (`KotlinVersion::LATEST`) | 1.4, 1.5, 1.7, 1.8, 1.9, 2.2, 2.3, 2.4                                                             |
 
-`JavaVersion::MIN` (8) and `KotlinVersion::MIN` (1.0) are modeling boundaries for gate thresholds rather than hard rejects: projects targeting older releases are still analyzed (REQ-1173). Whenever `JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting at `LATEST` must be re-checked for newly eligible features.
+`JavaVersion::MIN` (8) and `KotlinVersion::MIN` (1.0) are modeling
+boundaries for gate thresholds rather than hard rejects: projects
+targeting older releases are still analyzed (REQ-1173). Whenever
+`JavaVersion::LATEST` or `KotlinVersion::LATEST` advances, gates sitting
+at `LATEST` must be re-checked for newly eligible features.
 
 ### `TargetVersions`
 
-`JavaVersion`, `KotlinVersion`, `KotlinFeatures`, and `TargetVersions` live in `vlie-common` so `vlie-project`, `vlie-salsa`, `vlie-workspace`, `vlie-parser`, and `vlie-analysis` share them without a crate dependency cycle. `vlie_common::TargetVersions` carries seven per-file fields (defaulting to Java 25, Kotlin 2.4, preview off, compiler JDK 25, and no Kotlin language-feature overrides):
+`JavaVersion`, `KotlinVersion`, `KotlinFeatures`, and `TargetVersions`
+live in `vlie-common` so `vlie-project`, `vlie-salsa`, `vlie-workspace`,
+`vlie-parser`, and `vlie-analysis` share them without a crate dependency
+cycle. `vlie_common::TargetVersions` carries seven per-file fields
+(defaulting to Java 25, Kotlin 2.4, preview off, compiler JDK 25, and no
+Kotlin language-feature overrides):
 
-- `java: JavaVersion` — target Java language level (`--release` else `-source`).
-- `kotlin: KotlinVersion` — target Kotlin language level (`major.minor`), extracted from `kotlin_language_version` or `kotlin_version` (including 3-part SemVer releases such as `"2.1.20"` or `"1.9.0-RC"`) via `KotlinVersion::of_release`.
+- `java: JavaVersion` — target Java language level (`--release` else
+  `-source`).
+- `kotlin: KotlinVersion` — target Kotlin language level
+  (`major.minor`), extracted from `kotlin_language_version` or
+  `kotlin_version` (including 3-part SemVer releases such as `"2.1.20"`
+  or `"1.9.0-RC"`) via `KotlinVersion::of_release`.
 - `java_preview: bool` — whether `--enable-preview` is active.
-- `java_force_preview: bool` — whether `-XDforcePreview` treats every feature as a preview.
-- `java_release: bool` — whether `java` came from `--release` (which also restricts the platform API via `ct.sym`, REQ-9773) rather than `-source` alone.
-- `java_compiler: JavaVersion` — feature version of the compiling JDK (`max_class_major = java_compiler + 44`), populated per compilation in workspace bootstrap from the compilation's toolchain JDK (`java_home`'s `release` file), defaulting to the detected JDK's feature version (falling back to `JavaVersion::LATEST`), and preserved across `.vlie.toml` `[project]` overrides (`apply_language_versions`). `java_compiler` determines the class-file version ceiling and the compiler minimum for source and target checks (SPC-1833). An unpinned legacy build's compatibility level leaves the class-file ceiling intact. Java typing rules follow javac 25.
-- `kotlin_features: KotlinFeatures` — a `Copy` bit set of Kotlin language features turned on or off by name (parsed from `kotlinc`'s `-XXLanguage:+Feature` / `-XXLanguage:-Feature` compiler arguments via `KotlinFeatures::from_compiler_args`, with the last setting for a feature winning; `-progressive` turns on each listed bug fix that has a default-on language version unless a named switch turns it off) or by a kotlinc opt-in flag (`-Xwhen-guards`, `-Xnested-type-aliases`, `-Xcontext-parameters`, `-Xcontext-receivers`, `-Xmulti-dollar-interpolation`, `-Xnon-local-break-continue`, `-Xexplicit-backing-fields`, `-Xlocal-type-aliases`, `-Xcollection-literals`), for the features listed in `KOTLIN_FEATURES`: the bug fix `ForbidParenthesizedLhsInAssignments` and the language features `WhenGuards` (default from 2.2), `NestedTypeAliases` (2.3), `ContextParameters` (2.4), `ContextReceivers` (never on by default), `TrailingCommas` (1.4), `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas` (2.2), `ExplicitBackingFields` (2.4), and the experimental `LocalTypeAliases`, `CollectionLiterals` and `ContractSyntaxV2`, which no released version turns on. `-progressive` turns on only bug fixes, and preserved across `.vlie.toml` `[project]` overrides (`apply_language_versions`). `TargetVersions::kotlin_feature_enabled(feature)` returns `true` when the feature is explicitly enabled or on by default from a version at most `kotlin` and not explicitly disabled, driving `LevelRule::Gated` diagnostic levels via `vlie_salsa::diagnostic_level` (`SPC-0230`).
+- `java_force_preview: bool` — whether `-XDforcePreview` treats every
+  feature as a preview.
+- `java_release: bool` — whether `java` came from `--release` (which
+  also restricts the platform API via `ct.sym`, REQ-9773) rather than
+  `-source` alone.
+- `java_compiler: JavaVersion` — feature version of the compiling JDK
+  (`max_class_major = java_compiler + 44`), populated per compilation in
+  workspace bootstrap from the compilation's toolchain JDK
+  (`java_home`'s `release` file), defaulting to the detected JDK's
+  feature version (falling back to `JavaVersion::LATEST`), and preserved
+  across `.vlie.toml` `[project]` overrides (`apply_language_versions`).
+  `java_compiler` determines the class-file version ceiling and the
+  compiler minimum for source and target checks (SPC-1833). An unpinned
+  legacy build's compatibility level leaves the class-file ceiling
+  intact. Java typing rules follow javac 25.
+- `kotlin_features: KotlinFeatures` — a `Copy` bit set of Kotlin
+  language features turned on or off by name (parsed from `kotlinc`'s
+  `-XXLanguage:+Feature` / `-XXLanguage:-Feature` compiler arguments via
+  `KotlinFeatures::from_compiler_args`, with the last setting for a
+  feature winning; `-progressive` turns on each listed bug fix that has
+  a default-on language version unless a named switch turns it off) or
+  by a kotlinc opt-in flag (`-Xwhen-guards`, `-Xnested-type-aliases`,
+  `-Xcontext-parameters`, `-Xcontext-receivers`,
+  `-Xmulti-dollar-interpolation`, `-Xnon-local-break-continue`,
+  `-Xexplicit-backing-fields`, `-Xlocal-type-aliases`,
+  `-Xcollection-literals`), for the features listed in
+  `KOTLIN_FEATURES`: the bug fix `ForbidParenthesizedLhsInAssignments`
+  and the language features `WhenGuards` (default from 2.2),
+  `NestedTypeAliases` (2.3), `ContextParameters` (2.4),
+  `ContextReceivers` (never on by default), `TrailingCommas` (1.4),
+  `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas`
+  (2.2), `ExplicitBackingFields` (2.4), and the experimental
+  `LocalTypeAliases`, `CollectionLiterals` and `ContractSyntaxV2`, which
+  no released version turns on. `-progressive` turns on only bug fixes,
+  and preserved across `.vlie.toml` `[project]` overrides
+  (`apply_language_versions`).
+  `TargetVersions::kotlin_feature_enabled(feature)` returns `true` when
+  the feature is explicitly enabled or on by default from a version at
+  most `kotlin` and not explicitly disabled, driving `LevelRule::Gated`
+  diagnostic levels via `vlie_salsa::diagnostic_level` (`SPC-0230`).
 
 ## Behaviour
 
-A compilation view uses its parsed Kotlin invocation for language version and feature switches. When the invocation omits a language level, bootstrap consults the module compiler settings. Maven supplies Kotlin plugin and configuration values from the effective POM, and the `kotlin.compiler.languageVersion` and `kotlin.compiler.apiVersion` properties stand in for a plugin configuration that omits them.
+A compilation view uses its parsed Kotlin invocation for language
+version and feature switches. When the invocation omits a language
+level, bootstrap consults the module compiler settings. Maven supplies
+Kotlin plugin and configuration values from the effective POM, and the
+`kotlin.compiler.languageVersion` and `kotlin.compiler.apiVersion`
+properties stand in for a plugin configuration that omits them.
 
 ### Per-file and per-compilation version resolution
 
-Target versions resolve per `FileId` (and per compilation view when a physical file participates in multiple compilations) through the `LanguageVersions` Salsa input (REQ-1170, REQ-1174):
+Target versions resolve per `FileId` (and per compilation view when a
+physical file participates in multiple compilations) through the
+`LanguageVersions` Salsa input (REQ-1170, REQ-1174):
 
 ```mermaid
 flowchart TD
@@ -73,18 +135,51 @@ flowchart TD
  R --> S["vlie-parser::syntax_check_diagnostics / vlie-analysis semantic & module checks"]
 ```
 
-- **Default to `LATEST`**: When no version is detected for a file (including catch-all-only files), bootstrap records no per-file override so it inherits `LanguageVersions::default` — Java 25 and Kotlin 2.4 unless overridden by `.vlie.toml` `[project]` (REQ-1171, REQ-3311). Defaulting undetected files to `LATEST` rather than the floor avoids misfiring version gates on valid modern code, accepting that an undetected older project receives no version-gate diagnostics.
-- **Incremental invalidation boundary**: Parsing is completely release- and preview-independent (green trees never depend on `TargetVersions`), so changing a module's release or `java_preview` flag reruns version gates without re-parsing. Because all per-file overrides live in one `LanguageVersions` Salsa input (`BTreeMap<FileId, TargetVersions>`), modifying one module's version invalidates version-reading queries across the workspace; split `LanguageVersions` into per-module inputs if profiling shows workspace-wide invalidation matters.
-- **Restricted type identifiers**: `JavaVersion::restricts_type_name` tracks JLS 3.9 restricted type identifiers (`var` at 10, `yield` at 14, `record` at 16, `sealed`/`permits` at 17); below those releases they remain ordinary identifiers.
+- **Default to `LATEST`**: When no version is detected for a file
+  (including catch-all-only files), bootstrap records no per-file
+  override so it inherits `LanguageVersions::default` — Java 25 and
+  Kotlin 2.4 unless overridden by `.vlie.toml` `[project]` (REQ-1171,
+  REQ-3311). Defaulting undetected files to `LATEST` rather than the
+  floor avoids misfiring version gates on valid modern code, accepting
+  that an undetected older project receives no version-gate diagnostics.
+- **Incremental invalidation boundary**: Parsing is completely release-
+  and preview-independent (green trees never depend on
+  `TargetVersions`), so changing a module's release or `java_preview`
+  flag reruns version gates without re-parsing. Because all per-file
+  overrides live in one `LanguageVersions` Salsa input
+  (`BTreeMap<FileId, TargetVersions>`), modifying one module's version
+  invalidates version-reading queries across the workspace; split
+  `LanguageVersions` into per-module inputs if profiling shows
+  workspace-wide invalidation matters.
+- **Restricted type identifiers**: `JavaVersion::restricts_type_name`
+  tracks JLS 3.9 restricted type identifiers (`var` at 10, `yield` at
+  14, `record` at 16, `sealed`/`permits` at 17); below those releases
+  they remain ordinary identifiers.
 
 ### Java feature table and version gates
 
-`run_parser`, `parse_java`, and `parse_kotlin` (`crates/vlie-parser/src/queries.rs:62-86`) deliberately take no target version so every gated construct produces the identical lossless CST at every target, preserving the resilience invariant that a CST is always built; version gates only add diagnostics (REQ-1172). Revisit version-independent parsing only if two releases of a language give identical source text incompatible parses that one CST cannot represent.
+`run_parser`, `parse_java`, and `parse_kotlin`
+(`crates/vlie-parser/src/queries.rs:62-86`) deliberately take no target
+version so every gated construct produces the identical lossless CST at
+every target, preserving the resilience invariant that a CST is always
+built; version gates only add diagnostics (REQ-1172). Revisit
+version-independent parsing only if two releases of a language give
+identical source text incompatible parses that one CST cannot represent.
 
-Every Java feature threshold lives once in `JAVA_FEATURES` (`crates/vlie-common/src/version.rs`), matching `javac`'s `Source.Feature` final release and preview windows (REQ-7220, REQ-7221, REQ-7654):
+Every Java feature threshold lives once in `JAVA_FEATURES`
+(`crates/vlie-common/src/version.rs`), matching `javac`'s
+`Source.Feature` final release and preview windows (REQ-7220, REQ-7221,
+REQ-7654):
 
-- **Preview semantics**: A feature in `FeatureStatus::Preview` at `JavaVersion::LATEST` (or under `-XDforcePreview`) is allowed with `--enable-preview` (emitting `PreviewFeatureUse` warnings when `-XDforcePreview` is set) and reports `J27011 PreviewFeatureDisabled` when preview is off. Below `LATEST`, a preview window reports the feature's below-minimum-version code (matching `javac`).
-- **Once-per-file deduplication**: Matching `javac`, syntax gates emit at most once per `(code, feature_name)` per file, except features marked `every_use: true` (`StaticMembersOfInnerClasses`).
+- **Preview semantics**: A feature in `FeatureStatus::Preview` at
+  `JavaVersion::LATEST` (or under `-XDforcePreview`) is allowed with
+  `--enable-preview` (emitting `PreviewFeatureUse` warnings when
+  `-XDforcePreview` is set) and reports `J27011 PreviewFeatureDisabled`
+  when preview is off. Below `LATEST`, a preview window reports the
+  feature's below-minimum-version code (matching `javac`).
+- **Once-per-file deduplication**: Matching `javac`, syntax gates emit
+  at most once per `(code, feature_name)` per file, except features
+  marked `every_use: true` (`StaticMembersOfInnerClasses`).
 
 #### Java dedicated-code gates (`crates/vlie-parser/src/analysis/java/version_gates.rs`)
 
@@ -105,22 +200,42 @@ Every Java feature threshold lives once in `JAVA_FEATURES` (`crates/vlie-common/
 
 #### Java shared-code (`J27014 JFeatureBelowMinVersion`) gates
 
-`FeatureGateCheck` (`vlie-parser/src/analysis/java/version_gates.rs`) and HIR-analysis file checks (`vlie-analysis/src/hir/java/version_gates.rs`) enforce the remaining `JAVA_FEATURES` rows:
+`FeatureGateCheck` (`vlie-parser/src/analysis/java/version_gates.rs`)
+and HIR-analysis file checks
+(`vlie-analysis/src/hir/java/version_gates.rs`) enforce the remaining
+`JAVA_FEATURES` rows:
 
-- **Java 9**: `PrivateInterfaceMethods`, `PrivateSafeVarargs`, `DiamondWithAnonymousClass`, `TryResourceVariables`, `Modules` (plus `ImportDeprecationElided` marker).
+- **Java 9**: `PrivateInterfaceMethods`, `PrivateSafeVarargs`,
+  `DiamondWithAnonymousClass`, `TryResourceVariables`, `Modules` (plus
+  `ImportDeprecationElided` marker).
 - **Java 11**: `VarLambdaParameters`.
-- **Java 14**: `SwitchMultipleCaseLabels`, `SwitchRules` (preview 12–13).
-- **Java 16**: `LocalTypeDeclarations` (preview 15), `StaticMembersOfInnerClasses` (preview 15, every use), `ReifiableTypesInstanceof` (preview 14–15, semantic check `JavaReifiableInstanceofTypeCheck`).
-- **Java 21**: `CaseNull` (preview 17–20), `UnconditionalInstanceofPattern` (semantic check `JavaUnconditionalInstanceofPatternCheck`).
-- **Java 25**: `FlexibleConstructorBodies` (preview 22–24), `JavaBaseTransitive` (preview 24).
+- **Java 14**: `SwitchMultipleCaseLabels`, `SwitchRules` (preview
+  12–13).
+- **Java 16**: `LocalTypeDeclarations` (preview 15),
+  `StaticMembersOfInnerClasses` (preview 15, every use),
+  `ReifiableTypesInstanceof` (preview 14–15, semantic check
+  `JavaReifiableInstanceofTypeCheck`).
+- **Java 21**: `CaseNull` (preview 17–20),
+  `UnconditionalInstanceofPattern` (semantic check
+  `JavaUnconditionalInstanceofPatternCheck`).
+- **Java 25**: `FlexibleConstructorBodies` (preview 22–24),
+  `JavaBaseTransitive` (preview 24).
 
 #### Java theme 27 warnings, legacy keywords, and preview APIs (`J27015`–`J27024`)
 
-Theme 27 also includes version-sensitive warnings and preview-API checks registered in `crates/vlie-common/src/diagnostics/kind.rs`:
+Theme 27 also includes version-sensitive warnings and preview-API checks
+registered in `crates/vlie-common/src/diagnostics/kind.rs`:
 
-- **Forward-compatibility warnings**: `J27015 RestrictedTypeNameBelowRelease`, `J27016 FutureRestrictedTypeName`, `J27017 UnderscoreIdentifierBelowRelease9`, `J27018 FutureYieldStatement`, and `J27023 RestrictedTypeReference`.
-- **Legacy keyword errors**: `J27020 JAssertAsIdentifier` (Java 1.4+) and `J27021 JEnumAsIdentifier` (Java 5+).
-- **Preview API and lint diagnostics**: `J27019 PreviewApiDisabled`, `J27022 PreviewFeatureUse` (`-Xlint:preview`), and `J27024 PreviewApiReflectiveUse` (`-Xlint:preview`).
+- **Forward-compatibility warnings**:
+  `J27015 RestrictedTypeNameBelowRelease`,
+  `J27016 FutureRestrictedTypeName`,
+  `J27017 UnderscoreIdentifierBelowRelease9`,
+  `J27018 FutureYieldStatement`, and `J27023 RestrictedTypeReference`.
+- **Legacy keyword errors**: `J27020 JAssertAsIdentifier` (Java 1.4+)
+  and `J27021 JEnumAsIdentifier` (Java 5+).
+- **Preview API and lint diagnostics**: `J27019 PreviewApiDisabled`,
+  `J27022 PreviewFeatureUse` (`-Xlint:preview`), and
+  `J27024 PreviewApiReflectiveUse` (`-Xlint:preview`).
 
 ### Kotlin version gates (`crates/vlie-parser/src/analysis/kotlin/version_gates.rs` and `feature_gates.rs`)
 
@@ -144,22 +259,72 @@ Theme 27 also includes version-sensitive warnings and preview-API checks registe
 | `K27016` | `CollectionLiteralNotEnabled`                      | no `-Xcollection-literals`                      | `KT_COLLECTION_LITERAL_EXPR` outside an annotation (REQ-6881)                                                |
 | `K27017` | `ContractSyntaxNotEnabled`                         | no `-XXLanguage:+ContractSyntaxV2`              | the `[...]` of a `contract` clause (REQ-6883)                                                                |
 
-- **Stable-release gating and `K27006`**: Every Kotlin gate fires by default against the construct's stable release (REQ-7220, REQ-7221), and admits it earlier only under the compilation's explicit opt-in. For `K27006`, `KT_CONTEXT_RECEIVER_LIST` covers both unnamed context receivers (`context(Type)`, experimental since 1.6.20 and never stabilized, admitted under `-Xcontext-receivers`) and named context parameters (`context(name: Type)`, stable in 2.4 and admitted earlier under `-Xcontext-parameters`), so 2.4 is the default threshold.
-- **Name-based destructuring**: The full form `(val x = y) = ...` and the bracket form `val [x, y] = ...` (`LanguageFeature::NameBasedDestructuring`, since Kotlin 2.5) are ungated while `KotlinVersion::LATEST` is 2.4. The short form `val (name = a) = ...` has no stable version and is also ungated.
+- **Stable-release gating and `K27006`**: Every Kotlin gate fires by
+  default against the construct's stable release (REQ-7220, REQ-7221),
+  and admits it earlier only under the compilation's explicit opt-in.
+  For `K27006`, `KT_CONTEXT_RECEIVER_LIST` covers both unnamed context
+  receivers (`context(Type)`, experimental since 1.6.20 and never
+  stabilized, admitted under `-Xcontext-receivers`) and named context
+  parameters (`context(name: Type)`, stable in 2.4 and admitted earlier
+  under `-Xcontext-parameters`), so 2.4 is the default threshold.
+- **Name-based destructuring**: The full form `(val x = y) = ...` and
+  the bracket form `val [x, y] = ...`
+  (`LanguageFeature::NameBasedDestructuring`, since Kotlin 2.5) are
+  ungated while `KotlinVersion::LATEST` is 2.4. The short form
+  `val (name = a) = ...` has no stable version and is also ungated.
 
 ### Version conditions on other checks
 
-- `J02001`–`J02003` (`VarCheck`, `vlie-parser/src/analysis/java/var.rs`): Active only when `java_version.restricts_type_name("var")` (Java >= 10); below 10, `var` is treated as an ordinary type name.
-- `ModifierListCheck` reports `abstract strictfp` (`J02014`) and `native strictfp` (`J02009`) on methods at every Java release (JLS 8.4.3).
-- `JRedundantStrictfp` (`modifier.rs:286`): Default-enabled from Java 17 via `vlie_salsa::check_enabled`.
-- `JExtraneousSemicolon` vs `JExtraneousSemicolonBeforeImport` (`vlie-parser/src/queries.rs:242-255`): Error from Java 21, warning below 21.
-- `J25011 ImportModuleNotFound`, `J25012 ImportModuleDoesNotRead`, `J25045 ImportModuleDoesNotReadUnnamed` (`vlie-analysis/src/module_graph.rs:2138`): Run only at Java >= 25.
-- `J25016 PackageInOtherModule` (`module_graph.rs:2230`): Runs only at Java >= 9.
-- `K14002 CompanionObjectInInvalidContext`: Ungated across all Kotlin versions (REQ-6252), because companion objects inside interfaces are legal from Kotlin 1.0 with no `LanguageFeature` gate (only `@JvmStatic` and `@JvmField` on interface-companion members are Kotlin 1.3-gated, reported as `K27012`).
+- `J02001`–`J02003` (`VarCheck`,
+  `vlie-parser/src/analysis/java/var.rs`): Active only when
+  `java_version.restricts_type_name("var")` (Java >= 10); below 10,
+  `var` is treated as an ordinary type name.
+- `ModifierListCheck` reports `abstract strictfp` (`J02014`) and
+  `native strictfp` (`J02009`) on methods at every Java release (JLS
+  8.4.3).
+- `JRedundantStrictfp` (`modifier.rs:286`): Default-enabled from Java 17
+  via `vlie_salsa::check_enabled`.
+- `JExtraneousSemicolon` vs `JExtraneousSemicolonBeforeImport`
+  (`vlie-parser/src/queries.rs:242-255`): Error from Java 21, warning
+  below 21.
+- `J25011 ImportModuleNotFound`, `J25012 ImportModuleDoesNotRead`,
+  `J25045 ImportModuleDoesNotReadUnnamed`
+  (`vlie-analysis/src/module_graph.rs:2138`): Run only at Java >= 25.
+- `J25016 PackageInOtherModule` (`module_graph.rs:2230`): Runs only at
+  Java >= 9.
+- `K14002 CompanionObjectInInvalidContext`: Ungated across all Kotlin
+  versions (REQ-6252), because companion objects inside interfaces are
+  legal from Kotlin 1.0 with no `LanguageFeature` gate (only
+  `@JvmStatic` and `@JvmField` on interface-companion members are Kotlin
+  1.3-gated, reported as `K27012`).
 
 ## Failure paths
 
-- **Convention detection text scan**: `detect_versions` (`crates/vlie-project/src/detector.rs`) uses regex matching over Gradle/Maven build files, so a version assignment in a comment, inactive profile, or unrelated task can match, and unquoted Gradle `JavaVersion.VERSION_17` enums are not parsed (synced models avoid this).
-- **Synced Kotlin version resolution**: `crates/vlie-workspace/src/bootstrap.rs` resolves a synced file's `kotlin` target from the last valid `-language-version` in the `kotlin_compiler_args` of the file's compilation, else of its module (`KotlinVersion::from_compiler_args`), then `kotlin_language_version`, then `kotlin_version`, each read via `KotlinVersion::of_release` (supporting 2-part and 3-part SemVer release strings) and reads `kotlin_compiler_args` into `kotlin_features`.
-- **Kotlin API version**: A Kotlin file's API version is the `-api-version` of its compilation's kotlinc invocation (`KotlincOptions::api_version`, which bootstrap fills from the module's `kotlin_api_version` when the arguments omit it), else its Kotlin language version, which is kotlinc's own default. `vlie_analysis::kotlin_stdlib::api_version(db, file)` returns it, and a check passes it to `StdlibFn::offered_at` (`SPC-0250`).
-- **Opt-in Kotlin version gates**: The theme-27 gates read the compilation's `KotlinFeatures` as well as its `KotlinVersion`, so a project passing `-Xwhen-guards`, `-Xnested-type-aliases`, `-Xmulti-dollar-interpolation`, `-Xcontext-parameters` or `-Xcontext-receivers` (or the matching `-XXLanguage:+Feature`) in its kotlinc arguments gets no gate diagnostic for the opted-in construct; `-XXLanguage:+/-Feature` also governs `LevelRule::Gated` descriptors.
+- **Convention detection text scan**: `detect_versions`
+  (`crates/vlie-project/src/detector.rs`) uses regex matching over
+  Gradle/Maven build files, so a version assignment in a comment,
+  inactive profile, or unrelated task can match, and unquoted Gradle
+  `JavaVersion.VERSION_17` enums are not parsed (synced models avoid
+  this).
+- **Synced Kotlin version resolution**:
+  `crates/vlie-workspace/src/bootstrap.rs` resolves a synced file's
+  `kotlin` target from the last valid `-language-version` in the
+  `kotlin_compiler_args` of the file's compilation, else of its module
+  (`KotlinVersion::from_compiler_args`), then `kotlin_language_version`,
+  then `kotlin_version`, each read via `KotlinVersion::of_release`
+  (supporting 2-part and 3-part SemVer release strings) and reads
+  `kotlin_compiler_args` into `kotlin_features`.
+- **Kotlin API version**: A Kotlin file's API version is the
+  `-api-version` of its compilation's kotlinc invocation
+  (`KotlincOptions::api_version`, which bootstrap fills from the
+  module's `kotlin_api_version` when the arguments omit it), else its
+  Kotlin language version, which is kotlinc's own default.
+  `vlie_analysis::kotlin_stdlib::api_version(db, file)` returns it, and
+  a check passes it to `StdlibFn::offered_at` (`SPC-0250`).
+- **Opt-in Kotlin version gates**: The theme-27 gates read the
+  compilation's `KotlinFeatures` as well as its `KotlinVersion`, so a
+  project passing `-Xwhen-guards`, `-Xnested-type-aliases`,
+  `-Xmulti-dollar-interpolation`, `-Xcontext-parameters` or
+  `-Xcontext-receivers` (or the matching `-XXLanguage:+Feature`) in its
+  kotlinc arguments gets no gate diagnostic for the opted-in construct;
+  `-XXLanguage:+/-Feature` also governs `LevelRule::Gated` descriptors.

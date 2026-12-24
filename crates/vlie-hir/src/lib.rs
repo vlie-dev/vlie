@@ -45,10 +45,10 @@ pub use local_anon_lookup::{
     local_or_anon_methods,
 };
 pub use lower::{
-    FieldInit, FieldInitBody, anonymous_method_item, declaring_function, function_declaration_node,
-    inner_field_item, inner_member_item, inner_method_info, inner_property_item,
-    is_default_constructor, is_enum_constant, is_initializer, is_static_inner_member,
-    java_field_init_body, java_local_class_field_inits,
+    FieldInit, FieldInitBody, JavaFieldInitLowering, anonymous_method_item, declaring_function,
+    function_declaration_node, inner_field_item, inner_member_item, inner_method_info,
+    inner_property_item, is_default_constructor, is_enum_constant, is_initializer,
+    is_static_inner_member,
 };
 mod pat;
 mod scope_index;
@@ -68,7 +68,7 @@ pub use expr::{
     MISSING_NAME, Path, UnaryOp,
 };
 pub use inference::{
-    CompoundAssignOperator, ExprTypeMap, Facts, ImplicitReturnRead, InferenceExtras,
+    CompoundAssignOperator, ExprTypeMap, Facts, ImplicitParam, ImplicitReturnRead, InferenceExtras,
     InferenceResult, NarrowTarget, Narrowing, SolvedTypeArgs, SparseKey, SparseMap, SparseSet,
     TypeName, TypeRefSource,
 };
@@ -79,8 +79,8 @@ pub use scopes::{
 };
 pub use source_map::{
     BodySites, BodySourceMap, CaseLabelSite, CatchSite, CreationSite, CstPtr, ExplicitTypeArgument,
-    ImplicitVariable, JavaSites, JavacSite, KotlinSites, LocalClassSite, MethodRefSite,
-    ResourceClose, SafeVarargsParameter, SwitchCaseSite,
+    IMPLICIT_PARAMETER, ImplicitVariable, JavaSites, JavacSite, KotlinSites, LocalClassSite,
+    MethodRefSite, ParameterlessLambda, ResourceClose, SafeVarargsParameter, SwitchCaseSite,
 };
 pub use stmt::Stmt;
 pub use walk::{HirNode, WalkStep, each_child, each_pat_expr, walk_body};

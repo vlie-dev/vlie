@@ -24,6 +24,7 @@ use crate::spelling::Spellings;
 mod index;
 mod visibility;
 
+pub(crate) use index::ArchivedReferenceKind;
 #[cfg(test)]
 pub(crate) use index::CONTEXT_BODIES;
 pub use index::{FileReferences, ReferenceKind, UsageContext, file_references};
@@ -35,7 +36,7 @@ use visibility::candidate_files;
 pub struct Reference {
     /// The file that holds it.
     pub file: FileId,
-    /// The name as the file spells it.
+    /// The name as the file spells it, or the operator that calls the symbol.
     pub range: TextRange,
     /// How it uses the symbol.
     pub kind: ReferenceKind,
@@ -50,17 +51,16 @@ fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool {
 /// The references to `symbol` across the workspace, and its declaration
 /// when `include_declaration` asks for it, in file and then source order.
 ///
-/// A method's references include those to the methods it overrides and to
-/// the methods that override it (REQ-8604), because a call through any of
-/// them can run it.
+/// A method or property's references include those to its entire override
+/// family (REQ-8604), including the other members of the family.
 pub fn find_references(
     db: &dyn Db,
     symbol: &DefKind<'_>,
     include_declaration: bool,
 ) -> Vec<Reference> {
     let mut references = Vec::new();
-    find_references_by_file(db, symbol, include_declaration, &mut |batch| {
-        references.extend_from_slice(batch);
+    find_references_with_members(db, symbol, include_declaration, &mut |batch| {
+        references.extend(batch.iter().map(|(reference, _)| reference.clone()));
     });
     references
 }
@@ -74,6 +74,26 @@ pub fn find_references_by_file(
     symbol: &DefKind<'_>,
     include_declaration: bool,
     found: &mut dyn FnMut(&[Reference]),
+) {
+    let mut references = Vec::new();
+    find_references_with_members(db, symbol, include_declaration, &mut |batch| {
+        references.clear();
+        references.extend(batch.iter().map(|(reference, _)| reference.clone()));
+        found(&references);
+    });
+}
+
+/// A reference paired with the declaration it names.
+pub(crate) type ResolvedReference<'db> = (Reference, DefKind<'db>);
+
+/// The same streaming reference search, retaining the member each hit
+/// names so rename can use its declaration's spelling without resolving
+/// the source token a second time.
+pub(crate) fn find_references_with_members<'db>(
+    db: &'db dyn Db,
+    symbol: &DefKind<'db>,
+    include_declaration: bool,
+    found: &mut dyn FnMut(&[ResolvedReference<'db>]),
 ) {
     if !crate::semantic(db) {
         return;
@@ -97,7 +117,26 @@ pub fn find_references_by_file(
     let searches: Vec<_> = override_family(db, symbol)
         .into_iter()
         .map(|member| {
-            let key = crate::symbol::index_key(db, &member);
+            // The persisted property key has no extension receiver. When
+            // declarations share a name, use the semantic per-file identity.
+            let key = match member {
+                DefKind::Property(m)
+                    if crate::navigation::def_name(db, vlie_def::ClassViewKey::POOL, &member)
+                        .is_some_and(|name| {
+                            crate::navigation::type_decl(db, vlie_def::ClassViewKey::POOL, m.owner)
+                                .members_by_name(db, &vlie_def::Name::new(name.as_str()))
+                                .iter()
+                                .filter(|d| {
+                                    matches!(d.kind, vlie_def::MemberDeclKind::Property { .. })
+                                })
+                                .count()
+                                > 1
+                        }) =>
+                {
+                    None
+                }
+                _ => crate::symbol::index_key(db, &member),
+            };
             let names = Spellings::of(db, &member)
                 .map(|spellings| spellings.names())
                 .unwrap_or_default();
@@ -129,7 +168,12 @@ pub fn find_references_by_file(
             continue;
         };
         batch.clear();
-        batch.extend(declaration.clone().filter(|d| d.file == file));
+        batch.extend(
+            declaration
+                .clone()
+                .filter(|d| d.file == file)
+                .map(|d| (d, *symbol)),
+        );
         for &(_, at) in group {
             let Some((member, key, names)) = searches.get(at) else {
                 continue;
@@ -140,7 +184,7 @@ pub fn find_references_by_file(
             match key {
                 Some(key) => {
                     crate::usages::for_key(db, source, key, |range, kind| {
-                        batch.push(Reference { file, range, kind });
+                        batch.push((Reference { file, range, kind }, *member));
                     });
                 }
                 None => {
@@ -152,15 +196,14 @@ pub fn find_references_by_file(
                             .filter(|(_, kind)| {
                                 include_declaration || *kind != ReferenceKind::Declaration
                             })
-                            .map(|&(range, kind)| Reference { file, range, kind }),
+                            .map(|&(range, kind)| (Reference { file, range, kind }, *member)),
                     );
                 }
             }
         }
-        batch.sort_by_key(|r| r.range.start());
-        batch.dedup();
+        batch.sort_by_key(|(r, _)| r.range.start());
         let path = source.path(db);
-        batch.retain(|r| seen.insert((path.clone(), r.range, r.kind)));
+        batch.retain(|(r, _)| seen.insert((path.clone(), r.range, r.kind)));
         if !batch.is_empty() {
             found(&batch);
         }
@@ -183,29 +226,32 @@ fn family_views(db: &dyn Db) -> Vec<vlie_def::ClassViewKey<'_>> {
     views
 }
 
-/// `symbol` with every method a call through it can run, for a method: the
-/// methods it overrides, the ones that override it, and the siblings that
-/// override any method it overrides (REQ-8604, REQ-1337), read in every
-/// compilation's view. Any other symbol is its own family.
+/// The connected override family of an overridable member (REQ-8604,
+/// REQ-1337), including sibling overrides and Java/Kotlin accessors.
 pub(crate) fn override_family<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Vec<DefKind<'db>> {
-    let DefKind::Function(method) = symbol else {
+    if !matches!(symbol, DefKind::Function(_) | DefKind::Property(_)) {
         return vec![*symbol];
-    };
-    let mut family = vec![*method];
-    for view in family_views(db) {
-        let roots = crate::implementation::overridden(db, view, *method);
-        let below = crate::implementation::overriders(db, view, *method);
-        let siblings: Vec<_> = roots
-            .iter()
-            .flat_map(|&root| crate::implementation::overriders(db, view, root))
-            .collect();
-        for member in roots.into_iter().chain(below).chain(siblings) {
-            if !family.contains(&member) {
-                family.push(member);
+    }
+    let views = family_views(db);
+    let mut family = vec![*symbol];
+    let mut seen = FxHashSet::default();
+    seen.insert(*symbol);
+    let mut next = 0;
+    while next < family.len() {
+        let member = family[next];
+        next += 1;
+        for &view in &views {
+            for related in crate::implementation::overridden(db, view, member)
+                .into_iter()
+                .chain(crate::implementation::overriders(db, view, member))
+            {
+                if seen.insert(related) {
+                    family.push(related);
+                }
             }
         }
     }
-    family.into_iter().map(DefKind::Function).collect()
+    family
 }
 
 #[cfg(test)]
@@ -342,6 +388,189 @@ pub(crate) mod tests {
         }
     }
 
+    /// REQ-9930: a Kotlin operator calls a function without spelling its
+    /// name, so the operator is the reference, and an operand that spells the
+    /// name of another declaration isn't one.
+    #[test]
+    fn an_operator_and_no_operand_references_the_function_it_calls() {
+        let text = "class Money(val n: Int) { operator fun plus(o: Money): Money = o\n\
+                    operator fun get(i: Int): Money = this\n\
+                    operator fun contains(i: Int): Boolean = true\n\
+                    operator fun unaryMinus(): Money = this\n\
+                    operator fun invoke(): Money = this }\n\
+                    class H(val plus: Money, val get: Int, val contains: Money, \
+                    val unaryMinus: Money, val invoke: Money, val v: Money)\n\
+                    fun f(a: Money, h: H) { a + h.plus\n a[h.get]\n h.get in h.contains\n\
+                    -h.unaryMinus\n h.invoke.n\n\
+                    when (1) { in h.contains -> {} }\n\
+                    a.plus(a) }\n\
+                    fun g(plus: Money, a: Money) { a + plus }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(text);
+        db.seal_workspace();
+        assert_eq!(
+            refs(&db, file, text, "plus", 0, false),
+            [
+                (id, at(text, "+ h.plus", 0), ReferenceKind::Operator),
+                (id, at(text, "plus(a)", 0), ReferenceKind::Read),
+                (id, at(text, "+ plus", 0), ReferenceKind::Operator),
+            ]
+        );
+        for (name, operators) in [
+            ("get(i", &["[h.get]"][..]),
+            ("contains(i", &["in h.contains\n", "in h.contains ->"]),
+            ("unaryMinus()", &["-h.unaryMinus"]),
+            ("invoke()", &[]),
+        ] {
+            let expected: Vec<_> = operators
+                .iter()
+                .map(|operator| (id, at(text, operator, 0), ReferenceKind::Operator))
+                .collect();
+            assert_eq!(refs(&db, file, text, name, 0, false), expected, "{name}");
+        }
+        // The operand's name still leads to the property it reads.
+        assert_eq!(
+            refs(&db, file, text, "plus: Money, val", 0, false),
+            [(id, at(text, "plus\n", 0), ReferenceKind::Read)]
+        );
+        assert_eq!(
+            definition_at(&db, file, text, "plus }", 0),
+            Some(at(text, "plus: Money, a", 0))
+        );
+    }
+
+    /// REQ-9930, REQ-9929: each operator is a reference of the function it
+    /// calls, a member or an extension, and go to definition, references,
+    /// hover and highlights at the start of the range it reports lead to that
+    /// function, also where an operand touches the operator.
+    #[test]
+    fn every_operator_form_references_its_function() {
+        let functions = [
+            ("plus(o: V): V = this", &["+ b"][..]),
+            ("unaryMinus(): V = this", &["-a"]),
+            ("not(): V = this", &["!a"]),
+            ("contains(i: Int): Boolean = true", &["in a", "in b"]),
+            ("compareTo(o: V): Int = 0", &["< b", ">= b"]),
+            ("rangeTo(o: V): V = this", &[".. b"]),
+            ("rangeUntil(o: V): V = this", &["..< b"]),
+            ("inc(): V = this", &["++\n", "++v"]),
+            ("dec(): V = this", &["--\n"]),
+            ("timesAssign(o: V) {}", &["*= b"]),
+            ("minus(o: V): V = this", &["-= b"]),
+            ("get(i: Int): V = this", &["[1]\n"]),
+            ("set(i: Int, o: V) {}", &["[2] = b"]),
+        ];
+        let uses = "fun f(a: V, b: V) { var v = a\n a + b\n -a\n !a\n 1 in a\n 1 !in b\n \
+                    a < b\n a >= b\n a .. b\n a ..< b\n v++\n ++v\n v--\n v *= b\n v -= b\n \
+                    a[1]\n a[2] = b\n }\n";
+        let compact = "fun f(a: V, b: V) { var v = a\n a+b\n -a\n !a\n 1 in a\n 1 !in b\n \
+                       a<b\n a>=b\n a..b\n a..<b\n v++\n ++v\n v--\n v*=b\n v-=b\n \
+                       a[1]\n a[2]=b\n }\n";
+        for (member, spaced) in [(true, true), (true, false), (false, true), (false, false)] {
+            let uses = if spaced { uses } else { compact };
+            let declared: String = functions
+                .iter()
+                .map(|(function, _)| {
+                    let receiver = if member { "" } else { "V." };
+                    format!("operator fun {receiver}{function}\n")
+                })
+                .collect();
+            let text = if member {
+                format!("package p\nclass V {{\n{declared}}}\n{uses}")
+            } else {
+                format!("package p\nclass V\n{declared}{uses}")
+            };
+            let mut db = TestDb::new();
+            let (file, id) = db.add_kotlin(&text);
+            db.seal_workspace();
+            let body = text.find("fun f(").unwrap();
+            for (function, operators) in functions {
+                let expected: Vec<_> = operators
+                    .iter()
+                    .map(|operator| {
+                        let written = if spaced || operator.contains("in ") {
+                            (*operator).to_owned()
+                        } else {
+                            operator.replace(' ', "")
+                        };
+                        let start = body + text[body..].find(&written).unwrap();
+                        (id, TextSize::from(start as u32), ReferenceKind::Operator)
+                    })
+                    .collect();
+                assert_eq!(
+                    refs(&db, file, &text, function, 0, false),
+                    expected,
+                    "{function}"
+                );
+                let declaration = at(&text, function, 0);
+                for &(_, offset, _) in &expected {
+                    let symbol = symbol_at(db.db(), file, offset).unwrap();
+                    let from_operator: Vec<_> = find_references(db.db(), &symbol, false)
+                        .into_iter()
+                        .map(|r| (r.file, r.range.start(), r.kind))
+                        .collect();
+                    assert_eq!(from_operator, expected, "{function}");
+                    let found = crate::definition(db.db(), file, offset);
+                    let [crate::Destination::Workspace(target)] = &found[..] else {
+                        panic!("{function}: {found:?}");
+                    };
+                    assert_eq!(target.focus_range.start(), declaration, "{function}");
+                    assert!(crate::hover(db.db(), file, offset).is_some(), "{function}");
+                    let highlighted = crate::highlights(
+                        db.db(),
+                        &crate::document::SyntaxDocument::File(file),
+                        offset,
+                    );
+                    assert_eq!(highlighted.len(), operators.len() + 1, "{function}");
+                    assert!(highlighted.iter().any(|range| range.start() == offset));
+                }
+            }
+        }
+    }
+
+    /// REQ-9930: `a[i] += v` and `a[i]++` read by `get` and write by `set`,
+    /// so the bracket is a use of both, and a compound assignment that
+    /// changes the element in place calls no `set`.
+    #[test]
+    fn an_indexed_update_references_get_and_set() {
+        let text = "class V { operator fun plus(o: V) = o\n operator fun inc() = this\n operator fun minusAssign(o: V) {} }\n\
+                    class C { operator fun get(i: Int): V = V()\n operator fun set(i: Int, v: V) {}\n }\n\
+                    fun f(c: C, v: V) { c[1] += v\n c[2]++\n c[3] -= v }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(text);
+        db.seal_workspace();
+        let brackets = |needles: &[&str]| -> Vec<_> {
+            needles
+                .iter()
+                .map(|needle| (id, at(text, needle, 0), ReferenceKind::Operator))
+                .collect()
+        };
+        assert_eq!(
+            refs(&db, file, text, "get", 0, false),
+            brackets(&["[1]", "[2]", "[3]"])
+        );
+        assert_eq!(
+            refs(&db, file, text, "set", 0, false),
+            brackets(&["[1]", "[2]"])
+        );
+    }
+
+    /// REQ-1315: a file that calls a function only by its operator spells
+    /// the function nowhere, and a search still reads it.
+    #[test]
+    fn a_file_that_only_writes_the_operator_is_searched() {
+        let library = "package p\nclass V\noperator fun V.plus(o: V): V = o\n";
+        let user = "package q\nimport p.*\nfun f(a: V, b: V) = a + b\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_file_at("/w/p/V.kt", library, vlie_salsa::Language::Kotlin);
+        let (_, id) = db.add_file_at("/w/q/U.kt", user, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        assert_eq!(
+            refs(&db, file, library, "plus", 0, false),
+            [(id, at(user, "+", 0), ReferenceKind::Operator)]
+        );
+    }
+
     /// REQ-7431: a search reads only the files whose word filter accepts
     /// the name, so a file that never spells it resolves nothing.
     #[test]
@@ -471,7 +700,7 @@ pub(crate) mod tests {
 
     /// ADR-0679: go to definition on a Java call of a Kotlin property's
     /// setter, which kotlinc appends after the class's members, lands on
-    /// the property, and hover there shows the property.
+    /// the property, and hover there shows its Java-style declaration.
     #[test]
     fn definition_on_a_java_setter_call_lands_on_the_kotlin_property() {
         let kt = "package p\nclass Box {\n  fun clear() {}\n  var size: Int = 0\n}";
@@ -491,7 +720,7 @@ pub(crate) mod tests {
         );
         let hover = crate::hover(db.db(), java_file, at(java, "setSize", 0)).unwrap();
         assert!(
-            hover.markdown.contains("var size: Int"),
+            hover.markdown.contains("void setSize(int"),
             "{}",
             hover.markdown
         );
@@ -614,6 +843,48 @@ pub(crate) mod tests {
             refs(&db, file, text, "run", 1, false),
             [(id, at(text, "run", 3), ReferenceKind::Read)]
         );
+    }
+
+    #[test]
+    fn property_override_references_include_interface_and_child() {
+        let kt = "interface Named { val name: String }\nclass User(override val name: String) : Named\nfun show(n: Named) = n.name\nfun showUser(u: User) = u.name";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(kt);
+        db.seal_workspace();
+        let expected = [2, 3].map(|n| (id, at(kt, "name", n), ReferenceKind::Read));
+        for declaration in [0, 1] {
+            assert_eq!(refs(&db, file, kt, "name", declaration, false), expected);
+        }
+    }
+
+    #[test]
+    fn property_override_references_include_siblings_and_java_accessors() {
+        let java = "package p; public interface Named { String getName(); }";
+        let kt = "package p\ninterface Other { val name: String }\nclass User(override val name: String) : Named, Other\nclass Peer(override val name: String) : Other\nfun a(n: Named) = n.name\nfun b(n: Other) = n.name\nfun c(n: User) = n.name\nfun d(n: Peer) = n.name";
+        let mut db = TestDb::new();
+        let (java_file, _) = db.add_java(java);
+        let (file, id) = db.add_kotlin(kt);
+        db.seal_workspace();
+        let expected = [3, 4, 5, 6].map(|n| (id, at(kt, "name", n), ReferenceKind::Read));
+        assert_eq!(refs(&db, file, kt, "name", 1, false), expected);
+        assert_eq!(refs(&db, java_file, java, "getName", 0, false), expected);
+    }
+
+    #[test]
+    fn property_override_references_include_anonymous_members() {
+        let kt = "package p\ninterface Named { val name: String }\nfun make() = object : Named { override val name = \"x\"; fun read() = name }";
+        let java = "package p; class J { Named make() { return new Named() { public String getName() { return \"x\"; } String read() { return getName(); } }; } }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(kt);
+        let (java_file, java_id) = db.add_java(java);
+        db.seal_workspace();
+        let expected = [
+            (id, at(kt, "name", 2), ReferenceKind::Read),
+            (java_id, at(java, "getName", 1), ReferenceKind::Read),
+        ];
+        assert_eq!(refs(&db, file, kt, "name", 0, false), expected);
+        assert_eq!(refs(&db, file, kt, "name", 1, false), expected);
+        assert_eq!(refs(&db, java_file, java, "getName", 0, false), expected);
     }
 
     /// Two compilation views of one source file report a reference once.

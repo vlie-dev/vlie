@@ -1,45 +1,51 @@
 # Vlie for Visual Studio Code
 
-The Visual Studio Code extension for [Vlie](https://github.com/vlie-dev/vlie), a
-language server that formats, lints, analyzes, navigates and refactors Java
-and Kotlin without running a JVM. The extension starts `vlie lsp` and
-connects the editor to it.
+The Visual Studio Code extension for
+[Vlie](https://github.com/vlie-dev/vlie), a language server that
+formats, lints, analyzes, navigates and refactors Java and Kotlin
+without running a JVM. The extension starts `vlie lsp` and connects the
+editor to it. Platform packages bundle both `vlie` and `vlied`. If you
+set `vlie.server.path` or use `PATH`, keep the matching `vlied` beside
+the `vlie` executable.
 
-It lives in `editors/vscode/` of the `vlie` repository, and its design is in
-the repository's record: [SPC-0882](../../project/specs/SPC-0882-extension.md)
-and [SPC-0884](../../project/specs/SPC-0884-packaging-and-release.md). The
-extension starts the server and shows its state. Platform packages are attached
-to [GitHub Releases](https://github.com/vlie-dev/vlie/releases); the extension
-isn't in the Visual Studio Marketplace or Open VSX yet. The Alpine packages
-haven't been verified in Dev Containers yet.
+It lives in `editors/vscode/` of the `vlie` repository, and its design
+is in the repository's record:
+[SPC-0882](../../project/specs/SPC-0882-extension.md) and
+[SPC-0884](../../project/specs/SPC-0884-packaging-and-release.md). The
+extension starts the server and shows its state. Platform packages are
+attached to
+[GitHub Releases](https://github.com/vlie-dev/vlie/releases); the
+extension isn't in the Visual Studio Marketplace or Open VSX yet. The
+Alpine packages haven't been verified in Dev Containers yet.
 
 ## Building
 
-You need Node.js 22.18 or later, which runs the TypeScript scripts directly.
-With [mise](https://mise.jdx.dev), `mise install` installs the Node.js this
-repository pins, and `mise run ci` runs every check a pull request needs.
-Without mise, install the dependencies and build:
+You need Node.js 22.18 or later, which runs the TypeScript scripts
+directly. With [mise](https://mise.jdx.dev), `mise install` installs the
+Node.js this repository pins, and `mise run ci` runs every check a pull
+request needs. Without mise, install the dependencies and build:
 
 ```sh
 npm ci
 npm run build
 ```
 
-The unit tests run with `npm test`. The integration tests download
-VS Code 1.91.0 into `.vscode-test/` and run the extension against a stub
+The unit tests run with `npm test`. The integration tests download VS
+Code 1.91.0 into `.vscode-test/` and run the extension against a stub
 server:
 
 ```sh
 npm run test:integration
 ```
 
-The Java and Kotlin grammars and language configurations in `syntaxes/` and
-`language-configuration/` are generated from the repository's
-[`grammars/`](../../grammars/README.md). Don't edit them by hand; regenerate
-them with `mise run assets`.
+The Java and Kotlin grammars and language configurations in `syntaxes/`
+and `language-configuration/` are generated from the repository's
+[`grammars/`](../../grammars/README.md). Don't edit them by hand;
+regenerate them with `mise run assets`.
 
-The server's settings are declared from `schema/settings.schema.json`. To
-record the schema of a newer server and declare its settings again, run:
+The server's settings are declared from `schema/settings.schema.json`.
+To record the schema of a newer server and declare its settings again,
+run:
 
 ```sh
 npm run settings -- --server <path to vlie>
@@ -52,6 +58,7 @@ eight archives and its `SHA256SUMS` in one directory and run:
 npm run package -- --assets <directory>
 ```
 
-The packages land in `out/`, one per platform with the matching server inside.
+The packages land in `out/`, one per platform with both matching
+executables inside.
 
 Licensed under the [Apache License, Version 2.0](LICENSE).

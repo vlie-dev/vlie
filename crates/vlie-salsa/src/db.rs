@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicU8, Ordering};
 use dashmap::DashMap;
 use parking_lot::Mutex;
 use salsa::{Database, Setter};
+use smol_str::SmolStr;
 use vlie_common::FileId;
 
 use crate::{
@@ -35,6 +36,7 @@ pub struct VlieDatabase {
     files: Arc<DashMap<FileId, FileSlot>>,
     availability: Arc<AtomicU8>,
     parse_cache: Arc<IncrementalParseCache>,
+    full_parse_observations: Arc<crate::FullParseObservations>,
     /// The handles of the singleton inputs, which every database built by
     /// [`VlieDatabase::from_storage`] has.
     handles: Option<Handles>,
@@ -76,8 +78,8 @@ struct Handles {
     compiler_options: Option<CompilerOptions>,
     #[returns(copy)]
     external_diagnostics: Option<crate::ExternalDiagnostics>,
-    #[returns(copy)]
-    diagnostics_config: Option<DiagnosticsConfig>,
+    #[returns(ref)]
+    diagnostics_configs: Vec<(SmolStr, DiagnosticsConfig)>,
     #[returns(copy)]
     extension_set: Option<crate::ExtensionSet>,
     #[returns(copy)]
@@ -100,6 +102,11 @@ impl VlieDatabase {
                 }
             }
         }))))
+    }
+
+    /// Install a deterministic parse-duration measurement before parsing, for tests.
+    pub fn set_parse_observations(&mut self, observations: crate::FullParseObservations) {
+        self.full_parse_observations = Arc::new(observations);
     }
 
     /// A database that counts in `validated` each memo Salsa confirms
@@ -126,11 +133,26 @@ impl VlieDatabase {
             files: Arc::new(DashMap::new()),
             availability: Arc::new(AtomicU8::new(AvailabilityLevel::Lexical as u8)),
             parse_cache: Arc::new(IncrementalParseCache::new()),
+            full_parse_observations: Arc::new(crate::FullParseObservations::default()),
             handles: None,
         };
         let handles = Handles::builder(
-            None, None, None, None, None, None, None, None, None, None, None, None, None, None,
-            None, None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Vec::new(),
+            None,
+            None,
         )
         .durability(salsa::Durability::HIGH)
         .new(&db);
@@ -185,6 +207,7 @@ impl VlieDatabase {
 
     pub fn remove_file(&mut self, id: &FileId) {
         self.files.remove(id);
+        self.full_parse_observations.remove(*id);
     }
 
     /// Advance availability to `level`. Ignores the call if `level` is below the current value.
@@ -411,18 +434,31 @@ impl VlieDatabase {
         }
     }
 
-    /// Returns the stored diagnostics-configuration input handle, if one has been set.
+    /// The fallback diagnostic configuration, also used by single-project CLI callers.
     pub fn diagnostics_config(&self) -> Option<DiagnosticsConfig> {
-        self.handles()?.diagnostics_config(self)
+        self.diagnostics_configs()
+            .first()
+            .map(|(_, config)| *config)
     }
 
-    /// Store the diagnostics-configuration input handle in the database.
+    /// The folder configurations in workspace order, with the first as fallback.
+    pub fn diagnostics_configs(&self) -> &[(SmolStr, DiagnosticsConfig)] {
+        self.handles()
+            .map_or(&[], |handles| handles.diagnostics_configs(self))
+    }
+
+    /// Install one configuration for a single-project analysis.
     pub fn set_diagnostics_config(&mut self, config: DiagnosticsConfig) {
+        self.set_diagnostics_configs(vec![(SmolStr::default(), config)]);
+    }
+
+    /// Replace the ordered folder configuration handles, keyed by canonical logical paths.
+    pub fn set_diagnostics_configs(&mut self, configs: Vec<(SmolStr, DiagnosticsConfig)>) {
         if let Some(handles) = self.handles() {
             handles
-                .set_diagnostics_config(self)
+                .set_diagnostics_configs(self)
                 .with_durability(salsa::Durability::HIGH)
-                .to(Some(config));
+                .to(configs);
         }
     }
 
@@ -473,6 +509,10 @@ impl crate::Db for VlieDatabase {
         VlieDatabase::lookup_file(self, id)
     }
 
+    fn full_parse_observations(&self) -> &crate::FullParseObservations {
+        &self.full_parse_observations
+    }
+
     fn availability(&self) -> AvailabilityLevel {
         AvailabilityLevel::from_u8(self.availability.load(Ordering::Acquire))
     }
@@ -494,7 +534,7 @@ impl crate::Db for VlieDatabase {
     }
 
     fn remove_file(&mut self, id: &FileId) {
-        self.files.remove(id);
+        VlieDatabase::remove_file(self, id);
     }
 
     fn workspace(&self) -> Option<Workspace> {
@@ -593,8 +633,8 @@ impl crate::Db for VlieDatabase {
         VlieDatabase::set_external_diagnostics(self, diagnostics);
     }
 
-    fn diagnostics_config(&self) -> Option<DiagnosticsConfig> {
-        VlieDatabase::diagnostics_config(self)
+    fn diagnostics_configs(&self) -> &[(SmolStr, DiagnosticsConfig)] {
+        VlieDatabase::diagnostics_configs(self)
     }
 
     fn set_diagnostics_config(&mut self, config: DiagnosticsConfig) {
@@ -625,6 +665,7 @@ impl Clone for VlieDatabase {
             files: Arc::clone(&self.files),
             availability: Arc::clone(&self.availability),
             parse_cache: Arc::clone(&self.parse_cache),
+            full_parse_observations: Arc::clone(&self.full_parse_observations),
             handles: self.handles,
         }
     }

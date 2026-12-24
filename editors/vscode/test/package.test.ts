@@ -21,6 +21,7 @@ import {
   SERVER_NOTICES,
   archiveName,
   binaryName,
+  engineName,
   packageVersion,
 } from "../scripts/release-assets.ts";
 
@@ -60,7 +61,7 @@ describe("VS Code package version metadata", () => {
 });
 
 describe("npm run package (REQ-0950, REQ-0954, REQ-0965)", () => {
-  it("builds one package per target, each holding that target's binary and notices", ({
+  it("builds one package per target, each holding that target's pair and notices", ({
     onTestFinished,
   }) => {
     const version = manifest.vlieVersion.includes("-") ? manifest.vlieVersion : "0.0.2-pre-alpha";
@@ -94,7 +95,9 @@ describe("npm run package (REQ-0950, REQ-0954, REQ-0965)", () => {
       const exe = binaryName(platform);
       writeFileSync(join(stage, exe), `server for ${platform}\n`);
       writeFileSync(join(stage, SERVER_NOTICES), `notices for ${platform}\n`);
-      const entries = [exe, SERVER_NOTICES];
+      const engine = engineName(platform);
+      writeFileSync(join(stage, engine), `engine for ${platform}\n`);
+      const entries = [exe, engine, SERVER_NOTICES];
       const name = archiveName(version, platform);
       const archive = join(assets, name);
       if (name.endsWith(".zip")) {
@@ -123,6 +126,7 @@ describe("npm run package (REQ-0950, REQ-0954, REQ-0965)", () => {
       expect(manifest).toContain("Microsoft.VisualStudio.Code.PreRelease");
       expect(JSON.parse(read("extension/package.json"))).toMatchObject({ vlieVersion: version });
       expect(read(`extension/server/${binaryName(platform)}`)).toBe(`server for ${platform}\n`);
+      expect(read(`extension/server/${engineName(platform)}`)).toBe(`engine for ${platform}\n`);
       expect(read(`extension/server/${SERVER_NOTICES}`)).toBe(`notices for ${platform}\n`);
     }
     expect(existsSync(join(editor, "server"))).toBe(false);

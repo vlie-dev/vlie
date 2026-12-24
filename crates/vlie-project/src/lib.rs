@@ -18,6 +18,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | A folder needs a first sync exactly while it holds a Maven or Gradle descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
 
+mod cache_identity;
 pub mod config;
 pub mod convention;
 pub mod detector;
@@ -27,6 +28,9 @@ pub mod sync;
 pub mod trust;
 pub mod wrapper;
 
+pub use cache_identity::{
+    jdk_identity, load_workspace_model_fingerprint, workspace_model_fingerprint,
+};
 pub use config::{
     AnalysisSection, CONFIG_FILE_NAME, Config, ConfigError, ExtensionsSection, LintSection,
     ProjectSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, find_config_file, load, load_from,
@@ -43,11 +47,12 @@ pub use resolve::{
     resolve_classpath,
 };
 pub use sync::{
-    BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig, CompilerOutput,
-    FailedBuild, JavaModulePlacement, ModelSyncOutcome, ModelViolation, ModuleConfig,
-    ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError, SyncOptions,
-    collect_build_file_hashes, ensure_model_current, load_project_config, needs_first_sync,
-    selected_jdk_in, sync, sync_gradle, sync_maven, untrusted_refusal, write_project_config,
+    BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
+    CompilerOutput, FailedBuild, Freshness, JavaModulePlacement, ModelSyncOutcome, ModelViolation,
+    ModuleConfig, ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError,
+    SyncOptions, check_model, collect_build_file_hashes, ensure_model_current, load_project_config,
+    model_freshness, needs_first_sync, selected_jdk_in, stale_anchors, sync, sync_gradle,
+    sync_maven, untrusted_refusal, write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

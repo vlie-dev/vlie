@@ -18,6 +18,8 @@ use vlie_def::persist::PerFileIndex;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
+use crate::spelling::operator_functions;
+
 impl ArchivedWordFilter {
     fn may_contain(&self, word: &str) -> bool {
         !self.bits.len().is_power_of_two()
@@ -108,35 +110,66 @@ fn positions(word: &str, len: usize) -> impl Iterator<Item = usize> {
 ///
 /// Every token spelled like an identifier goes in, keywords included, so a
 /// Kotlin soft keyword used as a name, such as `value`, is never omitted.
-/// A short Kotlin string-template token contributes its identifier.
+/// A short Kotlin string-template token contributes its identifier, and a
+/// Kotlin operator the names of the functions it can call by convention
+/// ([`operator_functions`]).
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
     if let Some(filter) = vlie_def::persist::stored::<WordFilterIndex>(db, file) {
         return filter;
     }
-    let content = file.content(db);
-    let lexed = match file.language(db) {
+    Arc::new(WordFilter::new(words(file.content(db), file.language(db))))
+}
+
+/// Every name `content` spells in `language`, repeats included, without its
+/// backticks, the functions each Kotlin operator can call by convention, and
+/// no name for a language Vlie doesn't analyze.
+fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
+    let mut words = Vec::new();
+    for_each_token(content, language, |kind, text| {
+        words.extend(spelled_name(kind, text));
+        if language.is_kotlin() {
+            words.extend(operator_functions(kind).iter().map(|name| name.as_str()));
+        }
+    });
+    words
+}
+
+/// Visit the kind and text of each token of `content` in `language`, and of
+/// none for a language Vlie doesn't analyze.
+pub(crate) fn for_each_token<'c>(
+    content: &'c str,
+    language: vlie_salsa::Language,
+    mut visit: impl FnMut(SyntaxKind, &'c str),
+) {
+    let lexed = match language {
         vlie_salsa::Language::Java => vlie_parser::lexer::java::token_stream(content),
         vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript => {
             vlie_parser::lexer::kotlin::token_stream(content)
         }
-        _ => return Arc::new(WordFilter::new(std::iter::empty())),
+        _ => return,
     };
     let mut end = 0usize;
-    let words = lexed.tokens.iter().filter_map(|token| {
+    for token in &lexed.tokens {
         let start = end;
         // A token's length is a byte count of the text it came from.
         end = start.saturating_add(token.len as usize);
-        let text = content.get(start..end)?;
-        if token.kind == SyntaxKind::STRING_REF {
-            return Some(vlie_parser::lexer::kotlin_literal::kotlin_string_ref_name(
-                text,
-            ));
+        if let Some(text) = content.get(start..end) {
+            visit(token.kind, text);
         }
-        let word = text.trim_matches('`');
-        is_identifier_like(word).then_some(word)
-    });
-    Arc::new(WordFilter::new(words))
+    }
+}
+
+/// The name a token spells: an identifier's or a keyword's own text without
+/// backticks, and the one a short Kotlin string-template entry reads.
+pub(crate) fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
+    if kind == SyntaxKind::STRING_REF {
+        return Some(vlie_parser::lexer::kotlin_literal::kotlin_string_ref_name(
+            text,
+        ));
+    }
+    let word = text.trim_matches('`');
+    is_identifier_like(word).then_some(word)
 }
 
 /// Whether `text` could name a declaration: it starts with a letter, `_` or
@@ -152,8 +185,9 @@ pub struct WordFilterIndex;
 
 impl PerFileIndex for WordFilterIndex {
     const TABLE: Table = Table::WordIndex;
-    /// Includes the identifiers of short Kotlin string-template entries.
-    const FORMAT_VERSION: u32 = 3;
+    /// 3 includes the identifiers of short Kotlin string-template entries.
+    /// 4 includes the functions Kotlin operators call by convention.
+    const FORMAT_VERSION: u32 = 4;
     type Value = WordFilter;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
@@ -177,6 +211,20 @@ mod tests {
         for word in ["A", "value", "Int", "odd name", "class", "fun"] {
             assert!(filter.may_contain(word), "{word} must be accepted");
         }
+    }
+
+    /// REQ-1315: a Kotlin file refers to a function through its operator, so
+    /// the filter accepts the function's name, and a Java file doesn't.
+    #[test]
+    fn a_kotlin_operator_spells_the_functions_it_calls() {
+        let (db, file) = TestDb::single_kotlin("fun f(a: A, b: A) { a += b; a[1]; a !in b }");
+        let filter = file_word_filter(db.db(), file);
+        for word in ["plus", "plusAssign", "get", "set", "contains"] {
+            assert!(filter.may_contain(word), "{word} must be accepted");
+        }
+        let java = "class A { int f(int[] a) { a[0] += 1; return a[1]; } }";
+        let (db, file) = TestDb::single_java(java);
+        assert!(!file_word_filter(db.db(), file).may_contain("plusAssign"));
     }
 
     /// A filter of a few hundred words rejects all but about one in a

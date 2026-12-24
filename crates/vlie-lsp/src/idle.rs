@@ -206,7 +206,8 @@ fn activity(state: &mut ServerState, method: &str) {
 /// Size every LRU-bounded query for the configuration in force, at index
 /// install and after a `.vlie.toml` change.
 pub(crate) fn size_memos(state: &mut ServerState) {
-    let analysis = state.project_config.as_ref().map(|config| &config.analysis);
+    let analysis = state.project_config().map(|config| config.analysis.clone());
+    let analysis = analysis.as_ref();
     state.idle.budget = budget(analysis.and_then(|a| a.memo_scale));
     let limit = analysis
         .and_then(|a| a.memory_limit)
@@ -328,11 +329,8 @@ pub(crate) fn flush(state: &mut ServerState) {
 /// intern tables and fixpoint memos Salsa never evicts. The file ids, the
 /// VFS and the open documents stay, so a request answers as before.
 ///
-/// The server holds one input handle outside the database, the diagnostic
-/// configuration, which names an input of the old database, so it is made
-/// again in the new one; every other id the server keeps is a [`FileId`],
-/// which the rebuild keeps, and interned values borrow the database, so
-/// none outlives it.
+/// Folder diagnostic configurations are copied with the other inputs;
+/// the server keeps only owned configuration data and file IDs.
 pub(crate) fn rebuild(state: &mut ServerState) {
     rebuild_into(state, VlieDatabase::new());
 }
@@ -341,15 +339,6 @@ pub(crate) fn rebuild(state: &mut ServerState) {
 fn rebuild_into(state: &mut ServerState, fresh: VlieDatabase) {
     state.db = state.db.rebuild_into(fresh);
     set_capacities(&mut state.db, state.idle.budget, state.idle.diet_trees);
-    let config = state
-        .delivery
-        .config
-        .and(state.project_config.as_ref())
-        .map(|config| state.diagnostics_config(config));
-    match config {
-        Some(config) => state.install_diagnostics_config(config),
-        None => state.delivery.set_config(None),
-    }
 }
 
 /// The loopback event the ticker sends each second.
@@ -391,7 +380,7 @@ pub fn register(router: &mut Router<ServerState>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
 
     use gen_lsp_types::{DidOpenTextDocumentParams, TextDocumentItem};
@@ -434,11 +423,11 @@ mod tests {
     }
 
     /// The query events a database with logs recorded.
-    type Logs = Arc<Mutex<Option<Vec<String>>>>;
+    pub(crate) type Logs = Arc<Mutex<Option<Vec<String>>>>;
 
     /// Give `state` a database that logs the queries it runs, with the
     /// same inputs, and return its log.
-    fn log_queries(state: &mut ServerState) -> Logs {
+    pub(crate) fn log_queries(state: &mut ServerState) -> Logs {
         let logs: Logs = Arc::new(Mutex::new(Some(Vec::new())));
         rebuild_into(state, VlieDatabase::with_logs(logs.clone()));
         logs
@@ -449,7 +438,7 @@ mod tests {
     /// drops the value and keeps the dependencies, so a recomputed parse is
     /// what shows the value went. The log is the test's own database's,
     /// so a test running beside it parses nothing into it.
-    fn full_parses(logs: &Logs) -> usize {
+    pub(crate) fn full_parses(logs: &Logs) -> usize {
         let mut guard = logs.lock();
         let ran = guard.replace(Vec::new()).unwrap();
         ran.iter()
@@ -535,7 +524,8 @@ mod tests {
             "[analysis]\ndiet_trees = 1\nmemo_scale = 3\nmemory_limit = 0\n",
         )
         .unwrap();
-        assert!(state.apply_project_config(root.path()));
+        state.roots = vec![root.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
         assert_eq!(state.idle.memory_limit, 0);
         assert_eq!(state.idle.budget, budget(Some(3)));
         flush(&mut state);
@@ -582,30 +572,25 @@ mod tests {
         assert_eq!(&**source.content(&state.db), SOURCES[1].1);
     }
 
-    /// ADR-0871: the diagnostic configuration the server keeps outside the
-    /// database is an input of the rebuilt one afterwards, so a request
-    /// after a rebuild reads it from the database it runs on.
+    /// The diagnostic configurations remain available in the rebuilt database.
     #[tokio::test]
     async fn a_rebuild_makes_the_diagnostic_configuration_again() {
         let mut state = ServerState::for_test();
         let root = tempfile::TempDir::new().unwrap();
-        assert!(state.apply_project_config(root.path()));
-        let before = state.delivery.config.unwrap();
+        state.roots = vec![root.path().to_path_buf()];
+        assert!(state.reload_project_configs(|_| true));
+        let before = state.db.diagnostics_config().unwrap();
         let enabled = before.lint_enabled(&state.db);
         let disabled = before.disabled_rules(&state.db).clone();
         rebuild(&mut state);
         // The old handle names an input the new database doesn't hold, so
         // reading it there fails; the new one reads as the old one did.
         let after = state
-            .delivery
-            .config
+            .db
+            .diagnostics_config()
             .expect("the configuration was dropped");
         assert_eq!(after.lint_enabled(&state.db), enabled);
         assert_eq!(after.disabled_rules(&state.db), &disabled);
-        assert!(
-            state.db.diagnostics_config() == Some(after),
-            "the rebuilt database's checks read another configuration"
-        );
     }
 
     /// A rebuild that leaves the server over its limit is not repeated each
@@ -653,7 +638,8 @@ mod tests {
                 format!("[analysis]\nmemory_limit = {limit}\n"),
             )
             .unwrap();
-            assert!(state.apply_project_config(root.path()));
+            state.roots = vec![root.path().to_path_buf()];
+            assert!(state.reload_project_configs(|_| true));
             state.idle.active(Instant::now());
             let later = state.idle.quiet_since + FLUSH_AFTER;
             assert_eq!(tick(&mut state, later), Some(Action::Flush));
