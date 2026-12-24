@@ -2,7 +2,7 @@
 id: SPC-1720
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states: [REQ-6601, REQ-6602, REQ-6603]
 ---
 
@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                 |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                              |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                         |
-| Gold fixtures     | `38` (`K21001`: 14, `K21002`: 14, both: 7, `K21003`: 7, clean: 10)                                                       |
+| Gold fixtures     | `39` (`K21001`: 14, `K21002`: 14, both: 7, `K21003`: 7, clean: 10)                                                       |
 | Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`) |
 
 ## Scope

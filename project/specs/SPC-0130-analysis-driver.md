@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-1075,
@@ -131,7 +131,7 @@ The returned vector always follows caller order. `diagnostics_for` calls `diagno
 - **Subtype instrumentation in worker threads**. Subtype checks record an aggregate count with one relaxed atomic increment per entry, using constant space across all workers (`SPC-0830`).
 - **LRU memo-capacity scaling**: Salsa LRU memo capacities scale with pool worker count (`vlie_analysis::set_memo_capacity(&mut db, jobs.threads, memo_scale)` in `src/lib.rs`, `SPC-0120`) so concurrent workers do not evict each other's hot entries and turn memo hits into re-parses.
 - **Separate bounded I/O prefetch pool and worker ceiling (`REQ-7385`, `REQ-3121`)**: Classpath archive prefetch (`vlie_stubs::prefetch_archives` in `src/lib.rs` for `vlie check`, and `Prefetch::replace` in `crates/vlie-lsp/src/server.rs` for the language server) runs on its own bounded I/O pool (`vlie-prefetch-{i}`, at most `min(4, jobs)` threads) rather than inside the CPU analysis pool so blocking disk and archive I/O never stalls CPU workers. Together, a `vlie check` run creates at most `jobs` CPU-bound analysis threads (`vlie-analysis-{i}`) plus at most `min(4, jobs)` separate I/O prefetch threads (`SPC-0740`). A new archive list is handed to the workers already alive, so reloads never add threads beyond the cap.
-- **Worker stack size and depth budget**: `vlie_common::depth::enter` maintains one shared thread-local `DepthGuard` counter (`MAX_DEPTH = 2_000`) across nested stages (parser, HIR lowering, CFG builder) rather than per-walk counters, because Salsa queries nest stages on the same thread and independent counters could overflow the shared stack; `DepthGuard::drop` restores depth on both normal return and unwind so caught panics never shrink the thread's budget. Every thread running analysis (`src/main.rs`, `vlie-analysis/src/driver.rs`, `vlie-lsp/src/executor.rs::analysis_runtime`, `vlie-corpus`) reserves `vlie_common::depth::stack_size` (default `256 MiB` lazily committed virtual address space — for example, 4 GiB reserved across 16 workers — configurable via `VLIE_STACK_SIZE` in `64..=4096 MiB`) because 2,000 nested frames in debug builds exceed a default 2 MiB thread stack, ensuring a file that succeeds serially does not stack-overflow on a worker (`REQ-7397`, `REQ-9889`).
+- **Worker stack size and depth budget**: `vlie_common::depth::enter` maintains one shared thread-local `DepthGuard` counter (`MAX_DEPTH = 2_000`) across recursive walks on a thread, including parsing and HIR lowering. The counter bounds the combined depth of stages nested through Salsa queries; `DepthGuard::drop` restores depth on both normal return and unwind so caught panics never shrink the thread's budget. Every thread running analysis (`src/main.rs`, `vlie-analysis/src/driver.rs`, `vlie-lsp/src/executor.rs::analysis_runtime`, `vlie-corpus`) reserves `vlie_common::depth::stack_size` (default `256 MiB` lazily committed virtual address space — for example, 4 GiB reserved across 16 workers — configurable via `VLIE_STACK_SIZE` in `64..=4096 MiB`) because 2,000 nested frames in debug builds exceed a default 2 MiB thread stack, ensuring a file that succeeds serially does not stack-overflow on a worker (`REQ-7397`, `REQ-9889`).
 
 ### Cancellation and server-mode requeueing
 
