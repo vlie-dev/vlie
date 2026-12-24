@@ -12,36 +12,141 @@ use crate::context::InferenceContext;
 
 use super::call::{ReceiverCall, SelectionLookup};
 use super::implicit_it::ImplicitIt;
+use super::java_property::{Getters, JavaProperty};
 use super::kotlin_call::{ArityFallback, type_receiver_call};
 
-/// The type of `call` as a call of a property `receiver` has: a member
-/// property's value invoked with the call's arguments. `None` when the
-/// receiver has no such property that the call can access, or its value
-/// doesn't take them.
+/// The type of `call` as a call of a property `receiver` has: the value of a
+/// member property, or of the property of a Java getter, invoked with the
+/// call's arguments. `None` when the receiver has no such property that the
+/// call can access, or its value doesn't take them.
 pub(super) fn member_property_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
 ) -> Option<InferTy<'db>> {
-    // An extension in scope answers before a member the call can't reach.
-    if super::resolve::kotlin_property_hidden(ctx, receiver, call.method_name) {
+    // The property of a Java getter, or else an extension in scope, answers
+    // before a member the call can't reach.
+    if !super::resolve::kotlin_property_hidden(ctx, receiver, call.method_name)
+        && let Some((property, mut ty)) =
+            super::receivers::member_property(ctx, receiver, call.method_name)
+    {
+        if let ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } = property
+        {
+            ty = super::resolve::member_callee_cast(ctx, call.expr_id, owner, member_index, ty);
+        }
+        let result = value_call(ctx, call, ty)?;
+        record_property(ctx, call, &property);
+        return Some(result);
+    }
+    if let vlie_hir::Expr::Call {
+        receiver: Some(qualifier),
+        ..
+    } = &ctx.bwsm.body.exprs[call.expr_id]
+        && ctx.in_progress.is_type_name(*qualifier)
+    {
         return None;
     }
-    let (property, mut ty) = super::receivers::member_property(ctx, receiver, call.method_name)?;
-    if let ResolvedName::Member {
-        owner,
-        member_index,
-    }
-    | ResolvedName::Extension {
-        receiver: owner,
-        member_index,
-    } = property
-    {
-        ty = super::resolve::member_callee_cast(ctx, call.expr_id, owner, member_index, ty);
-    }
-    let result = value_call(ctx, call, ty)?;
-    record_property(ctx, call, &property);
+    java_property_call(ctx, call, receiver)
+}
+
+/// The type of `call` as a call of the value of the property a Java getter
+/// gives `receiver`: `r.callback(1)` calls what `getCallback()` returns.
+/// `None` when no getter the call can access gives the name, or its value
+/// doesn't take the arguments.
+pub(super) fn java_property_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> Option<InferTy<'db>> {
+    let property = accessible_property(ctx, call, receiver)?;
+    property_value_call(ctx, call, &property)
+}
+
+/// The property the callee of `call` names that a Java getter the call can
+/// access gives `receiver`.
+fn accessible_property<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+) -> Option<JavaProperty<'db>> {
+    super::java_property::find(
+        ctx,
+        call.expr_id,
+        receiver,
+        call.method_name,
+        Getters::Accessible,
+    )
+}
+
+/// The type of `call` as a call of the value of `property`.
+fn property_value_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    property: &JavaProperty<'db>,
+) -> Option<InferTy<'db>> {
+    let result = value_call(ctx, call, property.ty(ctx))?;
+    super::java_property::call_value(ctx, call.expr_id, property);
     Some(result)
+}
+
+/// The type of the bare `call` as a call of the value of the property a Java
+/// getter gives an implicit receiver, where that comes before `callees`, the
+/// functions of the name. A value that is a function, or whose class has an
+/// `invoke` that takes the arguments, comes before a function declared
+/// further out than the receiver.
+/// One only an extension `invoke` calls comes after every function that takes
+/// the arguments.
+pub(super) fn bare_java_property_call<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    callees: &super::bare_call::Callees<'db>,
+) -> Option<InferTy<'db>> {
+    let taken = callees.applicable && !callees.names.is_empty();
+    let receivers = if taken {
+        super::bare_call::receivers_before(ctx, call.expr_id, &callees.names)
+    } else {
+        super::receivers::implicit_receivers(ctx, call.expr_id)
+    };
+    receivers.into_iter().find_map(|receiver| {
+        let property = accessible_property(ctx, call, receiver)?;
+        if taken && !invokes_itself(ctx, call, property.ty(ctx)) {
+            return None;
+        }
+        property_value_call(ctx, call, &property)
+    })
+}
+
+/// Whether a value of type `value` is a function or has an `invoke` of its
+/// own that takes the arguments of `call`.
+fn invokes_itself<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    value: Type<'db>,
+) -> bool {
+    if matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
+        return true;
+    }
+    super::receivers::member_classes(ctx, value)
+        .into_iter()
+        .filter_map(|class| SelectionLookup::at_site(ctx, call, class))
+        .flat_map(|lookup| {
+            super::kotlin_call::receiver_members(
+                ctx,
+                lookup.tid,
+                &lookup.receiver_args,
+                lookup.written,
+                &lookup.supers,
+                ConventionName::Invoke.as_str(),
+            )
+        })
+        .any(|invoke| super::bare_call::takes_arguments(ctx, call, invoke.candidate))
 }
 
 /// The type of `call` as a call of an extension property of `receiver`, or

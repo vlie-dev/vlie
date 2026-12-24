@@ -86,7 +86,9 @@ off silences no compiler-parity diagnostic.
    `overload::maybe_emit_platform_coercion`).
 3. **`val` or local initializer**: an explicit `NotNull` declared type
    initialized from an expression with `Nullability::Unknown`
-   (`walk/flow.rs`, `let_binding_type`).
+   (`walk/flow.rs`, `let_binding_type`). A platform type of a class the
+   declared type doesn't take, `String!` for `Int`, is a mismatch
+   (`K08001`) and not a coercion.
 4. **Plain `var` reassignment**: an `Expr::Assign` targeting a local
    binding whose declared type is `NotNull` with a value of
    `Nullability::Unknown` (`walk/expr.rs`,

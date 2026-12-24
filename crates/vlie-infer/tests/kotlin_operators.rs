@@ -544,3 +544,98 @@ fn a_delegated_property_selects_its_extension_accessor() {
         ["operator fun D.getValue(t: Any?, p: Any) = 1"]
     );
 }
+
+/// What the last write in `kotlin`, whose target is spelled `target`, does to
+/// a property of the Java class in `java`: the operator a compound assignment
+/// selects, the setter it calls with that setter's class, and the codes its
+/// body reports.
+fn java_property_write(
+    java: &str,
+    kotlin: &str,
+    target: &str,
+) -> (
+    Option<vlie_hir::CompoundAssignOperator>,
+    Option<String>,
+    Vec<vlie_common::DiagnosticKind>,
+) {
+    let mut db = TestDb::new();
+    let nullable = "package org.jetbrains.annotations;\npublic @interface Nullable {}\n";
+    let annotation = "src/org/jetbrains/annotations/Nullable.java";
+    db.add_file_at(annotation, nullable, vlie_salsa::Language::Java);
+    // The test database has no JDK, and a getter whose type is unresolved
+    // pairs with any setter.
+    let integer = "package java.lang;\npublic final class Integer {}\n";
+    db.add_file_at(
+        "src/java/lang/Integer.java",
+        integer,
+        vlie_salsa::Language::Java,
+    );
+    db.add_file_at("src/p/J.java", java, vlie_salsa::Language::Java);
+    let (file, _) = db.add_file_at("src/q/F.kt", kotlin, vlie_salsa::Language::Kotlin);
+    db.seal_workspace();
+    let db = db.db();
+    let func = *vlie_hir::file_functions(db, file)
+        .last()
+        .expect("a function");
+    let body = vlie_hir::function_body(db, func);
+    let result = vlie_infer::inference(db, func);
+    let operator = body
+        .body
+        .exprs
+        .iter()
+        .find_map(|(expr, _)| result.compound_assign_operator(expr));
+    let setter = body.source_map.expr_map.iter().find_map(|(ptr, &expr)| {
+        let range: std::ops::Range<usize> = ptr.range.into();
+        let called = result.update_setter(expr)?;
+        assert_eq!(kotlin[range].trim_start(), target);
+        let DefKind::Function(called) = called.kind else {
+            panic!("`{target}` calls no function");
+        };
+        let owner = called.owner.fqn(db);
+        Some(owner.class_path.last().expect("a class name").to_string())
+    });
+    let codes = result.diagnostics.iter().map(|d| d.kind).collect();
+    (operator, setter, codes)
+}
+
+/// Where both operators of a compound assignment apply, the property of a
+/// Java getter takes the assignment operator when no setter is paired with
+/// it, and is ambiguous when one is.
+#[test]
+fn a_compound_assignment_reads_whether_a_java_property_has_a_setter() {
+    use vlie_common::DiagnosticKind;
+    use vlie_hir::CompoundAssignOperator;
+
+    let java = "package p;\npublic class J {\n\
+        public static class V { public V plus(V o) { return o; } public void plusAssign(V o) {} }\n\
+        public V getFixed() { return null; }\n\
+        public V getOpen() { return null; }\n\
+        public void setOpen(V v) {}\n}\n";
+    let write = |target: &str| {
+        let kotlin = format!("package q\nimport p.J\nfun f(j: J, b: J.V) {{ {target} += b }}\n");
+        java_property_write(java, &kotlin, target)
+    };
+    assert_eq!(
+        write("j.fixed"),
+        (Some(CompoundAssignOperator::Assign), None, vec![])
+    );
+    let (operator, _, codes) = write("j.open");
+    assert_eq!(operator, None);
+    assert_eq!(codes, [DiagnosticKind::KOverloadResolutionAmbiguity]);
+}
+
+/// A Java method that takes an `int` doesn't override one that takes an
+/// `Integer`, so the class has both setters, and the write calls the one
+/// whose parameter holds the null that the getter can return.
+#[test]
+fn a_java_setter_of_a_primitive_leaves_the_inherited_one_of_its_box() {
+    let java = "package p;\nimport org.jetbrains.annotations.Nullable;\npublic class J {\n\
+        public static class Base {\n\
+            @Nullable public Integer getCount() { return null; }\n\
+            public void setCount(Integer c) {}\n\
+        }\n\
+        public static class Sub extends Base { public void setCount(int c) {} }\n}\n";
+    let kotlin = "package q\nimport p.J\nfun f(s: J.Sub) { s.count += 1 }\n";
+    let (_, setter, _) = java_property_write(java, kotlin, "s.count");
+    assert_eq!(setter.as_deref(), Some("Base"));
+}

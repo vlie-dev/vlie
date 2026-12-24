@@ -62,30 +62,40 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### LSP surface and availability
 
-| Feature               | LSP method(s)                                                                                     | Registration level | Backing service entry point(s)                                     |
-| --------------------- | ------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------ |
-| Go to definition      | `textDocument/definition`                                                                         | `FullyParsed`      | `vlie_service::definition`, `library::library_definition`          |
-| Go to declaration     | `textDocument/declaration`                                                                        | `FullyParsed`      | `vlie_service::declaration`, `library::library_definition`         |
-| Go to type definition | `textDocument/typeDefinition`                                                                     | `FullSemantic`     | `vlie_service::type_definition`, `library_type_definition`         |
-| Go to implementation  | `textDocument/implementation`                                                                     | `FullyParsed`      | `vlie_service::implementation`, `library::library_implementations` |
-| Document symbols      | `textDocument/documentSymbol`                                                                     | `FullyParsed`      | `vlie_service::document_symbols` (`SPC-0282`)                      |
-| Workspace symbols     | `workspace/symbol`, `workspaceSymbol/resolve`                                                     | `FullyParsed`      | `vlie_service::workspace_symbols` (`SPC-0270`)                     |
-| Type hierarchy        | `textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`, `typeHierarchy/subtypes`         | `FullyParsed`      | `type_at`, `type_item`, `supertypes`, `subtypes`                   |
-| Call hierarchy        | `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`, `callHierarchy/outgoingCalls` | `FullSemantic`     | `callable_at`, `callable_item`, `incoming_calls`, `outgoing_calls` |
-| Monikers              | `textDocument/moniker`                                                                            | `FullyParsed`      | `vlie_service::moniker`, `moniker::library_moniker`                |
-| Library content       | `workspace/textDocumentContent`, `workspace/textDocumentContent/refresh`                          | `initialize` opt   | `vlie_service::library::library_document_at`, `vlie_lsp::library`  |
+| Feature               | LSP method(s)                                                                                     | Registration level | Backing service entry point(s)                                      |
+| --------------------- | ------------------------------------------------------------------------------------------------- | ------------------ | ------------------------------------------------------------------- |
+| Go to definition      | `textDocument/definition`                                                                         | `FullyParsed`      | `vlie_service::definition`, `library::library_definition`           |
+| Go to declaration     | `textDocument/declaration`                                                                        | `FullyParsed`      | `vlie_service::declaration`, `library::library_definition`          |
+| Go to type definition | `textDocument/typeDefinition`                                                                     | `FullSemantic`     | `vlie_service::type_definition`, `library_type_definition`          |
+| Go to implementation  | `textDocument/implementation`                                                                     | `FullyParsed`      | `vlie_service::implementation`, `library::library_implementations`  |
+| Document symbols      | `textDocument/documentSymbol`                                                                     | `FullyParsed`      | `vlie_service::document_symbols` (`SPC-0282`)                       |
+| Workspace symbols     | `workspace/symbol`, `workspaceSymbol/resolve`                                                     | `FullyParsed`      | `vlie_service::workspace_symbols` (`SPC-0270`)                      |
+| Type hierarchy        | `textDocument/prepareTypeHierarchy`, `typeHierarchy/supertypes`, `typeHierarchy/subtypes`         | `FullyParsed`      | `type_at`, `type_item`, `supertypes`, `subtypes`                    |
+| Call hierarchy        | `textDocument/prepareCallHierarchy`, `callHierarchy/incomingCalls`, `callHierarchy/outgoingCalls` | `FullSemantic`     | `callables_at`, `callable_item`, `incoming_calls`, `outgoing_calls` |
+| Monikers              | `textDocument/moniker`                                                                            | `FullyParsed`      | `vlie_service::moniker`, `moniker::library_moniker`                 |
+| Library content       | `workspace/textDocumentContent`, `workspace/textDocumentContent/refresh`                          | `initialize` opt   | `vlie_service::library::library_document_at`, `vlie_lsp::library`   |
 
-### Shared resolution (`vlie_service::navigation::symbol_at`)
+### Shared resolution (`vlie_service::navigation::symbols_at`)
 
-`symbol_at` returns `None` below `FullyParsed`. At `FullyParsed` it
+`symbols_at` returns no symbol below `FullyParsed`. At `FullyParsed` it
 handles declarations, imports and headers. Body expression lookup
 through inference requires `FullSemantic`.
 
-Go to definition, declaration, type definition, implementation,
-hierarchies, monikers, and find references share symbol lookup through
-`symbols_at`. The `symbol_at(db, file, offset) -> Option<DefKind<'db>>`
-entry point returns a single symbol, and definition can request overload
-candidates:
+Go to definition, declaration, implementation, document highlight, find
+references, rename and the call hierarchy share one
+`symbols_at(db, file, offset) -> Vec<DefKind<'db>>`. Go to definition
+runs the same lookup and also takes the overload candidates of a failed
+call. Type definition, the type hierarchy, hover and monikers answer for
+one symbol and read `symbol_at`, its first:
+
+- **Two symbols at one name (`REQ-9929`, `REQ-9971`)**: A name has one
+  symbol, except the target of a Kotlin `++`, `--` or compound
+  assignment that writes back to the property of a Java getter. It names
+  the getter and then the setter, because the write calls both.
+  Definition and implementation answer for each, references and
+  highlights cover the uses of either, each once, the call hierarchy
+  starts from both, and rename changes both (`SPC-0360`). A plain `=`
+  names the setter alone and a read the getter alone.
 
 - **Resolution order**: Header parameters (record components and Kotlin
   primary-constructor `val`/`var` properties), declarations
@@ -116,10 +126,11 @@ candidates:
   selects its own token, in `a+b` and `a[i]` too, and the end of a name
   before a space or a parenthesis still selects the name. Rename alone
   prefers the name (`SPC-0360`). The `by` of a delegated property is
-  selected as an operator is, and `symbol_at` returns the delegate's
-  `getValue` there (`SPC-0290`). At an operator, `symbol_at` returns the
-  function its expression calls by convention (`SPC-0290`), and
-  `name_at`, hover and monikers use the operator's range.
+  selected as an operator is, and `symbols_at` returns the delegate's
+  `getValue` there (`SPC-0290`). At an operator, `symbols_at` returns
+  the function its expression calls by convention (`SPC-0290`), the
+  first where it calls two, and `name_at`, hover and monikers use the
+  operator's range.
 - **Annotation and expression-level type-name invariants**:
   `in_annotation` handles Java annotations only:
 - `ANNOTATION` is intentionally omitted from `is_name_reference` so
@@ -163,18 +174,20 @@ candidates:
 ### Go to definition, declaration, type definition, and implementation
 
 - **Go to definition (`REQ-1332`, `REQ-1334`, `REQ-8606`, `REQ-8609`)**:
-  Resolves symbols to `Destination::Workspace` or
+  Resolves each of `symbols_at` to `Destination::Workspace` or
   `Destination::Library`. For a Java or Kotlin method or constructor
   call with no applicable or uniquely most specific overload, inference
   supplies the same-name overload candidates in scope, including
   rejected Kotlin receiver members and further visible callable layers.
   Definition returns their distinct destinations at the callee name,
-  including the class name of a creation and the constructor-delegation
-  keywords `this` and `super`. A uniquely selected method or constructor
-  returns its own declaration destination. Other symbol consumers use
-  the single resolution. Returns `LocationLink` (with
-  `originSelectionRange` from `name_at`) when the client declares
-  `linkSupport`, and plain `Location` at `focus_range` otherwise.
+  including the class name of a creation, the name after `?.` in a safe
+  call, and the constructor-delegation keywords `this` and `super`. A
+  uniquely selected method or constructor returns its own declaration
+  destination. Other symbol consumers use what `symbols_at` gives, which
+  for a call that selects no overload is its recovery candidate. Returns
+  `LocationLink` (with `originSelectionRange` from `name_at`) when the
+  client declares `linkSupport`, and plain `Location` at `focus_range`
+  otherwise.
 - **Go to declaration (`REQ-9834`)**: Checks
   `vlie_def::expect_actual::workspace_expect_actual_index(db)` by the
   declaration's `SourceLocation`; for a Kotlin `actual`, returns
@@ -264,30 +277,35 @@ candidates:
   and the default values and property accessors of any declaration. Only
   the files whose `WordFilter` matches the type's name or a workspace
   `typealias` of it are lowered.
-- **`textDocument/prepareCallHierarchy`**: Uses `callable_at` (filtering
-  to `DefKind::Function | DefKind::Constructor | DefKind::Property`) on
-  workspace files and `library_symbol_at` on library documents. The
+- **`textDocument/prepareCallHierarchy`**: Uses `callables_at`
+  (`symbols_at` filtered to
+  `DefKind::Function | DefKind::Constructor | DefKind::Property`) on
+  workspace files and `library_symbol_at` on library documents. Each
   hierarchy item retains the file's compilation-selected copy or the
   document's archive view.
 - **`callHierarchy/incomingCalls` (`REQ-9847`)**: Runs
   `find_references_in` with the view named by the item's `SymbolId` and
   includes references through every archive holding the same JVM member
-  signature. It keeps `ReferenceKind::Read` hits (including method and
-  callable references), `ReferenceKind::Operator` hits, and
-  `ReferenceKind::Write` hits for properties. It groups them by closest
-  `enclosing_declaration` (methods, constructors, fields, properties, or
-  classes with initializers), and streams via `partialResultToken` when
-  provided. Backing `incomingCalls` with `find_references_in` avoids
-  duplicating the word index plus confirmation pass and prevents a
-  second index from drifting. A call inside a Kotlin property accessor
+  signature. It keeps the uses that call the item, groups them by
+  closest `enclosing_declaration` (methods, constructors, fields,
+  properties, or classes with initializers), and streams via
+  `partialResultToken` when provided. Backing `incomingCalls` with
+  `find_references_in` avoids duplicating the word index plus
+  confirmation pass and prevents a second index from drifting. A use
+  calls a method, a constructor or a property when it reads it, a method
+  or callable reference included, a function when it is a Kotlin
+  operator that stands for it (`ReferenceKind::Operator`), and a method
+  or a property when it writes it: `j.size = 1` calls `setSize`,
+  `j.size++` calls `getSize` and `setSize`, and a write to a Kotlin
+  property calls the property. A call inside a Kotlin property accessor
   body is not found, because accessor bodies are not lowered as bodies.
 - **`callHierarchy/outgoingCalls` (`REQ-9848`)**: The service reads
   `file_references(db, source)` within the callable's `full_range`. It
-  includes reads of functions, constructors, and properties, the
-  functions Kotlin operators call, plus `ReferenceKind::Write` for
-  `DefKind::Property`. It groups ranges by callee in source order,
-  including library callees. A library caller has no analyzed body and
-  returns an empty list.
+  includes the uses that call a function, a constructor or a property by
+  the rule of incoming calls, so an operator lists the function it calls
+  and a write the accessors it calls in both directions. It groups
+  ranges by callee in source order, including library callees. A library
+  caller has no analyzed body and returns an empty list.
 
 ### Monikers (`vlie_service::moniker`, `REQ-9852`)
 

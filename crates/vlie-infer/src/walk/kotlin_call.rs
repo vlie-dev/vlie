@@ -102,7 +102,15 @@ pub(super) fn receiver_members<'db>(
                         && params
                             .iter()
                             .zip(&erased)
-                            .all(|(a, b)| is_same_parameter(ctx, *a, *b))
+                            .enumerate()
+                            .all(|(index, (a, b))| {
+                                is_same_parameter(
+                                    ctx,
+                                    index,
+                                    (&m.candidate.name, *a),
+                                    (&candidate.name, *b),
+                                )
+                            })
                         && m.candidate.varargs == candidate.varargs
                 });
                 if !overridden {
@@ -114,22 +122,77 @@ pub(super) fn receiver_members<'db>(
     met.into_iter().map(|(_, _, member)| member).collect()
 }
 
-/// Whether the erased parameter types `a` and `b` are one Kotlin type: an
-/// override can state another nullability than the platform type it
-/// overrides, and `IntRange.contains(Int)` overrides the
-/// `contains(java.lang.Integer)` its type argument gives `ClosedRange`.
-fn is_same_parameter<'db>(ctx: &InferenceContext<'db>, a: Type<'db>, b: Type<'db>) -> bool {
-    let primitive = |ty| crate::kotlin_view::primitive_of(ctx.db, ty);
-    match (a.kind(ctx.db), b.kind(ctx.db)) {
-        (TypeKind::Applied { base: a, .. }, TypeKind::Applied { base: b, .. })
-            if vlie_def::same_mapped_type(ctx.db, ctx.view.target_platform(ctx.db), *a, *b) =>
-        {
-            true
+/// Whether the parameter at `index` of the method `a` and that of `b`, given
+/// with their erased types, are one parameter of an override. The nullness
+/// either writes makes no other method, and `IntRange.contains(Int)`
+/// overrides the `contains(java.lang.Integer)` its type argument gives
+/// `ClosedRange`. The JVM tells a primitive from its box, which Kotlin reads
+/// as one class: so do two Java methods, and Kotlin's `Int` and `Int?`.
+fn is_same_parameter<'db>(
+    ctx: &InferenceContext<'db>,
+    index: usize,
+    (a_method, a): (&ResolvedName<'db>, Type<'db>),
+    (b_method, b): (&ResolvedName<'db>, Type<'db>),
+) -> bool {
+    let db = ctx.db;
+    match (number_or_box(db, a), number_or_box(db, b)) {
+        (Some(a_number), Some(b_number)) => {
+            let boxes = |method| java_parameter_is_boxed(ctx, method, index);
+            a_number == b_number
+                && match (boxes(a_method), boxes(b_method)) {
+                    (Some(a_boxed), Some(b_boxed)) => a_boxed == b_boxed,
+                    _ => !matches!(
+                        (a.nullability(db), b.nullability(db)),
+                        (Nullability::NotNull, Nullability::Nullable)
+                            | (Nullability::Nullable, Nullability::NotNull)
+                    ),
+                }
         }
-        (a_kind, b_kind) => {
-            a_kind == b_kind || (primitive(a).is_some() && primitive(a) == primitive(b))
-        }
+        (None, None) => match (a.kind(db), b.kind(db)) {
+            (TypeKind::Applied { base: a, .. }, TypeKind::Applied { base: b, .. }) => {
+                vlie_def::same_mapped_type(db, ctx.view.target_platform(db), *a, *b)
+            }
+            _ => a.with_nullability_stripped(db) == b.with_nullability_stripped(db),
+        },
+        _ => false,
     }
+}
+
+/// The primitive whose values `ty` holds, boxed or not.
+fn number_or_box<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+) -> Option<vlie_types::PrimitiveType> {
+    match ty.kind(db) {
+        TypeKind::Primitive(primitive) => Some(*primitive),
+        TypeKind::Applied { base, .. } => crate::kotlin_view::kotlin_primitive_class(db, *base)
+            .or_else(|| crate::castability::boxed_primitive_of(db, *base)),
+        _ => None,
+    }
+}
+
+/// Whether the Java method `method` declares its parameter at `index` with a
+/// class or a type variable, and not with a primitive. `None` for a method
+/// that isn't Java's.
+fn java_parameter_is_boxed<'db>(
+    ctx: &InferenceContext<'db>,
+    method: &ResolvedName<'db>,
+    index: usize,
+) -> Option<bool> {
+    let ResolvedName::Member {
+        owner,
+        member_index,
+    } = *method
+    else {
+        return None;
+    };
+    if !super::call::owner_is_java(ctx, owner) {
+        return None;
+    }
+    let signature =
+        crate::member_parameters::declared_signature(ctx.db, ctx.view, owner, member_index)?;
+    let declared = signature.params.get(index)?;
+    Some(!matches!(declared, vlie_def::TypeRef::Primitive(_)))
 }
 
 /// Whether a Kotlin call through a receiver may recover through a declaration

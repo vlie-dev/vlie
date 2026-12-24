@@ -19,6 +19,7 @@ use super::resolve::{
     enclosing_class_type_with_identity_args, enclosing_owner_type_id, enclosing_superclass_type,
     infer_field_access, infer_index, infer_path,
 };
+use super::setter_access::Write;
 
 // ── Expressions ──────────────────────────────────────────────────────────
 
@@ -694,7 +695,7 @@ pub(super) fn post_expr<'db>(
             // `int`; a Kotlin assignment is a statement with no value.
             let java = super::flow::is_java(ctx);
             maybe_emit_assign_platform_coercion(ctx, target, value);
-            super::setter_access::check(ctx, target);
+            super::setter_access::check(ctx, target, Write::Assign);
             // `x = e` converts `e` to the variable's type (JLS 15.26.1).
             if java {
                 let target_ty = ctx.expr_ty(target);
@@ -736,7 +737,7 @@ pub(super) fn post_expr<'db>(
                 if ctx.compound_assign_operators.get(&expr_id)
                     != Some(&vlie_hir::CompoundAssignOperator::Assign)
                 {
-                    super::setter_access::check(ctx, target);
+                    super::setter_access::check(ctx, target, Write::Update);
                     super::flow::narrow_to_assigned(ctx, target, stored);
                 }
             }
@@ -772,7 +773,7 @@ pub(super) fn post_expr<'db>(
                 };
                 super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
             }
-            super::setter_access::check(ctx, target);
+            super::setter_access::check(ctx, target, Write::Update);
             // The variable keeps its type, which `inc` and `dec` return.
             if super::flow::is_java(ctx) {
                 clear_narrowings_for_target(ctx, target);

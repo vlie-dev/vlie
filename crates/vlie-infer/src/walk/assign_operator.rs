@@ -278,6 +278,9 @@ impl<'db> Assignment<'db> {
         {
             return Some(ctx.bwsm.body.bindings[local].is_mutable);
         }
+        if let Some(property) = ctx.java_properties.get(&target) {
+            return property.is_writable(ctx, target);
+        }
         if let Some(Some((owner, member_index))) = ctx.in_progress.field_resolutions.get(target) {
             return is_var(ctx, *owner, *member_index);
         }
@@ -296,8 +299,7 @@ impl<'db> Assignment<'db> {
 }
 
 /// Whether the member `member_index` of `owner` is a property or a field that
-/// can be written; `None` for any other member, such as the getter a Kotlin
-/// read of a Java property names.
+/// can be written; `None` for any other member.
 fn is_var<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>, member_index: u32) -> Option<bool> {
     let member = ctx.type_decl(owner).member(ctx.db, member_index)?;
     match member.kind {

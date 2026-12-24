@@ -2021,15 +2021,20 @@ pub(super) fn let_binding_type<'db>(
             }
             // K46001: a Java platform-type (`Unknown` nullability) initializer
             // silently forced into a non-null declared type. Checked
-            // independently of the assignability gate below — `Unknown` is
-            // always assignable to `NotNull` (the platform-type coercion
-            // rule), so the mismatch branch never sees it.
+            // before the assignability gate below — `Unknown` is assignable
+            // to `NotNull` (the platform-type coercion rule), so the mismatch
+            // branch never sees it. A platform type of another class,
+            // `String!` for `Int`, isn't coerced and is a mismatch there.
             if !is_java(ctx)
                 && let InferTy::Resolved(expected) = &d
                 && expected.nullability(ctx.db) == Nullability::NotNull
                 && let InferTy::Resolved(actual) = &i
                 && actual.nullability(ctx.db) == Nullability::Unknown
                 && let Some(init) = initializer
+                && (actual.has_error(ctx.db)
+                    || SubtypeChecker::new(ctx.db, ctx.view)
+                        .with_sam_rule(ctx.sam_rule())
+                        .is_assignable(*actual, *expected))
             {
                 if platform_coercion_checked(ctx) {
                     let actual = *actual;

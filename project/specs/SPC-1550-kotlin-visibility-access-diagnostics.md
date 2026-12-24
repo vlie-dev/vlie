@@ -2,7 +2,7 @@
 id: SPC-1550
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-24
 states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 ---
 
@@ -50,7 +50,7 @@ in `SPC-1500`.
   (`crates/vlie-analysis/src/semantic/kotlin/visibility.rs`), as
   `K04004` does for the types a declaration writes. `K04002` and
   `K04003` need the receiver's type, so inference reports them.
-- `K04002` also emits from two additional stages:
+- `K04002` emits from two stages:
 - `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `lib.rs`):
   `check_member_visible` (shared with Java `J04001`) reports
   inaccessible members of source top-level owners at resolved field
@@ -124,6 +124,10 @@ Every code in this theme has `Error` severity and is non-configurable.
   there, and a companion object's in the class around it. `K04002`
   remains where no extension answers, for a function and for an invoked
   property alike. (`REQ-5752`)
+- A field `x.name` that is inaccessible takes the property of a Java
+  getter `getName()` the code can access, then an extension property,
+  and reports nothing (`REQ-9917`). A Java `protected` member is
+  accessible in its package too.
 - **Message**:
   `"Cannot access '{0}': it is {1} in '{2}'. Widen its visibility, or move the access into scope."`
 - **Emission**: Type inference (`vlie-infer`) and import map
@@ -142,7 +146,11 @@ Every code in this theme has `Error` severity and is non-configurable.
   The private setter of a top-level property is visible in its own file,
   in every compilation that reads the file. An unreadable property
   reports `K04002` instead, so the two never double-report. `plusAssign`
-  leaves the property as it is and isn't checked.
+  leaves the property as it is and isn't checked. A write to the
+  property of a Java getter checks the setter paired with it, whose
+  `private`, `protected` or package-private access, in source or in a
+  class file, may hide it (`REQ-9971`). Where the getter is hidden too,
+  the write reports `K04002` for it and no `K04003`.
 - **Message**:
   `"Cannot assign to '{0}': its setter is {1} in '{2}'. Widen the setter visibility, or assign where the setter is visible."`
 - **Emission**: Type inference (`vlie-infer`).

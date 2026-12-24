@@ -336,6 +336,9 @@ documentation.
   takes no `Pair<Int, Boolean>`. An extension whose receiver type is
   unresolved takes any value. A receiver of unknown type lists no
   extension.
+- A Kotlin call of the value of a Java getter's property,
+  `r.callback(1)` (`REQ-9917`), shows no signature: the getter it
+  resolves to doesn't take the arguments.
 - Constructor calls list only accessible constructors of the constructed
   class. A Kotlin call uses the constructor selected by inference to
   choose its active signature. A Kotlin implicit default construction

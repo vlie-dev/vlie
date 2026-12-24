@@ -704,7 +704,7 @@ compile errors they must resolve before the code can build.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/spelling.rs]
@@ -712,7 +712,12 @@ compile errors they must resolve before the code can build.
 Rename MUST edit each use of a symbol in the other language to the name
 that use spells after the rename: renaming Kotlin `var size` to `count`
 edits a Java `getSize()` to `getCount()` and `setSize(1)` to
-`setCount(1)`, and a name pinned by `@JvmName` stays unchanged.
+`setCount(1)`, and a name pinned by `@JvmName` stays unchanged. A Kotlin
+call of the value of a Java getter's property MUST take the new
+property's name and a call of the getter the new getter's, also where
+one name spells both: renaming `isCallback` to `getHandler` edits
+`j.isCallback(1)` to `j.handler(1)` and `j.isCallback()` to
+`j.getHandler()`.
 
 A rename that leaves cross-language uses unchanged breaks mixed
 Java/Kotlin builds because Java then calls an accessor that kotlinc no

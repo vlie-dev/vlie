@@ -500,7 +500,7 @@ check K19004 4
 check K02025 3
 check K20001 7
 check K21001 7
-check K21002 7
+check K21002 14
 check K21003 8
 check K20003 4
 check K32001 7

@@ -292,13 +292,14 @@ pub fn register(router: &mut Router<ServerState>) {
                     ReferenceSink::new(Converter::new(db, &uris, text.encoding), partial.clone());
                 let (symbol, view) = match document {
                     Document::Workspace(file) => {
-                        let Some(symbol) = vlie_service::symbol_at(db, *file, offset) else {
+                        let symbols = vlie_service::symbols_at(db, *file, offset);
+                        if symbols.is_empty() {
                             return Ok(None);
-                        };
-                        vlie_service::references::find_references_by_file_in(
+                        }
+                        vlie_service::find_references_by_file_in(
                             db,
                             vlie_service::navigation::symbol_view(db, *file),
-                            &symbol,
+                            &symbols,
                             include_declaration,
                             &mut |batch| out.workspace(batch),
                         );
@@ -323,14 +324,12 @@ pub fn register(router: &mut Router<ServerState>) {
                         (symbol, view)
                     }
                 };
-                vlie_service::references::find_references_by_file_in(
+                vlie_service::find_references_by_file_in(
                     db,
                     view,
-                    &symbol,
+                    std::slice::from_ref(&symbol),
                     false,
-                    &mut |batch| {
-                        out.workspace(batch);
-                    },
+                    &mut |batch| out.workspace(batch),
                 );
                 out.finish().map(Some)
             },

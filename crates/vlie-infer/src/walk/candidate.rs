@@ -433,8 +433,23 @@ impl<'db> Candidate<'db> {
             }),
             Site::Declared => None,
         });
+        // Kotlin reads Java's `@NotNull T` as `T & Any`, whatever `T` is.
+        let definite = |declared: Type<'db>, read: Type<'db>| {
+            let excludes_null = !java
+                && matches!(declared.kind(ctx.db), TypeKind::TypeParam { .. })
+                && declared.nullability(ctx.db) == Nullability::NotNull
+                && owner.is_some_and(|owner| super::call::owner_is_java(ctx, owner));
+            if excludes_null {
+                crate::kotlin_view::non_null(ctx.db, ctx.view, read)
+            } else {
+                read
+            }
+        };
         let substitute = |t: Type<'db>| match &cls_subst {
-            Some((owner, solved)) => super::call::substitute_type_params(ctx, *owner, t, solved),
+            Some((owner, solved)) => definite(
+                t,
+                super::call::substitute_type_params(ctx, *owner, t, solved),
+            ),
             None => t,
         };
         // A parameter typed by an enclosing class's type parameter takes its
@@ -486,9 +501,9 @@ impl<'db> Candidate<'db> {
             ..own
         });
         let result = match (owner, site) {
-            (Some(owner), Site::Receiver(r)) => {
-                declared.result.map(|t| receiver_result(ctx, owner, t, r))
-            }
+            (Some(owner), Site::Receiver(r)) => declared
+                .result
+                .map(|t| definite(t, receiver_result(ctx, owner, t, r))),
             _ => declared.result.map(substitute),
         };
         Candidate {

@@ -133,6 +133,198 @@ fn a_java_getter_renames_with_its_kotlin_property_reads() {
     ));
 }
 
+/// REQ-9971: renaming a Java setter edits each Kotlin write through it to
+/// the new setter's property, through a receiver, a safe call, an implicit
+/// receiver and a write that reads the property first, and no read. A new
+/// name that isn't a setter is refused.
+#[test]
+fn a_java_setter_renames_with_its_kotlin_writes() {
+    let java = "package p;\npublic class J { private int size; public int getSize() { return size; } public J setSize(int s) { size = s; return this; } void grow() { setSize(1); } }";
+    let kt = "package q\nimport p.J\nfun on(j: J, block: J.() -> Unit) {}\nfun f(j: J, k: J?): Int {\n j.size = 1\n k?.size = 2\n on(j) { size = 3 }\n j.size += 4\n j.size++\n j.setSize(5)\n return j.size\n}";
+    let mut db = TestDb::new();
+    let (java_file, java_id) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (kt_file, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let reported = vlie_infer::type_diagnostics(db.db(), kt_file);
+    assert!(reported.is_empty(), "{reported:?}");
+    let renamed = rename(db.db(), java_file, at(java, "setSize", 0), "setCount").unwrap();
+    let writes: Vec<TextSize> = (0..5).map(|n| at(kt, "size", n)).collect();
+    let call = at(kt, "setSize", 0);
+    assert_eq!(starts(&renamed, kt_id), [&writes[..], &[call]].concat());
+    let mut expected = vec![("size".to_owned(), "count".to_owned()); 5];
+    expected.push(("setSize".to_owned(), "setCount".to_owned()));
+    assert_eq!(texts(&renamed, kt_id, kt), expected);
+    assert_eq!(starts(&renamed, java_id).len(), 2);
+    // The rename starts at a write, too.
+    let from_write = rename(db.db(), kt_file, writes[0], "setCount").unwrap();
+    assert_eq!(starts(&from_write, kt_id), starts(&renamed, kt_id));
+    for not_a_setter in ["count", "getCount"] {
+        assert!(matches!(
+            rename(db.db(), java_file, at(java, "setSize", 0), not_a_setter),
+            Err(RenameError::NotRenamable { .. })
+        ));
+    }
+}
+
+/// REQ-9917: a call of the value a Java getter returns names the property,
+/// so renaming the getter renames it there to the new property.
+#[test]
+fn a_java_getter_renames_the_calls_of_its_value() {
+    let java = "package p;\npublic class J { public interface Hook { int run(); } private Hook onOpen; public Hook getOnOpen() { return onOpen; } }";
+    let kt = "package q\nimport p.J\noperator fun J.Hook.invoke(a: Int): Int = a\nfun f(j: J): Int = j.onOpen(1) + j.getOnOpen()(2)";
+    let mut db = TestDb::new();
+    let (java_file, _) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (_, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let renamed = rename(db.db(), java_file, at(java, "getOnOpen", 0), "getOnShut").unwrap();
+    assert_eq!(
+        texts(&renamed, kt_id, kt),
+        [
+            ("onOpen".to_owned(), "onShut".to_owned()),
+            ("getOnOpen".to_owned(), "getOnShut".to_owned())
+        ]
+    );
+}
+
+/// REQ-9971: a rename that starts at a compound write renames the getter
+/// and the setter, which the write needs both, and every use of either. The
+/// new name is the getter's, and one that isn't a getter is refused.
+#[test]
+fn a_compound_write_renames_both_accessors() {
+    let java = "package p;\npublic class J { private boolean on; public int getSize() { return 0; } public void setSize(int s) {} public boolean isOn() { return on; } public void setOn(boolean b) {} void grow() { setSize(getSize()); } }";
+    let kt = "package q\nimport p.J\nfun f(j: J) {\n j.size++\n j.size += 1\n j.size = j.size\n j.setSize(2)\n j.isOn = !j.isOn\n}\nfun g(j: J) { j.isOn = j.isOn and true }";
+    let mut db = TestDb::new();
+    let (_, java_id) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (kt_file, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let pair = |old: &str, new: &str| (old.to_owned(), new.to_owned());
+    for update in ["size++", "size +="] {
+        let offset = at(kt, update, 0);
+        let (_, placeholder) = prepare_rename(db.db(), kt_file, offset).unwrap();
+        assert_eq!(placeholder, "getSize");
+        let renamed = rename(db.db(), kt_file, offset, "getCount").unwrap();
+        let mut in_kotlin = vec![pair("size", "count"); 4];
+        in_kotlin.push(pair("setSize", "setCount"));
+        assert_eq!(texts(&renamed, kt_id, kt), in_kotlin);
+        assert_eq!(
+            texts(&renamed, java_id, java),
+            [
+                pair("getSize", "getCount"),
+                pair("setSize", "setCount"),
+                pair("setSize", "setCount"),
+                pair("getSize", "getCount"),
+            ]
+        );
+        for not_a_getter in ["count", "setCount"] {
+            assert!(matches!(
+                rename(db.db(), kt_file, offset, not_a_getter),
+                Err(RenameError::NotRenamable { .. })
+            ));
+        }
+    }
+}
+
+/// REQ-9971: the getter names the property of both accessors, so a compound
+/// write renamed from an `is` getter to a `get` one gives a plain write the
+/// new getter's property too.
+#[test]
+fn a_compound_write_of_an_is_property_follows_the_getter() {
+    let java = "package p;\npublic class J { public N isN() { return null; } public void setN(N n) {} public static class N {} }";
+    let kt = "package q\nimport p.J\noperator fun J.N.plus(i: Int): J.N = this\nfun f(j: J, n: J.N) {\n j.isN += 1\n j.isN = n\n}";
+    let mut db = TestDb::new();
+    db.add_file_at("src/p/J.java", java, Language::Java);
+    let (kt_file, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let from = at(kt, "isN +=", 0);
+    for (new_name, property) in [("getTop", "top"), ("isTop", "isTop")] {
+        let renamed = rename(db.db(), kt_file, from, new_name).unwrap();
+        assert_eq!(
+            texts(&renamed, kt_id, kt),
+            vec![("isN".to_owned(), property.to_owned()); 2]
+        );
+    }
+}
+
+/// REQ-9916: `isCallback` is the getter and its property alike. A call of
+/// the property's value takes the new property's name and a call of the
+/// getter the new getter's.
+#[test]
+fn a_java_is_getter_renames_the_calls_of_its_value_as_the_property() {
+    let java = "package p;\npublic class J { public interface Hook { int run(); } public Hook isCallback() { return null; } }";
+    let kt = "package q\nimport p.J\noperator fun J.Hook.invoke(a: Int): Int = a\nfun f(j: J, k: J?): Int {\n j.isCallback(1)\n k?.isCallback(2)\n with(j) { isCallback(3) }\n j.isCallback()\n return j.isCallback()(4)\n}\nclass S : J() { fun g(): Int = isCallback(5) }\nfun <T, R> with(t: T, b: T.() -> R): R = t.b()";
+    let mut db = TestDb::new();
+    let (java_file, _) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (_, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let of = |new_name: &str| {
+        let from = at(java, "isCallback", 0);
+        let renamed = rename(db.db(), java_file, from, new_name).unwrap();
+        texts(&renamed, kt_id, kt)
+            .into_iter()
+            .map(|(old, new)| {
+                assert_eq!(old, "isCallback");
+                new
+            })
+            .collect::<Vec<_>>()
+    };
+    let (value, getter) = ("handler", "getHandler");
+    assert_eq!(
+        of("getHandler"),
+        [value, value, value, getter, getter, value]
+    );
+    assert_eq!(of("isReady"), vec!["isReady"; 6]);
+    // The value's call has no name to take where the getter is none.
+    assert!(matches!(
+        rename(db.db(), java_file, at(java, "isCallback", 0), "fetch"),
+        Err(RenameError::NotRenamable { .. })
+    ));
+}
+
+/// REQ-9971: the setter of an `is` property is written by the getter's
+/// name.
+#[test]
+fn a_java_setter_renames_the_writes_of_an_is_property() {
+    let java = "package p;\npublic class J { private boolean isOpen; public boolean isOpen() { return isOpen; } public void setOpen(boolean b) { isOpen = b; } }";
+    let kt = "package q\nimport p.J\nfun f(j: J) { j.isOpen = !j.isOpen }";
+    let mut db = TestDb::new();
+    let (java_file, _) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (_, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let renamed = rename(db.db(), java_file, at(java, "setOpen", 0), "setShut").unwrap();
+    assert_eq!(starts(&renamed, kt_id), [at(kt, "isOpen", 0)]);
+    assert_eq!(
+        texts(&renamed, kt_id, kt),
+        [("isOpen".to_owned(), "isShut".to_owned())]
+    );
+}
+
+/// REQ-9971: a Kotlin class that overrides the Java accessors keeps the
+/// property, whose uses are renamed with the accessor it overrides.
+#[test]
+fn a_java_accessor_renames_the_property_of_its_kotlin_override() {
+    let java = "package p;\npublic interface J { String getName(); void setName(String n); }";
+    let kt = "package q\nimport p.J\nclass K : J {\n override fun getName(): String = \"\"\n override fun setName(n: String) {}\n}\nfun f(k: K): String { k.name = \"a\"; return k.name }";
+    let mut db = TestDb::new();
+    let (java_file, _) = db.add_file_at("src/p/J.java", java, Language::Java);
+    let (_, kt_id) = db.add_file_at("src/q/F.kt", kt, Language::Kotlin);
+    db.seal_workspace();
+    let of = |method: &str, new: &str| {
+        texts(
+            &rename(db.db(), java_file, at(java, method, 0), new).unwrap(),
+            kt_id,
+            kt,
+        )
+    };
+    let edits = |method: &str, new: &str| {
+        [
+            (method.to_owned(), new.to_owned()),
+            ("name".to_owned(), "title".to_owned()),
+        ]
+    };
+    assert_eq!(of("setName", "setTitle"), edits("setName", "setTitle"));
+    assert_eq!(of("getName", "getTitle"), edits("getName", "getTitle"));
+}
+
 /// REQ-9916: an `is` property's own name is also its getter, so the
 /// language of each use decides which it spells: Java's `isOpen()`
 /// becomes the getter kotlinc gives `shut`, and Kotlin's read the name.
@@ -931,4 +1123,55 @@ fn property_override_rename_matches_inferred_and_array_setters() {
             [(setter.into(), replacement.into())]
         );
     }
+}
+
+/// REQ-8604, REQ-9971: a Kotlin property that overrides both Java accessors
+/// gives them one property name, so a write through the Java type takes the
+/// name its read takes, also where an `is` property becomes a `get` one.
+#[test]
+fn a_kotlin_override_renames_the_writes_through_its_java_setter() {
+    let java = "package p; public interface J { boolean isOpen(); void setOpen(boolean b); }";
+    let kt = "package p\ninterface K : J { override var isOpen: Boolean }\nfun f(j: J) { j.isOpen = !j.isOpen }";
+    let mut db = TestDb::new();
+    let (_, java_id) = db.add_java(java);
+    let (file, id) = db.add_kotlin(kt);
+    db.seal_workspace();
+    for (new_name, getter) in [("shut", "getShut"), ("isShut", "isShut")] {
+        let edit = rename(db.db(), file, at(kt, "isOpen", 0), new_name).unwrap();
+        assert_eq!(
+            texts(&edit, id, kt),
+            vec![("isOpen".to_owned(), new_name.to_owned()); 3]
+        );
+        assert_eq!(
+            texts(&edit, java_id, java),
+            [("isOpen", getter), ("setOpen", "setShut")].map(|(a, b)| (a.to_owned(), b.to_owned()))
+        );
+    }
+}
+
+/// REQ-8604, REQ-9971: a compound write names two accessors that one Kotlin
+/// property overrides, and the rename edits their shared family once.
+#[test]
+fn a_compound_write_renames_the_property_that_overrides_both_accessors() {
+    let java = "package p; public interface J { int getSize(); void setSize(int s); }";
+    let kt = "package p\ninterface K : J { override var size: Int }\nfun f(j: J) { j.size += 1; j.size = 2 }";
+    let mut db = TestDb::new();
+    let (_, java_id) = db.add_java(java);
+    let (file, id) = db.add_kotlin(kt);
+    db.seal_workspace();
+    let update = at(kt, "size +=", 0);
+    let edit = rename(db.db(), file, update, "getCount").unwrap();
+    assert_eq!(
+        texts(&edit, id, kt),
+        vec![("size".to_owned(), "count".to_owned()); 3]
+    );
+    assert_eq!(
+        texts(&edit, java_id, java),
+        [("getSize", "getCount"), ("setSize", "setCount")]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    // Go to implementation of either accessor leads to the one property.
+    let targets = crate::implementation(db.db(), file, update);
+    assert_eq!(targets.len(), 1, "{targets:?}");
+    assert_eq!(targets[0].focus_range.start(), at(kt, "size", 0));
 }

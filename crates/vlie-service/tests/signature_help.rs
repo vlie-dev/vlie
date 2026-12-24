@@ -328,3 +328,22 @@ fn an_edit_solves_the_type_arguments_again() {
     db.set_file_text(file, &text.replace("f(S s)", "f(U s)"));
     assert_eq!(labels_at(&db, file, offset), ["two(U a, U b)"]);
 }
+
+/// REQ-9917: `j.isReady(1)` calls the value of the property of a Java getter,
+/// so the getter, which takes no argument, isn't offered for it.
+#[test]
+fn a_call_of_a_java_propertys_value_shows_no_getter() {
+    let java = "package p;\npublic class J { public interface Hook { int invoke(int a); } \
+                public Hook getHook() { return null; } public Hook isReady() { return null; } }";
+    let shown = |call: &str| {
+        let (offset, kotlin) = cursor(&format!("package q\nimport p.J\nfun f(j: J) {{ {call} }}"));
+        let mut db = TestDb::new();
+        db.add_file_at("src/p/J.java", java, Language::Java);
+        let (file, _) = db.add_file_at("src/q/F.kt", &kotlin, Language::Kotlin);
+        db.seal_workspace();
+        labels_at(&db, file, offset)
+    };
+    assert_eq!(shown("j.hook(|1)"), [""; 0]);
+    assert_eq!(shown("j.isReady(|1)"), [""; 0]);
+    assert_eq!(shown("j.getHook(|)"), ["fun getHook(): Hook!"]);
+}

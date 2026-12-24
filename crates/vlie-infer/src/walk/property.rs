@@ -14,6 +14,7 @@ use vlie_types::{InferTy, Type};
 use crate::context::InferenceContext;
 
 use super::entry::resolve_inner_signature_type;
+use super::extension_property::ImplicitProperty;
 use super::flow::{infer_pat, let_binding_type};
 
 /// The property whose value or accessor the body under inference is.
@@ -105,9 +106,14 @@ pub(super) fn assigned_type<'db>(
                     std::slice::from_ref(&found),
                 ),
             };
-            if let Some((property, ty)) = nearer {
-                ctx.in_progress.path_resolutions.insert(target, property);
-                Some(InferTy::Resolved(ty))
+            if let Some(nearer) = nearer {
+                Some(InferTy::Resolved(match nearer {
+                    ImplicitProperty::Declared(property, ty) => {
+                        ctx.in_progress.path_resolutions.insert(target, property);
+                        ty
+                    }
+                    ImplicitProperty::Java(property) => property.ty(ctx),
+                }))
             } else {
                 let declared = match &found {
                     ResolvedName::Local(binding) => ctx.binding_types.get(binding).cloned(),

@@ -239,7 +239,10 @@ and `unify` return `bool` and never panic (REQ-2013).
    `parameterized_supertypes` (REQ-8465), comparing type arguments via
    Rule 7. `same_mapped_type` relates a Kotlin name to a JVM name and
    never two Kotlin names, so a `kotlin.collections.List` is no
-   `MutableList` while a `java.util.List` is both (`SPC-0530`).
+   `MutableList` while a `java.util.List` is both (`SPC-0530`). An
+   invariant type argument is compared the same way, so a Java
+   `Map<String, List<String>>` is a `MutableMap<String, List<String>>`
+   and a `MutableMap<String, MutableList<String>>`.
 1. **Variance and type-argument containment**:
 
 - **Declaration-site variance (`REQ-9309`, `REQ-2005`)**:

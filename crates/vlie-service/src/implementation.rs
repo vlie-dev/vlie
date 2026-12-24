@@ -20,7 +20,7 @@ use crate::hierarchy::subtypes;
 use crate::moniker::{binary_name, param_erasures, param_type_refs, primitive_letter, resolve_in};
 use crate::navigation::{
     Destination, NavTarget, def_location, def_target, destination, location_target, symbol_at,
-    symbol_view, type_decl, use_at,
+    symbol_view, symbols_at, type_decl, use_at,
 };
 
 /// The declaration of the type of the expression or declaration at
@@ -138,9 +138,13 @@ pub fn implementation(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Na
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
     }
-    symbol_at(db, file, offset)
-        .map(|symbol| implementations(db, symbol_view(db, file), &symbol))
-        .unwrap_or_default()
+    // A Kotlin property can override both accessors a name denotes.
+    let mut seen = FxHashSet::default();
+    symbols_at(db, file, offset)
+        .iter()
+        .flat_map(|symbol| implementations(db, symbol_view(db, file), symbol))
+        .filter(|target| seen.insert(target.clone()))
+        .collect()
 }
 
 /// The workspace implementations of the type, function or Kotlin property
@@ -360,9 +364,8 @@ fn related_members<'db>(
                 .map(DefKind::Function),
         );
         if crate::spelling::declared_in_kotlin(db, method.owner)
-            || !member_name(db, view, method).is_some_and(|name| {
-                vlie_def::jvm_names::kotlin_property_of_java_accessor(&name).is_some()
-            })
+            || !member_name(db, view, method)
+                .is_some_and(|name| !crate::spelling::kotlin_properties(&name).is_empty())
         {
             return found;
         }

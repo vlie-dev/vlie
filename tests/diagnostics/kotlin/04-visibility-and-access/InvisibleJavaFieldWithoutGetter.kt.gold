@@ -1,0 +1,35 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=2c98a5fbea20ecfd INVISIBLE_REFERENCE@23:7 INVISIBLE_REFERENCE@24:15 INVISIBLE_REFERENCE@25:7 INVISIBLE_REFERENCE@26:15
+// ===== file: p/Beans.java =====
+package p;
+
+public class Beans {
+    public static class WriteOnly {
+        private String name;
+        public void setName(String n) { name = n; }
+    }
+    public static class HiddenGetter {
+        private String name;
+        private String getName() { return name; }
+        public void setName(String n) { name = n; }
+    }
+}
+// ===== file: q/Use.kt =====
+package q
+
+import p.Beans.*
+
+// A setter alone makes no property, and neither does a getter that is hidden.
+fun use(w: WriteOnly, h: HiddenGetter) {
+    w.name = "y" //~ K04002
+    println(w.name) //~ K04002
+    h.name = "y" //~ K04002
+    println(h.name) //~ K04002
+}
+
+## Diagnostics
+  (count: 4)
+K04002    KInvisibleReference                  Cannot access 'name': it is private in 'WriteOnly'. Widen its visibility, or move the access into scope.  23:7..23:11   "name"
+K04002    KInvisibleReference                  Cannot access 'name': it is private in 'WriteOnly'. Widen its visibility, or move the access into scope.  24:15..24:19  "name"
+K04002    KInvisibleReference                  Cannot access 'name': it is private in 'HiddenGetter'. Widen its visibility, or move the access into scope.  25:7..25:11   "name"
+K04002    KInvisibleReference                  Cannot access 'name': it is private in 'HiddenGetter'. Widen its visibility, or move the access into scope.  26:15..26:19  "name"
