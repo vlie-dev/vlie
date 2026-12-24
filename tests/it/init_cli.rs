@@ -1,10 +1,10 @@
 //! End-to-end tests for `vlie init` (`REQ-8862`).
 
 use std::path::Path;
-use std::process::{Command, Output};
+use std::process::Output;
 
 fn init(dir: &Path, args: &[&str]) -> Output {
-    Command::new(crate::vlie_bin())
+    crate::vlie_command()
         .arg("init")
         .args(args)
         .current_dir(dir)

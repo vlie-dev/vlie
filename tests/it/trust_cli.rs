@@ -13,7 +13,7 @@ const MAVEN_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Maven bu
                              run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
 
 fn vlie_with_config(xdg_config: &Path) -> Command {
-    let mut cmd = Command::new(crate::vlie_bin());
+    let mut cmd = crate::vlie_command();
     cmd.env("XDG_CONFIG_HOME", xdg_config);
     cmd.env("VLIE_STORE", "0");
     cmd
@@ -103,7 +103,7 @@ fn piped_sync_strips_escape_sequences_from_build_failure_text() {
 /// REQ-0721: top-level `vlie --help` stays within 1,200 characters.
 #[test]
 fn top_level_help_stays_within_1200_characters() {
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .arg("--help")
         .output()
         .expect("failed to run vlie --help");
@@ -229,7 +229,7 @@ fn trust_cli_grants_lists_revokes_and_rejects_in_workspace_or_missing_home() {
     let canonical = fs::canonicalize(ws.path()).unwrap();
 
     // Missing HOME and XDG_CONFIG_HOME: refuses sync and refuses --trust.
-    let no_home = Command::new(crate::vlie_bin())
+    let no_home = crate::vlie_command()
         .env_remove("XDG_CONFIG_HOME")
         .env_remove("HOME")
         .env_remove("USERPROFILE")

@@ -769,6 +769,13 @@ orchestrates Tier 2 extraction (REQ-8721):
    while `vlie lsp` leaves the callback unset so background syncs write
    exclusively to the tracing log.
 
+The workspace store fingerprint (`cache_identity.rs`, SPC-0175) covers
+the serialized project model without its sync timestamp, build-file
+freshness digests or failed-build reports, the convention model with
+module paths relative to its root and modules sorted by path, the
+feature and release of explicitly selected compilation JDKs, and
+configured language target versions.
+
 ### Sync messages
 
 `vlie sync` and the in-process sync in `check-corpus` write sync events
