@@ -31,14 +31,18 @@ use std::sync::OnceLock;
 /// `parse_peak_rss` reads it; with no reporter that line is simply absent and
 /// the parser reports no memory.
 pub fn command_reporting_peak_rss(binary: &Path) -> Command {
-    match reporter() {
+    let mut command = match reporter() {
         Some((program, flag)) => {
             let mut command = Command::new(program);
             command.arg(flag).arg(binary);
             command
         }
         None => Command::new(binary),
-    }
+    };
+    // A daemon's work would count as neither this command's memory nor its
+    // child's.
+    command.env("VLIE_NO_DAEMON", "1");
+    command
 }
 
 /// The external `time` and flag this machine accepts for a peak-RSS report, or

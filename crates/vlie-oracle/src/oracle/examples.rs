@@ -937,6 +937,7 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
         .arg(&project)
         .current_dir(&project)
         .env("JAVA_HOME", tools.jdk)
+        .env("VLIE_NO_DAEMON", "1")
         .output()
         .with_context(|| format!("running {}", tools.vlie.display()))?;
     let canonical_project = project.canonicalize().unwrap_or(project.clone());

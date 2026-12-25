@@ -193,10 +193,13 @@ Per-archive indexing (`cached_jar_class_index`) uses a two-layer cache:
   `OnceLock::get_or_init` does not poison the map mutex and leaves the
   slot uninitialized so the next caller retries the build. Each archive
   key maps to an `Arc<OnceLock<BuiltIndex>>`. Concurrent callers share
-  the first result. If the archive changes during indexing, the builder
-  removes that slot so another path with the original content can
-  populate it. Remove the hand-built slot map if archive indexing moves
-  into a Salsa-managed mechanism providing cross-database single-flight
+  the first result. An archive that cannot be read has an empty index
+  that keeps the reason, and each context (`vlie_common::context`) whose
+  lookup meets it logs one warning, so every session of a daemon hears
+  of it. If the archive changes during indexing, the builder removes
+  that slot so another path with the original content can populate it.
+  Remove the hand-built slot map if archive indexing moves into a
+  Salsa-managed mechanism providing cross-database single-flight
   guarantees, or if archive indexes are always pre-built on disk fast
   enough that concurrent misses never trigger a build.
 
@@ -624,14 +627,14 @@ any syntax node; workers receive owned `JarEntry` values:
   an archive a worker is still building. `vlie check --watch`
   (`crates/vlied/src/watch/session.rs`) and `Session::open` join nothing
   and hold the running prefetch for the session. The language server
-  (`crates/vlie-lsp/src/server.rs`) starts it after `apply_classpath`
-  installs a classpath, sized by the analysis job count, and holds the
-  pool in `ServerState`. The next installed classpath replaces its
-  queue, a reload (`supersede_indexing`) and the `shutdown` request
-  cancel it, and the session's end drops it with the state. After
-  `shutdown`, a classpath that is still being indexed is installed
-  without warming. The event loop only swaps the queue and spawns
-  threads.
+  (`crates/vlie-lsp/src/server/indexing.rs`) starts it after
+  `apply_classpath` installs a classpath, sized by the analysis job
+  count, and holds the pool in `ServerState`. The next installed
+  classpath replaces its queue, a reload (`supersede_indexing`) and the
+  `shutdown` request cancel it, and the session's end drops it with the
+  state. After `shutdown`, a classpath that is still being indexed is
+  installed without warming. The event loop only swaps the queue and
+  spawns threads.
 
 ### Bounded LRU and asynchronous stub persistence
 

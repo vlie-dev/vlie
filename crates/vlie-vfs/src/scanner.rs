@@ -243,7 +243,9 @@ impl BackgroundScanner {
         let flag = Arc::clone(&stopped);
         let thread = std::thread::Builder::new()
             .name("vlie-scanner".to_string())
-            .spawn(move || self.run_loop(&control_rx, &flag))?;
+            .spawn(vlie_common::context::carry(move || {
+                self.run_loop(&control_rx, &flag);
+            }))?;
         Ok(ScannerHandle {
             stopped,
             control,

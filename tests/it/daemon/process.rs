@@ -1,0 +1,194 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! What the tests ask the system about other processes, and do to them.
+
+pub(crate) use platform::{children, interrupt, interruptible, is_running, kill};
+
+/// Every process below `parent`, at any depth.
+pub(crate) fn descendants(parent: u32) -> Vec<u32> {
+    let mut found = children(parent);
+    let mut next = 0;
+    while let Some(&process) = found.get(next) {
+        found.extend(children(process));
+        next += 1;
+    }
+    found
+}
+
+#[cfg(unix)]
+mod platform {
+    use std::process::Command;
+
+    /// Makes `command` one that [`interrupt`] can reach.
+    pub(crate) fn interruptible(command: &mut Command) -> &mut Command {
+        command
+    }
+
+    /// Interrupts `process`, as a terminal does on Ctrl+C.
+    pub(crate) fn interrupt(process: u32) {
+        signal(process, libc::SIGINT);
+    }
+
+    /// Ends `process` at once, so it cleans nothing up.
+    pub(crate) fn kill(process: u32) {
+        signal(process, libc::SIGKILL);
+    }
+
+    fn signal(process: u32, signal: i32) {
+        // SAFETY: `kill` takes no pointer; a process that is gone only fails
+        // it.
+        unsafe { libc::kill(process.cast_signed(), signal) };
+    }
+
+    pub(crate) fn is_running(process: u32) -> bool {
+        // SAFETY: signal 0 sends nothing and only asks whether the process is
+        // there.
+        let there = unsafe { libc::kill(process.cast_signed(), 0) } == 0;
+        // One that waits for its parent to collect it no longer runs.
+        there && !ps(&["-o", "stat=", "-p", &process.to_string()]).starts_with('Z')
+    }
+
+    fn ps(args: &[&str]) -> String {
+        let output = Command::new("ps").args(args).output().expect("ps runs");
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    /// The running processes whose parent is `parent`.
+    pub(crate) fn children(parent: u32) -> Vec<u32> {
+        ps(&["-A", "-o", "pid=,ppid=,stat="])
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let (child, of) = (fields.next()?.parse().ok()?, fields.next()?.parse::<u32>());
+                (of.ok()? == parent && !fields.next()?.starts_with('Z')).then_some(child)
+            })
+            .collect()
+    }
+}
+
+#[cfg(windows)]
+mod platform {
+    use std::os::windows::process::CommandExt as _;
+    use std::process::{Command, Stdio};
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Console::{
+        AttachConsole, CTRL_C_EVENT, FreeConsole, GenerateConsoleCtrlEvent, SetConsoleCtrlHandler,
+    };
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW,
+        TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        CREATE_NEW_CONSOLE, OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess,
+        WaitForSingleObject,
+    };
+
+    /// Tells [`press_ctrl_c`] whose console to press it on.
+    const TARGET_VAR: &str = "VLIE_TEST_INTERRUPT";
+
+    /// Makes `command` one that [`interrupt`] can reach: Ctrl+C goes to a whole
+    /// console, so it gets one of its own.
+    pub(crate) fn interruptible(command: &mut Command) -> &mut Command {
+        // SAFETY: a null handler with `FALSE` restores Ctrl+C processing, which
+        // the child inherits.
+        unsafe { SetConsoleCtrlHandler(None, 0) };
+        command.creation_flags(CREATE_NEW_CONSOLE)
+    }
+
+    /// Presses Ctrl+C on the console of `process`. Another process does it,
+    /// because joining that console means leaving one's own, which the tests on
+    /// other threads and their children use.
+    pub(crate) fn interrupt(process: u32) {
+        let status = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "daemon::process::platform::press_ctrl_c"])
+            .env(TARGET_VAR, process.to_string())
+            .stdout(Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success(), "Ctrl+C was pressed: {status}");
+    }
+
+    unsafe extern "system" fn ignore_interrupt(_event: u32) -> i32 {
+        1
+    }
+
+    /// The process [`interrupt`] starts. It does nothing in a run of the tests.
+    #[test]
+    fn press_ctrl_c() {
+        let Ok(process) = std::env::var(TARGET_VAR) else {
+            return;
+        };
+        // SAFETY: none of these calls takes a pointer but the handler, a
+        // function that returns at once; it keeps this process alive through
+        // the event it sends.
+        unsafe {
+            FreeConsole();
+            assert_ne!(AttachConsole(process.parse().unwrap()), 0);
+            assert_ne!(SetConsoleCtrlHandler(Some(ignore_interrupt), 1), 0);
+            assert_ne!(GenerateConsoleCtrlEvent(CTRL_C_EVENT, 0), 0);
+        }
+        // The console delivers the event to its processes one by one, this one
+        // included.
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+
+    /// A handle that closes itself.
+    struct Handle(HANDLE);
+
+    impl Drop for Handle {
+        fn drop(&mut self) {
+            // SAFETY: the handle was opened for this value and is closed once.
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+
+    fn open(process: u32, access: u32) -> Option<Handle> {
+        // SAFETY: the call takes no pointer.
+        let handle = unsafe { OpenProcess(access, 0, process) };
+        (!handle.is_null()).then_some(Handle(handle))
+    }
+
+    /// Ends `process` at once, so it cleans nothing up.
+    pub(crate) fn kill(process: u32) {
+        if let Some(process) = open(process, PROCESS_TERMINATE) {
+            // SAFETY: the handle is open and allows this.
+            unsafe { TerminateProcess(process.0, 1) };
+        }
+    }
+
+    pub(crate) fn is_running(process: u32) -> bool {
+        open(process, PROCESS_SYNCHRONIZE).is_some_and(|process| {
+            // SAFETY: the handle is open and allows this.
+            unsafe { WaitForSingleObject(process.0, 0) == WAIT_TIMEOUT }
+        })
+    }
+
+    /// The running processes whose parent is `parent`. The console host that
+    /// Windows starts for a process with a console isn't one it runs.
+    pub(crate) fn children(parent: u32) -> Vec<u32> {
+        // SAFETY: the call takes no pointer.
+        let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) };
+        assert_ne!(snapshot, INVALID_HANDLE_VALUE);
+        let snapshot = Handle(snapshot);
+        // SAFETY: the structure is plain data, for which zeros are valid.
+        let mut entry: PROCESSENTRY32W = unsafe { std::mem::zeroed() };
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut found = Vec::new();
+        // SAFETY: the snapshot is open and `entry` states its own size.
+        let mut more = unsafe { Process32FirstW(snapshot.0, &mut entry) };
+        while more != 0 {
+            let name = String::from_utf16_lossy(&entry.szExeFile);
+            if entry.th32ParentProcessID == parent
+                && name.trim_end_matches('\0') != "conhost.exe"
+                && is_running(entry.th32ProcessID)
+            {
+                found.push(entry.th32ProcessID);
+            }
+            // SAFETY: as above.
+            more = unsafe { Process32NextW(snapshot.0, &mut entry) };
+        }
+        found
+    }
+}

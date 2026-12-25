@@ -649,7 +649,8 @@ fn run_vlie(
                 .arg("--config")
                 .arg(project.dir.join(".vlie.toml"))
                 .arg(project.dir)
-                .current_dir(project.dir);
+                .current_dir(project.dir)
+                .env("VLIE_NO_DAEMON", "1");
             if let Some(stdlib) = stdlib {
                 command.env("KOTLIN_STDLIB", stdlib);
             }

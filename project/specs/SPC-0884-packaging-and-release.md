@@ -112,6 +112,10 @@ up to five total attempts per pull within the existing LSP session
 deadline. Other error responses fail the probe. It requires each
 expected error, a successful `shutdown` response, and an `exit` that
 terminates the process with status 0. Either phase fails on timeout.
+Both go through the daemon (`SPC-0755`): the probe clears inherited
+opt-outs, gives the daemon a temporary directory of its own and an idle
+time of 0, and requires from the daemon's log that it ran the check and
+the session once each and has left.
 
 `verify-macos` and `verify-windows` run the same probe on the binaries
 they extract from the assembled archives, whether signed or unsigned. A

@@ -2,39 +2,283 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-23
-states: [REQ-0768, REQ-0769, REQ-0770, REQ-0771]
+revised: 2026-12-24
+states:
+  [
+    REQ-0722,
+    REQ-0761,
+    REQ-0762,
+    REQ-0763,
+    REQ-0768,
+    REQ-0769,
+    REQ-0770,
+    REQ-0771,
+  ]
 ---
 
 # Vlie daemon
 
 ## Status
 
-| Field         | Value                           |
-| ------------- | ------------------------------- |
-| State         | Local IPC transport implemented |
-| Owning crates | `vlie-ipc`                      |
+| Field         | Value                                                                                                                                                                                                                                                                     |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented for `check`, `fmt`, `sync`, `trust`, and `lsp`                                                                                                                                                                                                                |
+| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), and `vlie-project` (`user_config.rs`) |
+
+## Scope
+
+The daemon is one background `vlied` process per user and build. It runs
+the calls of every `vlie` client of that user and build. This
+specification covers its life from the first call that needs it to its
+idle exit, the lock that orders the two, how commands and language
+server sessions pass through it, and the local channel beneath. The
+commands themselves and the client's other duties are in
+[SPC-0750](SPC-0750-cli-command-surface.md). The language server is in
+[SPC-0260](SPC-0260-lsp-server.md).
+
+The daemon holds no analysis between calls. A command starts from the
+state a run without the daemon starts from.
+
+## Which commands use the daemon
+
+`vlie check`, `fmt`, `sync`, `trust`, and `lsp` go through the daemon.
+Help, `version`, `lsp --settings-schema`, `init`, `doctor`, `mcp`,
+`bench`, and usage errors neither use nor start one.
+
+A caller opts out in any of three ways, and the command then runs as
+`vlied --oneshot` and starts no daemon (`REQ-0762`):
+
+- `--no-daemon`, before or after the subcommand.
+- `VLIE_NO_DAEMON` set to anything but the empty string or `0`.
+- `VLIE_DAEMON_ADDR` set to any value, the empty string included. It
+  names a daemon elsewhere, so `vlie` starts no local one.
+
+When the daemon can't be reached or started, or can't start the call,
+`vlie` prints
+`vlie: running without the daemon, which is unavailable: <reason>` on
+stderr and runs the command as `vlied --oneshot`. `--quiet` drops the
+line. It does this only while nothing of the call has run and none of
+its input has been read. A client whose daemon ends during a call
+reports that, names the daemon's log, and exits `2`, or `1` for `lsp`.
+It doesn't repeat the call, because the command may have done part of
+its work.
+
+## Starting
+
+Before it connects, `vlie` checks the `build_id` of the `vlied` beside
+it, as for any command (`REQ-0768`). The daemon may run that file for
+the call, so a daemon that already runs doesn't stand in for the check.
+A broken installation is reported as without the daemon.
+
+`vlie` connects to the endpoint of its build. An endpoint is unserved
+when it is absent, when its socket is stale, or when the daemon closes
+the connection before the handshake ends, as one that is exiting does.
+For an unserved endpoint the client:
+
+1. Takes the startup lock, an advisory lock on `vlied-<digest>.lock` in
+   the run directory. The operating system releases it when its holder
+   ends, however that happens. The file stays, because removing it would
+   let two processes hold locks on two files of one name. A client waits
+   30 seconds for the lock.
+2. Connects again, because another client may have started the daemon in
+   the meantime.
+3. Runs `vlied --background` with no standard streams.
+4. Connects, then releases the lock.
+
+Clients that start together therefore start one daemon (`REQ-0761`).
+
+`vlied --background` exits `0` once a daemon takes connections, and at
+once when one already does. Otherwise it removes a stale socket and
+starts the daemon process: this executable with no standard input or
+output, its standard error in the log, and the run directory as its
+working directory. It waits up to 20 seconds for the process to listen,
+and exits `1` with the reason on stderr when it ends or doesn't. A
+client says that it holds the lock by the build identity it passes.
+Without one, as when a user or a service manager runs the command,
+`vlied --background` takes the lock itself. An identity of another build
+exits `2`, and so does any other argument, with the usage line.
+
+The daemon process leaves the client's session and terminal: on Unix it
+calls `setsid` and restores the default action of `SIGINT`, and on
+Windows it starts with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`.
+Its environment is that of the client that started it.
+
+The log is `vlied-<digest>.log` in the run directory. It holds the
+daemon's start and stop, refused clients, calls that didn't start, at
+`debug` each call and whether a worker or the daemon's own process runs
+it, and events that belong to no session. `VLIE_LOG` or `RUST_LOG` in
+the daemon's environment sets its filter, which is `warn` and
+`vlied::daemon=info` by default. A starting daemon empties a log larger
+than 1 MiB.
+
+## Idle exit
+
+The daemon exits once no client has been connected for the idle time
+(`REQ-0763`). The time runs from the end of the last connection that
+completed the handshake, or from the daemon's start. A connection that
+ends before the handshake, such as an endpoint probe, doesn't extend it.
+An open connection holds the exit off for as long as it lasts.
+
+The idle time is the first of:
+
+1. `VLIE_DAEMON_IDLE_SECS` in the daemon's environment.
+2. `idle_timeout_secs` in the `[daemon]` table of the user
+   configuration, `config.toml` in Vlie's user configuration directory
+   ([SPC-0770](SPC-0770-vlie-toml-configuration.md)).
+3. 600 seconds.
+
+Both values are whole seconds, and `0` ends the daemon with its last
+client. The daemon reads them once, when it starts. A value that isn't a
+whole number, or a user configuration that can't be read, is logged and
+skipped.
+
+To exit, the daemon tries the startup lock without waiting. When another
+process holds it, a client may be about to connect, and the daemon tries
+again after a second. Under the lock it looks for a connection that has
+already been made, writes the parsed stubs that wait for the stub cache,
+and looks again. A connection found either time is served and ends the
+attempt. Otherwise the daemon stops listening, removes its socket unless
+another daemon's is in its place, and exits `0`. A client that connects
+after the last look finds the endpoint unserved, waits for the lock, and
+starts a daemon.
+
+## Calls
+
+One connection carries one call. The client sends a request whose method
+is `command` or `lsp` and whose payload (`vlie::daemon::Call`) holds the
+path of the engine beside the client, the arguments after the program
+name, the working directory, the whole environment, the umask on Unix,
+whether standard output is a terminal, and whether standard output and
+standard error are the same file. Arguments, paths, and variables
+needn't be Unicode.
+
+- **Output.** The daemon sends standard output and standard error as
+  stream chunks of at most 64 KiB and the client writes each as it
+  arrives. When the client's two streams are one file, as after `2>&1`,
+  the call writes both into one stream, so its lines keep their order. A
+  client that stops reading stops the call, as a full pipe does.
+- **Input.** The client reads its standard input only for `fmt --stdin`
+  and `lsp`, so input that belongs to a surrounding script stays there.
+  For any other command it sends the end of the stream at once. The
+  client reads nothing until the call has started. The daemon says so
+  with a progress message that grants the client eight input chunks, and
+  grants one more for each chunk the call took. A call that never
+  started therefore leaves the client's input whole for the run without
+  the daemon, and the daemon always reads the connection, so an
+  interrupt or a lost client reaches it while the call reads nothing.
+- **End.** The response (`vlie::daemon::Outcome`) is the call's exit
+  code, the signal that ended it, or the reason it never started. Every
+  step of a start that can fail comes before the call's process or
+  thread exists, so the last of these means that nothing ran. The client
+  exits with that code, or ends itself by that signal. The daemon sends
+  the response once the call's output has ended, or has been silent for
+  a second after the call ended, because a process the call left behind
+  can hold the stream open.
+- **Interrupts.** Ctrl+C in the client sends a cancellation, which
+  interrupts the call. Its end then reaches the client as any other:
+  `check --watch` exits `0`, and other commands end by `SIGINT` on Unix
+  and with `STATUS_CONTROL_C_EXIT` on Windows. A second Ctrl+C ends the
+  client at once, and so do five seconds without an end, except for a
+  watch.
+- **A lost client.** When the connection ends, the daemon ends the call:
+  it sends the worker `SIGTERM`, or an interrupt on Windows, and kills
+  it after five seconds.
+- **A closed output stream.** On Unix the client ends by `SIGPIPE` when
+  standard output or standard error is closed, as a process that leaves
+  the signal alone does. Any other failed write to standard output is
+  reported, and the client exits `2`, or `1` for `lsp`. Any other failed
+  write to standard error is dropped, except by a watch, which it ends
+  as well.
+
+### Commands
+
+The daemon runs each command in a process of its own, a worker: the
+engine beside the client, started as `vlied --oneshot` with the client's
+arguments, working directory, environment, and umask. The environment,
+the working directory, signals, and the caches in memory all belong to a
+process, so concurrent calls don't affect each other, and a call answers
+as a run without the daemon does (`REQ-0722`). A client from another
+copy of the build gets its own engine (`REQ-0768`). Resource limits and
+scheduling priority are the daemon's, not the client's.
+
+The daemon passes a worker the client's umask (`--client-umask`),
+whether its standard output is a terminal (`--client-terminal`), and its
+own process ID (`--daemon-process`). A worker on Unix leads a process
+group of its own, so an interrupt also reaches the build tools it runs.
+It looks for its daemon twice a second and ends that group once the
+daemon is gone. On Windows a worker has a console of its own without a
+window, which the build tools it runs share. It hears of an interrupt
+through an event it inherits and repeats it as Ctrl+C on that console,
+so it reaches those tools too. It ends with the daemon's process, after
+the same Ctrl+C.
+
+### Language server sessions
+
+`vlie lsp` copies its standard input and output to the call's streams.
+The daemon serves the session itself with `vlie_lsp::serve_scoped`: a
+server state and database of its own, on a thread and a Tokio runtime of
+its own whose threads have the analysis stack
+(`vlie_common::depth::stack_size`). Sessions share the process's
+analysis threads, whose number the first session sets, and its memos of
+library archives, which are keyed by content. The memory `vlie/metrics`
+reports is the daemon's.
+
+The daemon serves a session itself only when its own process is what
+`vlied --oneshot` would be for that client (`REQ-0768`): the same engine
+file, unchanged since the daemon started, the same umask, and the same
+environment. Every variable counts, because an extension's configuration
+can name any. The daemon isn't in the client's working directory, so a
+session whose environment leads there also runs elsewhere: one with a
+relative or empty entry in `PATH`, or a relative path in
+`GRADLE_USER_HOME`, `HOME`, `JAVA_HOME`, `KOTLIN_HOME`, `KOTLIN_STDLIB`,
+`TEMP`, `TMP`, `TMPDIR`, `USERPROFILE`, or `XDG_CONFIG_HOME`. Any
+session the daemon doesn't serve itself runs in a worker, as a command
+does.
+
+A session's log lines go to its own client's standard error, and its
+events reach no other session
+([SPC-0264](SPC-0264-lsp-window-trace-and-telemetry.md)). A mistake in
+the environment, such as a log filter that doesn't parse, is reported to
+every client that has it, whether its session starts the daemon or finds
+it running. An interrupt or a lost client drops the session where it
+stands. Its end cancels its progress and the queries it left running,
+hands its parsed stubs to the stub cache, and returns free memory to the
+operating system. Other sessions go on.
 
 ## Local transport
 
-A local address identifies one user and build. The caller supplies the
-build ID as 1–48 lowercase ASCII letters, digits, hyphens, or
-underscores. The workspace path plays no part in endpoint selection.
-Lowercase IDs keep endpoint names distinct on case-insensitive systems.
+A local address identifies one user and build. Its names hold
+`<digest>`, the 128-bit XXH3 hash of the build ID in lowercase
+hexadecimal, so the length and characters of an ID never reach a path,
+and names stay distinct on case-insensitive systems. The handshake
+compares the build ID itself. Neither the workspace path nor the
+environment plays a part in endpoint selection, so a terminal, a remote
+shell, and a service of one user reach the same daemon. The exception is
+`VLIE_DAEMON_DIR`: a caller that sets it to the absolute path of an
+existing directory gets a daemon of its own, whose run directory is
+`vlie` in that directory.
 
-- On Linux and macOS, the socket is
-  `$XDG_RUNTIME_DIR/vlie/vlied-<build_id>.sock`. The fallback is
-  `$TMPDIR/vlie-<uid>/vlied-<build_id>.sock`, using `/tmp` when needed.
-  The crate resolves absolute base directories and skips missing or
-  overlong candidates. The socket path must fit the platform's address
-  field with room for its terminating NUL. The socket directory must be
-  owned by the effective user with mode `0700` and cannot be a symbolic
-  link. Its ancestors must be owned by root or the effective user. An
-  ancestor writable by group or others must have the sticky bit set.
-- On Windows, the address is `\\.\pipe\vlied-<sid>-<build_id>`. The
+- On Linux and macOS, the run directory holds the daemon's socket,
+  `vlied-<digest>.sock`, its lock, and its log. It is
+  `/run/user/<uid>/vlie` on Linux when the system keeps
+  `/run/user/<uid>` for the user, and `/tmp/vlie-<uid>` otherwise. The
+  socket path must fit the platform's address field with room for its
+  terminating NUL, and a longer one is an error. The run directory must
+  be owned by the effective user with mode `0700` and cannot be a
+  symbolic link. Its ancestors must be owned by root or the effective
+  user. An ancestor writable by group or others must have the sticky bit
+  set.
+- On Windows, the address is `\\.\pipe\vlied-<sid>-<digest>`. The
   protected discretionary access control list grants access only to the
   user's SID. The first instance claims the pipe name exclusively. The
-  pipe accepts local connections only.
+  pipe accepts local connections only. The run directory is `vlie\run`
+  in the local application data directory of the user's profile, which
+  `SHGetKnownFolderPath` names. It is created with a protected access
+  control list that admits only the user. Before each use it must be a
+  directory rather than a link, belong to the user, and grant access to
+  nobody but the user, the system, and the administrators. With
+  `VLIE_DAEMON_DIR`, the pipe's name also ends in a hash of that
+  directory.
 - Each side verifies the peer before exchanging frames. Unix uses kernel
   peer credentials to compare UIDs. Windows queries the peer process ID
   from the pipe and compares the SID in its process token. A credential
@@ -46,8 +290,10 @@ full Unix listen queue or a busy Windows pipe also counts as live. The
 client retries a busy endpoint within its connection and handshake
 deadline. An owned Unix socket that refuses connections is stale. Other
 errors, including an unexpected endpoint file or permission failure,
-surface to the caller. Binding leaves existing endpoints in place. The
-caller owns cleanup under its startup lock.
+surface to the caller. Binding leaves existing endpoints in place.
+Removing a stale socket is a separate step, which its caller takes under
+the startup lock. Closing a listener removes its socket only while the
+path still leads to it.
 
 ## Local wire protocol
 
@@ -62,10 +308,12 @@ matching build ID and protocol version, or `Refuse(Build)` or
 protocol version during the handshake. The caller owns launch-option
 compatibility. The client has five seconds to connect and finish the
 handshake, and the server gives each accepted connection five seconds to
-finish its handshake. The listener returns a peer-verified connection
-before the handshake so the caller can process concurrent clients. It
-reports credential rejection separately from listener failure.
-Application messages are available once the handshake succeeds.
+finish its handshake. A peer that closes the connection before the
+handshake ends is reported apart from an invalid frame. The listener
+returns a peer-verified connection before the handshake so the caller
+can process concurrent clients. It reports credential rejection
+separately from listener failure. Application messages are available
+once the handshake succeeds.
 
 Requests carry a caller-assigned `u64` ID, a method name, and
 method-specific bytes. Responses, cancellation, and progress correlate

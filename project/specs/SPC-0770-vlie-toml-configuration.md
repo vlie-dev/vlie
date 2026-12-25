@@ -47,6 +47,18 @@ validation rules, and severity resolution semantics. CLI flags live in
 settings (`vlie.*`) in `SPC-0266`. Which keys may change between
 releases is set by `SPC-0785`.
 
+## User configuration
+
+`config.toml` in Vlie's user configuration directory
+(`$XDG_CONFIG_HOME/vlie`, or `~/.config/vlie`) says how Vlie runs on
+this machine, for every project. It holds no analysis setting.
+`crates/vlie-project/src/user_config.rs` reads it. The file is optional,
+and an unknown key is an error.
+
+| Key                          | Type          | Meaning                                                                                  |
+| ---------------------------- | ------------- | ---------------------------------------------------------------------------------------- |
+| `[daemon] idle_timeout_secs` | whole seconds | How long the background daemon stays without a connected client (`REQ-0763`, `SPC-0755`) |
+
 ## Boundary
 
 This specification governs the owning workspace crate(s) listed in

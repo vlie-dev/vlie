@@ -25,7 +25,7 @@ pub struct Cli {
     #[arg(long, short = 'f', value_enum, default_value = "text", global = true)]
     pub format: OutputFormat,
 
-    /// Explicit .vlie.toml path (default: search upward from project root).
+    /// Explicit .vlie.toml path (default: search upward).
     #[arg(long, value_name = "PATH", global = true)]
     pub config: Option<PathBuf>,
 
@@ -37,9 +37,13 @@ pub struct Cli {
     #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 
-    /// Show verbose status or build-system output.
+    /// Show verbose or build-system output.
     #[arg(long, short = 'v', global = true)]
     pub verbose: bool,
+
+    /// Run without the daemon.
+    #[arg(long, global = true)]
+    pub no_daemon: bool,
 
     #[command(subcommand)]
     pub command: Option<Commands>,
@@ -199,7 +203,7 @@ pub enum Commands {
         #[arg(long, value_name = "PATH")]
         stdin_filepath: Option<PathBuf>,
     },
-    /// Serve the Language Server Protocol over stdio or emit settings schema.
+    /// Serve the Language Server Protocol over stdio.
     Lsp {
         /// Print the editor settings the server reads as a JSON Schema
         /// document, and exit.
@@ -324,16 +328,16 @@ pub struct Invocation {
     pub color_choice: ColorChoice,
 }
 
-/// Parses `args`, the program name first.
+/// Parses `args`, the program name first, for a standard output in the state
+/// `terminal`.
 ///
 /// # Errors
 ///
 /// Returns the exit code of a run that ends here: `0` once help or the version
 /// has been printed, `2` once a usage error has been reported on stderr
 /// (`REQ-0731`).
-pub fn parse(args: &[OsString]) -> Result<Invocation, i32> {
+pub fn parse(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i32> {
     // The one color decision (REQ-0736), taken before clap renders anything.
-    let terminal = TerminalState::detect();
     let color_choice = ColorChoice::from_args(args);
     let color = terminal.color(color_choice);
     let parsed = command(color)

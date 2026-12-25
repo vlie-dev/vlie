@@ -184,7 +184,7 @@ impl Prefetch {
             // run over: the demand path does the same work.
             if let Ok(worker) = std::thread::Builder::new()
                 .name(format!("vlie-prefetch-{index}"))
-                .spawn(move || work(&shared, index))
+                .spawn(vlie_common::context::carry(move || work(&shared, index)))
             {
                 state.seats[index] = true;
                 self.workers.push(worker);

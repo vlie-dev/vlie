@@ -5,6 +5,7 @@
 
 import argparse
 import json
+import os
 from pathlib import Path
 from queue import Empty, Queue
 import shutil
@@ -12,7 +13,7 @@ import subprocess
 import sys
 import tempfile
 from threading import Thread
-from time import monotonic
+from time import monotonic, sleep
 
 FIXTURE = Path(__file__).resolve().parent / "test-fixtures" / "release-smoke"
 DOCUMENTS = {
@@ -176,18 +177,48 @@ def check_lsp(binary, project):
             probe.reader.join()
 
 
+def check_daemon(directory):
+    """Expect that the daemon ran the check and the session, and has left."""
+    deadline = monotonic() + TIMEOUT
+    while True:
+        logs = [path.read_text(encoding="utf-8") for path in directory.glob("vlie/*.log")]
+        log = "".join(logs)
+        calls = {name: log.count(f" runs a {name} call") for name in ("command", "lsp")}
+        if calls != {"command": 1, "lsp": 1}:
+            raise ValueError(f"the daemon ran {calls!r}, expected one of each\n{log}")
+        if log.count(" started ") == log.count(" stopped, "):
+            return
+        if monotonic() >= deadline:
+            raise ValueError(f"the daemon still runs\n{log}")
+        sleep(0.1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     binary = parser.parse_args().binary.resolve()
+    for name in ("VLIE_NO_DAEMON", "VLIE_DAEMON_ADDR"):
+        os.environ.pop(name, None)
+    # The daemon leaves with its last client, so none outlives the smoke test,
+    # and logs each call it runs.
+    os.environ["VLIE_DAEMON_IDLE_SECS"] = "0"
+    os.environ["VLIE_LOG"] = "warn,vlied::daemon=debug"
+    # A socket's path has little room, and macOS's own temporary directory
+    # leaves too little.
+    short = None if os.name == "nt" else "/tmp"
     try:
-        with tempfile.TemporaryDirectory(prefix="vlie release smoke ") as directory:
+        with (tempfile.TemporaryDirectory(prefix="vlie release smoke ") as directory,
+              tempfile.TemporaryDirectory(prefix="vlie", dir=short,
+                                          ignore_cleanup_errors=True) as daemon):
+            os.environ["VLIE_DAEMON_DIR"] = daemon
             project = Path(directory).resolve() / "project"
             shutil.copytree(FIXTURE, project)
             check_project(binary, project)
             print("Release smoke: Java and Kotlin CLI diagnostics passed", flush=True)
             check_lsp(binary, project)
-            print("Release smoke: LSP initialize, diagnostics, and shutdown passed")
+            print("Release smoke: LSP initialize, diagnostics, and shutdown passed", flush=True)
+            check_daemon(Path(daemon))
+            print("Release smoke: the daemon ran both and left")
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.TimeoutExpired) as error:
         parser.exit(1, f"Release smoke: {error}\n")
 

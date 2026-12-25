@@ -6,6 +6,7 @@ use gen_lsp_types::{
     TextDocumentIdentifier, TextDocumentItem,
 };
 
+use super::indexing::{Classpath, Scan};
 use super::*;
 
 fn open(state: &mut ServerState, path: &Path, text: &str) {
@@ -800,4 +801,23 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
             Some(Severity::Error)
         );
     }
+}
+
+/// REQ-9959: a process that serves other sessions goes on after this one's
+/// end, so the queries it left running are cancelled.
+#[test]
+fn the_end_of_a_session_cancels_its_queries() {
+    let state = ServerState::for_test();
+    let query = state.snapshot();
+    drop(state);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    // AssertUnwindSafe: the snapshot is dropped by the unwind.
+    let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+        while std::time::Instant::now() < deadline {
+            salsa::Database::unwind_if_revision_cancelled(&query);
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }));
+    let cancelled = ended.expect_err("the query ran on");
+    assert!(cancelled.is::<salsa::Cancelled>());
 }

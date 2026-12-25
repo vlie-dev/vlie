@@ -1,0 +1,127 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A language server session inside the daemon, with a state, a thread and a
+//! runtime of its own.
+
+use std::io::{self, Write as _};
+use std::panic::AssertUnwindSafe;
+
+use tokio::io::DuplexStream;
+use tokio::sync::oneshot;
+use vlie::daemon::{CHUNK, Outcome};
+use vlie_ipc::StreamKind;
+use vlie_lsp::logging::Scope;
+
+use super::call::{Body, Running};
+use super::pipes;
+
+/// A running session.
+pub(super) struct Session {
+    outcome: oneshot::Receiver<Outcome>,
+    /// Ends the session when it is sent or dropped.
+    stop: Option<oneshot::Sender<()>>,
+}
+
+impl Session {
+    /// Starts a session. `log_notice` is what the process's log had to say
+    /// about the environment's filter, which is the client's environment too.
+    pub(super) fn start(log_notice: Option<&str>) -> io::Result<Running> {
+        let (input, session_input) = tokio::io::duplex(CHUNK);
+        let (session_output, output) = tokio::io::duplex(CHUNK);
+        // Any thread may log, and a log line must not wait for a runtime, so
+        // the log goes through a pipe as a process's would.
+        let (log, session_log) = pipes::output()?;
+        let log_notice = log_notice.map(str::to_owned);
+        let (stop, stopped) = oneshot::channel();
+        let (ended, outcome) = oneshot::channel();
+        std::thread::Builder::new()
+            .name("vlie-session".to_owned())
+            // The main loop parses each edit here (REQ-9889).
+            .stack_size(vlie_common::depth::stack_size())
+            .spawn(move || {
+                let scope = Scope::new(session_log);
+                let outcome = run(
+                    session_input,
+                    session_output,
+                    &scope,
+                    log_notice.as_deref(),
+                    stopped,
+                );
+                // The connection may be gone, and the session with it.
+                drop(ended.send(outcome));
+            })?;
+        Ok(Running {
+            body: Body::Session(Session {
+                outcome,
+                stop: Some(stop),
+            }),
+            input: Box::new(input),
+            outputs: vec![
+                (StreamKind::Stdout, Box::new(output)),
+                (StreamKind::Stderr, log),
+            ],
+        })
+    }
+
+    pub(super) async fn wait(&mut self) -> Outcome {
+        // Every way out of the thread sends an outcome.
+        (&mut self.outcome).await.unwrap_or(Outcome::Exited(2))
+    }
+
+    /// Ends the session where it stands.
+    pub(super) fn stop(&mut self) {
+        self.stop = None;
+    }
+}
+
+/// Serves the session and says how a process of its own would have ended.
+fn run(
+    input: DuplexStream,
+    output: DuplexStream,
+    scope: &Scope,
+    log_notice: Option<&str>,
+    stopped: oneshot::Receiver<()>,
+) -> Outcome {
+    let entered = scope.context().enter();
+    let mut stderr = vlie_lsp::logging::Stderr;
+    // The environment is the client's own too, so its mistakes are for it to
+    // hear of.
+    let warnings = [vlie_common::depth::stack_size_warning(), log_notice];
+    for warning in warnings.into_iter().flatten() {
+        drop(writeln!(stderr, "{warning}"));
+    }
+    // Nothing the session owns outlives the panic, and what sessions share is
+    // consistent between queries, as within one session (REQ-9888).
+    let served = vlie_common::isolation::catch(AssertUnwindSafe(|| {
+        vlie_lsp::serve_scoped(input, output, scope, async {
+            drop(stopped.await);
+        })
+    }));
+    let outcome = match served {
+        Ok(Ok(Some(code))) => Outcome::Exited(code),
+        Ok(Ok(None)) => interrupted(),
+        Ok(Err(e)) => {
+            drop(writeln!(stderr, "Error: {e}"));
+            Outcome::Exited(1)
+        }
+        // The panic hook has printed the panic.
+        Err(_) => {
+            drop(writeln!(
+                stderr,
+                "Error: internal failure; the analysis panicked"
+            ));
+            Outcome::Exited(2)
+        }
+    };
+    drop(entered);
+    outcome
+}
+
+/// How an interrupt ends a server without a daemon.
+fn interrupted() -> Outcome {
+    #[cfg(unix)]
+    return Outcome::Signaled(libc::SIGINT);
+    #[cfg(windows)]
+    return Outcome::Exited(vlie::handoff::console::INTERRUPTED_EXIT);
+}

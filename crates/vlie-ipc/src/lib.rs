@@ -15,8 +15,12 @@
 //! | The frame prefix is a four-byte network-order payload length. | a pure data structure or algorithm | — | `wire::tests::cancellation_has_a_big_endian_length_prefix` |
 //! | Oversized, truncated, and trailing data fail decoding. | error path that no source file can reach | — | `wire::tests::rejects_oversized_truncated_and_trailing_frames` |
 //! | Build IDs cannot change path components. | error path that no source file can reach | REQ-0769 | `tests::build_id_cannot_change_endpoint_components` |
+//! | A client of a daemon that left finds the endpoint unserved. | error path that no source file can reach | REQ-0771 | `tests::a_closed_listener_leaves_the_endpoint_unserved` |
+//! | A retiring daemon leaves its successor's socket in place. | concurrency or cancellation | REQ-0771 | `tests::closing_keeps_a_successors_socket` |
 //! | The runtime directory rejects broad permissions and symlinks. | error path that no source file can reach | REQ-0770 | `sys::unix::tests::runtime_directory_rejects_broad_permissions_and_symlinks` |
-//! | Overlong runtime paths fall back to a short socket address. | error path that no source file can reach | REQ-0769 | `sys::unix::tests::oversized_runtime_paths_fall_back_to_short_socket_path` |
+//! | An overlong directory is refused rather than truncated. | error path that no source file can reach | REQ-0769 | `sys::unix::tests::a_directory_too_long_for_a_socket_is_refused` |
+//! | Callers with different environments meet at one address. | error path that no source file can reach | REQ-0761 | `tests/local.rs::callers_with_other_environments_reach_one_endpoint` |
+//! | The Windows run directory admits its user, and one open to others is refused. | error path that no source file can reach | REQ-0770 | `sys::windows::tests::the_run_directory_is_private_and_one_open_to_others_is_refused` |
 //! | The runtime directory rejects a writable, non-sticky ancestor. | error path that no source file can reach | REQ-0770 | `sys::unix::tests::runtime_directory_rejects_an_untrusted_ancestor` |
 //! | A full Linux backlog stays live and connection attempts retry. | concurrency or cancellation | REQ-0771 | `sys::unix::tests::full_backlog_is_live_and_connect_retries` |
 //! | A protocol mismatch is surfaced as a refusal by both peers. | error path that no source file can reach | — | `tests::protocol_refusal_reaches_both_peers` |
@@ -24,6 +28,7 @@
 //! | A client times out when a server fails to answer Hello. | concurrency or cancellation | — | `tests::client_times_out_without_a_handshake_reply` |
 
 use std::io::{self, ErrorKind};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -42,9 +47,6 @@ pub const IPC_PROTOCOL_VERSION: u32 = 1;
 /// Leave time for a local exchange while bounding resources held by silent peers.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Leave room for the runtime directory, filename affixes, and NUL in a Unix socket address.
-const MAX_BUILD_ID_LEN: usize = 48;
-
 /// A build-specific address for the current user, independent of the workspace.
 #[derive(Debug)]
 pub struct Endpoint {
@@ -53,36 +55,86 @@ pub struct Endpoint {
 }
 
 impl Endpoint {
-    /// Resolve the local address for a build ID of 1–48 lowercase ASCII letters, digits,
-    /// hyphens, or underscores.
+    /// Resolve the local address for a build ID.
+    ///
+    /// It depends on the user and the ID alone. No environment variable moves it, so callers with
+    /// different environments meet at one address.
+    ///
+    /// The names built from the ID hold its digest, so its length and characters never reach a
+    /// path. The handshake compares the ID itself.
     ///
     /// # Errors
     ///
-    /// Returns an error for an invalid ID or if the platform address cannot be determined.
+    /// Returns an error if the platform address cannot be determined.
     pub fn for_build(build_id: &str) -> io::Result<Self> {
-        if build_id.is_empty()
-            || build_id.len() > MAX_BUILD_ID_LEN
-            || !build_id.bytes().all(|byte| {
-                byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_')
-            })
-        {
+        Ok(Self {
+            address: sys::Address::new(&digest(build_id))?,
+            build_id: build_id.to_owned(),
+        })
+    }
+
+    /// Resolve an address of its own for a build ID, whose run directory is `vlie` in `parent`.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `parent` is no absolute path to a directory, is open to other users, or
+    /// is too long for a socket.
+    pub fn in_directory(build_id: &str, parent: &Path) -> io::Result<Self> {
+        if !parent.is_absolute() {
             return Err(io::Error::new(
                 ErrorKind::InvalidInput,
-                "invalid IPC build ID",
+                "the runtime directory is no absolute path",
             ));
         }
         Ok(Self {
-            address: sys::Address::new(build_id)?,
+            address: sys::Address::in_directory(&digest(build_id), parent)?,
             build_id: build_id.to_owned(),
         })
     }
 
     /// The Unix socket path, including the private run directory.
-    ///
-    /// The lifecycle owner may remove a confirmed stale socket while holding its startup lock.
     #[cfg(unix)]
-    pub fn socket_path(&self) -> &std::path::Path {
+    pub fn socket_path(&self) -> &Path {
         self.address.path()
+    }
+
+    /// Create the user's private run directory if it is missing, and check that nobody else can
+    /// write to it.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the directory cannot be created or is open to other users.
+    pub fn create_run_dir(&self) -> io::Result<()> {
+        self.address.create_run_dir()
+    }
+
+    /// The private run directory that holds this build's lock and log files.
+    pub fn run_dir(&self) -> &Path {
+        self.address.run_dir()
+    }
+
+    /// The file whose lock serializes starting and retiring this build's daemon.
+    pub fn lock_path(&self) -> PathBuf {
+        self.address.file("lock")
+    }
+
+    /// The log file of this build's daemon.
+    pub fn log_path(&self) -> PathBuf {
+        self.address.file("log")
+    }
+
+    /// Remove a socket no daemon listens on. The caller holds the lock on
+    /// [`lock_path`](Self::lock_path), so no other process starts a daemon meanwhile.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the endpoint cannot be checked or the socket cannot be removed.
+    pub async fn remove_stale(&self) -> io::Result<()> {
+        #[cfg(unix)]
+        if self.probe().await? == EndpointState::Stale {
+            std::fs::remove_file(self.socket_path())?;
+        }
+        Ok(())
     }
 
     /// Bind under the current Tokio runtime. An existing endpoint is left in place.
@@ -129,6 +181,11 @@ impl Endpoint {
     }
 }
 
+/// The part of every endpoint name that stands for `build_id`.
+fn digest(build_id: &str) -> String {
+    format!("{:032x}", xxhash_rust::xxh3::xxh3_128(build_id.as_bytes()))
+}
+
 /// The operating-system state of a local endpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EndpointState {
@@ -140,7 +197,8 @@ pub enum EndpointState {
     Live,
 }
 
-/// A local listener for one user and build.
+/// A local listener for one user and build. Dropping it leaves a Unix socket behind;
+/// [`close`](Self::close) removes it.
 pub struct Listener {
     inner: sys::Listener,
     build_id: Arc<str>,
@@ -160,6 +218,15 @@ impl Listener {
             build_id: Arc::clone(&self.build_id),
             deadline: Instant::now() + HANDSHAKE_TIMEOUT,
         })
+    }
+
+    /// Stop listening and remove the endpoint, unless another listener has taken its place.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the socket cannot be removed.
+    pub fn close(self) -> io::Result<()> {
+        self.inner.close()
     }
 }
 
@@ -214,9 +281,30 @@ pub enum Error {
     /// A complete handshake did not arrive within its time limit.
     #[error("local IPC handshake timed out")]
     Timeout,
+    /// The peer closed the connection before the handshake finished.
+    #[error("local IPC peer closed the connection during the handshake")]
+    Closed,
     /// The build or protocol version did not match.
     #[error("local IPC handshake refused: {0:?}")]
     Refused(Refusal),
+}
+
+impl Error {
+    /// Whether connecting failed because no daemon serves the endpoint: it is absent, its socket
+    /// is stale, or the daemon stopped before it answered.
+    pub fn is_unserved(&self) -> bool {
+        match self {
+            Error::Closed => true,
+            Error::Io(error) => matches!(
+                error.kind(),
+                ErrorKind::NotFound
+                    | ErrorKind::ConnectionRefused
+                    | ErrorKind::ConnectionReset
+                    | ErrorKind::BrokenPipe
+            ),
+            _ => false,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -333,17 +421,62 @@ mod tests {
         assert!(matches!(client, Err(Error::Timeout)));
     }
 
+    /// A build ID holds a version, a commit and a profile, in any characters.
     #[test]
     fn build_id_cannot_change_endpoint_components() {
-        for invalid in ["", "Upper", "../build", r"other\build", "abc\0xyz", "å"] {
-            assert_eq!(
-                Endpoint::for_build(invalid).unwrap_err().kind(),
-                ErrorKind::InvalidInput
-            );
+        let mut names = Vec::new();
+        for id in [
+            "0.0.1+abc.debug.store1",
+            "../build",
+            r"other\build",
+            "å",
+            &"b".repeat(500),
+        ] {
+            let lock = Endpoint::for_build(id).unwrap().lock_path();
+            let name = lock.file_name().unwrap().to_str().unwrap().to_owned();
+            let digest = name
+                .strip_prefix("vlied-")
+                .and_then(|name| name.strip_suffix(".lock"))
+                .unwrap();
+            assert_eq!(digest.len(), 32, "{id:?}: {name}");
+            assert!(digest.bytes().all(|b| b.is_ascii_hexdigit()), "{id:?}");
+            names.push(name);
         }
-        assert_eq!(
-            Endpoint::for_build(&"b".repeat(49)).unwrap_err().kind(),
-            ErrorKind::InvalidInput
-        );
+        names.sort();
+        names.dedup();
+        assert_eq!(names.len(), 5);
+    }
+
+    /// REQ-0771: a client finds a daemon that left as unserved, whether its socket is gone or its
+    /// queue closed with the client still in it.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_closed_listener_leaves_the_endpoint_unserved() {
+        let endpoint = TestEndpoint::new("test-close");
+        let listener = endpoint.0.bind().unwrap();
+        let queued = endpoint.0.address.connect().await.unwrap();
+        listener.close().unwrap();
+
+        let hello = Hello {
+            build_id: &endpoint.0.build_id,
+            ipc_protocol_version: IPC_PROTOCOL_VERSION,
+        };
+        let queued = Channel::connect(queued, &hello).await.err().unwrap();
+        assert!(queued.is_unserved(), "{queued}");
+        assert_eq!(endpoint.0.probe().await.unwrap(), EndpointState::Absent);
+        let absent = endpoint.0.connect().await.err().unwrap();
+        assert!(absent.is_unserved(), "{absent}");
+    }
+
+    /// A daemon that lost its socket path to a successor must not remove the successor's.
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn closing_keeps_a_successors_socket() {
+        let endpoint = TestEndpoint::new("test-successor");
+        let first = endpoint.0.bind().unwrap();
+        std::fs::remove_file(endpoint.0.socket_path()).unwrap();
+        let _second = endpoint.0.bind().unwrap();
+        first.close().unwrap();
+        assert_eq!(endpoint.0.probe().await.unwrap(), EndpointState::Live);
     }
 }

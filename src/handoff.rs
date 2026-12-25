@@ -9,6 +9,10 @@
 //! client's `build_id` again (`REQ-0768`). On Windows, where the client
 //! outlives the engine's start, the handoff also carries the client's process
 //! and its interrupt event (`console`).
+//!
+//! The daemon starts its workers with the same handoff (`SPC-0755`), which
+//! then carries what a worker can't see for itself: the client's umask,
+//! whether the client writes to a terminal, and the daemon's own process.
 
 use std::ffi::OsString;
 use std::fmt;
@@ -20,6 +24,9 @@ pub mod console;
 const BUILD_ID_ARG: &str = "--client-build-id=";
 const PROCESS_ARG: &str = "--client-process=";
 const EVENT_ARG: &str = "--interrupt-event=";
+const DAEMON_ARG: &str = "--daemon-process=";
+const UMASK_ARG: &str = "--client-umask=";
+const TERMINAL_ARG: &str = "--client-terminal=";
 
 /// The handoff arguments of one engine run.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -31,6 +38,15 @@ pub struct Handoff {
     pub client_process: Option<usize>,
     /// The handle of the client's inherited interrupt event, on Windows.
     pub interrupt_event: Option<usize>,
+    /// The process ID of the daemon a worker belongs to. The worker ends when
+    /// that process does, and passes an interrupt on to the build tools it
+    /// runs.
+    pub daemon_process: Option<u32>,
+    /// The file mode creation mask of the client a worker runs for, on Unix.
+    pub umask: Option<u32>,
+    /// Whether the client a worker runs for writes its standard output to a
+    /// terminal. A worker's own is always a pipe.
+    pub stdout_terminal: Option<bool>,
 }
 
 impl Handoff {
@@ -44,12 +60,18 @@ impl Handoff {
             .into_iter()
             .chain(process.map(|process| format!("{PROCESS_ARG}{process}")))
             .chain(event.map(|event| format!("{EVENT_ARG}{event}")))
+            .chain(self.daemon_process.map(|id| format!("{DAEMON_ARG}{id}")))
+            .chain(self.umask.map(|mask| format!("{UMASK_ARG}{mask}")))
+            .chain(
+                self.stdout_terminal
+                    .map(|terminal| format!("{TERMINAL_ARG}{terminal}")),
+            )
             .map(OsString::from)
             .collect()
     }
 
     /// Removes the handoff arguments from the front of `args` and returns
-    /// them. A malformed number is left in place for the command line's parser
+    /// them. A malformed value is left in place for the command line's parser
     /// to reject.
     pub fn take(args: &mut Vec<OsString>) -> Self {
         let mut handoff = Self::default();
@@ -63,6 +85,14 @@ impl Handoff {
                 handoff.client_process = Some(process);
             } else if let Some(event) = arg.strip_prefix(EVENT_ARG).and_then(|v| v.parse().ok()) {
                 handoff.interrupt_event = Some(event);
+            } else if let Some(id) = arg.strip_prefix(DAEMON_ARG).and_then(|v| v.parse().ok()) {
+                handoff.daemon_process = Some(id);
+            } else if let Some(mask) = arg.strip_prefix(UMASK_ARG).and_then(|v| v.parse().ok()) {
+                handoff.umask = Some(mask);
+            } else if let Some(terminal) =
+                arg.strip_prefix(TERMINAL_ARG).and_then(|v| v.parse().ok())
+            {
+                handoff.stdout_terminal = Some(terminal);
             } else {
                 break;
             }
@@ -92,9 +122,14 @@ pub fn mismatch(path: &Path, engine: &str, client: &str) -> String {
     ))
 }
 
-/// In the engine, follows the client that `handoff` names, as
-/// `console::follow_client` describes. Does nothing outside Windows, where
-/// `vlie` becomes the engine.
+/// How often a worker looks whether its daemon is still there.
+#[cfg(unix)]
+const DAEMON_POLL: std::time::Duration = std::time::Duration::from_millis(500);
+
+/// In the engine, follows the process that `handoff` names. On Windows that
+/// is the client or the daemon, as `console::follow_client` describes.
+/// Elsewhere `vlie` becomes the engine, so there is only a daemon to follow:
+/// its worker ends with it, and takes the build tools it runs along.
 ///
 /// # Errors
 ///
@@ -102,11 +137,29 @@ pub fn mismatch(path: &Path, engine: &str, client: &str) -> String {
 pub fn follow_client(handoff: &Handoff, survives_interrupt: bool) -> std::io::Result<()> {
     #[cfg(windows)]
     return console::follow_client(handoff, survives_interrupt);
-    #[cfg(not(windows))]
+    #[cfg(unix)]
     {
-        let _ = (handoff, survives_interrupt);
+        // The daemon signals its workers, which end or not as for a terminal.
+        let _ = survives_interrupt;
+        if let Some(daemon) = handoff.daemon_process {
+            std::thread::Builder::new()
+                .name("daemon".to_owned())
+                .spawn(move || follow_daemon(daemon))?;
+        }
         Ok(())
     }
+}
+
+/// Waits until this process's parent is no longer `daemon`, then ends its
+/// process group, which the daemon gave it.
+#[cfg(unix)]
+fn follow_daemon(daemon: u32) {
+    while std::os::unix::process::parent_id() == daemon {
+        std::thread::sleep(DAEMON_POLL);
+    }
+    // It fails only without the right to signal the group, and this process
+    // is in it.
+    let _ = rustix::process::kill_current_process_group(rustix::process::Signal::TERM);
 }
 
 /// Whether the client reported an interrupt the engine may not have received
@@ -135,6 +188,9 @@ mod tests {
             client_build_id: Some("1.0+abc.debug.store1".to_owned()),
             client_process: Some(7),
             interrupt_event: Some(92),
+            daemon_process: Some(4),
+            umask: Some(0o027),
+            stdout_terminal: Some(true),
         };
         let mut line = handoff.to_args();
         line.extend(args(&["check", "--client-process=1"]));

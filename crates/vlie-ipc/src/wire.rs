@@ -113,13 +113,13 @@ impl Channel {
         match receive(&mut frames).await? {
             Some(Handshake::Accept) => Ok(Self(frames)),
             Some(Handshake::Refuse(reason)) => Err(Error::Refused(reason)),
-            None => Err(Error::InvalidFrame),
+            None => Err(Error::Closed),
         }
     }
 
     pub(crate) async fn accept(stream: sys::Stream, build_id: &str) -> Result<Self, Error> {
         let mut frames = framed(stream);
-        let hello: OwnedHello = receive(&mut frames).await?.ok_or(Error::InvalidFrame)?;
+        let hello: OwnedHello = receive(&mut frames).await?.ok_or(Error::Closed)?;
         if hello.build_id != build_id {
             return refuse(&mut frames, Refusal::Build).await;
         }

@@ -437,12 +437,15 @@ fn record_phase(total: &PhaseTotal, elapsed: Duration, count: u64) {
 
 /// An owned pool of `threads` analysis workers with the analysis stack size,
 /// or `None` when the platform refuses one: a pool that will not build is not
-/// worth failing a check over, so the caller runs serially instead.
+/// worth failing a check over, so the caller runs serially instead. The workers
+/// serve the caller's batch alone, so they work in its context.
 fn analysis_pool(threads: usize) -> Option<rayon::ThreadPool> {
+    let context = vlie_common::context::current();
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(threads)
         .stack_size(vlie_common::depth::stack_size())
         .thread_name(|i| format!("vlie-analysis-{i}"))
+        .start_handler(move |_| vlie_common::context::adopt(context.clone()))
         .build();
     match pool {
         Ok(pool) => Some(pool),
@@ -748,6 +751,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// REQ-9956: every worker of a batch, under either schedule, works in the
+    /// context of the batch's caller, which decides whose log its events go to.
+    #[test]
+    fn analysis_workers_work_in_the_context_of_their_batch() {
+        use vlie_common::context::{self, Context};
+
+        let here = || context::current()?.get::<u32>().map(|value| *value);
+        let entered = Context::new(Arc::new(7_u32)).enter();
+        let pool = analysis_pool(4).unwrap();
+        drop(entered);
+        assert_eq!(pool.broadcast(|_| here()), [Some(7); 4]);
+        assert_eq!(analysis_pool(2).unwrap().broadcast(|_| here()), [None; 2]);
     }
 
     /// REQ-3120: the analysis of a classpath is the same with no prefetch,

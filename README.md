@@ -99,7 +99,10 @@ the pair to `~/.local/bin` or `%LOCALAPPDATA%\Programs\vlie` on Windows.
 Use `--dir` to choose another directory and `--version` to pin a
 release, including a deliberate downgrade. Both binaries are staged
 before replacing the installed pair, and a failed engine replacement
-restores the client. Add the installation directory to your PATH.
+restores the client. On Windows, the engine can't be replaced while a
+background `vlied` runs from it: before you upgrade, close your editors
+and wait for `vlied` to exit, by default ten minutes after its last
+client. Add the installation directory to your PATH.
 
 Alternatively, download the archive for your platform from
 [GitHub Releases](https://github.com/vlie-dev/vlie/releases). Extract it
@@ -131,6 +134,22 @@ Keep the two from one build in the same directory: without its `vlied`,
 installation otherwise. The build takes its revision from the Git
 checkout; to build a source tree without one, set `VLIE_BUILD_COMMIT` to
 its revision.
+
+`vlie check`, `fmt`, `sync`, `trust` and `lsp` run in a background
+`vlied`, which `vlie` starts on first use, one per user and build. It
+exits after ten minutes without a client. To change that, set the
+seconds in `config.toml` in `$XDG_CONFIG_HOME/vlie` (by default
+`~/.config/vlie`), or in `VLIE_DAEMON_IDLE_SECS`:
+
+```toml
+[daemon]
+idle_timeout_secs = 60
+```
+
+Pass `--no-daemon`, or set `VLIE_NO_DAEMON=1`, to run a command in its
+own process and leave none behind, as in a CI job or a container. The
+[daemon specification](project/specs/SPC-0755-daemon.md) says where its
+log is and how the two differ.
 
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it

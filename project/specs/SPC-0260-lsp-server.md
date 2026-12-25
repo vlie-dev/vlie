@@ -115,24 +115,25 @@ underlying protocol-agnostic service API (`SPC-0220`).
 ## Boundary
 
 - **LSP 3.18.0 over stdio (`REQ-9810`, `REQ-9811`, `REQ-9812`)**:
-  `vlie lsp` runs `vlie_lsp::serve_stdio` over stdin/stdout JSON-RPC.
-  `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0 metaModel) with
-  `async-lsp`'s transport/main loop and untyped Tower layers through a
-  Vlie-owned typed `Router<ServerState>`
-  (`crates/vlie-lsp/src/router.rs`) and zero-sized `bridge::Client`
-  adapter (`crates/vlie-lsp/src/bridge.rs`). This keeps `lsp-types` 0.95
-  confined to the transport boundary without maintaining a fork of
-  `async-lsp` or giving up per-request Tower futures
-  (`tower-lsp-server`) or the Tower middleware stack (`lsp-server`).
-  Vlie owns `LifecycleLayer` and `ConcurrencyLayer` to avoid upstream
-  lifecycle and main-loop `poll_ready` deadlock defects. The conformance
-  suite (`crates/vlie-lsp/tests/it/conformance.rs`) verifies against
-  `tests/data/lsp-3.18-messages.json` that every incoming 3.18.0 message
-  has a registered handler and every advertised capability has handlers
-  for the messages it gates (`REQ-9813`). Standing LSP version-tracking
-  policy (`REQ-9811`): when the LSP specification publishes a newer
-  release beyond 3.18.0, record an adoption or deferral decision within
-  the next Vlie minor release.
+  `vlie lsp` runs `vlie_lsp::serve_stdio` over stdin/stdout JSON-RPC. In
+  the background daemon, `vlie_lsp::serve_scoped` serves each session
+  over the streams of its client (`SPC-0755`). `vlie-lsp` pairs
+  `gen-lsp-types` (LSP 3.18.0 metaModel) with `async-lsp`'s
+  transport/main loop and untyped Tower layers through a Vlie-owned
+  typed `Router<ServerState>` (`crates/vlie-lsp/src/router.rs`) and
+  zero-sized `bridge::Client` adapter (`crates/vlie-lsp/src/bridge.rs`).
+  This keeps `lsp-types` 0.95 confined to the transport boundary without
+  maintaining a fork of `async-lsp` or giving up per-request Tower
+  futures (`tower-lsp-server`) or the Tower middleware stack
+  (`lsp-server`). Vlie owns `LifecycleLayer` and `ConcurrencyLayer` to
+  avoid upstream lifecycle and main-loop `poll_ready` deadlock defects.
+  The conformance suite (`crates/vlie-lsp/tests/it/conformance.rs`)
+  verifies against `tests/data/lsp-3.18-messages.json` that every
+  incoming 3.18.0 message has a registered handler and every advertised
+  capability has handlers for the messages it gates (`REQ-9813`).
+  Standing LSP version-tracking policy (`REQ-9811`): when the LSP
+  specification publishes a newer release beyond 3.18.0, record an
+  adoption or deferral decision within the next Vlie minor release.
 - **Java and Kotlin parity policy (`REQ-9930`)**: Every LSP feature and
   code action ships with Java and Kotlin behavior and session tests
   unless a language lacks the construct; a missing Kotlin core mechanism
@@ -185,7 +186,10 @@ flowchart LR
    `runtime.shutdown_background` because Tokio runtime drop otherwise
    waits for blocking tasks, violating the 5-second exit bound of
    `REQ-9959` when the client dies mid-indexing, so in-flight background
-   work is intentionally abandoned.
+   work is intentionally abandoned. In the daemon the process goes on,
+   so a session that ends also cancels its work-done progress and, off
+   the main loop, the queries still running on its database
+   (`SPC-0755`).
 4. **Catch-unwind (`CatchUnwindLayer`, `REQ-1297`)**: turns unexpected
    panics into `-32603 InternalError` so the server stays alive.
 5. **Concurrency (`ConcurrencyLayer`, `concurrency.rs`, `REQ-1299`,

@@ -378,7 +378,7 @@ fn session(
     let text = std::fs::read_to_string(file)?;
     let uri = file_uri(file);
     let mut command = Command::new(binary);
-    command.arg("lsp");
+    command.arg("lsp").env("VLIE_NO_DAEMON", "1");
     command.env("VLIE_LOG", tokens::LOG_FILTER);
     let mut client = Client::spawn(command, None, Box::new(reply_to))?;
     let sampler = if gate {

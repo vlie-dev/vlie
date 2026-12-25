@@ -55,6 +55,7 @@ use std::sync::Arc;
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{Request, Uri};
 use tokio::sync::OwnedSemaphorePermit;
+use vlie_common::context;
 use vlie_salsa::VlieDatabase;
 
 pub use self::jobs::Jobs;
@@ -352,7 +353,8 @@ where
     if let Some(cancel) = &lease.cancel {
         cancel.track_claim(claim.slot());
     }
-    let task = runtime.spawn_blocking(move || {
+    // The analysis threads serve every session of the process.
+    let task = runtime.spawn_blocking(context::carry(move || {
         // The whole lease, its permit included, moves to this thread and
         // drops only once the work exits, so a request whose future the
         // client dropped still counts against the background budget.
@@ -367,7 +369,7 @@ where
             return Run::Cancelled;
         }
         work.run(snapshot, &lease)
-    });
+    }));
     Box::pin(async move { task.await.unwrap_or_else(|e| Run::Panicked(e.to_string())) })
 }
 

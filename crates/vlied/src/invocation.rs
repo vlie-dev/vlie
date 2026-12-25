@@ -1,0 +1,96 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The forms the engine can be started in (`SPC-0750`).
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+
+use vlie::handoff::Handoff;
+
+use crate::BUILD_ID;
+use crate::daemon::SERVE_ARG;
+use crate::streams::report;
+
+/// The engine's own line when it is started without a command to run.
+const USAGE: &str = "usage: vlied --oneshot <command> ... | vlied --background | vlied --build-id";
+
+/// Reports [`USAGE`] and returns the exit code of a usage error.
+pub(crate) fn refuse() -> i32 {
+    report(format_args!("{USAGE}"));
+    2
+}
+
+/// What the engine was started to do.
+pub(crate) enum Invocation {
+    /// Print the build identity.
+    BuildId,
+    /// Run one command: its command line, with `vlie` as the program, and what
+    /// the client states about itself.
+    Oneshot(Vec<OsString>, Handoff),
+    /// Start the daemon.
+    Background(Handoff),
+    /// Be the daemon. Only [`Background`](Self::Background) starts this form,
+    /// so the usage line leaves it out.
+    Serve,
+}
+
+impl Invocation {
+    /// Reads this process's arguments, or reports what is wrong with them and
+    /// returns the exit code.
+    pub(crate) fn of_this_process() -> Result<Self, i32> {
+        let mut args: Vec<OsString> = std::env::args_os().skip(1).collect();
+        let form = if args.is_empty() {
+            return Err(refuse());
+        } else {
+            args.remove(0)
+        };
+        match form.to_str() {
+            Some("--build-id") if args.is_empty() => Ok(Self::BuildId),
+            Some(SERVE_ARG) if args.is_empty() => Ok(Self::Serve),
+            Some("--oneshot") => {
+                let handoff = Handoff::take(&mut args);
+                if args.is_empty() {
+                    return Err(refuse());
+                }
+                refuse_other_build(&handoff)?;
+                // Help, usage errors and re-runs all name the command the user
+                // typed, which is `vlie`'s.
+                args.insert(0, OsString::from("vlie"));
+                Ok(Self::Oneshot(args, handoff))
+            }
+            Some("--background") => {
+                let handoff = Handoff::take(&mut args);
+                // The rest of a handoff is about a command, and there is none.
+                let identity = Handoff {
+                    client_build_id: handoff.client_build_id.clone(),
+                    ..Handoff::default()
+                };
+                if !args.is_empty() || handoff != identity {
+                    return Err(refuse());
+                }
+                refuse_other_build(&handoff)?;
+                Ok(Self::Background(handoff))
+            }
+            _ => Err(refuse()),
+        }
+    }
+}
+
+/// Refuses to run for a client of another build, with the exit code of a
+/// failed run. The client checked this file before starting it, and it may
+/// have been replaced since (`REQ-0768`).
+fn refuse_other_build(handoff: &Handoff) -> Result<(), i32> {
+    let Some(client) = handoff.client_build_id.as_ref() else {
+        return Ok(());
+    };
+    if client == BUILD_ID {
+        return Ok(());
+    }
+    let engine = std::env::current_exe().unwrap_or_else(|_| PathBuf::from("vlied"));
+    report(format_args!(
+        "{}",
+        vlie::handoff::mismatch(&engine, BUILD_ID, client)
+    ));
+    Err(2)
+}

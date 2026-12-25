@@ -17,6 +17,7 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | A folder needs a first sync exactly while it holds a Maven or Gradle descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
+//! | The user configuration is optional, and a key it doesn't know is an error | configuration, project-model or command-line parsing | REQ-0763 | `user_config::tests::the_file_is_optional_and_a_misspelled_key_is_an_error` |
 
 mod cache_identity;
 pub mod config;
@@ -26,6 +27,7 @@ pub mod format;
 pub mod resolve;
 pub mod sync;
 pub mod trust;
+pub mod user_config;
 pub mod wrapper;
 
 pub use cache_identity::{

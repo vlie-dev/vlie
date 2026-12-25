@@ -494,8 +494,9 @@ unwind. Release builds keep `panic = "unwind"` for this reason.
   only in the `vlie` and `vlied` binaries and the `xtask`, corpus, bench
   and oracle tools, because a library writing to stderr writes to a
   channel the LSP client may own.
-- Install a subscriber only in `crates/vlied/src/main.rs`, because the
-  global subscriber belongs to the application.
+- Install a subscriber only in the `vlied` binary
+  (`crates/vlied/src/logs.rs`), because the global subscriber belongs to
+  the application.
 - Pass values as named fields, `warn!(path = %path, "sync failed")`, not
   interpolated into the message, because a field can be filtered and an
   interpolated string can't.

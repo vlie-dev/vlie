@@ -514,6 +514,7 @@ fn run_vlie_test(vlie: &Path, test: &StagedTest, stdlib_jar: &Path) -> Result<Ve
         .arg(&test.project_dir)
         .current_dir(&test.project_dir)
         .env("KOTLIN_STDLIB", stdlib_jar)
+        .env("VLIE_NO_DAEMON", "1")
         .output()
         .with_context(|| format!("running {}", vlie.display()))?;
 

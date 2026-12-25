@@ -1,0 +1,106 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The engine's allocator, and what it counts.
+
+use crate::streams::report;
+
+/// Parsing, HIR lowering and type inference are allocation-dominated: every
+/// phase builds and drops large graphs of small, short-lived nodes. The system
+/// allocator is a poor fit for that shape, and a worse one once analysis runs
+/// on several threads, where its cross-thread contention shows up exactly where
+/// parallel speedup is supposed to appear. `mimalloc` is sized for many small
+/// allocations with per-thread heaps, so the gain grows with the thread count
+/// instead of shrinking.
+#[global_allocator]
+static GLOBAL: CountingAlloc = CountingAlloc(mimalloc::MiMalloc);
+
+/// Return `mimalloc`'s free pages to the operating system, which a
+/// long-running server asks for after it drops memos (ADR-0871).
+///
+/// `mi_collect` reaches the calling thread's heap and the segments the heaps
+/// of exited threads abandoned, not the free pages a live thread's heap
+/// keeps, and `mimalloc` has no call that collects another thread's heap. The
+/// language server's analysis threads exit after a second idle, before its
+/// soft flush calls this, so the pages they freed are abandoned by then; a
+/// thread still alive keeps its free pages until it collects or exits.
+pub(crate) fn purge() {
+    // SAFETY: `mi_collect` takes no pointer and only walks `mimalloc`'s own
+    // heaps, which is safe from any thread at any time.
+    unsafe { libmimalloc_sys::mi_collect(true) }
+}
+
+/// `mimalloc`, plus a counter, so "is this workload allocation-bound?" can be
+/// answered with a number instead of a guess.
+///
+/// The parallel-analysis plan proposes a bump arena per inferred body (item
+/// C4), on the reasoning that inference allocates heavily into short-lived
+/// scratch. That is plausible and expensive to act on — it means a new
+/// dependency and rewriting several hundred allocation sites — and three
+/// unmeasured predictions have already failed on this workload. Counting first
+/// costs a few atomic increments and settles it.
+///
+/// `VLIE_ALLOC_STATS=1` prints the totals on exit; otherwise the counters are
+/// written and never read, which is a relaxed atomic add per allocation.
+struct CountingAlloc(mimalloc::MiMalloc);
+
+// SAFETY: every method forwards directly to `mimalloc`'s own implementation
+// with the layout and pointer it was given, adding only relaxed counter
+// arithmetic. The counters touch no allocator state, so the wrapper upholds
+// exactly the contract the inner allocator does.
+unsafe impl std::alloc::GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
+        vlie_common::alloc_stats::record_alloc(layout.size());
+        // SAFETY: the caller upholds `alloc`'s contract for `layout`, and it is
+        // passed on unchanged.
+        unsafe { self.0.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: std::alloc::Layout) {
+        vlie_common::alloc_stats::record_dealloc(layout.size());
+        // SAFETY: `ptr` came from this allocator's `alloc` with `layout`, as
+        // the caller guarantees, and both are passed on unchanged.
+        unsafe { self.0.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: std::alloc::Layout, new_size: usize) -> *mut u8 {
+        vlie_common::alloc_stats::record_realloc(layout.size(), new_size);
+        // SAFETY: the caller upholds `realloc`'s contract for `ptr`, `layout`
+        // and `new_size`, and all three are passed on unchanged.
+        unsafe { self.0.realloc(ptr, layout, new_size) }
+    }
+}
+
+/// Print allocation totals when `VLIE_ALLOC_STATS=1`.
+pub(crate) fn report_stats() {
+    use vlie_common::alloc_stats;
+    if std::env::var("VLIE_ALLOC_STATS").as_deref() != Ok("1") {
+        return;
+    }
+    let count = alloc_stats::allocations();
+    let bytes = alloc_stats::allocated_bytes();
+    report(format_args!(
+        "Allocations: {count} calls, {:.1} MiB requested, {:.0} B mean.",
+        bytes as f64 / (1024.0 * 1024.0),
+        if count == 0 {
+            0.0
+        } else {
+            bytes as f64 / count as f64
+        }
+    ));
+    // Spans overlap by design — a call resolution contains overload selection —
+    // so these are shares of the total, never addends.
+    for (name, span) in alloc_stats::spans() {
+        if span.entries == 0 {
+            continue;
+        }
+        report(format_args!(
+            "  {name:<16} {:>12} allocs ({:>5.1}%) {:>12} retained ({:>5.1}% of span) over {:>8} entries",
+            span.allocations,
+            100.0 * span.allocations as f64 / count.max(1) as f64,
+            span.retained,
+            100.0 * span.retained as f64 / span.allocations.max(1) as f64,
+            span.entries
+        ));
+    }
+}

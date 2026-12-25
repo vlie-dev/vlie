@@ -93,10 +93,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/streams.rs`), `vlie-mcp`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/streams.rs`, `src/invocation.rs`, `src/logs.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -119,24 +119,31 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 ## Behaviour
 
 Vlie is two binaries (`REQ-6222`). `vlie`, the root package, is a thin
-client that links no engine crate: its only dependencies are `clap` and
-`serde_json`, and on Windows it declares the `kernel32` functions it
-calls itself (`src/handoff/console.rs`). `vlied`, in `crates/vlied`, is
-the engine and links every analysis crate; it depends on the root
-package's library for the command line the two share (`src/cli.rs`), so
-both parse one surface, report usage errors in one form and take one
-color decision. No `vlie-cli` crate exists. An installation is the pair,
-side by side in one directory, built from one build.
+client that links no engine crate: its only workspace dependency is
+`vlie-ipc`, its channel to the daemon, and on Windows it declares the
+`kernel32` functions it calls itself (`src/handoff/console.rs`).
+`vlied`, in `crates/vlied`, is the engine and links every analysis
+crate; it depends on the root package's library for the command line the
+two share (`src/cli.rs`), so both parse one surface, report usage errors
+in one form and take one color decision. No `vlie-cli` crate exists. An
+installation is the pair, side by side in one directory, built from one
+build.
 
 ### The client
 
 `vlie` parses the command line. It answers `--help`, `--version`, bare
 `vlie` and `vlie version` itself, and reports usage errors itself, so
-none of these needs an engine. Every other command it runs as
-`vlied --oneshot`, the handoff, and its own arguments unchanged, in the
-same working directory, with the same environment and standard streams,
-and it exits with the engine's exit code. No daemon is connected to or
-started, so each command is one self-contained run (`REQ-0762`).
+none of these needs an engine. It sends `check`, `fmt`, `sync`, `trust`
+and `lsp` to the user's background daemon, which it starts when none
+runs, as [SPC-0755](SPC-0755-daemon.md) defines. Every other command,
+and any command with `--no-daemon`, `VLIE_NO_DAEMON` or
+`VLIE_DAEMON_ADDR`, it runs as `vlied --oneshot`, the handoff, and its
+own arguments unchanged, in the same working directory, with the same
+environment and standard streams, and it exits with the engine's exit
+code. Such a command connects to no daemon and starts none, so it is one
+self-contained run (`REQ-0762`). Output and exit code are the same
+either way (`REQ-0722`). The rest of this section describes the run
+without a daemon.
 
 - **Finding the engine.** The engine is the file `vlied` (`vlied.exe` on
   Windows) beside the client's own executable, `std::env::current_exe()`
@@ -151,12 +158,13 @@ started, so each command is one self-contained run (`REQ-0762`).
   the build sets it, else `HEAD` of the Git checkout; with neither, the
   build fails. The script reruns when `HEAD`, the branch it names or the
   packed refs change. `vlied --build-id` prints the engine's. Before
-  each command `vlie` runs `vlied --build-id` with standard input
-  closed, and goes on only when the answer equals its own. It then
-  states its own identity to the engine it starts
-  (`--client-build-id=<id>`), and that engine refuses another one before
-  it runs anything, so a file replaced between the two starts doesn't
-  run the command.
+  each command, whether the daemon runs it or not, `vlie` runs
+  `vlied --build-id` with standard input closed, and goes on only when
+  the answer equals its own. A running daemon also proves its own build
+  in the handshake. The client then states its own identity to the
+  engine it starts (`--client-build-id=<id>`), and that engine refuses
+  another one before it runs anything, so a file replaced between the
+  two starts doesn't run the command.
 - **Broken installation.** A missing engine, one that can't run or
   reports no build, and one of another build each print
   `vlie: broken installation: <reason>` on stderr, naming the engine's
@@ -181,12 +189,14 @@ started, so each command is one self-contained run (`REQ-0762`).
 
 `vlied --oneshot [handoff] <command> …` runs one command in-process and
 exits. The handoff is what `vlie` states about itself; a run without it,
-as `bench` and profilers start, skips the checks it drives.
+as `bench` and profilers start, skips the checks it drives. The daemon
+starts its workers the same way. `vlied --background` starts the daemon
+(`SPC-0755`), whose process it starts as `vlied --serve`.
 `vlied --build-id` prints the build identity and exits `0`. Any other
-invocation, including `--build-id` with further arguments and
-`--oneshot` without a command, prints
-`usage: vlied --oneshot <command> ... | vlied --build-id` on stderr and
-exits `2`.
+invocation, including `--build-id` or `--background` with further
+arguments and `--oneshot` without a command, prints
+`usage: vlied --oneshot <command> ... | vlied --background | vlied --build-id`
+on stderr and exits `2`.
 
 The engine installs `mimalloc` wrapped in a lightweight atomic
 allocation counter (`CountingAlloc`) as its global allocator, resets
@@ -228,15 +238,16 @@ Invoking `vlie` with no subcommand prints the same version line as
 Global options on `Cli` are accepted before or after any subcommand
 (`vlie --help` prints at most 1,200 characters per `REQ-0721`):
 
-| Option              | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                                                         |
-| ------------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--format <FORMAT>` | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, or `agent` (`OutputFormat` in `src/cli.rs`, rendered by `crates/vlied/src/output.rs`); also enables JSON output for `vlie version`.                                                                                                                                                                                            |
-| `--config <PATH>`   |       | auto    | Explicit `.vlie.toml` path; when omitted, `vlie check` searches upward from `PROJECT_DIR`.                                                                                                                                                                                                                                                                                               |
-| `--color <COLOR>`   |       | `auto`  | Color decision for every command: `auto` colors when stdout is a terminal, `always` forces color, `never` forbids it. A non-empty `NO_COLOR` acts as `never` under `auto`. Decided in `src/cli.rs` from `vlie::terminal::TerminalState`, once in each of the two processes and alike, before clap renders anything, so help and command output share one decision, which is passed down. |
-| `--quiet`           | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`.                                                                                                                                                                         |
-| `--verbose`         | `-v`  | off     | Show verbose status or build-system output (used by `vlie sync`). Conflicts with `-q`.                                                                                                                                                                                                                                                                                                   |
-| `--help`            | `-h`  | —       | Print help and exit `0`.                                                                                                                                                                                                                                                                                                                                                                 |
-| `--version`         | `-V`  | —       | Print `vlie <version>` and exit `0` (`REQ-9962`).                                                                                                                                                                                                                                                                                                                                        |
+| Option              | Short | Default | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--format <FORMAT>` | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, or `agent` (`OutputFormat` in `src/cli.rs`, rendered by `crates/vlied/src/output.rs`); also enables JSON output for `vlie version`.                                                                                                                                                                                                                                                                    |
+| `--config <PATH>`   |       | auto    | Explicit `.vlie.toml` path; when omitted, `vlie check` searches upward from `PROJECT_DIR`.                                                                                                                                                                                                                                                                                                                                                                       |
+| `--color <COLOR>`   |       | `auto`  | Color decision for every command: `auto` colors when stdout is a terminal, `always` forces color, `never` forbids it. A non-empty `NO_COLOR` acts as `never` under `auto`. Decided in `src/cli.rs` from `vlie::terminal::TerminalState`, once in each of the two processes and alike (the daemon tells its worker whether the client's stdout is a terminal), before clap renders anything, so help and command output share one decision, which is passed down. |
+| `--quiet`           | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`.                                                                                                                                                                                                                                                 |
+| `--no-daemon`       |       | off     | Run the command without the background daemon, and start none (`REQ-0762`, `SPC-0755`).                                                                                                                                                                                                                                                                                                                                                                          |
+| `--verbose`         | `-v`  | off     | Show verbose or build-system output (used by `vlie sync`). Conflicts with `-q`.                                                                                                                                                                                                                                                                                                                                                                                  |
+| `--help`            | `-h`  | —       | Print help and exit `0`.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `--version`         | `-V`  | —       | Print `vlie <version>` and exit `0` (`REQ-9962`).                                                                                                                                                                                                                                                                                                                                                                                                                |
 
 ANSI color in `vlie check` and `vlie check --watch` follows `--color`:
 under `auto` it is on only when stdout is a terminal, `NO_COLOR` is
@@ -263,6 +274,10 @@ accepts, global ones included.
 | ----------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `NO_COLOR`              | all                                       | A non-empty value turns `--color auto` off; `--color always` still forces color. Help follows it too.                                                                                                                                                                                                                                                                                                                     |
 | `XDG_CONFIG_HOME`       | `check`, `sync`, `trust`, `doctor`, `lsp` | Base directory for Vlie's per-user trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`; defaults to `$HOME/.config/vlie/trust.toml`, or `%USERPROFILE%\.config\vlie\trust.toml` on Windows; ignored if it resolves inside the workspace; no workspace is trusted when unset and no home directory is known).                                                                                                                   |
+| `VLIE_NO_DAEMON`        | `check`, `fmt`, `sync`, `trust`, `lsp`    | Any value but the empty string or `0` acts as `--no-daemon`.                                                                                                                                                                                                                                                                                                                                                              |
+| `VLIE_DAEMON_ADDR`      | `check`, `fmt`, `sync`, `trust`, `lsp`    | Any value, even an empty one, names a daemon elsewhere, so no local daemon is used or started.                                                                                                                                                                                                                                                                                                                            |
+| `VLIE_DAEMON_DIR`       | `check`, `fmt`, `sync`, `trust`, `lsp`    | The absolute path of an existing directory. Its callers share a daemon of their own, which keeps its files in `vlie` there (`SPC-0755`).                                                                                                                                                                                                                                                                                  |
+| `VLIE_DAEMON_IDLE_SECS` | the daemon                                | Seconds the daemon stays without a client, read when it starts. Overrides `[daemon] idle_timeout_secs` of the user configuration; the default is 600 (`SPC-0755`).                                                                                                                                                                                                                                                        |
 | `VLIE_JOBS`             | `check`, `lsp`                            | Sets the worker count for multi-file diagnostics: `check` uses the count as given, and `lsp` treats it as a maximum under its background budget, which it also sizes from this value (`SPC-0260`). `0` selects automatic detection. Non-numeric values are ignored. The environment value overrides `[analysis].jobs`, and `vlie check --jobs` takes precedence over both.                                                |
 | `VLIE_STACK_SIZE`       | every command the engine runs             | Analysis thread stack size in MiB, read once at startup: default `256`, valid range `64`–`4096`. Out-of-range or non-integer values warn on stderr and fall back to `256` (`REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. |
 | `VLIE_LOG` / `RUST_LOG` | `lsp` only                                | `tracing` filter directive for stderr and client trace (`VLIE_LOG` takes precedence; defaults to `warn` if unset or unparseable). Not read by `check` or `sync`; `sync` logs at `warn`, or `info` under `--verbose`.                                                                                                                                                                                                      |
@@ -951,10 +966,12 @@ including pre-releases. The `--version` option selects an exact version
 and permits a downgrade. An unpinned install refuses to replace a newer
 version. Both binaries are staged on the destination filesystem before
 either is replaced. A failed engine replacement restores the old client
-or removes a newly installed one. Each native installer smoke test
-downloads the script from the draft, checks the installed version,
-repeats installation, and rejects a corrupted archive before publication
-(REQ-9960, REQ-0964).
+or removes a newly installed one. Windows doesn't let a running
+executable be overwritten, so there an upgrade fails this way while a
+daemon runs from the installed engine (`SPC-0755`). Each native
+installer smoke test downloads the script from the draft, checks the
+installed version, repeats installation, and rejects a corrupted archive
+before publication (REQ-9960, REQ-0964).
 
 #### Release signing and security
 
