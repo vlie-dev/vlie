@@ -93,19 +93,27 @@ fn assert_interrupted(status: ExitStatus, case: &str) {
     assert!(interrupted, "{case}: {status}");
 }
 
-/// Wait without closing stdin: the command must end by interrupt even if
-/// its producer is still writing or waiting to write.
-fn wait_for_exit(child: &mut Child, engines: &[u32], case: &str) -> ExitStatus {
-    let deadline = Instant::now() + Duration::from_secs(20);
+/// Interrupt and wait without closing stdin, even if the producer leaves
+/// its end open. The deadline includes delivery of the interrupt.
+fn interrupt_and_wait(
+    child: &mut Child,
+    engines: &[u32],
+    case: &str,
+    patience: Duration,
+) -> ExitStatus {
+    eprintln!("interrupting {case}");
+    let deadline = Instant::now() + patience;
+    interrupt(child.id());
     loop {
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("{case}: client or engine did not exit within {patience:?} of Ctrl+C");
+        }
         if let Some(status) = child.try_wait().unwrap()
             && engines.iter().all(|&process| !is_running(process))
         {
+            assert!(Instant::now() < deadline, "{case}: interrupt took too long");
             return status;
-        }
-        if Instant::now() >= deadline {
-            let _ = child.kill();
-            panic!("{case}: client or engine did not exit after Ctrl+C");
         }
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -129,20 +137,28 @@ fn an_interrupt_ends_a_call_as_it_ends_a_run_without_the_daemon() {
         } else {
             children(held.id())
         };
-        eprintln!("interrupting {case}");
-        interrupt(held.id());
-        // Keep the producer open until the engine is gone too.
-        assert_interrupted(wait_for_exit(&mut held, &processes, case), case);
+        // A standalone Unix client execs the engine; both other paths spawn it.
+        assert_eq!(
+            processes.len(),
+            usize::from(with_daemon || cfg!(windows)),
+            "{case}: expected engine process"
+        );
+        // Finish before the relay's five-second fallback can mask a stuck worker.
+        let status = interrupt_and_wait(&mut held, &processes, case, Duration::from_secs(4));
+        assert_interrupted(status, case);
     }
     let mut watch = watch(&home, project.path());
-    eprintln!("interrupting daemon watch");
-    interrupt(watch.id());
-    let status = wait_for_exit(&mut watch, &[], "daemon watch");
-    assert_eq!(status.code(), Some(0), "{status}");
     let daemon = home.only_daemon();
-    eventually("daemon watch: no command outlives its client", || {
-        children(daemon).is_empty()
-    });
+    let workers = children(daemon);
+    assert_eq!(workers.len(), 1, "daemon watch: expected worker");
+    let status = interrupt_and_wait(
+        &mut watch,
+        &workers,
+        "daemon watch",
+        Duration::from_secs(20),
+    );
+    assert_eq!(status.code(), Some(0), "{status}");
+    assert!(children(daemon).is_empty(), "daemon watch: worker remains");
     assert_eq!(home.answered(), 2, "{}", home.log());
 }
 

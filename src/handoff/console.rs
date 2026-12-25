@@ -277,8 +277,8 @@ pub fn follow_client(handoff: &Handoff, survives_interrupt: bool) -> io::Result<
         unsafe { SetConsoleCtrlHandler(None, 0) };
     }
     if !survives_interrupt {
-        // The default console handler calls ExitProcess, which can deadlock
-        // during cleanup with another thread blocked in synchronous I/O.
+        // The default console handler calls ExitProcess. Use the same
+        // termination as the handoff event to avoid cleanup with pending I/O.
         // SAFETY: the handler is a static function valid on any thread.
         if unsafe { SetConsoleCtrlHandler(Some(end_on_interrupt), 1) } == 0 {
             return Err(io::Error::last_os_error());

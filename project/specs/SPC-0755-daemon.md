@@ -191,8 +191,8 @@ needn't be Unicode.
 - **Interrupts.** Ctrl+C in the client sends a cancellation, which
   interrupts the call. Its end then reaches the client as any other:
   `check --watch` exits `0`, and other commands end by `SIGINT` on Unix
-  and with `STATUS_CONTROL_C_EXIT` on Windows. On Windows the client
-  and worker terminate even while a synchronous standard input read is
+  and with `STATUS_CONTROL_C_EXIT` on Windows. On Windows the client and
+  worker terminate even while a synchronous standard input read is
   pending. A second Ctrl+C ends the client at once, and so do five
   seconds without an end, except for a watch.
 - **A lost client.** When the connection ends, the daemon signals the
