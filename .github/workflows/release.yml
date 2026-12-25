@@ -243,8 +243,13 @@ jobs:
             "target/$TARGET/release/vlie-corpus" check-corpus --project "$project" --prepare
           done
 
+      # On ARM64, the MSVC linker breaks the profile's symbol names
+      # (rust-lang/rust#150123), so that training build links with LLD.
       - name: Build the instrumented engine
         run: |
+          if [ "$PLATFORM" = win32-arm64 ]; then
+            export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=rust-lld
+          fi
           RUSTFLAGS="${RUSTFLAGS:-} -C profile-generate" cargo build --locked \
             --profile dist -p vlied --features pgo-train --target "$TARGET" --target-dir target/pgo-instrumented
 
