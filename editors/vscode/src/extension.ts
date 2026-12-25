@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+import { homedir } from "node:os";
 import * as vscode from "vscode";
 import {
   CloseAction,
@@ -35,7 +36,15 @@ import {
   isSyncPrompt,
   syncConfirmation,
 } from "./trust.ts";
-import { versionWarning } from "./version.ts";
+import {
+  advertisedSettings,
+  compatible,
+  daemonAddress,
+  Features,
+  filterCommands,
+  serverDescription,
+} from "./protocol.ts";
+import type { SourceMode } from "./lookup.ts";
 
 let client: LanguageClient | undefined;
 
@@ -62,7 +71,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   const show = (state: ServerState) => render(statusFor(state));
   context.subscriptions.push(output, status);
 
-  let warned = false;
+  const warned = new Set<string>();
+  let description = `Vlie ${ownVersion}`;
+  let features = new Features(undefined);
   let crashed = false;
   let refreshStatus: (() => void) | undefined;
   let updateStatusFolders: (() => void) | undefined;
@@ -147,15 +158,40 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     },
   };
 
-  const start = async (): Promise<void> => {
+  const start = async (fallback = false): Promise<void> => {
     show("starting");
     const config = vscode.workspace.getConfiguration("vlie");
+    const trusted = vscode.workspace.isTrusted;
+    const env = serverEnv(process.env, config.get("server.env"));
+    const address = daemonAddress(config.get("daemon.address"), env.VLIE_DAEMON_ADDR);
+    if (address) env.VLIE_DAEMON_ADDR = address;
+    else delete env.VLIE_DAEMON_ADDR;
+    features = new Features(undefined);
     const { found, tried } = await locateServer({
-      setting: config.get<string>("server.path"),
+      setting: fallback ? undefined : config.get<string>("server.path"),
       extensionPath: context.extensionPath,
-      envPath: process.env.PATH,
+      envPath: env.PATH,
       platform: process.platform,
+      trusted,
+      home: homedir(),
+      env,
+      root: vscode.workspace.workspaceFolders?.[0]?.uri.fsPath,
+      source: fallback ? "bundled" : (config.get<SourceMode>("server.source") ?? "auto"),
+      remote: address,
     });
+    for (const skipped of tried) {
+      if (
+        skipped.reason.startsWith("incompatible") ||
+        skipped.reason === "has no sibling engine" ||
+        skipped.reason === "invalid version inspection"
+      ) {
+        const message = `Skipped Vlie at ${skipped.path}: ${skipped.reason}.`;
+        if (!warned.has(message)) {
+          warned.add(message);
+          void vscode.window.showWarningMessage(message);
+        }
+      }
+    }
     if (!found) {
       show("failed");
       const message = missingServerMessage(tried, ownVersion);
@@ -167,8 +203,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return;
     }
 
-    const trusted = vscode.workspace.isTrusted;
     started = { path: found.path, env: JSON.stringify(config.get("server.env") ?? {}), trusted };
+    const remote = Boolean(address || found.daemon === "remote");
+    features = remote ? new Features(undefined) : found.features;
     const workspaceStatus = new WorkspaceStatusTracker((uri) => vscode.Uri.parse(uri).fsPath);
     const setFolders = () => {
       workspaceStatus.setFolders(
@@ -176,7 +213,10 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       );
     };
     setFolders();
-    const refresh = () => render(workspaceStatus.current());
+    const refresh = () => {
+      const current = workspaceStatus.current();
+      render({ ...current, detail: `${current.detail} — ${description}` });
+    };
     const references = executeCommandMiddleware(
       {
         asUri: (value: string) => vscode.Uri.parse(value),
@@ -187,20 +227,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       (uri, position, locations) =>
         vscode.commands.executeCommand("editor.action.showReferences", uri, position, locations),
     );
+    const languages = (["java", "kotlin"] as const).filter(
+      (language) => config.get<boolean>(`${language}.enabled`) !== false,
+    );
+    const selector = languages.map((language) => ({ scheme: "file", language }));
     const clientOptions: LanguageClientOptions = {
       initializationOptions: {
-        telemetry: vscode.env.isTelemetryEnabled && config.get<boolean>("telemetry") === true,
-        trusted,
+        ...(found.features.has("initializationOptions", "telemetry") && !remote
+          ? {
+              telemetry: vscode.env.isTelemetryEnabled && config.get<boolean>("telemetry") === true,
+            }
+          : {}),
+        ...(!trusted || (!remote && found.features.has("initializationOptions", "trusted"))
+          ? { trusted }
+          : {}),
       },
       // The languages vlie.java.enabled and vlie.kotlin.enabled leave on, in
       // files and in library classes, so server features work inside those
       // too (REQ-0916, REQ-0919).
-      documentSelector: (["java", "kotlin"] as const)
-        .filter((language) => config.get<boolean>(`${language}.enabled`) !== false)
-        .flatMap((language) => [
-          { scheme: "file", language },
-          { scheme: "vlie-lib", language },
-        ]),
+      documentSelector: selector,
       outputChannel: output,
       uriConverters: {
         code2Protocol: (uri) => protocolUri(uri.toString()),
@@ -227,12 +272,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
             const result = await next(params, token);
             return Array.isArray(result)
               ? result.map((value: unknown, i) =>
-                  params.items[i]?.section === "vlie" ? adjustSettings(value, gate()) : value,
+                  params.items[i]?.section === "vlie"
+                    ? advertisedSettings(adjustSettings(value, gate()), features)
+                    : value,
                 )
               : result;
           },
         },
         executeCommand: async (command, args, next) => {
+          if (command.startsWith("vlie.") && !features.has("commands", command)) return undefined;
           if (command === "vlie.sync") {
             if (!vscode.workspace.isTrusted) {
               // Not awaited: the refusal is final whether or not the user answers.
@@ -260,7 +308,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         command: found.path,
         // No `transport`: TransportKind.stdio would add `--stdio`, and the server takes no flags.
         args: ["lsp"],
-        options: { env: serverEnv(process.env, config.get("server.env")) },
+        options: { env },
       },
       clientOptions,
     );
@@ -280,7 +328,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return answer;
     });
     created.onNotification(SYNC_STATUS, (params: unknown) => {
-      if (client === created && workspaceStatus.updateSync(params)) {
+      if (
+        client === created &&
+        features.has("notifications", SYNC_STATUS) &&
+        workspaceStatus.updateSync(params)
+      ) {
         refreshStatus?.();
       }
     });
@@ -297,22 +349,31 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
           updateStatusFolders = setFolders;
           setFolders();
           refresh();
-          const requests = advertisedRequests(created.initializeResult);
+          features = Features.initialize(created.initializeResult);
+          const capabilities = created.initializeResult?.capabilities;
+          if (!compatible(features.protocol)) features = new Features(undefined);
+          filterCommands(created.initializeResult, features);
+          if (compatible(features.protocol) && features.has("uriSchemes", "vlie-lib")) {
+            selector.push(...languages.map((language) => ({ scheme: "vlie-lib", language })));
+          } else if (capabilities?.workspace?.textDocumentContent) {
+            delete capabilities.workspace.textDocumentContent;
+          }
+          description = serverDescription(
+            created.initializeResult?.serverInfo?.version ?? found.version,
+            found.source,
+            found.daemon,
+            address,
+          );
+          refresh();
+          const requests = compatible(Features.initialize(created.initializeResult).protocol)
+            ? advertisedRequests(created.initializeResult)
+            : new Set<string>();
           for (const view of DEBUG_VIEWS) {
             void vscode.commands.executeCommand(
               "setContext",
               view.contextKey,
               requests.has(view.request),
             );
-          }
-          const message = versionWarning(
-            found,
-            created.initializeResult?.serverInfo?.version,
-            ownVersion,
-          );
-          if (message && !warned) {
-            warned = true;
-            void vscode.window.showWarningMessage(message);
           }
         } else {
           refreshStatus = undefined;
@@ -326,6 +387,35 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     );
     try {
       await created.start();
+      features = Features.initialize(created.initializeResult);
+      if (!compatible(features.protocol)) {
+        client = undefined;
+        description = `Vlie ${ownVersion}`;
+        try {
+          await created.stop();
+        } finally {
+          await created.dispose();
+        }
+        const message = `Vlie at ${found.path} reported incompatible protocol ${String(features.protocol)}.`;
+        output.error(message);
+        refreshStatus = undefined;
+        updateStatusFolders = undefined;
+        if (
+          !remote &&
+          !fallback &&
+          found.source !== "bundled" &&
+          config.get("server.source") !== "system"
+        ) {
+          if (!warned.has(message)) {
+            warned.add(message);
+            void vscode.window.showWarningMessage(message);
+          }
+          await start(true);
+        } else {
+          void vscode.window.showErrorMessage(message);
+          show("failed");
+        }
+      }
     } catch (error) {
       refreshStatus = undefined;
       updateStatusFolders = undefined;
@@ -369,7 +459,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     vscode.commands.registerCommand("vlie.restartServer", replaceClient),
     vscode.commands.registerCommand("vlie.showOutput", () => output.show()),
     vscode.commands.registerCommand("vlie.version", () => {
-      const message = `Vlie ${ownVersion}`;
+      const message = description;
       void vscode.window.showInformationMessage(message);
       return message;
     }),
@@ -377,7 +467,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     ...DEBUG_VIEWS.map((view) =>
       vscode.commands.registerCommand(view.command, async () => {
         const active = vscode.window.activeTextEditor?.document;
-        if (!client?.isRunning() || (view.document && !active)) {
+        if (
+          !client?.isRunning() ||
+          !features.has("requests", view.request) ||
+          (view.document && !active)
+        ) {
           return;
         }
         const answer: unknown = await client.sendRequest(
@@ -417,11 +511,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         env: JSON.stringify(config.get("server.env") ?? {}),
       };
       if (
-        client &&
-        started &&
-        (!started.trusted ||
-          now.env !== started.env ||
-          (now.path !== "" && now.path !== started.path))
+        !client ||
+        (started &&
+          (!started.trusted ||
+            now.env !== started.env ||
+            (now.path !== "" && now.path !== started.path)))
       ) {
         await replaceClient();
       } else {

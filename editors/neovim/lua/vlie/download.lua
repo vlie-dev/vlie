@@ -9,7 +9,19 @@ local platform = require('vlie.platform')
 local M = {}
 local waiting
 
+local function utility(name)
+  if platform.windows() then return vim.fs.joinpath(vim.env.SystemRoot or 'C:/Windows', 'System32', name .. '.exe') end
+  for _, directory in ipairs({'/usr/bin', '/bin'}) do
+    local path = vim.fs.joinpath(directory, name)
+    if vim.fn.executable(path) == 1 then return path end
+  end
+  return nil
+end
+
 local function run(command)
+  local executable = utility(command[1])
+  if not executable then error('system utility not found: ' .. command[1], 0) end
+  command[1] = executable
   local co = coroutine.running()
   vim.system(command, { text = true }, vim.schedule_wrap(function(result)
     coroutine.resume(co, result)
@@ -27,9 +39,9 @@ end
 
 local function sha256(path)
   local command
-  if vim.fn.executable('sha256sum') == 1 then
+  if not platform.windows() and utility('sha256sum') then
     command = { 'sha256sum', path }
-  elseif vim.fn.executable('shasum') == 1 then
+  elseif not platform.windows() and utility('shasum') then
     command = { 'shasum', '-a', '256', path }
   else
     command = { 'certutil', '-hashfile', path, 'SHA256' }
@@ -45,7 +57,9 @@ end
 local function holds_release(directory)
   local server = require('vlie.server')
   local name = platform.windows() and 'vlie.exe' or 'vlie'
-  return server.probe(vim.fs.joinpath(directory, name)) == require('vlie.version')
+  local version, _, report = server.probe(vim.fs.joinpath(directory, name))
+  return version == require('vlie.version') and report ~= nil
+    and (report.daemon_state == 'remote' or server.compatible(report.editor_protocol))
 end
 
 --- Put the checked pair at `destination`. Another Neovim can do the same at

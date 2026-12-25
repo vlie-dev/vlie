@@ -85,21 +85,41 @@ H.case('a debug view that a server change cancelled is asked for again', functio
   H.eq(vim.fn.bufnr('vlie-debug://metrics'), -1)
 end)
 
-H.case('only a different major or minor version warns', function()
-  local client = require('vlie.client')
-  H.eq(client.version_warning({ path = 'p' }, '1.2.9', '1.2.0'), nil)
-  assert(client.version_warning({ path = 'p' }, '1.3.0', '1.2.0'):find('1.3.0', 1, true))
-  assert(client.version_warning({ path = 'p' }, nil, '1.2.0'))
+H.case('editor protocol is inclusive and feature lists gate individual names', function()
+  local server = require('vlie.server')
+  H.eq(server.compatible(2), true)
+  H.eq(server.compatible('2'), false)
+  H.eq(server.compatible(1), false)
+  H.eq(server.compatible(3, 2, 4), true)
+  H.eq(server.compatible(4, 2, 4), true)
+  for _, list in ipairs({'commands', 'requests', 'notifications', 'settings', 'initializationOptions', 'uriSchemes'}) do
+    assert(server.has({[list] = {'enabled'}}, list, 'enabled'))
+    assert(not server.has({[list] = {'enabled'}}, list, 'missing'))
+    assert(not server.has({}, list, 'enabled'))
+  end
 end)
+
+local function inspection(version, protocol, daemon)
+  return vim.json.encode({name = 'vlie', version = version, editor_protocol = protocol,
+    editor_features = {protocol = protocol}, daemon_state = daemon or 'none'})
+end
+
+local function fixture(directory, version, protocol, daemon, engine)
+  local path = H.write(directory .. '/vlie', '#!/bin/sh\n' .. [[printf '%s\n' ']] .. inspection(version, protocol or 2, daemon) .. "'\n")
+  vim.uv.fs_chmod(path, tonumber('755', 8))
+  if engine ~= false then H.write(directory .. '/vlied', 'engine') end
+  return path
+end
 
 H.case('an unusable binary is skipped and every place is reported', function()
   local server = require('vlie.server')
   local dir = H.work .. '/lone'
-  H.write(dir .. '/vlie', '#!/bin/sh\necho "vlie 1.0.0"\n')
-  vim.uv.fs_chmod(dir .. '/vlie', tonumber('755', 8))
+  fixture(dir, '1.0.0', 2, nil, false)
   local path = vim.env.PATH
   vim.env.PATH = dir .. ':relative'
+  require('vlie.config').set({trusted = true})
   H.eq(server.locate(H.work .. '/missing'), nil)
+  require('vlie.config').set({trusted = false})
   vim.env.PATH = path
   local report = server.report()
   for _, part in ipairs({ 'setting', dir .. '/vlie (has no sibling `vlied`)',
@@ -114,7 +134,7 @@ local function release(base, version)
   local directory = ('%s/v%s'):format(base, version)
   local stage = base .. '/stage'
   for _, name in ipairs({ 'vlie', 'vlied' }) do
-    H.write(stage .. '/' .. name, ('#!/bin/sh\necho "vlie %s"\n'):format(version))
+    H.write(stage .. '/' .. name, '#!/bin/sh\n' .. [[printf '%s\n' ']] .. inspection(version, 2) .. "'\n")
     vim.uv.fs_chmod(stage .. '/' .. name, tonumber('755', 8))
   end
   vim.fn.mkdir(directory, 'p')
@@ -140,7 +160,7 @@ H.case('the download is taken only when its checksum matches', function()
   end, vim.split(path, ':', { plain = true, trimempty = true })), ':')
   local function ensure()
     local done, found, report
-    server.current = nil
+    server.clear()
     server.ensure(nil, function(f, r) done, found, report = true, f, r end)
     H.wait('the download ends', function() return done end, 30)
     return found, report
@@ -164,7 +184,9 @@ H.case('every directory searched is in the report', function()
   local first, second = H.work .. '/empty-one', H.work .. '/empty-two'
   vim.env.PATH = table.concat({ first, second, first }, ':')
   vim.fn.delete(server.download_dir(), 'rf')
+  require('vlie.config').set({trusted = true})
   H.eq(server.locate(nil), nil)
+  require('vlie.config').set({trusted = false})
   local report = server.report()
   vim.env.PATH = path
   for _, part in ipairs({ 'path: ' .. first .. "/vlie (doesn't exist)",
@@ -176,7 +198,7 @@ end)
 
 local function pair(directory, version)
   for _, name in ipairs({ 'vlie', 'vlied' }) do
-    H.write(directory .. '/' .. name, ('#!/bin/sh\necho "vlie %s"\n'):format(version))
+    H.write(directory .. '/' .. name, '#!/bin/sh\n' .. [[printf '%s\n' ']] .. inspection(version, 2) .. "'\n")
     vim.uv.fs_chmod(directory .. '/' .. name, tonumber('755', 8))
   end
 end
@@ -315,8 +337,9 @@ H.case(':checkhealth vlie reports a bad install, model and parser', function()
   local path = vim.env.PATH
   local bin = H.work .. '/health-bin'
   pair(bin, '9.9.9')
+  require('vlie.config').set({server = {path = bin .. '/vlie'}})
   vim.env.PATH = bin
-  server.current = nil
+  server.clear()
   vim.fn.delete(server.download_dir(), 'rf')
   pair(server.download_dir(), '8.8.8')
   vim.cmd.edit(repo .. '/A.java')
@@ -328,7 +351,7 @@ H.case(':checkhealth vlie reports a bad install, model and parser', function()
     return report:find('vlie_kotlin', 1, true) ~= nil
   end, 30)
   vim.env.PATH = path
-  for _, part in ipairs({ 'reports version 9.9.9', 'workspace: ' .. repo, 'not readable JSON',
+  for _, part in ipairs({ 'version 9.9.9', 'workspace: ' .. repo, 'not readable JSON',
       'Tree-sitter parser for java does not load' }) do
     assert(report:find(part, 1, true), part .. ' is missing from ' .. report)
   end
@@ -336,7 +359,8 @@ H.case(':checkhealth vlie reports a bad install, model and parser', function()
   -- No Java buffer stays for a later case to attach to.
   vim.cmd('silent! %bwipeout!')
   vim.fn.delete(server.download_dir(), 'rf')
-  server.current = nil
+  server.clear()
+  require('vlie.config').set({server = {path = ''}})
 end)
 
 H.case('the generic lsp file of another plugin does not replace the command', function()
@@ -349,7 +373,7 @@ end)
 H.case('a missing server is reported once and nothing starts', function()
   local path = vim.env.PATH
   vim.env.PATH = ''
-  require('vlie.server').current = nil
+  require('vlie.server').clear()
   vim.fn.delete(require('vlie.server').download_dir(), 'rf')
   vim.lsp.enable('vlie')
   local repo = H.project('noserver', { ['A.java'] = 'class A {}\n', ['B.java'] = 'class B {}\n' })
@@ -362,6 +386,48 @@ H.case('a missing server is reported once and nothing starts', function()
   local reports = vim.tbl_filter(function(n) return n.message:find('found no server') end, H.notes)
   H.eq(#reports, 1, 'reports')
   vim.env.PATH = path
+end)
+
+H.case('trusted pins and running daemons outrank a bundled release', function()
+  local server = require('vlie.server')
+  local root = H.project('pinned', {['mise.toml'] = 'vlie = "9.0.0"', ['aqua.yaml'] = 'vlie'})
+  local pinned = fixture(H.work .. '/pinned-bin', '9.0.0', 2)
+  local shared = fixture(H.work .. '/shared-bin', '8.0.0', 2, 'local')
+  local download = fixture(server.download_dir(), require('vlie.version'), 2)
+  local old_which, old_candidates = server.which, server.system_candidates
+  server.which = function(tool, cwd) if cwd == root then return pinned end end
+  server.system_candidates = function() return {{'path', shared}} end
+  local settings = {vlie = {server = {source = 'auto'}}}
+  local ok, failure = pcall(function()
+    require('vlie.config').set({trusted = true})
+    H.eq(server.locate(nil, root, settings).path, pinned)
+    server.which = function() return nil end
+    H.eq(server.locate(nil, root, settings).path, shared)
+    require('vlie.config').set({trusted = false})
+    H.eq(server.locate(nil, root, settings).path, download)
+    H.eq(server.locate(nil, root, {vlie = {server = {source = 'system'}}}), nil)
+    require('vlie.config').set({trusted = true})
+    H.eq(server.locate(nil, root, {vlie = {server = {source = 'bundled'}}}).path, download)
+  end)
+  server.which, server.system_candidates = old_which, old_candidates
+  require('vlie.config').set({trusted = false})
+  server.clear()
+  vim.fn.delete(server.download_dir(), 'rf')
+  assert(ok, failure)
+end)
+
+H.case('remote inspection bypasses local protocol and paths use platform syntax', function()
+  local server = require('vlie.server')
+  local remote = fixture(H.work .. '/remote-bin', '9.0.0', 1, 'remote')
+  local found = server.locate(remote, H.work, {vlie = {server = {source = 'system'}}})
+  assert(found and found.remote)
+  H.eq(server.description(found), 'remote daemon')
+  assert(server.absolute('C:\\bin', true) and not server.absolute('C:relative', true))
+  local candidates = server.system_candidates('darwin', {PATH = '/usr/bin:/tmp/../opt/bin'}, '/home/user', function() end, '/data')
+  assert(vim.iter(candidates):any(function(candidate) return candidate[1] == 'Homebrew' and candidate[2] == '/opt/homebrew/bin/vlie' end))
+  local bad = fixture(H.work .. '/bad-bin', '9.0.0', 1)
+  H.eq(server.locate(bad, H.work, {vlie = {server = {source = 'system'}}}), nil)
+  assert(server.report():find('incompatible protocol 1', 1, true))
 end)
 
 H.run()

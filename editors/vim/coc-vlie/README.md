@@ -7,12 +7,16 @@ language server, with no JVM, for
 The extension isn't on npm yet. To install it from a checkout, see
 [editors/vim/README.md](https://github.com/vlie-dev/vlie/blob/main/editors/vim/README.md).
 
-The extension starts `vlie lsp` for Java and Kotlin files. It looks for
-the server in this order: your `vlie.server.path` setting, the release
-of this exact version from its cache or bundled archive, then `vlie` on
-`PATH`. If the bundled archive is missing, the extension can download it
-from GitHub. The extension verifies the archive checksum before
-installing it and requires `vlied` beside `vlie` for every candidate.
+The extension starts `vlie lsp` for Java and Kotlin files. Your
+`vlie.server.path` setting wins. When all workspace roots are explicitly
+listed in your user setting `vlie.server.trustedRoots`, it tries mise
+and aqua project pins and then compatible system pairs, preferring a
+running daemon. The matching cached, bundled, or downloaded release is
+the fallback. `vlie.server.source` accepts `auto`, `system`, or
+`bundled`. The extension verifies the exact-tag archive checksum and
+requires the sibling `vlied`. Set `vlie.daemon.address` or
+`VLIE_DAEMON_ADDR` for a remote daemon. `:CocCommand vlie.info` shows
+the running version, source, and daemon.
 
 See
 [editors/vim/README.md](https://github.com/vlie-dev/vlie/blob/main/editors/vim/README.md)

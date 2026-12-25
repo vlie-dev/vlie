@@ -65,10 +65,14 @@ function M.restart()
     for _, running in ipairs(workspace.clients()) do running:stop(true) end
     vim.wait(2000, function() return #workspace.clients() == 0 end, 20)
   end
-  require('vlie.server').current = nil
+  require('vlie.server').clear()
   if #plans == 0 then return attach_current(vim.api.nvim_get_current_buf()) end
   for _, plan in ipairs(plans) do
-    start_again(plan)
+    local server = require('vlie.server')
+    local settings = vim.lsp.config.vlie.settings
+    server.ensure(server.configured(settings), function(found, report)
+      if found then start_again(plan) else vim.notify(report, vim.log.levels.ERROR) end
+    end, plan.root, settings)
   end
 end
 
@@ -84,7 +88,13 @@ function M.sync()
   end
   if not trust.explained(root) then
     if not trust.explain(root) then return end
-    found:notify('workspace/didChangeConfiguration', { settings = found.settings })
+    local features = vim.tbl_get(found.server_capabilities or {}, 'experimental', 'vlie')
+    local settings = vim.tbl_extend('force', {}, found.settings, {vlie = require('vlie.server').settings(found.settings.vlie, features)})
+    found:notify('workspace/didChangeConfiguration', { settings = settings })
+  end
+  if not require('vlie.server').has(vim.tbl_get(found.server_capabilities or {}, 'experimental', 'vlie'), 'commands', 'vlie.sync') then
+    vim.notify('Vlie: this server does not offer sync', vim.log.levels.WARN)
+    return
   end
   local buffer = vim.api.nvim_get_current_buf()
   local arguments = found.attached_buffers[buffer] and { vim.uri_from_bufnr(buffer) } or {}
@@ -103,7 +113,8 @@ function M.trust()
   end
   local server = require('vlie.server')
   local settings = settings_of(client)
-  local found = server.current or server.locate(server.configured(settings))
+  local found = client and client.config._vlie_server or server.for_root(root)
+    or server.locate(server.configured(settings), root, settings)
   if not found then
     vim.notify(server.report(), vim.log.levels.ERROR)
     return
@@ -129,12 +140,13 @@ end
 
 --- What is running, one line each.
 function M.info_lines()
-  local server = require('vlie.server').current
   local found, root = workspace.of(0)
+  local servers = require('vlie.server')
+  local server = found and found.config._vlie_server or servers.for_root(root)
   local trusted, source = require('vlie.trust').state(root, settings_of(found))
   local lines = { 'Vlie plugin ' .. require('vlie.version') }
   lines[#lines + 1] = server
-      and ('Server: %s %s (%s)'):format(server.path, server.version, server.source)
+      and ('Server: %s %s (%s), %s'):format(server.path, server.version, server.source, servers.description(server))
       or 'Server: not found'
   if found then
     lines[#lines + 1] = 'Running: ' .. (vim.tbl_get(found.server_info or {}, 'version') or 'yes')

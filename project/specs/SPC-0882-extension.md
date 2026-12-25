@@ -90,9 +90,9 @@ TypeScript 7.0.
 | Extension commands             | `vlie.restartServer`, `vlie.showOutput`, `vlie.version`, `vlie.openSettings`, `vlie.showSyntaxTree`, `vlie.showItemTree`, `vlie.showMetrics` (REQ-0901, REQ-0915, REQ-0925)                                                                                                                                                                                                           |
 | Server and middleware commands | `vlie.sync` is declared in `package.json` for Command Palette visibility while the language client registers server-advertised commands from `executeCommandProvider`; `executeCommand` middleware intercepts `vlie.sync` (trust and first-sync checks) and `vlie.showReferences` (editor references peek) without registering commands under server-owned names (REQ-0904, REQ-0915) |
 | Server settings                | Generated from `vlie lsp --settings-schema` (`schema/settings.schema.json`) into the `Vlie Server` configuration section at `resource` scope: `vlie.captureBuildDiagnostics`, `vlie.formatOnSave`, `vlie.inlayHints.lambdaReceivers`, `vlie.inlayHints.lambdaReturns`, `vlie.inlayHints.parameterNames`, `vlie.inlayHints.types`, `vlie.sync`, `vlie.telemetry` (REQ-0911)            |
-| Extension settings             | Declared in the `Vlie` configuration section: `vlie.server.path`, `vlie.server.env`, `vlie.java.enabled`, `vlie.kotlin.enabled`, `vlie.trace.server`                                                                                                                                                                                                                                  |
+| Extension settings             | Declared in the `Vlie` configuration section: `vlie.server.path`, `vlie.server.env`, `vlie.server.source`, `vlie.daemon.address`, `vlie.java.enabled`, `vlie.kotlin.enabled`, `vlie.trace.server`                                                                                                                                                                                     |
 | Configuration defaults         | `editor.formatOnType: true` for `[java]` and `[kotlin]`                                                                                                                                                                                                                                                                                                                               |
-| Capabilities                   | `extensionKind: ["workspace"]`, `virtualWorkspaces.supported: false`, `untrustedWorkspaces.supported: "limited"` with `vlie.server.path`, `vlie.server.env`, and `vlie.sync` restricted (REQ-0914, REQ-0923, REQ-0924)                                                                                                                                                                |
+| Capabilities                   | `extensionKind: ["workspace"]`, `virtualWorkspaces.supported: false`, `untrustedWorkspaces.supported: "limited"` with `vlie.server.path`, `vlie.server.env`, `vlie.server.source`, `vlie.daemon.address`, and `vlie.sync` restricted (REQ-0914, REQ-0923, REQ-0924)                                                                                                                   |
 | URI schemes                    | `vlie-lib:` for read-only library classes served by the server; `vlie-debug:` for read-only debug views (REQ-0916, REQ-0925)                                                                                                                                                                                                                                                          |
 | Output and status              | `Vlie` log output channel (`createOutputChannel("Vlie", { log: true })`) for server stderr and protocol traces, plus one `vlie.status` language status item for Java and Kotlin (REQ-0901, REQ-0932)                                                                                                                                                                                  |
 
@@ -107,20 +107,14 @@ TypeScript 7.0.
   `extensionKind: ["workspace"]`, remote windows run the extension on
   the machine holding the workspace (REQ-0923).
 - **Binary discovery:** `locateServer` (`src/server.ts`,
-  `src/lookup.ts`) probes candidates in order:
-
-1. `vlie.server.path` (if non-empty after trimming),
-2. the bundled pair at `<extensionPath>/server/`, starting `vlie`
-   (`vlie.exe` on Windows),
-3. each directory on `PATH`.
-
-Bundled precedes `PATH` so a stale `vlie` on `PATH` cannot silently
-override the version-matched bundled binary (developers override with
-`vlie.server.path`). A candidate is accepted only if `vlied`
-(`vlied.exe` on Windows) exists beside the client as specified in
-`SPC-0880` and executing `<candidate> version` succeeds and prints
-`vlie <version>` on stdout, turning opaque spawn failures into
-actionable per-candidate diagnostics (REQ-0902, REQ-0927).
+  `src/lookup.ts`) follows the trusted system-first resolution contract
+  in `SPC-0880`, with the bundled pair at `<extensionPath>/server/` for
+  the fallback. The client accepts a candidate with a sibling engine and
+  compatible `version --json` inspection, or a proxy for a configured
+  remote daemon. `vlie.server.source` selects the resolution mode and
+  `vlie.daemon.address` selects the remote daemon. Workspace values for
+  both are restricted in Restricted Mode, along with `vlie.server.path`
+  and `vlie.server.env`.
 
 - **Process launch:** The extension spawns `<found> lsp` with no other
   flags over stdio (omitting `TransportKind.stdio`, which would inject
@@ -129,11 +123,11 @@ actionable per-candidate diagnostics (REQ-0902, REQ-0927).
   `vlie.server.env` passes arbitrary string entries through unchecked
   because `SPC-0880`, not the extension, owns which variables the server
   reads.
-- **Version check:** For any non-bundled binary
-  (`source !== "bundled"`), `versionWarning` (`src/version.ts`) compares
-  `serverInfo.version` against `package.json`'s `vlieVersion`. If the
-  major or minor version differs (or fails to parse), the extension
-  shows one warning per session and keeps the server running (REQ-6000,
+- **Protocol check:** `src/protocol.ts` declares protocol range 2–2 and
+  reads the custom feature lists. A skipped incompatible candidate
+  produces one warning per session. A local initialize incompatibility
+  retries the bundled pair in auto mode; an incompatible remote
+  initialize result stops the client and reports a refusal (REQ-9968,
   REQ-6018).
 - **Command handling:** The extension registers no command ID advertised
   by the server's `executeCommandProvider` (REQ-0915). `executeCommand`
@@ -143,7 +137,8 @@ actionable per-candidate diagnostics (REQ-0902, REQ-0927).
   calling the server (REQ-0904).
 - **Version display:** The extension writes its full server release
   version from `vlieVersion` to the Vlie output channel at activation.
-  The **Vlie: Show Version** command displays that same version.
+  The **Vlie: Show Version** command and status detail display the
+  initialized server release, source, and daemon state.
 - **Output and status item:** `LanguageClient` leaves `stdioOptions` and
   `traceOutputChannel` unset so `vscode-languageclient`'s default stderr
   pipe writes every server stderr line into the single `Vlie` log output
@@ -232,14 +227,18 @@ actionable per-candidate diagnostics (REQ-0902, REQ-0927).
   rather than `false` because indexing reads files and the server skips
   untrusted workspace extensions, so keeping analysis active lets users
   navigate untrusted repositories safely (REQ-0792). On startup, the
-  extension forwards `trusted: vscode.workspace.isTrusted` in
-  `initializationOptions` beside `telemetry` so the server enforces the
-  same trust boundary directly (`REQ-0756`, `SPC-0880`).
+  extension forwards `trusted: false` for an untrusted workspace as a
+  restrictive trust declaration. A trusted workspace forwards
+  `trusted: true` and telemetry only when the local inspection
+  advertises those initialization options. A remote daemon determines
+  features through initialize, with telemetry and affirmative trust
+  omitted from the initial request (`REQ-0756`, `SPC-0880`).
   `restrictedConfigurations` restricts `vlie.server.path`,
-  `vlie.server.env`, and `vlie.sync` so VS Code ignores workspace values
-  while untrusted (REQ-0914). Client-side middleware remains active as
-  defense-in-depth and handles the first-sync explanation:
-  `adjustSettings` (`src/trust.ts`) rewrites `vlie.sync` to `"ask"` in
+  `vlie.server.env`, `vlie.server.source`, `vlie.daemon.address`, and
+  `vlie.sync` so VS Code ignores workspace values while untrusted
+  (REQ-0914). Client-side middleware remains active as defense-in-depth
+  and handles the first-sync explanation: `adjustSettings`
+  (`src/trust.ts`) rewrites `vlie.sync` to `"ask"` in
   `workspace/configuration` responses whenever the workspace is
   untrusted or the first-sync explanation has not been accepted
   (REQ-0912). Trust follows VS Code's whole-workspace trust model rather
@@ -370,24 +369,26 @@ ranked threats:
    inside the trusted root and without crossing into a separate nested
    VCS root (`REQ-0758`).
 4. **Workspace-chosen server binary:** Workspace values of
-   `vlie.server.path` are ignored in Restricted Mode (`REQ-0914`).
+   `vlie.server.path`, `vlie.server.source`, and `vlie.daemon.address`
+   are ignored in Restricted Mode (REQ-0914). Project pins and system
+   discovery are disabled in untrusted workspaces (REQ-0756).
 5. **Workspace-chosen environment variables:** Workspace values of
    `vlie.server.env` (for example `LD_PRELOAD`) are ignored in
    Restricted Mode (`REQ-0914`).
 
 ## Failure paths
 
-The `PATH` summary reports a missing sibling engine and invalid version
-output when it encounters those failures.
+The refusal lists individual searched locations and their inspection
+failures.
 
-| Condition                                          | Current behavior                                                                                                                                                                                                                                           |
-| -------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| No candidate passes discovery                      | Logs and shows one error listing `vlie.server.path` (if set), the bundled path, a single `PATH` summary, and a link to `https://github.com/vlie-dev/vlie/releases/tag/v<version>` with **Open Release Page**; sets status item to `Vlie: Error` (REQ-0927) |
-| Server does not complete shutdown during a restart | Logs the failure to the `Vlie` output channel, kills the old process, ignores its later exit, and starts one replacement client whose commands, including `vlie.sync`, are registered (REQ-0928)                                                           |
-| Server exits without `shutdown`                    | Sets status item to `Vlie: Error`, shows one error with **Restart** and **Show Output**, and never restarts automatically (REQ-0928)                                                                                                                       |
-| Virtual workspace                                  | VS Code refuses activation and displays `virtualWorkspaces.description` explaining that Vlie reads files and build tools from disk (REQ-0924)                                                                                                              |
-| Sync requested in untrusted workspace              | Refused with **Manage Workspace Trust** action; server sync prompt receives `null` (REQ-0913)                                                                                                                                                              |
-| Debug request not advertised by server             | Command hidden via `when` context key set to `false` (REQ-0925)                                                                                                                                                                                            |
-| Tree request returns `null`                        | Shows an information message naming the file, leaves any existing `vlie-debug:` view untouched, and opens no document (REQ-0933)                                                                                                                           |
-| Server fails before `initialize`                   | Stderr appears in the `Vlie` log output channel and the exit is handled as a crash (REQ-0928, REQ-0932)                                                                                                                                                    |
-| Non-bundled server major/minor mismatch            | One warning naming the path and both versions; server continues running (REQ-6000, REQ-6018)                                                                                                                                                               |
+| Condition                                          | Current behavior                                                                                                                                                                                                                                                    |
+| -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No candidate passes discovery                      | Logs and shows one error listing `vlie.server.path` (if set), the bundled path and each searched system location, and a link to `https://github.com/vlie-dev/vlie/releases/tag/v<version>` with **Open Release Page**; sets status item to `Vlie: Error` (REQ-0927) |
+| Server does not complete shutdown during a restart | Logs the failure to the `Vlie` output channel, kills the old process, ignores its later exit, and starts one replacement client whose commands, including `vlie.sync`, are registered (REQ-0928)                                                                    |
+| Server exits without `shutdown`                    | Sets status item to `Vlie: Error`, shows one error with **Restart** and **Show Output**, and never restarts automatically (REQ-0928)                                                                                                                                |
+| Virtual workspace                                  | VS Code refuses activation and displays `virtualWorkspaces.description` explaining that Vlie reads files and build tools from disk (REQ-0924)                                                                                                                       |
+| Sync requested in untrusted workspace              | Refused with **Manage Workspace Trust** action; server sync prompt receives `null` (REQ-0913)                                                                                                                                                                       |
+| Debug request not advertised by server             | Command hidden via `when` context key set to `false` (REQ-0925)                                                                                                                                                                                                     |
+| Tree request returns `null`                        | Shows an information message naming the file, leaves any existing `vlie-debug:` view untouched, and opens no document (REQ-0933)                                                                                                                                    |
+| Server fails before `initialize`                   | Stderr appears in the `Vlie` log output channel and the exit is handled as a crash (REQ-0928, REQ-0932)                                                                                                                                                             |
+| Incompatible protocol                              | One warning naming the skipped path and protocol; compatible fallback or refusal (REQ-9968, REQ-6018)                                                                                                                                                               |

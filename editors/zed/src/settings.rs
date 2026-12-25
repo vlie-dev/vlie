@@ -11,6 +11,28 @@ use zed_extension_api::{
     settings::{CommandSettings, LspSettings},
 };
 
+/// The installation selection requested in `lsp.vlie.settings.vlie.server.source`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SourceMode {
+    #[default]
+    Auto,
+    System,
+    Bundled,
+}
+
+/// Reads the editor-side source setting from the merged Zed configuration.
+pub fn source_mode(settings: Option<&LspSettings>) -> SourceMode {
+    match settings
+        .and_then(|settings| settings.settings.as_ref())
+        .and_then(|settings| settings.pointer("/vlie/server/source"))
+        .and_then(Value::as_str)
+    {
+        Some("system") => SourceMode::System,
+        Some("bundled") => SourceMode::Bundled,
+        _ => SourceMode::Auto,
+    }
+}
+
 /// The server's arguments when the user sets none.
 pub const DEFAULT_ARGUMENTS: [&str; 1] = ["lsp"];
 
@@ -66,6 +88,21 @@ mod tests {
 
     fn serde_json_from(value: Value) -> LspSettings {
         zed_extension_api::serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn source_mode_reads_only_the_requested_setting() {
+        for (value, expected) in [
+            ("auto", SourceMode::Auto),
+            ("system", SourceMode::System),
+            ("bundled", SourceMode::Bundled),
+            ("invalid", SourceMode::Auto),
+        ] {
+            let settings =
+                serde_json_from(json!({"settings": {"vlie": {"server": {"source": value}}}}));
+            assert_eq!(source_mode(Some(&settings)), expected);
+        }
+        assert_eq!(source_mode(None), SourceMode::Auto);
     }
 
     #[test]

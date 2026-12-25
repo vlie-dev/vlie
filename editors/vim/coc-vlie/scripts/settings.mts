@@ -26,6 +26,9 @@ export const OWN_KEYS = [
   "vlie.server.path",
   "vlie.server.download",
   "vlie.server.env",
+  "vlie.server.source",
+  "vlie.daemon.address",
+  "vlie.server.trustedRoots",
 ] as const;
 
 /** One `contributes.configuration` property per schema property. */

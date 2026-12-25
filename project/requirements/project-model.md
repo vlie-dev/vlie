@@ -66,11 +66,14 @@ instead of analyzing against a stale project model.
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs,
-  tests/it/smoke.rs, editors/neovim/test/spec/trust.lua]
+  tests/it/smoke.rs, editors/vscode/test/lookup.test.ts,
+  editors/vim/coc-vlie/test/lookup.test.ts,
+  editors/neovim/test/spec/trust.lua, editors/neovim/test/spec/unit.lua]
 
 Vlie MUST NOT run a workspace's build scripts from the CLI, the MCP
 server, the daemon, or the language server until the user has trusted
-that workspace.
+that workspace. Editor plugins MUST NOT perform project-pinned or system
+executable discovery in an untrusted workspace.
 
 Project sync invokes repository-controlled build executables such as
 `gradlew` or `mvnw`, which run arbitrary code from the repository;

@@ -36,29 +36,49 @@ end
 
 --- Whether `vlie trust` lists `root`.
 function M.listed(binary, root, env)
+  env = env or {}
+  local home = env.HOME or env.USERPROFILE or vim.env.HOME or vim.env.USERPROFILE
+  local base = env.XDG_CONFIG_HOME or vim.env.XDG_CONFIG_HOME
+  if not base or not require('vlie.server').absolute(base) then base = home and vim.fs.joinpath(home, '.config') end
+  if not base then return false end
+  local wanted_root = normalize(root)
+  local function within(path)
+    local location = normalize(path)
+    return location == wanted_root or vim.startswith(location, wanted_root .. '/')
+      or vim.startswith(location, wanted_root .. '\\')
+  end
+  local directory = vim.fs.joinpath(base, 'vlie')
+  if within(base) or within(directory) or within(vim.fs.joinpath(directory, 'trust.toml')) then return false end
   local ok, result = M.run(binary, {}, root, env)
   if not ok or result.code ~= 0 then return false end
   local wanted = normalize(root)
   for line in (result.stdout or ''):gmatch('[^\r\n]+') do
     local listed = line:match('^(.-)\t')
-    if listed and normalize(listed) == wanted then return true end
+    if listed then
+      -- Vlie records canonical roots. Do not follow a replaced stored symlink.
+      listed = vim.fs.normalize((listed:gsub('^\\\\%?\\', '')))
+      if vim.fn.has('win32') == 1 or vim.fn.has('mac') == 1 then listed = listed:lower() end
+      if listed == wanted then return true end
+    end
   end
   return false
 end
 
---- What the plugin knows about `root`: `true` or `false` from the option, or
---- `true` from the trust list, or `nil` when neither says.
----@param root? string
----@param settings? table The settings of the workspace's client.
----@return boolean? trusted
----@return 'option'|'list'|'none' source
-function M.state(root, settings)
-  if not root then return nil, 'none' end
+--- The user's explicit trust choice for this workspace, if any.
+function M.option(root)
   local option = config.get().trusted
   if type(option) == 'function' then option = option(root) end
   if option ~= nil then return option == true, 'option' end
+  return nil, 'none'
+end
+
+--- Trust for a running workspace comes from its own selected server.
+function M.state(root, settings)
+  if not root then return nil, 'none' end
+  local option, source = M.option(root)
+  if option ~= nil then return option, source end
   local servers = require('vlie.server')
-  local server = servers.current
+  local server = servers.for_root(root)
   settings = settings or vim.lsp.config.vlie.settings
   if server and M.listed(server.path, root, servers.env(settings)) then return true, 'list' end
   return nil, 'none'

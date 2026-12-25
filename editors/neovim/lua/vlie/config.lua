@@ -6,7 +6,8 @@
 local M = {}
 
 ---@class vlie.Options
----@field server? { path?: string, env?: table<string, string>, download?: boolean, release_url?: string }
+---@field server? { path?: string, env?: table<string, string>, download?: boolean, release_url?: string, source?: "auto"|"system"|"bundled" }
+---@field daemon? { address?: string }
 ---@field trusted? boolean|fun(root: string): boolean? Sent as `initializationOptions.trusted`.
 ---@field inlay_hints? boolean
 ---@field semantic_tokens? boolean
@@ -17,6 +18,7 @@ local defaults = {
     path = nil,
     env = {},
     download = false,
+    source = 'auto',
     release_url = 'https://github.com/vlie-dev/vlie/releases/download',
   },
   trusted = nil,

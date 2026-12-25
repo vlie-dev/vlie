@@ -100,7 +100,9 @@ describe("what the server prints and what it doesn't hold (ADR-0482)", () => {
     const extension = vscode.extensions.getExtension("vlie.vlie")!;
     const { vlieVersion } = extension.packageJSON as { vlieVersion: string };
     const versionMessage = `Vlie ${vlieVersion}`;
-    assert.equal(await vscode.commands.executeCommand("vlie.version"), versionMessage);
+    assert.ok(
+      String(await vscode.commands.executeCommand("vlie.version")).startsWith(versionMessage),
+    );
     await until("the extension version in the Vlie output channel", () =>
       output().some((line) => line.endsWith(versionMessage)),
     );

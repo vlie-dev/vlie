@@ -7,6 +7,7 @@ states:
   [
     REQ-6951,
     REQ-9965,
+    REQ-9968,
     REQ-9986,
     REQ-9987,
     REQ-9988,
@@ -147,37 +148,86 @@ is irrelevant because roots arrive in `initialize`.
 
 `vlie` runs the server with the `vlied` in its own directory, in the
 user's background daemon unless the caller opts out (`SPC-0755`), so a
-binary a plugin launches, bundled, downloaded or on `PATH`, serves only
-with that sibling from the same build. A lone `vlie` exits `2` with a
-broken-installation error on stderr (`SPC-0750`).
+locally launched binary, bundled, downloaded or on `PATH`, serves with
+its sibling from the same build. A named remote daemon uses negotiated
+IPC instead. A lone local `vlie` exits `2` with a broken-installation
+error on stderr (`SPC-0750`).
 
-VS Code and coc-vlie check for a sibling engine file before accepting a
-candidate. On Unix they resolve a client symlink and look for `vlied`
-beside the target. On Windows they look for `vlied.exe` beside the
-candidate path, including when that path is a symlink. The client uses
-the same lookup and compares the build IDs when it starts the engine.
+VS Code, coc-vlie and Neovim check for a sibling engine file before
+accepting a candidate. On Unix they resolve a client symlink and look
+for `vlied` beside the target. On Windows they look for `vlied.exe`
+beside the candidate path, including when that path is a symlink. The
+client uses the same lookup and compares the build IDs when it starts
+the engine. Zed checks both files in its cached or staged release pair.
 
-**Binary resolution order**:
+**Binary resolution order** (VS Code, coc-vlie and Neovim):
 
 1. User-configured binary path (e.g., `vlie.server.path`).
-2. The installation for the plugin's exact version (`REQ-9967`,
-   `REQ-9970`). A plugin that downloads an archive uses the GitHub
-   release tagged `v<version>` for its own version and never uses the
-   latest release in its place. VS Code uses the pair bundled in the
-   platform VSIX. coc-vlie uses its cache, the matching archive in the
-   npm package, or a release download, in that order. Zed uses an
-   unpacked installation in its working directory or downloads the
-   matching release (`SPC-0888`).
-3. `vlie` on `PATH`.
+2. In a trusted workspace, project pins from mise or aqua, resolved by
+   `mise which vlie` or `aqua which vlie` in the workspace root.
+   Discovery checks the tool's configuration files in the root and its
+   ancestors.
+3. In a trusted workspace, system installations in the location order
+   below, preferring a compatible pair whose `daemon_state` is `local`.
+4. The installation for the plugin's exact version (`REQ-9967`,
+   `REQ-9970`). VS Code uses the platform VSIX pair. coc-vlie uses its
+   cache, bundled archive, or exact-tag download. Neovim uses its cache
+   or exact-tag download and checks the published archive checksum.
 
-The Neovim plugin takes `PATH` before the release of its version: it is
-installed by hand beside a server that its user also installs by hand,
-and it downloads only when asked to.
+| Platform | System search locations in order                                                                                              |
+| -------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| macOS    | Absolute PATH entries, `/opt/homebrew/bin`, `/usr/local/bin`, mise shims, aqua bin, Mason bin, Cargo bin                      |
+| Linux    | Absolute PATH entries, `/home/linuxbrew/.linuxbrew/bin`, mise shims, aqua bin, Mason bin, Cargo bin                           |
+| Windows  | Absolute PATH entries, Scoop `apps/vlie/current`, winget `Microsoft/WinGet/Links`, mise shims, aqua bin, Mason bin, Cargo bin |
+
+Mise and aqua global resolution invokes the tool in the user home
+directory to resolve the actual executable behind its shim when
+available. Home-relative directories respect `SCOOP`, `LOCALAPPDATA`,
+`XDG_DATA_HOME`, `MISE_DATA_DIR`, `AQUA_ROOT_DIR` and `CARGO_HOME` when
+set. The default data directory is `~/.local/share`, with `mise/shims`,
+`aquaproj-aqua/bin` and `nvim/mason/bin` beneath it; Cargo defaults to
+`~/.cargo/bin`. Neovim uses its own data directory for Mason.
+
+`vlie.server.source` (`auto`, `system`, `bundled`) selects the full
+order, steps 1–3, or steps 1 and 4 respectively. Neovim exposes
+`server.source` in plugin setup or `settings.vlie.server.source`. VS
+Code uses its workspace trust decision; coc-vlie requires every root in
+the user-only `vlie.server.trustedRoots` setting, accepting absolute
+string entries and comparing canonical paths; Neovim reads the explicit
+`trusted` setup value or the per-user trust list through a cached
+compatible release pair. System and project discovery are disabled in
+untrusted roots.
+
+Candidates are inspected with `vlie version --json` and require the
+sibling engine. The client range is protocol 2 through 2 inclusive.
+Missing, malformed or unsupported protocols are skipped, with an
+incompatibility notice identifying the candidate. A compatible different
+release is accepted. `vlie.daemon.address` (Neovim `daemon.address`) or
+`VLIE_DAEMON_ADDR` selects a remote daemon, in which case local protocol
+checks are bypassed and the initialize response determines
+compatibility. A remote daemon reported by the version inspection,
+including one selected by user configuration, also bypasses the local
+protocol check. The client's status or info command displays the running
+server's version, source and daemon.
+
+Zed uses a configured path or the matching release pair (`SPC-0888`).
+Its extension interface lacks workspace trust and initialize-response
+access, and supports hosts predating native worktree trust. The
+`lsp.vlie.settings.vlie.server.source` setting selects matching-release
+resolution (`auto` or `bundled`) or requires an explicit path
+(`system`). Emacs, Helix and Sublime use their editor's own binary
+lookup; their guides describe selecting a trusted compatible pair
+manually.
+
+The Neovim plugin downloads only when `server.download` is enabled. An
+explicit absolute server path allows an initial untrusted workspace to
+start when there is no cached release.
 
 **Server environment variables**
 
 | Variable                       | Effect                                                                                                                                                                                                                                                                                                                                                 | Default when unset                                   |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------- |
+| `VLIE_DAEMON_ADDR`             | Connects the thin client to the configured remote daemon; compatibility is negotiated in `initialize`.                                                                                                                                                                                                                                                 | Local daemon selection                               |
 | `VLIE_STACK_SIZE`              | Analysis thread stack size in MiB (`64`–`4096`; invalid values warn on stderr and fall back to default, `REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. | `256` MiB                                            |
 | `VLIE_JOBS`                    | Default session job limit (`0` auto-detects). In standalone mode it sets the scheduler size, capped at machine parallelism. Daemon sessions share the machine-sized scheduler and its background budget (SPC-0260, SPC-0755).                                                                                                                          | Machine parallelism (`available_parallelism`)        |
 | `JAVA_HOME`                    | JDK supplying `java.*` platform classes.                                                                                                                                                                                                                                                                                                               | Platform JDK auto-detection                          |
@@ -313,9 +363,10 @@ file-watcher support invoke `vlie.restart`.
 
 ### Thin clients
 
-Apart from `coc-vlie`, the Neovim plugin and the Zed extension, each
-integration below starts `vlie lsp` from PATH. All of them delegate
-analysis to the server.
+The integrations delegate analysis to the server. VS Code, coc-vlie and
+Neovim resolve a pair as described above; Zed uses an explicitly
+configured path or its matching release. Emacs, Helix and Sublime rely
+on their editor’s native binary lookup.
 
 - Neovim uses the plugin in `editors/neovim/` ("Neovim plugin" below),
   which resolves and checks the binary itself.
@@ -325,8 +376,8 @@ analysis to the server.
 - Helix loads the Java and Kotlin server entries in `languages.toml`.
   Java formatting uses an external `clang-format` command.
 - Zed loads the `editors/zed/` WebAssembly extension, which starts
-  `vlie lsp` for Java and Kotlin in the binary resolution order above
-  and forwards `lsp.vlie` settings (`SPC-0888`).
+  `vlie lsp` for Java and Kotlin from the configured path or matching
+  release pair and forwards `lsp.vlie` settings (`SPC-0888`).
 - Vim uses the `coc-vlie` extension for coc.nvim, which resolves the
   pair from an installation, its bundle, or the matching release, or ALE
   linters over `vlie check` and `vlie lsp` (`SPC-0886`). The coc.nvim
@@ -349,23 +400,22 @@ Neovim 0.11 or later and no other plugin. `lsp/vlie.lua` gives the
 starts it, and `after/lsp/vlie.lua` applies it again, so a generic
 configuration of the same name doesn't replace the plugin's server
 resolution. `require('vlie').setup` takes the client's own options
-(`server.path`, `server.env`, `server.download`, `server.release_url`,
-`trusted`, `inlay_hints`, `semantic_tokens`, `code_lens` and
-`treesitter`), which `vim.g.vlie` can also hold.
+(`server.path`, `server.source`, `server.env`, `server.download`,
+`server.release_url`, `daemon.address`, `trusted`, `inlay_hints`,
+`semantic_tokens`, `code_lens` and `treesitter`), which `vim.g.vlie` can
+also hold.
 
 - **Root**: the outermost directory with a Gradle settings file, else
   the outermost directory of the unbroken run of `pom.xml` files, then
   of Gradle build files, above the file, else the nearest `.vlie.toml`,
   else the repository root. The search stops at the directory that holds
   `.git` and below the home directory.
-- **Binary**: the configured path (`server.path` or
-  `settings.vlie.server.path`), `vlie` in an absolute `PATH` directory,
-  and the release of the plugin's version under Neovim's data directory.
-  A candidate counts when `vlie version` answers and a sibling `vlied`
-  is beside it; the downloaded one must also answer exactly the plugin's
-  version. A missing server is reported once, with every location
-  searched. A server whose major or minor version differs from the
-  plugin's is warned about once.
+- **Binary**: each workspace uses the resolution order and protocol
+  checks above. The cached release must also answer exactly the plugin's
+  version. Missing servers report the searched locations; incompatible
+  candidates are reported once. The initialize result checks the
+  protocol again, falling back to the matching release for an
+  incompatible local selection.
 - **Download**: with `server.download`, a missing server is downloaded
   by the plugin's exact version tag for the Linux C library, macOS or
   Windows target. Each attempt unpacks in a directory of its own, and
@@ -375,9 +425,9 @@ resolution. `require('vlie').setup` takes the client's own options
   attempts end with one complete pair.
 - **Settings**: `settings.vlie` answers `workspace/configuration`. The
   plugin checks it against the server's settings table and its own
-  `java.enabled`, `kotlin.enabled`, `server.path` and `server.env`,
-  warns about each unknown key or wrong type, and removes invalid values
-  before anything reads them.
+  `java.enabled`, `kotlin.enabled`, `server.path`, `server.source`,
+  `server.env` and `daemon.address`, warns about each unknown key or
+  wrong type, and removes invalid values before anything reads them.
 - **Server environment**: `server.env`, with `settings.vlie.server.env`
   over it, is the environment of `vlie lsp` and of every `vlie trust`
   call, so both read one trust list.
@@ -398,7 +448,7 @@ resolution. `require('vlie').setup` takes the client's own options
 - **Restart**: each workspace gets a new server, which takes over that
   workspace's buffers and library documents.
 - **Health**: `:checkhealth vlie` reports the Neovim version, the
-  binary, its source and any install it skipped, the version match,
+  binary, its source and any install it skipped, the daemon state,
   settings problems, and for each workspace its trust, running server
   version and project model. It loads each installed Tree-sitter parser
   and reports one that fails.
@@ -431,7 +481,7 @@ resolution. `require('vlie').setup` takes the client's own options
 `test/test_client.py` runs headless specs (`test/spec/`) against a built
 `vlie` for the root, binary resolution and download, settings, trust,
 progress, library documents, commands, several workspaces, health,
-completion, highlighting, indentation and the version warning, and
+completion, highlighting, indentation and protocol compatibility, and
 checks the version, grammar pins and settings table against the
 repository.
 
@@ -472,10 +522,17 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   result determines its protocol (SPC-0750, REQ-3681). The requirements
   define the inclusive client compatibility range and feature gating
   (REQ-9968).
-- The VS Code, coc.nvim and Neovim clients warn once when an unbundled
-  server's major or minor version differs. The Zed extension cannot run
-  a binary, so it cannot check a binary on `PATH` or verify a downloaded
-  archive's checksum (SPC-0888).
+- VS Code, coc-vlie and Neovim use the declared editor protocol for
+  compatibility. All three gate their custom command and settings
+  forwarding on the feature lists in initialize. VS Code and Neovim also
+  gate their debug requests and sync-status notification. Zed's
+  extension uses the matching release unless the user configures a path.
+  Contract tests reside in
+  `editors/vscode/test/{lookup,server,version,activation}.test.ts`,
+  `editors/vim/coc-vlie/test/{lookup,server,protocol,client}.test.ts`,
+  `editors/neovim/test/spec/unit.lua`,
+  `editors/neovim/test/spec/client.lua`, and
+  `editors/zed/src/resolve.rs`.
 - Pre-releases carry a stage suffix and go only to a pre-release
   channel. VS Code uses a numeric manifest version and a separate
   pre-release flag. npm uses `next` for suffixed versions and `latest`

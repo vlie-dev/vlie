@@ -21,6 +21,8 @@ M.client_schema = {
   ['kotlin.enabled'] = 'boolean',
   ['server.path'] = 'string',
   ['server.env'] = 'table',
+  ['server.source'] = { 'auto', 'system', 'bundled' },
+  ['daemon.address'] = 'string',
 }
 
 local function wrong(value, kind)

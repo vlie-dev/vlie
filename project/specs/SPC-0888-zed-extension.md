@@ -49,7 +49,7 @@ Apache-2.0 license.
   `languages/kotlin/semantic_token_rules.json` style the legend entries
   beyond LSP 3.17 (`SPC-0880`).
 - `src/release.rs` holds the release archive naming, `src/resolve.rs`
-  the release-then-`PATH` lookup behind a `Host` trait, and
+  the matching-release pair lookup behind a `Host` trait, and
   `src/settings.rs` the command and the forwarded settings. None of them
   use the Zed API directly, so unit tests run them against fakes.
   `src/lib.rs` implements the Zed extension traits and the `Host` over
@@ -57,7 +57,7 @@ Apache-2.0 license.
 
 ## Starting the server
 
-The server is found in the order of `SPC-0880`:
+The server is found as follows:
 
 - **Configured path** (first): Zed's `lsp.vlie.binary.path`. Zed
   resolves it itself and never calls the extension, so the process
@@ -77,11 +77,17 @@ When the path is unset, `language_server_command` resolves the rest:
   first, the binary is made executable there, and the directory is
   renamed into place only then, so a download that stops part way leaves
   no binary to reuse. A failed attempt removes its staging directory,
-  and the next start downloads again.
-- **`PATH`** (third): `vlie` as the worktree's `which` finds it. The
-  extension does not check its version and gives no warning when its
-  major or minor version differs from the extension's, because the
-  extension API cannot run a binary.
+  and the next start downloads again. The extension verifies that both
+  `vlie` and `vlied` exist in the cache or staged release directory and
+  makes both executable. The API does not expose a workspace trust
+  decision or initialize response. Automatic resolution therefore uses
+  the release pair in the extension's own working directory. Users
+  choose a system installation explicitly by setting the absolute
+  `lsp.vlie.binary.path` after inspecting its protocol. The API supports
+  Zed hosts predating native worktree trust.
+  `lsp.vlie.settings.vlie.server.source` accepts `auto` and `bundled`
+  for the matching release path, or `system` to require an explicit
+  binary path and refuse downloads.
 
 The platform comes from `zed::current_platform()`, which in remote
 development reports the remote host, so a remote host gets its own
@@ -101,9 +107,9 @@ The download needs the user's `download_file` capability
 (`granted_extension_capabilities`). Zed refuses the download without it,
 and the extension treats that refusal, a missing release or asset, and a
 network failure alike: the step is skipped, the installation status is
-cleared, and resolution continues with `PATH`. When no step yields a
-binary, the extension returns an error that names the release version
-with the reason its step was skipped, `PATH`, the release page, and the
+cleared, and resolution returns an error. When no step yields a pair,
+the extension returns an error that names the release version with the
+reason its step was skipped, the release page, and the
 `lsp.vlie.binary.path` and `lsp.vlie.binary.arguments` settings.
 
 ## Settings
@@ -164,7 +170,6 @@ locally.
 - No binary found: `language_server_command` returns the error above and
   Zed reports it for the server.
 - Download refused or failed: the extension removes the staging
-  directory, continues to `PATH`, and reports a failure only if `PATH`
-  has no `vlie`.
+  directory and reports the failure.
 - Unreadable `lsp.vlie` settings: the extension behaves as if none were
   set.

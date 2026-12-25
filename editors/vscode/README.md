@@ -18,6 +18,22 @@ attached to
 extension isn't in the Visual Studio Marketplace or Open VSX yet. The
 Alpine packages haven't been verified in Dev Containers yet.
 
+## Server discovery
+
+The extension prefers a compatible system installation in trusted
+workspaces, after any explicit `vlie.server.path` and mise or aqua
+project pin. System discovery checks PATH and known package-manager
+directories, and prefers an installation with an already-running daemon.
+An untrusted workspace uses the configured user path or the bundled
+pair.
+
+Set `vlie.server.source` to `auto` (default), `system`, or `bundled`.
+The bundled pair remains available as a fallback in `auto` mode. Set
+`vlie.daemon.address` or `VLIE_DAEMON_ADDR` to use a remote daemon. The
+language status detail and **Vlie: Show Version** display the running
+server's release, source, and daemon. Compatibility follows editor
+protocol 2 rather than the release version.
+
 ## Semantic highlighting
 
 Besides the standard token types and modifiers, Vlie marks `smartCast`,

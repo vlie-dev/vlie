@@ -5,6 +5,7 @@
 -- gives back to whom, and the client's switches, against a real `vlie lsp`.
 local H = dofile(vim.env.VLIE_TEST_ROOT .. '/test/helper.lua')
 H.load()
+require('vlie').setup({server = {path = assert(H.binary)}})
 
 local requested = {}
 vim.api.nvim_create_autocmd('LspRequest', { callback = function(event)
@@ -202,7 +203,7 @@ H.case('invalid settings are reported and reach nothing', function()
   local clean = settings.sanitize(broken).vlie
   H.eq({ clean.sync, clean.formatOnSave, clean.java.enabled, clean.server.path, clean.server.env },
     {})
-  H.eq(server.configured(broken), nil)
+  H.eq(server.configured(broken), H.binary)
   H.eq(server.env(broken), nil)
   vim.lsp.config('vlie', { settings = broken })
   H.notes = {}

@@ -4,28 +4,33 @@
 import { execFile } from "node:child_process";
 import { realpath, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { candidates, engineName, type Candidate, type LookupInput } from "./lookup.ts";
+import {
+  candidates,
+  projectCandidates,
+  systemCandidate,
+  engineName,
+  type Candidate,
+  type LookupInput,
+  type Which,
+} from "./lookup.ts";
+import { compatible, inspect, type Inspection } from "./protocol.ts";
 
 /** A candidate that was skipped, and why. */
 export interface Tried {
   source: Candidate["source"];
   path: string;
-  reason: "doesn't run" | "doesn't print `vlie <version>`" | "has no sibling engine";
+  reason: string;
 }
 
-/** A binary that printed the version line, with the version it printed. */
-export type Found = Candidate & { version: string };
-
-const VERSION_LINE =
-  /^vlie ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/;
+export type Found = Candidate & Inspection;
 
 /**
- * Runs `<path> version` and returns what it printed, or nothing when the file
+ * Runs `<path> version --json` and returns what it printed, or nothing when the file
  * doesn't run, so a file that exists but can't run is skipped and named.
  */
-export function probe(path: string): Promise<string | undefined> {
+export function probe(path: string, env?: NodeJS.ProcessEnv): Promise<string | undefined> {
   return new Promise((resolve) => {
-    execFile(path, ["version"], { timeout: 5_000 }, (error, stdout) => {
+    execFile(path, ["version", "--json"], { timeout: 5_000, env }, (error, stdout) => {
       resolve(error ? undefined : stdout);
     });
   });
@@ -41,37 +46,63 @@ async function hasSibling(path: string, platform: NodeJS.Platform): Promise<bool
 }
 
 /**
- * Takes the first candidate with a sibling engine and a valid version line, in
- * the lookup order, and lists each one skipped before it (REQ-0927).
+ * Discovers a compatible pair in the configured, project, system and bundled
+ * tiers, favoring a system pair whose daemon is already running.
  */
 export async function locateServer(
   input: LookupInput,
-  run: (path: string) => Promise<string | undefined> = probe,
+  run: (path: string) => Promise<string | undefined> = (path) => probe(path, input.env),
   hasEngine = hasSibling,
+  resolveTool?: Which,
 ): Promise<{ found?: Found; tried: Tried[] }> {
   const tried: Tried[] = [];
-  for (const candidate of candidates(input)) {
+  const probed = new Set<string>();
+  const attempt = async (candidate: Candidate): Promise<Found | undefined> => {
+    if (probed.has(candidate.path)) return undefined;
+    probed.add(candidate.path);
     const output = await run(candidate.path);
     if (output === undefined) {
-      tried.push({ source: candidate.source, path: candidate.path, reason: "doesn't run" });
-      continue;
-    }
-    const version = VERSION_LINE.exec(output.trim())?.[1];
-    if (!version) {
-      tried.push({
-        source: candidate.source,
-        path: candidate.path,
-        reason: "doesn't print `vlie <version>`",
-      });
-      continue;
+      tried.push({ ...candidate, reason: "doesn't run" });
+      return undefined;
     }
     if (!(await hasEngine(candidate.path, input.platform))) {
       tried.push({ ...candidate, reason: "has no sibling engine" });
-      continue;
+      return undefined;
     }
-    return { found: { ...candidate, version }, tried };
+    const inspection = inspect(output);
+    if (!inspection) {
+      tried.push({ ...candidate, reason: "invalid version inspection" });
+      return undefined;
+    }
+    if (!input.remote && inspection.daemon !== "remote" && !compatible(inspection.protocol)) {
+      tried.push({ ...candidate, reason: `incompatible protocol ${String(inspection.protocol)}` });
+      return undefined;
+    }
+    return { ...candidate, ...inspection };
+  };
+  const locations = candidates(input);
+  const configured = locations.find(({ source }) => source === "setting");
+  if (configured) {
+    const found = await attempt(configured);
+    if (found) return { found, tried };
   }
-  return { tried };
+  for (const candidate of await projectCandidates(input, resolveTool)) {
+    const found = await attempt(candidate);
+    if (found) return { found, tried };
+  }
+  let system: Found | undefined;
+  for (const candidate of locations.filter(
+    ({ source }) => source !== "setting" && source !== "bundled",
+  )) {
+    const found = await attempt(await systemCandidate(candidate, input, resolveTool));
+    if (found?.daemon === "local" || found?.daemon === "remote" || (found && input.remote))
+      return { found, tried };
+    system ??= found;
+  }
+  if (system) return { found: system, tried };
+  const bundled = locations.find(({ source }) => source === "bundled");
+  const found = bundled && (await attempt(bundled));
+  return found ? { found, tried } : { tried };
 }
 
 /**

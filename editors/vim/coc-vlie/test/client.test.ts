@@ -1,7 +1,11 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-import { readFileSync } from "node:fs";
+import { readFileSync, mkdtempSync, mkdirSync, symlinkSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Features } from "../src/protocol.ts";
+import * as resolver from "../src/server.ts";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseShowReferences, syncArguments } from "../src/commands.ts";
@@ -48,6 +52,9 @@ const coc = vi.hoisted(() => {
     setting: undefined as string | undefined,
     download: false,
     serverVersion: "0.0.1",
+    serverProtocol: 2,
+    remote: undefined as string | undefined,
+    information: [] as string[],
   };
   return state;
 });
@@ -80,7 +87,17 @@ vi.mock("coc.nvim", () => {
       this.requests.set(method, handler);
       return { dispose: () => this.requests.delete(method) };
     }
-    initializeResult = { serverInfo: { version: coc.serverVersion } };
+    initializeResult = {
+      serverInfo: { version: coc.serverVersion },
+      capabilities: {
+        experimental: {
+          vlie: {
+            protocol: coc.serverProtocol,
+            commands: ["vlie.sync", "vlie.restart", "vlie.showReferences"],
+          },
+        },
+      },
+    };
     constructor(
       id: string,
       _name: string,
@@ -125,6 +142,7 @@ vi.mock("coc.nvim", () => {
         return Promise.resolve(actions.find((item) => item.title === coc.choose));
       },
       showWarningMessage: (message: string) => coc.warnings.push(message),
+      showInformationMessage: (message: string) => coc.information.push(message),
     },
     workspace: {
       document: Promise.resolve({ uri: "file:///w/A.java" }),
@@ -132,7 +150,12 @@ vi.mock("coc.nvim", () => {
       getConfiguration: () => ({
         get: (key: string, fallback?: unknown) =>
           key === "server.download" ? coc.download : fallback,
-        inspect: (key: string) => (key === "server.path" ? { globalValue: coc.setting } : {}),
+        inspect: (key: string) =>
+          key === "server.path"
+            ? { globalValue: coc.setting }
+            : key === "daemon.address"
+              ? { globalValue: coc.remote }
+              : {},
       }),
       onDidChangeConfiguration(listener: typeof coc.configChange) {
         coc.configChange = listener;
@@ -142,9 +165,10 @@ vi.mock("coc.nvim", () => {
   };
 });
 
-const { activate } = await import("../src/index.ts");
+const { activate, trustedWorkspaceRoots } = await import("../src/index.ts");
 
 beforeEach(() => {
+  vi.restoreAllMocks();
   coc.clients.length = 0;
   coc.disposed.length = 0;
   coc.errors.length = 0;
@@ -155,6 +179,9 @@ beforeEach(() => {
   coc.setting = undefined;
   coc.download = false;
   coc.serverVersion = "0.0.1";
+  coc.serverProtocol = 2;
+  coc.remote = undefined;
+  coc.information.length = 0;
 });
 
 function context(): {
@@ -206,18 +233,75 @@ describe("activation", () => {
       expect(coc.showOutput).toHaveBeenCalledTimes(2);
     });
 
-    it("warns once about a server of another minor version and keeps it (REQ-9968)", async () => {
+    it("accepts a compatible server with a different release version (REQ-9968)", async () => {
       coc.setting = stub;
       coc.serverVersion = "0.2.0";
       await activate(context() as never);
-      await vi.waitFor(() => expect(coc.warnings).toHaveLength(1));
-      expect(coc.warnings[0]).toContain("0.2.0");
-      coc.registered[0]?.["vlie.restartServer"]?.();
-      await vi.waitFor(() => expect(coc.clients[0]?.start).toHaveBeenCalledOnce());
-      expect(coc.warnings).toHaveLength(1);
+      expect(coc.warnings).toEqual([]);
       expect(coc.clients).toHaveLength(1);
+      coc.registered[0]?.["vlie.info"]?.();
+      expect(coc.information[0]).toContain("Vlie 0.2.0 (setting)");
     });
 
+    it("refuses an incompatible remote initialize even with a compatible local proxy", async () => {
+      coc.setting = stub;
+      coc.remote = "remote:123";
+      coc.serverProtocol = 1;
+      await activate(context() as never);
+      await vi.waitFor(() => expect(coc.clients[0]?.stop).toHaveBeenCalledOnce());
+      expect(coc.errors[0]).toContain("incompatible protocol 1");
+    });
+
+    it("refuses remote initialize inferred from version inspection without trying a local fallback", async () => {
+      coc.serverProtocol = 1;
+      const lookup = vi
+        .spyOn(resolver, "locateServer")
+        .mockResolvedValue({
+          found: {
+            source: "path",
+            path: "/remote/vlie",
+            version: "0.0.1",
+            protocol: 1,
+            features: new Features({ protocol: 1 }),
+            daemon: "remote",
+          },
+          tried: [],
+        });
+      await activate(context() as never);
+      await vi.waitFor(() => expect(coc.clients[0]?.stop).toHaveBeenCalledOnce());
+      expect(lookup).toHaveBeenCalledOnce();
+      expect(coc.errors[0]).toContain("incompatible protocol 1");
+    });
+
+    it("falls back after incompatible local initialize, warning once for a repeated skipped installation", async () => {
+      coc.serverProtocol = 1;
+      const skipped = {
+        source: "path" as const,
+        path: "/bad/vlie",
+        reason: "incompatible protocol 1",
+      };
+      const lookup = vi.spyOn(resolver, "locateServer").mockImplementation((input) => {
+        const fallback = input.source === "bundled";
+        if (fallback) coc.serverProtocol = 2;
+        return Promise.resolve({
+          found: {
+            source: fallback ? "release" : "path",
+            path: fallback ? "/release/vlie" : "/system/vlie",
+            version: "0.0.1",
+            protocol: 2,
+            features: new Features({ protocol: 2 }),
+            daemon: "none",
+          },
+          tried: [skipped],
+        });
+      });
+      await activate(context() as never);
+      await vi.waitFor(() => expect(coc.clients).toHaveLength(2));
+      expect(lookup).toHaveBeenCalledTimes(2);
+      expect(coc.clients[0]?.stop).toHaveBeenCalledOnce();
+      expect(coc.warnings.filter((message) => message.includes("/bad/vlie"))).toHaveLength(1);
+      expect(coc.warnings.some((message) => message.includes("/system/vlie"))).toBe(true);
+    });
     it("says nothing about a server of its own version", async () => {
       coc.setting = stub;
       await activate(context() as never);
@@ -409,4 +493,23 @@ it("includes the archive and checksum sidecars for all eight release platforms",
   expect(new Set(files).size).toBe(16);
   expect(files).toContain("server/vlie-0.0.2-pre-alpha-win32-arm64.zip");
   expect(files).toContain("server/vlie-0.0.2-pre-alpha-linux-arm64-musl.tar.gz.sha256");
+});
+
+describe("trusted roots", () => {
+  it("validates malformed entries and compares canonical filesystem roots", async ({
+    onTestFinished,
+  }) => {
+    const directory = mkdtempSync(join(tmpdir(), "vlie-trust-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const root = join(directory, "root");
+    mkdirSync(root);
+    expect(await trustedWorkspaceRoots([root], { root })).toBe(false);
+    expect(await trustedWorkspaceRoots([root], [null, 17, "relative"])).toBe(false);
+    expect(await trustedWorkspaceRoots([root], [null, root + "/"])).toBe(true);
+    if (process.platform !== "win32") {
+      const link = join(directory, "alias");
+      symlinkSync(root, link);
+      expect(await trustedWorkspaceRoots([root], [link])).toBe(true);
+    }
+  });
 });

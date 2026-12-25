@@ -3,18 +3,21 @@
 ==============================================================================
 QUICK START                                                             *vlie*
 >lua
+    require('vlie').setup({ server = { path = '/absolute/path/to/vlie' } })
     vim.lsp.enable('vlie')
 <
-The server is the first `vlie` with a sibling `vlied` among: `server.path`,
-`PATH`, and, with `server.download = true`, the release of the plugin's
-version, which must answer exactly that version. No nvim-lspconfig is needed. The plugin's README says how to install
-both from a release.
+The plugin checks protocol compatibility and a sibling `vlied`. An explicit
+absolute path comes first, then project pins and system installations for a
+trusted workspace, then the matching cached release or an opt-in download.
+Set `server.source` to `auto`, `system` or `bundled`. Set `daemon.address`
+to select a remote daemon. The plugin's README describes installation.
 
 ==============================================================================
 OPTIONS                                                         *vlie-options*
 >lua
     require('vlie').setup({
-      server = { path = nil, env = {}, download = false },
+      server = { path = nil, source = 'auto', env = {}, download = false },
+      daemon = { address = nil },
       trusted = nil,
       inlay_hints = true,
       semantic_tokens = true,

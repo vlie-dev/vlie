@@ -426,7 +426,8 @@ package for each supported release target (`win32-x64`, `win32-arm64`,
 `linux-x64`, `linux-arm64`, `alpine-x64`, `alpine-arm64`, `darwin-x64`,
 and `darwin-arm64`), each bundling the matching-version `vlie` and
 `vlied` pair, while also supporting binary discovery on `PATH` or
-through a user-configured path override.
+through a user-configured path override. Discovery MUST follow REQ-9968,
+including its source setting and workspace trust restriction.
 
 Bundled binaries let users start editing with no separate installation
 step, while `PATH` discovery and an explicit path override allow running
@@ -1977,18 +1978,13 @@ which `vlie` server release an installed extension corresponds to.
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/lookup.test.ts,
-  editors/vscode/test/release-assets.test.ts]
+  editors/vscode/test/version.test.ts,
+  editors/vscode/test/server.test.ts]
 
-When the Visual Studio Code extension launches a `vlie` server binary
-that it did not bundle, whether resolved from `PATH` or a configured
-path override, and the server's `initialize` `serverInfo.version`
-differs from the extension's own version in the major or minor
-component, the extension MUST warn the user once and keep the server
-running.
-
-A major or minor version mismatch can introduce incompatible protocol
-expectations between the extension and server, whereas continuing to run
-avoids blocking users who intentionally test or pin a local binary.
+When the Visual Studio Code extension discovers a server binary with an
+incompatible or unavailable editor protocol, it MUST warn once and
+continue discovery according to REQ-9968. Compatible server release
+versions may differ from the extension's release version.
 
 ## REQ-6218
 
