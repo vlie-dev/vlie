@@ -15,9 +15,15 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde::{Deserialize, Serialize};
-
 use super::config::ProjectConfig;
+
+mod record;
+
+pub(super) use record::discard_captured;
+pub use record::{
+    CAPTURED_FILE, CAPTURED_VERSION, CapturedClass, CapturedCompilation, CapturedDiagnostic,
+    CapturedModel, load_captured, write_captured,
+};
 
 /// The plugin's source, built with the build's JDK on first use.
 const PLUGIN_SOURCE: &str = include_str!("../../../../tools/vlie-capture/VlieCapture.java");
@@ -29,12 +35,6 @@ pub const EXPORTS: &[&str] = &[
     "jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED",
     "jdk.compiler/com.sun.tools.javac.processing=ALL-UNNAMED",
 ];
-
-/// The file beside `project.json` that holds the captured diagnostics.
-pub const CAPTURED_FILE: &str = "captured.json";
-
-/// The version of [`CapturedModel`]'s format.
-pub const CAPTURED_VERSION: u32 = 1;
 
 /// A built plugin and the directory one sync's compilations write into.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,140 +247,6 @@ fn make_executable(_path: &Path) -> Option<()> {
     Some(())
 }
 
-/// The diagnostics one sync captured, by compilation, as
-/// `.vlie/captured.json` holds them.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CapturedModel {
-    pub version: u32,
-    /// The sync that captured them, the model's `synced_at`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub synced_at: Option<String>,
-    #[serde(default)]
-    pub compilations: Vec<CapturedCompilation>,
-    /// Why the capture was off for some or all of the sync's compilations:
-    /// the plugin couldn't be built, or it turned itself off on a javac
-    /// whose internals it doesn't know. Empty when every compilation was
-    /// captured.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub off: Vec<String>,
-    /// Whether the sync was asked to capture nothing, so that no diagnostic
-    /// is absent for lack of a capture that failed.
-    #[serde(default, skip_serializing_if = "is_false")]
-    pub disabled: bool,
-}
-
-fn is_false(flag: &bool) -> bool {
-    !*flag
-}
-
-impl CapturedModel {
-    /// A line for the sync's report when the capture was off anywhere, so a
-    /// sync that captured nothing says so instead of looking clean.
-    pub fn report(&self) -> Option<String> {
-        if self.off.is_empty() {
-            return None;
-        }
-        let mut reasons = self.off.clone();
-        reasons.dedup();
-        Some(format!(
-            "the build's javac diagnostics were not captured: {}",
-            reasons.join("; ")
-        ))
-    }
-
-    /// The record of a sync that was asked to capture nothing: no
-    /// diagnostic, and no failure to report. It replaces the record of an
-    /// earlier sync, whose diagnostics the code may have outgrown.
-    pub fn disabled(synced_at: Option<String>) -> CapturedModel {
-        CapturedModel {
-            version: CAPTURED_VERSION,
-            synced_at,
-            compilations: Vec::new(),
-            off: Vec::new(),
-            disabled: true,
-        }
-    }
-
-    /// The record of a sync that compiled with no capture, because the
-    /// plugin couldn't be built.
-    pub fn without_plugin(synced_at: Option<String>, reason: String) -> CapturedModel {
-        CapturedModel {
-            version: CAPTURED_VERSION,
-            synced_at,
-            compilations: Vec::new(),
-            off: vec![reason],
-            disabled: false,
-        }
-    }
-}
-
-/// One compilation the build's javac ran and what it reported.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CapturedCompilation {
-    /// The build module whose compilation it was, by its model id.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub module: Option<String>,
-    /// The class output directory, `-d`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output: Option<String>,
-    /// The `-proc:` mode, `none`, `only` or `full`, when given.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub proc: Option<String>,
-    /// The processors `-processor` names.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub processors: Vec<String>,
-    #[serde(default)]
-    pub diagnostics: Vec<CapturedDiagnostic>,
-    /// The class files the compilation's processors generated, which javac
-    /// reads as roots of its next round (ADR-0605).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub generated: Vec<CapturedClass>,
-}
-
-/// One class file a processor generated through its `Filer`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CapturedClass {
-    /// The class's binary name.
-    pub name: String,
-    /// The class file, absolute, inside the project.
-    pub file: String,
-}
-
-/// One diagnostic the build's javac reported.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct CapturedDiagnostic {
-    /// Kotlin compiler reports have no javac annotation processor.
-    #[serde(default)]
-    pub kotlinc: bool,
-    /// javac's key, as `compiler.err.proc.messager`.
-    pub key: String,
-    /// `ERROR`, `WARNING`, `MANDATORY_WARNING` or `NOTE`.
-    pub kind: String,
-    /// The file, absolute, with its one-based line and column; none for a
-    /// diagnostic of the compilation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub file: Option<String>,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub line: u32,
-    #[serde(default, skip_serializing_if = "is_zero")]
-    pub column: u32,
-    /// javac's position, an index into the file's UTF-16 code units.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub offset: Option<u32>,
-    /// The hash of the file's text when the sync read it, in hexadecimal
-    /// (`vlie_common::ContentHash`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub text_hash: Option<String>,
-    pub message: String,
-    /// The processor whose call reported it, by binary name.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub processor: Option<String>,
-}
-
-fn is_zero(n: &u32) -> bool {
-    *n == 0
-}
-
 /// The longest message a captured diagnostic keeps.
 const MESSAGE_LIMIT: usize = 4096;
 
@@ -476,14 +342,6 @@ pub fn collect(root: &Path, config: &ProjectConfig, kit: &CaptureKit) -> Option<
     }
     write_captured(root, &model)?;
     Some(model)
-}
-
-/// Writes `model` as the project's `.vlie/captured.json`.
-pub fn write_captured(root: &Path, model: &CapturedModel) -> Option<()> {
-    let dir = root.join(".vlie");
-    std::fs::create_dir_all(&dir).ok()?;
-    let text = serde_json::to_string_pretty(model).ok()?;
-    std::fs::write(dir.join(CAPTURED_FILE), text).ok()
 }
 
 /// One captured line as a diagnostic, or `None` when it fails a check at
@@ -645,14 +503,6 @@ fn module_of(config: &ProjectConfig, root: &Path, output: &Path) -> Option<Strin
         })
         .max_by_key(|(depth, _)| *depth)
         .map(|(_, id)| id)
-}
-
-/// The captured diagnostics of the project at `root`, when its last sync
-/// wrote any and the file reads as the current format.
-pub fn load_captured(root: &Path) -> Option<CapturedModel> {
-    let text = std::fs::read_to_string(root.join(".vlie").join(CAPTURED_FILE)).ok()?;
-    let model: CapturedModel = serde_json::from_str(&text).ok()?;
-    (model.version == CAPTURED_VERSION).then_some(model)
 }
 
 #[cfg(test)]

@@ -24,6 +24,7 @@ pub mod config;
 pub mod convention;
 pub mod detector;
 pub mod format;
+mod repo_group;
 pub mod resolve;
 pub mod sync;
 pub mod trust;
@@ -44,6 +45,7 @@ pub use format::{
     FormatConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings,
     editorconfig_overrides, normalize_path,
 };
+pub use repo_group::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};
 pub use resolve::{
     ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive, compute_jar_hash,
     resolve_classpath,

@@ -259,6 +259,9 @@ pub struct SyncOptions {
     pub trust_policy: crate::TrustPolicy,
     /// Optional per-user configuration directory containing `trust.toml`.
     pub trust_config_dir: Option<PathBuf>,
+    /// The user cache the model templates of a repository live in; `None` is
+    /// [`vlie_common::user_cache_dir`].
+    cache_root: Option<PathBuf>,
     /// The sink each progress and warning line goes to besides `tracing`,
     /// such as stderr in `vlie sync`; `None` logs them through `tracing` only.
     progress: Option<SyncProgress>,
@@ -280,9 +283,22 @@ impl SyncOptions {
             capture: None,
             trust_policy: crate::TrustPolicy::UserList,
             trust_config_dir: None,
+            cache_root: None,
             progress: None,
             cancel: None,
         }
+    }
+
+    /// Keep the model templates under `dir` instead of the user cache.
+    pub fn with_cache_root(mut self, dir: PathBuf) -> Self {
+        self.cache_root = Some(dir);
+        self
+    }
+
+    pub(super) fn cache_root(&self) -> PathBuf {
+        self.cache_root
+            .clone()
+            .unwrap_or_else(vlie_common::user_cache_dir)
     }
 
     /// Stop the sync when its caller sets `cancel`.

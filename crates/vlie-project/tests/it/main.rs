@@ -18,6 +18,8 @@ mod snapshot;
 #[cfg(unix)]
 mod support;
 #[cfg(unix)]
+mod template;
+#[cfg(unix)]
 mod trust_gate;
 
 use vlie_project::{SyncError, SyncOptions, sync};

@@ -4123,6 +4123,7 @@ dependencies = [
 name = "vlie-project"
 version = "0.0.2-pre-alpha"
 dependencies = [
+ "blake3",
  "dirs",
  "jiff",
  "parking_lot 0.13.0",
@@ -4362,7 +4363,6 @@ dependencies = [
 name = "vlie-workspace"
 version = "0.0.2-pre-alpha"
 dependencies = [
- "blake3",
  "parking_lot 0.13.0",
  "rustc-hash 2.1.4",
  "salsa",
