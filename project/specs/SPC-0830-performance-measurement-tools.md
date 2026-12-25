@@ -999,11 +999,10 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    profiles with the toolchain's `llvm-profdata`
    (`rustup component add llvm-tools`).
 4. **Optimized build.** `--profile dist` with
-   `-C profile-use=<merged profile>`. The four Linux legs also link with
+   `-C profile-use=<merged profile>`. The three BOLT legs also link with
    `-C link-arg=-Wl,--emit-relocs`, which BOLT needs.
-5. **BOLT (ELF targets only).** The four Linux legs (`linux-x64-glibc`,
-   `linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`) run
-   `pgo.sh bolt`, which instruments the optimized binary with
+5. **BOLT (ELF targets only).** Three Linux legs (`linux-x64-glibc`,
+   `linux-arm64-glibc`, `linux-arm64-musl`) run `pgo.sh bolt`, which instruments the optimized binary with
    `llvm-bolt -instrument`, runs the same workload, merges the profile,
    and rewrites the binary in place with
    `-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions -split-all-cold -split-eh`.
@@ -1017,7 +1016,8 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    dynamic binary writes one file per process
    (`-instrumentation-file-append-pid`). The rewritten binary must
    answer `vlied --build-id` before it replaces the original. The macOS
-   and Windows legs skip BOLT.
+   and Windows legs skip BOLT, and so does `linux-x64-musl`: its engine
+   is a static PIE, whose instrumented copy crashes when it starts.
 
 Signing, version and build identity verification, static linkage checks
 on musl, and packaging cover both final executables. A manual `Release`

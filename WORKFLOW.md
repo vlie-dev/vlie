@@ -178,7 +178,7 @@ release workflow publishes a `coc-vlie` pre-release under the `next` tag
 and a stable version under `latest`. A manual release workflow run
 produces development artifacts for inspection. Every release engine
 (`vlied`) is built with profile-guided optimization, and the Linux
-engines also with BOLT (`tools/pgo.sh`); developer builds use neither.
+engines, except x64 musl, also with BOLT (`tools/pgo.sh`); developer builds use neither.
 Start a manual run with `measure` set to time the optimized binary
 against the plain `dist` binary on the training projects.
 

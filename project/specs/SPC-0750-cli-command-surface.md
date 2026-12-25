@@ -1070,7 +1070,7 @@ ratio of the two on the training projects in the job summary.
 All eight targets build both executables on runners of their own
 operating system. Each target builds `vlie` with the locked `dist`
 profile and builds `vlied` with the same profile plus PGO. The Linux
-engine builds also use BOLT (`REQ-7032`, `REQ-7427`, `REQ-8973`,
+engine builds, except x64 musl, also use BOLT (`REQ-7032`, `REQ-7427`, `REQ-8973`,
 `SPC-0830`). After signing where configured,
 `tools/verify-server-pair.sh` requires `vlie version` and
 `vlie --version` to print `vlie <version>` and the nonempty build ID

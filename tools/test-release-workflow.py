@@ -1451,7 +1451,9 @@ chmod +x "$out" """)
         self.assertIn('[ "$RUNNER_OS" = "Linux" ]', build)
         for step in ("Install BOLT", "Lay out the engine with BOLT"):
             body = text[text.index(f"- name: {step}"):]
-            self.assertIn("if: runner.os == 'Linux'", body.split("\n      - ")[0])
+            self.assertIn(
+                "if: runner.os == 'Linux' && matrix.platform != 'linux-x64-musl'", body.split("\n      - ")[0]
+            )
 
     def test_developer_builds_never_enable_the_passes(self):
         for path in ("Cargo.toml", "mise.toml", ".cargo/config.toml", "rust-toolchain.toml"):
