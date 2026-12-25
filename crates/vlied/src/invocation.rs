@@ -13,7 +13,7 @@ use crate::daemon::SERVE_ARG;
 use crate::streams::report;
 
 /// The engine's own line when it is started without a command to run.
-const USAGE: &str = "usage: vlied --oneshot <command> ... | vlied --background | vlied --build-id";
+const USAGE: &str = "usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id";
 
 /// Reports [`USAGE`] and returns the exit code of a usage error.
 pub(crate) fn refuse() -> i32 {
@@ -33,6 +33,8 @@ pub(crate) enum Invocation {
     /// Be the daemon. Only [`Background`](Self::Background) starts this form,
     /// so the usage line leaves it out.
     Serve,
+    /// Serve attached to the terminal.
+    Foreground,
 }
 
 impl Invocation {
@@ -59,7 +61,7 @@ impl Invocation {
                 args.insert(0, OsString::from("vlie"));
                 Ok(Self::Oneshot(args, handoff))
             }
-            Some("--background") => {
+            Some("--background" | "--foreground") => {
                 let handoff = Handoff::take(&mut args);
                 // The rest of a handoff is about a command, and there is none.
                 let identity = Handoff {
@@ -70,7 +72,11 @@ impl Invocation {
                     return Err(refuse());
                 }
                 refuse_other_build(&handoff)?;
-                Ok(Self::Background(handoff))
+                if form == "--foreground" {
+                    Ok(Self::Foreground)
+                } else {
+                    Ok(Self::Background(handoff))
+                }
             }
             _ => Err(refuse()),
         }

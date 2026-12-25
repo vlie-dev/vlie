@@ -104,6 +104,8 @@ pub struct ServerState {
     pub(crate) vfs: Vfs,
     /// The workspace folders, in the order the client gave them.
     pub(crate) roots: Vec<PathBuf>,
+    /// Optional daemon-owned snapshot of the initialized workspace roots.
+    reported_roots: Option<std::sync::Arc<parking_lot::Mutex<Vec<PathBuf>>>>,
     /// The source roots indexing found under every folder.
     pub(crate) source_roots: Vec<PathBuf>,
     /// How indexing found the folders' modules claim a source file, so a
@@ -235,6 +237,7 @@ impl ServerState {
             db: VlieDatabase::new(),
             vfs: Vfs::new(),
             roots: Vec::new(),
+            reported_roots: None,
             source_roots: Vec::new(),
             layout: vlie_workspace::SourceLayout::default(),
             watchers_registered: Arc::default(),
@@ -411,6 +414,11 @@ impl ServerState {
         }
     }
 
+    /// Publish the initialized roots into a shared inspection snapshot.
+    pub fn report_roots(&mut self, roots: std::sync::Arc<parking_lot::Mutex<Vec<PathBuf>>>) {
+        self.reported_roots = Some(roots);
+    }
+
     fn initialize(
         &mut self,
         params: &InitializeParams,
@@ -438,6 +446,13 @@ impl ServerState {
             )]
             self.roots
                 .extend(params.root_uri.as_ref().and_then(uri::to_path));
+        }
+        if let Some(roots) = &self.reported_roots {
+            *roots.lock() = self
+                .roots
+                .iter()
+                .map(|root| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()))
+                .collect();
         }
         self.delivery.configure(self.client.filter(), self.encoding);
         self.requested_jobs = params

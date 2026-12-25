@@ -48,9 +48,11 @@ const TRANSPORT_THREADS: usize = 2;
 /// time, and returns the process's exit code. [`launch`] starts the process
 /// this runs in. `log_notice` is what its log had to say about the
 /// environment's filter.
-pub(crate) fn serve(log_notice: Option<String>) -> i32 {
-    detach();
-    match serve_until_idle(log_notice) {
+pub(crate) fn serve(log_notice: Option<String>, foreground: bool) -> i32 {
+    if !foreground {
+        detach();
+    }
+    match serve_until_idle(log_notice, foreground) {
         Ok(()) => 0,
         Err(e) => {
             tracing::error!(target: DAEMON_TARGET, "the daemon can't serve: {e}");
@@ -59,7 +61,7 @@ pub(crate) fn serve(log_notice: Option<String>) -> i32 {
     }
 }
 
-fn serve_until_idle(log_notice: Option<String>) -> std::io::Result<()> {
+fn serve_until_idle(log_notice: Option<String>, foreground: bool) -> std::io::Result<()> {
     let endpoint = vlie::daemon::endpoint()?;
     let (idle, warning) = idle_time(
         std::env::var_os(IDLE_VAR).as_deref(),
@@ -75,7 +77,29 @@ fn serve_until_idle(log_notice: Option<String>) -> std::io::Result<()> {
         .enable_all()
         .build()?;
     let served = runtime.block_on(async {
-        let listener = endpoint.bind()?;
+        let signal = if foreground {
+            Some(foreground_signal()?)
+        } else {
+            None
+        };
+        let listener = if foreground {
+            let bound =
+                vlie::daemon::while_locked(&endpoint, Duration::from_secs(30), async || {
+                    if endpoint.probe().await? == vlie_ipc::EndpointState::Live {
+                        return Ok::<_, std::io::Error>(None);
+                    }
+                    endpoint.remove_stale().await?;
+                    endpoint.bind().map(Some)
+                })
+                .await?
+                .ok_or_else(|| std::io::Error::other("startup lock is busy"))??;
+            let Some(listener) = bound else {
+                return Ok(());
+            };
+            listener
+        } else {
+            endpoint.bind()?
+        };
         tracing::info!(
             target: DAEMON_TARGET,
             process = std::process::id(),
@@ -83,13 +107,35 @@ fn serve_until_idle(log_notice: Option<String>) -> std::io::Result<()> {
             idle_secs = idle.as_secs(),
             "started"
         );
-        accept_calls(&endpoint, listener, idle, &host).await;
-        tracing::info!(target: DAEMON_TARGET, "stopped, as no client is connected");
+        let reason = accept_calls(&endpoint, listener, idle, &host, signal).await;
+        tracing::info!(target: DAEMON_TARGET, "stopped, as {reason}");
         Ok(())
     });
     // A read of a stream nothing writes to anymore must not hold up the exit.
     runtime.shutdown_background();
     served
+}
+
+/// Register terminal signals before serving foreground clients.
+#[cfg(unix)]
+fn foreground_signal() -> std::io::Result<impl Future<Output = ()>> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {},
+            _ = terminate.recv() => {},
+        }
+    })
+}
+
+#[cfg(windows)]
+fn foreground_signal() -> std::io::Result<impl Future<Output = ()>> {
+    let mut interrupt = tokio::signal::windows::ctrl_c()?;
+    Ok(async move {
+        let _ = interrupt.recv().await;
+    })
 }
 
 /// Leaves the terminal and the session of the client that started the daemon,
@@ -142,14 +188,43 @@ async fn accept_calls(
     listener: Listener,
     idle: Duration,
     host: &Arc<DaemonHost>,
-) {
+    signal: Option<impl Future<Output = ()>>,
+) -> &'static str {
     let mut listener = listener;
     let mut clients = JoinSet::new();
+    let signal = async {
+        if let Some(signal) = signal {
+            signal.await;
+        } else {
+            std::future::pending::<()>().await;
+        }
+    };
+    tokio::pin!(signal);
     let mut idle_since = Instant::now();
     let mut retry = Duration::ZERO;
+    let mut flushing = None;
+    let mut flushed = false;
     loop {
-        let left = idle.saturating_sub(idle_since.elapsed()).max(retry);
+        let stopping = *host.stopping.borrow();
+        if stopping && clients.is_empty() && !flushed && flushing.is_none() {
+            flushing = Some(tokio::task::spawn_blocking(vlie_stubs::drain_stub_cache));
+        }
+        let left = if stopping {
+            retry
+        } else {
+            idle.saturating_sub(idle_since.elapsed()).max(retry)
+        };
         tokio::select! {
+            () = &mut signal, if !stopping => {
+                host.stopping.send_replace(true);
+            },
+            result = async { if let Some(task) = &mut flushing { Some(task.await) } else { None } }, if flushing.is_some() => {
+                if let Some(Err(error)) = result {
+                    tracing::warn!(target: DAEMON_TARGET, "the stub cache wasn't flushed: {error}");
+                }
+                flushing = None;
+                flushed = true;
+            },
             incoming = listener.accept() => match incoming {
                 Ok(incoming) => {
                     clients.spawn(answer(incoming, Arc::clone(host)));
@@ -170,9 +245,9 @@ async fn accept_calls(
                 }
                 retry = Duration::ZERO;
             }
-            () = tokio::time::sleep(left), if clients.is_empty() => {
-                match retire(endpoint, listener).await {
-                    Retired::Yes => return,
+            () = tokio::time::sleep(left), if clients.is_empty() && (!stopping || flushed) => {
+                match retire(endpoint, listener, stopping).await {
+                    Retired::Yes => return if stopping { "shutdown was requested" } else { "no client is connected" },
                     Retired::Client(kept, incoming) => {
                         listener = kept;
                         clients.spawn(answer(*incoming, Arc::clone(host)));
@@ -204,7 +279,7 @@ enum Retired {
 /// A client that connects after the last look finds its connection closed
 /// before the handshake, which it takes for no daemon, and waits for the lock
 /// to start one.
-async fn retire(endpoint: &Endpoint, listener: Listener) -> Retired {
+async fn retire(endpoint: &Endpoint, listener: Listener, stopping: bool) -> Retired {
     let mut listening = Some(listener);
     let client = vlie::daemon::while_locked(endpoint, Duration::ZERO, async || {
         let listener = listening.as_ref()?;
@@ -213,9 +288,11 @@ async fn retire(endpoint: &Endpoint, listener: Listener) -> Retired {
         }
         // The next process starts from the stubs this one parsed (REQ-3114).
         // Clients that connect meanwhile wait in the listener's queue.
-        let flushed = tokio::task::spawn_blocking(vlie_stubs::flush_stub_cache).await;
-        if let Err(e) = flushed {
-            tracing::warn!(target: DAEMON_TARGET, "the stub cache wasn't flushed: {e}");
+        if !stopping {
+            let flushed = tokio::task::spawn_blocking(vlie_stubs::flush_stub_cache).await;
+            if let Err(e) = flushed {
+                tracing::warn!(target: DAEMON_TARGET, "the stub cache wasn't flushed: {e}");
+            }
         }
         if let Some(incoming) = pending(listener).await {
             return Some(incoming);
@@ -256,6 +333,7 @@ enum Served {
 }
 
 async fn answer(incoming: Incoming, host: Arc<DaemonHost>) -> Served {
+    let _connected = host.connected();
     match incoming.handshake().await {
         Ok(channel) => {
             call::answer(channel, &host).await;

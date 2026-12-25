@@ -56,6 +56,19 @@ fields may change between releases is set by `SPC-0785`.
 The workspace report emitted by `vlie doctor --format json` is defined
 in `SPC-0750`.
 
+Daemon inspection supports `--format text` and `--format json`. Text
+status reports PID, uptime in seconds, RSS in bytes, stub memo entry
+count, session count and connected client count. Both text status and
+text list report root, session kind, busy or idle state, file count and
+estimated memo bytes per workspace. JSON status is an object containing
+`pid`, `uptime_secs`, `rss_bytes` (null when unavailable),
+`stub_memo_size`, `sessions` and `connected_clients`. JSON list is an
+array of sessions with `root`, `kind` (`check` or `lsp`), `busy`,
+`files` and `memory_bytes`. Unmeasured file counts and memo byte
+estimates are null in JSON and unavailable in text. LSP roots are busy
+while their session is connected. Both inspection commands print
+`No daemon running.` in text or `{"running":false}` in JSON when absent.
+
 ## Boundary
 
 This specification governs the owning workspace crate(s) listed in

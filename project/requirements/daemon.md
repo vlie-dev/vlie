@@ -29,6 +29,8 @@ daemon-backed calls to diverge from standalone runs.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
+  tests/it/lsp_process.rs]
 
 The user MUST be able to stop the running `vlied` daemon, or unload a
 single workspace hosted by it, with one command.
@@ -115,6 +117,8 @@ have been loaded.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
+  tests/it/lsp_process.rs]
 
 The user MUST be able to list the workspaces currently served by the
 daemon (`vlied`), such as through `vlie daemon status`.

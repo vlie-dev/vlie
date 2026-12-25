@@ -67,6 +67,79 @@ impl Method {
     }
 }
 
+/// The method name for daemon administration requests.
+pub const CONTROL_METHOD: &str = "daemon";
+
+/// An administration request on the authenticated local channel.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum Control {
+    /// Report process and session metrics.
+    Status,
+    /// Report workspace sessions.
+    List,
+    /// Drop the session for an absolute root.
+    Evict(OsString),
+    /// Drain the daemon.
+    Stop,
+    /// Reclaim cached memory.
+    Gc,
+}
+
+/// The kind of workspace session reported by the daemon.
+#[derive(Copy, Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SessionKind {
+    /// Retained command workspace.
+    Check,
+    /// Language server workspace.
+    Lsp,
+}
+
+/// A workspace inspection snapshot.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct SessionInfo {
+    /// Canonical workspace root.
+    pub root: String,
+    /// Kind of session holding the root.
+    pub kind: SessionKind,
+    /// Whether a call holds the workspace.
+    pub busy: bool,
+    /// Last measured indexed file count.
+    pub files: Option<usize>,
+    /// Last measured memo memory in bytes.
+    pub memory_bytes: Option<usize>,
+}
+
+/// Process inspection snapshot.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Status {
+    /// Daemon process ID.
+    pub pid: u32,
+    /// Seconds since startup.
+    pub uptime_secs: u64,
+    /// Resident memory in bytes, where available.
+    pub rss_bytes: Option<u64>,
+    /// Number of retained decoded stubs.
+    pub stub_memo_size: usize,
+    /// Workspaces held by the daemon.
+    pub sessions: Vec<SessionInfo>,
+    /// Number of connected clients, including this request.
+    pub connected_clients: usize,
+}
+
+/// The daemon's reply to an administration request.
+#[derive(Debug, Serialize, Deserialize)]
+pub enum ControlReply {
+    /// Process metrics.
+    Status(Status),
+    /// Workspace metrics.
+    List(Vec<SessionInfo>),
+    /// Successful operation.
+    Done,
+    /// Failed operation.
+    Error(String),
+}
+
 /// Everything about the calling process that decides what a command does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Call {

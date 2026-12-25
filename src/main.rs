@@ -3,7 +3,8 @@
 
 //! The thin `vlie` client (`SPC-0750`): it parses the command line and answers
 //! help and `vlie version` itself. It sends `check`, `fmt`, `sync`, `trust`
-//! and `lsp` to the user's daemon (`SPC-0755`), and runs every other command,
+//! and `lsp` to the user's daemon (`SPC-0755`), handles `daemon` locally,
+//! and runs every other command,
 //! or any the caller keeps from the daemon, as its sibling `vlied --oneshot`.
 
 mod client;
@@ -40,6 +41,7 @@ fn run(args: &[OsString]) -> i32 {
         Some(Commands::Version { json }) => {
             vlie::cli::print_version(json || cli.format == OutputFormat::Json);
         }
+        Some(Commands::Daemon { command }) => return client::manage(command, cli.format),
         Some(command) => {
             let watch = matches!(command, Commands::Check { watch: true, .. });
             return engine::run(command_line, watch);

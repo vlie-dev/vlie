@@ -100,13 +100,16 @@ files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`,
 | MCP       | Agent clients     | Stdio protocol serving one evaluation tool and the Vlie API resource (`SPC-0750`)                                                                           |
 
 The `vlie` command line (`src/cli.rs`) exposes `sync`, `init`, `trust`,
-`doctor`, `check`, `fmt`, `lsp` (including `--settings-schema`),
-`version`, and the hidden `mcp`, `bench workspace` and `bench query`
-commands. `vlie` answers help and `version` itself. It sends `check`,
-`fmt`, `sync`, `trust`, `lsp`, and `bench query` to a background
-`vlied`, one per user and build, which it starts on demand and which
-exits when idle ([SPC-0755](SPC-0755-daemon.md)). Every other command,
-and any command the caller keeps from the daemon, runs as
+`doctor`, `daemon`, `check`, `fmt`, `lsp` (including
+`--settings-schema`), `version`, and the hidden `mcp`, `bench workspace`
+and `bench query` commands. `vlie` answers help and `version` itself. It
+sends `check`, `fmt`, `sync`, `trust`, `lsp`, and `bench query` to a
+background `vlied`, one per user and build, which it starts on demand
+and which exits when idle or after an explicit stop drains calls
+([SPC-0755](SPC-0755-daemon.md)). The client also handles explicit
+daemon startup and sends administration requests for inspection,
+eviction, GC, and shutdown over the local channel. Other commands, and
+analysis commands the caller keeps from the daemon, run as
 `vlied --oneshot`.
 
 Vlie is not an IDE, a build system, an AI agent, an editor replacement,

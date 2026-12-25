@@ -28,6 +28,12 @@
 //! declares the version it reads and writes a table in, and the store keeps
 //! that version's entries under their own key prefix, so no build clears or
 //! reads another's (REQ-1162).
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
 
 mod format_version;
 mod lock;
@@ -147,6 +153,10 @@ impl std::fmt::Debug for Store {
     }
 }
 
+/// Fully initialized environments shared by this process.
+static OPEN_STORES: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
+    Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
+
 impl Store {
     /// The store at `dir`, opened once per process and shared after that.
     ///
@@ -179,12 +189,10 @@ impl Store {
     fn shared_with_map_size(dir: &Path, map_size: usize) -> Result<Arc<Store>, StoreError> {
         // The registry holds only fully opened stores, so a thread that
         // unwinds while opening one leaves every entry valid.
-        static OPEN: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
-            Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
         let dir = dir.join(format!("format-{STORE_FORMAT_VERSION}"));
         std::fs::create_dir_all(&dir)?;
         let key = dir.canonicalize()?;
-        let mut open = OPEN.lock();
+        let mut open = OPEN_STORES.lock();
         if let Some(store) = open.get(&key) {
             return Ok(store.clone());
         }
@@ -467,29 +475,7 @@ impl Store {
             .map_or(0, |d| d.as_nanos() as u64);
         let recorded = self.write(|w| {
             self.meta.put(w.txn, &used_key, &now.to_le_bytes())?;
-            let mut declared: Vec<(u64, Vec<u8>)> = self
-                .meta
-                .prefix_iter(w.txn, prefix.as_bytes())?
-                .map(|entry| {
-                    entry.map(|(key, at)| {
-                        let at = at.try_into().map_or(0, u64::from_le_bytes);
-                        (at, key.to_vec())
-                    })
-                })
-                .collect::<Result<_, _>>()?;
-            declared.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
-            for (_, key) in declared.into_iter().skip(RETAINED_VERSIONS) {
-                let old = &key[prefix.len()..];
-                let db = self.tables[table.index()];
-                let doomed: Vec<Vec<u8>> = db
-                    .prefix_iter(w.txn, old)?
-                    .map(|entry| entry.map(|(k, _)| k.to_vec()))
-                    .collect::<Result<_, _>>()?;
-                for k in doomed {
-                    db.delete(w.txn, &k)?;
-                }
-                self.meta.delete(w.txn, &key)?;
-            }
+            self.prune_versions(w, table, &prefix)?;
             Ok(())
         });
         match recorded {
@@ -498,6 +484,65 @@ impl Store {
             Err(StoreError::ReadOnly { .. }) => Ok(()),
             other => other,
         }
+    }
+
+    /// Reclaim obsolete version records in each opened store and release
+    /// dead reader slots so LMDB can reuse their pages. The live mapping
+    /// retains its identity for other processes.
+    ///
+    /// Returns every maintenance failure after attempting all open stores.
+    pub fn compact_open_stores() -> Vec<StoreError> {
+        let stores: Vec<_> = OPEN_STORES.lock().values().cloned().collect();
+        stores
+            .into_iter()
+            .filter_map(|store| store.compact().err())
+            .collect()
+    }
+
+    fn compact(&self) -> Result<(), StoreError> {
+        self.env.clear_stale_readers()?;
+        self.write(|writer| {
+            for table in Table::ALL {
+                let prefix = format!("{META_USED}{}:", table.name());
+                self.prune_versions(writer, table, &prefix)?;
+            }
+            Ok(())
+        })?;
+        let _gate = self.gate.read();
+        self.env.force_sync()?;
+        Ok(())
+    }
+
+    fn prune_versions(
+        &self,
+        w: &mut Writer<'_, '_>,
+        table: Table,
+        prefix: &str,
+    ) -> Result<(), StoreError> {
+        let mut declared: Vec<(u64, Vec<u8>)> = self
+            .meta
+            .prefix_iter(w.txn, prefix.as_bytes())?
+            .map(|entry| {
+                entry.map(|(key, at)| {
+                    let at = at.try_into().map_or(0, u64::from_le_bytes);
+                    (at, key.to_vec())
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        declared.sort_by_key(|(at, _)| std::cmp::Reverse(*at));
+        for (_, key) in declared.into_iter().skip(RETAINED_VERSIONS) {
+            let old = &key[prefix.len()..];
+            let db = self.tables[table.index()];
+            let doomed: Vec<Vec<u8>> = db
+                .prefix_iter(w.txn, old)?
+                .map(|entry| entry.map(|(k, _)| k.to_vec()))
+                .collect::<Result<_, _>>()?;
+            for k in doomed {
+                db.delete(w.txn, &k)?;
+            }
+            self.meta.delete(w.txn, &key)?;
+        }
+        Ok(())
     }
 
     /// `key` under the version this process declared for `table`.
@@ -1066,6 +1111,31 @@ mod tests {
         assert_eq!(store.get::<u8>(Table::Stubs, b"k"), None);
         store.use_table_version(Table::Stubs, 5).unwrap();
         assert_eq!(store.get::<u8>(Table::Stubs, b"k"), Some(5));
+    }
+
+    #[test]
+    fn compaction_prunes_obsolete_versions_without_discarding_current_entries() {
+        let (_dir, store) = store();
+        // Simulate records left by declarations that could not run maintenance.
+        for version in 1..=5u32 {
+            store.versions[Table::Stubs.index()].store(version, Ordering::Relaxed);
+            let mut used = format!("{META_USED}{}:", Table::Stubs.name()).into_bytes();
+            used.extend_from_slice(&version.to_be_bytes());
+            store
+                .write(|writer| {
+                    store
+                        .meta
+                        .put(writer.txn, &used, &u64::from(version).to_le_bytes())?;
+                    writer.put(Table::Stubs, b"k", &version)
+                })
+                .unwrap();
+        }
+        store.compact().unwrap();
+        assert_eq!(store.get::<u32>(Table::Stubs, b"k"), Some(5));
+        store.versions[Table::Stubs.index()].store(1, Ordering::Relaxed);
+        assert_eq!(store.get::<u32>(Table::Stubs, b"k"), None);
+        store.versions[Table::Stubs.index()].store(2, Ordering::Relaxed);
+        assert_eq!(store.get::<u32>(Table::Stubs, b"k"), Some(2));
     }
 
     /// `clear` and `retain` reach this process's version alone.

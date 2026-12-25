@@ -51,7 +51,7 @@ pub(super) async fn connect(engine: &Path) -> Result<Channel, Unavailable> {
 }
 
 /// A channel to the daemon that serves `endpoint`, if one does.
-async fn running(endpoint: &Endpoint) -> Result<Option<Channel>, vlie_ipc::Error> {
+pub(super) async fn running(endpoint: &Endpoint) -> Result<Option<Channel>, vlie_ipc::Error> {
     match endpoint.connect().await {
         Ok(channel) => Ok(Some(channel)),
         Err(e) if e.is_unserved() => Ok(None),
