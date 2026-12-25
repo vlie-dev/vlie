@@ -116,6 +116,7 @@ pub fn run_workspace(
     runs: usize,
     sample: usize,
     verbose: bool,
+    log_format: vlie::cli::LogFormat,
 ) -> std::io::Result<()> {
     if std::env::var("VLIE_STORE").as_deref() == Ok("0") {
         return Err(std::io::Error::other(
@@ -140,6 +141,11 @@ pub fn run_workspace(
     // Children inherit valid directives and the parent's verbosity.
     let (filter, notice) = vlie::logging::filter("warn", verbose);
     let fallback_filter = notice.map(|_| filter.to_string());
+    let logging = ChildLogging {
+        verbose,
+        log_format,
+        fallback_filter: fallback_filter.as_deref(),
+    };
     let mut timings = Vec::with_capacity(runs);
     for run in 0..runs.max(1) {
         report(format_args!("run {}/{}...", run + 1, runs.max(1)));
@@ -149,8 +155,7 @@ pub fn run_workspace(
             &library_cache,
             "timings",
             sample,
-            verbose,
-            fallback_filter.as_deref(),
+            &logging,
         )? {
             ChildReport::Timings(measured) => timings.push(*measured),
             ChildReport::Retained { .. } => return Err(unexpected_child()),
@@ -162,8 +167,7 @@ pub fn run_workspace(
         &library_cache,
         "retained",
         sample,
-        verbose,
-        fallback_filter.as_deref(),
+        &logging,
     )? {
         ChildReport::Retained { queries } => queries,
         ChildReport::Timings(_) => return Err(unexpected_child()),
@@ -206,14 +210,19 @@ pub fn run_child(project_dir: &Path, mode: &str, sample: usize) -> std::io::Resu
     writeln!(std::io::stdout(), "{line}")
 }
 
+struct ChildLogging<'a> {
+    verbose: bool,
+    log_format: vlie::cli::LogFormat,
+    fallback_filter: Option<&'a str>,
+}
+
 fn spawn_child(
     exe: &Path,
     project_dir: &Path,
     library_cache: &Path,
     mode: &str,
     sample: usize,
-    verbose: bool,
-    fallback_filter: Option<&str>,
+    logging: &ChildLogging<'_>,
 ) -> std::io::Result<ChildReport> {
     let mut command = std::process::Command::new(exe);
     command
@@ -222,10 +231,13 @@ fn spawn_child(
         .arg(project_dir)
         .args(["--child", mode, "--sample", &sample.to_string()])
         .stderr(std::process::Stdio::inherit());
-    if verbose {
+    if logging.verbose {
         command.arg("--verbose");
     }
-    if let Some(filter) = fallback_filter {
+    if logging.log_format == vlie::cli::LogFormat::Json {
+        command.args(["--log-format", "json"]);
+    }
+    if let Some(filter) = logging.fallback_filter {
         command.env("VLIE_LOG", filter);
     }
     if vlie_common::depth::stack_size_warning().is_some() {

@@ -110,25 +110,28 @@ progress from a lost daemon connection before replaying the editor state
 - **Stderr log (`crates/vlied/src/logging.rs::init`, `REQ-9955`)**: The
   engine installs one subscriber before dispatch. For LSP and daemon
   modes it attaches `ClientLog`; the subscriber writes plain, non-ANSI
-  text with timestamps and targets to stderr so stdout remains reserved
-  for JSON-RPC. Finite commands retain their plain log format. The
-  stderr layer uses a dynamic filter that omits an event for which
-  `logging::sent_typed` holds: while the session the event belongs to is
-  attached, any `warn` or `error` event except a panic's or the
-  transport's, and any event of target `window::CLIENT_LOG_TARGET`,
-  which the window functions (`log_error`, `log_warning`,
-  `show_warning`, `show_error`) emit. Without that session such an event
-  stays on stderr, and `window::send_log` writes it to stderr itself
-  when the client can't take it. The effective daemon `log_level`
-  (`SPC-0770`) takes precedence for daemon mode. Otherwise `EnvFilter`
-  reads `VLIE_LOG`, then `RUST_LOG`, falling back to `warn` (or
-  `warn,vlied::daemon=info` in daemon mode) when neither is set or when
-  parsing fails (printing one stderr notice on an unparseable directive,
-  which in the daemon goes to each session it serves). `--verbose`
-  raises the default to at least `info` while preserving target
-  directives. The workspace scan and extension loader return user-facing
-  warnings to their callers; the server emits them once through
-  `tracing`, while finite commands use their existing reporting sinks.
+  text with timestamps and targets to stderr by default.
+  `--log-format json` selects structured stderr records with span
+  context; client notifications keep their existing format. Stdout
+  remains reserved for JSON-RPC. Finite commands default to the plain
+  log format. The stderr layer uses a dynamic filter that omits an event
+  for which `logging::sent_typed` holds: while the session the event
+  belongs to is attached, any `warn` or `error` event except a panic's
+  or the transport's, and any event of target
+  `window::CLIENT_LOG_TARGET`, which the window functions (`log_error`,
+  `log_warning`, `show_warning`, `show_error`) emit. Without that
+  session such an event stays on stderr, and `window::send_log` writes
+  it to stderr itself in the selected log format when the client can't
+  take it. The effective daemon `log_level` (`SPC-0770`) takes
+  precedence for daemon mode. Otherwise `EnvFilter` reads `VLIE_LOG`,
+  then `RUST_LOG`, falling back to `warn` (or `warn,vlied::daemon=info`
+  in daemon mode) when neither is set or when parsing fails (printing
+  one stderr notice on an unparseable directive, which in the daemon
+  goes to each session it serves). `--verbose` raises the default to at
+  least `info` while preserving target directives. The workspace scan
+  and extension loader return user-facing warnings to their callers; the
+  server emits them once through `tracing`, while finite commands use
+  their existing reporting sinks.
 - The server's stderr formatter emits close records for enabled tracing
   stage spans with busy and idle durations. Startup stage records
   identify roots and file counts (SPC-0150, SPC-0140).
@@ -140,7 +143,10 @@ progress from a lost daemon connection before replaying the editor state
   and the daemon's are not sent this way, and `window::show_warning`
   also sends a `Warning` log message beside its `window/showMessage`. A
   typed event is not forwarded as `$/logTrace`. If the send fails,
-  `ClientLog` writes the event to that session's stderr.
+  `ClientLog` writes the event to that session's stderr in its selected
+  log format. A JSON fallback record contains the level, target, and
+  message in `fields`; it writes directly to the stderr sink so it can
+  also run during subscriber delivery.
 - **Trace forwarding (`logging.rs::ClientLog`, `REQ-9956`)**: Every
   other tracing event admitted by the filter — except targets starting
   with `async_lsp`, which would infinitely re-log `$/logTrace` itself,

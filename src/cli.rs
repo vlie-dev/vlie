@@ -15,15 +15,21 @@ use crate::usage::UsageError;
 
 /// The parsed `vlie` command line.
 #[derive(Parser)]
-#[command(
-    name = "vlie",
-    about = "Vlie — headless semantic platform for the JVM ecosystem",
-    version
-)]
+#[command(name = "vlie", about = "Vlie — JVM semantic platform", version)]
 pub struct Cli {
     /// Output format.
     #[arg(long, short = 'f', value_enum, default_value = "text", global = true)]
     pub format: OutputFormat,
+
+    /// Stderr log format.
+    #[arg(
+        long,
+        value_name = "FORMAT",
+        value_enum,
+        default_value = "human",
+        global = true
+    )]
+    pub log_format: LogFormat,
 
     /// .vlie.toml path.
     #[arg(long, value_name = "PATH", global = true)]
@@ -33,15 +39,15 @@ pub struct Cli {
     #[arg(long, value_enum, default_value = "auto", global = true)]
     pub color: ColorChoice,
 
-    /// Only errors on stderr.
+    /// Hide progress.
     #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 
-    /// Show info logs and build output.
+    /// Info logs and build output.
     #[arg(long, short = 'v', global = true)]
     pub verbose: bool,
 
-    /// Run without the daemon.
+    /// Run without daemon.
     #[arg(long, global = true)]
     pub no_daemon: bool,
 
@@ -60,13 +66,13 @@ pub struct Cli {
 /// The `vlie` subcommands.
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Manage the daemon.
+    /// Manage daemon.
     Daemon {
         /// Lifecycle or inspection operation.
         #[command(subcommand)]
         command: DaemonCommand,
     },
-    /// Sync the build model.
+    /// Sync build model.
     Sync {
         /// Project root (default: current directory).
         #[arg(long, default_value = ".")]
@@ -102,7 +108,7 @@ pub enum Commands {
         #[arg(long)]
         trust: bool,
     },
-    /// Write a default .vlie.toml.
+    /// Write .vlie.toml.
     Init {
         /// Record the build system in the file: gradle | maven.
         #[arg(long, value_parser = parse_build_system)]
@@ -116,7 +122,7 @@ pub enum Commands {
         #[arg(long)]
         kotlin: bool,
     },
-    /// List, grant or revoke trusted workspaces.
+    /// Manage workspace trust.
     Trust {
         /// Revoke trust for DIR (default: current directory).
         #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = ".")]
@@ -125,14 +131,14 @@ pub enum Commands {
         #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = ".", conflicts_with = "revoke")]
         grant: Option<PathBuf>,
     },
-    /// Diagnose workspace setup.
+    /// Diagnose setup.
     #[command(long_about = "Diagnose workspace setup. Supports --format text and --format json.")]
     Doctor {
         /// Workspace directory (defaults to the current directory).
         #[arg(long, default_value = ".", value_name = "DIR")]
         project: PathBuf,
     },
-    /// Analyze source files and report diagnostics.
+    /// Check sources.
     Check {
         /// Project root (default: current directory).
         #[arg(default_value = ".")]
@@ -186,7 +192,7 @@ pub enum Commands {
         #[arg(long, value_enum, hide = true, conflicts_with_all = ["watch", "dump_cst"])]
         session_probe: Option<SessionProbe>,
     },
-    /// Run a Starlark script.
+    /// Run Starlark script.
     #[command(
         long_about = "Run a Starlark script over the workspace: a packaged one by its name, or a `.star` file. \
                             The result goes to stdout as JSON and `print` to stderr."
@@ -215,7 +221,7 @@ pub enum Commands {
         #[command(flatten)]
         workspace: ScriptWorkspace,
     },
-    /// Format Java and Kotlin source files.
+    /// Format Java and Kotlin files.
     Fmt {
         /// Files, directories, or glob patterns to format (default: current directory).
         paths: Vec<PathBuf>,
@@ -268,7 +274,7 @@ pub enum Commands {
         #[arg(long, value_name = "DIR", default_value = ".")]
         root: PathBuf,
     },
-    /// Print the version.
+    /// Print version.
     Version {
         /// Emit version information as JSON.
         #[arg(long)]
@@ -407,6 +413,14 @@ pub enum QueryOperation {
     Rename,
     /// Broad workspace symbol search.
     Symbols,
+}
+
+/// The format of stderr log records.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, clap::ValueEnum)]
+pub enum LogFormat {
+    #[default]
+    Human,
+    Json,
 }
 
 /// The output format `--format` selects.

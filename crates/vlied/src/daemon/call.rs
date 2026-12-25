@@ -207,7 +207,7 @@ fn start(
         Origin::Local => call,
         Origin::Address => host.localize(call).map_err(StartError::Elsewhere)?,
     };
-    let (open_ended_command, verbose) = {
+    let (open_ended_command, isolated_logging) = {
         use clap::Parser as _;
         let args =
             std::iter::once(std::ffi::OsString::from("vlie")).chain(call.args.iter().cloned());
@@ -220,16 +220,16 @@ fn start(
                             | vlie::cli::Commands::Mcp { .. }
                     )
                 ),
-                cli.verbose,
+                cli.verbose || cli.log_format == vlie::cli::LogFormat::Json,
             )
         })
     };
     let open_ended = method.is_lsp() || open_ended_command;
     let running = match method {
-        Method::Lsp | Method::LspReconnect if !verbose && host.matches(&call) => {
+        Method::Lsp | Method::LspReconnect if !isolated_logging && host.matches(&call) => {
             Session::start(host.log_notice(), host.lsp_roots(), host.scheduler.clone())?
         }
-        Method::Command if host.matches(&call) => {
+        Method::Command if !isolated_logging && host.matches(&call) => {
             match tokio::task::block_in_place(|| super::check::start(&call, host))? {
                 Some(running) => running,
                 None => match tokio::task::block_in_place(|| super::script::start(&call, host))? {

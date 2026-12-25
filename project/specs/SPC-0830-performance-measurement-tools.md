@@ -638,11 +638,13 @@ without emitting a successful completion.
   filter. Phase spans and counters remain enabled by their own switches.
   The CLI and server log formats emit close records for stage spans with
   elapsed busy and idle times. Startup stage spans carry roots and file
-  counts (SPC-0150 and SPC-0140). LSP adds client trace forwarding
-  (`crates/vlied/src/logging.rs`, `crates/vlie-lsp/src/logging.rs`).
-  Workspace benchmark children receive the parent's verbosity and
-  validated startup settings, so a filter or stack configuration notice
-  appears once for the benchmark invocation.
+  counts (SPC-0150 and SPC-0140). The phase and measurement reports
+  retain their formats under `--log-format json`. LSP adds client trace
+  forwarding (`crates/vlied/src/logging.rs`,
+  `crates/vlie-lsp/src/logging.rs`). Workspace benchmark children
+  receive the parent's verbosity, log format, and validated startup
+  settings, so a filter or stack configuration notice appears once for
+  the benchmark invocation.
 
 ### Allocation statistics (`alloc-stats`)
 

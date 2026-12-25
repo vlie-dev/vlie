@@ -189,7 +189,19 @@ pub(crate) fn send_log(client: &Client, kind: MessageType, message: &str) {
         kind,
         message: message.to_owned(),
     }) {
-        crate::logging::write_stderr(&format!("{kind:?} {message} (not sent to the client: {e})"));
+        let level = match kind {
+            MessageType::Error => tracing::Level::ERROR,
+            MessageType::Warning => tracing::Level::WARN,
+            MessageType::Debug => tracing::Level::DEBUG,
+            _ => tracing::Level::INFO,
+        };
+        let message = format!("{message} (not sent to the client: {e})");
+        crate::logging::write_stderr(&crate::logging::FallbackRecord {
+            level,
+            target: CLIENT_LOG_TARGET,
+            message: &message,
+            human: format_args!("{kind:?} {message}"),
+        });
     }
 }
 

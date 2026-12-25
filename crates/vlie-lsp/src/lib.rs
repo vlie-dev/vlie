@@ -34,6 +34,7 @@
 //! | The end of a session cancels the queries it left running. | concurrency or cancellation | REQ-9959 | `server::tests::the_end_of_a_session_cancels_its_queries` |
 //! | An event reaches only the session whose thread raised it. | concurrency or cancellation | REQ-9956 | `logging::tests::an_event_reaches_only_the_session_of_its_thread` |
 //! | A warning of an analysis worker reaches the session its pool works for. | concurrency or cancellation | REQ-9956 | `logging::tests::a_warning_of_an_analysis_worker_is_its_sessions` |
+//! | A failed client delivery uses the selected stderr log format. | an error path that no source file can reach | REQ-8877 | `logging::tests::failed_client_deliveries_use_json_stderr` |
 //! | An incomplete report prevents import removal on offer and resolve. | an error path that no source file can reach | REQ-9931 | `actions::tests::partial_reports_refuse_import_removal_at_offer_and_resolve` |
 //! | Cancelled and failed scans preserve workspace folder configuration order. | configuration, project-model or command-line parsing | REQ-9944 | `server::tests::an_interrupted_first_scan_preserves_workspace_config_order` |
 //! | A symlinked workspace reads configuration from its client path. | configuration, project-model or command-line parsing | REQ-9950 | `workspace::tests::a_symlinked_workspace_uses_the_clients_config_ancestors` |

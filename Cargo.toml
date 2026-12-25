@@ -163,7 +163,7 @@ waitpid-any = "0.3"
 vlie-config = { path = "crates/vlie-config" }
 vlie-ipc = { path = "crates/vlie-ipc" }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["json"] }
 
 [dependencies.same-file]
 # File identity on Unix and Windows, to follow the daemon's log.

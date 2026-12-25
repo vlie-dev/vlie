@@ -28,9 +28,6 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     let Ok(cli) = Cli::try_parse_from(&args) else {
         return Ok(None);
     };
-    if cli.verbose {
-        return Ok(None);
-    }
     let (request, _) = super::request_of(&cli);
     let (project_dir, may_sync) = match cli.command {
         Some(Commands::Check {

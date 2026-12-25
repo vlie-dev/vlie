@@ -13,7 +13,7 @@ mod engine;
 use std::ffi::OsString;
 use std::io::Write as _;
 
-use vlie::cli::{Commands, OutputFormat};
+use vlie::cli::{Commands, LogFormat, OutputFormat};
 use vlie::terminal::TerminalState;
 
 use crate::client::Forwarding;
@@ -46,7 +46,7 @@ fn run(args: &[OsString]) -> i32 {
         }
     }
     if matches!(cli.command, None | Some(Commands::Version { .. })) {
-        init_local_log(cli.verbose);
+        init_local_log(cli.verbose, cli.log_format);
     }
     match cli.command {
         // The same line clap prints for `--version`, so a plugin parses one
@@ -66,7 +66,14 @@ fn run(args: &[OsString]) -> i32 {
         Some(Commands::Daemon { command }) => {
             let token_file = cli.token_file.as_deref();
             let elsewhere = client::address(cli.daemon_addr.as_deref()).is_some();
-            return client::manage(command, cli.format, elsewhere, token_file, cli.verbose);
+            return client::manage(
+                command,
+                cli.format,
+                elsewhere,
+                token_file,
+                cli.verbose,
+                cli.log_format,
+            );
         }
         Some(command) => {
             let watch = matches!(command, Commands::Check { watch: true, .. });
@@ -77,16 +84,25 @@ fn run(args: &[OsString]) -> i32 {
 }
 
 /// Install the subscriber for a command executed by the thin client.
-fn init_local_log(verbose: bool) {
+fn init_local_log(verbose: bool, format: LogFormat) {
     let (filter, notice) = vlie::logging::filter("warn", verbose);
-    let subscriber = tracing_subscriber::fmt()
+    let builder = tracing_subscriber::fmt()
         .with_writer(std::io::stderr)
         .with_ansi(false)
-        .with_target(false)
-        .without_time()
-        .with_env_filter(filter)
-        .finish();
-    if let Err(error) = tracing::subscriber::set_global_default(subscriber) {
+        .with_env_filter(filter);
+    let result = match format {
+        LogFormat::Human => tracing::subscriber::set_global_default(
+            builder.with_target(false).without_time().finish(),
+        ),
+        LogFormat::Json => tracing::subscriber::set_global_default(
+            builder
+                .json()
+                .with_current_span(true)
+                .with_span_list(true)
+                .finish(),
+        ),
+    };
+    if let Err(error) = result {
         let _ = writeln!(std::io::stderr(), "The log isn't installed: {error}");
     }
     if let Some(notice) = notice {

@@ -68,6 +68,17 @@ fn only_the_invocation_forms_run() {
         &["--serve", "--verbose"],
         &["--background", "--verbose"],
         &["--foreground", "--verbose", "--verbose"],
+        &["--foreground", "--log-format"],
+        &["--foreground", "--log-format", "xml"],
+        &[
+            "--foreground",
+            "--log-format",
+            "json",
+            "--log-format",
+            "json",
+        ],
+        &["--background", "--log-format", "json"],
+        &["--serve", "--log-format", "json"],
     ] {
         let output = vlied(args);
 
@@ -78,7 +89,8 @@ fn only_the_invocation_forms_run() {
             concat!(
                 "usage: vlied --oneshot <command> ... | ",
                 "vlied --background [--listen <addr> [--token-file <path>]] | ",
-                "vlied --foreground [--verbose] [--listen <addr> [--token-file <path>]] | ",
+                "vlied --foreground [--verbose] [--log-format json] ",
+                "[--listen <addr> [--token-file <path>]] | ",
                 "vlied --build-id | vlied --editor-protocol\n"
             ),
             "{args:?}"

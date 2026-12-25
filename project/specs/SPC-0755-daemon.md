@@ -147,8 +147,11 @@ of the client that started it.
 The log is described under [The daemon log](#the-daemon-log).
 `vlie daemon start --foreground --verbose` raises the daemon process
 filter default to at least `info` and reports an invalid filter once.
-Verbose commands run in workers so their default log level does not
-change the process filter of other sessions.
+Commands requesting `--log-format json` run in workers with their own
+formatter. The foreground daemon accepts the same option for its process
+log, while shared client sessions retain their human format. Verbose
+commands run in workers so their default log level does not change the
+process filter of other sessions.
 
 ## The daemon log
 
@@ -179,8 +182,10 @@ relay can't start, standard error is appended to the file that was
 current when the daemon started, outside the limit, and the log says so.
 A foreground daemon writes no file and logs to its standard error.
 
-Records have the engine subscriber's timestamped, target-labeled format.
-The log holds the daemon's start and stop, refused clients, calls that
+Records have the engine subscriber's timestamped, target-labeled human
+format by default. A foreground daemon requesting JSON formats its own
+records as JSON; workers retain the background daemon's log format. The
+log holds the daemon's start and stop, refused clients, calls that
 didn't start, at `debug` each call and whether a worker or the daemon's
 own process runs it, and events that belong to no session. The effective
 daemon `log_level` (`SPC-0770`) sets its filter. When unset, `VLIE_LOG`

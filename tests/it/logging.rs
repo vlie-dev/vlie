@@ -99,12 +99,15 @@ fn verbose_calls_keep_the_daemon_filter_for_other_clients() {
     let home = crate::daemon::Home::new();
     let root = tempfile::tempdir().unwrap();
     std::fs::write(root.path().join("A.java"), "class A {}\n").unwrap();
-    let check = |verbose: bool| {
+    let check = |verbose: bool, json_logs: bool| {
         let mut command = home.vlie();
         command
             .args(["check", "--no-sync", "--format", "json"])
             .arg(root.path())
             .env_remove("VLIE_PHASES");
+        if json_logs {
+            command.args(["--log-format", "json"]);
+        }
         if verbose {
             command.arg("-v");
         }
@@ -120,9 +123,10 @@ fn verbose_calls_keep_the_daemon_filter_for_other_clients() {
             );
         }
     };
-    check(false);
-    check(true);
-    check(false);
+    check(false, false);
+    check(true, false);
+    check(false, true);
+    check(false, false);
     assert_eq!(
         home.log()
             .matches("this process runs a command call")
@@ -131,7 +135,107 @@ fn verbose_calls_keep_the_daemon_filter_for_other_clients() {
         "{}",
         home.log()
     );
-    assert_eq!(home.answered(), 3, "{}", home.log());
+    assert_eq!(
+        home.log().matches("a worker runs a command call").count(),
+        2,
+        "{}",
+        home.log()
+    );
+    assert_eq!(home.answered(), 4, "{}", home.log());
+}
+
+#[test]
+fn json_script_logs_use_a_worker() {
+    let home = crate::daemon::Home::new();
+    let root = tempfile::tempdir().unwrap();
+    let output = home
+        .vlie()
+        .env("VLIE_LOG", "info,vlied::daemon=debug")
+        .env_remove("VLIE_PHASES")
+        .args(["eval", "40 + 2", "--no-sync", "--root"])
+        .arg(root.path())
+        .args(["--log-format", "json"])
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "42");
+    let records: Vec<serde_json::Value> = stderr
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}")))
+        .collect();
+    assert!(
+        records
+            .iter()
+            .any(|record| record["fields"]["message"] == "running command"),
+        "{stderr}"
+    );
+    assert!(
+        home.log().contains("a worker runs a command call"),
+        "{}",
+        home.log()
+    );
+}
+
+#[test]
+fn json_check_logs_preserve_stdout() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("A.java"), "class A { int x = ; }\n").unwrap();
+    let run = |format: Option<&str>| {
+        let mut command = crate::vlie_command();
+        command
+            .current_dir(root.path())
+            .env("XDG_CONFIG_HOME", root.path().join("config"))
+            .args(["check", "--no-sync", "--format", "json", "--quiet"])
+            .env("VLIE_LOG", "debug")
+            .env_remove("VLIE_PHASES")
+            .env_remove("VLIE_STACK_SIZE")
+            .env_remove("VLIE_MEMORY")
+            .env_remove("VLIE_TIMINGS");
+        if let Some(format) = format {
+            command.args(["--log-format", format]);
+        }
+        command.output().unwrap()
+    };
+    let default = run(None);
+    let human = run(Some("human"));
+    let json = run(Some("json"));
+    assert!(!default.stdout.is_empty());
+    assert_eq!(default.stdout, json.stdout);
+    assert_eq!(human.stdout, json.stdout);
+    assert_eq!(default.status, json.status);
+    assert!(String::from_utf8_lossy(&human.stderr).contains("INFO running command"));
+    let stderr = String::from_utf8(json.stderr).unwrap();
+    assert!(!stderr.is_empty());
+    for line in stderr.lines() {
+        let event: serde_json::Value =
+            serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+        assert!(event["level"].is_string(), "{event}");
+        assert!(event["target"].is_string(), "{event}");
+        assert!(event["fields"].is_object(), "{event}");
+    }
+}
+
+#[test]
+fn human_version_logging_is_the_default() {
+    let run = |format: Option<&str>| {
+        let mut command = crate::vlie_command();
+        command.args(["version"]).env("VLIE_LOG", "debug");
+        if let Some(format) = format {
+            command.args(["--log-format", format]);
+        }
+        command.output().unwrap()
+    };
+    let default = run(None);
+    let explicit = run(Some("human"));
+    assert_eq!(default.stderr, b" INFO running command\n");
+    assert_eq!(default.stderr, explicit.stderr);
+    assert_eq!(default.stdout, explicit.stdout);
+    let json = run(Some("json"));
+    assert_eq!(default.stdout, json.stdout);
+    let record: serde_json::Value = serde_json::from_slice(&json.stderr).unwrap();
+    assert_eq!(record["fields"]["message"], "running command");
+    assert_eq!(record["level"], "INFO");
 }
 
 /// Whether stderr contains the completed stage with the expected fields and duration.
