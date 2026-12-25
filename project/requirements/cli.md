@@ -1025,7 +1025,8 @@ agents.
 - status: approved
 - revised: 2026-12-25
 - verification: static
-- tests: [src/skills_check.rs, crates/vlie-xtask/src/verify.rs]
+- tests: [src/skills_check.rs, crates/vlie-xtask/src/verify.rs,
+  tests/it/agent_page.rs]
 
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
 `vlie-mcp`, and `vlie-starlark`) teaching agents how to use the CLI,
