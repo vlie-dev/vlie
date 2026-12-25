@@ -1227,8 +1227,10 @@ apply), with `.vlie.toml` `[format]` keys taking precedence and
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
+- tests: [tests/it/logging.rs, tests/it/lsp_process.rs,
+  tests/it/smoke.rs, crates/vlied/src/logging.rs]
 
 The `vlie` binary MUST initialize a logging subscriber filtered by
 `VLIE_LOG` or `RUST_LOG` before running any subcommand, raising the

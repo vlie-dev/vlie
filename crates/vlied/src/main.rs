@@ -6,7 +6,7 @@ mod bench;
 mod daemon;
 mod doctor;
 mod invocation;
-mod logs;
+mod logging;
 mod mcp;
 mod project_cli;
 mod script_cli;
@@ -44,18 +44,16 @@ fn main() {
         }
         Ok(Invocation::EditorProtocol) => std::process::exit(invocation::report_editor_protocol()),
         Ok(Invocation::Background(handoff)) => std::process::exit(daemon::launch(&handoff)),
-        Ok(mode @ (Invocation::Serve | Invocation::Foreground)) => {
+        Ok(mode @ (Invocation::Serve | Invocation::Foreground { .. })) => {
             vlie_common::memory::set_purge(allocator::purge);
-            let log_notice = logs::install_lsp_log(logs::DAEMON_FILTER);
-            if let Some(notice) = &log_notice {
-                report(format_args!("{notice}"));
-            }
+            let verbose = matches!(mode, Invocation::Foreground { verbose: true });
+            let log_notice = logging::init(logging::LogMode::Daemon, verbose);
             if std::env::var_os("VLIE_PHASES").is_some() {
                 vlie_common::phase_spans::enable();
             }
             std::process::exit(daemon::serve(
                 log_notice,
-                matches!(mode, Invocation::Foreground),
+                matches!(mode, Invocation::Foreground { .. }),
             ));
         }
         Ok(Invocation::Oneshot(args, handoff)) => (args, handoff),
@@ -80,15 +78,26 @@ fn main() {
         vlie::daemon::set_umask(umask);
     }
     vlie_common::memory::set_purge(allocator::purge);
+    let invocation = match vlie::cli::parse(&args, terminal_state(&handoff)) {
+        Ok(invocation) => invocation,
+        Err(code) => std::process::exit(code),
+    };
+    if invocation.cli.command.is_none() {
+        std::process::exit(invocation::refuse());
+    }
+    let mode = if matches!(invocation.cli.command, Some(Commands::Lsp { .. })) {
+        logging::LogMode::Lsp
+    } else {
+        logging::LogMode::Cli
+    };
+    let _notice = logging::init(mode, invocation.cli.verbose);
     // The work runs on a thread with the analysis stack, which the depth
     // budget is sized against and `VLIE_STACK_SIZE` sets (REQ-9954).
     let stack = vlie_common::depth::stack_size();
-    if let Some(warning) = vlie_common::depth::stack_size_warning() {
-        report(format_args!("{warning}"));
-    }
+    logging::stack_warning();
     let spawned = std::thread::Builder::new()
         .stack_size(stack)
-        .spawn(move || run(&args, &handoff));
+        .spawn(move || run_command(&args, &handoff, invocation, None));
     let worker = match spawned {
         Ok(worker) => worker,
         Err(e) => {
@@ -250,24 +259,18 @@ fn terminal_state(handoff: &Handoff) -> TerminalState {
         })
 }
 
-fn run(args: &[OsString], handoff: &Handoff) -> i32 {
-    run_command(args, handoff, None)
-}
-
 /// The same check command body serves daemon and standalone callers.
 fn run_command(
     args: &[OsString],
     handoff: &Handoff,
+    invocation: vlie::cli::Invocation,
     workspace: Option<(&mut vlied::WorkspaceSession, &std::path::Path)>,
 ) -> i32 {
     let vlie::cli::Invocation {
         cli,
         color,
         color_choice,
-    } = match vlie::cli::parse(args, terminal_state(handoff)) {
-        Ok(invocation) => invocation,
-        Err(code) => return code,
-    };
+    } = invocation;
     if workspace.is_none() {
         if matches!(cli.command, Some(Commands::Lsp { .. })) {
             EXIT_ON_PANIC.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -280,6 +283,7 @@ fn run_command(
             return 2;
         }
     }
+    tracing::info!("running command");
     let format = cli.format;
     let config = cli.config;
     let quiet = cli.quiet;
@@ -315,7 +319,6 @@ fn run_command(
                 return project_cli::report_failure(project_cli::format_error_chain(&e));
             }
 
-            logs::install_sync_log(verbose);
             let mut options = vlie_project::SyncOptions::new(project_dir.clone())
                 .verbose_if(verbose)
                 .offline_if(offline)
@@ -332,14 +335,6 @@ fn run_command(
                 ));
             }
 
-            let sync_log = tracing_subscriber::fmt()
-                .with_writer(std::io::stderr)
-                .with_target(false)
-                .without_time()
-                .with_ansi(false)
-                .with_level(false)
-                .finish();
-            let _log = tracing::subscriber::set_default(sync_log);
             match vlie_project::sync(&project_dir, &options) {
                 Ok(config) => {
                     // A model some build of which failed is written but not
@@ -459,11 +454,7 @@ fn run_command(
                     Err(e) => return project_cli::report_sync_failure(&e),
                 };
 
-            let phases = if daemon_call {
-                std::env::var_os("VLIE_PHASES").is_some()
-            } else {
-                logs::install_check_log()
-            };
+            let phases = std::env::var_os("VLIE_PHASES").is_some();
             if watch {
                 let watch_options = vlied::WatchOptions {
                     daemon_process: handoff.daemon_process,
@@ -746,9 +737,6 @@ fn run_command(
         Some(Commands::Lsp {
             settings_schema: false,
         }) => {
-            if let Some(notice) = logs::install_lsp_log(logs::LSP_FILTER) {
-                report(format_args!("{notice}"));
-            }
             // `vlie/metrics` reports phase times only with spans on (REQ-8261).
             if std::env::var_os("VLIE_PHASES").is_some() {
                 vlie_common::phase_spans::enable();
@@ -833,7 +821,7 @@ fn run_command(
         }) => {
             let result = match child.as_deref() {
                 Some(mode) => bench::run_child(&project_dir, mode, sample),
-                None => bench::run_workspace(&project_dir, runs, sample),
+                None => bench::run_workspace(&project_dir, runs, sample, verbose),
             };
             if let Err(e) = result {
                 report(format_args!("Error: {e}"));

@@ -367,7 +367,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-project/src/resolve.rs,
   crates/vlie-project/src/sync/gradle.rs,
@@ -375,7 +375,7 @@ hashes from `~/.gradle/caches` and `~/.m2/repository`.
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   tests/it/sync_cli.rs, crates/vlie-workspace/src/bootstrap.rs,
   crates/vlie-bench/src/bench/edit.rs, crates/vlied/src/lib.rs,
-  tests/it/smoke.rs]
+  tests/it/smoke.rs, tests/it/lsp_process.rs]
 
 When a dependency is missing or cannot be resolved, `vlie sync` and
 every command that reads the synced model, such as `vlie check`, MUST

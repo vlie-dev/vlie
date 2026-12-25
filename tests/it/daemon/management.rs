@@ -221,6 +221,59 @@ fn daemon_management_foreground_stays_attached_until_stopped() {
     assert!(foreground.wait().unwrap().success());
 }
 
+/// Foreground startup is one execution, with the engine's filter and log.
+#[test]
+fn daemon_management_foreground_uses_verbose_and_reports_invalid_filter_once() {
+    for (filter, notices) in [("warn", 0), ("[", 1)] {
+        let home = Home::new();
+        let mut foreground = home
+            .vlie()
+            .args(["daemon", "start", "--foreground", "-v"])
+            .env("VLIE_LOG", filter)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        eventually("foreground daemon accepts administration calls", || {
+            assert!(foreground.try_wait().unwrap().is_none());
+            let status = home
+                .vlie()
+                .args(["daemon", "status", "--format", "json"])
+                .output()
+                .unwrap();
+            status.status.success()
+                && serde_json::from_slice::<serde_json::Value>(&status.stdout)
+                    .is_ok_and(|status| status["pid"].is_number())
+        });
+        assert!(
+            home.vlie()
+                .args(["daemon", "stop"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        let output = foreground.wait_with_output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{stderr}");
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            stderr.matches("Ignoring the log filter").count(),
+            notices,
+            "{stderr}"
+        );
+        let started = stderr
+            .lines()
+            .find(|line| line.contains("started process="))
+            .unwrap_or_else(|| panic!("missing daemon startup log: {stderr}"));
+        assert!(started.contains("INFO vlied::daemon:"), "{started}");
+        let timestamp = started.split_whitespace().next().unwrap();
+        assert!(
+            timestamp.contains('T') && timestamp.ends_with('Z'),
+            "{started}"
+        );
+    }
+}
+
 #[test]
 fn daemon_management_rejects_unsupported_options() {
     let home = Home::new();

@@ -1516,11 +1516,12 @@ edited after the lock was written can't change what runs.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-starlark/src/tests.rs, crates/vlied/src/lib.rs]
+  crates/vlie-starlark/src/tests.rs, crates/vlied/src/lib.rs,
+  tests/it/lsp_process.rs]
 
 When an extension can't be loaded, because its manifest is invalid, its
 API range excludes Vlie's, its content doesn't match the lock, two

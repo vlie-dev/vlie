@@ -310,9 +310,6 @@ pub fn apply_extensions(
         refused,
         skipped,
     } = collect_extensions(project_root, trust);
-    for r in &refused {
-        tracing::warn!(reason = %r, "extension refused");
-    }
     let enable: BTreeSet<SmolStr> = config.extensions.enable.iter().map(SmolStr::new).collect();
     let disable: BTreeSet<SmolStr> = config.extensions.disable.iter().map(SmolStr::new).collect();
     db.set_extension_host(Arc::new(host), enable, disable);

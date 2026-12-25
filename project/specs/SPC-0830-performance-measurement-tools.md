@@ -2,7 +2,7 @@
 id: SPC-0830
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-0774,
@@ -59,10 +59,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `.github/workflows/{ci,release}.yml` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `.github/workflows/{ci,release}.yml` |
 
 ## Scope
 
@@ -600,15 +600,22 @@ Under `VLIE_PHASES=1`:
   reserves a virtual stack sized by `vlie_common::depth::stack_size`:
   `256 MiB` by default, configurable via `VLIE_STACK_SIZE` in the range
   `64`–`4096 MiB` (committed lazily by the OS). Out-of-range or
-  non-numeric values log via `tracing::warn!` and record a warning
-  retrievable through `vlie_common::depth::stack_size_warning`, which
-  CLI binaries without a `tracing` subscriber
-  (`crates/vlied/src/main.rs`, `vlie-corpus`, and `vlie-bench`) print
-  once to stderr (`REQ-9954`).
-- `vlie lsp` initializes a `tracing_subscriber` filtered by `VLIE_LOG` /
-  `RUST_LOG` (default `warn`) with stderr output and `$/logTrace`
-  forwarding (`crates/vlied/src/main.rs`,
-  `crates/vlie-lsp/src/logging.rs`).
+  non-numeric values record a warning retrievable through
+  `vlie_common::depth::stack_size_warning`. Standalone engine commands
+  emit it once via `tracing::warn!` after subscriber setup. The daemon
+  reports it through the subscriber to each affected session regardless
+  of the log filter, and `vlie-corpus` and `vlie-bench` print it once to
+  stderr (`REQ-9954`).
+- The engine initializes one subscriber before command execution,
+  filtered by `VLIE_LOG` / `RUST_LOG` (default `warn`, raised to at
+  least `info` under `--verbose`). The finite-command layer preserves
+  driver errors and the plain `VLIE_PHASES` records independently of the
+  filter. Phase spans and counters remain enabled by their own switches.
+  LSP adds client trace forwarding (`crates/vlied/src/logging.rs`,
+  `crates/vlie-lsp/src/logging.rs`). Workspace benchmark children
+  receive the parent's verbosity and validated startup settings, so a
+  filter or stack configuration notice appears once for the benchmark
+  invocation.
 
 ### Allocation statistics (`alloc-stats`)
 

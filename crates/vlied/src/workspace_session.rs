@@ -140,7 +140,10 @@ impl WorkspaceSession {
                 result => return result,
             }
         }
-        let Prepared { loaded, warm, .. } = self.prepare(root, None, None, None, &mut |_| {})?;
+        let Prepared { loaded, warm, .. } =
+            self.prepare(root, None, None, None, &mut |warning| {
+                tracing::warn!("{warning}");
+            })?;
         let count = query_count(&loaded.db, &loaded.vfs, operation, file, offset)?;
         Ok(QueryResult {
             count,

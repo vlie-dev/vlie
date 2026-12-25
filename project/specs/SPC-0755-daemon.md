@@ -128,7 +128,12 @@ daemon's start and stop, refused clients, calls that didn't start, at
 it, and events that belong to no session. `VLIE_LOG` or `RUST_LOG` in
 the daemon's environment sets its filter, which is `warn` and
 `vlied::daemon=info` by default. A starting daemon empties a log larger
-than 1 MiB.
+than 1 MiB. The daemon uses the engine subscriber with timestamped,
+target-labeled records, scoped stderr and client trace delivery.
+`vlie daemon start --foreground --verbose` raises the daemon process
+filter default to at least `info` and reports an invalid filter once.
+Verbose commands run in workers so their default log level does not
+change the process filter of other sessions.
 
 ## Idle exit
 

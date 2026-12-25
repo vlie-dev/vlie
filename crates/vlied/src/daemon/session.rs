@@ -104,9 +104,9 @@ fn run(
     let mut stderr = vlie_lsp::logging::Stderr;
     // The environment is the client's own too, so its mistakes are for it to
     // hear of.
-    let warnings = [vlie_common::depth::stack_size_warning(), log_notice];
-    for warning in warnings.into_iter().flatten() {
-        drop(writeln!(stderr, "{warning}"));
+    crate::logging::stack_warning();
+    if let Some(notice) = log_notice {
+        drop(writeln!(stderr, "{notice}"));
     }
     // Nothing the session owns outlives the panic, and what sessions share is
     // consistent between queries, as within one session (REQ-9888).

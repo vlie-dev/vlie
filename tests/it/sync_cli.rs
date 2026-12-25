@@ -557,9 +557,10 @@ fn unresolved_dependencies_are_reported_even_when_quiet() {
         .output()
         .expect("failed to run vlie binary");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("the synced model is incomplete"),
+    assert_eq!(
+        stderr.matches("the synced model is incomplete").count(),
+        1,
         "{stderr}"
     );
-    assert!(stderr.contains("org.missing:lib:1.0"), "{stderr}");
+    assert_eq!(stderr.matches("org.missing:lib:1.0").count(), 1, "{stderr}");
 }

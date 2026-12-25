@@ -13,22 +13,29 @@ use super::connect;
 use crate::engine;
 
 /// Execute an explicit administration command and return its CLI exit code.
-pub(crate) fn manage(command: DaemonCommand, format: OutputFormat) -> i32 {
+pub(crate) fn manage(command: DaemonCommand, format: OutputFormat, verbose: bool) -> i32 {
+    let foreground = matches!(command, DaemonCommand::Start { foreground: true });
+    if !foreground {
+        crate::init_local_log(verbose);
+    }
     let result = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|e| e.to_string())
-        .and_then(|runtime| runtime.block_on(run(command, format)));
+        .and_then(|runtime| runtime.block_on(run(command, format, verbose)));
     match result {
         Ok(code) => code,
         Err(error) => {
+            if foreground {
+                crate::init_local_log(verbose);
+            }
             super::report(&error);
             2
         }
     }
 }
 
-async fn run(command: DaemonCommand, format: OutputFormat) -> Result<i32, String> {
+async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Result<i32, String> {
     if std::env::var_os(super::ADDRESS_VAR).is_some() {
         return Err("remote daemon administration is unavailable".into());
     }
@@ -47,6 +54,9 @@ async fn run(command: DaemonCommand, format: OutputFormat) -> Result<i32, String
                 };
                 let mut command = std::process::Command::new(engine);
                 command.arg("--foreground").args(handoff.to_args());
+                if verbose {
+                    command.arg("--verbose");
+                }
                 #[cfg(unix)]
                 {
                     use std::os::unix::process::CommandExt as _;
@@ -61,6 +71,9 @@ async fn run(command: DaemonCommand, format: OutputFormat) -> Result<i32, String
                 }
             }
             connect::connect(&engine).await.map_err(|e| e.0)?;
+        } else if foreground {
+            // No engine handoff occurs when the daemon is already running.
+            crate::init_local_log(verbose);
         }
         return Ok(0);
     }

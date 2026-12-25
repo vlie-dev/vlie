@@ -81,6 +81,9 @@ fn only_the_invocation_forms_run() {
         &["--oneshot", "--verbose"],
         &["--oneshot", "--client-build-id=x"],
         &["--serve", "check"],
+        &["--serve", "--verbose"],
+        &["--background", "--verbose"],
+        &["--foreground", "--verbose", "--verbose"],
     ] {
         let output = vlied(args);
 
@@ -88,7 +91,10 @@ fn only_the_invocation_forms_run() {
         assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            "usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id | vlied --editor-protocol\n",
+            concat!(
+                "usage: vlied --oneshot <command> ... | vlied --background | ",
+                "vlied --foreground [--verbose] | vlied --build-id | vlied --editor-protocol\n"
+            ),
             "{args:?}"
         );
     }

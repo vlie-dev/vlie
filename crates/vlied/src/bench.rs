@@ -111,7 +111,12 @@ enum ChildReport {
 /// # Errors
 ///
 /// Returns `Err` when cache setup, re-execution, or a child fails.
-pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io::Result<()> {
+pub fn run_workspace(
+    project_dir: &Path,
+    runs: usize,
+    sample: usize,
+    verbose: bool,
+) -> std::io::Result<()> {
     if std::env::var("VLIE_STORE").as_deref() == Ok("0") {
         return Err(std::io::Error::other(
             "workspace startup measurements require the persistent store",
@@ -131,15 +136,35 @@ pub fn run_workspace(project_dir: &Path, runs: usize, sample: usize) -> std::io:
     lock.lock()?;
     let library_cache = cache_dir.join("workspace-bench");
     reset_caches(&library_cache)?;
+    // The parent has already reported an invalid filter or stack setting.
+    // Children inherit valid directives and the parent's verbosity.
+    let (filter, notice) = vlie::logging::filter("warn", verbose);
+    let fallback_filter = notice.map(|_| filter.to_string());
     let mut timings = Vec::with_capacity(runs);
     for run in 0..runs.max(1) {
         report(format_args!("run {}/{}...", run + 1, runs.max(1)));
-        match spawn_child(&exe, &project_dir, &library_cache, "timings", sample)? {
+        match spawn_child(
+            &exe,
+            &project_dir,
+            &library_cache,
+            "timings",
+            sample,
+            verbose,
+            fallback_filter.as_deref(),
+        )? {
             ChildReport::Timings(measured) => timings.push(*measured),
             ChildReport::Retained { .. } => return Err(unexpected_child()),
         }
     }
-    let retained = match spawn_child(&exe, &project_dir, &library_cache, "retained", sample)? {
+    let retained = match spawn_child(
+        &exe,
+        &project_dir,
+        &library_cache,
+        "retained",
+        sample,
+        verbose,
+        fallback_filter.as_deref(),
+    )? {
         ChildReport::Retained { queries } => queries,
         ChildReport::Timings(_) => return Err(unexpected_child()),
     };
@@ -187,14 +212,29 @@ fn spawn_child(
     library_cache: &Path,
     mode: &str,
     sample: usize,
+    verbose: bool,
+    fallback_filter: Option<&str>,
 ) -> std::io::Result<ChildReport> {
-    let output = std::process::Command::new(exe)
+    let mut command = std::process::Command::new(exe);
+    command
         .env("XDG_CACHE_HOME", library_cache)
         .args(["--oneshot", "bench", "workspace"])
         .arg(project_dir)
         .args(["--child", mode, "--sample", &sample.to_string()])
-        .stderr(std::process::Stdio::inherit())
-        .output()?;
+        .stderr(std::process::Stdio::inherit());
+    if verbose {
+        command.arg("--verbose");
+    }
+    if let Some(filter) = fallback_filter {
+        command.env("VLIE_LOG", filter);
+    }
+    if vlie_common::depth::stack_size_warning().is_some() {
+        command.env(
+            "VLIE_STACK_SIZE",
+            (vlie_common::depth::stack_size() / (1024 * 1024)).to_string(),
+        );
+    }
+    let output = command.output()?;
     if !output.status.success() {
         return Err(std::io::Error::other(format!(
             "bench child '{mode}' failed: {}",
@@ -359,6 +399,9 @@ fn measure_retained(project_dir: &Path, sample: usize) -> Option<Vec<QueryRetain
     let mut db = VlieDatabase::new();
     let mut vfs = Vfs::new();
     let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, project_dir);
+    if let Some(warning) = &report.model_warning {
+        tracing::warn!("{warning}");
+    }
     let files = sources(&db, &report.files_indexed);
     let step = (files.len() / sample.max(1)).max(1);
     let sampled: Vec<SourceFile> = files.iter().copied().step_by(step).take(sample).collect();

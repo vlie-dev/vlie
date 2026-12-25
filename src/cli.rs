@@ -37,7 +37,7 @@ pub struct Cli {
     #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 
-    /// Show verbose or build-system output.
+    /// Show info logs and build output.
     #[arg(long, short = 'v', global = true)]
     pub verbose: bool,
 

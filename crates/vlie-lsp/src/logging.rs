@@ -3,7 +3,7 @@
 
 //! The server's log, sent to each session's trace (ADR-0469, SPC-0264).
 //!
-//! `vlie lsp` installs one `tracing` subscriber that writes to stderr and
+//! The engine installs one `tracing` subscriber that writes to stderr and
 //! carries [`ClientLog`], which sends every event the subscriber's filter
 //! keeps to the session it belongs to as `$/logTrace`, at the trace level that
 //! session's client set (REQ-9956, REQ-9821). A daemon serves several

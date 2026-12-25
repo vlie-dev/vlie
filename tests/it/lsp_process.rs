@@ -730,8 +730,6 @@ fn a_warning_of_a_worker_thread_reaches_its_own_editor_only() {
         }
         server.send(&json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}));
         read_to(server, &|message| message["id"] == 3);
-        // The workspace scan refuses the extension too, in other words.
-        warnings.retain(|warning| !warning.starts_with("extension refused"));
         for start in ["failed to index ", "extension "] {
             let raised: Vec<_> = warnings.iter().filter(|w| w.starts_with(start)).collect();
             assert_eq!(raised.len(), 1, "{start}: {warnings:#?}");
@@ -741,6 +739,59 @@ fn a_warning_of_a_worker_thread_reaches_its_own_editor_only() {
     }
     let log = home.log();
     assert!(!log.contains("failed to index"), "{log}");
+}
+
+/// REQ-8661: the workspace model's warning is sent once through the LSP log.
+#[test]
+fn an_incomplete_model_warning_reaches_the_editor_once() {
+    with_and_without_daemon(|vlie| {
+        let workspace = workspace();
+        let root = workspace.path();
+        let model = json!({
+            "version": 2,
+            "build_system": "gradle",
+            "modules": [{"id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "java"}]}],
+            "failed_builds": [{"path": ".", "error": "fixture dependency unavailable"}]
+        });
+        std::fs::create_dir(root.join(".vlie")).unwrap();
+        std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+        let mut server = Server::start(&|| {
+            let mut command = vlie();
+            command.env("VLIE_LOG", LOG_FILTER);
+            command
+        });
+        server.initialize(root, &Value::Null);
+        let mut warnings = Vec::new();
+        let mut read_to = |server: &Server, end: &dyn Fn(&Value) -> bool| {
+            server.receive_until(|message| {
+                if message["method"] == "window/logMessage"
+                    && message["params"]["message"]
+                        .as_str()
+                        .is_some_and(|text| text.contains("fixture dependency unavailable"))
+                {
+                    warnings.push(message["params"].clone());
+                }
+                end(message)
+            });
+        };
+        read_to(&server, &|message| {
+            message["method"] == "$/logTrace"
+                && message["params"]["message"] == "usage collection finished"
+        });
+        server.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}));
+        read_to(&server, &|message| message["id"] == 2);
+        assert_eq!(warnings.len(), 1, "{warnings:?}");
+        assert_eq!(warnings[0]["type"], 2, "{warnings:?}");
+        assert!(
+            warnings[0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("the synced model is incomplete"),
+            "{warnings:?}"
+        );
+        server.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+        assert_eq!(server.exit_code(), 0);
+    });
 }
 
 /// REQ-9954: a mistake in the environment is reported to the client that made

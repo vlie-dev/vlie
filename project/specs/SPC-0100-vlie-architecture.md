@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-9460,
@@ -262,6 +262,11 @@ Key structural properties of the workspace graph:
   (`SPC-0175`).
 
 ### Workspace crates
+
+The root `vlie` crate owns the shared logging filter (`src/logging.rs`).
+The engine installs its process subscriber in
+`crates/vlied/src/logging.rs`; the thin client installs its own
+subscriber for locally executed commands.
 
 The workspace comprises the root `vlie` crate plus 30 member crates
 declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
