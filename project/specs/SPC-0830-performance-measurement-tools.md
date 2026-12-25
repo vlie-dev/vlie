@@ -989,9 +989,9 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    spend their time in Salsa query execution and allocation, the branch-
    and layout-sensitive work that PGO and BOLT target.
 2. **Instrumented build.** `--profile dist` with `-C profile-generate`
-   and the `vlied` feature `pgo-train` into its own target directory.
-   On Windows the feature ends the run through the C runtime, which
-   writes the profile; `std::process::exit` skips it.
+   and the `vlied` feature `pgo-train` into its own target directory. On
+   Windows the feature ends the run through the C runtime, which writes
+   the profile; `std::process::exit` skips it.
 3. **Profile collection.** `pgo.sh train` runs
    `vlied --oneshot check --no-sync` over the three projects with the
    instrumented binary. Exit status `0` and `1` (diagnostics found) are
