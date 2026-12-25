@@ -339,8 +339,8 @@ pub(crate) fn json_objects(diagnostics: &[FileDiagnostic]) -> Vec<serde_json::Va
     locate_all(diagnostics).iter().map(json_object).collect()
 }
 
-/// The line [`format_text`] prints for the diagnostic that [`json_objects`]
-/// gave as `object`, without color.
+/// The line [`format_text`] prints without color for the diagnostic whose
+/// [`format_json`] object is `object`.
 pub fn text_of_json(object: &serde_json::Value) -> String {
     let text = |field: &str| object[field].as_str().unwrap_or_default();
     let (file, severity, code) = (text("file"), text("severity"), text("code"));
