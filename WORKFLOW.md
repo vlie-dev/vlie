@@ -178,9 +178,10 @@ release workflow publishes a `coc-vlie` pre-release under the `next` tag
 and a stable version under `latest`. A manual release workflow run
 produces development artifacts for inspection. Every release engine
 (`vlied`) is built with profile-guided optimization, and the Linux
-engines also with BOLT (`tools/pgo.sh`); developer builds use neither.
-Start a manual run with `measure` set to time the optimized binary
-against the plain `dist` binary on the training projects.
+engines, except x64 musl, also with BOLT (`tools/pgo.sh`); developer
+builds use neither. Start a manual run with `measure` set to time the
+optimized binary against the plain `dist` binary on the training
+projects.
 
 npm authenticates the publishing job by trusted publishing, with no
 stored token. An owner of the `coc-vlie` npm package sets this up once,

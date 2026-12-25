@@ -91,7 +91,9 @@ train() {
   [ -x "$binary" ] || fail "$binary is not an executable"
   rm -rf "$profiles"
   mkdir -p "$profiles"
-  profiles=$(cd "$profiles" && pwd)
+  # The engine reads this path itself, and a Windows program takes Git Bash's
+  # `/d/a` for a folder on the current drive. `pwd -W` prints `D:/a` there.
+  profiles=$(cd "$profiles" && { pwd -W 2> /dev/null || pwd; })
   LLVM_PROFILE_FILE="$profiles/vlie-%p-%m.profraw" run_workload "$binary"
   compgen -G "$profiles/*.profraw" > /dev/null || fail "the training run wrote no profile into $profiles"
 }
