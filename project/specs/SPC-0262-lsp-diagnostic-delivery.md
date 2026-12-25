@@ -283,7 +283,8 @@ A document pull or warm-up whose driver batch a change cancelled resumes
 the snapshot executor's Salsa cancellation unwind. A resuming batch
 whose executor refuses a newer snapshot ends its run as cancelled.
 Diagnostic pulls answer `-32802 ServerCancelled` on revision
-cancellation. Push, closed-file and warm-up jobs use
+cancellation, with `data` `{ "retriggerRequest": true }`, as every
+server-cancellable request does. Push, closed-file and warm-up jobs use
 `Reruns::AFTER_INTERNAL`: an internal change, such as new usage counts,
 lets a push batch go on on the newer revision, and an edit drops it,
 because the edit's debounced publish does its work again. The stages of

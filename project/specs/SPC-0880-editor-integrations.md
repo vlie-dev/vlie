@@ -170,6 +170,10 @@ the same lookup and compares the build IDs when it starts the engine.
    matching release (`SPC-0888`).
 3. `vlie` on `PATH`.
 
+The Neovim plugin takes `PATH` before the release of its version: it is
+installed by hand beside a server that its user also installs by hand,
+and it downloads only when asked to.
+
 **Server environment variables**
 
 | Variable                       | Effect                                                                                                                                                                                                                                                                                                                                                 | Default when unset                                   |
@@ -309,15 +313,12 @@ file-watcher support invoke `vlie.restart`.
 
 ### Thin clients
 
-Apart from `coc-vlie` and the Zed extension, each integration below
-starts `vlie lsp` from PATH and delegates analysis to the server.
+Apart from `coc-vlie`, the Neovim plugin and the Zed extension, each
+integration below starts `vlie lsp` from PATH. All of them delegate
+analysis to the server.
 
-- Neovim uses nvim-lspconfig, discovers Gradle, Maven, Vlie and Git
-  roots, enables hints on 0.10+, and provides sync, restart, log and
-  info commands. Its local `vlie.showReferences` handler opens the
-  reference locations in the quickfix list. Its LSP request handler
-  shows sync failures and opens `:LspLog` for **Show Log**, or returns
-  **Retry** to the server.
+- Neovim uses the plugin in `editors/neovim/` ("Neovim plugin" below),
+  which resolves and checks the binary itself.
 - Emacs registers Java and Kotlin modes with Eglot and lsp-mode.
   `vlie-sync` restarts the active client on success, and `vlie-restart`
   restarts it directly.
@@ -340,6 +341,100 @@ test under `editors/<editor>/test/` whenever CI selects these editors,
 including selections for the shared installed-client checks below, in
 the nightly run and on manual dispatch.
 
+### Neovim plugin
+
+`editors/neovim/` is a plugin for Neovim's built-in LSP client. It needs
+Neovim 0.11 or later and no other plugin. `lsp/vlie.lua` gives the
+`vim.lsp.Config` of `vlie` for Java and Kotlin, `vim.lsp.enable('vlie')`
+starts it, and `after/lsp/vlie.lua` applies it again, so a generic
+configuration of the same name doesn't replace the plugin's server
+resolution. `require('vlie').setup` takes the client's own options
+(`server.path`, `server.env`, `server.download`, `server.release_url`,
+`trusted`, `inlay_hints`, `semantic_tokens`, `code_lens` and
+`treesitter`), which `vim.g.vlie` can also hold.
+
+- **Root**: the outermost directory with a Gradle settings file, else
+  the outermost directory of the unbroken run of `pom.xml` files, then
+  of Gradle build files, above the file, else the nearest `.vlie.toml`,
+  else the repository root. The search stops at the directory that holds
+  `.git` and below the home directory.
+- **Binary**: the configured path (`server.path` or
+  `settings.vlie.server.path`), `vlie` in an absolute `PATH` directory,
+  and the release of the plugin's version under Neovim's data directory.
+  A candidate counts when `vlie version` answers and a sibling `vlied`
+  is beside it; the downloaded one must also answer exactly the plugin's
+  version. A missing server is reported once, with every location
+  searched. A server whose major or minor version differs from the
+  plugin's is warned about once.
+- **Download**: with `server.download`, a missing server is downloaded
+  by the plugin's exact version tag for the Linux C library, macOS or
+  Windows target. Each attempt unpacks in a directory of its own, and
+  the pair is installed only when the archive matches its line in
+  `SHA256SUMS` and the unpacked pair answers the plugin's version. A
+  failed attempt leaves the installed pair as it was, and concurrent
+  attempts end with one complete pair.
+- **Settings**: `settings.vlie` answers `workspace/configuration`. The
+  plugin checks it against the server's settings table and its own
+  `java.enabled`, `kotlin.enabled`, `server.path` and `server.env`,
+  warns about each unknown key or wrong type, and removes invalid values
+  before anything reads them.
+- **Server environment**: `server.env`, with `settings.vlie.server.env`
+  over it, is the environment of `vlie lsp` and of every `vlie trust`
+  call, so both read one trust list.
+- **Trust**: the `trusted` option, else `true` for a root that
+  `vlie trust` lists, is sent as `initializationOptions.trusted`
+  (`REQ-0756`). Sync is refused in an untrusted root, from `:Vlie sync`
+  and from the server's offer. The first accepted sync of a folder shows
+  what a sync runs, and `sync` answers `ask` until then. `:Vlie trust`
+  confirms, records the root in the trust list and restarts the server.
+  An explanation that can't be recorded still holds for the session.
+- **Commands**: `:Vlie` with `info` (the default), `sync`, `restart`,
+  `trust`, `log`, `settings`, `syntax-tree`, `item-tree` and `metrics`.
+  The last three open read-only scratch buffers and are offered when the
+  server advertises their requests. A view that a change in the server
+  cancels with `ContentModified` is asked for again, up to 20 times. A
+  command takes the server of the current buffer's workspace and never
+  another one; a buffer without a file takes the only running server.
+- **Restart**: each workspace gets a new server, which takes over that
+  workspace's buffers and library documents.
+- **Health**: `:checkhealth vlie` reports the Neovim version, the
+  binary, its source and any install it skipped, the version match,
+  settings problems, and for each workspace its trust, running server
+  version and project model. It loads each installed Tree-sitter parser
+  and reports one that fails.
+- **Editor features**: the plugin turns inlay hints and code lenses on
+  or off as `inlay_hints` and `code_lens` say, drops the semantic token
+  provider when `semantic_tokens` is off, links highlight groups for the
+  legend entries the protocol doesn't define (`label`, `smartCast` and
+  `mutable`) to standard groups, answers message requests (**Show Log**
+  opens the LSP log), opens `vlie.showReferences` in the quickfix list,
+  and formats on save through `willSaveWaitUntil` when `formatOnSave` is
+  on. `require('vlie').statusline()` gives the indexing, syncing or
+  failed sync state from `$/progress` and `vlie/syncStatus`, and
+  `User VlieStatus` fires when it changes.
+- **Library documents**: the plugin declares
+  `workspace.textDocumentContent`. A `vlie-lib:` buffer belongs to the
+  server of the code it was opened from. It is filled from that server,
+  is read-only and not modifiable, is attached to it, and is filled
+  again when that server sends `workspace/textDocumentContent/refresh`.
+- **Completion**: the server's import edits and the
+  `vlie.completion.accepted` command apply with Neovim's
+  `vim.lsp.completion`, nvim-cmp and blink.cmp.
+- **Tree-sitter**: the pinned grammars are the languages `vlie_java` and
+  `vlie_kotlin`, with highlight queries and nvim-treesitter indent
+  queries of the plugin's own. Once its parser is on the runtime path, a
+  Java or Kotlin buffer is highlighted when it opens, and indented by
+  those queries when nvim-treesitter is installed. nvim-treesitter can
+  install the parsers by those names. `lua/vlie/pins.lua` repeats
+  `grammars/tree-sitter/pins.toml`.
+
+`test/test_client.py` runs headless specs (`test/spec/`) against a built
+`vlie` for the root, binary resolution and download, settings, trust,
+progress, library documents, commands, several workspaces, health,
+completion, highlighting, indentation and the version warning, and
+checks the version, grammar pins and settings table against the
+repository.
+
 ### Versioning and monorepo CI
 
 - Every plugin carries the full SemVer identity of the server release it
@@ -354,10 +449,10 @@ the nightly run and on manual dispatch.
   result determines its protocol (SPC-0750, REQ-3681). The requirements
   define the inclusive client compatibility range and feature gating
   (REQ-9968).
-- The VS Code and coc.nvim clients warn once when an unbundled server's
-  major or minor version differs. The Zed extension cannot run a binary,
-  so it cannot check a binary on `PATH` or verify a downloaded archive's
-  checksum (SPC-0888).
+- The VS Code, coc.nvim and Neovim clients warn once when an unbundled
+  server's major or minor version differs. The Zed extension cannot run
+  a binary, so it cannot check a binary on `PATH` or verify a downloaded
+  archive's checksum (SPC-0888).
 - Pre-releases carry a stage suffix and go only to a pre-release
   channel. VS Code uses a numeric manifest version and a separate
   pre-release flag. npm uses `next` for suffixed versions and `latest`
@@ -367,15 +462,15 @@ the nightly run and on manual dispatch.
   (`SPC-0884`).
 - A single tag `v<version>` releases the server and the VS Code package
   matrix together on GitHub, using the grammar assets from that commit.
-- **Single-repository layout and read-only mirrors**: Server, editor
-  plugins, and `grammars/` share one repository so contract changes in
-  `SPC-0880` land with plugin updates in one pull request, and plugins
-  read `grammars/` at the exact commit with no cross-repo tag skew or
-  read token. A plugin whose registry installs only a repository's root
-  (starting with Neovim for `lazy.nvim`) is published to a read-only
-  mirror built from `editors/<editor>/` via `git subtree split`, whereas
-  Visual Studio Code Marketplace, Open VSX, Zed's registry, MELPA, and
-  npm accept subdirectory packages and need no mirror.
+- **Single-repository layout**: Server, editor plugins, and `grammars/`
+  share one repository so contract changes in `SPC-0880` land with
+  plugin updates in one pull request, and plugins read `grammars/` at
+  the exact commit with no cross-repo tag skew or read token. A plugin
+  whose registry installs only a repository's root would need a
+  read-only mirror, and there is none: the Neovim plugin is installed by
+  hand from a release's files (`SPC-0884`). Visual Studio Code
+  Marketplace, Open VSX, Zed's registry, MELPA, and npm accept
+  subdirectory packages.
 - **Monorepo `mise` and CI tool pinning**: Root `mise.toml` runs the
   repository in `mise` monorepo mode (`monorepo_root = true`,
   `config_roots = ["grammars", "editors/*"]`), holding shared tool pins
@@ -393,16 +488,20 @@ the nightly run and on manual dispatch.
   toolchain with rustup to build the server.
   `.github/workflows/editors.yml` calls one workflow per editor,
   `editor-<name>.yml`, and all have the same jobs. A `checks` job covers
-  an editor's format, lint, types, unit tests, and package. The Java,
-  Kotlin, and Mixed end-to-end jobs open Maven and Gradle projects of
-  that type in the editor against a real server. A job that isn't
-  written yet is a skipped placeholder. VS Code and Neovim have the Java
-  job, and #2248 covers their other two and all three of Vim, whose
-  `plugins` job runs ALE and coc.nvim on a project without a build. The
-  jobs of Emacs (#2244), Helix (#2245), Sublime Text (#2246), and Zed
-  (#2247) are placeholders. The `checks` job of VS Code runs its five
-  static and stub-server stages without `mise` and repeats root
-  `mise.toml`'s pinned Node.js version. Its `end-to-end` job uses mise.
+  an editor's format, lint, types, unit tests, and package. The Neovim
+  job builds `vlie` and `vlied` and runs the headless specs on Neovim
+  0.11.5, the stable release and the nightly build, with pinned
+  nvim-cmp, blink.cmp and nvim-treesitter and the pinned grammars, where
+  a missing tool fails the run. The Java, Kotlin, and Mixed end-to-end
+  jobs open Maven and Gradle projects of that type in the editor against
+  a real server. A job that isn't written yet is a skipped placeholder.
+  VS Code and Neovim have the Java job, and #2248 covers their other two
+  and all three of Vim, whose `plugins` job runs ALE and coc.nvim on a
+  project without a build. The jobs of Emacs (#2244), Helix (#2245),
+  Sublime Text (#2246), and Zed (#2247) are placeholders. The `checks`
+  job of VS Code runs its five static and stub-server stages without
+  `mise` and repeats root `mise.toml`'s pinned Node.js version. Its
+  `end-to-end` job uses mise.
 - `.github/workflows/ci.yml` names the editors to check when it calls
   `editors.yml`. It selects both VS Code and the thin clients, with
   their ordinary and installed-client checks, on merge groups for
@@ -437,12 +536,12 @@ offline from Maven Local.
 VS Code installs a local VSIX that bundles both binaries in an isolated
 extension directory, accepts workspace trust and the first-sync
 explanation, and waits for successful sync progress. Neovim loads the
-shipped Lua client and its pinned nvim-lspconfig dependency, signals
-fixture trust, requests a sync, and waits for its successful progress
-end. The Neovim client omits the diagnostic pull capability when it
-cannot refresh diagnostics, so Vlie delivers updated diagnostics through
-push notifications. Both require a dependency hover and definition and
-exactly the deliberate diagnostic through the editor's diagnostic API.
+shipped plugin alone, signals fixture trust, requests a sync, and waits
+for its successful progress end. The Neovim client omits the diagnostic
+pull capability when it cannot refresh diagnostics, so Vlie delivers
+updated diagnostics through push notifications. Both require a
+dependency hover and definition and exactly the deliberate diagnostic
+through the editor's diagnostic API.
 `editors/vscode/scripts/download-vscode.ts` downloads VS Code 1.91.0 for
 this check and for the stub-server integration tests. It makes up to
 three attempts, because `@vscode/test-electron` doesn't retry its

@@ -82,16 +82,22 @@ without replacing the IDE's own analysis.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [editors/neovim/test/test_client.py,
-  editors/neovim/test/sync-actions.lua]
+  editors/neovim/test/spec/unit.lua,
+  editors/neovim/test/spec/client.lua,
+  editors/neovim/test/spec/trust.lua,
+  editors/neovim/test/spec/completion.lua,
+  editors/neovim/test/spec/treesitter.lua,
+  editors/neovim/test/spec/workspace.lua]
 
-Neovim users SHOULD be able to enable Vlie with
-`require("lspconfig").vlie.setup({})`, rooted at Gradle, Maven,
-`.vlie.toml`, or `.git` markers, with inlay hints enabled on Neovim 0.10
-and later and `:VlieSync`, `:VlieRestart`, `:VlieLog`, and `:VlieInfo`
-commands.
+Neovim users SHOULD be able to enable Vlie with `vim.lsp.enable('vlie')`
+on Neovim 0.11 and later, without nvim-lspconfig, rooted at the
+outermost Gradle or Maven build, else at a `.vlie.toml` or `.git`
+marker, with inlay hints enabled, read-only library documents, `:Vlie`
+subcommands for sync, restart, trust, log and info, and
+`:checkhealth vlie`.
 
 ## REQ-8827
 
@@ -173,7 +179,8 @@ Vlie completions below the IDE's own.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
-  editors/vscode/test/assets.test.ts]
+  editors/vscode/test/assets.test.ts,
+  editors/neovim/test/test_client.py]
 
 Each editor plugin MUST carry the exact SemVer version of the `vlie`
 server release it ships, so plugin `0.4.2` installs and targets server
@@ -192,7 +199,8 @@ prevents version drift between plugins and server binaries.
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
   editors/vscode/test/package.test.ts, tools/test-release-workflow.py,
-  editors/vim/coc-vlie/test/server.test.ts]
+  editors/vim/coc-vlie/test/server.test.ts,
+  editors/neovim/test/spec/unit.lua]
 
 Pushing a release tag `v<version>` MUST trigger CI to build the `vlie`
 and `vlied` binaries for every supported platform, package the pair

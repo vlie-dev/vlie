@@ -20,6 +20,8 @@ def main():
             env = dict(
                 os.environ,
                 VLIE_NVIM_CLIENT=str(ROOT),
+                XDG_DATA_HOME=str(Path(directory) / "data"),
+                XDG_STATE_HOME=str(Path(directory) / "state"),
                 VLIE_E2E_PROJECT=str(workspace),
                 PATH=str(Path(os.environ["VLIE_E2E_BINARY"]).parent if "VLIE_E2E_BINARY" in os.environ
                          else ROOT.parent.parent / "target/release") + os.pathsep + os.environ["PATH"],

@@ -176,6 +176,8 @@ def prepare(apply, bump, explicit, channel):
     ):
         path = ROOT / name
         updated[path] = re.sub(pattern, rf"\g<1>{version}\2", path.read_text(), count=1)
+    plugin = ROOT / "editors/neovim/lua/vlie/version.lua"
+    updated[plugin] = re.sub(r"(?m)^(return ')[^']+(')", rf"\g<1>{version}\2", plugin.read_text(), count=1)
     updated[CHANGELOG] = f"{prefix}{marker}\n\n{entry}\n{separator}{history}".rstrip() + "\n"
     for path, text in updated.items():
         path.write_text(text)

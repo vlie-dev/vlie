@@ -18,22 +18,64 @@ env:
   MISE_GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
+  # The headless specs run a real `vlie lsp` in the oldest supported Neovim,
+  # the stable release and the nightly build.
   checks:
-    name: Neovim checks
+    name: Neovim checks (${{ matrix.neovim }})
+    strategy:
+      fail-fast: false
+      matrix:
+        neovim: [v0.11.5, stable, nightly]
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: editor-neovim-debug
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.5
           install: false
-      - run: mise install neovim@0.11.5
+      - name: Install the JDK and Python
         env:
           GITHUB_TOKEN: ${{ github.token }}
-      - run: mise exec neovim@0.11.5 -- python3 editors/neovim/test/test_client.py
+        run: mise install java python
+      - name: Install Neovim
+        env:
+          NEOVIM: ${{ matrix.neovim }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/nvim.tar.gz" \
+            "https://github.com/neovim/neovim/releases/download/$NEOVIM/nvim-linux-x86_64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/nvim.tar.gz" -C "$RUNNER_TEMP"
+          "$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim" --version
+      - name: Fetch the plugins
+        run: |
+          set -euo pipefail
+          fetch() {
+            git init -q "$RUNNER_TEMP/plugins/$2"
+            git -C "$RUNNER_TEMP/plugins/$2" fetch -q --depth 1 "https://github.com/$1/$2" "$3"
+            git -C "$RUNNER_TEMP/plugins/$2" checkout -q FETCH_HEAD
+          }
+          fetch hrsh7th nvim-cmp fe29aba4117227a6df637bc41e4b4fb4e98864a0
+          fetch hrsh7th cmp-nvim-lsp cd4ee08a988deb47ac3726f418fb27fe1a95729d
+          fetch saghen blink.cmp b19413d214068f316c78978b08264ed1c41830ec
+          fetch nvim-treesitter nvim-treesitter cf12346a3414fa1b06af75c79faebe7f76df080a
+      - run: cargo build --locked -p vlie -p vlied
+      - name: Run the headless specs
+        run: |
+          set -euo pipefail
+          export VLIE_TEST_NVIM="$RUNNER_TEMP/nvim-linux-x86_64/bin/nvim"
+          export VLIE_TEST_PLUGINS="$RUNNER_TEMP/plugins"
+          export VLIE_TEST_PARSERS="$RUNNER_TEMP/parsers"
+          export VLIE_TEST_REQUIRE=1
+          mise exec java python -- python editors/neovim/test/build-parsers.py "$VLIE_TEST_PARSERS"
+          mise exec java python -- python editors/neovim/test/test_client.py
 
   end-to-end:
     name: Neovim end-to-end (${{ matrix.project }}, ${{ matrix.system }})
@@ -78,17 +120,8 @@ jobs:
         run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
       - run: cargo build --release --locked -p vlie -p vlied
 
-      - name: Install pinned Neovim LSP configuration
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: neovim/nvim-lspconfig
-          ref: cb33dea610b7eff240985be9f6fe219920e630ef
-          path: nvim-lspconfig
-          persist-credentials: false
       - name: Open Maven and Gradle in Neovim
-        run: |
-          export VLIE_NVIM_LSPCONFIG="$GITHUB_WORKSPACE/nvim-lspconfig"
-          mise exec java maven gradle python neovim@0.11.5 -- python editors/neovim/run-e2e.py
+        run: mise exec java maven gradle python neovim@0.11.5 -- python editors/neovim/run-e2e.py
 
   # Not written yet: #2248.
   kotlin:

@@ -416,10 +416,15 @@ affected folders until they publish a model or leave the workspace.
   matching pair.
 - [Zed](editors/zed/README.md) has a WebAssembly extension that starts
   `vlie lsp` from a setting, the matching release, or `PATH`.
-- [Neovim](editors/neovim/README.md), [Emacs](editors/emacs/README.md),
-  [Helix](editors/helix/README.md), and
-  [Sublime Text](editors/sublime/README.md) provide source integrations
-  that use a local `vlie` binary.
+- [Neovim](editors/neovim/README.md) 0.11 or later has a plugin for its
+  built-in LSP client,
+  [installed by hand](editors/neovim/README.md#install) from a release's
+  files. It finds a local `vlie`, or downloads the matching pair when
+  told to, and adds trust, sync, settings, read-only library sources and
+  `:checkhealth vlie`.
+- [Emacs](editors/emacs/README.md), [Helix](editors/helix/README.md),
+  and [Sublime Text](editors/sublime/README.md) provide source
+  integrations that use a local `vlie` binary.
 
 ## Contributing
 

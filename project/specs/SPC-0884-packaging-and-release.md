@@ -172,7 +172,8 @@ the presence of a suffix.
 The command prints the dated `## [<version>] - YYYY-MM-DD` changelog
 entry by default. `--apply` requires a clean working tree, inserts the
 entry below Unreleased, and updates the versions in workspace, editor,
-and grammar manifests and their release lockfiles.
+and grammar manifests, the Neovim plugin's `lua/vlie/version.lua`, and
+their release lockfiles.
 
 ### Release job hosts
 
@@ -339,6 +340,15 @@ release or network access beyond already-installed dependencies:
 - Local packaging produces the bundled VSIX for the installed-client
   checks in SPC-0880. Release publication uses the separate release
   workflow and its signed release assets.
+
+### Neovim plugin distribution
+
+The Neovim plugin is installed by hand from a GitHub release: the
+directory `editors/neovim/` of the release's source archive, and `vlie`
+and `vlied` from the release archive of the platform. The release
+workflow publishes the plugin to no registry or repository of its own.
+`editors/neovim/lua/vlie/version.lua` carries the workspace version
+(`REQ-9965`), and the `meta` job of `release.yml` fails when it differs.
 
 ### SBOMs and attestations
 
