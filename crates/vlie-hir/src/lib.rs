@@ -145,6 +145,28 @@ pub struct FunctionLoc {
 pub use vlie_salsa::{Annotated, BodyOwner, InnerClass, InnerMember, InnerStep};
 
 impl<'db> FunctionLoc<'db> {
+    /// Trace execution for this body using its immutable address and its file's
+    /// observational path, without forcing any declaration or body query.
+    #[inline]
+    pub fn stage_span(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        stage: &'static str,
+        query: &'static str,
+    ) -> Option<vlie_common::stage_spans::StageSpan<'db>> {
+        vlie_common::stage_spans::stage_span(stage, query, || {
+            let file = db.lookup_file(self.file(db));
+            let path = file.map_or("<missing>", |file| file.trace_path(db));
+            let function = format!(
+                "{:?}/{:?}/{:?}",
+                self.item_loc(db),
+                self.owner(db),
+                self.inner_path(db)
+            );
+            (path, Some(function))
+        })
+    }
+
     /// [`FunctionLoc::inner_path`] as a slice, empty for a member of a class
     /// the item tree declares.
     pub fn inner(self, db: &'db dyn vlie_salsa::Db) -> &'db [InnerStep] {
@@ -808,6 +830,7 @@ pub fn function_body<'db>(
     db: &'db dyn vlie_salsa::Db,
     func: FunctionLoc<'db>,
 ) -> Arc<BodyWithSourceMap<'db>> {
+    let _stage = func.stage_span(db, "lowering", "function_body");
     use vlie_common::counters::AnalysisPhase;
     vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Lower, || {
         vlie_common::phase_spans::phase_span(AnalysisPhase::ItemTree, || {

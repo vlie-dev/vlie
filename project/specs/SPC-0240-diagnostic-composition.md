@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1228,
@@ -109,6 +109,10 @@ and `syntax_diagnostics` is never computed for any other file.
 `compute_file_diagnostics` composes the memoized stage queries outside
 Salsa. It collects syntax at `OpenFilesParsed`, adds resolution at
 `FullyParsed`, and includes the remaining stages at `FullSemantic`.
+
+Diagnostic composition emits a collection span for each actual
+composition, including when its component stage memos are warm. Each
+memoized stage emits its own analysis span only on execution.
 
 **Per-file availability cap (`REQ-8742`)**: A full CST with a saturated
 parse-error list (100 or more recorded errors, since the parser

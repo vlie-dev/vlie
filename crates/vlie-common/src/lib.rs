@@ -19,6 +19,9 @@
 //! | Work handed to another thread keeps the context it was handed over in | concurrency or cancellation | REQ-9956 | `context::tests::carried_work_runs_in_the_context_it_was_handed_over_in` |
 //! | What is done once per context is done for each | concurrency or cancellation | REQ-9956 | `context::tests::each_context_is_first_once` |
 //! | A header key is hashed however it is spaced | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_reads_a_key_however_it_is_spaced` |
+//! | A disabled stage does not extract fields or create a timer. | a pure data structure or algorithm | REQ-8877 | `stage_spans::tests::disabled_stage_does_not_extract_identity_or_start_timer` |
+//! | An unwinding stage closes without a successful completion. | concurrency or cancellation | REQ-8877 | `stage_spans::tests::unwinding_closes_the_stage_without_a_completion` |
+//! | A completed stage records elapsed nanoseconds as an unsigned 64-bit number. | a pure data structure or algorithm | REQ-8877 | `stage_spans::tests::completion_records_numeric_elapsed_nanoseconds` |
 
 pub mod alloc_stats;
 pub mod cancellation;
@@ -44,6 +47,7 @@ pub mod memory;
 mod path;
 pub mod phase_spans;
 pub mod scheduler;
+pub mod stage_spans;
 mod syntax_kind;
 pub mod testing;
 mod undecodable;

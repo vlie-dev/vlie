@@ -201,6 +201,14 @@ distinguish `BuildKotlinc` from `BuildJavac`. A tracked lookup returns
 each file’s effective options so a change to an unrelated classpath can
 leave its target versions unchanged.
 
+### Analysis tracing
+
+Stage tracing is observational. The span guard runs inside executing
+query bodies and extracts only file paths and immutable body addresses
+after the debug filter enables it. File path inspection uses Salsa's
+debug field access without registering a dependency. Timing and logging
+never affect query results or cancellation.
+
 ### Writing and durability
 
 Only the LSP main loop or the CLI main thread mutates inputs via

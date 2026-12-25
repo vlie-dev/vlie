@@ -317,6 +317,8 @@ pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
     let content = file.content(db);
     let language = file.language(db);
     let path = file.path(db);
+    let _stage =
+        vlie_common::stage_spans::stage_span("parse", "diet_cst", || (path.as_str(), None));
     if let Some(base) = file.reparse_base(db)
         && let Some(parse) = reparse_from(&base, path, content, language, ParseMode::Diet)
     {
@@ -333,6 +335,8 @@ pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
 /// parse of the same text either way (REQ-1039).
 #[salsa::tracked(lru = 64, returns(clone))]
 pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
+    let _stage =
+        vlie_common::stage_spans::stage_span("parse", "full_cst", || (file.trace_path(db), None));
     // Observe actual execution, including parses forced by unrelated features.
     // Neither the timing nor the observation cache participates in the query result.
     db.full_parse_observations()

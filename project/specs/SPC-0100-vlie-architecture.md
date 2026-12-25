@@ -276,7 +276,10 @@ Key structural properties of the workspace graph:
 The root `vlie` crate owns the shared logging filter (`src/logging.rs`).
 The engine installs its process subscriber in
 `crates/vlied/src/logging.rs`; the thin client installs its own
-subscriber for locally executed commands.
+subscriber for locally executed commands. Per-file query stage spans and
+completion events use the shared debug target `vlie_analysis::stage`
+(`SPC-0830`), with the driver carrying tracing context to its workers
+(`SPC-0130`).
 
 The workspace comprises the root `vlie` crate plus 31 member crates
 declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and

@@ -341,3 +341,55 @@ fn longest_first_reports_what_the_given_schedule_reports() {
         assert_eq!(render(&batch.analyze(jobs).1), given, "at {jobs:?}");
     }
 }
+
+#[test]
+fn analysis_workers_inherit_the_callers_tracing_context() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::registry::LookupSpan;
+
+    #[derive(Default)]
+    struct WorkerEvents {
+        total: AtomicUsize,
+        under_parent: AtomicUsize,
+    }
+    struct Observe(Arc<WorkerEvents>);
+    impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> tracing_subscriber::Layer<S> for Observe {
+        fn on_event(
+            &self,
+            event: &tracing::Event<'_>,
+            ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if event.metadata().target() == vlie_common::stage_spans::TARGET
+                && std::thread::current()
+                    .name()
+                    .is_some_and(|name| name.starts_with("vlie-analysis-"))
+            {
+                self.0.total.fetch_add(1, Ordering::Relaxed);
+                if ctx
+                    .event_scope(event)
+                    .is_some_and(|scope| scope.from_root().any(|span| span.name() == "batch"))
+                {
+                    self.0.under_parent.fetch_add(1, Ordering::Relaxed);
+                }
+            }
+        }
+    }
+    for schedule in [Schedule::Given, Schedule::LongestFirst] {
+        let events = Arc::new(WorkerEvents::default());
+        let subscriber = tracing_subscriber::registry().with(Observe(Arc::clone(&events)));
+        tracing::subscriber::with_default(subscriber, || {
+            let _batch = tracing::debug_span!("batch").entered();
+            let batch = Batch::inline(&[
+                ("class A { int f(int x) { return x + 1; } }", Language::Java),
+                ("class B { fun g(x: Int): Int = x + 1 }", Language::Kotlin),
+            ]);
+            batch.analyze_with(&schedule, Jobs::pool(2));
+        });
+        let total = events.total.load(Ordering::Relaxed);
+        assert!(total > 0);
+        assert_eq!(events.under_parent.load(Ordering::Relaxed), total);
+    }
+}

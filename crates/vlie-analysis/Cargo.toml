@@ -32,6 +32,7 @@ salsa = "0.28"
 smol_str = { workspace = true }
 
 [dev-dependencies]
+tracing-subscriber = { workspace = true }
 vlie-starlark = { path = "../vlie-starlark" }
 expect-test = "1"
 tempfile = "3"

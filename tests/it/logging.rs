@@ -212,3 +212,104 @@ fn check_logs_bootstrap_stages() {
     assert!(!String::from_utf8_lossy(&off.stderr).contains("stage="));
     assert_eq!(debug.stdout, off.stdout);
 }
+
+#[test]
+fn check_traces_each_analysis_stage_for_java_and_kotlin() {
+    for (name, source) in [
+        (
+            "Trace.java",
+            "class Trace { int f(int x) { return x + 1; } int g() { return f(1); } }",
+        ),
+        (
+            "Trace.kt",
+            "class Trace { fun f(x: Int): Int { return x + 1 }; fun g(): Int = f(1) }",
+        ),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join(name), source).unwrap();
+        let run = |filter| {
+            crate::vlie_command()
+                .current_dir(root.path())
+                .args(["check", "--no-sync", "--jobs", "2", "--format", "json"])
+                .env("XDG_CONFIG_HOME", root.path().join("config"))
+                .env("VLIE_LOG", filter)
+                .env_remove("RUST_LOG")
+                .env_remove("VLIE_PHASES")
+                .env("VLIE_STORE", "0")
+                .output()
+                .unwrap()
+        };
+        let enabled = run("debug");
+        let disabled = run("off");
+        let log = String::from_utf8_lossy(&enabled.stderr);
+        assert!(enabled.status.success(), "{name}: {log}");
+        assert_eq!(enabled.status, disabled.status);
+        assert_eq!(enabled.stdout, disabled.stdout);
+        let mut traced_file = None;
+        for (stage, query, body) in [
+            ("parse", "diet_cst", false),
+            ("parse", "full_cst", false),
+            ("item_tree", "item_tree", false),
+            ("resolution", "file_import_map", false),
+            ("lowering", "function_body", true),
+            ("inference", "infer_measured", true),
+            ("cfg", "flow_diagnostics", true),
+            ("dataflow", "flow_diagnostics", true),
+            ("collection", "compute_file_diagnostics", false),
+        ] {
+            let prefix = format!("stage=\"{stage}\" query=\"{query}\" file=\"");
+            let mut completions = log
+                .lines()
+                .filter_map(|line| {
+                    line.trim_start()
+                        .strip_prefix("DEBUG analysis stage completed ")
+                })
+                .filter(|event| event.starts_with(&prefix))
+                .peekable();
+            assert!(
+                completions.peek().is_some(),
+                "{name}: {stage}/{query} completion missing from {log}"
+            );
+            let mut completed = Vec::new();
+            for event in completions {
+                let (fields, elapsed) = event.rsplit_once(" elapsed_ns=").unwrap();
+                assert!(elapsed.parse::<u64>().is_ok(), "{event}");
+                let (file, remaining) = fields
+                    .strip_prefix(&prefix)
+                    .unwrap()
+                    .split_once('"')
+                    .unwrap();
+                assert!(file.ends_with(name), "{event}");
+                assert_eq!(*traced_file.get_or_insert(file), file, "{event}");
+                if body {
+                    let function = remaining
+                        .strip_prefix(" function=\"")
+                        .and_then(|value| value.strip_suffix('"'))
+                        .unwrap();
+                    assert!(!function.is_empty(), "{event}");
+                } else {
+                    assert!(remaining.is_empty(), "{event}");
+                }
+                completed.push(fields);
+            }
+            // The CLI routes stage spans to a separate close formatter. Match
+            // only the innermost span of each close record, including repeats
+            // of the same identity, so parent spans cannot satisfy a stage's
+            // assertion and concurrent completions need not be adjacent.
+            let mut closed: Vec<_> = log
+                .lines()
+                .filter_map(|line| line.split_once(": close "))
+                .filter(|(_, timing)| timing.contains("time.busy="))
+                .filter_map(|(context, _)| context.rsplit_once("analysis_stage{"))
+                .filter_map(|(_, fields)| fields.strip_suffix('}'))
+                .filter(|fields| fields.starts_with(&prefix))
+                .collect();
+            completed.sort_unstable();
+            closed.sort_unstable();
+            assert_eq!(completed, closed, "{name}: {stage}/{query} spans in {log}");
+        }
+        let disabled_log = String::from_utf8_lossy(&disabled.stderr);
+        assert!(!disabled_log.contains("elapsed_ns="));
+        assert!(!disabled_log.contains("analysis_stage{"));
+    }
+}

@@ -1241,8 +1241,13 @@ level with `--verbose`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
+- tests: [tests/it/logging.rs, crates/vlie-lsp/tests/it/invalidation.rs,
+  crates/vlie-testsuite/tests/counts.rs,
+  crates/vlie-salsa/src/inputs.rs,
+  crates/vlie-analysis/src/driver/pool.rs,
+  crates/vlie-analysis/tests/jobs_invariance.rs]
 
 Tracing spans carrying file, function, and query fields SHOULD cover
 each major analysis stage (project detection, workspace bootstrap, VFS
@@ -1265,8 +1270,10 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
+- tests: [crates/vlie-common/src/stage_spans.rs, tests/it/logging.rs,
+  crates/vlie-testsuite/tests/counts.rs]
 
 Logging SHOULD offer a human-readable default and a JSON format
 (`--log-format json`), with timing events for expensive queries, with

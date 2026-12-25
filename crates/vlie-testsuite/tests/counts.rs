@@ -54,6 +54,21 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 
 #[test]
 fn counted_work_matches_the_expect_file() {
+    let off = tracing::subscriber::with_default(
+        tracing::subscriber::NoSubscriber::default(),
+        counted_work,
+    );
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::DEBUG)
+        .with_writer(std::io::sink)
+        .finish();
+    let on = tracing::subscriber::with_default(subscriber, counted_work);
+    assert_eq!(off, on, "logging changes counted work");
+    let fixture = workspace_root().join("tests/counting");
+    expect_test::expect_file![fixture.join("counts.txt")].assert_eq(&off);
+}
+
+fn counted_work() -> String {
     let fixture = workspace_root().join("tests/counting");
     let mut paths = Vec::new();
     sources(&fixture, &mut paths);
@@ -101,5 +116,5 @@ fn counted_work_matches_the_expect_file() {
         }
     }
 
-    expect_test::expect_file![fixture.join("counts.txt")].assert_eq(&out);
+    out
 }

@@ -53,6 +53,16 @@ pub struct SourceFile {
     pub undecodable: Option<Arc<vlie_common::Undecodable>>,
 }
 
+impl SourceFile {
+    /// Path for observational tracing. Like Salsa's input debug formatting,
+    /// this reads the input fields without registering a query dependency.
+    /// Use the tracked [`Self::path`] for any computation of a query result.
+    pub fn trace_path(self, db: &dyn crate::Db) -> &str {
+        let (_, _, _, _, path, ..) = Self::ingredient(db).leak_fields(db.zalsa(), self);
+        path.as_str()
+    }
+}
+
 /// Lazy reader backing [`Persisted`] per-file index inputs (ADR-0452).
 ///
 /// Decodes stored values directly in place from the workspace store's memory
@@ -994,6 +1004,27 @@ fn is_jdk_platform(path: &std::path::Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[salsa::tracked(returns(copy))]
+    fn path_for_trace_only(db: &dyn crate::Db, file: SourceFile) -> usize {
+        let _path = file.trace_path(db);
+        file.content(db).len()
+    }
+
+    #[test]
+    fn tracing_path_does_not_add_a_query_dependency() {
+        use salsa::Setter as _;
+        let logs = Arc::new(parking_lot::Mutex::new(Some(Vec::new())));
+        let mut db = crate::TestDb::with_logs(Arc::clone(&logs));
+        let (file, _) = db.add_file_at("A.java", "class A {}", Language::Java);
+        let length = path_for_trace_only(db.db(), file);
+        assert_eq!(file.trace_path(db.db()), "A.java");
+        file.set_path(db.db_mut()).to("Moved.java".into());
+        assert_eq!(file.trace_path(db.db()), "Moved.java");
+        *logs.lock() = Some(Vec::new());
+        assert_eq!(path_for_trace_only(db.db(), file), length);
+        assert!(logs.lock().as_ref().unwrap().is_empty());
+    }
 
     #[test]
     fn a_jdk_archive_is_marked_platform_when_made() {

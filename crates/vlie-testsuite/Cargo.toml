@@ -24,6 +24,8 @@ vlie-gold = { path = "../vlie-gold" }
 vlie-analysis = { path = "../vlie-analysis" }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-service = { path = "../vlie-service" }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
 expect-test = "1"
 libtest-mimic = "0.8"
 rowan = "0.17"

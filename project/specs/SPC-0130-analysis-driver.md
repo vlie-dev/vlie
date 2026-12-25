@@ -396,6 +396,14 @@ between forcing and collection:
   ensuring a file that succeeds serially does not stack-overflow on a
   worker (`REQ-7397`, `REQ-9889`).
 
+### Analysis tracing
+
+When debug stage tracing is enabled, each worker in an owned pool or
+shared scheduler enters the caller's tracing dispatcher and current span
+while processing its work. The worker releases that context at scope
+exit, including on unwind. The serial path and shared pass coordinator
+inherit their caller's context directly.
+
 ### Cancellation and server-mode requeueing
 
 The driver supports cancellation of in-flight batches in two modes

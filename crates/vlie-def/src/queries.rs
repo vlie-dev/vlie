@@ -36,6 +36,9 @@ pub fn file_package(db: &dyn Db, file: SourceFile) -> Option<crate::PackageName>
 /// misses it and extracts the tree from the parse.
 #[salsa::tracked(returns(ref))]
 pub fn item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
+    let _stage = vlie_common::stage_spans::stage_span("item_tree", "item_tree", || {
+        (file.trace_path(db), None)
+    });
     let tree = unversioned_item_tree(db, file);
     if file.language(db) == vlie_common::Language::Java
         || vlie_salsa::resolve_target_versions(db, file.file_id(db)).kotlin

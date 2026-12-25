@@ -157,6 +157,22 @@ fn cases() -> [(
 /// keyed by the other document, for every request class.
 #[test]
 fn an_edit_recomputes_nothing_for_another_document() {
+    let disabled = tracing::subscriber::with_default(
+        tracing::subscriber::NoSubscriber::default(),
+        check_invalidation,
+    );
+    let enabled = tracing::subscriber::with_default(
+        tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_writer(std::io::sink)
+            .finish(),
+        check_invalidation,
+    );
+    assert_eq!(disabled, enabled, "logging changes query recomputation");
+}
+
+fn check_invalidation() -> Vec<Vec<String>> {
+    let mut executions = Vec::new();
     for (language, edited, after, other, needle) in cases() {
         let logs: Logs = Arc::new(Mutex::new(None));
         let mut db = TestDb::with_logs(logs.clone());
@@ -165,7 +181,11 @@ fn an_edit_recomputes_nothing_for_another_document() {
         let edited_file = db.add_file_lang(edited, language).0;
         let other_file = db.add_file_lang(other, language).0;
         db.seal_workspace();
-        let at = TextSize::from(other.find(needle).unwrap() as u32);
+        let at = TextSize::from(
+            other
+                .find(needle)
+                .expect("the fixture contains the identifier to resolve") as u32,
+        );
         let keys = keys_of(&db, other_file);
         // The warm run resolves the identifier and executes queries the
         // keys name, or the second run's empty match would prove nothing.
@@ -173,6 +193,18 @@ fn an_edit_recomputes_nothing_for_another_document() {
         for (request, found) in run_every_class(&db, other_file, at) {
             assert!(found, "{language:?}: {request} found nothing at {needle:?}");
         }
+        let query_names = || {
+            let guard = logs.lock();
+            let mut names: Vec<_> = guard
+                .as_ref()
+                .expect("query logging is active during the request run")
+                .iter()
+                .map(|event| query_name(event).to_owned())
+                .collect();
+            names.sort_unstable();
+            names
+        };
+        executions.push(query_names());
         let warmed = reexecuted(&logs, &keys);
         assert!(
             !warmed.is_empty(),
@@ -181,9 +213,11 @@ fn an_edit_recomputes_nothing_for_another_document() {
         db.set_file_text(edited_file, after);
         *logs.lock() = Some(Vec::new());
         run_every_class(&db, other_file, at);
+        executions.push(query_names());
         let leaked = reexecuted(&logs, &keys);
         assert!(leaked.is_empty(), "{language:?}: {leaked:#?}");
     }
+    executions
 }
 
 /// The test's own check: a query keyed by the other document that reads
@@ -447,4 +481,57 @@ fn the_module_graph_reruns_only_for_a_package_or_module_info_edit() {
         ),
         "a module-info edit left module_graph memoized"
     );
+}
+
+#[test]
+fn a_warm_document_check_does_not_execute_memoized_analysis_stages() {
+    use tracing_subscriber::layer::SubscriberExt;
+    use tracing_subscriber::registry::LookupSpan;
+
+    #[derive(Default, Clone)]
+    struct Stages(Arc<Mutex<Vec<String>>>);
+
+    impl<S: tracing::Subscriber + for<'a> LookupSpan<'a>> tracing_subscriber::Layer<S> for Stages {
+        fn on_new_span(
+            &self,
+            attrs: &tracing::span::Attributes<'_>,
+            _id: &tracing::Id,
+            _ctx: tracing_subscriber::layer::Context<'_, S>,
+        ) {
+            if attrs.metadata().target() != vlie_common::stage_spans::TARGET {
+                return;
+            }
+            struct Stage<'a>(&'a mut Vec<String>);
+            impl tracing::field::Visit for Stage<'_> {
+                fn record_debug(&mut self, _: &tracing::field::Field, _: &dyn std::fmt::Debug) {}
+                fn record_str(&mut self, field: &tracing::field::Field, value: &str) {
+                    if field.name() == "stage" {
+                        self.0.push(value.to_owned());
+                    }
+                }
+            }
+            attrs.record(&mut Stage(&mut self.0.lock()));
+        }
+    }
+
+    for (language, source, _, _, _) in cases() {
+        let mut db = TestDb::new();
+        let file = db.add_file_lang(source, language).0;
+        db.seal_workspace();
+        db.db_mut()
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let stages = Stages::default();
+        let subscriber = tracing_subscriber::registry().with(stages.clone());
+        tracing::subscriber::with_default(subscriber, || {
+            let check =
+                || vlie_lsp::diagnostics::file_diagnostics(db.db(), &[file], Default::default());
+            let first = check();
+            assert!(stages.0.lock().iter().any(|stage| stage == "inference"));
+            stages.0.lock().clear();
+            let second = check();
+            assert_eq!(first, second);
+            // Composition is deliberately outside Salsa to isolate stage panics.
+            assert_eq!(*stages.0.lock(), ["collection"]);
+        });
+    }
 }
