@@ -1,0 +1,65 @@
+# Checks the Zed extension (editors/zed). `editors.yml` calls it.
+name: Zed
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: editors/zed
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: rustup target add wasm32-wasip2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: editors/zed
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo fmt --check
+      - run: cargo clippy --target wasm32-wasip2 --all-targets -- -D warnings
+      - run: cargo test
+      - name: Check the parity check
+        run: python3 -I -m unittest discover -s tests -p 'test_*.py'
+      - name: Check grammar pins and version parity
+        run: python3 -I ../../tools/check-zed.py
+      - name: Build the extension
+        env:
+          RUSTFLAGS: "-D warnings"
+        run: cargo build --release --target wasm32-wasip2
+
+  # Not written yet: #2247.
+  java:
+    name: Java end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2247.
+  kotlin:
+    name: Kotlin end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2247.
+  mixed:
+    name: Mixed end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1

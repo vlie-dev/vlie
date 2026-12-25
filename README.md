@@ -392,7 +392,8 @@ The installed-client CI checks open the same Maven and Gradle fixtures
 in a bundled local VS Code extension and in headless Neovim. They
 resolve a pinned dependency from a local repository, sync the project,
 check dependency navigation, and wait for the deliberate type error. The
-[`editors.yml`](.github/workflows/editors.yml) workflow contains the
+workflows [`editor-vscode.yml`](.github/workflows/editor-vscode.yml) and
+[`editor-neovim.yml`](.github/workflows/editor-neovim.yml) contain the
 reproduction commands. The release workflow also runs a Linux acceptance
 scenario on the assembled release artifacts, including mixed Java and
 Kotlin projects and a cross-language MCP caller query. The release notes

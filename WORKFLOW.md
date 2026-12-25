@@ -73,10 +73,11 @@ and you can start by hand:
 | `platforms.yml`    | Local IPC and the daemon on each operating system  |
 
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
-`workflow_call` and `workflow_dispatch` and no schedule of its own. In
-`editors.yml`, every editor has a `checks` job and an `end-to-end` job.
-One that isn't written yet is a skipped placeholder that names its
-issue.
+`workflow_call` and `workflow_dispatch` and no schedule of its own.
+`editors.yml` calls one workflow per editor, `editor-<name>.yml`. Each
+has a **Checks** job, and an end-to-end job for Java, Kotlin, and mixed
+projects. A job that isn't written yet is a skipped placeholder that
+names its issue.
 
 The nightly CI run and the manual run before a release also run the
 reference workspace memory gate in the release build profile and fuzz

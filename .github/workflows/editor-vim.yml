@@ -1,0 +1,95 @@
+# Checks the coc.nvim extension and the ALE linters (editors/vim). `editors.yml` calls it.
+name: Vim
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The release `mise.toml` pins; this workflow runs without mise.
+          node-version: 26.14.0
+          cache: npm
+          cache-dependency-path: editors/vim/coc-vlie/package-lock.json
+      - name: Check coc-vlie
+        working-directory: editors/vim/coc-vlie
+        run: |
+          npm ci
+          npm exec -- prettier --check .
+          npm exec -- eslint --max-warnings 0 .
+          npm exec -- tsc --noEmit
+          npm exec -- vitest run
+          npm run build
+          npm run -s check-package
+          npm run -s settings -- --check
+
+  plugins:
+    name: Plugin tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # The release `mise.toml` pins; this workflow runs without mise.
+          node-version: 26.14.0
+          cache: npm
+          cache-dependency-path: editors/vim/coc-vlie/package-lock.json
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo build -p vlie -p vlied
+      - name: Compare the recorded settings with the server's
+        working-directory: editors/vim/coc-vlie
+        run: |
+          npm ci
+          npm run build
+          # The recorded schema is the one this commit's server prints.
+          npm run -s settings -- --server "$GITHUB_WORKSPACE/target/debug/vlie"
+          npm exec -- prettier --write package.json
+          git diff --exit-code -- package.json schema
+      - name: Test in Vim
+        run: |
+          command -v vim >/dev/null || { sudo apt-get update && sudo apt-get install -y vim-nox; }
+          editors/vim/test/run.sh target/debug/vlie
+
+  # Not written yet: #2248.
+  java:
+    name: Java end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2248.
+  kotlin:
+    name: Kotlin end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2248.
+  mixed:
+    name: Mixed end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1

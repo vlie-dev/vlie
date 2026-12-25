@@ -336,7 +336,10 @@ impl ChangeScope {
                 || path == "project/specs/SPC-0880-editor-integrations.md"
                 || matches!(
                     path.as_str(),
-                    "mise.toml" | ".github/workflows/editors.yml" | ".github/workflows/release.yml"
+                    "mise.toml"
+                        | ".github/workflows/editors.yml"
+                        | ".github/workflows/editor-vscode.yml"
+                        | ".github/workflows/release.yml"
                 )
             {
                 run_vscode = true;
@@ -354,6 +357,10 @@ impl ChangeScope {
                     path.as_str(),
                     "mise.toml"
                         | ".github/workflows/editors.yml"
+                        | ".github/workflows/editor-neovim.yml"
+                        | ".github/workflows/editor-emacs.yml"
+                        | ".github/workflows/editor-helix.yml"
+                        | ".github/workflows/editor-sublime.yml"
                         | "project/specs/SPC-0880-editor-integrations.md"
                 )
             {
@@ -364,6 +371,7 @@ impl ChangeScope {
                     path.as_str(),
                     "mise.toml"
                         | ".github/workflows/editors.yml"
+                        | ".github/workflows/editor-vim.yml"
                         | ".github/workflows/release.yml"
                         | "project/specs/SPC-0880-editor-integrations.md"
                         | "project/specs/SPC-0886-vim-integration.md"
@@ -1416,6 +1424,7 @@ mod tests {
             "editors/vim/coc-vlie/package.json",
             "project/specs/SPC-0886-vim-integration.md",
             ".github/workflows/editors.yml",
+            ".github/workflows/editor-vim.yml",
             ".github/workflows/release.yml",
         ] {
             assert!(classify(path).run_vim, "{path}");

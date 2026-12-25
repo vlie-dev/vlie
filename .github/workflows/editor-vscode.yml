@@ -1,0 +1,135 @@
+# Checks the VS Code extension (editors/vscode). `editors.yml` calls it.
+name: VS Code
+
+on:
+  workflow_call:
+    inputs:
+      systems:
+        description: "System for the end-to-end jobs: Linux, macOS, Windows, or all"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# mise reads GitHub's release API to install some tools. `mise-action` keeps its
+# token to its own step, and unauthenticated calls from a shared runner get 403.
+env:
+  MISE_GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: editors/vscode
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # This job runs without mise and repeats its Node.js pin.
+          node-version: 26.14.0
+          cache: npm
+          cache-dependency-path: editors/vscode/package-lock.json
+      - run: npm ci
+      - name: format
+        run: npm exec -- prettier --check .
+      - name: lint
+        run: npm exec -- eslint --max-warnings 0 .
+      - name: check
+        run: npm exec -- tsc --noEmit
+      - name: test
+        run: |
+          npm exec -- vitest run
+          python3 test/e2e/test_prepare.py
+          xvfb-run -a npm run -s test:integration
+      - name: build
+        run: |
+          npm run build
+          npm run -s check-package
+          npm run -s settings -- --check
+          npm run -s assets -- --check
+
+  end-to-end:
+    name: ${{ matrix.project }} end-to-end (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # A project type that is written joins this list.
+        project: [Java]
+        system: ${{ fromJSON(inputs.systems == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.systems)) }}
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: editor-e2e-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      # mise asks the GitHub API for releases, and its anonymous rate limit is
+      # shared by every job on the runner's address.
+      - name: Install the build and editor tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise install java maven gradle node python github:EmbarkStudios/cargo-about
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: repository
+        with:
+          path: ~/.m2/repository
+          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'editors/vscode/test/e2e/prepare.py') }}
+      - name: Prepare offline dependency repository
+        env:
+          VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
+        run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
+      # The local packager generates license notices offline from the lockfile.
+      - run: cargo fetch --locked
+      - run: cargo build --release --locked -p vlie -p vlied
+
+      - name: Build and package the installed extension
+        working-directory: editors/vscode
+        run: |
+          mise exec node -- npm ci
+          server=../../target/release/vlie
+          if [ "$RUNNER_OS" = Windows ]; then server="$server.exe"; fi
+          mise exec node python github:EmbarkStudios/cargo-about -- npm run package:local -- --server "$server" --out out/e2e
+      - name: Open Maven and Gradle in the installed VSIX
+        working-directory: editors/vscode
+        run: |
+          vsix=$(find out/e2e -name '*.vsix' -print -quit)
+          if [ "$RUNNER_OS" = Linux ]; then
+            mise exec node java maven gradle -- xvfb-run -a node scripts/e2e.ts "$vsix"
+          else
+            mise exec node java maven gradle -- node scripts/e2e.ts "$vsix"
+          fi
+
+  # Not written yet: #2248.
+  kotlin:
+    name: Kotlin end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2248.
+  mixed:
+    name: Mixed end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1

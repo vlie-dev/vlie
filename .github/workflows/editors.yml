@@ -1,9 +1,14 @@
-# Checks every editor integration under editors/ (REQ-9988). Each editor has two
-# jobs. `checks` covers its files: format, lint, types, unit tests and package,
-# as far as the editor has them. `end-to-end` opens projects in the editor
-# against a server built from the same commit. An `end-to-end` job that isn't
-# written yet is skipped and names its issue. The jobs run the commands that the
-# `mise run ci:*` tasks wrap.
+# Checks the editor integrations under editors/ (REQ-9988). Every editor has its
+# own workflow, `editor-<name>.yml`, with the same jobs:
+#
+# - Checks: format, lint, types, unit tests and package, as far as the editor
+#   has them.
+# - Java, Kotlin and Mixed end-to-end: open Maven and Gradle projects of that
+#   type in the editor, against a server built from the same commit.
+#
+# Vim also has Plugin tests, which run ALE and coc.nvim in headless Vim. A job
+# that isn't written yet is skipped and names its issue. The jobs run the
+# commands that the `mise run ci:*` tasks wrap.
 name: Editor integrations
 
 on:
@@ -14,7 +19,7 @@ on:
         default: all
         type: string
       systems:
-        description: "System for the VS Code and Neovim end-to-end jobs: Linux, macOS, Windows, or all"
+        description: "System for the end-to-end jobs of VS Code and Neovim: Linux, macOS, Windows, or all"
         default: Linux
         type: string
   workflow_dispatch:
@@ -25,7 +30,7 @@ on:
         default: all
         options: [all, vscode, neovim, vim, emacs, helix, sublime, zed]
       systems:
-        description: "System for the VS Code and Neovim end-to-end jobs"
+        description: "System for the end-to-end jobs of VS Code and Neovim"
         type: choice
         default: Linux
         options: [Linux, macOS, Windows, all]
@@ -33,338 +38,42 @@ on:
 permissions:
   contents: read
 
-# mise reads GitHub's release API to install some tools. `mise-action` keeps its
-# token to its own step, and unauthenticated calls from a shared runner get 403.
-env:
-  MISE_GITHUB_TOKEN: ${{ github.token }}
-
 jobs:
-  vscode-checks:
-    name: VS Code checks
+  vscode:
+    name: VS Code
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vscode ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: editors/vscode
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          # This job runs without mise and repeats its Node.js pin.
-          node-version: 26.14.0
-          cache: npm
-          cache-dependency-path: editors/vscode/package-lock.json
-      - run: npm ci
-      - name: format
-        run: npm exec -- prettier --check .
-      - name: lint
-        run: npm exec -- eslint --max-warnings 0 .
-      - name: check
-        run: npm exec -- tsc --noEmit
-      - name: test
-        run: |
-          npm exec -- vitest run
-          python3 test/e2e/test_prepare.py
-          xvfb-run -a npm run -s test:integration
-      - name: build
-        run: |
-          npm run build
-          npm run -s check-package
-          npm run -s settings -- --check
-          npm run -s assets -- --check
+    uses: ./.github/workflows/editor-vscode.yml
+    with:
+      systems: ${{ inputs.systems }}
 
-  vscode-e2e:
-    name: VS Code end-to-end (${{ matrix.system }})
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vscode ')
-    strategy:
-      fail-fast: false
-      matrix:
-        system: ${{ fromJSON(inputs.systems == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.systems)) }}
-    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: editor-e2e-release
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: 2026.12.5
-          install: false
-      # mise asks the GitHub API for releases, and its anonymous rate limit is
-      # shared by every job on the runner's address.
-      - name: Install the build and editor tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: mise install java maven gradle node python github:EmbarkStudios/cargo-about
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: repository
-        with:
-          path: ~/.m2/repository
-          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'editors/vscode/test/e2e/prepare.py') }}
-      - name: Prepare offline dependency repository
-        env:
-          VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
-        run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
-      # The local packager generates license notices offline from the lockfile.
-      - run: cargo fetch --locked
-      - run: cargo build --release --locked -p vlie -p vlied
-
-      - name: Build and package the installed extension
-        working-directory: editors/vscode
-        run: |
-          mise exec node -- npm ci
-          server=../../target/release/vlie
-          if [ "$RUNNER_OS" = Windows ]; then server="$server.exe"; fi
-          mise exec node python github:EmbarkStudios/cargo-about -- npm run package:local -- --server "$server" --out out/e2e
-      - name: Open Maven and Gradle in the installed VSIX
-        working-directory: editors/vscode
-        run: |
-          vsix=$(find out/e2e -name '*.vsix' -print -quit)
-          if [ "$RUNNER_OS" = Linux ]; then
-            mise exec node java maven gradle -- xvfb-run -a node scripts/e2e.ts "$vsix"
-          else
-            mise exec node java maven gradle -- node scripts/e2e.ts "$vsix"
-          fi
-
-  neovim-checks:
-    name: Neovim checks
+  neovim:
+    name: Neovim
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' neovim ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: 2026.12.5
-          install: false
-      - run: mise install neovim@0.11.5
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-      - run: mise exec neovim@0.11.5 -- python3 editors/neovim/test/test_client.py
+    uses: ./.github/workflows/editor-neovim.yml
+    with:
+      systems: ${{ inputs.systems }}
 
-  neovim-e2e:
-    name: Neovim end-to-end (${{ matrix.system }})
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' neovim ')
-    strategy:
-      fail-fast: false
-      matrix:
-        system: ${{ fromJSON(inputs.systems == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.systems)) }}
-    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
-    timeout-minutes: 30
-    defaults:
-      run:
-        shell: bash
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: editor-e2e-release
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
-        with:
-          version: 2026.12.5
-          install: false
-      # mise asks the GitHub API for releases, and its anonymous rate limit is
-      # shared by every job on the runner's address.
-      - name: Install the build and editor tools
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: mise install java maven gradle python neovim@0.11.5
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: repository
-        with:
-          path: ~/.m2/repository
-          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'editors/vscode/test/e2e/prepare.py') }}
-      - name: Prepare offline dependency repository
-        env:
-          VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
-        run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
-      - run: cargo build --release --locked -p vlie -p vlied
-
-      - name: Install pinned Neovim LSP configuration
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: neovim/nvim-lspconfig
-          ref: cb33dea610b7eff240985be9f6fe219920e630ef
-          path: nvim-lspconfig
-          persist-credentials: false
-      - name: Open Maven and Gradle in Neovim
-        run: |
-          export VLIE_NVIM_LSPCONFIG="$GITHUB_WORKSPACE/nvim-lspconfig"
-          mise exec java maven gradle python neovim@0.11.5 -- python editors/neovim/run-e2e.py
-
-  vim-checks:
-    name: Vim checks
+  vim:
+    name: Vim
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vim ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          # The release `mise.toml` pins; this workflow runs without mise.
-          node-version: 26.14.0
-          cache: npm
-          cache-dependency-path: editors/vim/coc-vlie/package-lock.json
-      - name: Check coc-vlie
-        working-directory: editors/vim/coc-vlie
-        run: |
-          npm ci
-          npm exec -- prettier --check .
-          npm exec -- eslint --max-warnings 0 .
-          npm exec -- tsc --noEmit
-          npm exec -- vitest run
-          npm run build
-          npm run -s check-package
-          npm run -s settings -- --check
+    uses: ./.github/workflows/editor-vim.yml
 
-  vim-e2e:
-    name: Vim end-to-end
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vim ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          # The release `mise.toml` pins; this workflow runs without mise.
-          node-version: 26.14.0
-          cache: npm
-          cache-dependency-path: editors/vim/coc-vlie/package-lock.json
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo build -p vlie -p vlied
-      - name: Compare the recorded settings with the server's
-        working-directory: editors/vim/coc-vlie
-        run: |
-          npm ci
-          npm run build
-          # The recorded schema is the one this commit's server prints.
-          npm run -s settings -- --server "$GITHUB_WORKSPACE/target/debug/vlie"
-          npm exec -- prettier --write package.json
-          git diff --exit-code -- package.json schema
-      - name: Test in Vim
-        run: |
-          command -v vim >/dev/null || { sudo apt-get update && sudo apt-get install -y vim-nox; }
-          editors/vim/test/run.sh target/debug/vlie
-
-  emacs-checks:
-    name: Emacs checks
+  emacs:
+    name: Emacs
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' emacs ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 editors/emacs/test/test_client.py
+    uses: ./.github/workflows/editor-emacs.yml
 
-  # Not written yet: #2244.
-  emacs-e2e:
-    name: Emacs end-to-end
-    if: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: exit 1
-
-  helix-checks:
-    name: Helix checks
+  helix:
+    name: Helix
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' helix ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 editors/helix/test/test_client.py
+    uses: ./.github/workflows/editor-helix.yml
 
-  # Not written yet: #2245.
-  helix-e2e:
-    name: Helix end-to-end
-    if: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: exit 1
-
-  sublime-checks:
-    name: Sublime Text checks
+  sublime:
+    name: Sublime Text
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' sublime ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: python3 editors/sublime/test/test_client.py
+    uses: ./.github/workflows/editor-sublime.yml
 
-  # Not written yet: #2246.
-  sublime-e2e:
-    name: Sublime Text end-to-end
-    if: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: exit 1
-
-  zed-checks:
-    name: Zed checks
+  zed:
+    name: Zed
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' zed ')
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: editors/zed
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - run: rustup toolchain install
-      - run: rustup target add wasm32-wasip2
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          workspaces: editors/zed
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - run: cargo fmt --check
-      - run: cargo clippy --target wasm32-wasip2 --all-targets -- -D warnings
-      - run: cargo test
-      - name: Check the parity check
-        run: python3 -I -m unittest discover -s tests -p 'test_*.py'
-      - name: Check grammar pins and version parity
-        run: python3 -I ../../tools/check-zed.py
-      - name: Build the extension
-        env:
-          RUSTFLAGS: "-D warnings"
-        run: cargo build --release --target wasm32-wasip2
-
-  # Not written yet: #2247.
-  zed-e2e:
-    name: Zed end-to-end
-    if: false
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - run: exit 1
+    uses: ./.github/workflows/editor-zed.yml

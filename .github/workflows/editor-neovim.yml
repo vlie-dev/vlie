@@ -1,0 +1,109 @@
+# Checks the Neovim client (editors/neovim). `editors.yml` calls it.
+name: Neovim
+
+on:
+  workflow_call:
+    inputs:
+      systems:
+        description: "System for the end-to-end jobs: Linux, macOS, Windows, or all"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# mise reads GitHub's release API to install some tools. `mise-action` keeps its
+# token to its own step, and unauthenticated calls from a shared runner get 403.
+env:
+  MISE_GITHUB_TOKEN: ${{ github.token }}
+
+jobs:
+  checks:
+    name: Checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install neovim@0.11.5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: mise exec neovim@0.11.5 -- python3 editors/neovim/test/test_client.py
+
+  end-to-end:
+    name: ${{ matrix.project }} end-to-end (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # A project type that is written joins this list.
+        project: [Java]
+        system: ${{ fromJSON(inputs.systems == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.systems)) }}
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: editor-e2e-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      # mise asks the GitHub API for releases, and its anonymous rate limit is
+      # shared by every job on the runner's address.
+      - name: Install the build and editor tools
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise install java maven gradle python neovim@0.11.5
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: repository
+        with:
+          path: ~/.m2/repository
+          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'editors/vscode/test/e2e/prepare.py') }}
+      - name: Prepare offline dependency repository
+        env:
+          VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
+        run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
+      - run: cargo build --release --locked -p vlie -p vlied
+
+      - name: Install pinned Neovim LSP configuration
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: neovim/nvim-lspconfig
+          ref: cb33dea610b7eff240985be9f6fe219920e630ef
+          path: nvim-lspconfig
+          persist-credentials: false
+      - name: Open Maven and Gradle in Neovim
+        run: |
+          export VLIE_NVIM_LSPCONFIG="$GITHUB_WORKSPACE/nvim-lspconfig"
+          mise exec java maven gradle python neovim@0.11.5 -- python editors/neovim/run-e2e.py
+
+  # Not written yet: #2248.
+  kotlin:
+    name: Kotlin end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2248.
+  mixed:
+    name: Mixed end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
