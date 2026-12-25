@@ -1106,7 +1106,7 @@ to the whole file, with no two ranges equal.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/hierarchy.rs,
   crates/vlie-lsp/tests/it/session.rs,
@@ -1115,21 +1115,22 @@ to the whole file, with no two ranges equal.
 
 `callHierarchy/incomingCalls` MUST list every method, constructor,
 initializer and Kotlin property accessor in the workspace that calls the
-item, including calls through a method reference or a callable
-reference, with the range of each call.
+item, including calls through a method reference or a callable reference
+and the accessor calls of a Kotlin write, with the range of each call.
 
 ## REQ-9848
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/hierarchy.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 `callHierarchy/outgoingCalls` MUST list every method, constructor and
-Kotlin property accessor that the item's body calls, library members
-included, with the range of each call.
+Kotlin property accessor that the item's body calls, library members and
+the accessors a Kotlin write calls included, with the range of each
+call.
 
 ## REQ-9849
 
@@ -1883,29 +1884,42 @@ and J08001 on `java.util.List<String> names = b.names()`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/BacktickEscapedCallResolvesRealMemberClean.kt,
   tests/diagnostics/kotlin/06-resolution/ClasspathMethodWithParametersIsNoProperty.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
   tests/diagnostics/kotlin/06-resolution/InheritedJavaGetterByBareNameIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/MappedJavaPropertyOnSourceSubclassIsClean.kt]
+  tests/diagnostics/kotlin/06-resolution/MappedJavaPropertyOnSourceSubclassIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyOverPrivateFieldIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt,
+  tests/diagnostics/kotlin/06-resolution/CallThroughJavaPropertyIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CallThroughOverriddenJavaPropertyIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/BareCallPrefersJavaPropertyOverFunctionIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleJavaFieldWithoutGetter.kt]
 
 In a Kotlin file, a property read `r.name` through an instance receiver,
 or a bare `name` through an implicit one, MUST resolve to the Java
 getter Kotlin exposes as `name` when the type of `r` declares no member
-named `name` and a Java class declares the getter. Kotlin maps
-`getName()` to `name`, `getURL()` to `url`, `getHTMLText()` to
-`htmlText`, and `isOpen()` to `isOpen`, and treats only an instance
-method with no parameters, no type parameters of its own, and a
-non-`void` return type as a getter, so a type-qualified `J.name` with a
-static `getName()`, `m.orDefault` on a `HashMap`, and `b.generic` with
-`<T> T getGeneric()` stay unresolved. A getter that overrides a member
-of a mapped type whose Kotlin type declares it as a function, such as
-`ArrayList.isEmpty()` overriding `Collection.isEmpty()`, MUST NOT be
-exposed as a property, while a Kotlin override of a Java getter
-preserves the property.
+named `name` that the code can access and a Java class declares the
+getter. A Java field the code can't access, such as a private one, MUST
+yield to the property when the code can access the getter, and a field
+it can access MUST come before the property. The property MUST come
+before an extension property of the same name. A call `r.name(x)` MUST
+invoke the value of the property where no method takes the arguments. In
+a bare call `name(x)`, a value that is a function or has an `invoke` of
+its own MUST come before a function declared further out than the
+receiver. Kotlin maps `getName()` to `name`, `getURL()` to `url`,
+`getHTMLText()` to `htmlText`, and `isOpen()` to `isOpen`, and treats
+only an instance method with no parameters, no type parameters of its
+own, and a non-`void` return type as a getter, so a type-qualified
+`J.name` with a static `getName()`, `m.orDefault` on a `HashMap`, and
+`b.generic` with `<T> T getGeneric()` stay unresolved. A getter that
+overrides a member of a mapped type whose Kotlin type declares it as a
+function, such as `ArrayList.isEmpty()` overriding
+`Collection.isEmpty()`, MUST NOT be exposed as a property, while a
+Kotlin override of a Java getter preserves the property.
 
 kotlinc exposes Java getters as synthetic properties, so without this
 rule go-to-definition, hover, find references, and rename miss every
@@ -2073,7 +2087,14 @@ under go-to-definition, be highlighted with it, and be edited by rename.
 
 For example, `Foo` in `new Foo()` MUST resolve to the same target across
 all four operations rather than treating it as the constructor in find
-references and as the type in go-to-definition.
+references and as the type in go-to-definition. The name after `?.` in a
+Kotlin safe call, such as `size` in `k?.size`, MUST be covered like any
+other member name.
+
+The target of a Kotlin `++`, `--` or compound assignment to the property
+of a Java getter names two symbols, the getter and the setter.
+Definition MUST lead to both, find references and document highlights
+MUST cover the uses of either, and rename MUST change both.
 
 A Kotlin constructor call such as `Foo(1)` MUST likewise resolve to the
 constructor overload that accepts the supplied arguments.
@@ -2517,6 +2538,49 @@ An editor plugin that launches the server over stdio reads the version
 from the `initialize` response, so `serverInfo.version` MUST match the
 CLI version output to keep version-compatibility checks consistent
 regardless of how the plugin queries the binary.
+
+## REQ-9971
+
+- class: functional
+- status: approved
+- revised: 2026-12-24
+- verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/JavaPropertyOverPrivateFieldIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyWithoutSetter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfJavaProperty.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfClassFileProperty.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleGetterOfJavaProperty.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyPairsWithOpenNullnessIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyAmongAccessorOverloadsIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyOfDistinctNullness.kt,
+  crates/vlie-service/src/rename/tests.rs,
+  crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/spelling.rs, crates/vlie-def/src/jvm_names.rs]
+
+In a Kotlin file, a write to the property of a Java getter (REQ-9917),
+`r.name = v`, MUST resolve to the setter paired with the getter,
+`setName` for `getName` and `setOpen` for `isOpen`. The setter is an
+instance method with any return type, no type parameters of its own, and
+one parameter that isn't a `vararg` and has the getter's type. A type
+whose nullness Java leaves open matches either nullness, and a
+`@NotNull` type MUST NOT match a `@Nullable` one. A parameter of a
+supertype of the getter's type matches where a superclass or interface
+pairs the accessors these override. `++`, `--` and a compound assignment
+that writes back MUST resolve to the getter and the setter. A property
+whose getter has no such setter MUST be read-only, and a write to it is
+reported as K21002 ValReassignment. A write whose setter the code can't
+access is reported as K04003 InvisibleSetter, unless it can't access the
+getter either, which is reported as K04002 alone.
+
+Find references on the setter MUST list each such write, and renaming
+the setter MUST rewrite the write to the new setter's property. A rename
+that starts at a `++`, `--` or compound assignment MUST rename the
+getter to the new name and the setter to the name paired with it.
+
+kotlinc compiles the write to a call of the setter, so a write that
+resolves to the private field behind it reports a false K04002, and
+renaming the setter leaves the Kotlin code broken.
 
 ## REQ-9972
 

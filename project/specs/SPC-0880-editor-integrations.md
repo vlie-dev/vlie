@@ -377,7 +377,9 @@ manual dispatch.
   sets `MISE_TASK_RUN_AUTO_INSTALL=false` and installs only the tools
   its tasks use. The installed-client jobs use pinned `jdx/mise-action`
   with `install: false`, explicitly install their build and editor
-  tools, and invoke them with `mise exec`. They install the Rust
+  tools, and invoke them with `mise exec`. Only the install step
+  receives the job's read-only `GITHUB_TOKEN`, so its GitHub API
+  requests don't draw on the anonymous rate limit. They install the Rust
   toolchain with rustup to build the server.
   `.github/workflows/vscode.yml` runs its five static and stub-server
   stages without `mise` and repeats root `mise.toml`'s pinned Node.js
@@ -420,8 +422,11 @@ end. The Neovim client omits the diagnostic pull capability when it
 cannot refresh diagnostics, so Vlie delivers updated diagnostics through
 push notifications. Both require a dependency hover and definition and
 exactly the deliberate diagnostic through the editor's diagnostic API.
-The installed-package scenario supplies pre-publication evidence for
-REQ-0961.
+`editors/vscode/scripts/download-vscode.ts` downloads VS Code 1.91.0 for
+this check and for the stub-server integration tests. It makes up to
+three attempts, because `@vscode/test-electron` doesn't retry its
+version lookup. The installed-package scenario supplies pre-publication
+evidence for REQ-0961.
 
 ## Failure paths
 

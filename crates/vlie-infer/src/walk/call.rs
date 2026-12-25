@@ -2914,6 +2914,9 @@ fn infer_call<'db>(
         )
     } else if kotlin_caller && receiver.is_none() {
         let callees = super::bare_call::callees(ctx, &call);
+        if let Some(result) = super::invoke::bare_java_property_call(ctx, &call, &callees) {
+            return result;
+        }
         if let [ResolvedName::Type(class)] = &callees.names[..] {
             return infer_constructor_call(ctx, &call, *class, None);
         }
@@ -6038,153 +6041,8 @@ fn report_hidden_constructors<'db>(
     }
 }
 
-/// The Java getter a Kotlin property read `receiver.name` names, as Kotlin
-/// reads a Java `getName()` as `name`, `getURL()` as `url` and `isOpen()`
-/// as `isOpen` (SPC-0600, REQ-9917): its type, with the read resolved to
-/// the getter. Only an instance method with no parameters and no type
-/// parameters of its own, and a non-`void` result, is a getter, and not one
-/// that overrides a member of a mapped type that Kotlin's own type declares
-/// as a function, `Collection.isEmpty()`. A Kotlin override of a Java
-/// getter keeps the property. `None` when the receiver has no such Java
-/// getter, a Kotlin-declared `getName()` included, which Kotlin never reads
-/// as a property.
-pub(super) fn java_getter_as_property<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    receiver: Type<'db>,
-    name: &str,
-) -> Option<InferTy<'db>> {
-    let receiver =
-        super::mapped_members::java_property_receiver(ctx, receiver, name).unwrap_or(receiver);
-    let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
-        return None;
-    };
-    // The property name doesn't give back its getter's (`url` is read
-    // from `getURL` and `getUrl` alike), so the getters are found among
-    // the Java methods by the property each one is read as.
-    let mut getters: Vec<smol_str::SmolStr> = Vec::new();
-    let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
-    let closure: Vec<TypeId<'db>> = std::iter::once(*base)
-        .chain(supertypes.iter().filter_map(|ty| match ty.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => Some(*base),
-            _ => None,
-        }))
-        .collect();
-    for &owner in &closure {
-        if !owner_is_java(ctx, owner) {
-            continue;
-        }
-        for member in ctx.type_decl(owner).members(ctx.db).iter() {
-            let getter = member.name.as_str();
-            if is_getter_shaped(ctx, owner, member)
-                && vlie_def::jvm_names::kotlin_property_of_java_getter(getter).as_deref()
-                    == Some(name)
-                && !getters.iter().any(|g| g == getter)
-            {
-                getters.push(getter.into());
-            }
-        }
-    }
-    // A getter of a mapped type, `java.util.Collection.isEmpty()`, is what
-    // the type's Kotlin side, `kotlin.collections.Collection`, declares.
-    let kotlin_sides: Vec<TypeId<'db>> = closure
-        .iter()
-        .filter_map(|&owner| kotlin_side_of_mapped(ctx, owner))
-        .collect();
-    getters.retain(|getter| {
-        !kotlin_sides
-            .iter()
-            .any(|&kotlin| declares_function(ctx, kotlin, getter))
-    });
-    for getter in getters {
-        let call = ReceiverCall {
-            expr_id,
-            method_name: &getter,
-            args: &[],
-            arg_tys: &[],
-            type_args: &[],
-        };
-        let Some(ty) = lookup_receiver_method(ctx, &call, receiver) else {
-            continue;
-        };
-        let resolved = ctx
-            .in_progress
-            .call_resolutions
-            .get(expr_id)
-            .copied()
-            .flatten();
-        // The getter's name came from a Java declaration in the closure, so
-        // a Kotlin method that resolves here overrides it.
-        let is_getter = resolved.is_some_and(|(owner, index)| {
-            ctx.type_decl(owner)
-                .member(ctx.db, index)
-                .is_some_and(|m| is_getter_shaped(ctx, owner, &m))
-        });
-        let returns_value = match &ty {
-            InferTy::Resolved(t) => !crate::kotlin_view::is_unit(ctx.db, *t),
-            _ => true,
-        };
-        if is_getter && returns_value {
-            return Some(ty);
-        }
-        ctx.in_progress.call_resolutions.remove(expr_id);
-    }
-    None
-}
-
-/// Whether `member` of `owner` has a getter's shape: an instance method with
-/// no parameters and no type parameters of its own, the only kind kotlinc
-/// reads as a property. The arity is the provider's, since a classpath
-/// member's [`vlie_def::MemberDeclKind`] lists no parameters.
-fn is_getter_shaped(
-    ctx: &InferenceContext<'_>,
-    owner: TypeId<'_>,
-    member: &vlie_def::MemberDecl,
-) -> bool {
-    let vlie_def::MemberDeclKind::Method { params, .. } = &member.kind else {
-        return false;
-    };
-    let decl = ctx.type_decl(owner);
-    let arity = decl
-        .member_param_count(ctx.db, member.member_index)
-        .unwrap_or(params.len());
-    arity == 0
-        && !member.modifiers.contains(vlie_def::Modifiers::STATIC)
-        && !decl.member_declares_type_params(ctx.db, member.member_index)
-}
-
-/// The Kotlin side of `owner` when it is a mapped JVM type:
-/// `kotlin.collections.Collection` for `java.util.Collection`.
-fn kotlin_side_of_mapped<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-) -> Option<TypeId<'db>> {
-    let fqn = owner.fqn(ctx.db);
-    let jvm = format!("{}.{}", fqn.package, fqn.class_path.join("."));
-    // The package is the leading lowercase segments; a nested class such as
-    // `Map.Entry` keeps its outer class in the name.
-    let kotlin = vlie_def::kotlin_mapped_name(&jvm)?;
-    let class_start = kotlin
-        .split('.')
-        .take_while(|seg| !seg.starts_with(char::is_uppercase))
-        .map(|seg| seg.len() + 1)
-        .sum::<usize>();
-    let (package, name) = kotlin.split_at(class_start.checked_sub(1)?);
-    let name = name.strip_prefix('.')?;
-    vlie_def::resolve_type_id_from(ctx.db, ctx.file, package, name)
-}
-
-/// Whether `kotlin_type` declares a function named `name`, as Kotlin's
-/// `Collection` declares `isEmpty()`.
-fn declares_function(ctx: &InferenceContext<'_>, kotlin_type: TypeId<'_>, name: &str) -> bool {
-    ctx.type_decl(kotlin_type)
-        .members_by_name(ctx.db, &vlie_def::Name::new(name))
-        .iter()
-        .any(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
-}
-
 /// Whether `owner` is declared in Java, in source or on the classpath.
-fn owner_is_java(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
+pub(super) fn owner_is_java(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
     vlie_def::declaring_language(ctx.db, ctx.view, owner) == Some(vlie_salsa::Language::Java)
 }
 
@@ -6195,7 +6053,7 @@ fn owner_is_java(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
 /// through a raw type erased (JLS 4.8); [`finish_receiver_call`] diagnoses
 /// the call against the same `site`. `None` when `site` is no class type or
 /// declares no such method.
-fn lookup_receiver_method<'db>(
+pub(super) fn lookup_receiver_method<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     site: Type<'db>,
@@ -7750,7 +7608,7 @@ impl<'a, 'db> SelectionLookup<'a, 'db> {
 }
 
 /// The package of the file under inference, dotted.
-fn from_package(ctx: &InferenceContext<'_>) -> String {
+pub(super) fn from_package(ctx: &InferenceContext<'_>) -> String {
     ctx.fim()
         .package
         .as_ref()

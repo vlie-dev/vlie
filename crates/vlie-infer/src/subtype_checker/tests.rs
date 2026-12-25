@@ -1795,6 +1795,16 @@ fn a_read_only_collection_is_no_mutable_one() {
             assert!(chk.is_subtype(java, kotlin), "{read_only} from Java");
             assert!(chk.is_subtype(kotlin, java), "{read_only} to Java");
         }
+        // The same holds for an invariant type argument, `MutableList<List<..>>`.
+        let list = builtin("MutableList");
+        let nested = |ty| applied_ty(db, list, &[TypeArg::Invariant(ty)]);
+        let (n_read, n_write, n_java) = (nested(read), nested(write), nested(java));
+        for kotlin in [n_read, n_write] {
+            assert!(chk.is_subtype(n_java, kotlin), "nested {read_only}");
+            assert!(chk.is_subtype(kotlin, n_java), "nested {read_only}");
+        }
+        assert!(!chk.is_subtype(n_write, n_read), "nested {mutable}");
+        assert!(!chk.is_subtype(n_read, n_write), "nested {read_only}");
     }
 }
 

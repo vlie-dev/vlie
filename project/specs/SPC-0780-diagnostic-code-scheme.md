@@ -2,7 +2,7 @@
 id: SPC-0780
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-24
 states:
   [
     REQ-0511,
@@ -255,8 +255,12 @@ an analysis pass (`syntax_check_diagnostics` in `vlie-parser`,
 `compilation_diagnostics` / `class_file_diagnostics` in
 `vlie-analysis`). A small set of codes emit from two stages and
 deduplicate in `all_diagnostics` (`J06010`, Java version-gate codes, and
-`J90002`/`K90002`), and `K04002` currently spans three stages
-(`SPC-1550`).
+`J90002`/`K90002`). Two more codes have two emitters that check
+different constructs, so they never report the same one: `K04002` comes
+from inference for a use and from the import map for an import
+(`SPC-1550`), and `K21002` comes from flow analysis for a local or a
+parameter and from inference for the property of a Java getter
+(`SPC-1720`).
 
 - Resolution and type failures produce absorbing `ResolvedName::Error`
   and `TypeKind::Error` values so one root cause emits one diagnostic
@@ -266,11 +270,12 @@ deduplicate in `all_diagnostics` (`J06010`, Java version-gate codes, and
   accepts `super?.` for `K12003`; `K16001` precedes the supertype-kind
   and final-class codes of the supertype list (`K13002`,
   `K13013`–`K13018`); `K13012` defers abstract `super` calls to
-  `K07005`; `K04003` defers unreadable properties to `K04002`). Deferral
-  couples the less precise check to the precise check's coverage, so
-  regression fixtures pin each deferred pair to single-reporting; stop
-  deferring if the reference compiler (`javac` or `kotlinc`) itself
-  reports both diagnostics for that root cause.
+  `K07005`; `K04003` defers unreadable properties to `K04002`, the
+  property of a hidden Java getter included). Deferral couples the less
+  precise check to the precise check's coverage, so regression fixtures
+  pin each deferred pair to single-reporting; stop deferring if the
+  reference compiler (`javac` or `kotlinc`) itself reports both
+  diagnostics for that root cause.
 - `Diagnostic::new` and `Diagnostic::with_args` enforce
   `!range.is_empty` via `debug_assert!` only (not in release builds,
   `REQ-3405`). `InferenceContext::expr_range`

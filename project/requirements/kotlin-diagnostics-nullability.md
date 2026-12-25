@@ -10,11 +10,12 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/12-nullability/NullableCallToNonNullIsFlagged.kt,
-  tests/diagnostics/kotlin/12-nullability/NullableMemberCallToNonNullIsFlagged.kt]
+  tests/diagnostics/kotlin/12-nullability/NullableMemberCallToNonNullIsFlagged.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaNotNullTypeVariable.kt]
 
 When a Kotlin initializer that is a call has a nullable type assignable
 to the non-null declared type except for nullability, the type inference

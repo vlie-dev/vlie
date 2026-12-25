@@ -367,6 +367,13 @@ pub struct InferenceExtras<'db> {
     /// call it stands for is in [`InferenceResult::call_resolutions`].
     /// Sorted by expression, which can call several functions.
     pub operator_resolutions: Box<[(ExprId<'db>, DefId<'db>)]>,
+    /// The Java setter each Kotlin `++`, `--` or compound assignment that
+    /// writes back calls, keyed by the property it targets. The target's own
+    /// call resolution is the getter the write reads first.
+    pub update_setters: SparseMap<ExprId<'db>, DefId<'db>>,
+    /// The Kotlin calls of the value of a Java getter's property,
+    /// `r.callback(1)`, whose call resolution is the getter.
+    pub java_property_calls: SparseSet<ExprId<'db>>,
     /// The Kotlin lambda arguments a `callsInPlace` contract of the chosen
     /// callee runs at least once, `EXACTLY_ONCE` or `AT_LEAST_ONCE`, before
     /// the call completes.
@@ -479,6 +486,8 @@ impl<'db> InferenceExtras<'db> {
             && self.implicit_return_calls.is_empty()
             && self.compound_assign_operators.is_empty()
             && self.operator_resolutions.is_empty()
+            && self.update_setters.is_empty()
+            && self.java_property_calls.is_empty()
             && self.lambdas_called_in_place.is_empty()
             && self.lambda_receivers.is_empty()
             && self.discarded_lambda_values.is_empty()
@@ -808,6 +817,24 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .map_or(&[], |e| &e.operator_resolutions)
+    }
+
+    /// The Java setter a Kotlin `++`, `--` or compound assignment calls
+    /// through its target `expr` (see [`InferenceExtras::update_setters`]).
+    #[inline]
+    pub fn update_setter(&self, expr: ExprId<'db>) -> Option<&DefId<'db>> {
+        self.extras
+            .as_deref()
+            .and_then(|extras| extras.update_setters.get(expr))
+    }
+
+    /// Whether the Kotlin call `expr` names the property of a Java getter
+    /// and calls its value (see [`InferenceExtras::java_property_calls`]).
+    #[inline]
+    pub fn calls_java_property(&self, expr: ExprId<'db>) -> bool {
+        self.extras
+            .as_deref()
+            .is_some_and(|extras| extras.java_property_calls.contains(expr))
     }
 
     /// The receiver of the function literal whose body's scope is `scope`

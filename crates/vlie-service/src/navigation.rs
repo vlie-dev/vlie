@@ -58,9 +58,9 @@ pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destin
         return imported;
     }
     let from = Some(file.file_id(db));
-    symbols_at(db, file, offset, true)
-        .into_iter()
-        .filter_map(|symbol| destination(db, from, &symbol))
+    lookup_symbols(db, file, offset, true)
+        .iter()
+        .filter_map(|symbol| destination(db, from, symbol))
         .collect()
 }
 
@@ -98,27 +98,37 @@ pub(crate) fn destination_in<'db>(
 }
 
 /// The symbol the name at `offset` declares or names, or the function the
-/// Kotlin operator there calls, which go to definition and find references
-/// start from.
+/// Kotlin operator there calls: the first of [`symbols_at`], for a feature
+/// that shows one.
 pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<DefKind<'db>> {
-    symbols_at(db, file, offset, false).into_iter().next()
+    symbols_at(db, file, offset).into_iter().next()
 }
 
-/// The symbol the name at `offset` declares or names, whatever operator
-/// touches the name: what an editor renames there.
-pub(crate) fn named_symbol_at<'db>(
+/// The symbols the name at `offset` declares or names, or the function the
+/// Kotlin operator there calls, which go to definition, find references,
+/// highlights and the call hierarchy all start from (REQ-9929). A name has
+/// one symbol, except the target of a Kotlin `++`, `--` or compound
+/// assignment to the property of a Java getter, which names the getter and
+/// then the setter (REQ-9971).
+pub fn symbols_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>> {
+    lookup_symbols(db, file, offset, false)
+}
+
+/// The symbols the name at `offset` declares or names, as [`symbols_at`]
+/// lists them, whatever operator touches the name: what an editor renames
+/// there.
+pub(crate) fn named_symbols_at<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
-) -> Option<DefKind<'db>> {
+) -> Vec<DefKind<'db>> {
     symbols_with(db, file, false, |root| identifier_at(root, offset))
-        .into_iter()
-        .next()
 }
 
-/// The symbols at `offset`: every candidate of a call selection rejected when
-/// `overloads` asks for them, and then a constructor delegation too.
-fn symbols_at<'db>(
+/// [`symbols_at`], or with `overloads` what go to definition leads to: a call
+/// that selects no overload names every candidate, and the `this` or `super`
+/// of a constructor delegation names its constructor.
+fn lookup_symbols<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
@@ -176,12 +186,12 @@ fn symbols_with<'db>(
     // is never a declaration node's name, so the declarations, found from
     // the file's spans, come before the locals, whose search walks every
     // body of the file (BUG-0906).
-    if let Some(symbol) = header_parameter_declared_here(db, file, &token)
+    let declared = header_parameter_declared_here(db, file, &token)
         .or_else(|| anonymous_member_declared_here(db, file, &token))
         .or_else(|| declared_here(db, file, &token))
         .or_else(|| local_declared_here(db, file, &token))
-        .or_else(|| in_annotation(db, file, &token))
-    {
+        .or_else(|| in_annotation(db, file, &token));
+    if let Some(symbol) = declared {
         return vec![symbol];
     }
     if level == AvailabilityLevel::FullSemantic {
@@ -1018,8 +1028,12 @@ pub(crate) fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
 /// Which inference symbols a body lookup returns.
 #[derive(Copy, Clone)]
 enum BodyLookup {
+    /// What the name resolves to, in the declared view.
     Declared,
+    /// The candidates of a call that selects none of them, or else what
+    /// [`BodyLookup::Declared`] returns.
     Overloads,
+    /// What the name resolves to, in the caller's analysis view.
     Projected,
 }
 
@@ -1035,8 +1049,9 @@ pub(crate) fn projected_in_body<'db>(
         .next()
 }
 
-/// The definitions inference recorded for an expression around `token` in
-/// the body that holds it.
+/// The definitions inference recorded for the innermost expression around
+/// `token` that `token` names, in the body that holds it, as `lookup` selects
+/// them.
 fn in_body<'db>(
     db: &'db dyn Db,
     file: SourceFile,
@@ -1057,14 +1072,13 @@ fn in_body<'db>(
             }
         }
     }
-    let Some((_, func, _)) = best else {
-        return Vec::new();
+    let mut found = Vec::new();
+    let (Some((_, func, _)), Some(root)) = (best, token.parent_ancestors().last()) else {
+        return found;
     };
     let body = vlie_hir::function_body(db, func);
     let inference = vlie_infer::inference(db, func);
-    let Some(root) = token.parent_ancestors().last() else {
-        return Vec::new();
-    };
+    let view = view_of(db, file);
     let mut around: Vec<_> = body
         .source_map
         .expr_map
@@ -1081,7 +1095,6 @@ fn in_body<'db>(
         // picks it (ADR-0463): a call's resolution is the callee's, a click
         // on an argument isn't the callee, and a `new` expression names its
         // constructor.
-        let view = view_of(db, file);
         let names_token = |symbol: &DefKind<'db>| {
             if matches!(symbol, DefKind::Constructor(_))
                 && (matches!(token.kind(), SyntaxKind::THIS_KW | SyntaxKind::SUPER_KW)
@@ -1100,43 +1113,65 @@ fn in_body<'db>(
                 .and_then(|spellings| crate::spelling::use_token(&node, &spellings))
                 .is_some_and(|used| used.token() == token)
         };
-        if matches!(lookup, BodyLookup::Overloads) {
-            let mut candidates = Vec::new();
-            for def in inference.call_candidates(expr) {
-                let symbol = crate::symbol::declared_symbol(db, view, &def.kind);
-                if names_token(&symbol) && !candidates.contains(&symbol) {
-                    candidates.push(symbol);
+        // Whether the token is the operator that calls `symbol`, which an
+        // operand spelled like the function isn't.
+        let called_by_token = |symbol: &DefKind<'db>| {
+            crate::spelling::Spellings::of_in(db, view.declared(), symbol)
+                .and_then(|spellings| crate::spelling::operator_use(&node, &spellings))
+                .is_some_and(|operator| operator == *token)
+        };
+        // The symbols among `resolved` that `names` accepts, each once, as
+        // `lookup` returns them.
+        let named_here = |resolved: Vec<DefKind<'db>>, names: &dyn Fn(&DefKind<'db>) -> bool| {
+            let mut named = Vec::new();
+            for raw in resolved {
+                let symbol = crate::spelling::declared(db, view, &raw);
+                if !names(&symbol) {
+                    continue;
                 }
-            }
-            if !candidates.is_empty() {
-                return candidates;
-            }
-        }
-        for raw in crate::spelling::raw_resolutions(&inference, expr) {
-            let symbol = class_property(db, crate::symbol::declared_symbol(db, view, &raw));
-            if names_token(&symbol) {
-                return vec![if matches!(lookup, BodyLookup::Projected) {
+                let shown = if matches!(lookup, BodyLookup::Projected) {
                     raw
                 } else {
                     symbol
-                }];
+                };
+                if !named.contains(&shown) {
+                    named.push(shown);
+                }
             }
+            named
+        };
+        if matches!(lookup, BodyLookup::Overloads) {
+            // A safe call's candidates are those of the call inside it.
+            let call = crate::spelling::naming_expr(&body.body, expr);
+            let candidates = inference.call_candidates(call);
+            found = named_here(
+                candidates.iter().map(|def| def.kind).collect(),
+                &names_token,
+            );
         }
-        for def in inference.operator_resolutions_of(expr) {
-            let symbol = class_property(db, crate::symbol::declared_symbol(db, view, &def.kind));
-            let calls_it = crate::spelling::Spellings::of_in(db, view.declared(), &symbol)
-                .and_then(|spellings| crate::spelling::operator_use(&node, &spellings))
-                .is_some_and(|operator| operator == *token);
-            if calls_it {
-                return vec![if matches!(lookup, BodyLookup::Projected) {
-                    def.kind
-                } else {
-                    symbol
-                }];
-            }
+        if found.is_empty() {
+            found = named_here(
+                crate::spelling::raw_resolutions(&body.body, &inference, expr),
+                &names_token,
+            );
+        }
+        // The `[` of `a[i] += v` calls `get` and then `set`, and leads to the
+        // first, which the resolutions above hold.
+        if found.is_empty() {
+            found = named_here(
+                inference
+                    .operator_resolutions_of(expr)
+                    .map(|def| def.kind)
+                    .collect(),
+                &called_by_token,
+            );
+            found.truncate(1);
+        }
+        if !found.is_empty() {
+            break;
         }
     }
-    Vec::new()
+    found
 }
 
 /// The syntax declaration of an anonymous method or property, in collector order.

@@ -3,7 +3,8 @@
 
 //! Kotlin extension properties, `val String.half: Int get() = length / 2`,
 //! read through a receiver or, by a bare name, through an implicit one. A
-//! member of the receiver always wins over an extension.
+//! member of the receiver always wins over an extension, the property of a
+//! Java getter included.
 
 use vlie_def::{Item, MemberItem};
 use vlie_hir::ExprId;
@@ -14,6 +15,7 @@ use vlie_types::{InferTy, Nullability, Type, TypeKind};
 use crate::context::InferenceContext;
 
 use super::candidate::Candidate;
+use super::java_property::{Getters, JavaProperty};
 
 /// The extension property `name` the access `expr` reads on a receiver of
 /// type `receiver`, with its type there: one of the nearest scope that has a
@@ -44,34 +46,59 @@ pub(super) fn on_receiver<'db>(
     Some((selected, ty))
 }
 
+/// A property a bare name reads through an implicit receiver.
+pub(super) enum ImplicitProperty<'db> {
+    /// One a class or an extension declares, with its type.
+    Declared(ResolvedName<'db>, Type<'db>),
+    /// One a Java getter gives the receiver.
+    Java(Box<JavaProperty<'db>>),
+}
+
 /// The property a bare `name` at `expr` reads through an implicit receiver
-/// it asks before `found`, the declarations a lookup by name alone gives it,
-/// with the property's type. Each receiver, innermost first, is asked for a
-/// member, where it is a function literal's, and then for an extension, which
-/// comes first where the body can't access the member. One
-/// around the class the body belongs to is asked when nothing else has the
+/// it asks before `found`, the declarations a lookup by name alone gives it.
+/// Each receiver, innermost first, is asked for a member, where it is a
+/// function literal's, for the property of a Java getter, and then for an
+/// extension. A member the body can't access comes last. One around the
+/// class the body belongs to is asked for a member when nothing else has the
 /// name.
 pub(super) fn before<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
     found: &[ResolvedName<'db>],
-) -> Option<(ResolvedName<'db>, Type<'db>)> {
-    let literals = super::receivers::lambda_receivers(ctx, expr);
+) -> Option<ImplicitProperty<'db>> {
     let extends = !in_scope(ctx, expr, name, &|_| true).is_empty();
+    let member = |receiver: Type<'db>| {
+        super::receivers::member_property(ctx, receiver, name)
+            .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
+    };
+    // What a receiver gives beside its declared member.
+    let provided = |receiver: Type<'db>, getters: Getters| {
+        super::java_property::find(ctx, expr, receiver, name, getters)
+            .map(|property| ImplicitProperty::Java(Box::new(property)))
+            .or_else(|| {
+                extends
+                    .then(|| on_receiver(ctx, expr, name, receiver))
+                    .flatten()
+                    .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
+            })
+    };
+    let hidden = |receiver: Type<'db>| super::resolve::kotlin_property_hidden(ctx, receiver, name);
+    let through = |receiver: Type<'db>| {
+        if hidden(receiver) {
+            provided(receiver, Getters::Accessible).or_else(|| member(receiver))
+        } else {
+            member(receiver).or_else(|| provided(receiver, Getters::Any))
+        }
+    };
+    let literals = super::receivers::lambda_receivers(ctx, expr);
     // A receiver that can be null gives the name only where nothing else
     // does, and the access then reports it.
     let usable = literals.iter().filter(|receiver| {
         found.is_empty() || receiver.nullability(ctx.db) != Nullability::Nullable
     });
     for receiver in usable {
-        let member = || super::receivers::member_property(ctx, *receiver, name);
-        let extension = || extends.then(|| on_receiver(ctx, expr, name, *receiver))?;
-        let read = if extends && super::resolve::kotlin_property_hidden(ctx, *receiver, name) {
-            extension().or_else(member)
-        } else {
-            member().or_else(extension)
-        };
+        let read = through(*receiver);
         if read.is_some() {
             return read;
         }
@@ -88,26 +115,31 @@ pub(super) fn before<'db>(
             },
         ) = found.first()
         && super::resolve::kotlin_member_denied(ctx, *owner, *member_index)
-        && let Some(read) = on_implicit_receiver(ctx, expr, name)
+        && let Some((property, ty)) = on_implicit_receiver(ctx, expr, name)
     {
-        return Some(read);
+        return Some(ImplicitProperty::Declared(property, ty));
     }
-    if found.is_empty() {
-        let around = super::receivers::receivers_around_class(ctx);
-        let read = around
-            .into_iter()
-            .find_map(|receiver| super::receivers::member_property(ctx, receiver, name));
-        if read.is_some() {
-            return read;
-        }
-    }
-    if !extends {
-        return None;
-    }
+    // A lookup by name covers the members of the classes around the body,
+    // and not those of the receivers around a class a body declares.
+    let around = if found.is_empty() {
+        super::receivers::receivers_around_class(ctx)
+    } else {
+        Vec::new()
+    };
     super::bare_call::receivers_before(ctx, expr, found)
         .into_iter()
         .skip(literals.len())
-        .find_map(|receiver| on_receiver(ctx, expr, name, receiver))
+        .find_map(|receiver| {
+            if around.contains(&receiver) {
+                return through(receiver);
+            }
+            let getters = if hidden(receiver) {
+                Getters::Accessible
+            } else {
+                Getters::Any
+            };
+            provided(receiver, getters)
+        })
 }
 
 /// The extension property a bare `name` at `expr` reads, with its type: one

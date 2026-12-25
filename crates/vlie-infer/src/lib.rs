@@ -742,6 +742,7 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KUnsafeImplicitInvokeCall,
         K::KUnsafeInfixCall,
         K::KUnsafeOperatorCall,
+        K::KValReassignment,
         K::KVariableExpected,
     ]
 };
@@ -3622,6 +3623,54 @@ class A {
         assert_eq!(edges, 127);
         // The uncapped return memo must own no additional heap storage.
         assert!(!std::mem::needs_drop::<ImplicitReturn<'_>>());
+    }
+
+    /// A read of the property of a Java getter and a call of its value take
+    /// the inferred type of the Kotlin override they select, so each records
+    /// that body as read (SPC-1610). A getter that states its type adds none.
+    #[test]
+    fn a_java_property_records_the_implicit_return_of_its_getter() {
+        let java = "package p;\npublic class J { public interface Hook { int invoke(int a); } \
+                    public Hook getHook() { return null; } public Hook isReady() { return null; } \
+                    public void setHook(Hook h) {} }";
+        let kotlin = "package q\nimport p.J\n\
+             class Sub : J() {\n\
+             \x20   override fun getHook() = object : J.Hook { override fun invoke(a: Int): Int = a }\n\
+             \x20   override fun isReady() = getHook()\n\
+             \x20   fun bareCall() { hook(1) }\n}\n\
+             fun read(s: Sub) { s.hook }\n\
+             fun call(s: Sub) { s.hook(1) }\n\
+             fun safeCall(s: Sub?) { s?.hook(1) }\n\
+             fun isCall(s: Sub) { s.isReady(1) }\n\
+             fun none(s: J) { s.hook(1) }";
+        let mut db = TestDb::new();
+        db.add_file_at("src/p/J.java", java, vlie_salsa::Language::Java);
+        let (file, _) = db.add_file_at("src/q/F.kt", kotlin, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        let db = db.db();
+        let functions = file_functions(db, file);
+        let named = |name: &str| {
+            *functions
+                .iter()
+                .find(|f| implicit_declaration_name(db, **f).as_deref() == Some(name))
+                .unwrap_or_else(|| panic!("no function {name}"))
+        };
+        for (reader, read) in [
+            ("read", Some("getHook")),
+            ("call", Some("getHook")),
+            ("safeCall", Some("getHook")),
+            ("bareCall", Some("getHook")),
+            ("isCall", Some("isReady")),
+            ("none", None),
+        ] {
+            let inferred = inference(db, named(reader));
+            let names: Vec<_> = inferred
+                .implicit_returns_read()
+                .iter()
+                .filter_map(|f| implicit_declaration_name(db, *f))
+                .collect();
+            assert_eq!(names, Vec::from_iter(read), "{reader}");
+        }
     }
 
     /// Every order of `items`.

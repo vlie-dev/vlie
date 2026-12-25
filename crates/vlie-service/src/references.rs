@@ -105,22 +105,28 @@ pub fn find_references_in<'db>(
     include_declaration: bool,
 ) -> Vec<Reference> {
     let mut references = Vec::new();
-    find_references_by_file_in(db, view, symbol, include_declaration, &mut |batch| {
+    let symbols = std::slice::from_ref(symbol);
+    find_references_by_file_in(db, view, symbols, include_declaration, &mut |batch| {
         references.extend_from_slice(batch);
     });
     references
 }
 
-/// Stream references to a symbol in its reader's class view.
+/// The references to every one of `symbols`, those one name denotes in the
+/// class view of its reader ([`crate::symbols_at`]), one file at a time:
+/// `found` takes each file's references, in source order and each once, as
+/// soon as that file is read, so a caller can report the first results before
+/// the last file is searched. The batches together are
+/// [`find_references_in`]'s answer, in its order.
 pub fn find_references_by_file_in<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    symbol: &DefKind<'db>,
+    symbols: &[DefKind<'db>],
     include_declaration: bool,
     found: &mut dyn FnMut(&[Reference]),
 ) {
     let mut references = Vec::new();
-    find_references_with_members_in(db, view, symbol, include_declaration, &mut |batch| {
+    find_references_with_members_in(db, view, symbols, include_declaration, &mut |batch| {
         references.clear();
         references.extend(batch.iter().map(|(reference, _)| reference.clone()));
         found(&references);
@@ -135,45 +141,55 @@ pub(crate) type ResolvedReference<'db> = (Reference, DefKind<'db>);
 /// the source token a second time.
 pub(crate) fn find_references_with_members<'db>(
     db: &'db dyn Db,
-    symbol: &DefKind<'db>,
+    symbols: &[DefKind<'db>],
     include_declaration: bool,
     found: &mut dyn FnMut(&[ResolvedReference<'db>]),
 ) {
-    find_references_with_members_in(db, ClassViewKey::POOL, symbol, include_declaration, found);
+    find_references_with_members_in(db, ClassViewKey::POOL, symbols, include_declaration, found);
 }
 
 fn find_references_with_members_in<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
-    symbol: &DefKind<'db>,
+    symbols: &[DefKind<'db>],
     include_declaration: bool,
     found: &mut dyn FnMut(&[ResolvedReference<'db>]),
 ) {
     if !crate::semantic(db) {
         return;
     }
-    if Spellings::of_in(db, view, symbol).is_none() {
-        return;
-    }
-    let declaration = include_declaration
-        .then(|| reference_declaration(db, symbol))
-        .flatten()
-        .map(|target| Reference {
-            file: target.file,
-            range: target.focus_range,
-            kind: ReferenceKind::Declaration,
-        });
+    let named = || {
+        symbols
+            .iter()
+            .filter(|symbol| Spellings::of_in(db, view, symbol).is_some())
+    };
+    let declarations: Vec<ResolvedReference<'db>> = named()
+        .filter(|_| include_declaration)
+        .filter_map(|symbol| {
+            let target = reference_declaration(db, symbol)?;
+            let declaration = Reference {
+                file: target.file,
+                range: target.focus_range,
+                kind: ReferenceKind::Declaration,
+            };
+            Some((declaration, *symbol))
+        })
+        .collect();
     // Each member of the family is searched in the files its visibility
     // allows, read from the usage index, which a warm start answers with no
     // inference, or for a local, which has no key, from the file's own
     // references. Each member is spelled its own way: a Kotlin override of
-    // a Java getter is read as a property.
+    // a Java getter is read as a property. A Kotlin property that overrides
+    // both accessors of a Java property is in the family of each, and is
+    // searched once.
     let mut searches = Vec::new();
-    for (member_view, member) in reference_family(db, view, symbol).into_iter().chain(
-        class_constructors(db, symbol)
+    let members = named().flat_map(|symbol| {
+        let constructors = class_constructors(db, symbol).into_iter();
+        reference_family(db, view, symbol)
             .into_iter()
-            .map(|member| (view, member)),
-    ) {
+            .chain(constructors.map(|member| (view, member)))
+    });
+    for (member_view, member) in members {
         let id = crate::symbol::SymbolId::of_in(db, member_view, &member);
         // Source properties sharing a name need semantic identity to distinguish receivers.
         let key = match member {
@@ -230,9 +246,7 @@ fn find_references_with_members_in<'db>(
                 .map(move |file| (file, at))
         })
         .collect();
-    if let Some(declaration) = &declaration {
-        files.push((declaration.file, usize::MAX));
-    }
+    files.extend(declarations.iter().map(|(d, _)| (d.file, usize::MAX)));
     files.sort_unstable();
     files.dedup();
     // Two compilation views of one source file, such as `main`'s and
@@ -246,12 +260,7 @@ fn find_references_with_members_in<'db>(
             continue;
         };
         batch.clear();
-        batch.extend(
-            declaration
-                .clone()
-                .filter(|d| d.file == file)
-                .map(|d| (d, *symbol)),
-        );
+        batch.extend(declarations.iter().filter(|(d, _)| d.file == file).cloned());
         for &(_, at) in group {
             let Some((member, key, names)) = searches.get(at) else {
                 continue;
@@ -261,8 +270,10 @@ fn find_references_with_members_in<'db>(
             }
             // Class references include constructor call sites as type uses,
             // including the type references Java creations already index.
+            let of_class = matches!(member, DefKind::Constructor(constructor)
+                if symbols.contains(&DefKind::Type(constructor.owner)));
             let reference_kind = |kind| {
-                if matches!(symbol, DefKind::Type(_)) && matches!(member, DefKind::Constructor(_)) {
+                if of_class {
                     ReferenceKind::TypeRef
                 } else {
                     kind
@@ -1086,6 +1097,66 @@ pub(crate) mod tests {
         assert_eq!(refs(&db, file, kt, "name", 0, false), expected);
         assert_eq!(refs(&db, file, kt, "name", 1, false), expected);
         assert_eq!(refs(&db, java_file, java, "getName", 0, false), expected);
+    }
+
+    /// REQ-9971: a Kotlin write through a Java setter is a write reference to
+    /// the setter, and one that reads the property first is a reference to
+    /// the getter too. A read isn't a reference to the setter.
+    #[test]
+    fn a_java_setter_is_found_in_its_kotlin_writes() {
+        let java = "package p;\npublic class J { private int size; \
+                    public int getSize() { return size; } \
+                    public void setSize(int s) { size = s; } }";
+        let kt = "package q\nimport p.J\nfun f(j: J): Int {\n j.size = 1\n j.size += 2\n \
+                  j.size++\n return j.size\n}";
+        let mut db = TestDb::new();
+        let (java_file, _) = db.add_file_at("src/p/J.java", java, vlie_salsa::Language::Java);
+        let (_, kt_id) = db.add_file_at("src/q/F.kt", kt, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        let starts = |method: &str| -> Vec<TextSize> {
+            refs(&db, java_file, java, method, 0, false)
+                .into_iter()
+                .filter(|(file, ..)| *file == kt_id)
+                .map(|(_, start, _)| start)
+                .collect()
+        };
+        let uses: Vec<TextSize> = (0..4).map(|n| at(kt, "size", n)).collect();
+        assert_eq!(starts("setSize"), uses[..3]);
+        assert_eq!(starts("getSize"), uses[1..]);
+        let write = refs(&db, java_file, java, "setSize", 0, false);
+        assert!(
+            write.contains(&(kt_id, uses[0], ReferenceKind::Write)),
+            "{write:?}"
+        );
+    }
+
+    /// REQ-9929: a member named after `?.` is found, and go to definition on
+    /// it leads to the member.
+    #[test]
+    fn a_member_of_a_safe_call_is_found() {
+        let kt = "class K { var size = 0\n fun grow() {} }\n\
+                  fun f(k: K?) { k?.size\n k?.size = 1\n k?.grow() }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(kt);
+        db.seal_workspace();
+        assert_eq!(
+            refs(&db, file, kt, "size", 0, false),
+            [
+                (id, at(kt, "size", 1), ReferenceKind::Read),
+                (id, at(kt, "size", 2), ReferenceKind::Write),
+            ]
+        );
+        assert_eq!(
+            refs(&db, file, kt, "grow", 0, false),
+            [(id, at(kt, "grow", 1), ReferenceKind::Read)]
+        );
+        for (name, nth) in [("size", 1), ("size", 2), ("grow", 1)] {
+            assert_eq!(
+                definition_at(&db, file, kt, name, nth),
+                Some(at(kt, name, 0)),
+                "{name} {nth}"
+            );
+        }
     }
 
     /// Two compilation views of one source file report a reference once.

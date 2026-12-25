@@ -352,7 +352,7 @@ pub(crate) struct InProgressResult<'db> {
     pub method_ref_resolutions: ArenaMap<ExprId<'db>, Option<(vlie_salsa::TypeId<'db>, u32)>>,
     /// Constructor invocation in Java or Kotlin → the selected constructor,
     /// as (owner TypeId, member_index).
-    pub constructor_resolutions: FxHashMap<ExprId<'db>, (vlie_salsa::TypeId<'db>, u32)>,
+    pub constructor_resolutions: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
     /// Java method invocation, class instance creation or explicit
     /// constructor invocation → what overload selection decided about the
     /// member it invokes.
@@ -504,6 +504,13 @@ pub(crate) struct InferenceContext<'db> {
     /// The function each Kotlin operator calls, see
     /// [`vlie_hir::InferenceResult::operator_resolutions_of`].
     pub(crate) operator_resolutions: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
+    /// The property of a Java getter each expression reads, which a write to
+    /// the expression takes the setter from.
+    pub(crate) java_properties: FxHashMap<ExprId<'db>, crate::walk::JavaProperty<'db>>,
+    /// See [`vlie_hir::InferenceResult::calls_java_property`].
+    pub(crate) java_property_calls: FxHashSet<ExprId<'db>>,
+    /// See [`vlie_hir::InferenceResult::update_setter`].
+    pub(crate) update_setters: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
     /// The locals a processor plugin makes final (ADR-0688).
     pub(crate) final_bindings: FxHashSet<vlie_hir::BindingId<'db>>,
     /// The methods a lookup leaves out, while a call is resolved against a
@@ -996,6 +1003,9 @@ impl<'db> InferenceContext<'db> {
             serializable_functions: FxHashSet::default(),
             compound_assign_operators: FxHashMap::default(),
             operator_resolutions: FxHashMap::default(),
+            java_properties: FxHashMap::default(),
+            java_property_calls: FxHashSet::default(),
+            update_setters: FxHashMap::default(),
             final_bindings: FxHashSet::default(),
             hidden_members: FxHashSet::default(),
             implicit_returns_read: std::cell::RefCell::default(),
@@ -1562,6 +1572,17 @@ impl<'db> InferenceContext<'db> {
         // Stable, so the functions of one expression keep the order above.
         operator_resolutions.sort_by_key(|(id, _)| id.into_raw());
         let operator_resolutions = operator_resolutions.into_boxed_slice();
+        let update_setters = SparseMap::from_entries(
+            self.update_setters
+                .into_iter()
+                .map(|(id, (tid, idx))| {
+                    (
+                        id,
+                        member_def_id(db, self.file, &mut members, tid, idx, DefKind::Function),
+                    )
+                })
+                .collect(),
+        );
         let binding_types = SparseMap::from_entries(
             self.binding_types
                 .iter()
@@ -1840,6 +1861,10 @@ impl<'db> InferenceContext<'db> {
                 self.compound_assign_operators.into_iter().collect(),
             ),
             operator_resolutions,
+            update_setters,
+            java_property_calls: SparseSet::from_keys(
+                self.java_property_calls.into_iter().collect(),
+            ),
             lambda_receivers: SparseMap::from_entries(lambda_receivers),
             discarded_lambda_values: SparseSet::from_keys(discarded_lambda_values),
             converted_lambda_params,

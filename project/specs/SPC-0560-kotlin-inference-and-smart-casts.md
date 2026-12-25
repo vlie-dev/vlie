@@ -370,12 +370,15 @@ return the property's type with receiver arguments substituted.
   subject. The function is recorded at the operator expression in
   `call_resolutions`, as a named call's is; a call of a value keeps the
   value's declaration, and the `invoke` it reaches is recorded in
-  `operator_resolutions` (`SPC-0540`). `in` and `!in` are `Boolean`. The
-  subject of a `when` condition has the smart casts of the entries
-  before it. An operator that selects no one function is of an unknown
-  type. A lambda or callable reference that is the argument of `a[i]`,
-  `a + b`, the other arithmetic operators or a compound assignment
-  `a += b` waits for the receiving operand's type (`schedule_argument`,
+  `operator_resolutions` (`SPC-0540`). The value can be that of the
+  property of a Java getter (`REQ-9917`): `r.callback(1)` calls what
+  `getCallback()` returns, and the call is recorded as one of the
+  getter. `in` and `!in` are `Boolean`. The subject of a `when`
+  condition has the smart casts of the entries before it. An operator
+  that selects no one function is of an unknown type. A lambda or
+  callable reference that is the argument of `a[i]`, `a + b`, the other
+  arithmetic operators or a compound assignment `a += b` waits for the
+  receiving operand's type (`schedule_argument`,
   `PostStep::OperatorCallback`) and takes the parameter type of the
   convention's function as its expected type, as an argument of a named
   call does. For that type a compound assignment asks `plusAssign` first
@@ -425,10 +428,11 @@ return the property's type with receiver arguments substituted.
   `plusAssign` or writes back `a + b`. The value operator applies when
   its result, with the receiver's type arguments substituted, is
   assignable to `a`. When both apply, a target that can't be reassigned
-  (a `val`, a parameter, a call's result) takes the assignment operator
-  and any other target is ambiguous (`K06008`). An operand of an unknown
-  type records neither. Flow analysis reads the same selection, so an
-  ambiguous assignment writes nothing there.
+  (a `val`, a parameter, a call's result, the property of a Java getter
+  with no setter) takes the assignment operator and any other target is
+  ambiguous (`K06008`). An operand of an unknown type records neither.
+  Flow analysis reads the same selection, so an ambiguous assignment
+  writes nothing there.
 - **Indexed write-back**: `a[i] += v` and `a[i]++` read `get`, and `set`
   is selected with the type of the value operator's result, not with the
   type of `v` or of the element. An indexed target counts as one that
@@ -467,9 +471,10 @@ return the property's type with receiver arguments substituted.
   whether the value is called by its name, through a receiver or as
   `it`: in `it { it.size() }` with `it` a `((Box) -> Int) -> Unit`, the
   inner `it` is a `Box`. One of the call of a value of a class type
-  takes it from the class's `invoke` operator. An argument of a compiled
-  function's `vararg` parameter takes the array's element type, unless
-  it is a spread.
+  takes it from the class's `invoke` operator. One of the call of a
+  property that only a Java getter gives has no expected type. An
+  argument of a compiled function's `vararg` parameter takes the array's
+  element type, unless it is a spread.
 - **Callable references (`walk/func.rs`, `walk/callable_ref.rs`)**:
   `::f` finds a local, top-level or enclosing-class function by its
   simple name and is typed as its function type. `x::f` takes the
@@ -508,7 +513,13 @@ return the property's type with receiver arguments substituted.
   itself. An indexed target types its receiver and index alone, as it is
   a call of `set`. Every write that calls a setter, `=`, `++`, `--` and
   a compound assignment that writes back, checks that the setter is
-  visible (`K04003`).
+  visible (`K04003`). The property of a Java getter is written through
+  the setter paired with it, and one with none is read-only (`K21002`,
+  `SPC-0550`).
+- **Java `@NotNull T`**: Kotlin reads a parameter or result a Java class
+  declares as a `@NotNull` type variable of its own as `T & Any`, so a
+  receiver `Box<String?>` takes and gives a `String` there and a
+  `String?` for a bare `T` (`Candidate::from_declared`).
 - **Java library nullness (`member_parameters/java_enhancements.rs`)**:
   `java.util.Optional` never holds null, so `Optional.of` takes a
   non-null value, `ofNullable` takes a `T?` and gives an

@@ -10,6 +10,8 @@ use vlie_types::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 use crate::context::{InferenceContext, resolve_type_ref_impl};
 
 use super::entry::object_type;
+use super::extension_property::ImplicitProperty;
+use super::java_property::Getters;
 
 // ── Path resolution ──────────────────────────────────────────────────────
 
@@ -78,20 +80,6 @@ pub(super) fn resolve_value_path<'db>(
     name: &str,
 ) -> ResolvedName<'db> {
     value_candidate(ctx, &path_candidates(ctx, path_scope(ctx, expr_id), name))
-}
-
-/// The type of the Java getter a bare `name` at `expr` reads as a property of
-/// an implicit receiver, which comes before `found`, the declarations a
-/// lookup by name alone gives: `name` in a class that extends `Thread`.
-fn implicit_java_getter<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr: ExprId<'db>,
-    name: &str,
-    found: &[ResolvedName<'db>],
-) -> Option<InferTy<'db>> {
-    super::bare_call::receivers_before(ctx, expr, found)
-        .into_iter()
-        .find_map(|receiver| super::call::java_getter_as_property(ctx, expr, receiver, name))
 }
 
 /// The class or interface bound a type variable `name` selects its member
@@ -175,14 +163,15 @@ pub(super) fn infer_path<'db>(
             Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
         )
     {
-        if let Some((resolved, ty)) =
-            super::extension_property::before(ctx, expr_id, name, &candidates)
-        {
-            ctx.in_progress.path_resolutions.insert(expr_id, resolved);
-            return InferTy::Resolved(ty);
-        }
-        if let Some(ty) = implicit_java_getter(ctx, expr_id, name, &candidates) {
-            return ty;
+        match super::extension_property::before(ctx, expr_id, name, &candidates) {
+            Some(ImplicitProperty::Declared(resolved, ty)) => {
+                ctx.in_progress.path_resolutions.insert(expr_id, resolved);
+                return InferTy::Resolved(ty);
+            }
+            Some(ImplicitProperty::Java(property)) => {
+                return super::java_property::read(ctx, expr_id, *property);
+            }
+            None => {}
         }
     }
 
@@ -1200,7 +1189,7 @@ pub(super) fn kotlin_member_denied<'db>(
     member_index: u32,
 ) -> bool {
     let Some((visibility, _)) = member_visibility_and_name(ctx, owner, member_index) else {
-        return false;
+        return java_class_file_member_denied(ctx, owner, member_index);
     };
     if visibility != vlie_def::Visibility::Private
         || ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
@@ -1212,6 +1201,40 @@ pub(super) fn kotlin_member_denied<'db>(
         .any(|(class, _)| {
             class == owner || vlie_def::companion_type_id(ctx.db, class) == Some(owner)
         })
+}
+
+/// Whether the Kotlin body under inference can't access member
+/// `member_index` of `owner`, a class file javac compiled, whose access flags
+/// are those Kotlin reads. A Kotlin class file's are not: they leave out what
+/// only its metadata says.
+fn java_class_file_member_denied<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    use vlie_def::Visibility;
+    if !matches!(owner.origin(ctx.db), DeclOrigin::Bytecode)
+        || !super::call::owner_is_java(ctx, owner)
+    {
+        return false;
+    }
+    let Some(member) = ctx.type_decl(owner).member(ctx.db, member_index) else {
+        return false;
+    };
+    match member.visibility {
+        Visibility::Private => true,
+        Visibility::PackagePrivate => !in_package_of(ctx, owner),
+        Visibility::Protected => {
+            !in_package_of(ctx, owner)
+                && kotlin_class_access_denied(ctx, owner, Visibility::Protected)
+        }
+        Visibility::Internal | Visibility::Public => false,
+    }
+}
+
+/// Whether the file under inference is in the package of `owner`.
+fn in_package_of<'db>(ctx: &InferenceContext<'db>, owner: TypeId<'db>) -> bool {
+    owner.fqn(ctx.db).package.as_str() == super::call::from_package(ctx)
 }
 
 /// Whether the Kotlin body under inference can't reach the source member
@@ -1305,6 +1328,14 @@ fn access_denied<'db>(
         && (visibility == vlie_def::Visibility::Private
             || visibility == vlie_def::Visibility::Protected && !constructor)
     {
+        // Java's `protected` includes the package (JLS 6.6.2), and Kotlin
+        // reads it so.
+        if visibility == vlie_def::Visibility::Protected
+            && super::call::owner_is_java(ctx, owner)
+            && in_package_of(ctx, owner)
+        {
+            return false;
+        }
         return kotlin_class_access_denied(ctx, owner, visibility);
     }
     let from_file = ctx.func.file(ctx.db);
@@ -3710,7 +3741,7 @@ pub(super) fn lookup_field_in_type<'db>(
         }
         _ => {
             // A method is no field: a Kotlin read `al.isEmpty` of a classpath
-            // `isEmpty()` is a getter read, which `java_getter_as_property`
+            // `isEmpty()` is a getter read, which `java_property::find`
             // decides by kotlinc's rules (REQ-9917).
             let decl = ctx.type_decl(tid);
             return decl
@@ -4055,10 +4086,10 @@ pub(super) fn infer_field_access<'db>(
                 &InferTy::Resolved(bound),
                 field_name,
             );
-            if matches!(
-                ctx.in_progress.field_resolutions.get(expr_id),
-                Some(Some(_))
-            ) {
+            let resolved = |found: Option<&Option<_>>| matches!(found, Some(Some(_)));
+            if resolved(ctx.in_progress.field_resolutions.get(expr_id))
+                || resolved(ctx.in_progress.call_resolutions.get(expr_id))
+            {
                 return ty;
             }
             ctx.in_progress.diagnostics.truncate(before);
@@ -4178,17 +4209,29 @@ pub(super) fn infer_field_access<'db>(
         return InferTy::Resolved(object_type(ctx.db, ctx.view));
     };
 
-    if !super::flow::is_java(ctx)
-        && kotlin_property_hidden(ctx, receiver_t, field_name)
-        && let Some(ty) = super::extension_property::infer_access(
+    // A field or property the code can't access yields to the property of a
+    // Java getter it can, and then to an extension (REQ-9917).
+    if !super::flow::is_java(ctx) && kotlin_property_hidden(ctx, receiver_t, field_name) {
+        if !ctx.in_progress.is_type_name(receiver_expr)
+            && let Some(property) = super::java_property::find(
+                ctx,
+                expr_id,
+                receiver_t,
+                field_name,
+                Getters::Accessible,
+            )
+        {
+            return super::java_property::read(ctx, expr_id, property);
+        }
+        if let Some(ty) = super::extension_property::infer_access(
             ctx,
             expr_id,
             receiver_expr,
             receiver_t,
             field_name,
-        )
-    {
-        return ty;
+        ) {
+            return ty;
+        }
     }
 
     if let Some(field) = select_field(ctx, receiver_t, field_name) {
@@ -4286,9 +4329,10 @@ pub(super) fn infer_field_access<'db>(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
     ) && !ctx.in_progress.is_type_name(receiver_expr)
-        && let Some(ty) = super::call::java_getter_as_property(ctx, expr_id, receiver_t, field_name)
+        && let Some(property) =
+            super::java_property::find(ctx, expr_id, receiver_t, field_name, Getters::Any)
     {
-        return ty;
+        return super::java_property::read(ctx, expr_id, property);
     }
 
     // A `.Name` selection where `Name` is an **enum constant** of the owner enum

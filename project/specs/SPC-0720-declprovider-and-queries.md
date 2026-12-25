@@ -366,8 +366,9 @@ Alongside `jvm_projection.rs`, `crates/vlie-def/src/jvm_names.rs`
 computes the JVM names under which Java code sees Kotlin declarations
 (`JvmName`, `JvmNameKind`, `Container`, `facade_class`, `property`,
 `function`, `class`, and `library_property`) and maps Java accessor
-names back to Kotlin property names (`kotlin_property_of_java_accessor`,
-`kotlin_property_of_java_getter`):
+names back to Kotlin property names (`kotlin_property_of_java_getter`,
+`kotlin_properties_of_java_setter`), and a getter to its setter
+(`setter_of_java_getter`):
 
 - **Design rationale:** JVM names are projected from source `ItemTree`s
   and bytecode `@Metadata` rather than indexing compiled workspace

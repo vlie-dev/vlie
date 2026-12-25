@@ -98,8 +98,21 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   (`lookup_method_in_type`, `lookup_method_in_type_direct`), constructor
   diagnosis (`diagnose_constructor_call`), diamond candidate
   construction and solving (`diamond_constructor_candidates`,
-  `solve_diamond`), and Java-getter-as-Kotlin-property lookup
-  (`java_getter_as_property`).
+  `solve_diamond`).
+- **`walk/java_property.rs`**: Finds the property Kotlin makes of a Java
+  getter (`find`), types its read as a call of the getter (`read`),
+  records a call of its value (`call_value`), and pairs the getter with
+  its setter (`JavaProperty::setter`). `JavaProperty` keeps the selected
+  getter's candidate, and its type, its resolution, the setter paired
+  with it and the implicit-return edge of a Kotlin override (`SPC-1610`)
+  all come from that one candidate. A getter the code can access comes
+  before a hidden one of the same property.
+- **`walk/invoke.rs`**: Types a Kotlin call of a value. In a bare call
+  the property of a receiver's Java getter whose value is a function, or
+  has an `invoke` that takes the arguments, comes before a function
+  declared further out than the receiver. A value that needs an
+  extension `invoke` comes after every function that takes the
+  arguments.
 - **`walk/overload.rs`**: Implements Java phased applicability
   (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5
   specificity (`more_specific`, `most_specific`),
@@ -359,12 +372,36 @@ candidate.
   dereference (`J08003`), Java array `.length` (including `J04004`),
   package-qualified static prefixes, Kotlin multi-file facades,
   inherited fields via `parameterized_supertypes`, and Java `getX`/`isX`
-  getters read as Kotlin properties (`java_getter_as_property`,
-  REQ-9917). A Kotlin package-qualified selection can resolve to a
+  getters read as Kotlin properties (`java_property::find`, REQ-9917).
+  In Kotlin, a field or property the code can't access yields to the
+  property of a getter it can access, then to an extension property.
+  When neither exists, the access resolves to the member, and one
+  declared in source is reported (`K04002`). A private member of a Java
+  class file is inaccessible, and so are a package-private one of
+  another package and a `protected` one outside its package and
+  subclasses. A Kotlin package-qualified selection can resolve to a
   non-extension property declared in workspace source. A value or type
   with the leading segment's name hides the package. Inference records
   the declaring file facade and member index for the property and uses
   its type from the declaring file.
+- **Writes to the property of a Java getter (`walk/setter_access.rs`,
+  `walk/java_property.rs`)**: A write to the property calls the setter
+  named after the getter, `setName` for `getName` and `setOpen` for
+  `isOpen` (REQ-9971). The setter is an instance method with one
+  parameter that is no `vararg` and no type parameters of its own, and
+  may return any type. Its parameter has the getter's type. A type whose
+  nullness Java leaves open matches either nullness, at any depth, and a
+  `@NotNull` type doesn't match a `@Nullable` one, so a primitive
+  doesn't match its `@Nullable` box. A parameter of a supertype of the
+  getter's type also pairs where a supertype of the receiver pairs the
+  accessors these override. `=` records the setter as the target's call
+  resolution. `++`, `--` and a compound assignment that writes back keep
+  the getter there and record the setter in
+  `InferenceExtras::update_setters`. A property with no such setter is
+  read-only (`K21002`), unless a supertype doesn't resolve, and one
+  whose setter the code can't access is reported (`K04003`) unless the
+  getter is hidden too, which the read of the property reports
+  (`K04002`).
 - **Lexical nested-type resolution (JLS §6.5.5)**:
   `resolve_type_ref_with_owner` and `resolve_type_ref_with_type_params`
   search the declaring class's nested types and lexically enclosing
@@ -653,15 +690,21 @@ compiled declarations.
   accepting the receiver as the first written argument. The scope
   resolver includes source declarations and classpath facades in the
   corresponding package levels. The argument-applicability predicate
-  allows a level with no applicable candidate to fall through.
-  Constructors of a classifier participate in the call lookup alongside
-  callable declarations of its name, including package-qualified calls,
-  local classifiers, and nested classifiers declared or inherited by an
-  enclosing class. Kotlin annotation classes are constructible,
-  including the implicit zero-argument constructor of an annotation
-  without an explicit primary constructor.
+  allows a level with no applicable candidate to fall through. The value
+  of a Java getter's property on an implicit receiver competes with the
+  level `callees` selects, functions and constructors alike
+  (`invoke::bare_java_property_call`). Constructors of a classifier
+  participate in the call lookup alongside callable declarations of its
+  name, including package-qualified calls, local classifiers, and nested
+  classifiers declared or inherited by an enclosing class. Kotlin
+  annotation classes are constructible, including the implicit
+  zero-argument constructor of an annotation without an explicit primary
+  constructor.
 - An explicit receiver's own and inherited members form one level
-  (`receiver_members`). Extensions in scope supply successive levels;
+  (`receiver_members`), which drops an overridden supertype method
+  whatever nullness either writes. A parameter of a primitive and one of
+  its box are two methods where Java declares both, and so are Kotlin's
+  `Int` and `Int?`. Extensions in scope supply successive levels;
   `extensions_in_scope_matching` filters by actual receiver and argument
   applicability before accepting a level. When no extension applies but
   the applicability search encountered a receiver-compatible

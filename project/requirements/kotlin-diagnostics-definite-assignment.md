@@ -43,7 +43,7 @@ K10001 under the cycle rule in REQ-6051 MUST be excluded from K21001.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ParamReassigned.kt,
@@ -61,11 +61,14 @@ K10001 under the cycle rule in REQ-6051 MUST be excluded from K21001.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadCodeAfterFinally.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/DeadLoop.kt,
   crates/vlie-cfg/tests/cfg.rs,
-  tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/InitBlockPropertyParameterMeansThePropertyIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyWithoutSetter.kt]
 
 When Kotlin code writes to a val that is already definitely assigned, or
 writes to any parameter, the flow analysis MUST report K21002
-ValReassignment. A write after a jump retains the facts at the jump.
+ValReassignment. A write after a jump retains the facts at the jump. The
+type inference MUST report K21002 for a write to the property of a Java
+getter that has no setter (REQ-9971).
 
 ## REQ-6603
 

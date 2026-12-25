@@ -10,7 +10,7 @@ import { mkdtempSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { build } from "esbuild";
-import { downloadAndUnzipVSCode } from "@vscode/test-electron";
+import { downloadVSCode } from "./download-vscode.ts";
 
 const root = resolve(import.meta.dirname, "..");
 execFileSync("npm", ["run", "-s", "build"], { cwd: root, stdio: "inherit" });
@@ -37,7 +37,7 @@ await build({
   outExtension: { ".js": ".cjs" },
 });
 
-const executable = await downloadAndUnzipVSCode("1.91.0");
+const executable = await downloadVSCode();
 for (const [suite, file] of Object.entries(suites)) {
   const scratch = mkdtempSync(join(tmpdir(), `vlie-integration-${suite}-`));
   const workspace = join(scratch, "workspace");

@@ -245,7 +245,9 @@ impl PerFileIndex for UsageIndex {
     /// 13 includes the calls of `for`, `by`, destructuring and `invoke`.
     /// 14 includes resolved Kotlin constructor calls, including implicit calls.
     /// 15 uses canonical JVM and metadata usage keys.
-    const FORMAT_VERSION: u32 = 15;
+    /// 16 includes the Kotlin writes that call a Java setter, and the names
+    /// after `?.`.
+    const FORMAT_VERSION: u32 = 16;
     const NEEDS_CURRENT_CHECK: bool = true;
     /// Each compilation resolves a shared source against its own classpath.
     const PER_COMPILATION: bool = true;

@@ -37,7 +37,7 @@ file-facade references, and serving LSP `textDocument/prepareRename` and
 `textDocument/rename`.
 
 Transaction construction, edit validation, and LSP `WorkspaceEdit`
-encoding are specified in `SPC-0350`. Cursor resolution (`symbol_at`)
+encoding are specified in `SPC-0350`. Cursor resolution (`symbols_at`)
 and cross-language reference collection (`find_references`, `Spellings`)
 are specified in `SPC-0280` and `SPC-0290`. File-move-triggered
 refactoring (`workspace/willRenameFiles`) reuses `rename` and
@@ -104,7 +104,7 @@ variant.
 
 ```mermaid
 flowchart LR
- A["renamable (named_symbol_at + guards)"] --> B["is_identifier (declaring language)"]
+ A["renamable (named_symbols_at + guards)"] --> B["is_identifier (declaring language)"]
  B --> C["conflict (declaration scope)"]
  C --> D["Collect ranges (refs + record/override/ctor + file rename)"]
  D --> E["shadowing (reference scopes)"]
@@ -114,12 +114,24 @@ flowchart LR
 
 1. **Resolve and check eligibility (`renamable`)**:
 
-- Resolves the symbol of the name at `offset` via
-  `navigation::named_symbol_at` (`SPC-0280`), so the end of `a` in `a+b`
-  renames `a`. An operator that touches no name has none to edit, and is
-  refused as the function it calls is. Only `DefKind::Local`, `Type`,
-  `Function`, `Field`, `Property`, and `Constructor` are accepted; other
-  kinds (such as packages) return `RenameError::NoSymbol`.
+- Resolves the symbols of the name at `offset` via
+  `navigation::named_symbols_at` (`SPC-0280`), so the end of `a` in
+  `a+b` renames `a`, and checks each. An operator that touches no name
+  has none to edit, and is refused as the function it calls is. Only
+  `DefKind::Local`, `Type`, `Function`, `Field`, `Property`, and
+  `Constructor` are accepted; other kinds (such as packages) return
+  `RenameError::NoSymbol`.
+- Renames both accessors when the name is the target of a Kotlin `++`,
+  `--` or compound assignment to the property of a Java getter, which
+  needs both (`REQ-9971`). `new_name` is the getter's, which
+  `prepareRename` shows, and the setter takes the name paired with it:
+  `getCount` renames `getSize` to `getCount`, `setSize` to `setCount`
+  and `size` to `count`. A name that is no getter's is refused. The
+  getter decides the property's new name in every use of either
+  accessor. Where a Kotlin property overrides both accessors, the
+  override family of the getter holds the setter, and the two are
+  renamed as one family. A rename that starts anywhere else changes one
+  accessor and its override family.
 - Rejects library declarations, members and nested types synthesized by
   Java plugins, and declarations (including locals) in generated source
   with `NotRenamable` (`REQ-1450`). Source is generated as
@@ -215,8 +227,17 @@ flowchart LR
   `val` overridden by a `var`, uses each range’s resolved member
   retained by the reference search, including Kotlin short template
   entries.
-- Inspects each range's current source text and syntax context
-  (`UseSite::of`: `Java`, `KotlinPropertyRead`, or `Kotlin`).
+- Gives a use by property syntax of any accessor in a mixed family the
+  new name of the Kotlin property, so renaming Kotlin `isOpen` to `shut`
+  turns both a read and a write of `j.isOpen` into `j.shut`.
+- Inspects each range's current source text and use
+  (`spelling::use_site`: `Java`, `KotlinProperty`, or `Kotlin`). Syntax
+  tells a callee (`UseSite::of`), and
+  `FileReferences::is_property_callee`, from inference, whether the
+  callee names a method or a Java getter's property whose value the call
+  takes. `isCallback` spells both: renaming it to `getHandler` turns
+  `j.isCallback(1)` into `j.handler(1)` and `j.isCallback()` into
+  `j.getHandler()`.
 - Rewrites declaration-language uses to `new_name`.
 - In files with declarations or semantic uses, rename replaces whole
   words in documentation and string text, including template parts and
@@ -233,11 +254,15 @@ flowchart LR
   `Setter`), e.g. renaming Kotlin `var size` to `count` turns Java
   `getSize` into `getCount` and `setSize(1)` into `setCount(1)`, and
   renaming `isOpen` to `shut` turns Java `isOpen` into `getShut`.
-- For Kotlin property-syntax reads of a Java getter
-  (`UseSite::KotlinPropertyRead`, i.e., neither a call callee nor a
-  callable reference): rewrites to the derived Kotlin property name of
-  the new getter, or fails with `NotRenamable` if `new_name` is not a
-  valid getter name.
+- For Kotlin property-syntax uses of a Java accessor
+  (`UseSite::KotlinProperty`, i.e., a name read or written, or the
+  callee of a call of the property's value, and no method callee or
+  callable reference): rewrites to the Kotlin property name of the new
+  accessor, or fails with `NotRenamable` if `new_name` is not a name of
+  the same kind, a getter's or a setter's. Renaming `setName` to
+  `setTitle` turns `r.name = v` into `r.title = v` (`REQ-9971`), and
+  renaming `setOpen` to `setShut` turns `r.isOpen = v` into
+  `r.isShut = v`.
 - If any referenced `FileId` is missing from the workspace, fails with
   `RenameError::Edit(TransactionError::MissingFile(file))` rather than
   emitting a partial edit.
@@ -278,13 +303,13 @@ flowchart LR
 
 ## Failure paths
 
-| `RenameError` variant           | Condition                                                                                                                                                                                                                                                                                                                                               |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NoSymbol`                      | No renamable symbol (or unsupported `DefKind` such as a package) at the cursor                                                                                                                                                                                                                                                                          |
-| `NotRenamable { reason }`       | Library declaration (`REQ-1450`), reserved `main` / `toString` method (`REQ-1454`), member overriding a library member, function a Kotlin operator calls (`REQ-9929`), Java getter read by Kotlin as a property renamed to a non-getter name, or mixed-family accessor renamed to a name that does not project back from a Kotlin property (`REQ-9916`) |
-| `InvalidName(SmolStr)`          | `new_name` is not a valid unquoted identifier or is a hard keyword in the declaring language (`REQ-1451`)                                                                                                                                                                                                                                               |
-| `Conflict { conflicting_with }` | Colliding declaration in the target scope or shadowing collision at a reference site (`REQ-1452`)                                                                                                                                                                                                                                                       |
-| `Edit(TransactionError)`        | Missing file during edit assembly or transaction validation failure (`SPC-0350`)                                                                                                                                                                                                                                                                        |
+| `RenameError` variant           | Condition                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NoSymbol`                      | No renamable symbol (or unsupported `DefKind` such as a package) at the cursor                                                                                                                                                                                                                                                                                                      |
+| `NotRenamable { reason }`       | Library declaration (`REQ-1450`), reserved `main` / `toString` method (`REQ-1454`), member overriding a library member, function a Kotlin operator calls (`REQ-9929`), Java accessor used by Kotlin as a property renamed to a name that isn't the same kind of accessor, or mixed-family accessor renamed to a name that does not project back from a Kotlin property (`REQ-9916`) |
+| `InvalidName(SmolStr)`          | `new_name` is not a valid unquoted identifier or is a hard keyword in the declaring language (`REQ-1451`)                                                                                                                                                                                                                                                                           |
+| `Conflict { conflicting_with }` | Colliding declaration in the target scope or shadowing collision at a reference site (`REQ-1452`)                                                                                                                                                                                                                                                                                   |
+| `Edit(TransactionError)`        | Missing file during edit assembly or transaction validation failure (`SPC-0350`)                                                                                                                                                                                                                                                                                                    |
 
 Salsa cancellation unwinds out of `prepare_rename` and `rename` to the
 LSP executor and is not represented in `RenameError`.

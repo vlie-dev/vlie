@@ -35,21 +35,22 @@ type.
   `kotlin-stdlib` JAR.
 - **Nullability hand-off**: A mismatch caused purely by nullability
   belongs to theme `12` Nullability (`K12001`, `K12002`) or theme `46`
-  Nullness (`K46001` for Java platform-type coercion). `K08001` skips
-  mismatches whose non-null forms are assignable — rather than reporting
-  all assignability failures under one code like `kotlinc`'s
-  `TYPE_MISMATCH` family — so nullability quick fixes (`?.`, `!!`, null
-  guards) attach to the dedicated theme-12 nullability diagnostics
-  without double-reporting `K08001` on the same root cause. As a
-  consequence, `K08001` performs a second assignability check on the
-  non-null forms before emitting, and Vlie does not map 1:1 onto
-  `kotlinc`'s `TYPE_MISMATCH` (nullability-only mismatches produce a
-  theme-12 diagnostic on that line instead of `K08001`). This split
-  holds unless nullability quick fixes move to key on `K08001` with a
-  nullability flag instead of a separate theme-12 code, or a mismatch
-  whose non-null forms are assignable differs in more than nullability
-  (such as generic type-argument variance), causing the skip to hide a
-  real `K08001`.
+  Nullness (`K46001` for Java platform-type coercion). A platform type
+  of a class the declared type doesn't take, `String!` for `Int`, is a
+  `K08001` mismatch and no coercion. `K08001` skips mismatches whose
+  non-null forms are assignable — rather than reporting all
+  assignability failures under one code like `kotlinc`'s `TYPE_MISMATCH`
+  family — so nullability quick fixes (`?.`, `!!`, null guards) attach
+  to the dedicated theme-12 nullability diagnostics without
+  double-reporting `K08001` on the same root cause. As a consequence,
+  `K08001` performs a second assignability check on the non-null forms
+  before emitting, and Vlie does not map 1:1 onto `kotlinc`'s
+  `TYPE_MISMATCH` (nullability-only mismatches produce a theme-12
+  diagnostic on that line instead of `K08001`). This split holds unless
+  nullability quick fixes move to key on `K08001` with a nullability
+  flag instead of a separate theme-12 code, or a mismatch whose non-null
+  forms are assignable differs in more than nullability (such as generic
+  type-argument variance), causing the skip to hide a real `K08001`.
 
 ## Behaviour
 
