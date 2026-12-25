@@ -78,6 +78,9 @@ behavior and coverage.
 
 ## Try it
 
+To use Vlie from a coding agent, install it, then
+[connect the agent by hand](skills/README.md).
+
 Install the release for your host on Linux or macOS with:
 
 ```sh
