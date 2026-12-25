@@ -52,9 +52,17 @@ groups. A color scheme or your own `:highlight` overrides the links.
 
   @lsp.type.label        @label        a statement or Kotlin label
   @lsp.mod.smartCast     Special       a use that a smart cast narrows
-  @lsp.mod.mutable       Underlined    a use of a `var` local
+  @lsp.mod.mutable       @markup.underline
+                                       a `var` or a reassigned Java local
+  @lsp.mod.extension     @function.macro
+                                       a Kotlin extension
+  @lsp.mod.nullable      @markup.italic
+                                       a use of a nullable value
+  @lsp.mod.platformType  @markup.italic
+                                       a use of a Java platform value
 
-Each also has its `@lsp.typemod.<type>.<modifier>` group.
+Each also has a `@lsp.typemod.<type>.<modifier>` group for every token type
+that carries it, such as `@lsp.typemod.variable.mutable`.
 
 ==============================================================================
 TREE-SITTER                                                  *vlie-treesitter*

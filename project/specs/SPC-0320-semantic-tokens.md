@@ -2,7 +2,7 @@
 id: SPC-0320
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1380,
@@ -17,6 +17,7 @@ states:
     REQ-9943,
     REQ-9946,
     REQ-8546,
+    REQ-8547,
   ]
 ---
 
@@ -62,42 +63,45 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 `"range": true`, and the legend from `vlie_service::TOKEN_TYPES` and
 `vlie_service::TOKEN_MODIFIERS`:
 
-| Index | Token type      | Current use                                                                 |
-| ----- | --------------- | --------------------------------------------------------------------------- |
-| 0     | `namespace`     | Package segments and Java module declarations                               |
-| 1     | `type`          | Type aliases and fallback types                                             |
-| 2     | `class`         | Classes, records, objects, value classes, constructor call sites            |
-| 3     | `enum`          | Enum classes                                                                |
-| 4     | `interface`     | Interfaces and Kotlin `fun interface`                                       |
-| 5     | `typeParameter` | Type parameter declarations and matching single-segment type references     |
-| 6     | `parameter`     | Method, function, and lambda parameters                                     |
-| 7     | `variable`      | Local variables, Kotlin `for` loop variables, destructured locals           |
-| 8     | `property`      | Java fields and Kotlin properties                                           |
-| 9     | `enumMember`    | Enum constants / entries                                                    |
-| 10    | `function`      | Top-level Kotlin functions (`is_kotlin_file_facade`)                        |
-| 11    | `method`        | Instance/static methods and constructor declarations                        |
-| 12    | `keyword`       | Keywords, `true`/`false`/`null`, Kotlin modifier-list identifiers           |
-| 13    | `comment`       | Line, block, and doc comments                                               |
-| 14    | `string`        | String, character, and string-template literal tokens                       |
-| 15    | `number`        | Numeric literals                                                            |
-| 16    | `operator`      | Declared in legend; not emitted                                             |
-| 17    | `decorator`     | Annotation `@` tokens, annotation names, annotation declarations            |
-| 18    | `label`         | Java statement labels and Kotlin labels (`loop@`, `break@loop`, `REQ-9879`) |
+| Index | Token type      | Current use                                                                 | Source fact                                           |
+| ----- | --------------- | --------------------------------------------------------------------------- | ----------------------------------------------------- |
+| 0     | `namespace`     | Package segments and Java module declarations                               | The tree; `DefKind::Package`                          |
+| 1     | `type`          | Type aliases                                                                | The outline; the resolved declaration's kind          |
+| 2     | `class`         | Classes, records, objects, value classes, constructor call sites            | The outline; `TypeDecl` kind                          |
+| 3     | `enum`          | Enum classes                                                                | The outline; `TypeDecl` kind                          |
+| 4     | `interface`     | Interfaces and Kotlin `fun interface`                                       | The outline; `TypeDecl` kind                          |
+| 5     | `typeParameter` | Type parameter declarations and matching single-segment type references     | The tree; `DefKind::TypeParam`                        |
+| 6     | `parameter`     | Method, function and lambda parameters                                      | The tree; the body's binding                          |
+| 7     | `variable`      | Local variables, Kotlin `for` loop variables, destructured locals           | The tree; the body's binding                          |
+| 8     | `property`      | Java fields and Kotlin properties                                           | The outline; the member's kind                        |
+| 9     | `enumMember`    | Enum constants and entries                                                  | The outline; the member's kind                        |
+| 10    | `function`      | Top-level and local Kotlin functions                                        | The member of a file facade; a local function binding |
+| 11    | `method`        | Instance and static methods, constructor declarations                       | The outline; the member's kind                        |
+| 12    | `keyword`       | Keywords, `true`/`false`/`null`, Kotlin modifier-list identifiers           | The tree                                              |
+| 13    | `comment`       | Line, block and doc comments                                                | The tree                                              |
+| 14    | `string`        | String, character and string-template literal tokens                        | The tree                                              |
+| 15    | `number`        | Numeric literals                                                            | The tree                                              |
+| 16    | `operator`      | The operators of Kotlin calls by convention                                 | An operator reference of `file_references`            |
+| 17    | `decorator`     | Annotation `@` tokens, annotation names, annotation declarations            | The tree; `TypeDecl` kind                             |
+| 18    | `label`         | Java statement labels and Kotlin labels (`loop@`, `break@loop`, `REQ-9879`) | The tree                                              |
 
-| Bit | Modifier         | Current use                                                                                                                                                                |
-| --- | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0   | `declaration`    | Declaration sites (outline symbols, parameters, locals, type parameters)                                                                                                   |
-| 1   | `definition`     | Declared in legend; not emitted                                                                                                                                            |
-| 2   | `readonly`       | `final` / `const` fields, non-`var` properties, enum constants, Java `final` or effectively final locals/parameters, Kotlin `val` / `for`-loop / destructured `val` locals |
-| 3   | `static`         | `static` members, `object`/`companion object` types and their members, enum constants                                                                                      |
-| 4   | `deprecated`     | Declarations and member references annotated `@Deprecated`                                                                                                                 |
-| 5   | `abstract`       | `abstract` / `sealed` types and `abstract` members at reference sites                                                                                                      |
-| 6   | `async`          | Kotlin `suspend` functions at reference sites                                                                                                                              |
-| 7   | `modification`   | Write references (`ReferenceKind::Write` from `file_references`)                                                                                                           |
-| 8   | `documentation`  | `DOC_COMMENT` tokens                                                                                                                                                       |
-| 9   | `defaultLibrary` | Non-source declarations in `java.*`, `javax.*`, or `kotlin.*` packages                                                                                                     |
-| 10  | `smartCast`      | A Kotlin name use that a smart cast narrows at that use (`REQ-9946`)                                                                                                       |
-| 11  | `mutable`        | Uses of a Kotlin `var` local (`REQ-9946`)                                                                                                                                  |
+| Bit | Modifier         | Current use                                                                                                                                                                  | Source fact                                                       |
+| --- | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 0   | `declaration`    | Declaration sites                                                                                                                                                            | The outline, the body's bindings, the tree                        |
+| 1   | `definition`     | A declaration that is its definition too: every one but an abstract, interface, `native`, `external` or `expect` function or property without a body, value or accessor body | The declaration's syntax                                          |
+| 2   | `readonly`       | `final` and `const` fields, `val` properties and locals, enum constants, final or effectively final Java locals and parameters, Kotlin parameters                            | The member or binding declaration; `not_effectively_final_locals` |
+| 3   | `static`         | `static` members, `object` and companion types and members, top-level Kotlin declarations, enum constants                                                                    | The member's modifiers and its owner's kind                       |
+| 4   | `deprecated`     | Types and members annotated `@Deprecated`, at declarations and references                                                                                                    | The declaration's annotations                                     |
+| 5   | `abstract`       | `abstract` and `sealed` types, `abstract` members                                                                                                                            | The declaration's modifiers                                       |
+| 6   | `async`          | Kotlin `suspend` functions                                                                                                                                                   | The declaration's modifiers                                       |
+| 7   | `modification`   | Writes                                                                                                                                                                       | `ReferenceKind::Write`                                            |
+| 8   | `documentation`  | Doc comments                                                                                                                                                                 | `DOC_COMMENT` tokens                                              |
+| 9   | `defaultLibrary` | Non-source declarations in `java.*`, `javax.*` or `kotlin.*`                                                                                                                 | The declaration's origin and package                              |
+| 10  | `smartCast`      | A Kotlin use that a smart cast narrows (`REQ-9946`)                                                                                                                          | `InferenceResult::smart_casts`                                    |
+| 11  | `mutable`        | A Kotlin `var` (local or property), a Java local or parameter that is reassigned, at declarations and uses (`REQ-9946`)                                                      | The declaration; `not_effectively_final_locals`                   |
+| 12  | `extension`      | A Kotlin extension function or property                                                                                                                                      | The declaration's receiver type                                   |
+| 13  | `nullable`       | A Kotlin use whose value, or whose call's result, has a nullable type where it stands                                                                                        | The inferred expression type                                      |
+| 14  | `platformType`   | A Kotlin use whose value, or whose call's result, has a Java platform type                                                                                                   | The inferred expression type                                      |
 
 ### Two-pass classification pipeline
 
@@ -105,11 +109,11 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 flowchart TD
  DOC["SyntaxDocument (Workspace or Library)"] --> LEX["Pass 1: lexical over CST tokens"]
  LEX --> LIB{"Library document?"}
- LIB -- "yes" --> OUTL["document_symbols outline (DECLARATION + DEPRECATED)"]
+ LIB -- "yes" --> OUTL["document_symbols outline (DECLARATION, DEFINITION, DEPRECATED)"]
  LIB -- "workspace below FullyParsed" --> SORT
- LIB -- "workspace at FullyParsed or above" --> SYM["Pass 2a: file_symbols outline (DECLARATION + DEPRECATED)"]
+ LIB -- "workspace at FullyParsed or above" --> SYM["Pass 2a: file_symbols outline (DECLARATION, DEFINITION, DEPRECATED, def_class modifiers)"]
  SYM -- "FullyParsed" --> SORT
- SYM -- "FullSemantic" --> REF["Pass 2b: file_references + def_class (adds MODIFICATION on writes)"]
+ SYM -- "FullSemantic" --> REF["Pass 2b: file_references + def_class, locals, operators, smart casts, nullness"]
  OUTL --> SORT["Sort by range + dedup overlapping ranges"]
  REF --> SORT
  SORT --> ENC["vlie-lsp: encode 5-tuples / range split / SemanticCache delta"]
@@ -144,56 +148,76 @@ semantic facts refine identifiers after indexing.
    Java/Kotlin labels (`Label`, `REQ-9879`), package segments
    (`Namespace`), type parameter declarations and matching
    single-segment type references (`TypeParameter`), parameters
-   (`Parameter`), Kotlin `for`-loop variables (`Variable` +
-   `DECLARATION | READONLY`), Kotlin local `val`/`var` and destructured
-   locals (`Variable` + `DECLARATION` + `READONLY` for `val`), and Java
-   local `DECLARATOR` names (`Variable` + `DECLARATION`).
+   (`Parameter`), Kotlin `for`-loop variables (`Variable` + `READONLY`),
+   Kotlin local `val`/`var` and destructured locals (`Variable`, +
+   `READONLY` for `val`), and Java local `DECLARATOR` names
+   (`Variable`). Each of these declarations also takes `DECLARATION` and
+   `DEFINITION`.
 2. **Library documents**: `SyntaxDocument::Library` skips body analysis,
    overlays outline declarations from `document_symbols(db, document)`
-   with `DECLARATION` (and `DEPRECATED` when flagged), and returns the
-   sorted tokens.
+   with `DECLARATION`, `DEFINITION` where the declaration has its body,
+   and `DEPRECATED` when flagged, and returns the sorted tokens.
 3. **Pass 2 — Semantic (workspace files)**:
 
 - **Outline declarations**: at `FullyParsed` and above, overlays
   `file_symbols(db, file)` with `symbol_class(symbol.kind)`,
-  `DECLARATION`, and `DEPRECATED`.
-- **Java local readonly (`REQ-9943`)**: a Java local or parameter is
-  `readonly` when it is declared `final` (a multi-`catch` parameter is
-  implicitly) or is effectively final (JLS 4.12.4).
+  `DECLARATION`, `DEFINITION` where the declaration has its body, and
+  `DEPRECATED`. Each declared name then takes the modifiers `def_class`
+  gives its uses (`declarations::modifiers`, which finds every name in
+  one walk, `declared_names`), each declarator of a Java field among
+  them. `DEFINITION` and `async` read the declaration's own modifier
+  keywords, not an annotation's arguments. A script has no file facade,
+  so its top-level declarations take `readonly`, `mutable`, `async` and
+  `extension` from what they write, and a use of one is not classified.
+  Names in a script's top-level statements are not resolved
+  (`SPC-0215`). A library document's outline carries `DECLARATION`,
+  `DEFINITION` and `DEPRECATED` only.
+- **Locals (`REQ-9943`, `REQ-9946`)**: at `FullSemantic`,
+  `locals::declarations` walks every body of the file and gives each
+  named local's declaration (locals of a declarator, parameters, lambda
+  parameters, `for` variables, `catch`, resource and pattern variables,
+  Kotlin local functions) `DECLARATION`, `DEFINITION` and what its uses
+  carry. A local is `readonly` or else `mutable`: a Kotlin one as it is
+  declared, a Java one when it is declared `final` or is effectively
+  final (JLS 4.12.4), which
   `vlie_cfg::not_effectively_final_locals(db, body_owner)` (`SPC-0620`)
-  decides the latter: a write in the body, in a lambda or in a class
-  declared in it counts. The capture diagnostics read the same judgement
-  (`SPC-0620`). At `FullSemantic`, `locals::declarations` walks every
-  body of the file and gives each named local's declaration (locals of a
-  single or multiple declarator, parameters, lambda parameters,
-  `for`-each, `catch`, resource and pattern variables) `DECLARATION`,
-  plus `READONLY` when it qualifies, and `def_class` gives each use the
-  same `READONLY`. A record component's name keeps its property class.
-  Below `FullSemantic` a Java local or parameter carries no `readonly`.
-  A Kotlin local is `readonly` when it is declared so, and a Kotlin use
+  decides. A local function takes `async` and `extension` as it writes
+  them. A record component's name keeps its property class. A Kotlin use
   whose binding names no syntax node, such as a destructured lambda
   parameter's, gets no semantic class.
 - **Resolved references**: at `FullSemantic`, iterates
   `file_references(db, file)` (`SPC-0290`) and classifies each resolved
   `DefKind` via `def_class`, including `DefKind::Package` as
-  `Namespace`. It applies `DEFAULT_LIBRARY`, `STATIC`, `ABSTRACT`,
-  `DEPRECATED`, `ASYNC`, and `READONLY` where applicable and adds
-  `MODIFICATION` on writes. A reference range without `DECLARATION`
-  overwrites its lexical token (`REQ-1382`). A `ReferenceKind::Operator`
-  reference is skipped, so an operator keeps its lexical classification.
+  `Namespace`, and adds `MODIFICATION` on writes. A reference range
+  without `DECLARATION` overwrites its lexical token (`REQ-1382`).
   Unresolved identifiers keep their lexical classification or emit no
-  token (`REQ-8809`). A Kotlin `var` local also takes `MUTABLE` (a
-  parameter does not).
+  token (`REQ-8809`). A resolved name in a short template entry,
+  `"$name"`, is classified like any other use, and the lexical `string`
+  token keeps the `$` before it. A Kotlin type or import name that names
+  a `typealias` (`type_alias_named`) is a `type`, with only the
+  `DEPRECATED` of the type it stands for. Constructing a `@Deprecated`
+  class is `deprecated`, as naming the class is.
+- **Operators**: a `ReferenceKind::Operator` reference classifies what
+  the source writes to call the function as `operator`, with the
+  function's modifiers: the operator token (`+`, `in`, `..`, `+=`), both
+  brackets of an index, or the parentheses of a call that calls a
+  value's `invoke`. A name there keeps its own class. An operator of a
+  primitive that calls no function, and every Java operator, has no
+  token. Where two functions are called at the same brackets, as
+  `a[0] += 1` calls `get` and `set`, the token carries the modifiers of
+  both.
 - **Smart casts**: at `FullSemantic`, adds `SMART_CAST` at each range in
   `FileReferences::smart_casts`, which `file_references` reads from
   `InferenceResult::smart_casts` (`SPC-0560`), so tokens and diagnostics
   share one flow analysis. The implicit `it` names no symbol, so a
   narrowed one is emitted as a `readonly` `parameter`; one that isn't
   narrowed has no token. A call of a local value, `g()`, is a use of the
-  local and takes its modifiers; a call of a local function is a
-  `function` with neither. A resolved name in a short template entry,
-  `"$name"`, is classified like any other use, and the lexical `string`
-  token keeps the `$` before it.
+  local and takes its modifiers.
+- **Nullness**: `FileReferences::nullness` holds, for each Kotlin name
+  of a local, field, property or function, whether the type inference
+  gave its expression is nullable or a platform type; the pass adds
+  `NULLABLE` or `PLATFORM_TYPE`. The callee of a call of a value has
+  neither, and Java files have neither.
 
 1. **Ordering**: sorts by `(range.start, range.end)` and deduplicates
    any token contained inside an earlier range so emitted ranges never
@@ -212,8 +236,9 @@ semantic facts refine identifiers after indexing.
 - **Relative 5-tuple encoding (`crates/vlie-lsp/src/semantic.rs`)**:
   converts each token into
   `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]` in
-  the negotiated position encoding. Multi-line tokens are split at line
-  breaks (`text.line_pieces`) unless the client negotiates
+  the negotiated position encoding, each `length` being the code units
+  of the token's own text, line breaks included. Multi-line tokens are
+  split at line breaks (`text.line_pieces`) unless the client negotiates
   `multilineTokenSupport` and the token lies completely inside the
   requested range.
 - **Range requests (`textDocument/semanticTokens/range`)**: asks the

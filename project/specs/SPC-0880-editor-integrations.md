@@ -405,13 +405,13 @@ resolution. `require('vlie').setup` takes the client's own options
 - **Editor features**: the plugin turns inlay hints and code lenses on
   or off as `inlay_hints` and `code_lens` say, drops the semantic token
   provider when `semantic_tokens` is off, links highlight groups for the
-  legend entries the protocol doesn't define (`label`, `smartCast` and
-  `mutable`) to standard groups, answers message requests (**Show Log**
-  opens the LSP log), opens `vlie.showReferences` in the quickfix list,
-  and formats on save through `willSaveWaitUntil` when `formatOnSave` is
-  on. `require('vlie').statusline()` gives the indexing, syncing or
-  failed sync state from `$/progress` and `vlie/syncStatus`, and
-  `User VlieStatus` fires when it changes.
+  legend entries beyond LSP 3.17 to standard groups (see
+  [Semantic token mappings](#semantic-token-mappings)), answers message
+  requests (**Show Log** opens the LSP log), opens `vlie.showReferences`
+  in the quickfix list, and formats on save through `willSaveWaitUntil`
+  when `formatOnSave` is on. `require('vlie').statusline()` gives the
+  indexing, syncing or failed sync state from `$/progress` and
+  `vlie/syncStatus`, and `User VlieStatus` fires when it changes.
 - **Library documents**: the plugin declares
   `workspace.textDocumentContent`. A `vlie-lib:` buffer belongs to the
   server of the code it was opened from. It is filled from that server,
@@ -434,6 +434,29 @@ progress, library documents, commands, several workspaces, health,
 completion, highlighting, indentation and the version warning, and
 checks the version, grammar pins and settings table against the
 repository.
+
+### Semantic token mappings
+
+An editor knows the LSP 3.17 token types and modifiers itself. The
+legend (`SPC-0320`) adds the `label` type and the modifiers `smartCast`,
+`mutable`, `extension`, `nullable` and `platformType`, and every client
+that shows semantic tokens declares or maps each of them, with a
+fallback a theme styles and a way for the user to override it.
+`crates/vlie-service/tests/editor_legend.rs` fails when a client lacks a
+legend entry.
+
+| Client             | Where                                                           | Mapping                                                                                                                                                                                                                     | User override                                                      |
+| ------------------ | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
+| Visual Studio Code | `package.json`: `semanticTokenModifiers`, `semanticTokenScopes` | Each modifier is declared with a description; `label` and `*.<modifier>` fall back to TextMate scopes for Java and Kotlin                                                                                                   | `editor.semanticTokenColorCustomizations`                          |
+| Neovim             | `lua/vlie/highlights.lua`                                       | Default links: `label` to `@label`, `smartCast` to `Special`, `mutable` to `@markup.underline`, `extension` to `@function.macro`, `nullable` and `platformType` to `@markup.italic`, as `@lsp.mod.*` and `@lsp.typemod.*.*` | `:highlight` or the color scheme                                   |
+| Zed                | `languages/{java,kotlin}/semantic_token_rules.json`             | A rule per token type and modifier with theme styles and fallbacks; `mutable` underlines, `nullable` and `platformType` italicize                                                                                           | `global_lsp_settings.semantic_token_rules`                         |
+| Emacs              | `vlie.el`                                                       | `vlie-*-face` faces inheriting standard ones, through lsp-mode's `:semantic-tokens-faces-overrides` and Eglot's `eglot-semantic-*` faces where Eglot has semantic tokens                                                    | The faces                                                          |
+| Sublime Text       | `LSP-vlie.sublime-settings`: `semantic_tokens`                  | `label` and `type.modifier` keys to standard scopes; one modifier styles a token                                                                                                                                            | The same keys in `Packages/User`, or `meta.semantic-token.*` rules |
+| Vim (coc.nvim)     | `coc-vlie/src/highlights.ts`                                    | Links `CocSemTypeLabel`, and each `CocSemTypeMod<Type><Modifiers>` group as the server first sends it, by the first of `smartCast`, `mutable`, `extension`, `nullable`, `platformType`                                      | `:highlight link`                                                  |
+| Helix              | None                                                            | Helix requests no semantic tokens                                                                                                                                                                                           | None                                                               |
+
+ALE shows no semantic tokens. Zed and Vim leave semantic tokens off
+until the user sets `semantic_tokens` or `semanticTokens.enable`.
 
 ### Versioning and monorepo CI
 

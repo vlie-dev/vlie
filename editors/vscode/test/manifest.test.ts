@@ -220,3 +220,30 @@ describe("the release installation (REQ-9967)", () => {
     );
   });
 });
+
+describe("the semantic token contribution (SPC-0320)", () => {
+  const contributes = manifest.contributes as unknown as {
+    semanticTokenModifiers: { id: string; description: string }[];
+    semanticTokenScopes: { language: string; scopes: Record<string, string[]> }[];
+  };
+  const ids = contributes.semanticTokenModifiers.map((modifier) => modifier.id);
+
+  it("declares each Vlie modifier with a description", () => {
+    expect(ids).toEqual(["smartCast", "mutable", "extension", "nullable", "platformType"]);
+    for (const modifier of contributes.semanticTokenModifiers) {
+      expect(modifier.description).toBeTruthy();
+    }
+  });
+
+  it("gives each modifier and the label type a TextMate fallback in both languages", () => {
+    expect(contributes.semanticTokenScopes.map((entry) => entry.language)).toEqual([
+      "java",
+      "kotlin",
+    ]);
+    for (const { scopes } of contributes.semanticTokenScopes) {
+      for (const selector of ["label", ...ids.map((id) => `*.${id}`)]) {
+        expect(scopes[selector]?.length, selector).toBeGreaterThan(0);
+      }
+    }
+  });
+});

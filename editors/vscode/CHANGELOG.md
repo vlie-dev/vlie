@@ -4,6 +4,9 @@ All notable changes to the Vlie extension are listed here.
 
 ## Unreleased
 
+- Semantic highlighting declares the modifiers `smartCast`, `mutable`,
+  `extension`, `nullable` and `platformType`, with theme fallbacks.
+
 ## 0.0.2
 
 - The package bundles both server programs, `vlie` and `vlied`. If you

@@ -1,5 +1,27 @@
 {
     "command": ["vlie", "lsp"],
     "selector": "source.java | source.kotlin",
-    "enabled": true
+    "enabled": true,
+    "semantic_tokens": {
+        "label": "entity.name.label.lsp",
+        "variable.smartCast": "entity.name.type.lsp",
+        "parameter.smartCast": "entity.name.type.lsp",
+        "property.smartCast": "entity.name.type.lsp",
+        "variable.mutable": "markup.underline.lsp",
+        "parameter.mutable": "markup.underline.lsp",
+        "property.mutable": "markup.underline.lsp",
+        "function.extension": "support.function.lsp",
+        "method.extension": "support.function.lsp",
+        "property.extension": "support.function.lsp",
+        "variable.nullable": "markup.italic.lsp",
+        "parameter.nullable": "markup.italic.lsp",
+        "property.nullable": "markup.italic.lsp",
+        "function.nullable": "markup.italic.lsp",
+        "method.nullable": "markup.italic.lsp",
+        "variable.platformType": "support.type.lsp",
+        "parameter.platformType": "support.type.lsp",
+        "property.platformType": "support.type.lsp",
+        "function.platformType": "support.type.lsp",
+        "method.platformType": "support.type.lsp"
+    }
 }

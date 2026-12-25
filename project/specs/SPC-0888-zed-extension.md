@@ -45,6 +45,9 @@ Apache-2.0 license.
 - `languages/java/config.toml` selects `.java` files and
   `languages/kotlin/config.toml` selects `.kt` and `.kts` files. Each
   holds only the grammar name, suffixes, comment markers and brackets.
+- `languages/java/semantic_token_rules.json` and
+  `languages/kotlin/semantic_token_rules.json` style the legend entries
+  beyond LSP 3.17 (`SPC-0880`).
 - `src/release.rs` holds the release archive naming, `src/resolve.rs`
   the release-then-`PATH` lookup behind a `Host` trait, and
   `src/settings.rs` the command and the forwarded settings. None of them

@@ -10,6 +10,7 @@ mod delivery;
 mod invalidation;
 mod lifecycle;
 mod search;
+mod semantic_tokens;
 mod session;
 mod window;
 

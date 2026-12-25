@@ -207,6 +207,8 @@ actionable per-candidate diagnostics (REQ-0902, REQ-0927).
   document formatting through `editor.formatOnSave` (REQ-0901).
   Independently, `vlie.formatOnSave` enables server edits in
   `textDocument/willSaveWaitUntil` and defaults to `false`.
+- **Semantic highlighting:** the manifest contributes the Vlie token
+  modifiers and their TextMate fallbacks (`SPC-0880`).
 - **Per-language toggle:** `vlie.java.enabled` and `vlie.kotlin.enabled`
   (both default `true`) filter the client's `documentSelector` (covering
   both `file` and `vlie-lib` schemes). Changing either setting disposes

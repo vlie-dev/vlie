@@ -63,6 +63,18 @@ Set them in `:CocConfig`:
 | `vlie.captureBuildDiagnostics`    | `true`  | Capture the build's own javac diagnostics on a sync.         |
 | `vlie.telemetry`                  | `false` | Send telemetry events to the editor.                         |
 
+### Semantic highlighting
+
+Set `"semanticTokens.enable": true` in `:CocConfig`. coc-vlie links the
+`CocSemType*` groups for what Vlie adds to LSP 3.17: the `label` type
+and the modifiers `smartCast`, `mutable`, `extension`, `nullable` and
+`platformType`. coc.nvim names a group after all of a token's modifiers,
+such as `CocSemTypeModVariableDeclarationDefinitionMutable`, which
+`:CocCommand semanticTokens.inspect` shows. The links are default ones,
+so your own `:highlight link` of that group wins.
+
+ALE shows no semantic tokens.
+
 ### Commands
 
 Run them with `:CocCommand`:

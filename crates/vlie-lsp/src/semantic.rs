@@ -108,12 +108,8 @@ fn encode(
             .filter(|piece| within.is_none_or(|w| w.contains_range(*piece)));
         for piece in inside {
             let range = text.range(piece);
-            let length = if range.start.line == range.end.line {
-                range.end.character - range.start.character
-            } else {
-                // A multi-line token's length counts its own text.
-                u32::from(piece.len())
-            };
+            // A multi-line token's length counts its line breaks too.
+            let length = text.units(piece);
             let delta_line = range.start.line - line;
             let delta_start = if delta_line == 0 {
                 range.start.character - start

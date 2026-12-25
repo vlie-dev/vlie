@@ -17,6 +17,7 @@ import {
 import { arch, platform } from "node:os";
 import manifest from "../package.json" with { type: "json" };
 import { parseShowReferences, syncArguments } from "./commands.ts";
+import { highlighter, LABEL_LINK } from "./highlights.ts";
 import {
   type Libc,
   locateServer,
@@ -75,6 +76,9 @@ export async function activate(context: ExtensionContext): Promise<void> {
     args: ["lsp"],
     options: { env: serverEnv(process.env, environment) },
   };
+  const run = (command: string): void => void workspace.nvim.command(command, true);
+  run(LABEL_LINK);
+  const highlight = highlighter(run);
   const clientOptions: LanguageClientOptions = {
     documentSelector: [
       { language: "java" },
@@ -84,6 +88,11 @@ export async function activate(context: ExtensionContext): Promise<void> {
     outputChannel: output,
     initializationOptions: initializationOptions(config.get("telemetry")),
     middleware: {
+      provideDocumentSemanticTokens: (document, token, next) => highlight(next(document, token)),
+      provideDocumentSemanticTokensEdits: (document, previous, token, next) =>
+        highlight(next(document, previous, token)),
+      provideDocumentRangeSemanticTokens: (document, range, token, next) =>
+        highlight(next(document, range, token)),
       workspace: {
         configuration: (params) =>
           params.items.map((item) => (item.section === "vlie" ? readSection(item.scopeUri) : null)),

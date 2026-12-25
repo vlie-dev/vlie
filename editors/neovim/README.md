@@ -117,6 +117,12 @@ with Neovim's completion, nvim-cmp and blink.cmp. blink.cmp waits 100 ms
 for an import when you accept an item it has not resolved yet; raise
 `completion.accept.resolve_timeout_ms` if imports go missing.
 
+## Semantic highlighting
+
+The plugin links `@lsp.mod.<modifier>` and
+`@lsp.typemod.<type>.<modifier>` groups for what Vlie adds to the LSP
+legend to standard groups. `:help vlie-highlights` lists them.
+
 ## Tree-sitter
 
 Until the server's semantic tokens arrive, the pinned grammars highlight

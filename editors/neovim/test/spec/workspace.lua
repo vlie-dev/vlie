@@ -237,6 +237,9 @@ H.case('the legend beyond the LSP has highlight links a color scheme keeps', fun
     return vim.api.nvim_get_hl(0, { name = group, link = true }).link
   end
   for group, target in pairs(links) do H.eq(link(group), target, group) end
+  for _, modifier in ipairs({ 'smartCast', 'mutable', 'extension', 'nullable', 'platformType' }) do
+    H.eq(link('@lsp.mod.' .. modifier) ~= nil, true, modifier)
+  end
   vim.cmd('colorscheme default')
   for group, target in pairs(links) do H.eq(link(group), target, group .. ' after a change') end
   vim.api.nvim_set_hl(0, '@lsp.mod.smartCast', { link = 'Error' })

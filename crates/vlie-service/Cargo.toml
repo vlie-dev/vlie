@@ -40,6 +40,7 @@ xxhash-rust = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]
+serde_json = { workspace = true }
 parking_lot = { workspace = true }
 mimalloc = { workspace = true }
 tempfile = "3"

@@ -222,7 +222,83 @@
       "[kotlin]": {
         "editor.formatOnType": true
       }
-    }
+    },
+    "semanticTokenModifiers": [
+      {
+        "id": "smartCast",
+        "description": "A Kotlin use whose type a smart cast narrows."
+      },
+      {
+        "id": "mutable",
+        "description": "A Kotlin var, or a Java local or parameter that is reassigned."
+      },
+      {
+        "id": "extension",
+        "description": "A Kotlin extension function or property."
+      },
+      {
+        "id": "nullable",
+        "description": "A Kotlin use whose value has a nullable type."
+      },
+      {
+        "id": "platformType",
+        "description": "A Kotlin use whose value has a Java platform type."
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "java",
+        "scopes": {
+          "label": [
+            "entity.name.label"
+          ],
+          "*.smartCast": [
+            "entity.name.type",
+            "support.type"
+          ],
+          "*.mutable": [
+            "markup.underline"
+          ],
+          "*.extension": [
+            "support.function",
+            "entity.name.function"
+          ],
+          "*.nullable": [
+            "markup.italic"
+          ],
+          "*.platformType": [
+            "markup.italic",
+            "support.type"
+          ]
+        }
+      },
+      {
+        "language": "kotlin",
+        "scopes": {
+          "label": [
+            "entity.name.label"
+          ],
+          "*.smartCast": [
+            "entity.name.type",
+            "support.type"
+          ],
+          "*.mutable": [
+            "markup.underline"
+          ],
+          "*.extension": [
+            "support.function",
+            "entity.name.function"
+          ],
+          "*.nullable": [
+            "markup.italic"
+          ],
+          "*.platformType": [
+            "markup.italic",
+            "support.type"
+          ]
+        }
+      }
+    ]
   },
   "scripts": {
     "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --target=node20 --external:vscode --outfile=dist/extension.cjs --sourcemap",

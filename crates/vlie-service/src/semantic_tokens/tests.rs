@@ -10,6 +10,9 @@ use vlie_salsa::TestDb;
 use super::*;
 use crate::library::LibraryDocument;
 
+/// The bits of a declaration that is its definition too.
+const DEFINED: u32 = modifier::DECLARATION | modifier::DEFINITION;
+
 fn classes(text: &str, tokens: &[SemanticToken]) -> Vec<(String, TokenType, u32)> {
     tokens
         .iter()
@@ -26,7 +29,8 @@ fn class_at(text: &str, tokens: &[SemanticToken], needle: &str, nth: usize) -> (
     (token.kind, token.modifiers)
 }
 
-/// An operator that calls a function keeps the class of its own token.
+/// An operator that calls a function is an `operator`, never a function's
+/// name.
 #[test]
 fn an_operator_call_is_no_function_name() {
     let text = "class V { operator fun plus(o: V) = o\n operator fun contains(o: V) = true }\n\
@@ -35,8 +39,8 @@ fn an_operator_call_is_no_function_name() {
     let file = db.add_kotlin(text).0;
     db.seal_workspace();
     let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-    assert_eq!(class_at(text, &tokens, "in a", 0).0, TokenType::Keyword);
-    assert!(tokens.iter().all(|t| &text[t.range] != "+"));
+    assert_eq!(class_at(text, &tokens, "in a", 0).0, TokenType::Operator);
+    assert_eq!(class_at(text, &tokens, "+ a", 0).0, TokenType::Operator);
 }
 
 #[test]
@@ -77,14 +81,24 @@ fn lexical_tokens_gain_outline_then_references() {
 fn the_legend_appends_the_custom_modifiers() {
     assert_eq!(
         TOKEN_MODIFIERS[9..],
-        ["defaultLibrary", "smartCast", "mutable"]
+        [
+            "defaultLibrary",
+            "smartCast",
+            "mutable",
+            "extension",
+            "nullable",
+            "platformType"
+        ]
     );
-    assert_eq!(TOKEN_MODIFIERS[0], "declaration");
     for (bit, name) in [
         (modifier::DECLARATION, "declaration"),
+        (modifier::DEFINITION, "definition"),
         (modifier::DEFAULT_LIBRARY, "defaultLibrary"),
         (modifier::SMART_CAST, "smartCast"),
         (modifier::MUTABLE, "mutable"),
+        (modifier::EXTENSION, "extension"),
+        (modifier::NULLABLE, "nullable"),
+        (modifier::PLATFORM_TYPE, "platformType"),
     ] {
         assert_eq!(TOKEN_MODIFIERS[bit.trailing_zeros() as usize], name);
     }
@@ -163,7 +177,7 @@ fn each_use_of_a_var_local_is_mutable() {
                 var (x, y) = Pair(1, 2)\n  count = count + total + x + y + p\n  count++\n}\n}";
     let tokens = kotlin_tokens(text);
     let mutable = modifier::MUTABLE;
-    assert!(!has(text, &tokens, "count =", 0, mutable));
+    assert!(has(text, &tokens, "count =", 0, mutable));
     assert!(has(text, &tokens, "count =", 1, mutable));
     assert!(has(text, &tokens, "count + total", 0, mutable));
     assert!(has(text, &tokens, "count++", 0, mutable));
@@ -171,7 +185,8 @@ fn each_use_of_a_var_local_is_mutable() {
     assert!(has(text, &tokens, "y + p", 0, mutable));
     assert!(!has(text, &tokens, "a\n  val", 0, mutable));
     assert!(!has(text, &tokens, "total + x", 0, mutable));
-    assert!(!has(text, &tokens, "p\n  count++", 0, mutable));
+    // A `var` property is mutable too.
+    assert!(has(text, &tokens, "p\n  count++", 0, mutable));
 }
 
 #[test]
@@ -182,7 +197,7 @@ fn java_tokens_take_no_kotlin_modifier() {
     let file = db.add_java(text).0;
     db.seal_workspace();
     let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-    let custom = modifier::SMART_CAST | modifier::MUTABLE;
+    let custom = modifier::SMART_CAST | modifier::NULLABLE | modifier::PLATFORM_TYPE;
     assert!(
         tokens.iter().all(|t| t.modifiers & custom == 0),
         "{:?}",
@@ -208,7 +223,7 @@ fn an_enum_keeps_the_tokens_of_its_body() {
     );
     assert_eq!(
         class_at(text, &tokens, "size", 0),
-        (TokenType::Method, modifier::DECLARATION)
+        (TokenType::Method, DEFINED)
     );
 }
 
@@ -227,11 +242,11 @@ fn names_get_the_class_their_declaration_gives() {
     );
     assert_eq!(
         class_at(text, &tokens, "A<", 0),
-        (TokenType::Class, modifier::DECLARATION)
+        (TokenType::Class, DEFINED)
     );
     assert_eq!(
         class_at(text, &tokens, "T>", 0),
-        (TokenType::TypeParameter, modifier::DECLARATION)
+        (TokenType::TypeParameter, DEFINED)
     );
     assert_eq!(
         class_at(text, &tokens, "T item", 0),
@@ -274,7 +289,7 @@ fn kotlin_modifiers_and_labels_are_classified() {
     assert_eq!(class_at(text, &tokens, "suspend", 0).0, TokenType::Keyword);
     assert_eq!(
         class_at(text, &tokens, "go", 0),
-        (TokenType::Method, modifier::DECLARATION)
+        (TokenType::Method, DEFINED | modifier::ASYNC)
     );
     assert_eq!(class_at(text, &tokens, "loop@", 0).0, TokenType::Label);
 }
@@ -290,14 +305,14 @@ fn kotlin_locals_are_variables_at_their_declaration() {
     let file = db.add_kotlin(text).0;
     db.seal_workspace();
     let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-    let val = modifier::DECLARATION | modifier::READONLY;
+    let val = DEFINED | modifier::READONLY;
     assert_eq!(
         class_at(text, &tokens, "total", 0),
         (TokenType::Variable, val)
     );
     assert_eq!(
         class_at(text, &tokens, "count", 0),
-        (TokenType::Variable, modifier::DECLARATION)
+        (TokenType::Variable, DEFINED | modifier::MUTABLE)
     );
     assert_eq!(
         class_at(text, &tokens, "first", 0),
@@ -388,7 +403,7 @@ fn a_range_reaches_a_nested_library_declaration() {
             [SemanticToken {
                 range: name,
                 kind: TokenType::Method,
-                modifiers: modifier::DECLARATION,
+                modifiers: DEFINED,
             }],
             "{text:?}"
         );
@@ -406,11 +421,11 @@ fn destructured_names_take_their_own_declarations_keyword() {
     let file = db.add_kotlin(text).0;
     db.seal_workspace();
     let tokens = semantic_tokens(db.db(), &SyntaxDocument::File(file), None);
-    let val = modifier::DECLARATION | modifier::READONLY;
+    let val = DEFINED | modifier::READONLY;
     assert_eq!(class_at(text, &tokens, "k,", 0), (TokenType::Variable, val));
     assert_eq!(
         class_at(text, &tokens, "a,", 0),
-        (TokenType::Variable, modifier::DECLARATION)
+        (TokenType::Variable, DEFINED | modifier::MUTABLE)
     );
 }
 
@@ -523,13 +538,13 @@ fn every(text: &str, tokens: &[SemanticToken], name: &str) -> Vec<(TokenType, u3
 #[test]
 fn an_effectively_final_java_local_is_readonly() {
     use TokenType::{Parameter, Variable};
-    use modifier::{DECLARATION, MODIFICATION, READONLY};
+    use modifier::{MODIFICATION, MUTABLE, READONLY};
     let text = "class A {\n  void use(int v) {}\n  void run(int kept, int moved) {\n    \
                 int n = 1; use(n);\n    for (int i = 0; i < 3; i++) use(i);\n    \
                 final int f = 2; use(f);\n    int late; late = 3; use(late);\n    \
                 int a = 1, b = 2; b = a;\n    moved = kept;\n  }\n}";
     let tokens = java_tokens(text);
-    let readonly = |kind| vec![(kind, DECLARATION | READONLY), (kind, READONLY)];
+    let readonly = |kind| vec![(kind, DEFINED | READONLY), (kind, READONLY)];
     assert_eq!(every(text, &tokens, "n"), readonly(Variable));
     assert_eq!(every(text, &tokens, "f"), readonly(Variable));
     assert_eq!(every(text, &tokens, "a"), readonly(Variable));
@@ -537,25 +552,31 @@ fn an_effectively_final_java_local_is_readonly() {
     assert_eq!(
         every(text, &tokens, "i"),
         [
-            (Variable, DECLARATION),
-            (Variable, 0),
-            (Variable, MODIFICATION),
-            (Variable, 0)
+            (Variable, DEFINED | MUTABLE),
+            (Variable, MUTABLE),
+            (Variable, MODIFICATION | MUTABLE),
+            (Variable, MUTABLE)
         ]
     );
     assert_eq!(
         every(text, &tokens, "b"),
-        [(Variable, DECLARATION), (Variable, MODIFICATION)]
+        [
+            (Variable, DEFINED | MUTABLE),
+            (Variable, MODIFICATION | MUTABLE)
+        ]
     );
     assert_eq!(
         every(text, &tokens, "moved"),
-        [(Parameter, DECLARATION), (Parameter, MODIFICATION)]
+        [
+            (Parameter, DEFINED | MUTABLE),
+            (Parameter, MODIFICATION | MUTABLE)
+        ]
     );
     // Assigned once after a declaration with no value.
     assert_eq!(
         every(text, &tokens, "late"),
         [
-            (Variable, DECLARATION | READONLY),
+            (Variable, DEFINED | READONLY),
             (Variable, MODIFICATION | READONLY),
             (Variable, READONLY)
         ]

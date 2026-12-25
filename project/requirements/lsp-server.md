@@ -2338,10 +2338,11 @@ picks it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-service/src/semantic_tokens/tests.rs,
-  crates/vlie-service/tests/semantic_tokens.rs]
+  crates/vlie-service/tests/semantic_tokens.rs,
+  crates/vlie-service/tests/semantic_token_modifiers.rs]
 
 `textDocument/semanticTokens` MUST give the `readonly` modifier to every
 use of a Java local variable or parameter that is effectively final and
@@ -2375,14 +2376,16 @@ the first folder's configuration doesn't decide every other folder's.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-service/src/semantic_tokens/tests.rs]
+- tests: [crates/vlie-service/src/semantic_tokens/tests.rs,
+  crates/vlie-service/tests/semantic_token_modifiers.rs]
 
 `textDocument/semanticTokens` MUST mark each use of a Kotlin name that a
 smart cast narrows at that use with a custom `smartCast` modifier, and
-each use of a Kotlin `var` local with a custom `mutable` modifier, both
-of which the legend lists.
+each Kotlin `var` and each reassigned Java local or parameter, at its
+declaration and its uses, with a custom `mutable` modifier, both of
+which the legend lists.
 
 A smart cast changes which members a name has at one use and not
 another, and a `var` reads like a `val` at its uses, so without the
@@ -2620,3 +2623,23 @@ range at the start of the file, in push and in workspace pull delivery.
 
 A diagnostic with no source position has no source file to sit on, and
 the descriptor holds the options that cause it.
+
+## REQ-8547
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: behavioural
+- tests: [crates/vlie-service/tests/semantic_token_modifiers.rs,
+  crates/vlie-service/tests/editor_legend.rs,
+  crates/vlie-lsp/tests/it/semantic_tokens.rs]
+
+`textDocument/semanticTokens` MUST mark Kotlin extension functions and
+properties `extension`, and each Kotlin use of a nullable or platform
+value `nullable` or `platformType`; MUST classify resolved overloaded
+operators as `operator`; MUST measure every token length in the
+negotiated position encoding; and every editor integration that shows
+semantic tokens MUST map every legend entry beyond LSP 3.17.
+
+Highlighting is where analysis shows on every screen, and an editor that
+is told of a modifier it has no style for shows nothing for it.

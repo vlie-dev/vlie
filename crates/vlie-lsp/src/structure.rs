@@ -57,6 +57,12 @@ impl Text {
             .range(u32::from(range.start()), u32::from(range.end()))
     }
 
+    /// The length of `range` in the negotiated encoding's code units.
+    pub(crate) fn units(&self, range: rowan::TextRange) -> u32 {
+        self.codec()
+            .units(u32::from(range.start()), u32::from(range.end()))
+    }
+
     pub(crate) fn offset(&self, position: gen_lsp_types::Position) -> rowan::TextSize {
         self.codec().offset(position).into()
     }

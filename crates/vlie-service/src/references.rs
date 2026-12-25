@@ -28,7 +28,7 @@ mod visibility;
 pub(crate) use index::ArchivedReferenceKind;
 #[cfg(test)]
 pub(crate) use index::CONTEXT_BODIES;
-pub use index::{FileReferences, ReferenceKind, UsageContext, file_references};
+pub use index::{FileReferences, ReferenceKind, UsageContext, ValueNullness, file_references};
 pub(crate) use index::{file_references_with_contexts, set_memo_capacity};
 use visibility::candidate_files;
 

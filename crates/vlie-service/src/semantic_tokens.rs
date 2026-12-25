@@ -9,25 +9,24 @@
 //! every name `file_references` resolved, and every declaration the outline
 //! holds, and wins over the lexical class at the same range (REQ-1382). An
 //! unresolved name keeps its lexical class, or none (REQ-8809). Last, the
-//! names inference narrowed by a smart cast are marked (REQ-9946).
+//! names inference narrowed by a smart cast, and those whose value may be
+//! null, are marked (REQ-9946).
 
 use rowan::{NodeOrToken, TextRange};
 use rustc_hash::FxHashMap;
-use vlie_common::Language;
-use vlie_def::{DeclKind, MemberDeclKind, Modifiers};
-use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::token_at_offset;
-use vlie_salsa::{AvailabilityLevel, Db, DeclOrigin};
+use vlie_salsa::{AvailabilityLevel, Db};
 
 use crate::document::SyntaxDocument;
-use crate::navigation::type_decl;
-use crate::references::{ReferenceKind, file_references};
-use crate::structure::SymbolKind;
+use crate::references::{ReferenceKind, ValueNullness, file_references};
 use crate::workspace_symbols::file_symbols;
 
+mod classes;
+mod declarations;
 mod lexical;
 mod locals;
+mod operators;
 
 /// A token type, in the legend's order.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -110,12 +109,18 @@ pub const TOKEN_MODIFIERS: &[&str] = &[
     "defaultLibrary",
     "smartCast",
     "mutable",
+    "extension",
+    "nullable",
+    "platformType",
 ];
 
 /// The modifier bits.
 pub mod modifier {
     /// At the declaration.
     pub const DECLARATION: u32 = 1 << 0;
+    /// At a declaration that is the definition too: it has its body, value
+    /// or storage.
+    pub const DEFINITION: u32 = 1 << 1;
     /// A `val`, a `final` field, a constant, or a Java local or parameter
     /// that is final or effectively final.
     pub const READONLY: u32 = 1 << 2;
@@ -135,8 +140,14 @@ pub mod modifier {
     pub const DEFAULT_LIBRARY: u32 = 1 << 9;
     /// A use of a Kotlin name that a smart cast narrows.
     pub const SMART_CAST: u32 = 1 << 10;
-    /// A use of a Kotlin `var` local.
+    /// A Kotlin `var`, or a Java local or parameter that is reassigned.
     pub const MUTABLE: u32 = 1 << 11;
+    /// A Kotlin extension function or property.
+    pub const EXTENSION: u32 = 1 << 12;
+    /// A Kotlin use whose value has a nullable type.
+    pub const NULLABLE: u32 = 1 << 13;
+    /// A Kotlin use whose value has a Java platform type.
+    pub const PLATFORM_TYPE: u32 = 1 << 14;
 }
 
 /// One classified range.
@@ -186,8 +197,9 @@ pub fn semantic_tokens(
             let mut outline = crate::structure::document_symbols(db, document);
             while let Some(symbol) = outline.pop() {
                 if overlaps(covered, symbol.selection_range) {
-                    declare(
+                    declarations::declare(
                         &mut tokens,
+                        &root,
                         symbol.selection_range,
                         symbol.kind,
                         symbol.deprecated,
@@ -198,40 +210,60 @@ pub fn semantic_tokens(
             return sorted(tokens, within);
         }
     };
-    for symbol in file_symbols(db, file).iter() {
-        if overlaps(covered, symbol.selection_range) {
-            declare(
-                &mut tokens,
-                symbol.selection_range,
-                symbol.kind,
-                symbol.deprecated,
-            );
-        }
+    let symbols = file_symbols(db, file);
+    let declared = || {
+        symbols
+            .iter()
+            .filter(|symbol| overlaps(covered, symbol.selection_range))
+    };
+    for symbol in declared() {
+        declarations::declare(
+            &mut tokens,
+            &root,
+            symbol.selection_range,
+            symbol.kind,
+            symbol.deprecated,
+        );
     }
+    declarations::modifiers(
+        db,
+        file,
+        &root,
+        declared().map(|symbol| symbol.selection_range),
+        &mut tokens,
+    );
     if level == AvailabilityLevel::FullyParsed {
         return sorted(tokens, within);
     }
     let index = file_references(db, file);
     for (symbol, references) in index.iter() {
+        // An operator may be written outside the range its call is recorded
+        // at, as a closing bracket is, so `sorted` filters those.
         let mut references = references
             .iter()
-            .filter(|(range, _)| overlaps(covered, *range))
+            .filter(|(range, kind)| *kind == ReferenceKind::Operator || overlaps(covered, *range))
             .peekable();
         // A symbol nothing names here isn't classified.
         if references.peek().is_none() {
             continue;
         }
-        let Some((kind, modifiers)) =
-            def_class(db, crate::navigation::symbol_view(db, file), symbol, &root)
-        else {
+        let view = crate::navigation::symbol_view(db, file);
+        let Some((kind, modifiers)) = classes::def_class(db, view, symbol, &root) else {
             continue;
         };
         for &(range, use_kind) in references {
-            // An operator keeps the class its own token has.
             if use_kind == ReferenceKind::Operator {
+                operators::classify(db, view, symbol, &root, range, modifiers, &mut tokens);
                 continue;
             }
-            let mut modifiers = modifiers;
+            let (mut kind, mut modifiers) = (kind, modifiers);
+            if matches!(use_kind, ReferenceKind::TypeRef | ReferenceKind::Import)
+                && classes::names_alias(db, file, &root, range)
+            {
+                // What the aliased type declares describes it, not the alias,
+                // but using the alias of a deprecated type uses that type.
+                (kind, modifiers) = (TokenType::Type, modifiers & modifier::DEPRECATED);
+            }
             if use_kind == ReferenceKind::Write {
                 modifiers |= modifier::MODIFICATION;
             }
@@ -252,9 +284,7 @@ pub fn semantic_tokens(
             }
         }
     }
-    if file.language(db) == Language::Java {
-        locals::declarations(db, file, &root, covered, &mut tokens);
-    }
+    locals::declarations(db, file, &root, covered, &mut tokens);
     for range in index.smart_casts() {
         // Only the implicit `it` has no token yet: a read-only parameter.
         tokens
@@ -265,6 +295,14 @@ pub fn semantic_tokens(
                 modifiers: modifier::READONLY,
             })
             .modifiers |= modifier::SMART_CAST;
+    }
+    for (range, value) in index.nullness() {
+        if let Some(token) = tokens.get_mut(&range) {
+            token.modifiers |= match value {
+                ValueNullness::Nullable => modifier::NULLABLE,
+                ValueNullness::Platform => modifier::PLATFORM_TYPE,
+            };
+        }
     }
     sorted(tokens, within)
 }
@@ -319,27 +357,6 @@ fn lexical_pass(
     }
 }
 
-/// Classify the name at `range` as the outline declares it.
-fn declare(
-    tokens: &mut FxHashMap<TextRange, SemanticToken>,
-    range: TextRange,
-    symbol: SymbolKind,
-    deprecated: bool,
-) {
-    let (kind, mut modifiers) = symbol_class(symbol);
-    if deprecated {
-        modifiers |= modifier::DEPRECATED;
-    }
-    tokens.insert(
-        range,
-        SemanticToken {
-            range,
-            kind,
-            modifiers: modifiers | modifier::DECLARATION,
-        },
-    );
-}
-
 fn sorted(
     tokens: FxHashMap<TextRange, SemanticToken>,
     within: Option<TextRange>,
@@ -364,133 +381,6 @@ fn sorted(
     });
     out.retain(|t| overlaps(within, t.range));
     out
-}
-
-/// The class of a declaration from the outline.
-fn symbol_class(kind: SymbolKind) -> (TokenType, u32) {
-    match kind {
-        SymbolKind::Class | SymbolKind::Record => (TokenType::Class, 0),
-        SymbolKind::Interface => (TokenType::Interface, 0),
-        SymbolKind::Enum => (TokenType::Enum, 0),
-        SymbolKind::Annotation => (TokenType::Decorator, 0),
-        SymbolKind::Object => (TokenType::Class, modifier::STATIC),
-        SymbolKind::Method | SymbolKind::Constructor => (TokenType::Method, 0),
-        SymbolKind::Field | SymbolKind::Property => (TokenType::Property, 0),
-        SymbolKind::EnumConstant => (TokenType::EnumMember, modifier::READONLY | modifier::STATIC),
-        SymbolKind::Function => (TokenType::Function, 0),
-        SymbolKind::TypeAlias => (TokenType::Type, 0),
-        SymbolKind::Module => (TokenType::Namespace, 0),
-    }
-}
-
-/// The class of a resolved symbol, with the modifiers its declaration
-/// carries, a library member's in the copy `view` reads, whose members its
-/// index counts.
-fn def_class<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    symbol: &DefKind<'db>,
-    root: &SyntaxNode,
-) -> Option<(TokenType, u32)> {
-    match symbol {
-        DefKind::Type(tid) => {
-            let decl = type_decl(db, view, *tid);
-            let modifiers = decl.modifiers(db);
-            let mut bits = library_bit(db, &tid.origin(db), &tid.fqn(db).package);
-            if modifiers.contains(Modifiers::ABSTRACT) || modifiers.is_sealed() {
-                bits |= modifier::ABSTRACT;
-            }
-            let kind = match decl.kind(db) {
-                DeclKind::Interface | DeclKind::FunInterface => TokenType::Interface,
-                DeclKind::Enum => TokenType::Enum,
-                DeclKind::AnnotationDecl => TokenType::Decorator,
-                DeclKind::Object | DeclKind::CompanionObject => {
-                    bits |= modifier::STATIC;
-                    TokenType::Class
-                }
-                DeclKind::TypeAlias => TokenType::Type,
-                DeclKind::Class | DeclKind::Record | DeclKind::ValueClass | DeclKind::Error => {
-                    TokenType::Class
-                }
-            };
-            Some((kind, bits))
-        }
-        DefKind::Function(member)
-        | DefKind::Field(member)
-        | DefKind::Property(member)
-        | DefKind::Constructor(member) => {
-            let decl = type_decl(db, view, member.owner);
-            let found = decl.member(db, member.index)?;
-            let mut bits = library_bit(db, &member.owner.origin(db), &member.owner.fqn(db).package);
-            if found.modifiers.contains(Modifiers::STATIC)
-                || matches!(decl.kind(db), DeclKind::CompanionObject | DeclKind::Object)
-            {
-                bits |= modifier::STATIC;
-            }
-            if found.modifiers.contains(Modifiers::ABSTRACT) {
-                bits |= modifier::ABSTRACT;
-            }
-            if found
-                .annotations
-                .iter()
-                .any(|a| a.simple_name_is("Deprecated"))
-            {
-                bits |= modifier::DEPRECATED;
-            }
-            let kind = match found.kind {
-                MemberDeclKind::Method { .. } => {
-                    if found.modifiers.contains(Modifiers::SUSPEND) {
-                        bits |= modifier::ASYNC;
-                    }
-                    if decl.is_kotlin_file_facade(db) {
-                        TokenType::Function
-                    } else {
-                        TokenType::Method
-                    }
-                }
-                MemberDeclKind::Constructor { .. } => TokenType::Class,
-                MemberDeclKind::EnumConstant { .. } => {
-                    bits |= modifier::READONLY | modifier::STATIC;
-                    TokenType::EnumMember
-                }
-                MemberDeclKind::Field { is_const, .. } => {
-                    if is_const || found.modifiers.contains(Modifiers::FINAL) {
-                        bits |= modifier::READONLY;
-                    }
-                    TokenType::Property
-                }
-                MemberDeclKind::Property { is_var, .. } => {
-                    if !is_var {
-                        bits |= modifier::READONLY;
-                    }
-                    TokenType::Property
-                }
-            };
-            Some((kind, bits))
-        }
-        DefKind::Local {
-            body_owner,
-            binding,
-        } => locals::class(db, *body_owner, *binding, root),
-        DefKind::TypeParam { .. } => Some((TokenType::TypeParameter, 0)),
-        DefKind::Package(_) => Some((TokenType::Namespace, 0)),
-    }
-}
-
-/// The `defaultLibrary` bit for a declaration of the JDK or the Kotlin
-/// standard library, which a class file in `java.`, `javax.` or `kotlin.`
-/// declares.
-fn library_bit(db: &dyn Db, origin: &DeclOrigin, package: &str) -> u32 {
-    let _ = db;
-    let library = !matches!(origin, DeclOrigin::Source(_))
-        && ["java.", "javax.", "kotlin."]
-            .iter()
-            .any(|p| package.starts_with(p) || package == p.trim_end_matches('.'));
-    if library {
-        modifier::DEFAULT_LIBRARY
-    } else {
-        0
-    }
 }
 
 #[cfg(test)]

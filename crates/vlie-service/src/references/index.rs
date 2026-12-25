@@ -13,6 +13,7 @@ use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
+use vlie_types::Nullability;
 
 use crate::navigation::{
     annotation_name, enclosing_class_path, in_annotation, is_qualified_name, is_type_arguments,
@@ -65,6 +66,17 @@ pub struct UsageContext<'db> {
     pub expected: Option<TypeId<'db>>,
 }
 
+/// How the value a Kotlin name reads, or a call it names returns, may be
+/// null.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum ValueNullness {
+    /// The value's type is nullable.
+    Nullable,
+    /// The value has a platform type: a Java declaration that states no
+    /// nullness gives it.
+    Platform,
+}
+
 /// The references one file holds, by the symbol they name.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct FileReferences<'db> {
@@ -74,6 +86,8 @@ pub struct FileReferences<'db> {
     /// The Kotlin callees that name the property of a Java getter whose
     /// value the call takes, `callback` in `r.callback(1)`.
     property_callees: FxHashSet<TextRange>,
+    /// The Kotlin names whose value may be null.
+    nullness: FxHashMap<TextRange, ValueNullness>,
 }
 
 /// The context of each use that has one, by the range of its name.
@@ -98,6 +112,12 @@ impl<'db> FileReferences<'db> {
         self.property_callees.contains(&range)
     }
 
+    /// The Kotlin names, by range, whose value may be null where they stand,
+    /// after smart casts.
+    pub fn nullness(&self) -> impl Iterator<Item = (TextRange, ValueNullness)> + '_ {
+        self.nullness.iter().map(|(&range, &value)| (range, value))
+    }
+
     /// Every symbol the file names, with its references, in no fixed order.
     pub fn iter(&self) -> impl Iterator<Item = (&DefKind<'db>, &[(TextRange, ReferenceKind)])> {
         self.refs
@@ -119,7 +139,8 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 // crate from doing: the `BindingId` of a `DefKind::Local` key of
 // `FileReferences::refs`, a `la_arena::Idx<T>`, so `DefKind` cannot derive the
 // trait, and the `text_size::TextRange` the map and sets of `FileReferences`
-// hold beside `'db` data. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
+// hold beside `'db` data, as is the `ValueNullness` of the nullness map, a
+// fieldless enum. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
 // with no borrow and a `TextRange` is two `u32` offsets; every other key part
 // is an interned handle (`TypeId`, `FunctionLoc`, `Name`) or an index, every
 // other value a `ReferenceKind`, and the index holds no `rowan` node, token or
@@ -280,6 +301,8 @@ fn body_references<'db>(
     // its declaration, so each symbol's are listed once.
     let mut spellings: FxHashMap<DefKind<'db>, Option<Spellings>> = FxHashMap::default();
     let view = crate::navigation::view_of(db, file);
+    // Java's types state no nullness, so only Kotlin reads one from them.
+    let kotlin = file.language(db).is_kotlin();
     for func in crate::navigation::file_bodies(db, file) {
         let body = vlie_hir::function_body(db, func);
         let inference = vlie_infer::inference(db, func);
@@ -317,6 +340,9 @@ fn body_references<'db>(
                         .is_some_and(|spellings| spellings.spells(name))
                     {
                         found.insert((symbol, ptr.range, ReferenceKind::Read));
+                        if kotlin {
+                            record_nullness(db, &inference, expr, symbol, ptr.range, index);
+                        }
                     }
                 }
                 continue;
@@ -380,6 +406,10 @@ fn body_references<'db>(
                     index.property_callees.insert(token.text_range());
                 }
                 found.insert((symbol, token.text_range(), access(&node)));
+                // A call of a value names the value, and returns another.
+                if kotlin && inference.value_callee(named).is_none() {
+                    record_nullness(db, &inference, named, symbol, token.text_range(), index);
+                }
                 if smart_cast {
                     cast_symbol = true;
                     index.smart_casts.insert(token.text_range());
@@ -397,6 +427,34 @@ fn body_references<'db>(
             }
         }
     }
+}
+
+/// Records at `range`, the name of `symbol` in `expr`, how the value it
+/// reads or the call it names returns may be null.
+fn record_nullness<'db>(
+    db: &'db dyn Db,
+    inference: &vlie_hir::InferenceResult<'db>,
+    expr: vlie_hir::ExprId<'db>,
+    symbol: DefKind<'db>,
+    range: TextRange,
+    index: &mut FileReferences<'db>,
+) {
+    // A type, a package or a constructor call is no value that may be null.
+    if !matches!(
+        symbol,
+        DefKind::Local { .. } | DefKind::Field(_) | DefKind::Property(_) | DefKind::Function(_)
+    ) {
+        return;
+    }
+    let Some(ty) = inference.expr_types.get(expr) else {
+        return;
+    };
+    let value = match ty.nullability(db) {
+        Nullability::NotNull => return,
+        Nullability::Nullable => ValueNullness::Nullable,
+        Nullability::Unknown => ValueNullness::Platform,
+    };
+    index.nullness.insert(range, value);
 }
 
 /// The spellings of `symbol`, listed on its first use and kept in `known`.

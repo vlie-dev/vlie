@@ -229,6 +229,11 @@ current archive or a fresh semantic query.
   of each symbol the expression resolves to. The implicit `it`, read or
   called, names no symbol, so its own `it` token is recorded instead.
   The ranges are no references, and `file_usages` doesn't store them.
+- **Value nullness**: in a Kotlin file, `FileReferences::nullness`
+  yields, for each name of a local, field, property or function whose
+  expression has a nullable or a platform type, that type's nullness,
+  for semantic tokens (`SPC-0320`). The callee of a call of a value has
+  none.
 - **Per-walk cost**: The walk lists each symbol's `Spellings` once per
   file and builds a syntax node only for an expression that resolves to
   a symbol, so its cost follows the file's size and its distinct
