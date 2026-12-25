@@ -89,7 +89,7 @@ pub(crate) fn spawn_prepared<E, P, W>(
     P: Fn(&ServerState) -> W + Send + Sync + 'static,
     W: Work<Output = E>,
 {
-    let generation = state.jobs.start(kind);
+    let generation = state.workspace.jobs.start(kind);
     // A job shares the background budget with background requests, so the
     // interactive capacity it leaves free covers jobs too (REQ-1300).
     let background = state.background.as_ref().map(crate::priority::Budget::pool);
@@ -140,7 +140,7 @@ pub(crate) fn spawn_disk_job<E, W, F>(
     W: FnOnce() -> E + Send + 'static,
     F: FnOnce(String) -> E + Send + 'static,
 {
-    let generation = state.jobs.start(kind);
+    let generation = state.workspace.jobs.start(kind);
     let runtime = match analysis_runtime() {
         Ok(runtime) => runtime,
         Err(message) => {
@@ -216,7 +216,10 @@ pub(crate) fn on_job_if<E: Send + 'static>(
     handler: impl Fn(&mut ServerState, E) -> bool + Send + 'static,
 ) {
     router.event::<Finished<E>>(move |state, finished| {
-        if state.jobs.is_latest(finished.kind, finished.generation)
+        if state
+            .workspace
+            .jobs
+            .is_latest(finished.kind, finished.generation)
             && handler(state, finished.value)
         {
             crate::window::trace(state, format!("{} finished", finished.kind), String::new);

@@ -63,17 +63,21 @@ The host runs two extension kinds: Starlark processor plugins, which
 analysis calls, and scripts, which a caller runs on demand. It loads no
 Starlark rule entry point, WebAssembly (WASI) component, or downloaded
 package, and it keeps no extension download, `.cwasm`, or remote-source
-cache. Each command and each language server session owns one Salsa
-database. The immutable extension host belongs to that database,
-alongside structural extension inputs (`ActiveExtensions`,
-`ExtensionConfigFiles`). The background daemon runs commands in
-processes of their own and may serve several language server sessions in
-one process (`SPC-0755`), whose databases share no extension host,
-input, or result. `vlie lsp` serves several workspace folders from one
-database and takes extension selection from the first folder, so an
-`always = true` plugin of that folder also runs on the other folders'
-Java classes and reads the configuration files found for them. The
-extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
+cache. Each command-only workspace and language server session owns a
+Salsa database. A compatible finite check or query attached to an editor
+reads its revision after verifying configuration and trust. A command
+with incompatible settings uses its own disk revision and extension
+host. The immutable extension host belongs to the database, alongside
+structural extension inputs (`ActiveExtensions`,
+`ExtensionConfigFiles`). The background daemon serves compatible finite
+calls on retained workspace revisions and may serve several language
+server sessions in one process (`SPC-0755`). Databases of unrelated
+workspaces share no extension host, input, or result. `vlie lsp` serves
+several workspace folders from one database and takes extension
+selection from the first folder, so an `always = true` plugin of that
+folder also runs on the other folders' Java classes and reads the
+configuration files found for them. The extension requirements
+(`REQ-8810` to `REQ-8817`) apply to every kind.
 
 ## Rules for a Starlark processor plugin
 

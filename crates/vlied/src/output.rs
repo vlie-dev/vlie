@@ -303,6 +303,73 @@ pub fn render_with_skipped_extensions(
     rendered
 }
 
+fn source_record(path: &Path, source: vlie_lsp::session::TextSource) -> serde_json::Value {
+    serde_json::json!({
+        "file": path_to_json_string(path),
+        "text_source": source.name(),
+    })
+}
+
+/// Render a check with the text provenance of unsaved editor buffers.
+pub fn render_check(
+    format: OutputFormat,
+    diagnostics: &[FileDiagnostic],
+    color: bool,
+    tool_version: &str,
+    skipped: &[PathBuf],
+    text_sources: &[(PathBuf, vlie_lsp::session::TextSource)],
+) -> String {
+    if text_sources.is_empty() {
+        return render_with_skipped_extensions(format, diagnostics, color, tool_version, skipped);
+    }
+    let mut rendered =
+        render_with_skipped_extensions(format, diagnostics, color, tool_version, skipped);
+    let mut sources = text_sources.to_vec();
+    sources.sort_by(|a, b| a.0.cmp(&b.0));
+    sources.dedup();
+    if matches!(format, OutputFormat::Json | OutputFormat::Agent) {
+        let mut output = String::new();
+        for line in rendered.lines() {
+            if let Ok(mut object) = serde_json::from_str::<serde_json::Value>(line) {
+                if let Some((_, source)) = sources
+                    .iter()
+                    .find(|(path, _)| object["file"] == path_to_json_string(path))
+                {
+                    object["text_source"] = serde_json::json!(source.name());
+                }
+                let _ = writeln!(output, "{object}");
+            } else {
+                let _ = writeln!(output, "{line}");
+            }
+        }
+        for (path, source) in sources {
+            let object = source_record(&path, source);
+            let _ = writeln!(output, "{object}");
+        }
+        return output;
+    }
+    if format == OutputFormat::Sarif {
+        if let Ok(mut log) = serde_json::from_str::<serde_json::Value>(&rendered) {
+            let records: Vec<_> = sources
+                .iter()
+                .map(|(path, source)| source_record(path, *source))
+                .collect();
+            log["runs"][0]["properties"]["textSources"] = serde_json::json!(records);
+            return format!("{log}\n");
+        }
+    } else {
+        for (path, source) in sources {
+            let _ = writeln!(
+                rendered,
+                "{}: text_source={}",
+                path_to_json_string(&path),
+                source.name()
+            );
+        }
+    }
+    rendered
+}
+
 /// Resolve the diagnostic actions together before the check releases its database.
 pub(crate) fn quick_fixes<'a>(
     db: &vlie_salsa::VlieDatabase,

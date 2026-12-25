@@ -92,7 +92,7 @@ pub(crate) fn files_changed(
     // The scan in flight reads the folders from the disk, so what changed
     // while it runs waits for the scan to land and applies after it
     // (REQ-8633).
-    if state.scanning_sources {
+    if state.workspace.scanning_sources {
         crate::watch::buffer_changes(state, events);
         return;
     }
@@ -210,6 +210,7 @@ fn file_language(path: &Path) -> FileLanguage {
 fn is_open(state: &ServerState, path: &Path) -> bool {
     state.open.contains_key(path)
         || state
+            .workspace
             .vfs
             .lookup(path)
             .is_some_and(|file| state.open.values().any(|document| document.file == file))
@@ -224,36 +225,37 @@ pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind
     state.synced_from_disk(path);
     let change = match kind {
         ChangeKind::Deleted => {
-            let Some(file) = state.vfs.lookup(path) else {
+            let Some(file) = state.workspace.vfs.lookup(path) else {
                 return;
             };
-            if state.vfs.is_deleted(file) {
+            if state.workspace.vfs.is_deleted(file) {
                 return;
             }
-            state.vfs.mark_deleted(file);
+            state.workspace.vfs.mark_deleted(file);
             ValidatedChange {
                 file,
                 new_content: Arc::from(""),
                 new_hash: ContentHash::UNKNOWN,
                 kind,
                 language: file_language(path),
-                path: vlie_common::logical_path(state.vfs.file_path(file)),
+                path: vlie_common::logical_path(state.workspace.vfs.file_path(file)),
                 durability: FileDurability::Medium,
                 undecodable: None,
             }
         }
         _ => {
             let was_deleted = state
+                .workspace
                 .vfs
                 .lookup(path)
-                .is_some_and(|file| state.vfs.is_deleted(file));
-            let file = state.vfs.intern_file(path, file_language(path));
+                .is_some_and(|file| state.workspace.vfs.is_deleted(file));
+            let file = state.workspace.vfs.intern_file(path, file_language(path));
             // The VFS decodes the file with its source root's encoding, as
             // the workspace scan read it (REQ-8268).
-            if state.vfs.load_file(file).is_err() {
+            if state.workspace.vfs.load_file(file).is_err() {
                 return;
             }
-            let ids = state.vfs.ids_of(file);
+            let ids = state.workspace.vfs.ids_of(file);
             let missing = state.missing_from_db_or_workspace(&ids);
             let effective_kind = if was_deleted || missing {
                 ChangeKind::Created
@@ -262,38 +264,46 @@ pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind
             };
             ValidatedChange {
                 file,
-                new_hash: state.vfs.content_hash(file),
-                new_content: state.vfs.content(file),
+                new_hash: state.workspace.vfs.content_hash(file),
+                new_content: state.workspace.vfs.content(file),
                 kind: effective_kind,
                 language: file_language(path),
-                path: vlie_common::logical_path(state.vfs.file_path(file)),
+                path: vlie_common::logical_path(state.workspace.vfs.file_path(file)),
                 durability: FileDurability::Medium,
-                undecodable: state.vfs.undecodable(file),
+                undecodable: state.workspace.vfs.undecodable(file),
             }
         }
     };
     let summary = if change.kind == ChangeKind::Created
-        && state.db.lookup_file(change.file).is_none()
+        && state.workspace.db.lookup_file(change.file).is_none()
     {
         state.internal_change();
         state.before_db_mutation(Update::Disk);
         vlie_workspace::apply_validated_changes(
-            &mut state.db,
-            &mut state.vfs,
-            &state.layout,
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            &state.workspace.layout,
             vec![change],
         )
     } else {
-        let pending = vlie_workspace::PendingChanges::prepare(&state.db, &state.vfs, vec![change]);
-        if !pending.writes(&state.db) {
+        let pending = vlie_workspace::PendingChanges::prepare(
+            &state.workspace.db,
+            &state.workspace.vfs,
+            vec![change],
+        );
+        if !pending.writes(&state.workspace.db) {
             return;
         }
         state.internal_change();
         state.before_db_mutation(Update::Disk);
-        pending.apply(&mut state.db, &state.vfs, &state.layout)
+        pending.apply(
+            &mut state.workspace.db,
+            &state.workspace.vfs,
+            &state.workspace.layout,
+        )
     };
     for file in summary.added {
-        state.usages.track(&state.vfs, file);
+        state.workspace.usages.track(&state.workspace.vfs, file);
     }
     crate::delivery::files_changed(state);
 }
@@ -304,7 +314,7 @@ pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind
 /// a file saved and closed gets its saved text, and one deleted leaves the
 /// workspace again (REQ-8799, REQ-8800).
 pub(crate) fn resync_after_indexing(state: &mut ServerState) {
-    let mut paths: Vec<PathBuf> = state.synced_while_indexing.drain().collect();
+    let mut paths: Vec<PathBuf> = state.workspace.synced_while_indexing.drain().collect();
     paths.sort();
     for path in paths {
         // A path whose existence can't be read is left as the scan read it,
@@ -335,9 +345,10 @@ fn affected_sources(state: &ServerState, path: &Path, kind: ChangeKind) -> Vec<P
         ChangeKind::Deleted => {
             let path = Vfs::canonical_path(path);
             state
+                .workspace
                 .vfs
                 .all_files()
-                .map(|id| state.vfs.file_path(id).to_path_buf())
+                .map(|id| state.workspace.vfs.file_path(id).to_path_buf())
                 .filter(|p| p.starts_with(&path))
                 .collect()
         }
@@ -386,21 +397,30 @@ pub fn register(router: &mut Router<ServerState>) {
                 .iter()
                 .filter_map(|f| path_of(&f.uri))
                 .collect();
-            state.roots.retain(|root| !removed.contains(root));
+            let mut local = state
+                .connection_roots
+                .clone()
+                .unwrap_or_else(|| state.roots.clone());
+            local.retain(|root| !removed.contains(root));
             for root in &removed {
                 crate::sync::remove_folder(state, root);
             }
             for folder in &params.event.added {
                 if let Some(path) = path_of(&folder.uri)
-                    && !state.roots.contains(&path)
+                    && !local.contains(&path)
                 {
                     state.syncs.queue_first_syncs([path.clone()]);
-                    state.roots.push(path);
+                    local.push(path);
                 }
             }
-            // A removed folder's files leave the database, and an added
-            // folder is indexed in the background (REQ-9862).
-            state.reload();
+            state.connection_roots = Some(local.clone());
+            state.roots = local;
+            state.publish_roots();
+            // An empty folder notification also requests a reload
+            // (including newly available source attachments).
+            if !state.register_connection() {
+                state.reload();
+            }
             request_configuration(state);
             ControlFlow::Continue(())
         })
@@ -530,21 +550,21 @@ mod tests {
         let mut state = ServerState::for_test();
         state.roots = vec![first, second.clone(), nested];
         assert!(state.reload_project_configs(|_| true));
-        let before = state.db.diagnostics_configs().to_vec();
-        let changes = state.internal_changes;
+        let before = state.workspace.db.diagnostics_configs().to_vec();
+        let changes = state.workspace.internal_changes;
         files_changed(&mut state, [(root_config.clone(), ChangeKind::Modified)]);
-        assert_eq!(state.internal_changes, changes);
+        assert_eq!(state.workspace.internal_changes, changes);
         let unrelated = second.join("subdir/.vlie.toml");
         std::fs::create_dir_all(unrelated.parent().unwrap()).unwrap();
         std::fs::write(&unrelated, "[lint]\nenabled = false\n").unwrap();
         files_changed(&mut state, [(unrelated, ChangeKind::Created)]);
-        assert_eq!(state.internal_changes, changes);
+        assert_eq!(state.workspace.internal_changes, changes);
         std::fs::write(&root_config, "[lint.rules]\nJ50001 = \"error\"\n").unwrap();
         files_changed(&mut state, [(root_config, ChangeKind::Modified)]);
-        let after = state.db.diagnostics_configs();
+        let after = state.workspace.db.diagnostics_configs();
         assert!(after[0].1 != before[0].1, "the first config did not change");
         assert!(after[1..] == before[1..], "an unaffected config changed");
-        assert_eq!(state.internal_changes, changes + 1);
+        assert_eq!(state.workspace.internal_changes, changes + 1);
     }
 
     /// A client may name a workspace through a symlink. Its ancestor
@@ -568,9 +588,9 @@ mod tests {
         let file = Vfs::canonical_path(&physical.join("A.java"));
         let kind = vlie_common::DiagnosticKind::UnusedImport;
         let level = |state: &ServerState| {
-            vlie_salsa::diagnostics_config_for_path(&state.db, &file)
+            vlie_salsa::diagnostics_config_for_path(&state.workspace.db, &file)
                 .unwrap()
-                .resolve_severity(&state.db, kind, kind.default_severity())
+                .resolve_severity(&state.workspace.db, kind, kind.default_severity())
         };
         assert_eq!(level(&state), None);
         std::fs::write(&config, "[lint.rules]\nJ50001 = \"warning\"\n").unwrap();
@@ -600,11 +620,15 @@ mod tests {
         std::fs::write(&path, "class A {}\n").unwrap();
 
         let mut state = ServerState::for_test();
-        vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, workspace.path());
-        let primary = state.vfs.lookup(&path).unwrap();
-        let view = state.vfs.add_view(primary);
+        vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            workspace.path(),
+        );
+        let primary = state.workspace.vfs.lookup(&path).unwrap();
+        let view = state.workspace.vfs.add_view(primary);
         vlie_salsa::apply_vfs_changes(
-            &mut state.db,
+            &mut state.workspace.db,
             &[vlie_salsa::VfsChange::create(
                 view,
                 Arc::from("class A {}\n"),
@@ -613,10 +637,10 @@ mod tests {
                 salsa::Durability::MEDIUM,
             )],
         );
-        let input = state.db.workspace().unwrap();
-        let mut files = input.files(&state.db).to_vec();
+        let input = state.workspace.db.workspace().unwrap();
+        let mut files = input.files(&state.workspace.db).to_vec();
         files.push(view);
-        input.set_files(&mut state.db).to(files.into());
+        input.set_files(&mut state.workspace.db).to(files.into());
 
         let (runtime, release) = crate::executor::tests::occupied();
         let held: Vec<_> = (0..crate::guard::MAX_OUTSTANDING_SNAPSHOTS)
@@ -628,16 +652,16 @@ mod tests {
             move |db: &vlie_salsa::VlieDatabase| {
                 db.lookup_file(primary).unwrap().content(db).to_string()
             },
-            &mut state.snapshots,
+            &mut state.workspace.snapshots,
             crate::executor::Lease::default(),
         );
-        assert_eq!(state.db.outstanding_snapshots(), 17);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 17);
 
-        let internal_before = state.internal_changes;
+        let internal_before = state.workspace.internal_changes;
         sync_source(&mut state, &path, ChangeKind::Modified);
 
         assert_eq!(
-            state.internal_changes, internal_before,
+            state.workspace.internal_changes, internal_before,
             "an unchanged closed file must not advance internal_changes"
         );
         let _ = release.send(());
@@ -646,7 +670,7 @@ mod tests {
             matches!(outcome, crate::executor::Run::Done(ref text) if text == "class A {}\n"),
             "a duplicate Modified event must not shed or cancel a queued request"
         );
-        let next = state.snapshots.breach(std::time::Instant::now());
+        let next = state.workspace.snapshots.breach(std::time::Instant::now());
         assert_eq!(
             next.breaches_in_window, 1,
             "a duplicate Modified event must not trip the snapshot guard"

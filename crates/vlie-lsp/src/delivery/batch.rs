@@ -292,14 +292,15 @@ mod tests {
             router.request::<HeldBatch, _>(move |state, _| {
                 let mapper = state.uri_mapper();
                 let mut targets: Vec<Target> = state
+                    .workspace
                     .db
                     .workspace()
                     .into_iter()
-                    .flat_map(|workspace| workspace.files(&state.db).iter().copied())
+                    .flat_map(|workspace| workspace.files(&state.workspace.db).iter().copied())
                     .map(|file| Target {
                         file,
-                        views: state.vfs.ids_of(file),
-                        uri: mapper.uri(file, state.vfs.file_path(file)),
+                        views: state.workspace.vfs.ids_of(file),
+                        uri: mapper.uri(file, state.workspace.vfs.file_path(file)),
                         version: None,
                         // The request names every file, as a pull does.
                         demand: Demand::Requested,
@@ -371,7 +372,7 @@ mod tests {
             router.request::<Live, _>(|state, _| {
                 let budget = state.background.as_ref();
                 std::future::ready(Ok(json!({
-                    "snapshots": state.db.outstanding_snapshots(),
+                    "snapshots": state.workspace.db.outstanding_snapshots(),
                     "taken": budget.map(Budget::taken),
                     "slots": budget.map(Budget::slots),
                 })))
@@ -534,7 +535,7 @@ mod tests {
             router.request::<Live, _>(|state, _| {
                 let budget = state.background.as_ref();
                 std::future::ready(Ok(json!({
-                    "snapshots": state.db.outstanding_snapshots(),
+                    "snapshots": state.workspace.db.outstanding_snapshots(),
                     "taken": budget.map(Budget::taken),
                 })))
             });

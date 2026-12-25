@@ -135,6 +135,7 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
             writeln!(out, "{}", serde_json::to_string(&sessions)?)
         }
         ControlReply::List(sessions) => write_sessions(&mut out, &sessions),
+        ControlReply::BufferPaths(_) => Err(io::Error::other("unexpected buffer paths")),
         ControlReply::Done => Ok(()),
         ControlReply::Error(error) => Err(io::Error::other(error)),
     }

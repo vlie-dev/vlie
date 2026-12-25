@@ -2,7 +2,7 @@
 id: SPC-0140
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1085,
@@ -614,20 +614,23 @@ excluded files do not leak into Salsa as false diagnostics:
   a later batch's job supersedes it, and the main loop applies only the
   latest job's result, and only while the watch generation it began
   under is current, through `reconcile_membership` with every waiting
-  arrival, so the main loop never walks or hashes the folders. The files
-  that reconciliation leaves waiting, an arrival or a displaced member
-  an editor holds, stay in `ServerState::membership`. A reload forgets
-  the waiting files and rescans. Closing a document the workspace
-  doesn't list, such as a new file saved while open, or one still
-  waiting, such as an indexed file an earlier copy that decodes to the
-  same text displaced while it was open, waits on the same discovery,
-  which places it as a member or drops it. A reconciliation that adds,
-  removes or rejects a file, or only reorders the list or corrects a
-  file's provisional metadata (`ChangeSummary::changed_membership`),
-  asks for the client's refreshes again, because a discovery that ends
-  after diagnostics were published can move a duplicate-class diagnostic
-  from one file to another without adding or removing an id (`REQ-9857`,
-  `REQ-9927`).
+  arrival. For a finite command, the worker verifies known disk files
+  and discovers membership or copy identity changes off the main loop.
+  The writer validates the resulting report against its current revision
+  and reconciles it before analysis. Open overlays remain authoritative
+  for that refresh. The files that reconciliation leaves waiting, an
+  arrival or a displaced member an editor holds, stay in
+  `ServerState::membership`. A reload forgets the waiting files and
+  rescans. Closing a document the workspace doesn't list, such as a new
+  file saved while open, or one still waiting, such as an indexed file
+  an earlier copy that decodes to the same text displaced while it was
+  open, waits on the same discovery, which places it as a member or
+  drops it. A reconciliation that adds, removes or rejects a file, or
+  only reorders the list or corrects a file's provisional metadata
+  (`ChangeSummary::changed_membership`), asks for the client's refreshes
+  again, because a discovery that ends after diagnostics were published
+  can move a duplicate-class diagnostic from one file to another without
+  adding or removing an id (`REQ-9857`, `REQ-9927`).
 
 ## Failure paths
 

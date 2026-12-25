@@ -77,6 +77,13 @@ pub enum Control {
     Status,
     /// Report workspace sessions.
     List,
+    /// Report unsaved buffer paths for a worker belonging to this daemon.
+    BufferPaths {
+        /// The parent daemon process.
+        process: u32,
+        /// The absolute workspace root.
+        root: OsString,
+    },
     /// Drop the session for an absolute root.
     Evict(OsString),
     /// Drain the daemon.
@@ -136,6 +143,8 @@ pub enum ControlReply {
     Status(Status),
     /// Workspace metrics.
     List(Vec<SessionInfo>),
+    /// Unsaved buffer paths.
+    BufferPaths(Vec<OsString>),
     /// Successful operation.
     Done,
     /// Failed operation.

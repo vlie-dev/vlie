@@ -47,7 +47,7 @@ pub(crate) fn refresh(state: &mut ServerState, roots: Vec<PathBuf>) {
     if roots.is_empty() {
         return;
     }
-    let staleness = &mut state.staleness;
+    let staleness = &mut state.workspace.staleness;
     staleness.next += 1;
     let generation = staleness.next;
     for root in &roots {
@@ -74,7 +74,7 @@ pub(crate) fn changed<'a>(state: &mut ServerState, paths: impl IntoIterator<Item
     let mut roots: Vec<PathBuf> = Vec::new();
     for path in paths {
         for root in &state.roots {
-            let affected = match state.staleness.folders.get(root) {
+            let affected = match state.workspace.staleness.folders.get(root) {
                 Some(folder) => folder.inputs.affected_by(path),
                 // Its inputs are not known yet.
                 None => path.starts_with(root),
@@ -130,7 +130,7 @@ pub(crate) fn is_published_model(path: &Path) -> bool {
 /// Register the handler of the checks' verdicts.
 pub(crate) fn register(router: &mut Router<ServerState>) {
     crate::executor::on_each_job::<Checked>(router, |state, checked| {
-        let staleness = &mut state.staleness;
+        let staleness = &mut state.workspace.staleness;
         for (root, folder) in checked.folders {
             if staleness.latest.get(&root) == Some(&checked.generation) {
                 staleness.folders.insert(root, folder);

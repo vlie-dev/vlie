@@ -26,3 +26,19 @@ fn workspace_cache_dir() -> std::path::PathBuf {
     }
     WORKSPACE_CACHE.with(|cache| cache.path().to_path_buf())
 }
+
+/// Run the same fixtures through the endpoint attachment used by the daemon.
+fn attach_daemon_session(state: &mut vlie_lsp::server::ServerState) {
+    if std::env::var_os("VLIE_TEST_DAEMON_SESSION").is_none() {
+        return;
+    }
+    let endpoint = vlie_lsp::session::SessionEndpoint::new(|endpoint, _, _| {
+        if endpoint.attached_actor().is_none() {
+            endpoint.set_actor(
+                vlie_lsp::session::WorkspaceActor::new()
+                    .expect("start the workspace writer for daemon-mode tests"),
+            );
+        }
+    });
+    endpoint.attach(state);
+}

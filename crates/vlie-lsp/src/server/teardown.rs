@@ -16,12 +16,15 @@ use crate::guard::Update;
 /// their next cancellation point.
 impl Drop for ServerState {
     fn drop(&mut self) {
+        if let Some(endpoint) = &self.session_endpoint {
+            endpoint.detach();
+        }
         self.window.cancel_progress();
-        if self.db.outstanding_snapshots() == 0 {
+        if self.workspace.db.outstanding_snapshots() == 0 {
             return;
         }
         self.before_db_mutation(Update::Reload);
-        let mut db = std::mem::replace(&mut self.db, VlieDatabase::new());
+        let mut db = std::mem::replace(&mut self.workspace.db, VlieDatabase::new());
         // Cancelling waits for the last snapshot to drop, which must not hold
         // up the session's end. A thread that can't start leaves the queries
         // to finish.
@@ -39,7 +42,7 @@ impl ServerState {
         &mut self,
     ) -> impl Future<Output = Result<(), async_lsp::ResponseError>> + Send + 'static + use<> {
         self.shutting_down = true;
-        self.classpath_prefetch.cancel();
+        self.workspace.classpath_prefetch.cancel();
         crate::executor::run_on_snapshot::<ShutdownRequest, _, _, _>(
             self,
             |state| {

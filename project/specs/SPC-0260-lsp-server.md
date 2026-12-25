@@ -118,12 +118,21 @@ underlying protocol-agnostic service API (`SPC-0220`).
 - **LSP 3.18.0 over stdio (`REQ-9810`, `REQ-9811`, `REQ-9812`)**:
   `vlie lsp` runs `vlie_lsp::serve_stdio` over stdin/stdout JSON-RPC. In
   the background daemon, `vlie_lsp::serve_scoped` serves each session
-  over the streams of its client. Through a `HostLink` the session
-  publishes its initialized workspace roots and last measured memo bytes
-  for daemon inspection while it lives, and takes the daemon's request
-  for memory (`SPC-0755`). `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0
-  metaModel) with `async-lsp`'s transport/main loop and untyped Tower
-  layers through a Vlie-owned typed `Router<ServerState>`
+  over the streams of its client and exposes the initialized workspace
+  roots for daemon attachment and inspection while the session lives
+  (`SPC-0755`). The editor endpoint receives finite workspace turns
+  through the `SnapshotWanted` event after indexing and membership
+  discovery. Attached editors submit their turns to one workspace actor
+  for their canonical root, and standalone LSP uses a private actor. A
+  hosted actor publishes its workspace roots and last measured memo
+  bytes through one `HostLink`, and takes the daemon's requests for
+  memory on its writer when work can safely be flushed (`SPC-0755`). The
+  command verifies disk freshness off the writer and takes a snapshot of
+  the selected text. Disk selections temporarily replace divergent
+  inputs on the main loop, including all compilation views, and restore
+  them before another message can run. `vlie-lsp` pairs `gen-lsp-types`
+  (LSP 3.18.0 metaModel) with `async-lsp`'s transport/main loop and
+  untyped Tower layers through a Vlie-owned typed `Router<ServerState>`
   (`crates/vlie-lsp/src/router.rs`) and zero-sized `bridge::Client`
   adapter (`crates/vlie-lsp/src/bridge.rs`). This keeps `lsp-types` 0.95
   confined to the transport boundary without maintaining a fork of
@@ -397,10 +406,10 @@ Every reload (a workspace-folder change, `vlie.restart`, or a finished
 build sync that changed the project model) starts a new `Indexing`
 progress, whose installation reapplies the project's `.vlie.toml`
 settings to the new database; a reload by itself requests no client
-configuration. Indexing runs for every session, with or without a
-workspace root, because it is what raises the availability level, and it
-always ends at `FullSemantic` (`REQ-9910`). Two disk jobs share one
-progress token.
+configuration. Indexing runs once for each workspace actor, with or
+without a workspace root, because it is what raises the availability
+level, and it always ends at `FullSemantic` (`REQ-9910`). Two disk jobs
+share one progress token.
 
 1. The source scan discovers all roots and reports `Indexing: N/M files`
    as the integer percentage changes (`REQ-8808`). The first installed
@@ -804,7 +813,9 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
   trace. A current result traces completion even when its counts and
   handles are unchanged. Only a change to counts or persisted handles
   triggers a database mutation, memo sweep, and `UsagesCollected`
-  refresh.
+  refresh. The collector belongs to the workspace actor and takes
+  canonical root permits across processes sharing the workspace store
+  (`REQ-0773`).
 - Requests that need the complete workspace, including file moves, wait
   for the full indexing result before taking their next snapshot.
 - **Determinism and isolation (`REQ-9880`, `REQ-9893`)**: Server-facing

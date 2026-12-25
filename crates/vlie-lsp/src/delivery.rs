@@ -152,7 +152,7 @@ pub fn document_opened(state: &mut ServerState, file: FileId, mutated: bool) {
 /// again through the refresh dispatcher (REQ-9857).
 pub fn document_changed(state: &mut ServerState, file: FileId) {
     state.delivery.last_active = Some(file);
-    state.usages.edited();
+    state.workspace.usages.edited();
     schedule(state);
     crate::refresh::document_changed(state, file);
 }
@@ -202,8 +202,11 @@ fn republished_on_save(state: &mut ServerState, file: FileId) -> FxHashSet<FileI
 /// The declaration hash of the open document `file`, or `None` when the
 /// database doesn't hold it.
 fn declaration_hash(state: &ServerState, file: FileId) -> Option<vlie_service::DeclarationHash> {
-    let source = state.db.lookup_file(file)?;
-    Some(vlie_service::file_declaration_hash(&state.db, source))
+    let source = state.workspace.db.lookup_file(file)?;
+    Some(vlie_service::file_declaration_hash(
+        &state.workspace.db,
+        source,
+    ))
 }
 
 /// The open documents whose diagnostics can read `file`'s declarations: a
@@ -212,16 +215,16 @@ fn declaration_hash(state: &ServerState, file: FileId) -> Option<vlie_service::D
 /// module's `main`, or the whole workspace where the module has none, and
 /// every document can read a `file` of no compilation.
 fn dependents(state: &ServerState, file: FileId) -> FxHashSet<FileId> {
-    let saved = state.vfs.ids_of(file);
+    let saved = state.workspace.vfs.ids_of(file);
     state
         .open
         .values()
         .map(|doc| doc.file)
         .filter(|&other| {
-            state.vfs.ids_of(other).iter().any(|&from| {
-                saved
-                    .iter()
-                    .any(|&declaring| vlie_def::compilation_sees(&state.db, from, declaring))
+            state.workspace.vfs.ids_of(other).iter().any(|&from| {
+                saved.iter().any(|&declaring| {
+                    vlie_def::compilation_sees(&state.workspace.db, from, declaring)
+                })
             })
         })
         .collect()
@@ -254,7 +257,7 @@ pub fn files_changed(state: &mut ServerState) {
 
 /// Notify the client once per active configuration fault without a descriptor.
 pub(crate) fn configuration_notices(state: &mut ServerState) {
-    if state.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
+    if state.workspace.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
         return;
     }
     crate::executor::spawn_job(
@@ -303,7 +306,7 @@ fn newly_active_configuration(
 }
 
 fn show_configuration_notices(state: &mut ServerState, notices: ConfigurationNotices) {
-    if state.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
+    if state.workspace.db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
         return;
     }
     for diagnostic in newly_active_configuration(&mut state.delivery.configuration_notices, notices)
@@ -446,7 +449,7 @@ fn internal_error_lines(uri: &Uri, report: &FileReport) -> impl Iterator<Item = 
 /// reads them from the database; the result itself is dropped.
 fn warm(state: &mut ServerState, file: FileId) {
     let rendering = state.delivery.rendering;
-    let views = state.vfs.ids_of(file);
+    let views = state.workspace.vfs.ids_of(file);
     // The pull that follows an edit computes the file itself.
     let reruns = crate::executor::Reruns::AFTER_INTERNAL;
     crate::executor::spawn_job(state, "warm", reruns, move |snapshot| {
@@ -468,9 +471,12 @@ fn sources(db: &vlie_salsa::VlieDatabase, views: &[FileId]) -> Option<Vec<vlie_s
 }
 
 fn document_report(state: &ServerState, params: DocumentDiagnosticParams) -> PullDocument {
-    let file = uri::to_path(&params.text_document.uri).and_then(|path| state.vfs.lookup(&path));
+    let file =
+        uri::to_path(&params.text_document.uri).and_then(|path| state.workspace.vfs.lookup(&path));
     PullDocument {
-        views: file.map(|file| state.vfs.ids_of(file)).unwrap_or_default(),
+        views: file
+            .map(|file| state.workspace.vfs.ids_of(file))
+            .unwrap_or_default(),
         uri: params.text_document.uri,
         previous: params.previous_result_id,
     }
@@ -614,11 +620,12 @@ fn workspace_pull(
     // A view reports with its file, so only the files themselves are listed.
     let mapper = state.uri_mapper();
     let listed: Vec<FileId> = state
+        .workspace
         .db
         .workspace()
         .into_iter()
-        .flat_map(|workspace| workspace.files(&state.db).iter().copied())
-        .filter(|&file| state.vfs.file_of(file) == file)
+        .flat_map(|workspace| workspace.files(&state.workspace.db).iter().copied())
+        .filter(|&file| state.workspace.vfs.file_of(file) == file)
         .collect();
     // The request names every workspace file.
     let scope = DiagnosticScope::new()
@@ -629,8 +636,8 @@ fn workspace_pull(
         .filter_map(|file| {
             Some(Target {
                 file,
-                views: state.vfs.ids_of(file),
-                uri: mapper.uri(file, state.vfs.file_path(file)),
+                views: state.workspace.vfs.ids_of(file),
+                uri: mapper.uri(file, state.workspace.vfs.file_path(file)),
                 version: versions.get(&file).copied(),
                 demand: scope.demand(file)?,
             })
@@ -1137,7 +1144,7 @@ mod tests {
 
     async fn wait_for_snapshots(state: &ServerState) {
         tokio::time::timeout(Duration::from_secs(5), async {
-            while state.db.outstanding_snapshots() > 0 {
+            while state.workspace.db.outstanding_snapshots() > 0 {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         })
@@ -1162,13 +1169,12 @@ mod tests {
             let mut state = ServerState::for_test();
             state.delivery.mode = Mode::Pull;
             state
+                .workspace
                 .db
                 .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
-            state
-                .db
-                .set_parse_observations(vlie_salsa::FullParseObservations::with_elapsed(|_| {
-                    Duration::from_secs(6)
-                }));
+            state.workspace.db.set_parse_observations(
+                vlie_salsa::FullParseObservations::with_elapsed(|_| Duration::from_secs(6)),
+            );
             let doc_uri = uri::from_path(std::path::Path::new(path));
             state.did_open(gen_lsp_types::DidOpenTextDocumentParams {
                 text_document: gen_lsp_types::TextDocumentItem {
@@ -1179,16 +1185,21 @@ mod tests {
                 },
             });
             wait_for_snapshots(&state).await;
-            let id = state.vfs.lookup(std::path::Path::new(path)).unwrap();
-            let views = sources(&state.db, &state.vfs.ids_of(id)).unwrap();
+            let id = state
+                .workspace
+                .vfs
+                .lookup(std::path::Path::new(path))
+                .unwrap();
+            let views = sources(&state.workspace.db, &state.workspace.vfs.ids_of(id)).unwrap();
             assert!(
                 state
+                    .workspace
                     .db
                     .full_parse_observations()
-                    .is_slow(id, views[0].content_hash(&state.db))
+                    .is_slow(id, views[0].content_hash(&state.workspace.db))
             );
             assert!(
-                file_diagnostics(&state.db, &views, state.delivery.rendering)
+                file_diagnostics(&state.workspace.db, &views, state.delivery.rendering)
                     .items
                     .is_empty(),
                 "{path}"
@@ -1217,14 +1228,14 @@ mod tests {
         ] {
             let mut state = ServerState::for_test();
             let logs = Arc::new(Mutex::new(Some(Vec::new())));
-            state.db = vlie_salsa::VlieDatabase::with_logs(logs.clone());
+            state.workspace.db = vlie_salsa::VlieDatabase::with_logs(logs.clone());
             state.delivery.mode = mode;
 
             let doc_uri = uri::from_path(Path::new(path));
             let language_id: LanguageKind =
                 serde_json::from_value(serde_json::json!(lang)).unwrap();
-            assert_eq!(state.jobs.started("publish"), 0);
-            assert_eq!(state.jobs.started("warm"), 0);
+            assert_eq!(state.workspace.jobs.started("publish"), 0);
+            assert_eq!(state.workspace.jobs.started("warm"), 0);
             state.did_open(DidOpenTextDocumentParams {
                 text_document: TextDocumentItem {
                     uri: doc_uri.clone(),
@@ -1242,12 +1253,12 @@ mod tests {
                 Mode::Pull => (0, 1),
             };
             assert_eq!(
-                state.jobs.started("publish"),
+                state.workspace.jobs.started("publish"),
                 expected_publish,
                 "didOpen must start the expected publish job ({mode:?})"
             );
             assert_eq!(
-                state.jobs.started("warm"),
+                state.workspace.jobs.started("warm"),
                 expected_warm,
                 "didOpen must start the expected warm job ({mode:?})"
             );

@@ -399,6 +399,9 @@ mod tests {
         use tracing_subscriber::Layer as _;
         use tracing_subscriber::layer::SubscriberExt;
 
+        // Other tests may have attached language servers in this process.
+        // Exercise the same attach/detach transitions in a unique scope.
+        let _entered = Scope::new(io::sink()).context().enter();
         let lines = Arc::new(Mutex::new(Vec::new()));
         let stderr = Collect(lines.clone()).with_filter(
             tracing_subscriber::filter::dynamic_filter_fn(|metadata, _| !sent_typed(metadata)),

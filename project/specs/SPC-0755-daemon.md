@@ -15,10 +15,12 @@ states:
     REQ-0762,
     REQ-0763,
     REQ-0766,
+    REQ-0767,
     REQ-0768,
     REQ-0769,
     REQ-0770,
     REQ-0771,
+    REQ-0773,
     REQ-0792,
     REQ-8265,
   ]
@@ -44,11 +46,13 @@ channel beneath. The commands themselves and the client's other duties
 are in [SPC-0750](SPC-0750-cli-command-surface.md). The language server
 is in [SPC-0260](SPC-0260-lsp-server.md).
 
-The daemon retains a `WorkspaceSession` for each canonical workspace
-root it checks. Each session has its own Salsa database, VFS, project
-model, configuration, trust state, source watcher, and workspace store
-handle. Sessions share the process-wide immutable JDK and archive
-caches.
+The daemon indexes workspace slots by canonical workspace root. Each
+slot holds a retained command session, the shared workspace actor for
+attached editors, and their connection endpoints. A command-only root
+retains its Salsa database, VFS, project model, configuration, trust
+state, and workspace store handle. The attached actor supplies the
+analysis revision for compatible finite calls on that root. The process
+shares immutable JDK and archive caches.
 
 ## Which commands use the daemon
 
@@ -195,12 +199,12 @@ session holds a database and no language server session is connected,
 every archive leaves the memo
 ([SPC-0170](SPC-0170-stub-disk-cache-and-reparse.md)).
 
-A language server session always has its client, so it is never
-hibernated. When the sweeps aren't enough, the daemon asks each to flush
-its memos, once until resident memory is within the budget again. The
-session does so on its main loop. While it has yet to join, or work of
-its own would be cancelled, the request stays pending and the daemon
-repeats it at each reclaim.
+A language server workspace with attached clients is never hibernated.
+When the sweeps aren't enough, the daemon asks each workspace actor to
+flush its memos, once until resident memory is within the budget again.
+The actor does so on its serialized writer. While it has yet to join, or
+work of its own would be cancelled, the request stays pending and the
+daemon repeats it at each reclaim.
 
 ### Memory pressure
 
@@ -274,51 +278,65 @@ needn't be Unicode.
 `DaemonHost` owns the session map. A finite `check` or `bench query`
 whose launch matches the daemon takes a session for its canonical root.
 Its analysis thread locks only that root's session, so calls for
-distinct roots run concurrently with separate Salsa revisions. The
-command resolves paths from the client's working directory, writes to
-its own streams, and runs the same check or query body as
-`vlied --oneshot`, which creates a throwaway workspace session. A check
-that needs a build invocation, a watch, a CST dump, a process-wide
+distinct roots run concurrently with separate Salsa revisions. When the
+root has attached editors, their workspace actor owns a single writable
+database. The command submits admission and refresh turns through a live
+endpoint. It verifies filesystem and bootstrap inputs off the writer,
+then admits a snapshot only if the revision still matches. If indexing
+failed, the endpoint closed, or the configuration or trust decision
+differs, the command uses the command-only disk session and reports disk
+provenance for divergent editor buffers. A stale bootstrap is reloaded
+before a shared revision becomes available. The analysis worker releases
+the writer between turns and checks snapshots in waves. The writer
+sweeps between waves after outstanding snapshots finish. A changed
+revision causes the command to retry. Disk or severity overrides use an
+independent revision and restore editor inputs before the next turn. A
+check that needs a build invocation, a watch, a CST dump, a process-wide
 instrumentation run, and the remaining commands, `run` and `eval` among
 them, run in worker processes. Such a script loads the workspace itself.
 A launch mismatch also uses a worker with the client's engine,
 environment, directory and umask (`REQ-0768`). Resource limits and
 scheduling priority are the daemon's.
 
-A session reuses valid Salsa inputs and memos until it is hibernated or
-evicted, or the daemon ends. Before a warm call it verifies every known
-file using the VFS scanner's stamp and decoded-content comparison and
-applies validated disk changes. The scanner walks source names using the
-roots and filters discovery recorded, checking omitted copies against
-their recorded content identities. The session runs full discovery when
-membership or content changes, reusing validated VFS hashes during copy
-detection (`SPC-0140`, `REQ-0766`). Changes to the project model,
-source-root location, captured compilation record, configuration, trust,
-classpath content fingerprints, or extension lock invalidate the
-bootstrap. Classpath fingerprints include directories of classes,
-archives (even replacements with equal size and modification time),
-processor paths, captured generated classes, and missing entries that
-may arrive later. The session keeps the fingerprints the bootstrap used
-before reading class metadata. `--jobs` selects the worker count and
-memo capacities for each call, and `--min-severity` updates the
-diagnostics configuration input. Neither discards the session. The
-extension loader checks trust before each warm call, rereads permitted
-manifests, entry scripts and their configuration files, and updates only
-changed inputs (`REQ-0664`, `REQ-0792`, `SPC-0330`). The native watcher
-can drop events or fail to start without invalidating the synchronous
-freshness check.
+A command-only session reuses valid Salsa inputs and memos until it is
+hibernated or evicted, an editor attaches, or the daemon ends. Editor
+attachment releases any idle retained command database. An admitted
+command finishes under its existing lock. After the last editor
+detaches, the next finite call bootstraps the command session. Before a
+warm call it verifies every known file using the VFS scanner's stamp and
+decoded-content comparison and applies validated disk changes. The
+scanner walks source names using the roots and filters discovery
+recorded, checking omitted copies against their recorded content
+identities. The session runs full discovery when membership or content
+changes, reusing validated VFS hashes during copy detection (`SPC-0140`,
+`REQ-0766`). Changes to the project model, source-root location,
+captured compilation record, configuration, trust, classpath content
+fingerprints, or extension lock invalidate the bootstrap. Classpath
+fingerprints include directories of classes, archives (even replacements
+with equal size and modification time), processor paths, captured
+generated classes, and missing entries that may arrive later. The
+session keeps the fingerprints the bootstrap used before reading class
+metadata. `--jobs` selects the worker count and memo capacities for each
+call, and `--min-severity` updates the diagnostics configuration input.
+Neither discards the session. The extension loader checks trust before
+each warm call, rereads permitted manifests, entry scripts and their
+configuration files, and updates only changed inputs (`REQ-0664`,
+`REQ-0792`, `SPC-0330`). The native watcher can drop events or fail to
+start without invalidating the synchronous freshness check.
 
-The call boundary catches unwinds under the session lock, discards the
-affected workspace's state and reports exit `2` for an internal failure.
-An interrupted call waiting for the root's lock stops waiting without
-altering the running session. An active check has its own stop flag and
-Salsa cancellation tokens for its bootstrap database, cloned worker
-handles, and any database rebuilt between analysis waves. Bootstrap and
-analysis check for interruption between units of work. The boundary
-discards the interrupted session before releasing its lock and reports
-the interrupt to the client. The next call to a discarded root
+The command-only call boundary catches unwinds under the session lock,
+discards the affected workspace's state and reports exit `2` for an
+internal failure. An interrupted call waiting for the root's lock stops
+waiting without altering the running session. An active check has its
+own stop flag and Salsa cancellation tokens for its bootstrap database,
+cloned worker handles, and any database rebuilt between analysis waves.
+Bootstrap and analysis check for interruption between units of work. The
+boundary discards the interrupted session before releasing its lock and
+reports the interrupt to the client. The next call to a discarded root
 bootstraps it afresh. Other sessions continue using their own inputs and
-revision counters.
+revision counters. A finite call attached to the editor cancels its own
+snapshot handles. The workspace turn restores temporary disk and
+severity inputs even when the command fails.
 
 The daemon passes a worker the client's umask (`--client-umask`),
 whether its standard output is a terminal (`--client-terminal`), and its
@@ -335,12 +353,27 @@ the same Ctrl+C.
 
 `vlie lsp` copies its standard input and output to the call's streams.
 The daemon serves the session itself with `vlie_lsp::serve_scoped`: a
-server state and database of its own, on a thread and a Tokio runtime of
-its own whose threads have the analysis stack
-(`vlie_common::depth::stack_size`). Sessions share the process's
-analysis threads, whose number the first session sets, and its memos of
-library archives, which are keyed by content. The memory `vlie/metrics`
-reports is the daemon's.
+connection-local protocol state on its transport runtime. Attached
+connections on a canonical root submit handler turns to one workspace
+actor on an analysis-sized stack (`vlie_common::depth::stack_size`).
+Standalone LSP uses the same actor with a private workspace. Sessions
+share the process's analysis threads, whose number the first session
+sets, and its library archive memos, keyed by content. The memory
+`vlie/metrics` reports is the daemon's. The actor owns the database,
+indexing, watcher state, and usage collector. Each connection owns its
+document versions and buffers. When several editors hold a file, the
+latest changed divergent buffer is selected, preferring divergent text
+over text matching disk. Closing one connection releases its buffers and
+retains the remaining editors' buffers.
+
+A finite check uses selected overlays by default. With `--disk`, the
+writer prepares a private revision containing saved text for diverging
+buffers, including all compilation views, and restores the editor inputs
+before processing the next message. The answer records text provenance
+even when the check finds no diagnostics in a diverging file
+(`SPC-0760`, `REQ-0767`). Worker-run checks and watch batches query the
+parent daemon for divergent paths and report disk provenance. A worker
+that cannot obtain this provenance reports an error.
 
 The daemon serves a session itself only when its own process is what
 `vlied --oneshot` would be for that client (`REQ-0768`): the same engine
@@ -372,29 +405,32 @@ uptime, RSS, decoded stub memo entry count, connected client count, and
 workspace sessions. Each retained command session reports its canonical
 root, kind, whether the session lock is held or the session is
 hibernated, and its last measured file count and lower bound of retained
-memo bytes. A hibernated session has neither measure. In-process LSP
-sessions publish their initialized workspace roots while the editor
-session lives, with kind LSP and an active state, and their memo bytes
-once they have measured them. Unmeasured metrics are unavailable.
-Inspection does not wait for an active session lock.
+memo bytes. A hibernated session has neither measure. An attached editor
+root reports kind LSP, an active state, and the workspace actor's last
+measured memo bytes. Editors sharing an actor share its memory link and
+receive one relief request per budget-pressure episode. Each canonical
+root appears once, including when a finite command uses its editor
+endpoint. Unmeasured metrics are unavailable. Inspection does not wait
+for an active session lock.
 
-Eviction clears the canonical root under its session lock and removes
-the map entry when no other callers hold it. Queued calls use the same
-slot and bootstrap fresh state. GC sweeps the retained databases under
-their session locks, flushes pending stub cache writes, clears the
-process-wide decoded stub memo, compacts open stores according to
-SPC-0175 and purges free allocator pages. A stop request ends open-ended
-LSP and watch calls and lets admitted finite calls finish. During the
-drain the listener continues accepting, answering administration
-requests and refusing new analysis calls with an unstarted outcome. If a
-connection closes before the first progress message, the client treats
-the call as unstarted and uses the standalone path. After calls drain,
-the daemon flushes the stub cache while continuing to accept clients and
-closes the listener under the startup lock when no calls remain.
-Foreground start binds under the startup lock and keeps the engine
-attached with diagnostic logs on stderr. Terminal interrupts request the
-same graceful shutdown. GC attempts every open store, purges free
-memory, and reports any maintenance failures.
+Eviction clears the retained command state under its session lock and
+removes the map entry when no editor is attached and no other callers
+hold it. Queued command-only calls use the same slot and bootstrap fresh
+state. GC sweeps the retained command databases under their session
+locks, flushes pending stub cache writes, clears the process-wide
+decoded stub memo, compacts open stores according to SPC-0175 and purges
+free allocator pages. A stop request ends open-ended LSP and watch calls
+and lets admitted finite calls finish. During the drain the listener
+continues accepting, answering administration requests and refusing new
+analysis calls with an unstarted outcome. If a connection closes before
+the first progress message, the client treats the call as unstarted and
+uses the standalone path. After calls drain, the daemon flushes the stub
+cache while continuing to accept clients and closes the listener under
+the startup lock when no calls remain. Foreground start binds under the
+startup lock and keeps the engine attached with diagnostic logs on
+stderr. Terminal interrupts request the same graceful shutdown. GC
+attempts every open store, purges free memory, and reports any
+maintenance failures.
 
 ## Local transport
 

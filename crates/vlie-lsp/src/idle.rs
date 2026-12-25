@@ -202,9 +202,14 @@ fn budget(memo_scale: Option<usize>) -> MemoBudget {
 fn activity(state: &mut ServerState, method: &str) {
     if is_activity(method) {
         let now = Instant::now();
-        state.idle.active(now);
+        state.workspace.idle.active(now);
         release_open_store_pages(state, now);
     }
+}
+
+/// A finite workspace call uses memo capacity and restarts the quiet clock.
+pub(crate) fn command_activity(state: &mut ServerState) {
+    activity(state, "vlie/command");
 }
 
 /// Size every LRU-bounded query for the configuration in force, at index
@@ -212,25 +217,29 @@ fn activity(state: &mut ServerState, method: &str) {
 pub(crate) fn size_memos(state: &mut ServerState) {
     let analysis = state.project_config().map(|config| config.analysis.clone());
     let analysis = analysis.as_ref();
-    state.idle.budget = budget(analysis.and_then(|a| a.memo_scale));
+    state.workspace.idle.budget = budget(analysis.and_then(|a| a.memo_scale));
     let limit = analysis
         .and_then(|a| a.memory_limit)
         .unwrap_or(MEMORY_LIMIT_MIB);
-    if limit != state.idle.memory_limit {
-        state.idle.memory_limit = limit;
-        state.idle.failed_page_release = None;
-        state.idle.pressure_floor = None;
+    if limit != state.workspace.idle.memory_limit {
+        state.workspace.idle.memory_limit = limit;
+        state.workspace.idle.failed_page_release = None;
+        state.workspace.idle.pressure_floor = None;
     }
-    state.idle.diet_trees = analysis.and_then(|a| a.diet_trees);
-    set_capacities(&mut state.db, state.idle.budget, state.idle.diet_trees);
+    state.workspace.idle.diet_trees = analysis.and_then(|a| a.diet_trees);
+    set_capacities(
+        &mut state.workspace.db,
+        state.workspace.idle.budget,
+        state.workspace.idle.diet_trees,
+    );
 }
 
 /// A `didChange` landed: every 64th sweeps, on the `&mut` the edit holds,
 /// whose write already cancelled every snapshot (REQ-4014).
 pub(crate) fn edited(state: &mut ServerState) {
-    if state.idle.edited() {
+    if state.workspace.idle.edited() {
         state.before_db_mutation(Update::Sweep);
-        state.db.gc_sweep();
+        state.workspace.db.gc_sweep();
     }
 }
 
@@ -239,9 +248,9 @@ pub(crate) fn edited(state: &mut ServerState) {
 /// runs, the first two of which take snapshots again and the last of which
 /// indexes the workspace again when it ends.
 pub(crate) fn busy(state: &ServerState) -> bool {
-    state.db.outstanding_snapshots() > 0
-        || state.indexing.is_some()
-        || state.usages.is_running()
+    state.workspace.db.outstanding_snapshots() > 0
+        || state.workspace.indexing.is_some()
+        || state.workspace.usages.is_running()
         || state.syncs.in_flight()
 }
 
@@ -249,22 +258,25 @@ pub(crate) fn busy(state: &ServerState) -> bool {
 /// and return the action it ran. Once the quiet period's last action ran,
 /// the ticker parks until the client acts again.
 pub(crate) fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
-    let action = state.idle.due(now, !state.open.is_empty())?;
+    let action = state.workspace.idle.due(
+        now,
+        !state.workspace.overlays.is_empty() || !state.open.is_empty(),
+    )?;
     if busy(state) {
         return None;
     }
-    state.idle.done.insert(action);
+    state.workspace.idle.done.insert(action);
     let oversized = match action {
         Action::Flush => {
             flush(state);
             false
         }
         Action::Sweep => {
-            state.db.gc_sweep();
+            state.workspace.db.gc_sweep();
             false
         }
         Action::Measure => {
-            let usage = vlie_salsa::memo_usage(&mut state.db);
+            let usage = vlie_salsa::memo_usage(&mut state.workspace.db);
             state.publish_memo_bytes(usage.bytes);
             if usage.structs > STRUCT_CEILING || usage.memos > MEMO_CEILING {
                 tracing::info!(
@@ -278,27 +290,31 @@ pub(crate) fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
             }
         }
     };
-    let pressure = state.open.is_empty()
-        && state.idle.limit_bytes().is_some_and(|limit| {
+    let pressure = state.workspace.overlays.is_empty()
+        && state.open.is_empty()
+        && state.workspace.idle.limit_bytes().is_some_and(|limit| {
             let Some(mut rss) = vlie_common::memory::current_rss() else {
                 return false;
             };
             if rss > limit {
-                state.usages.release_pages();
+                state.workspace.usages.release_pages();
                 rss = vlie_common::memory::current_rss().unwrap_or(rss);
             }
-            state.idle.memory_pressure(rss)
+            state.workspace.idle.memory_pressure(rss)
         });
     if oversized || pressure {
         rebuild(state);
         flush(state);
-        state.idle.rebuilt(vlie_common::memory::current_rss());
+        state
+            .workspace
+            .idle
+            .rebuilt(vlie_common::memory::current_rss());
     }
     if action == Action::Flush {
         crate::window::trace(state, "idle memory flushed", String::new);
     }
-    if state.idle.finished() {
-        state.idle.parked.store(true, Ordering::Release);
+    if state.workspace.idle.finished() {
+        state.workspace.idle.parked.store(true, Ordering::Release);
     }
     Some(action)
 }
@@ -315,8 +331,12 @@ pub(crate) fn rebuild(state: &mut ServerState) {
 
 /// [`rebuild`] into `fresh`, an empty database.
 fn rebuild_into(state: &mut ServerState, fresh: VlieDatabase) {
-    state.db = state.db.rebuild_into(fresh);
-    set_capacities(&mut state.db, state.idle.budget, state.idle.diet_trees);
+    state.workspace.db = state.workspace.db.rebuild_into(fresh);
+    set_capacities(
+        &mut state.workspace.db,
+        state.workspace.idle.budget,
+        state.workspace.idle.diet_trees,
+    );
 }
 
 /// The loopback event the ticker sends each second.
@@ -327,8 +347,8 @@ struct IdleTick;
 /// wake its main loop each second, and it ends when the main loop does.
 pub(crate) fn start(state: &ServerState) {
     let client = state.client.clone();
-    let parked = state.idle.parked.clone();
-    let wake = state.idle.wake.clone();
+    let parked = state.workspace.idle.parked.clone();
+    let wake = state.workspace.idle.wake.clone();
     tokio::spawn(async move {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -474,14 +494,14 @@ pub(crate) mod tests {
         let mut state = ServerState::for_test();
         let files = open_sources(&mut state);
         let logs = log_queries(&mut state);
-        let before = analyze(&state.db, &files);
+        let before = analyze(&state.workspace.db, &files);
         full_parses(&logs);
-        assert_eq!(analyze(&state.db, &files), before);
+        assert_eq!(analyze(&state.workspace.db, &files), before);
         assert_eq!(full_parses(&logs), 0, "a warm request parsed again");
         flush(&mut state);
-        assert_eq!(analyze(&state.db, &files), before);
+        assert_eq!(analyze(&state.workspace.db, &files), before);
         assert_eq!(full_parses(&logs), files.len() - 1);
-        assert_eq!(analyze(&state.db, &files), before);
+        assert_eq!(analyze(&state.workspace.db, &files), before);
         assert_eq!(
             full_parses(&logs),
             0,
@@ -505,8 +525,8 @@ pub(crate) mod tests {
         .unwrap();
         state.roots = vec![root.path().to_path_buf()];
         assert!(state.reload_project_configs(|_| true));
-        assert_eq!(state.idle.memory_limit, 0);
-        assert_eq!(state.idle.budget, budget(Some(3)));
+        assert_eq!(state.workspace.idle.memory_limit, 0);
+        assert_eq!(state.workspace.idle.budget, budget(Some(3)));
         flush(&mut state);
         let diet = |logs: &Logs| {
             let mut guard = logs.lock();
@@ -514,14 +534,14 @@ pub(crate) mod tests {
             ran.iter().filter(|e| e.contains("diet_cst(")).count()
         };
         for &file in &files {
-            let source = state.db.lookup_file(file).unwrap();
-            vlie_parser::queries::diet_cst(&state.db, source);
+            let source = state.workspace.db.lookup_file(file).unwrap();
+            vlie_parser::queries::diet_cst(&state.workspace.db, source);
         }
         diet(&logs);
-        state.db.gc_sweep();
+        state.workspace.db.gc_sweep();
         for &file in &files {
-            let source = state.db.lookup_file(file).unwrap();
-            vlie_parser::queries::diet_cst(&state.db, source);
+            let source = state.workspace.db.lookup_file(file).unwrap();
+            vlie_parser::queries::diet_cst(&state.workspace.db, source);
         }
         assert_eq!(
             diet(&logs),
@@ -536,19 +556,19 @@ pub(crate) mod tests {
     async fn a_rebuild_answers_as_before_with_an_unsaved_document() {
         let mut state = ServerState::for_test();
         let files = open_sources(&mut state);
-        let before = analyze(&state.db, &files);
+        let before = analyze(&state.workspace.db, &files);
         let file = files[1];
         // The `A` of `new A()` in `B.java`.
         let hover = |db: &VlieDatabase| {
             let source = db.lookup_file(file).unwrap();
             vlie_service::hover(db, source, rowan::TextSize::from(31)).map(|h| format!("{h:?}"))
         };
-        let hover_before = hover(&state.db);
+        let hover_before = hover(&state.workspace.db);
         rebuild(&mut state);
-        assert_eq!(analyze(&state.db, &files), before);
-        assert_eq!(hover(&state.db), hover_before);
-        let source = state.db.lookup_file(file).unwrap();
-        assert_eq!(&**source.content(&state.db), SOURCES[1].1);
+        assert_eq!(analyze(&state.workspace.db, &files), before);
+        assert_eq!(hover(&state.workspace.db), hover_before);
+        let source = state.workspace.db.lookup_file(file).unwrap();
+        assert_eq!(&**source.content(&state.workspace.db), SOURCES[1].1);
     }
 
     /// The diagnostic configurations remain available in the rebuilt database.
@@ -558,18 +578,19 @@ pub(crate) mod tests {
         let root = tempfile::TempDir::new().unwrap();
         state.roots = vec![root.path().to_path_buf()];
         assert!(state.reload_project_configs(|_| true));
-        let before = state.db.diagnostics_config().unwrap();
-        let enabled = before.lint_enabled(&state.db);
-        let disabled = before.disabled_rules(&state.db).clone();
+        let before = state.workspace.db.diagnostics_config().unwrap();
+        let enabled = before.lint_enabled(&state.workspace.db);
+        let disabled = before.disabled_rules(&state.workspace.db).clone();
         rebuild(&mut state);
         // The old handle names an input the new database doesn't hold, so
         // reading it there fails; the new one reads as the old one did.
         let after = state
+            .workspace
             .db
             .diagnostics_config()
             .expect("the configuration was dropped");
-        assert_eq!(after.lint_enabled(&state.db), enabled);
-        assert_eq!(after.disabled_rules(&state.db), &disabled);
+        assert_eq!(after.lint_enabled(&state.workspace.db), enabled);
+        assert_eq!(after.disabled_rules(&state.workspace.db), &disabled);
     }
 
     /// A rebuild that leaves the server over its limit is not repeated each
@@ -608,7 +629,9 @@ pub(crate) mod tests {
         }
         let mut state = ServerState::for_test();
         let files = open_sources(&mut state);
+        // Simulate closed buffers while keeping the test inputs in Salsa.
         state.open.clear();
+        state.workspace.overlays = Default::default();
         let logs = log_queries(&mut state);
         let root = tempfile::tempdir().unwrap();
         for limit in [0, 1] {
@@ -619,11 +642,11 @@ pub(crate) mod tests {
             .unwrap();
             state.roots = vec![root.path().to_path_buf()];
             assert!(state.reload_project_configs(|_| true));
-            state.idle.active(Instant::now());
-            let later = state.idle.quiet_since + FLUSH_AFTER;
+            state.workspace.idle.active(Instant::now());
+            let later = state.workspace.idle.quiet_since + FLUSH_AFTER;
             assert_eq!(tick(&mut state, later), Some(Action::Flush));
             let _ = full_parses(&logs);
-            analyze(&state.db, &files);
+            analyze(&state.workspace.db, &files);
             // The replacement database has no event logger.
             assert_eq!(full_parses(&logs) > 0, limit == 0);
         }
@@ -634,17 +657,19 @@ pub(crate) mod tests {
     async fn an_idle_tick_waits_for_every_snapshot() {
         let mut state = ServerState::for_test();
         let files = open_sources(&mut state);
+        // Simulate closed buffers while keeping the test inputs in Salsa.
         state.open.clear();
+        state.workspace.overlays = Default::default();
         // Wait for the immediate `did_open` publish jobs to release their
         // snapshots before testing the idle tick's own snapshot check.
         tokio::time::timeout(Duration::from_secs(5), async {
-            while state.db.outstanding_snapshots() > 0 {
+            while state.workspace.db.outstanding_snapshots() > 0 {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         })
         .await
         .expect("did_open publish snapshots settled");
-        let later = state.idle.quiet_since + FLUSH_AFTER;
+        let later = state.workspace.idle.quiet_since + FLUSH_AFTER;
         let snapshot = state.snapshot();
         assert_eq!(tick(&mut state, later), None);
         drop(snapshot);
@@ -670,7 +695,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn an_idle_tick_waits_for_a_sync() {
         let mut state = ServerState::for_test();
-        let later = state.idle.quiet_since + FLUSH_AFTER;
+        let later = state.workspace.idle.quiet_since + FLUSH_AFTER;
         state.syncs.start("/w".into());
         assert_eq!(tick(&mut state, later), None);
     }
@@ -713,14 +738,14 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn the_ticker_parks_until_the_client_acts() {
         let mut state = ServerState::for_test();
-        let later = state.idle.quiet_since + MEASURE_AFTER;
+        let later = state.workspace.idle.quiet_since + MEASURE_AFTER;
         assert_eq!(tick(&mut state, later), Some(Action::Flush));
-        assert!(!state.idle.parked.load(Ordering::Acquire));
+        assert!(!state.workspace.idle.parked.load(Ordering::Acquire));
         assert_eq!(tick(&mut state, later), Some(Action::Measure));
-        assert!(state.idle.parked.load(Ordering::Acquire));
+        assert!(state.workspace.idle.parked.load(Ordering::Acquire));
         activity(&mut state, "textDocument/hover");
-        assert!(!state.idle.parked.load(Ordering::Acquire));
-        tokio::time::timeout(Duration::from_secs(1), state.idle.wake.notified())
+        assert!(!state.workspace.idle.parked.load(Ordering::Acquire));
+        tokio::time::timeout(Duration::from_secs(1), state.workspace.idle.wake.notified())
             .await
             .expect("the activity didn't wake the ticker");
     }

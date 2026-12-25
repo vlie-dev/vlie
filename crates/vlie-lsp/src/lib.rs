@@ -14,6 +14,11 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Every advertised initialization option is consumed by the initialization handler. | configuration, project-model or command-line parsing | REQ-3681 | `server::tests::initialization_options_match_the_handler` |
+//! | A failed index cannot admit a finite command at full semantic availability. | an error path that no source file can reach | REQ-0722 | `session::tests::failed_index_refuses_commands_even_at_full_semantic` |
+//! | A saved editor buffer cannot obscure another divergent buffer. | incremental recomputation | REQ-0767 | `session::tests::a_saved_buffer_does_not_hide_another_editors_unsaved_text` |
+//! | Disk command turns restore unsaved editor inputs even on failure. | concurrency or cancellation | REQ-0767 | `session::tests::disk_turn_restores_unsaved_inputs_after_failure` |
+//! | Canonical paths share a usage collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_share_a_permit_for_canonical_workspace_roots` |
+//! | A second process waits for a held workspace collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_wait_for_the_same_workspace_across_processes` |
 //! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `delivery::tests::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
 //! | A slow parse in warm-up or declaration hashing stays capped on a subsequent pull. | incremental recomputation | REQ-8742 | `delivery::tests::pull_after_slow_warm_keeps_syntax_cap` |
 //! | A shutdown flush waits for pending membership discovery before taking its snapshot. | concurrency or cancellation | REQ-9895 | `executor::reruns::tests::a_shutdown_flush_waits_for_membership_discovery` |
@@ -76,6 +81,7 @@ pub mod resolve;
 pub mod router;
 pub mod semantic;
 pub mod server;
+pub mod session;
 mod staleness;
 pub mod structure;
 mod sync;
@@ -200,6 +206,7 @@ async fn serve_with_priority(
     logging::log_panics();
     let exit = ExitStatus::default();
     let lifecycle = LifecycleLayer::new(exit.clone());
+    let private = session::WorkspaceActor::new()?;
     let (main_loop, _) = MainLoop::new_server(|socket| {
         let client = Client::new(socket, Arc::new(CapabilityFilter::new()));
         ServiceBuilder::new()
@@ -215,7 +222,7 @@ async fn serve_with_priority(
                 let mut router = router_with_trust_config_dir(client, trust_config_dir);
                 router.state_mut().background = Some(priority.budget());
                 extend(&mut router);
-                router
+                session::SessionRouter::new(router, private)
             })
     });
     main_loop.run(input, output).await?;

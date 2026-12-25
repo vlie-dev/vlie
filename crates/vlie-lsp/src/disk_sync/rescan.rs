@@ -64,7 +64,7 @@ struct Rescanned {
 /// reads after every report the main loop has settled, so its result is
 /// newer than they are; [`rescanned`] applies it.
 pub(super) fn later(state: &mut ServerState, dirs: impl IntoIterator<Item = PathBuf>) {
-    let rescans = &mut state.membership.rescans;
+    let rescans = &mut state.workspace.membership.rescans;
     for dir in dirs {
         if !rescans.dirs.contains(&dir) {
             rescans.dirs.push(dir);
@@ -79,8 +79,8 @@ pub(super) fn later(state: &mut ServerState, dirs: impl IntoIterator<Item = Path
             kind: ChangeKind::Created,
         })
         .collect();
-    let reader = state.vfs.disk_reader();
-    let generation = state.watch.generation();
+    let reader = state.workspace.vfs.disk_reader();
+    let generation = state.workspace.watch.generation();
     crate::executor::spawn_disk_job(
         state,
         "rescan",
@@ -105,15 +105,16 @@ fn rescanned(
         mut stage,
     }: Rescanned,
 ) {
-    if generation != state.watch.generation() {
+    if generation != state.workspace.watch.generation() {
         return;
     }
-    let rescans = &mut state.membership.rescans;
+    let rescans = &mut state.workspace.membership.rescans;
     rescans.dirs.clear();
     for path in std::mem::take(&mut rescans.settled) {
         stage.leave(&path);
     }
     let validated = state
+        .workspace
         .vfs
         .apply_disk_stage(stage, |_| FileDurability::Medium);
     super::apply(state, validated);
@@ -134,9 +135,9 @@ mod tests {
     use crate::disk_sync::tests::{open, state_over, sync};
 
     fn text_of(state: &ServerState, path: &Path) -> String {
-        let file = state.vfs.lookup(path).unwrap();
-        let sf = state.db.lookup_file(file).unwrap();
-        sf.content(&state.db).to_string()
+        let file = state.workspace.vfs.lookup(path).unwrap();
+        let sf = state.workspace.db.lookup_file(file).unwrap();
+        sf.content(&state.workspace.db).to_string()
     }
 
     /// REQ-6049, REQ-8255, REQ-1085: a root the watcher reports for a
@@ -157,19 +158,25 @@ mod tests {
         std::fs::write(&a, "class A { int disk; }").unwrap();
         std::fs::write(&b, "class B { int disk; }").unwrap();
 
-        let before = state.internal_changes;
+        let before = state.workspace.internal_changes;
         sync(&mut state, &root, ChangeKind::Created);
-        assert_eq!(state.internal_changes, before, "the loop read the tree");
+        assert_eq!(
+            state.workspace.internal_changes, before,
+            "the loop read the tree"
+        );
         assert_eq!(text_of(&state, &b), "class B {}");
-        assert_eq!(state.membership.rescans.dirs, std::slice::from_ref(&root));
+        assert_eq!(
+            state.workspace.membership.rescans.dirs,
+            std::slice::from_ref(&root)
+        );
 
         // The job has read the disk, and its result is still on its way.
         let events = [RawFileEvent {
             path: root.clone(),
             kind: ChangeKind::Created,
         }];
-        let stale = DiskStage::read(&state.vfs.disk_reader(), &events);
-        let stage = DiskStage::read(&state.vfs.disk_reader(), &events);
+        let stale = DiskStage::read(&state.workspace.vfs.disk_reader(), &events);
+        let stage = DiskStage::read(&state.workspace.vfs.disk_reader(), &events);
         let params = serde_json::from_value(serde_json::json!({
             "textDocument": { "uri": crate::uri::from_path(&a), "version": 2 },
             "contentChanges": [{ "text": "class A { int editor; }" }],
@@ -178,14 +185,14 @@ mod tests {
         state.did_change(params);
         assert_eq!(text_of(&state, &a), "class A { int editor; }");
 
-        let generation = state.watch.generation();
+        let generation = state.workspace.watch.generation();
         rescanned(&mut state, Rescanned { generation, stage });
         assert_eq!(text_of(&state, &b), "class B { int disk; }");
         assert_eq!(text_of(&state, &a), "class A { int editor; }");
-        assert!(state.membership.rescans.dirs.is_empty());
+        assert!(state.workspace.membership.rescans.dirs.is_empty());
 
         std::fs::write(&b, "class B { int later; }").unwrap();
-        state.watch.invalidate();
+        state.workspace.watch.invalidate();
         rescanned(
             &mut state,
             Rescanned {
@@ -212,12 +219,12 @@ mod tests {
             path: root.clone(),
             kind: ChangeKind::Created,
         }];
-        let stage = DiskStage::read(&state.vfs.disk_reader(), &events);
+        let stage = DiskStage::read(&state.workspace.vfs.disk_reader(), &events);
         std::fs::write(&a, "class A { int later; }").unwrap();
         sync(&mut state, &a, ChangeKind::Modified);
         assert_eq!(text_of(&state, &a), "class A { int later; }");
 
-        let generation = state.watch.generation();
+        let generation = state.workspace.watch.generation();
         rescanned(&mut state, Rescanned { generation, stage });
         assert_eq!(text_of(&state, &a), "class A { int later; }");
     }

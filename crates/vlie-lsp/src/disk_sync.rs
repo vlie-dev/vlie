@@ -100,10 +100,12 @@ pub(crate) fn sync_paths(
         // The rescan in flight may have read these paths before this
         // report, so its reads of them are the older ones.
         state
+            .workspace
             .membership
             .rescans
             .settle(events.iter().map(|event| event.path.as_path()));
         let validated = state
+            .workspace
             .vfs
             .validate_disk_events(&events, |_| FileDurability::Medium);
         apply(state, validated);
@@ -115,33 +117,96 @@ pub(crate) fn sync_paths(
 
 /// Apply what a report's validation changed to the database, in one batch.
 fn apply(state: &mut ServerState, validated: DiskValidation) {
-    if validated.changes.is_empty() {
+    let Some(summary) = apply_changes(state, validated) else {
         return;
+    };
+    if summary.needs_reconcile() {
+        reconcile_later(state, summary.arrived);
+    }
+    crate::delivery::files_changed(state);
+}
+
+fn apply_changes(
+    state: &mut ServerState,
+    validated: DiskValidation,
+) -> Option<vlie_workspace::ChangeSummary> {
+    if validated.changes.is_empty() {
+        return None;
     }
     for change in &validated.changes {
-        let path = state.vfs.file_path(change.file).to_path_buf();
+        let path = state.workspace.vfs.file_path(change.file).to_path_buf();
         state.synced_from_disk(&path);
     }
     state.internal_change();
     state.before_db_mutation(Update::Disk);
-    let summary = vlie_workspace::apply_disk_changes(&mut state.db, &state.vfs, validated.changes);
+    let summary = vlie_workspace::apply_disk_changes(
+        &mut state.workspace.db,
+        &state.workspace.vfs,
+        validated.changes,
+    );
     if summary.needs_reconcile() {
-        for file in vlie_workspace::place_arrivals(&mut state.db, &mut state.vfs, &summary.arrived)
-        {
-            state.usages.track(&state.vfs, file);
+        for file in vlie_workspace::place_arrivals(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            &summary.arrived,
+        ) {
+            state.workspace.usages.track(&state.workspace.vfs, file);
         }
-        reconcile_later(state, summary.arrived);
     }
-    crate::delivery::files_changed(state);
+    Some(summary)
+}
+
+/// Apply a finite command's off-thread discovery after verifying its revision.
+pub(crate) fn refresh_for_command(
+    state: &mut ServerState,
+    events: &[RawFileEvent],
+    discovery: Option<Discovery>,
+) {
+    state
+        .workspace
+        .membership
+        .rescans
+        .settle(events.iter().map(|event| event.path.as_path()));
+    let validated = state
+        .workspace
+        .vfs
+        .validate_disk_events(events, |_| FileDurability::Medium);
+    let summary = apply_changes(state, validated);
+    if let Some(discovery) = discovery {
+        if state.roots.len() == 1
+            && let Some(layout) = discovery.layout()
+        {
+            state.workspace.layout = layout.clone();
+        }
+        if let Some(summary) = &summary {
+            state
+                .workspace
+                .membership
+                .arrived
+                .extend(summary.arrived.iter().copied());
+        }
+        let generation = state.workspace.watch.generation();
+        discovered(
+            state,
+            Discovered {
+                generation,
+                discovery,
+            },
+        );
+    }
+    if summary.is_some() {
+        crate::delivery::files_changed(state);
+    }
 }
 
 /// Whether the workspace lists `file`, as bootstrap or a reconciliation
 /// placed it, unlike a file only an editor opened.
 fn is_member(state: &ServerState, file: FileId) -> bool {
     state
+        .workspace
         .db
         .workspace()
-        .is_some_and(|w| w.files(&state.db).contains(&file))
+        .is_some_and(|w| w.files(&state.workspace.db).contains(&file))
 }
 
 /// Leave `file`, which an editor just closed, to a discovery of the folders
@@ -150,7 +215,7 @@ fn is_member(state: &ServerState, file: FileId) -> bool {
 /// was open, or a member an earlier byte-identical copy displaced while it
 /// was open.
 pub(crate) fn closed(state: &mut ServerState, file: FileId) {
-    if !is_member(state, file) || state.membership.waits_for(file) {
+    if !is_member(state, file) || state.workspace.membership.waits_for(file) {
         reconcile_later(state, vec![file]);
     }
 }
@@ -164,11 +229,11 @@ pub(crate) fn reconcile_later(state: &mut ServerState, arrived: Vec<FileId>) {
     if state.roots.is_empty() {
         return;
     }
-    state.membership.arrived.extend(arrived);
-    state.membership.discovery_pending = true;
+    state.workspace.membership.arrived.extend(arrived);
+    state.workspace.membership.discovery_pending = true;
     let roots = state.roots.clone();
-    let reader = state.vfs.disk_reader();
-    let generation = state.watch.generation();
+    let reader = state.workspace.vfs.disk_reader();
+    let generation = state.workspace.watch.generation();
     crate::executor::spawn_disk_job(
         state,
         "membership",
@@ -195,18 +260,22 @@ fn discovered(
         discovery,
     }: Discovered,
 ) {
-    if generation != state.watch.generation() {
+    if generation != state.workspace.watch.generation() {
         return;
     }
-    state.membership.discovery_pending = false;
-    let arrived = std::mem::take(&mut state.membership.arrived);
+    state.workspace.membership.discovery_pending = false;
+    let arrived = std::mem::take(&mut state.workspace.membership.arrived);
     state.internal_change();
     state.before_db_mutation(Update::Disk);
-    let mut summary =
-        vlie_workspace::reconcile_membership(&mut state.db, &mut state.vfs, &discovery, &arrived);
-    state.membership.arrived = std::mem::take(&mut summary.arrived);
+    let mut summary = vlie_workspace::reconcile_membership(
+        &mut state.workspace.db,
+        &mut state.workspace.vfs,
+        &discovery,
+        &arrived,
+    );
+    state.workspace.membership.arrived = std::mem::take(&mut summary.arrived);
     for &file in &summary.added {
-        state.usages.track(&state.vfs, file);
+        state.workspace.usages.track(&state.workspace.vfs, file);
     }
     if summary.changed_membership() || !summary.rejected.is_empty() {
         crate::delivery::files_changed(state);
@@ -220,7 +289,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         if let Some(result) = result {
             discovered(state, result);
         } else {
-            state.membership.discovery_pending = false;
+            state.workspace.membership.discovery_pending = false;
         }
         crate::executor::resume_waiting(state);
     });
@@ -252,8 +321,8 @@ pub(crate) fn is_build_file(path: &Path) -> bool {
 /// Run the discovery on the test's thread and deliver its result.
 #[cfg(test)]
 pub(crate) fn reconcile_now(state: &mut ServerState) {
-    let discovery = Discovery::of(&state.roots, &state.vfs.disk_reader());
-    let generation = state.watch.generation();
+    let discovery = Discovery::of(&state.roots, &state.workspace.vfs.disk_reader());
+    let generation = state.workspace.watch.generation();
     discovered(
         state,
         Discovered {
@@ -280,7 +349,11 @@ mod tests {
     pub(super) fn state_over(root: &Path) -> ServerState {
         let mut state = ServerState::for_test();
         state.roots = vec![root.to_path_buf()];
-        vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, root);
+        vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            root,
+        );
         state
     }
 
@@ -289,7 +362,13 @@ mod tests {
     }
 
     fn members(state: &ServerState) -> Vec<FileId> {
-        state.db.workspace().unwrap().files(&state.db).to_vec()
+        state
+            .workspace
+            .db
+            .workspace()
+            .unwrap()
+            .files(&state.workspace.db)
+            .to_vec()
     }
 
     /// REQ-8259, REQ-8266: a rename chain, `B` to `C` then `A` to `B`, as
@@ -323,19 +402,29 @@ mod tests {
         reconcile_now(&mut state);
 
         for (path, text) in [(&b, "class A {}"), (&c, "class B {}")] {
-            let file = state.vfs.lookup(path).unwrap();
-            let sf = state.db.lookup_file(file).unwrap();
-            assert_eq!(sf.content(&state.db).as_ref(), text, "{}", path.display());
+            let file = state.workspace.vfs.lookup(path).unwrap();
+            let sf = state.workspace.db.lookup_file(file).unwrap();
+            assert_eq!(
+                sf.content(&state.workspace.db).as_ref(),
+                text,
+                "{}",
+                path.display()
+            );
             assert!(members(&state).contains(&file));
         }
         assert!(
-            state
-                .vfs
-                .lookup(&a)
-                .is_none_or(|f| state.db.lookup_file(f).is_none())
+            state.workspace.vfs.lookup(&a).is_none_or(|f| state
+                .workspace
+                .db
+                .lookup_file(f)
+                .is_none())
         );
         let mut fresh = ServerState::for_test();
-        vlie_workspace::bootstrap_workspace(&mut fresh.db, &mut fresh.vfs, &root);
+        vlie_workspace::bootstrap_workspace(
+            &mut fresh.workspace.db,
+            &mut fresh.workspace.vfs,
+            &root,
+        );
         assert_eq!(members(&state).len(), members(&fresh).len());
     }
 
@@ -370,7 +459,7 @@ mod tests {
 
         let saved = root.join("N.java");
         open(&mut state, &saved);
-        let file = state.vfs.lookup(&saved).unwrap();
+        let file = state.workspace.vfs.lookup(&saved).unwrap();
         std::fs::write(&saved, "class N {}").unwrap();
         sync(&mut state, &saved, ChangeKind::Created);
         assert!(!members(&state).contains(&file), "an open document waits");
@@ -379,15 +468,18 @@ mod tests {
         assert!(members(&state).contains(&file));
         std::fs::write(&saved, "class N { int x; }").unwrap();
         sync(&mut state, &saved, ChangeKind::Modified);
-        let sf = state.db.lookup_file(file).unwrap();
-        assert_eq!(sf.content(&state.db).as_ref(), "class N { int x; }");
+        let sf = state.workspace.db.lookup_file(file).unwrap();
+        assert_eq!(
+            sf.content(&state.workspace.db).as_ref(),
+            "class N { int x; }"
+        );
 
         let unsaved = root.join("U.java");
         open(&mut state, &unsaved);
-        let file = state.vfs.lookup(&unsaved).unwrap();
+        let file = state.workspace.vfs.lookup(&unsaved).unwrap();
         close(&mut state, &unsaved);
         reconcile_now(&mut state);
-        assert!(state.db.lookup_file(file).is_none());
+        assert!(state.workspace.db.lookup_file(file).is_none());
         assert!(!members(&state).contains(&file));
     }
 
@@ -403,14 +495,14 @@ mod tests {
         std::fs::write(&added, "class B {}").unwrap();
         sync(&mut state, &added, ChangeKind::Created);
 
-        let file = state.vfs.lookup(&added).unwrap();
+        let file = state.workspace.vfs.lookup(&added).unwrap();
         assert!(members(&state).contains(&file));
-        let sf = state.db.lookup_file(file).unwrap();
-        assert_eq!(sf.content(&state.db).as_ref(), "class B {}");
-        assert!(state.membership.waits_for(file));
+        let sf = state.workspace.db.lookup_file(file).unwrap();
+        assert_eq!(sf.content(&state.workspace.db).as_ref(), "class B {}");
+        assert!(state.workspace.membership.waits_for(file));
         reconcile_now(&mut state);
         assert!(members(&state).contains(&file));
-        assert!(!state.membership.waits_for(file));
+        assert!(!state.workspace.membership.waits_for(file));
     }
 
     /// REQ-9906, REQ-6049: a new file in a root two compilations share that
@@ -439,6 +531,7 @@ mod tests {
         std::fs::write(root.join("only_one/OnlyOne.java"), "class OnlyOne {}").unwrap();
         let mut state = state_over(&root);
         state
+            .workspace
             .db
             .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
 
@@ -447,23 +540,23 @@ mod tests {
         sync(&mut state, &path, ChangeKind::Modified);
         let text = "class Later extends OnlyOne { int edited; }";
         open(&mut state, &path, text);
-        let file = state.vfs.lookup(&path).unwrap();
+        let file = state.workspace.vfs.lookup(&path).unwrap();
         let uri = crate::uri::from_path(&path);
         let shown = |state: &ServerState| {
-            let report = crate::diagnostics::Shown::of(state, &uri).report(&state.db);
+            let report = crate::diagnostics::Shown::of(state, &uri).report(&state.workspace.db);
             serde_json::to_string(&report.items).unwrap()
         };
-        assert_eq!(state.vfs.ids_of(file).len(), 1);
+        assert_eq!(state.workspace.vfs.ids_of(file).len(), 1);
         assert_eq!(shown(&state), "[]");
         state.refresh.settle();
 
         reconcile_now(&mut state);
-        let views = state.vfs.ids_of(file);
+        let views = state.workspace.vfs.ids_of(file);
         assert_eq!(views.len(), 2);
         for view in views {
             assert!(members(&state).contains(&view));
-            let sf = state.db.lookup_file(view).unwrap();
-            assert_eq!(sf.content(&state.db).as_ref(), text);
+            let sf = state.workspace.db.lookup_file(view).unwrap();
+            assert_eq!(sf.content(&state.workspace.db).as_ref(), text);
         }
         assert!(shown(&state).contains("[only in two]"), "{}", shown(&state));
         assert!(state.refresh.is_pending(), "the new view went unreported");
@@ -482,7 +575,7 @@ mod tests {
         let copy = root.join("Z.java");
         std::fs::write(&copy, "class Same {}").unwrap();
         sync(&mut state, &copy, ChangeKind::Created);
-        let file = state.vfs.lookup(&copy).unwrap();
+        let file = state.workspace.vfs.lookup(&copy).unwrap();
         assert!(members(&state).contains(&file));
 
         let uri = crate::uri::from_path(&copy);
@@ -492,15 +585,18 @@ mod tests {
         .unwrap();
         state.did_open(params);
         reconcile_now(&mut state);
-        assert!(state.membership.waits_for(file), "an open copy waits");
+        assert!(
+            state.workspace.membership.waits_for(file),
+            "an open copy waits"
+        );
 
         let params: DidCloseTextDocumentParams =
             serde_json::from_value(serde_json::json!({"textDocument": {"uri": uri}})).unwrap();
         state.did_close(params);
         reconcile_now(&mut state);
         assert!(!members(&state).contains(&file));
-        assert!(state.db.lookup_file(file).is_none());
-        assert!(!state.membership.waits_for(file));
+        assert!(state.workspace.db.lookup_file(file).is_none());
+        assert!(!state.workspace.membership.waits_for(file));
     }
 
     pub(super) fn open(state: &mut ServerState, path: &Path, text: &str) {
@@ -533,22 +629,26 @@ mod tests {
         let (a, z) = (root.join("A.java"), root.join("Z.java"));
         std::fs::write(&z, "class Same {}").unwrap();
         let mut state = state_over(&root);
-        let file = state.vfs.lookup(&z).unwrap();
+        let file = state.workspace.vfs.lookup(&z).unwrap();
         open(&mut state, &z, "class Same {}");
 
         std::fs::write(&a, "class Same {}").unwrap();
         sync(&mut state, &a, ChangeKind::Created);
         reconcile_now(&mut state);
         assert!(members(&state).contains(&file), "an open member stays");
-        assert!(state.membership.waits_for(file));
+        assert!(state.workspace.membership.waits_for(file));
 
         close(&mut state, &z);
         reconcile_now(&mut state);
         assert!(!members(&state).contains(&file));
-        assert!(state.db.lookup_file(file).is_none());
-        assert!(!state.membership.waits_for(file));
+        assert!(state.workspace.db.lookup_file(file).is_none());
+        assert!(!state.workspace.membership.waits_for(file));
         let mut fresh = ServerState::for_test();
-        vlie_workspace::bootstrap_workspace(&mut fresh.db, &mut fresh.vfs, &root);
+        vlie_workspace::bootstrap_workspace(
+            &mut fresh.workspace.db,
+            &mut fresh.workspace.vfs,
+            &root,
+        );
         assert_eq!(members(&state).len(), members(&fresh).len());
     }
 
@@ -564,11 +664,11 @@ mod tests {
         std::fs::write(&z, "class Same { int z; }").unwrap();
         let mut state = state_over(&root);
         open(&mut state, &z, "class Same { int z; }");
-        let z_file = state.vfs.lookup(&z).unwrap();
+        let z_file = state.workspace.vfs.lookup(&z).unwrap();
 
         std::fs::write(&a, "class Same { int a; }").unwrap();
         sync(&mut state, &a, ChangeKind::Created);
-        let a_file = state.vfs.lookup(&a).unwrap();
+        let a_file = state.workspace.vfs.lookup(&a).unwrap();
         assert_eq!(members(&state), [z_file, a_file], "A waits at the end");
         assert!(state.refresh.is_pending());
         state.refresh.settle();
@@ -586,13 +686,13 @@ mod tests {
         let root = tmp.path().canonicalize().unwrap();
         std::fs::write(root.join("A.java"), "class A {}").unwrap();
         let mut state = state_over(&root);
-        let stale = state.watch.generation();
+        let stale = state.workspace.watch.generation();
         let added = root.join("B.java");
         std::fs::write(&added, "class B {}").unwrap();
         sync(&mut state, &added, ChangeKind::Created);
-        let discovery = Discovery::of(&state.roots, &state.vfs.disk_reader());
-        state.watch.invalidate();
-        state.membership.forget();
+        let discovery = Discovery::of(&state.roots, &state.workspace.vfs.disk_reader());
+        state.workspace.watch.invalidate();
+        state.workspace.membership.forget();
         let before = members(&state);
         discovered(
             &mut state,
@@ -616,9 +716,9 @@ mod tests {
         std::fs::write(&path, "class A {}").unwrap();
 
         let mut state = state_over(&root);
-        let file = state.vfs.lookup(&path).unwrap();
+        let file = state.workspace.vfs.lookup(&path).unwrap();
         assert!(!state.refresh.is_pending());
-        let before_changes = state.internal_changes;
+        let before_changes = state.workspace.internal_changes;
 
         // Mtime-only touch with identical content must not churn Salsa or refresh.
         std::fs::OpenOptions::new()
@@ -628,20 +728,21 @@ mod tests {
             .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(2))
             .unwrap();
         sync(&mut state, &path, ChangeKind::Modified);
-        assert_eq!(state.internal_changes, before_changes);
+        assert_eq!(state.workspace.internal_changes, before_changes);
         assert!(!state.refresh.is_pending());
 
         // Real content change updates Salsa and schedules a refresh.
         std::fs::write(&path, "class A { int x; }").unwrap();
         sync(&mut state, &path, ChangeKind::Modified);
-        assert_eq!(state.internal_changes, before_changes + 1);
+        assert_eq!(state.workspace.internal_changes, before_changes + 1);
         assert!(state.refresh.is_pending());
         assert_eq!(
             state
+                .workspace
                 .db
                 .lookup_file(file)
                 .unwrap()
-                .content(&state.db)
+                .content(&state.workspace.db)
                 .as_ref(),
             "class A { int x; }"
         );
@@ -650,25 +751,25 @@ mod tests {
         // text (`U+FFFD`) but changes the undecodable record, so it must update Salsa.
         std::fs::write(&path, b"class A { // \xFF\n}").unwrap();
         sync(&mut state, &path, ChangeKind::Modified);
-        let after_first_bad = state.internal_changes;
+        let after_first_bad = state.workspace.internal_changes;
         std::fs::write(&path, b"class A { // \xFE\n}").unwrap();
         sync(&mut state, &path, ChangeKind::Modified);
-        assert_eq!(state.internal_changes, after_first_bad + 1);
+        assert_eq!(state.workspace.internal_changes, after_first_bad + 1);
 
         // Deletion removes the file once; a second Deleted event is a no-op.
         std::fs::remove_file(&path).unwrap();
         sync(&mut state, &path, ChangeKind::Deleted);
-        let after_delete = state.internal_changes;
-        assert!(state.db.lookup_file(file).is_none());
+        let after_delete = state.workspace.internal_changes;
+        assert!(state.workspace.db.lookup_file(file).is_none());
         sync(&mut state, &path, ChangeKind::Deleted);
-        assert_eq!(state.internal_changes, after_delete);
+        assert_eq!(state.workspace.internal_changes, after_delete);
 
         // Recreating the file revives it in Salsa with the same stable FileId.
         std::fs::write(&path, "class A { int x; }").unwrap();
         sync(&mut state, &path, ChangeKind::Created);
-        assert_eq!(state.internal_changes, after_delete + 1);
+        assert_eq!(state.workspace.internal_changes, after_delete + 1);
         reconcile_now(&mut state);
-        assert!(state.db.lookup_file(file).is_some());
+        assert!(state.workspace.db.lookup_file(file).is_some());
         assert!(members(&state).contains(&file));
     }
 
@@ -683,8 +784,8 @@ mod tests {
         let b = root.join("B.java");
         std::fs::write(&a, "class A {}").unwrap();
         let mut state = state_over(&root);
-        let file = state.vfs.lookup(&a).unwrap();
-        let before = state.internal_changes;
+        let file = state.workspace.vfs.lookup(&a).unwrap();
+        let before = state.workspace.internal_changes;
 
         std::fs::write(&a, "class A { int x; }").unwrap();
         std::fs::write(&b, "class B {}").unwrap();
@@ -696,13 +797,22 @@ mod tests {
                 (b.clone(), ChangeKind::Created),
             ],
         );
-        assert_eq!(state.internal_changes, before + 1);
-        let sf = state.db.lookup_file(file).unwrap();
-        assert_eq!(sf.content(&state.db).as_ref(), "class A { int x; }");
+        assert_eq!(state.workspace.internal_changes, before + 1);
+        let sf = state.workspace.db.lookup_file(file).unwrap();
+        assert_eq!(
+            sf.content(&state.workspace.db).as_ref(),
+            "class A { int x; }"
+        );
         reconcile_now(&mut state);
-        let b_file = state.vfs.lookup(&b).unwrap();
-        assert!(state.db.lookup_file(b_file).is_some());
-        let listed = state.db.workspace().unwrap().files(&state.db).to_vec();
+        let b_file = state.workspace.vfs.lookup(&b).unwrap();
+        assert!(state.workspace.db.lookup_file(b_file).is_some());
+        let listed = state
+            .workspace
+            .db
+            .workspace()
+            .unwrap()
+            .files(&state.workspace.db)
+            .to_vec();
         assert!(listed.contains(&file) && listed.contains(&b_file));
     }
 }

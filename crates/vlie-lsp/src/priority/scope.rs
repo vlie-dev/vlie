@@ -6,15 +6,17 @@
 
 use std::cell::RefCell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use tokio::sync::Semaphore;
 
 /// Active background semaphore exposed during the synchronous phase of
 /// [`super::Priority`]'s `call` so [`crate::executor`] acquires the permit before
 /// cloning a database snapshot or spawning work onto `vlie-analysis`.
+#[derive(Clone)]
 struct ActiveBackground {
     pool: Arc<Semaphore>,
-    claimed: bool,
+    claimed: Arc<AtomicBool>,
 }
 
 thread_local! {
@@ -23,7 +25,7 @@ thread_local! {
 
 /// Restores [`BACKGROUND_POOL`] when leaving [`with_background_pool`], even
 /// if the inner service unwinds.
-struct BackgroundScope {
+pub(crate) struct BackgroundScope {
     previous: Option<ActiveBackground>,
 }
 
@@ -44,13 +46,16 @@ pub(super) fn with_background_pool<R>(
     let previous = BACKGROUND_POOL.with(|slot| {
         slot.borrow_mut().replace(ActiveBackground {
             pool,
-            claimed: false,
+            claimed: Arc::new(AtomicBool::new(false)),
         })
     });
     let _scope = BackgroundScope { previous };
     let output = dispatch();
-    let claimed =
-        BACKGROUND_POOL.with(|slot| slot.borrow().as_ref().is_some_and(|active| active.claimed));
+    let claimed = BACKGROUND_POOL.with(|slot| {
+        slot.borrow()
+            .as_ref()
+            .is_some_and(|active| active.claimed.load(Ordering::Acquire))
+    });
     (output, claimed)
 }
 
@@ -61,7 +66,17 @@ pub(crate) fn claim_background_pool() -> Option<Arc<Semaphore>> {
     BACKGROUND_POOL.with(|slot| {
         let mut slot = slot.borrow_mut();
         let active = slot.as_mut()?;
-        active.claimed = true;
+        active.claimed.store(true, Ordering::Release);
         Some(active.pool.clone())
     })
+}
+
+/// Carry the synchronous request's permit claim across the workspace writer
+/// thread, reporting the executor's claim back to the transport middleware.
+pub(crate) fn carry_background() -> impl FnOnce() -> BackgroundScope {
+    let active = BACKGROUND_POOL.with(|slot| slot.borrow().clone());
+    move || {
+        let previous = BACKGROUND_POOL.with(|slot| slot.replace(active));
+        BackgroundScope { previous }
+    }
 }

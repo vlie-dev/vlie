@@ -1,0 +1,273 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Shared bootstrap freshness checks for retained command and editor sessions.
+
+use std::path::{Path, PathBuf};
+
+use vlie_vfs::Vfs;
+
+/// A classpath or generated-class content identity, including missing paths.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ArchiveStamp {
+    path: PathBuf,
+    hash: Option<[u8; 16]>,
+}
+
+impl ArchiveStamp {
+    fn hash(path: &Path) -> Option<[u8; 16]> {
+        let metadata = std::fs::metadata(path).ok()?;
+        if metadata.is_file() || metadata.is_dir() {
+            vlie_project::compute_jar_hash(path).ok()
+        } else {
+            None
+        }
+    }
+
+    /// Whether this path still has the installed content identity.
+    pub fn is_current(&self) -> bool {
+        self.hash == Self::hash(&self.path)
+    }
+
+    /// Keep the content identities used to construct the database inputs.
+    /// Missing entries are inputs too, including a processor or generated
+    /// class that arrives without a new project model.
+    pub fn before_load(root: &Path) -> rustc_hash::FxHashMap<PathBuf, Option<[u8; 16]>> {
+        let mut paths = rustc_hash::FxHashSet::default();
+        if let Ok(Some(model)) = vlie_project::load_project_config(root) {
+            paths.extend(
+                model
+                    .jar_pool
+                    .iter()
+                    .chain(model.modules.iter().flat_map(|module| &module.dependencies))
+                    .map(|dep| PathBuf::from(&dep.path)),
+            );
+            paths.extend(
+                model
+                    .modules
+                    .iter()
+                    .flat_map(|module| module.effective_compilations())
+                    .flat_map(|compilation| compilation.other_outputs.into_iter())
+                    .filter(|output| !output.analyzed_from_source())
+                    .map(|output| PathBuf::from(output.path)),
+            );
+        }
+        let mut hashes: rustc_hash::FxHashMap<_, _> = paths
+            .into_iter()
+            .map(|path| {
+                let hash = Self::hash(&path);
+                (path, hash)
+            })
+            .collect();
+        if let Some(captured) = vlie_project::sync::capture::load_captured(root) {
+            for class in captured
+                .compilations
+                .iter()
+                .flat_map(|compilation| &compilation.generated)
+            {
+                let file = PathBuf::from(&class.file);
+                let class_path = format!("{}.class", class.name.replace('.', "/"));
+                if class
+                    .name
+                    .split('.')
+                    .try_fold(file.as_path(), |path, _| path.parent())
+                    .is_some_and(|root| root.join(class_path) == file)
+                {
+                    // The generated-class input supplies the actual hash
+                    // when bootstrap reads the class successfully.
+                    hashes.entry(file).or_insert(None);
+                }
+            }
+        }
+        hashes
+    }
+
+    /// Record the archive identities actually installed in the database.
+    pub fn of(
+        db: &vlie_salsa::VlieDatabase,
+        missing_archives: &[PathBuf],
+        mut hashes: rustc_hash::FxHashMap<PathBuf, Option<[u8; 16]>>,
+    ) -> Vec<Self> {
+        for path in missing_archives {
+            hashes.insert(path.clone(), None);
+        }
+        if let Some(classpath) = db.classpath() {
+            for jar in classpath.jars(db).iter() {
+                hashes.insert(jar.path.clone(), Some(jar.hash));
+            }
+        }
+        if let Some(options) = db.compiler_options() {
+            for path in options
+                .by_module(db)
+                .values()
+                .chain(options.by_compilation(db).values())
+                .chain(std::iter::once(options.default(db)))
+                .flat_map(|javac| javac.processor_path.iter().flatten())
+            {
+                hashes.entry(path.clone()).or_insert(None);
+            }
+            for jar in options.processor_archives(db).iter() {
+                hashes.insert(jar.path.clone(), Some(jar.hash));
+            }
+        }
+        if let Some(captured) = db.external_diagnostics() {
+            for class in captured.generated_classes(db).iter() {
+                hashes.insert(
+                    class.root.path.join(class.class_path.as_str()),
+                    Some(class.root.hash),
+                );
+            }
+        }
+        hashes
+            .into_iter()
+            .map(|(path, hash)| Self { path, hash })
+            .collect()
+    }
+}
+
+/// Inputs whose change requires a new bootstrap (source root placement,
+/// classpath, trust or command configuration).
+#[derive(Clone, PartialEq, Eq)]
+pub struct BootstrapSettings {
+    /// Physical workspace root.
+    pub root: PathBuf,
+    root_created: Option<std::time::SystemTime>,
+    model: Result<vlie_common::ContentHash, std::io::ErrorKind>,
+    conventions: Option<vlie_project::ConventionModel>,
+    config: Option<ConfigInput>,
+    captured: Result<vlie_common::ContentHash, std::io::ErrorKind>,
+    extension_lock: Result<vlie_common::ContentHash, std::io::ErrorKind>,
+    /// Whether the per-user list grants this root trust.
+    pub trusted: bool,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct ConfigInput {
+    path: PathBuf,
+    contents: Result<vlie_common::ContentHash, std::io::ErrorKind>,
+}
+
+impl BootstrapSettings {
+    /// Capture all bootstrap settings from disk.
+    pub fn read(root: &Path, config: Option<&Path>) -> Self {
+        let config = config
+            .map(Path::to_path_buf)
+            .or_else(|| vlie_project::config::find_config_file(root));
+        let root = Vfs::canonical_path(root);
+        // Keep only the raw-byte identities of the project metadata inputs.
+        let fingerprint =
+            |path: &Path| vlie_common::ContentHash::of_file(path).map_err(|error| error.kind());
+        let model = fingerprint(&root.join(".vlie/project.json"));
+        let conventions = if model.is_err() {
+            vlie_project::detect_project(&root)
+        } else {
+            None
+        };
+        Self {
+            root_created: root.metadata().and_then(|metadata| metadata.created()).ok(),
+            model,
+            conventions,
+            captured: fingerprint(&root.join(".vlie/captured.json")),
+            extension_lock: fingerprint(&root.join(".vlie/extensions.lock")),
+            trusted: vlie_project::is_workspace_trusted(&root),
+            config: config.map(|path| {
+                let contents = fingerprint(&path);
+                ConfigInput {
+                    path: Vfs::canonical_path(&path),
+                    contents,
+                }
+            }),
+            root,
+        }
+    }
+}
+
+/// The disk inputs from one workspace bootstrap, captured before scanning.
+#[derive(Clone)]
+pub struct BootstrapFingerprint {
+    settings: BootstrapSettings,
+    archives: Vec<ArchiveStamp>,
+}
+
+impl BootstrapFingerprint {
+    /// Capture the model inputs and archive paths before indexing.
+    pub fn before(root: &Path) -> Self {
+        Self {
+            settings: BootstrapSettings::read(root, None),
+            archives: ArchiveStamp::before_load(root)
+                .into_iter()
+                .map(|(path, hash)| ArchiveStamp { path, hash })
+                .collect(),
+        }
+    }
+
+    /// Use the classpath and captured class hashes actually installed by indexing.
+    pub fn installed(&mut self, db: &vlie_salsa::VlieDatabase, missing: &[PathBuf]) {
+        let hashes = self
+            .archives
+            .drain(..)
+            .map(|archive| (archive.path, archive.hash))
+            .collect();
+        self.archives = ArchiveStamp::of(db, missing, hashes);
+    }
+
+    /// Whether disk bootstrap inputs still match the installed workspace.
+    pub fn is_current(&self) -> bool {
+        self.settings == BootstrapSettings::read(&self.settings.root, None)
+            && self.archives.iter().all(ArchiveStamp::is_current)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::ErrorKind;
+    use vlie_common::ContentHash;
+
+    /// Bootstrap fingerprints retain raw metadata bytes and missing inputs.
+    #[test]
+    fn bootstrap_metadata_preserves_raw_content_identities() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let metadata = root.join(".vlie");
+        let model = metadata.join("project.json");
+        let captured = metadata.join("captured.json");
+        let lock = metadata.join("extensions.lock");
+        let config = root.join(".vlie.toml");
+
+        let missing = BootstrapSettings::read(root, Some(&config));
+        for fingerprint in [
+            missing.model,
+            missing.captured,
+            missing.extension_lock,
+            missing.config.unwrap().contents,
+        ] {
+            assert_eq!(fingerprint, Err(ErrorKind::NotFound));
+        }
+
+        std::fs::create_dir(&metadata).unwrap();
+        let model_bytes = b"{}\r\n";
+        let captured_bytes = b"[]\n";
+        let lock_bytes = b"lock\xff\n";
+        let config_bytes = b"[analysis]\r\njobs = 2\r\n";
+        std::fs::write(&model, model_bytes).unwrap();
+        std::fs::write(&captured, captured_bytes).unwrap();
+        std::fs::write(&lock, lock_bytes).unwrap();
+        std::fs::write(&config, config_bytes).unwrap();
+
+        let saved = BootstrapSettings::read(root, Some(&config));
+        assert_eq!(saved.model, Ok(ContentHash::of_bytes(model_bytes)));
+        assert_eq!(saved.captured, Ok(ContentHash::of_bytes(captured_bytes)));
+        assert_eq!(saved.extension_lock, Ok(ContentHash::of_bytes(lock_bytes)));
+        assert_eq!(
+            saved.config.as_ref().unwrap().contents,
+            Ok(ContentHash::of_bytes(config_bytes))
+        );
+
+        // A same-length replacement also invalidates the bootstrap identity.
+        std::fs::write(&captured, b"{}\n").unwrap();
+        let changed = BootstrapSettings::read(root, Some(&config));
+        assert!(saved != changed);
+        assert_eq!(changed.captured, Ok(ContentHash::of_bytes(b"{}\n")));
+    }
+}

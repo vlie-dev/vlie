@@ -2,7 +2,7 @@
 id: SPC-0264
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-8796,
@@ -98,7 +98,8 @@ any memory-triggered rebuild finish (`SPC-0260`).
   own events (target `vlied::daemon`) go to its log and to no session. A
   finite check uses `Scope::for_command`, which routes driver error
   events through the CLI's plain stderr filter and preserves the
-  explicit CLI warning and status reports.
+  explicit CLI warning and status reports. A finite workspace turn on
+  the editor main loop enters the command's context for its duration.
 - **Stderr log (`crates/vlied/src/logs.rs::install_lsp_log`,
   `REQ-9955`)**: `vlie lsp` installs a `tracing_subscriber` writing
   plain, non-ANSI text to stderr so stdout remains reserved for

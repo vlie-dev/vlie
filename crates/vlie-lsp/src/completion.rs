@@ -546,8 +546,8 @@ mod tests {
         let mut wire = Wire::serve(|router| {
             router.request::<Observed, _>(|state, _| {
                 let observed = json!({
-                    "revision": format!("{:?}", salsa::plumbing::current_revision(&state.db)),
-                    "writes": state.db_mutations,
+                    "revision": format!("{:?}", salsa::plumbing::current_revision(&state.workspace.db)),
+                    "writes": state.workspace.db_mutations,
                     "remembered": state.recency.len(),
                 });
                 std::future::ready(Ok(observed))

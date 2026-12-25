@@ -2,7 +2,7 @@
 id: SPC-0760
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-3212,
@@ -114,6 +114,16 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   going to stdout (or `--output`). Redirecting stdout to a file under
   the default `text` format omits the summary line, which callers read
   from stderr.
+- **Text provenance (`REQ-0767`)**: A daemon check with attached editor
+  buffers labels divergent files with `text_source` set to `overlay` or
+  `disk`. JSON and agent NDJSON add the field to diagnostics for those
+  files and emit one `{"file": ..., "text_source": ...}` record per
+  divergent file, including clean files. SARIF records them in
+  `runs[0].properties.textSources`. Text and compact append one
+  `<path>: text_source=<source>` line per divergent file. Provenance
+  records remain present with `--quiet` and are sorted by path. Disk
+  fallback and each worker watch batch report the divergent paths using
+  `disk`.
 - **Severity vocabulary**: All formats share the four-level LSP
   vocabulary `error`, `warning`, `information`, and `hint`
   (`severity_plain_label` in `crates/vlied/src/output.rs`), matching

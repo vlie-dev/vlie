@@ -23,6 +23,9 @@ pub enum WatchError {
     /// Analysis was canceled before every file was checked.
     #[error(transparent)]
     Analysis(#[from] vlie_analysis::DriverError),
+    /// A worker could not obtain the attached editors' text provenance.
+    #[error("could not obtain editor buffer provenance: {0}")]
+    Provenance(String),
     /// Writing formatted diagnostics to `--output` failed.
     #[error("could not write output to {}: {source}", path.display())]
     Output {
@@ -127,12 +130,14 @@ pub fn run_check_watch(
     }
 
     emit_watch_output(
-        &crate::output::render_with_skipped_extensions(
+        &crate::output::render_check(
             options.format,
             &initial,
             options.color,
             version(),
             &skipped_extensions,
+            &crate::worker_text_sources(options.daemon_process, project_dir)
+                .map_err(WatchError::Provenance)?,
         ),
         options.output_path,
         stdout,
@@ -165,7 +170,15 @@ pub fn run_check_watch(
             break;
         };
         emit_watch_output(
-            &crate::output::render(options.format, &diagnostics, options.color, version()),
+            &crate::output::render_check(
+                options.format,
+                &diagnostics,
+                options.color,
+                version(),
+                &[],
+                &crate::worker_text_sources(options.daemon_process, project_dir)
+                    .map_err(WatchError::Provenance)?,
+            ),
             options.output_path,
             stdout,
         )?;
@@ -308,6 +321,7 @@ mod tests {
         std::fs::write(tmp.path().join(".vlie.toml"), "[analysis]\njobs = 3\n").unwrap();
         let threads = |jobs| {
             let options = WatchOptions {
+                daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
                 format: vlie::cli::OutputFormat::Text,

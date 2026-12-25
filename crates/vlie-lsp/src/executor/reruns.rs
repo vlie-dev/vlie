@@ -76,6 +76,10 @@ impl Rebuilds {
         self.index = IndexState::Building;
     }
 
+    pub(crate) fn is_ready(&self) -> bool {
+        matches!(self.index, IndexState::Ready)
+    }
+
     #[cfg(test)]
     pub(crate) fn is_building(&self) -> bool {
         matches!(self.index, IndexState::Building)
@@ -87,16 +91,16 @@ impl Rebuilds {
 pub(crate) fn indexed(state: &mut ServerState) {
     // A cancelled scan can still load the platform for open documents.
     // Workspace requests must keep seeing the failure until a new scan starts.
-    if matches!(state.rebuilds.index, IndexState::Failed { .. }) {
+    if matches!(state.workspace.rebuilds.index, IndexState::Failed { .. }) {
         return;
     }
-    state.rebuilds.index = IndexState::Ready;
+    state.workspace.rebuilds.index = IndexState::Ready;
     resume_waiting(state);
 }
 
 /// Give waiting runs another turn after a workspace or membership scan.
 pub(crate) fn resume_waiting(state: &mut ServerState) {
-    for wanted in std::mem::take(&mut state.rebuilds.waiting) {
+    for wanted in std::mem::take(&mut state.workspace.rebuilds.waiting) {
         take_turn(state, wanted);
     }
 }
@@ -105,7 +109,7 @@ pub(crate) fn resume_waiting(state: &mut ServerState) {
 /// or failed): fail each run that waited for it explicitly instead of
 /// running against an empty file table.
 pub(crate) fn indexing_failed(state: &mut ServerState, code: ErrorCode, message: String) {
-    state.rebuilds.index = IndexState::Failed { code, message };
+    state.workspace.rebuilds.index = IndexState::Failed { code, message };
     resume_waiting(state);
 }
 
@@ -129,9 +133,9 @@ pub(super) struct SnapshotVersion {
 impl SnapshotVersion {
     pub(super) fn current(state: &ServerState) -> Self {
         Self {
-            internal_changes: state.internal_changes,
-            reloads: state.rebuilds.reloads,
-            db_mutations: state.db_mutations,
+            internal_changes: state.workspace.internal_changes,
+            reloads: state.workspace.rebuilds.reloads,
+            db_mutations: state.workspace.db_mutations,
         }
     }
 
@@ -340,7 +344,7 @@ where
         return Rerun::Refused;
     }
     if reruns.reload {
-        match &state.rebuilds.index {
+        match &state.workspace.rebuilds.index {
             IndexState::Failed { code, message } => {
                 return Rerun::Failed(ResponseError::new(*code, message.clone()));
             }
@@ -350,7 +354,7 @@ where
             IndexState::Ready => {}
         }
     }
-    if reruns.membership && state.membership.discovery_pending() {
+    if reruns.membership && state.workspace.membership.discovery_pending() {
         return Rerun::Unindexed;
     }
     let version = SnapshotVersion::current(state);
@@ -385,8 +389,8 @@ where
 {
     let prepare = Arc::new(prepare);
     let version = SnapshotVersion::current(state);
-    let waits = (reruns.reload && matches!(state.rebuilds.index, IndexState::Building))
-        || (reruns.membership && state.membership.discovery_pending());
+    let waits = (reruns.reload && matches!(state.workspace.rebuilds.index, IndexState::Building))
+        || (reruns.membership && state.workspace.membership.discovery_pending());
     let permit = background.as_ref().and_then(|pool| {
         if waits {
             None
@@ -396,7 +400,7 @@ where
     });
     let resume = Resume::new(state.client.clone(), reruns, version);
     let first = if reruns.reload
-        && let IndexState::Failed { code, message } = &state.rebuilds.index
+        && let IndexState::Failed { code, message } = &state.workspace.rebuilds.index
     {
         let error = ResponseError::new(*code, message.clone());
         Some(Box::pin(std::future::ready(Run::Failed(error))) as Started<T>)
@@ -492,13 +496,25 @@ where
 /// Give the run that asked for `wanted` its turn now, or park it until the
 /// required workspace or membership scans settle.
 fn take_turn(state: &mut ServerState, wanted: SnapshotWanted) {
-    if (wanted.waits_for_index && matches!(state.rebuilds.index, IndexState::Building))
-        || (wanted.waits_for_membership && state.membership.discovery_pending())
+    if (wanted.waits_for_index && matches!(state.workspace.rebuilds.index, IndexState::Building))
+        || (wanted.waits_for_membership && state.workspace.membership.discovery_pending())
     {
-        state.rebuilds.waiting.push(wanted);
+        state.workspace.rebuilds.waiting.push(wanted);
     } else {
         (wanted.hand)(state);
     }
+}
+
+/// Queue finite work after the workspace's required scans have settled.
+pub(crate) fn workspace_turn(
+    client: &Client,
+    work: impl FnOnce(&mut ServerState) + Send + 'static,
+) -> async_lsp::Result<()> {
+    client.emit(SnapshotWanted {
+        waits_for_index: true,
+        waits_for_membership: true,
+        hand: Box::new(work),
+    })
 }
 
 /// Register the loopback event that hands a rerun its fresh snapshot.

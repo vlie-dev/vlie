@@ -167,8 +167,10 @@ unsaved overlay is open.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
+- tests: [tests/it/lsp_process.rs, crates/vlie-lsp/src/session.rs,
+  crates/vlied/src/output/tests.rs]
 
 An answer about a file an editor holds with unsaved changes MUST state
 whether it reflects the editor's unsaved text or the text on disk.
@@ -274,8 +276,9 @@ binary's cache and corrupt concurrent writes from a running process.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
+- tests: [crates/vlie-lsp/src/usages.rs, tests/it/lsp_process.rs]
 
 One workspace MUST NOT run two background usage collections at the same
 time, whether an editor's language server, the daemon, or both serve it.

@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1075,
@@ -290,7 +290,12 @@ between forcing and collection:
   `UnitReport::elapsed` within that wave. After every wave the check
   sweeps the database and purges free allocator pages. A database
   rebuild between waves reuses the indexed declarations and repeats
-  shared warm-up outside file timings (SPC-0120).
+  shared warm-up outside file timings (SPC-0120). A check sharing an
+  editor's revision drops each wave snapshot before requesting a sweep
+  from the workspace actor. While other snapshots remain active it waits
+  off the writer. An intervening input change restarts the check on the
+  new revision. A check with temporary disk or severity inputs uses its
+  independently writable revision and the ordinary rebuild ceiling.
 
 ### Concurrency, worker pool, and stack sizing
 
@@ -393,7 +398,10 @@ The driver supports cancellation of in-flight batches in two modes
   call (`SPC-0110`, `SPC-0755`). A streaming caller can already have
   received a prefix of that revision. The LSP propagates cancellation to
   its snapshot executor, which handles retries and protocol errors
-  (`SPC-0260`).
+  (`SPC-0260`). A finite call attached to an editor takes a read-only
+  snapshot on the editor main loop and registers its own cancellation on
+  the command handle and its workers. The editor's owner handle retains
+  its own cancellation state.
 - **Server mode (`diagnostics_resuming`)**: Each round takes a snapshot
   from `snapshot` (returning `Err(DriverError::Cancelled)` if `None`)
   and runs every unit at `level`, without aborting siblings on a

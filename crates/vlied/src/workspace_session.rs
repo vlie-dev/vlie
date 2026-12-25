@@ -15,179 +15,21 @@ use vlie_vfs::{ChangeKind, DiskReceiver, FileDurability, NativeWatcher, Vfs};
 
 use crate::{LoadTimings, Loaded, load};
 
+pub(crate) mod editor;
+
 /// The state a workspace retains across CLI checks. A standalone check uses
 /// the same state for one call.
 #[derive(Default)]
 pub struct WorkspaceSession {
     loaded: Option<Loaded>,
-    settings: Option<Settings>,
+    pub(crate) editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
+    pub(crate) text_source: vlie_lsp::session::TextSource,
+    settings: Option<vlie_workspace::BootstrapSettings>,
     watcher: Option<(NativeWatcher, DiskReceiver)>,
     retain_watcher: bool,
-    archive_stamps: Vec<ArchiveStamp>,
+    archive_stamps: Vec<vlie_workspace::ArchiveStamp>,
     pub(crate) cancellation: Option<Arc<CallCancellation>>,
     pub(crate) probe: Option<vlie::cli::SessionProbe>,
-}
-
-#[derive(PartialEq, Eq)]
-struct ArchiveStamp {
-    path: PathBuf,
-    hash: Option<[u8; 16]>,
-}
-
-impl ArchiveStamp {
-    fn hash(path: &Path) -> Option<[u8; 16]> {
-        vlie_project::compute_jar_hash(path).ok()
-    }
-
-    /// Keep the content identities used to construct the database inputs.
-    /// Missing entries are inputs too, including a processor or generated
-    /// class that arrives without a new project model.
-    fn before_load(root: &Path) -> rustc_hash::FxHashMap<PathBuf, Option<[u8; 16]>> {
-        let mut paths = rustc_hash::FxHashSet::default();
-        if let Ok(Some(model)) = vlie_project::load_project_config(root) {
-            paths.extend(
-                model
-                    .jar_pool
-                    .iter()
-                    .chain(model.modules.iter().flat_map(|module| &module.dependencies))
-                    .map(|dep| PathBuf::from(&dep.path)),
-            );
-            paths.extend(
-                model
-                    .modules
-                    .iter()
-                    .flat_map(|module| module.effective_compilations())
-                    .flat_map(|compilation| compilation.other_outputs.into_iter())
-                    .filter(|output| !output.analyzed_from_source())
-                    .map(|output| PathBuf::from(output.path)),
-            );
-        }
-        let mut hashes: rustc_hash::FxHashMap<_, _> = paths
-            .into_iter()
-            .map(|path| {
-                let hash = Self::hash(&path);
-                (path, hash)
-            })
-            .collect();
-        if let Some(captured) = vlie_project::sync::capture::load_captured(root) {
-            for class in captured
-                .compilations
-                .iter()
-                .flat_map(|compilation| &compilation.generated)
-            {
-                let file = PathBuf::from(&class.file);
-                let class_path = format!("{}.class", class.name.replace('.', "/"));
-                if class
-                    .name
-                    .split('.')
-                    .try_fold(file.as_path(), |path, _| path.parent())
-                    .is_some_and(|root| root.join(class_path) == file)
-                {
-                    // The generated-class input supplies the actual hash
-                    // when bootstrap reads the class successfully.
-                    hashes.entry(file).or_insert(None);
-                }
-            }
-        }
-        hashes
-    }
-
-    fn of(
-        loaded: &Loaded,
-        mut hashes: rustc_hash::FxHashMap<PathBuf, Option<[u8; 16]>>,
-    ) -> Vec<Self> {
-        let db = &loaded.db;
-        for path in &loaded.missing_archives {
-            hashes.insert(path.clone(), None);
-        }
-        if let Some(classpath) = db.classpath() {
-            for jar in classpath.jars(db).iter() {
-                hashes.insert(jar.path.clone(), Some(jar.hash));
-            }
-        }
-        if let Some(options) = db.compiler_options() {
-            for path in options
-                .by_module(db)
-                .values()
-                .chain(options.by_compilation(db).values())
-                .chain(std::iter::once(options.default(db)))
-                .flat_map(|javac| javac.processor_path.iter().flatten())
-            {
-                hashes.entry(path.clone()).or_insert(None);
-            }
-            for jar in options.processor_archives(db).iter() {
-                hashes.insert(jar.path.clone(), Some(jar.hash));
-            }
-        }
-        if let Some(captured) = db.external_diagnostics() {
-            for class in captured.generated_classes(db).iter() {
-                hashes.insert(
-                    class.root.path.join(class.class_path.as_str()),
-                    Some(class.root.hash),
-                );
-            }
-        }
-        hashes
-            .into_iter()
-            .map(|(path, hash)| Self { path, hash })
-            .collect()
-    }
-}
-
-/// Inputs whose change requires a new bootstrap (source root placement,
-/// classpath, trust or command configuration).
-#[derive(PartialEq, Eq)]
-struct Settings {
-    root: PathBuf,
-    root_created: Option<std::time::SystemTime>,
-    model: Result<vlie_common::ContentHash, std::io::ErrorKind>,
-    conventions: Option<vlie_project::ConventionModel>,
-    config: Option<ConfigInput>,
-    captured: Result<vlie_common::ContentHash, std::io::ErrorKind>,
-    extension_lock: Result<vlie_common::ContentHash, std::io::ErrorKind>,
-    trusted: bool,
-}
-
-#[derive(PartialEq, Eq)]
-struct ConfigInput {
-    path: PathBuf,
-    contents: Result<vlie_common::ContentHash, std::io::ErrorKind>,
-}
-
-impl Settings {
-    fn read(root: &Path, config: Option<&Path>) -> Self {
-        let config = config
-            .map(Path::to_path_buf)
-            .or_else(|| vlie_project::config::find_config_file(root));
-        let root = Vfs::canonical_path(root);
-        let read = |path: &Path| {
-            std::fs::read(path)
-                .map(|bytes| vlie_common::ContentHash::of_bytes(&bytes))
-                .map_err(|error| error.kind())
-        };
-        let model = read(&root.join(".vlie/project.json"));
-        let conventions = if model.is_err() {
-            vlie_project::detect_project(&root)
-        } else {
-            None
-        };
-        Self {
-            root_created: root.metadata().and_then(|metadata| metadata.created()).ok(),
-            model,
-            conventions,
-            captured: read(&root.join(".vlie/captured.json")),
-            extension_lock: read(&root.join(".vlie/extensions.lock")),
-            trusted: vlie_project::is_workspace_trusted(&root),
-            config: config.map(|path| {
-                let contents = read(&path);
-                ConfigInput {
-                    path: Vfs::canonical_path(&path),
-                    contents,
-                }
-            }),
-            root,
-        }
-    }
 }
 
 /// A prepared session and the work spent making it current.
@@ -201,6 +43,8 @@ pub(crate) struct Prepared<'a> {
 pub struct QueryResult {
     pub count: usize,
     pub warm: bool,
+    /// The text source for each file with unsaved editor text.
+    pub text_sources: Vec<(PathBuf, vlie_lsp::session::TextSource)>,
 }
 
 /// Why a service query could not produce an answer.
@@ -218,6 +62,8 @@ pub enum QueryError {
     NoSymbol,
     #[error("{0}")]
     Rename(vlie_service::RenameError),
+    #[error(transparent)]
+    Editor(#[from] vlie_lsp::session::SessionError),
 }
 
 impl WorkspaceSession {
@@ -228,6 +74,22 @@ impl WorkspaceSession {
             retain_watcher: true,
             ..Self::default()
         }
+    }
+
+    /// Attach the CLI call to an editor's main loop when it serves this root.
+    pub fn set_editor(&mut self, editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>) {
+        if editor.is_some() {
+            self.loaded = None;
+            self.settings = None;
+            self.watcher = None;
+            self.archive_stamps.clear();
+        }
+        self.editor = editor;
+    }
+
+    /// Select the text the finite check uses.
+    pub fn set_text_source(&mut self, source: vlie_lsp::session::TextSource) {
+        self.text_source = source;
     }
 
     /// Associate the current daemon call with its own cancellation token.
@@ -255,41 +117,36 @@ impl WorkspaceSession {
         file: Option<&Path>,
         offset: Option<u32>,
     ) -> Result<QueryResult, QueryError> {
+        let mut text_sources = Vec::new();
+        if let Some(editor) = &self.editor {
+            let result = loop {
+                match editor::snapshot_result(self.cancellation.as_ref(), || {
+                    self.query_editor(editor, root, operation, file, offset)
+                }) {
+                    Err(QueryError::Editor(error)) if error.can_retry() => {}
+                    result => break result,
+                }
+            };
+            match result {
+                Err(QueryError::Editor(error)) if error.can_fallback() => {
+                    let root = Vfs::canonical_path(root);
+                    text_sources = editor
+                        .unsaved_paths()
+                        .into_iter()
+                        .filter(|path| path.starts_with(&root))
+                        .map(|path| (path, vlie_lsp::session::TextSource::Disk))
+                        .collect();
+                }
+                result => return result,
+            }
+        }
         let Prepared { loaded, warm, .. } = self.prepare(root, None, None, None, &mut |_| {})?;
-        let db = &loaded.db;
-        let position = || {
-            let file = file.ok_or(QueryError::MissingFile)?;
-            let id = loaded.vfs.lookup(file).ok_or(QueryError::NotIndexed)?;
-            let source = db.lookup_file(id).ok_or(QueryError::NotIndexed)?;
-            let offset = rowan::TextSize::from(offset.ok_or(QueryError::MissingOffset)?);
-            Ok::<_, QueryError>((source, offset))
-        };
-        let count = match operation {
-            vlie::cli::QueryOperation::Symbols => {
-                vlie_service::workspace_symbols(db, "", &vlie_service::SearchScope::Workspace).len()
-            }
-            vlie::cli::QueryOperation::References => {
-                let (source, offset) = position()?;
-                let symbol =
-                    vlie_service::symbol_at(db, source, offset).ok_or(QueryError::NoSymbol)?;
-                vlie_service::find_references(db, &symbol, true).len()
-            }
-            vlie::cli::QueryOperation::Rename => {
-                let (source, offset) = position()?;
-                // Keep getter/setter prefixes and the original naming style.
-                let (_, name) =
-                    vlie_service::prepare_rename(db, source, offset).map_err(QueryError::Rename)?;
-                let replacement = format!("{name}VlieBenchmark");
-                let transaction = vlie_service::rename(db, source, offset, &replacement)
-                    .map_err(QueryError::Rename)?;
-                transaction
-                    .file_edits
-                    .iter()
-                    .map(|file| file.edits.len())
-                    .sum()
-            }
-        };
-        Ok(QueryResult { count, warm })
+        let count = query_count(&loaded.db, &loaded.vfs, operation, file, offset)?;
+        Ok(QueryResult {
+            count,
+            warm,
+            text_sources,
+        })
     }
 
     pub(crate) fn prepare(
@@ -301,7 +158,7 @@ impl WorkspaceSession {
         on_warning: &mut dyn FnMut(&str),
     ) -> Result<Prepared<'_>, vlie_project::ConfigError> {
         let started = std::time::Instant::now();
-        let settings = Settings::read(root, config);
+        let settings = vlie_workspace::BootstrapSettings::read(root, config);
         if self.settings.as_ref() == Some(&settings)
             && self
                 .loaded
@@ -310,7 +167,7 @@ impl WorkspaceSession {
             && self
                 .archive_stamps
                 .iter()
-                .all(|archive| archive.hash == ArchiveStamp::hash(&archive.path))
+                .all(vlie_workspace::ArchiveStamp::is_current)
         {
             let loaded = self
                 .loaded
@@ -430,7 +287,7 @@ impl WorkspaceSession {
                 warm: true,
             });
         }
-        let hashes = ArchiveStamp::before_load(&settings.root);
+        let hashes = vlie_workspace::ArchiveStamp::before_load(&settings.root);
         let (loaded, timings) = load(root, config, jobs, min_severity, on_warning)?;
         if self.retain_watcher {
             let (sender, receiver) = vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
@@ -444,7 +301,8 @@ impl WorkspaceSession {
                 (watcher, receiver)
             });
         }
-        self.archive_stamps = ArchiveStamp::of(&loaded, hashes);
+        self.archive_stamps =
+            vlie_workspace::ArchiveStamp::of(&loaded.db, &loaded.missing_archives, hashes);
         self.settings = Some(settings);
         Ok(Prepared {
             loaded: self.loaded.insert(loaded),
@@ -452,6 +310,53 @@ impl WorkspaceSession {
             warm: false,
         })
     }
+}
+
+fn query_count(
+    db: &vlie_salsa::VlieDatabase,
+    vfs: &Vfs,
+    operation: vlie::cli::QueryOperation,
+    file: Option<&Path>,
+    offset: Option<u32>,
+) -> Result<usize, QueryError> {
+    let position = || {
+        let file = file.ok_or(QueryError::MissingFile)?;
+        let id = vfs.lookup(file).ok_or(QueryError::NotIndexed)?;
+        if !db
+            .workspace()
+            .is_some_and(|workspace| workspace.files(db).contains(&id))
+        {
+            return Err(QueryError::NotIndexed);
+        }
+        let source = db.lookup_file(id).ok_or(QueryError::NotIndexed)?;
+        let offset = rowan::TextSize::from(offset.ok_or(QueryError::MissingOffset)?);
+        Ok::<_, QueryError>((source, offset))
+    };
+    let count = match operation {
+        vlie::cli::QueryOperation::Symbols => {
+            vlie_service::workspace_symbols(db, "", &vlie_service::SearchScope::Workspace).len()
+        }
+        vlie::cli::QueryOperation::References => {
+            let (source, offset) = position()?;
+            let symbol = vlie_service::symbol_at(db, source, offset).ok_or(QueryError::NoSymbol)?;
+            vlie_service::find_references(db, &symbol, true).len()
+        }
+        vlie::cli::QueryOperation::Rename => {
+            let (source, offset) = position()?;
+            // Keep getter/setter prefixes and the original naming style.
+            let (_, name) =
+                vlie_service::prepare_rename(db, source, offset).map_err(QueryError::Rename)?;
+            let replacement = format!("{name}VlieBenchmark");
+            let transaction = vlie_service::rename(db, source, offset, &replacement)
+                .map_err(QueryError::Rename)?;
+            transaction
+                .file_edits
+                .iter()
+                .map(|file| file.edits.len())
+                .sum()
+        }
+    };
+    Ok(count)
 }
 
 impl WorkspaceSession {

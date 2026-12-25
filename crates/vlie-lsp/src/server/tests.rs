@@ -96,9 +96,9 @@ async fn a_reload_is_an_internal_change_that_forgets_old_file_ids() {
     let mut state = ServerState::for_test();
     open(&mut state, Path::new("/w/A.java"), "class A {}\n");
     assert!(state.refresh.tracks_declarations());
-    let before = state.internal_changes;
+    let before = state.workspace.internal_changes;
     state.reload();
-    assert!(state.internal_changes > before);
+    assert!(state.workspace.internal_changes > before);
     assert!(!state.refresh.tracks_declarations());
 }
 /// REQ-8796: a full-text change to the text the document already has,
@@ -140,11 +140,11 @@ async fn the_same_text_again_records_no_breach() {
     // changes returning shows they wrote nothing.
     let source = state.source_file(state.open[path].file).unwrap();
     assert!(
-        source.reparse_base(&state.db).is_none(),
+        source.reparse_base(&state.workspace.db).is_none(),
         "the same slice recorded a reparse base"
     );
-    assert_eq!(source.content(&state.db).as_ref(), "class A {}\n");
-    let next = state.snapshots.breach(std::time::Instant::now());
+    assert_eq!(source.content(&state.workspace.db).as_ref(), "class A {}\n");
+    let next = state.workspace.snapshots.breach(std::time::Instant::now());
     assert_eq!(next.breaches_in_window, 1, "the same text breached");
     drop(held);
 }
@@ -188,9 +188,9 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
         crate::executor::on_job::<Scanned>(&mut router, ServerState::scanned);
         router
             .event::<Reindex>(|state, Reindex { panics, answer }| {
-                state.rebuilds.reloaded();
+                state.workspace.rebuilds.reloaded();
                 let progress = Progress::unreported(state.client.clone());
-                state.indexing = Some(progress.clone());
+                state.workspace.indexing = Some(progress.clone());
                 let waiting = rename(state);
                 tokio::spawn(async move {
                     let _ = answer.send(waiting.await);
@@ -211,7 +211,7 @@ async fn a_cancelled_or_failed_scan_fails_waiting_renames_explicitly() {
                 ControlFlow::Continue(())
             })
             .event::<Rename>(|state, Rename(answer)| {
-                let building = state.rebuilds.is_building();
+                let building = state.workspace.rebuilds.is_building();
                 let later = rename(state);
                 tokio::spawn(async move {
                     let _ = answer.send((building, later.await));
@@ -287,9 +287,9 @@ async fn a_scan_read_before_a_close_lands_with_the_disk_the_close_saw() {
 
     // The scan reads the workspace, and is held before it lands.
     let progress = Progress::unreported(state.client.clone());
-    state.indexing = Some(progress.clone());
-    state.scanning_sources = true;
-    let reader = state.vfs.disk_reader();
+    state.workspace.indexing = Some(progress.clone());
+    state.workspace.scanning_sources = true;
+    let reader = state.workspace.vfs.disk_reader();
     let scan = vlie_workspace::scan_workspace(tmp.path(), &reader);
 
     let saved_text = "class Saved { int saved; }\n";
@@ -299,6 +299,7 @@ async fn a_scan_read_before_a_close_lands_with_the_disk_the_close_saw() {
     state.did_close(close_params(&deleted));
 
     state.scanned(Scanned::Done(Scan {
+        fingerprints: Vec::new(),
         progress,
         files: 2,
         started: std::time::Instant::now(),
@@ -307,20 +308,20 @@ async fn a_scan_read_before_a_close_lands_with_the_disk_the_close_saw() {
         stores: vec![None],
     }));
 
-    let saved_file = state.vfs.lookup(&saved).unwrap();
-    assert_eq!(state.vfs.content(saved_file).as_ref(), saved_text);
-    let source = state.db.lookup_file(saved_file).unwrap();
-    assert_eq!(source.content(&state.db).as_ref(), saved_text);
+    let saved_file = state.workspace.vfs.lookup(&saved).unwrap();
+    assert_eq!(state.workspace.vfs.content(saved_file).as_ref(), saved_text);
+    let source = state.workspace.db.lookup_file(saved_file).unwrap();
+    assert_eq!(source.content(&state.workspace.db).as_ref(), saved_text);
 
-    let deleted_file = state.vfs.lookup(&deleted).unwrap();
-    assert!(state.vfs.is_deleted(deleted_file));
-    assert!(state.db.lookup_file(deleted_file).is_none());
-    let listed = vlie_salsa::Db::workspace(&state.db)
+    let deleted_file = state.workspace.vfs.lookup(&deleted).unwrap();
+    assert!(state.workspace.vfs.is_deleted(deleted_file));
+    assert!(state.workspace.db.lookup_file(deleted_file).is_none());
+    let listed = vlie_salsa::Db::workspace(&state.workspace.db)
         .unwrap()
-        .files(&state.db);
+        .files(&state.workspace.db);
     assert!(listed.contains(&saved_file));
     assert!(!listed.contains(&deleted_file));
-    assert!(state.synced_while_indexing.is_empty());
+    assert!(state.workspace.synced_while_indexing.is_empty());
 }
 
 /// REQ-8633: files edited, created and deleted on disk after the scan read
@@ -341,9 +342,9 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
     let mut state = ServerState::for_test();
     state.roots = vec![root.clone()];
     let progress = Progress::unreported(state.client.clone());
-    state.indexing = Some(progress.clone());
-    state.scanning_sources = true;
-    let reader = state.vfs.disk_reader();
+    state.workspace.indexing = Some(progress.clone());
+    state.workspace.scanning_sources = true;
+    let reader = state.workspace.vfs.disk_reader();
     let scan = vlie_workspace::scan_workspace(&root, &reader);
 
     // The disk changes after the scan read it, and the watcher reports it.
@@ -351,7 +352,7 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
     std::fs::write(&edited, edited_text).unwrap();
     std::fs::write(&created, "class Created {}\n").unwrap();
     std::fs::remove_file(&deleted).unwrap();
-    let before = state.internal_changes;
+    let before = state.workspace.internal_changes;
     crate::workspace::files_changed(
         &mut state,
         [
@@ -361,10 +362,11 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
         ],
     );
     // Nothing is applied while the scan is in flight.
-    assert_eq!(state.internal_changes, before);
-    assert!(state.vfs.lookup(&created).is_none());
+    assert_eq!(state.workspace.internal_changes, before);
+    assert!(state.workspace.vfs.lookup(&created).is_none());
 
     state.scanned(Scanned::Done(Scan {
+        fingerprints: Vec::new(),
         progress,
         files: 2,
         started: std::time::Instant::now(),
@@ -373,17 +375,20 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
         stores: vec![None],
     }));
 
-    let edited_file = state.vfs.lookup(&edited).unwrap();
-    assert_eq!(state.vfs.content(edited_file).as_ref(), edited_text);
-    let source = state.db.lookup_file(edited_file).unwrap();
-    assert_eq!(source.content(&state.db).as_ref(), edited_text);
+    let edited_file = state.workspace.vfs.lookup(&edited).unwrap();
+    assert_eq!(
+        state.workspace.vfs.content(edited_file).as_ref(),
+        edited_text
+    );
+    let source = state.workspace.db.lookup_file(edited_file).unwrap();
+    assert_eq!(source.content(&state.workspace.db).as_ref(), edited_text);
 
-    let created_file = state.vfs.lookup(&created).unwrap();
-    assert!(state.db.lookup_file(created_file).is_some());
+    let created_file = state.workspace.vfs.lookup(&created).unwrap();
+    assert!(state.workspace.db.lookup_file(created_file).is_some());
 
-    let deleted_file = state.vfs.lookup(&deleted).unwrap();
-    assert!(state.vfs.is_deleted(deleted_file));
-    assert!(state.db.lookup_file(deleted_file).is_none());
+    let deleted_file = state.workspace.vfs.lookup(&deleted).unwrap();
+    assert!(state.workspace.vfs.is_deleted(deleted_file));
+    assert!(state.workspace.db.lookup_file(deleted_file).is_none());
 }
 
 /// REQ-8633: a later indexing or a reload drops what was buffered for the
@@ -397,15 +402,15 @@ async fn a_superseded_scan_drops_its_buffered_changes() {
 
     let mut state = ServerState::for_test();
     state.roots = vec![tmp.path().to_path_buf()];
-    state.scanning_sources = true;
+    state.workspace.scanning_sources = true;
     crate::workspace::files_changed(
         &mut state,
         [(created.clone(), vlie_vfs::ChangeKind::Created)],
     );
     state.reload();
-    assert!(!state.scanning_sources);
+    assert!(!state.workspace.scanning_sources);
     crate::workspace::replay_buffered(&mut state);
-    assert!(state.vfs.lookup(&created).is_none());
+    assert!(state.workspace.vfs.lookup(&created).is_none());
 }
 
 /// REQ-8633, REQ-1095: a scan that ends without installing, because it was
@@ -420,28 +425,34 @@ async fn a_scan_that_installs_nothing_still_applies_what_the_watchers_reported()
         let created = root.join("Created.java");
         let mut state = ServerState::for_test();
         state.roots = vec![root];
-        state.db.set_availability(AvailabilityLevel::FullSemantic);
+        state
+            .workspace
+            .db
+            .set_availability(AvailabilityLevel::FullSemantic);
         let progress = Progress::unreported(state.client.clone());
-        state.indexing = Some(progress.clone());
-        state.scanning_sources = true;
+        state.workspace.indexing = Some(progress.clone());
+        state.workspace.scanning_sources = true;
         crate::watch::begin(&mut state);
-        assert!(!state.watch.scanner_running());
+        assert!(!state.workspace.watch.scanner_running());
 
         std::fs::write(&created, "class Created {}\n").unwrap();
         crate::workspace::files_changed(
             &mut state,
             [(created.clone(), vlie_vfs::ChangeKind::Created)],
         );
-        assert!(state.vfs.lookup(&created).is_none());
+        assert!(state.workspace.vfs.lookup(&created).is_none());
 
-        state.scanning_sources = false;
+        state.workspace.scanning_sources = false;
         if fail {
             state.failed_index(&progress, "failed".into());
         } else {
             state.cancelled_scan(&progress);
         }
-        assert!(state.vfs.lookup(&created).is_some(), "fail={fail}");
-        assert!(state.watch.scanner_running(), "fail={fail}");
+        assert!(
+            state.workspace.vfs.lookup(&created).is_some(),
+            "fail={fail}"
+        );
+        assert!(state.workspace.watch.scanner_running(), "fail={fail}");
     }
 }
 
@@ -469,7 +480,7 @@ impl Warming {
         let (release, gate) = std::sync::mpsc::channel::<()>();
         let gate = parking_lot::Mutex::new(gate);
         let log = warmed.clone();
-        state.classpath_prefetch = vlie_stubs::Prefetch::with_warm(move |archive| {
+        state.workspace.classpath_prefetch = vlie_stubs::Prefetch::with_warm(move |archive| {
             let thread = std::thread::current().name().unwrap_or_default().to_owned();
             log.lock().push((thread, archive.path.clone()));
             let _ = sender.send(archive.path.clone());
@@ -487,7 +498,7 @@ impl Warming {
     /// warmed, by thread and archive.
     fn finish(self, state: &mut ServerState) -> Vec<(String, PathBuf)> {
         drop(self.release);
-        std::mem::take(&mut state.classpath_prefetch).join();
+        std::mem::take(&mut state.workspace.classpath_prefetch).join();
         self.warmed.lock().clone()
     }
 }
@@ -527,7 +538,7 @@ fn root_with_dependencies(tag: &str) -> (tempfile::TempDir, Vec<PathBuf>) {
 /// would send for `root`.
 fn classpath_result(state: &mut ServerState, root: &Path) -> ClasspathResult {
     let progress = Progress::unreported(state.client.clone());
-    state.indexing = Some(progress.clone());
+    state.workspace.indexing = Some(progress.clone());
     ClasspathResult::Done(Classpath {
         progress,
         total: 0,
@@ -538,8 +549,8 @@ fn classpath_result(state: &mut ServerState, root: &Path) -> ClasspathResult {
 }
 
 fn installed(state: &ServerState) -> Vec<PathBuf> {
-    let classpath = state.db.classpath().unwrap();
-    let jars = classpath.jars(&state.db);
+    let classpath = state.workspace.db.classpath().unwrap();
+    let jars = classpath.jars(&state.workspace.db);
     jars.iter().map(|jar| jar.path.clone()).collect()
 }
 
@@ -598,7 +609,7 @@ async fn a_superseded_classpath_is_not_warmed() {
     let warming = Warming::observe(&mut state);
 
     let stale = classpath_result(&mut state, root.path());
-    state.indexing = Some(Progress::unreported(state.client.clone()));
+    state.workspace.indexing = Some(Progress::unreported(state.client.clone()));
     state.classpathed(stale);
 
     assert!(warming.finish(&mut state).is_empty());
@@ -617,12 +628,12 @@ async fn a_cancelled_scan_warms_only_the_classpath_it_installs() {
     let held = warming.entered.recv().unwrap();
 
     state.reload();
-    assert!(state.classpath_prefetch.is_cancelled());
+    assert!(state.workspace.classpath_prefetch.is_cancelled());
     let progress = Progress::unreported(state.client.clone());
-    state.indexing = Some(progress.clone());
+    state.workspace.indexing = Some(progress.clone());
     state.cancelled_scan(&progress);
     // The scan of no root installs no source, and its classpath job is next.
-    let progress = state.indexing.clone().unwrap();
+    let progress = state.workspace.indexing.clone().unwrap();
     state.classpathed(ClasspathResult::Done(Classpath {
         progress,
         total: 0,
@@ -655,7 +666,7 @@ async fn the_shutdown_request_cancels_the_warming() {
 
     drop(state.flush_workspace_stores());
 
-    assert!(state.classpath_prefetch.is_cancelled());
+    assert!(state.workspace.classpath_prefetch.is_cancelled());
     let warmed = warming.finish(&mut state);
     assert_eq!(warmed.len(), 1);
     assert_eq!(warmed[0].1, held);
@@ -712,8 +723,17 @@ async fn background_usage_collection_runs_no_full_parses() {
             ControlFlow::Continue(())
         });
         router.event::<Check>(move |state, Check(answer)| {
-            let result = state.db.completion_stats().map(|_| {
-                assert_eq!(state.db.workspace().unwrap().files(&state.db).len(), 2);
+            let result = state.workspace.db.completion_stats().map(|_| {
+                assert_eq!(
+                    state
+                        .workspace
+                        .db
+                        .workspace()
+                        .unwrap()
+                        .files(&state.workspace.db)
+                        .len(),
+                    2
+                );
                 full_parses(&logs)
             });
             let _ = answer.send(result);
@@ -778,8 +798,8 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
         let mut state = ServerState::for_test();
         state.roots = roots.to_vec();
         let progress = Progress::unreported(state.client.clone());
-        state.indexing = Some(progress.clone());
-        state.scanning_sources = true;
+        state.workspace.indexing = Some(progress.clone());
+        state.workspace.scanning_sources = true;
         crate::workspace::files_changed(&mut state, [(paths[1].clone(), ChangeKind::Modified)]);
         state.scanned(if failed {
             Scanned::Failed {
@@ -791,9 +811,9 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
         });
         let level = |state: &ServerState, path: &Path| {
             let kind = DiagnosticKind::UnusedImport;
-            vlie_salsa::diagnostics_config_for_path(&state.db, &Vfs::canonical_path(path))
+            vlie_salsa::diagnostics_config_for_path(&state.workspace.db, &Vfs::canonical_path(path))
                 .unwrap()
-                .resolve_severity(&state.db, kind, kind.default_severity())
+                .resolve_severity(&state.workspace.db, kind, kind.default_severity())
         };
         assert_eq!(
             level(&state, &roots[0].join("A.java")),
@@ -802,15 +822,16 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
         assert_eq!(level(&state, &roots[1].join("B.java")), None);
         assert_eq!(
             state
+                .workspace
                 .db
                 .language_versions()
                 .unwrap()
-                .default(&state.db)
+                .default(&state.workspace.db)
                 .java,
             JavaVersion(17)
         );
         assert_eq!(state.project_config().unwrap().analysis.jobs, Some(1));
-        let extensions = state.db.active_extensions();
+        let extensions = state.workspace.db.active_extensions();
         assert!(extensions.disable.contains("lombok"));
         assert!(!extensions.enable.contains("lombok"));
         std::fs::write(
@@ -832,15 +853,23 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
         );
         assert_eq!(
             state
+                .workspace
                 .db
                 .language_versions()
                 .unwrap()
-                .default(&state.db)
+                .default(&state.workspace.db)
                 .java,
             JavaVersion(17)
         );
         assert_eq!(state.project_config().unwrap().analysis.jobs, Some(1));
-        assert!(state.db.active_extensions().disable.contains("lombok"));
+        assert!(
+            state
+                .workspace
+                .db
+                .active_extensions()
+                .disable
+                .contains("lombok")
+        );
         std::fs::write(
             &paths[0],
             "[project]\njava_version = 18\n[lint.rules]\nJ50001 = \"error\"\n",
@@ -857,10 +886,11 @@ async fn an_interrupted_first_scan_preserves_workspace_config_order() {
         );
         assert_eq!(
             state
+                .workspace
                 .db
                 .language_versions()
                 .unwrap()
-                .default(&state.db)
+                .default(&state.workspace.db)
                 .java,
             JavaVersion(18)
         );
