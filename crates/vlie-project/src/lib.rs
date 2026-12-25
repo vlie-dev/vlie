@@ -47,7 +47,8 @@ pub use format::{
     editorconfig_overrides, normalize_path,
 };
 pub use repo_group::{
-    RepoGroupId, WorktreeLocation, discover_common_dir, discover_repo_group, repo_group_id,
+    GitDirs, RepoGroupId, WorktreeLocation, discover_common_dir, discover_git_dirs,
+    discover_repo_group, repo_group_id,
 };
 pub use resolve::{
     ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive, compute_jar_hash,
@@ -57,9 +58,10 @@ pub use sync::{
     BuildInputs, BuildSystemOverride, BuildTool, CaptureMode, ClasspathItem, CompilationConfig,
     CompilerOutput, FailedBuild, Freshness, JavaModulePlacement, ModelSyncOutcome, ModelViolation,
     ModuleConfig, ModuleCoordinates, ProjectConfig, ProjectConfigError, SyncCheckMode, SyncError,
-    SyncOptions, check_model, collect_build_file_hashes, ensure_model_current, load_project_config,
-    model_freshness, needs_first_sync, selected_jdk_in, stale_anchors, sync, sync_gradle,
-    sync_maven, untrusted_refusal, write_project_config,
+    SyncOptions, check_model, collect_build_file_hashes, ensure_model_current, is_build_input,
+    load_project_config, model_freshness, needs_first_sync, referenced_build_inputs,
+    selected_jdk_in, stale_anchors, sync, sync_gradle, sync_maven, untrusted_refusal,
+    write_project_config,
 };
 pub use trust::{
     TRUST_FILE_NAME, TrustError, TrustPolicy, TrustedWorkspace, is_workspace_trusted,

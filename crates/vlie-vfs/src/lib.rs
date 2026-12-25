@@ -26,7 +26,7 @@ pub use exclusion::{ExclusionSet, walk_unignored_sources};
 pub use pipeline::{
     ChangePipeline, DISK_EVENT_CHANNEL_CAPACITY, PipelineMetrics, PipelineSenders, SentinelChecker,
 };
-pub use reader::{DiskRead, DiskReader};
+pub use reader::{DiskRead, DiskReader, read_bytes};
 pub use registry::{FileDurability, SourceRootId, SourceRootRegistry};
 pub use scanner::{
     BackgroundScanner, Discover, KnownFile, ScanSnapshot, ScanTrigger, ScannerHandle,

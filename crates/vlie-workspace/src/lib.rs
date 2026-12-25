@@ -13,6 +13,7 @@
 mod bootstrap;
 mod changes;
 mod config;
+mod delta;
 mod extensions;
 mod freshness;
 mod kmp_metadata;
@@ -30,6 +31,7 @@ pub use changes::{
     ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,
 };
 pub use config::{apply_language_versions, diagnostics_config};
+pub use delta::{DeltaMethod, WorktreeDelta, worktree_delta};
 pub use extensions::{
     CollectedExtensions, ConfigNames, ExtensionConfig, ExtensionReport, ExtensionTrust,
     PROJECT_EXTENSIONS_DIR, RefusedExtension, apply_extensions, collect_extensions,

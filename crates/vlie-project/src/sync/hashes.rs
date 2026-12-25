@@ -115,6 +115,8 @@ struct BuildFileCollector {
     pending_poms: Vec<PathBuf>,
     pending_gradle_scripts: Vec<(PathBuf, PathBuf)>,
     pending_settings: Vec<(PathBuf, PathBuf)>,
+    /// Whether an included build's directory is walked for its build files.
+    walks_trees: bool,
 }
 
 impl BuildFileCollector {
@@ -131,6 +133,7 @@ impl BuildFileCollector {
             pending_poms: Vec::new(),
             pending_gradle_scripts: Vec::new(),
             pending_settings: Vec::new(),
+            walks_trees: true,
         }
     }
 
@@ -140,6 +143,9 @@ impl BuildFileCollector {
     }
 
     fn enqueue_build_dir(&mut self, dir: PathBuf) {
+        if !self.walks_trees {
+            return;
+        }
         if dir.is_dir() {
             self.pending_build_dirs.push(dir);
         } else {
@@ -492,6 +498,57 @@ fn is_settings_gradle(name: &str) -> bool {
 
 fn is_gradle_script(name: &str) -> bool {
     name.ends_with(".gradle") || name.ends_with(".gradle.kts")
+}
+
+/// Whether the file at `relative`, a path inside a workspace, is by its place
+/// and name an input whose digest a sync records: a build or settings script,
+/// a POM, Gradle properties, a version catalog, the wrapper properties,
+/// Maven's `.mvn` configuration, or any file of a `buildSrc` outside its
+/// output directories. [`referenced_build_inputs`] finds the inputs that
+/// other build files name.
+pub fn is_build_input(relative: &Path) -> bool {
+    if is_tracked_build_file(relative, Path::new("")) {
+        return true;
+    }
+    let mut inside_buildsrc = false;
+    let directories = relative.parent().into_iter().flat_map(Path::components);
+    for directory in directories.filter_map(|part| part.as_os_str().to_str()) {
+        if inside_buildsrc && is_pruned_dir(directory, true) {
+            return false;
+        }
+        inside_buildsrc |= directory == "buildSrc";
+    }
+    inside_buildsrc
+}
+
+/// The inputs inside `root` that the Gradle scripts and POMs among
+/// `build_files`, paths relative to `root`, lead to by naming them: declared
+/// version catalogs, applied scripts and parent POMs. The result is relative
+/// to `root` and also holds the files of `build_files` that were read. No
+/// directory is walked.
+pub fn referenced_build_inputs<'a>(
+    root: &Path,
+    build_files: impl IntoIterator<Item = &'a Path>,
+) -> Vec<PathBuf> {
+    let Ok(root) = root.canonicalize().map(|path| strip_verbatim_prefix(&path)) else {
+        return Vec::new();
+    };
+    let mut collector = BuildFileCollector::new(root.clone());
+    collector.walks_trees = false;
+    for relative in build_files {
+        let name = relative.file_name().and_then(|name| name.to_str());
+        if name.is_some_and(|name| {
+            name == "pom.xml" || is_gradle_script(name) || is_settings_gradle(name)
+        }) {
+            collector.record_file(&root.join(relative), &root);
+        }
+    }
+    collector.drain_worklists();
+    collector
+        .visited_files
+        .iter()
+        .filter_map(|file| file.strip_prefix(&root).ok().map(Path::to_path_buf))
+        .collect()
 }
 
 pub(super) fn is_tracked_build_file(path: &Path, build_root: &Path) -> bool {

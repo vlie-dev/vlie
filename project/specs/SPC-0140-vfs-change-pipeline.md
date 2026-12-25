@@ -37,10 +37,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                   |
-| Owning crates        | `crates/vlie-vfs` (`src/{vfs,reader,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/vfs_bridge.rs` and `vlie-workspace/src/{changes,placement}.rs` |
+| Dimension            | Current state                                                                                                                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                         |
+| Owning crates        | `crates/vlie-vfs` (`src/{vfs,reader,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/vfs_bridge.rs` and `vlie-workspace/src/{changes,placement,delta}.rs` |
 
 ## Scope
 
@@ -75,6 +75,7 @@ text, classpaths, or environments and add no Salsa reads.
 | `OverlaySender`      | Unbounded overlay sender that wakes a pipeline waiting on disk events                                                      |
 | `ScanSnapshot`       | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state        |
 | `DiskReader`         | Reads and decodes a file off the VFS writer, and says which paths the size limit, exclusions and trusted roots admit       |
+| `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads Git's settings                |
 | `DiskValidation`     | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s and the deduplicated count    |
 | `DiskStage`          | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read  |
 | `OverlayEdit`        | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`            |
@@ -643,6 +644,61 @@ excluded files do not leak into Salsa as false diagnostics:
   again, because a discovery that ends after diagnostics were published
   can move a duplicate-class diagnostic from one file to another without
   adding or removing an id (`REQ-9857`, `REQ-9927`).
+
+### Worktree delta
+
+`vlie_workspace::worktree_delta(base, target, listed)`
+(`vlie-workspace/src/delta.rs`) returns the `.java`, `.kt`, `.kts` and
+build files that turn the files of one worktree into another's, as
+sorted root-relative `added`, `modified` and `deleted` paths; a rename
+is a deletion and an addition. It reports the method it used and the
+number of files it read to compare content. It starts no `git` process
+and takes no lock.
+
+- **Build files**: Gradle scripts, and the inputs whose digests a sync
+  records (`SPC-0160`): those known by place and name (`is_build_input`,
+  which includes every file of a `buildSrc` outside its output
+  directories) and those that a settings script, build script or POM of
+  either tree names (`referenced_build_inputs`: declared version
+  catalogs, applied scripts and parent POMs inside the root). Finding
+  them reads those scripts and POMs.
+- **Candidates**: the paths the readable Git indexes track, the files a
+  parallel walk of each root finds under the ignore rules, the named
+  build inputs, and `listed`, the files the caller holds for `base`,
+  which covers ignored ones such as generated sources. The ignore rules
+  are the `.gitignore` files, `info/exclude`, and the repository's
+  `core.excludesFile` or else the user's global one. The walk skips
+  `.git` and nested repositories other than submodules, which it knows
+  from a readable index or from a `.git` file that names a directory
+  under `modules`.
+- **Index comparison** (`DeltaMethod::GitIndex`): each worktree's own
+  index is read with `gix-index` (versions 2 to 4, split indexes
+  included), limited to the entries under the root. Every candidate is
+  `lstat`ed, and files of different sizes are modified without a read.
+  An entry is trusted when the file's metadata matches it and it is not
+  racy; a symlink, a conflicted or intent-to-add entry and a file with
+  no entry are not. Two trusted entries are compared by blob id. With
+  one trusted entry, only the other file is read and its blob id is
+  compared with the trusted one; the trusted file is read too when the
+  match holds only after CRLF line endings are removed. With none, both
+  are read.
+- **Checkout conversions**: blob ids stand for the bytes on disk only
+  when both worktrees convert files the same way. The `core.autocrlf`,
+  `core.eol`, `core.attributesfile` and `filter` settings of the
+  repository and worktree configuration, `info/attributes`, and the
+  `.gitattributes` files that either index tracks or that sit at the
+  root or above it are compared; when they differ, both files of every
+  pair of one size are read. When an attribute file names a `filter`,
+  `ident` or `working-tree-encoding`, both files are read for every pair
+  with an untrusted entry.
+- **Walk fallback** (`DeltaMethod::Walk`): used for both roots when
+  either is not in Git or its index is missing, damaged, of an unknown
+  version or hash kind (only SHA-1 is read), or names a path outside the
+  worktree. A readable index of one root still names candidates.
+  Different sizes mean modified, equal size and mtime mean unchanged,
+  and equal size with different mtimes compares content.
+- **Errors**: a root or directory that cannot be read fails the call. A
+  file that cannot be read for comparison counts as modified.
 
 ## Failure paths
 

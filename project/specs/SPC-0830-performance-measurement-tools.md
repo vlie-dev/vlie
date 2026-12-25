@@ -99,6 +99,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/main.rs`                          | Process allocation totals and per-thread attributed spans (18 `Phase` variants declared; 13 instrumented) when built with `--features alloc-stats`                                                                                     |
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                 | Repeated `vlie check` runs on the five-project probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
 | `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on the five-project probe set                                                                   |
+| `cargo xtask bench delta`                              | `vlie-bench/src/bench/delta.rs`                                                 | Warm in-process worktree delta of a generated 10,000-file pair with 10 changes, against the 20 ms budget                                                                                                                               |
 | `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                  | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied::Session`)                                                                                                            |
 | `cargo xtask bench parse`                              | `vlie-bench/src/bench/parse.rs`                                                 | In-process Java or Kotlin parser throughput (`MB/s`, `files/s`) over a source corpus, in full, diet, or paired compare mode                                                                                                            |
 | `cargo xtask bench flow`                               | `vlie-bench/src/bench/flow.rs`                                                  | In-process per-body latency of CFG construction, definite assignment, liveness and reachability (p50/p95/p99/max vs. budget)                                                                                                           |
@@ -112,6 +113,16 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `tests/counting/counts.txt`                            | `crates/vlie-testsuite/tests/counts.rs`                                         | Exact CI expectation for phase work counters and check executions on `tests/counting/`                                                                                                                                                 |
 | `disabled_checks` test                                 | `crates/vlie-testsuite/tests/disabled_checks.rs`                                | Exact CI gate proving every configurable diagnostic executes zero times when turned off                                                                                                                                                |
 | `release` and `dist` profiles                          | `Cargo.toml`, `.github/workflows/release-build.yml`                             | Thin LTO for development (`release`), fat LTO + single codegen unit for shipped binaries and quoted benchmarks (`dist`)                                                                                                                |
+
+`cargo xtask bench delta` generates a committed repository of 10,000
+Java files and a linked worktree with 10 of them modified, in a
+temporary directory, with `git`. It runs
+`vlie_workspace::worktree_delta` once untimed, to warm the file system
+cache, and then `--runs` times (default 20). Every run must use the Git
+indexes and report exactly the 10 modified paths. It prints the median,
+minimum and maximum and the number of runs within 20 ms, and saves every
+sample with the machine conditions and build profile to `target/bench/`
+under `--label` (default `delta`). It gates nothing.
 
 ### Targets, budgets, and reporting rules
 

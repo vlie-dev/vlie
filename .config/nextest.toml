@@ -15,7 +15,7 @@ default-filter = "not binary(diagnostics) and not binary(layers)"
 
 # Bound concurrent JVM builds so the queued Gradle tests wait outside their timeout.
 [test-groups]
-real-gradle = { max-threads = 4 }
+real-gradle = { max-threads = 2 }
 
 [[profile.default.overrides]]
 filter = "package(vlie-project) and test(/^sync::gradle::/)"
