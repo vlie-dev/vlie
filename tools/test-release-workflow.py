@@ -1391,7 +1391,7 @@ echo "$@" >> "{self.dir}/bolt-args"
 shift
 while [ "$#" -gt 0 ]; do
   case "$1" in -o) out=$2; shift ;; -instrument) instrument=1 ;;
-    -instrumentation-file=*) fdata=${{1#*=}} ;;
+    -instrumentation-file=*) fdata=${{1#*=}} ;; -data=*) data=${{1#*=}} ;;
     -instrumentation-sleep-time=*) sleep=1 ;; -instrumentation-file-append-pid) pid=1 ;; esac
   shift
 done
@@ -1399,8 +1399,15 @@ if [ -n "$instrument" ]; then
   if [ -n "{'1' if static else ''}" ] && [ -z "$sleep" ]; then echo "needs sleep time" >&2; exit 1; fi
   if [ -z "{'1' if static else ''}" ] && [ -z "$pid" ]; then echo "needs append-pid" >&2; exit 1; fi
   target="$fdata"; [ -n "$pid" ] && target="$fdata.1"
-  printf '#!/bin/sh\\necho trained > "%s"\\nexit 1\\n' "$target" > "$out"
+  if [ -n "$sleep" ]; then
+    # The static runtime's watcher process outlives the run and writes last.
+    printf '#!/bin/sh\\n(echo cut > "%s"; sleep 0.5; echo trained > "%s") &\\nsleep 0.1\\nexit 1\\n' \\
+      "$target" "$target" > "$out"
+  else
+    printf '#!/bin/sh\\necho trained > "%s"\\nexit 1\\n' "$target" > "$out"
+  fi
 else
+  cp "$data" "{self.dir}/merged"
   printf '#!/bin/sh\\nexit {optimized_status}\\n' > "$out"
 fi
 chmod +x "$out" """)
@@ -1432,7 +1439,9 @@ chmod +x "$out" """)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         args = (self.dir / "bolt-args").read_text()
         self.assertIn("-instrumentation-sleep-time=1", args)
+        self.assertIn("-instrumentation-no-counters-clear", args)
         self.assertNotIn("append-pid", args)
+        self.assertEqual((self.dir / "merged").read_text(), "trained\n" * 3)
         self.assertEqual(binary.read_text(), "#!/bin/sh\nexit 0\n")
 
     def test_bolt_keeps_the_binary_when_the_optimized_one_cannot_start(self):

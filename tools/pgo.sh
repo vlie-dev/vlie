@@ -121,13 +121,26 @@ is_static() {
   ! readelf -lW "$1" | grep -qw INTERP
 }
 
+# Waits for the process that writes a static binary's profile. The BOLT runtime
+# forks it from the instrumented binary, and it writes the complete profile
+# after the binary exits, then exits too. A profile taken earlier is cut off.
+await_watcher() {
+  local binary=$1 waited=0
+  while pgrep -f "$binary" > /dev/null; do
+    [ "$waited" -lt 600 ] || fail "the BOLT profile writer still runs after 60 s"
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+}
+
 # Moves the profile a static instrumented run left behind to a per-project
 # name. The runtime writes one fixed path, so the next project would overwrite
-# it. A dump cut off by the process exit leaves a file `merge-fdata` rejects;
-# the project then runs again, up to three times.
+# it. A run that leaves a file `merge-fdata` rejects is repeated, up to three
+# times.
 collect_static_profile() {
   local binary=$1 work=$2 project=$3 attempt
   for attempt in 1 2 3; do
+    await_watcher "$binary"
     if [ -s "$work/profile.fdata" ] \
       && "$merge_fdata" "$work/profile.fdata" > /dev/null 2>&1; then
       mv "$work/profile.fdata" "$work/profile.fdata.$project"
@@ -146,8 +159,8 @@ collect_static_profile() {
 # on the training workload, because hosted runners expose no branch records
 # for sampling. A static binary (the musl targets) is instrumented to dump its
 # profile every second instead, because `aarch64-unknown-linux-musl` links
-# non-PIE and has no finalization hook; the dump lags the exit by at most that
-# second.
+# non-PIE and has no finalization hook. The runtime clears its counters after
+# each dump unless told not to, which would leave only the last second's work.
 bolt() {
   [ "$#" -eq 1 ] || fail "usage: pgo.sh bolt <binary>"
   local binary=$1 tool work status
@@ -166,7 +179,8 @@ bolt() {
     "$tool" "$binary" -o "$work/vlied.instrumented" \
       -instrument \
       -instrumentation-file="$work/profile.fdata" \
-      -instrumentation-sleep-time=1
+      -instrumentation-sleep-time=1 \
+      -instrumentation-no-counters-clear
     chmod +x "$work/vlied.instrumented"
     collect() { collect_static_profile "$work/vlied.instrumented" "$work" "$1"; }
     run_workload "$work/vlied.instrumented" collect

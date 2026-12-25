@@ -1014,15 +1014,17 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    Instrumentation replaces sampling because hosted runners expose no
    branch records. A static binary has no interpreter and, when it links
    non-PIE as `aarch64-unknown-linux-musl` does, no finalization hook,
-   so its instrumented copy dumps the profile every second
-   (`-instrumentation-sleep-time=1`) into one file that `pgo.sh` moves
-   aside after each project and validates with `merge-fdata`, rerunning
-   a project up to three times when a dump was cut off by the exit; a
-   dynamic binary writes one file per process
-   (`-instrumentation-file-append-pid`). The rewritten binary must
-   answer `vlied --build-id` before it replaces the original. The macOS
-   and Windows legs skip BOLT, and so does `linux-x64-musl`: its engine
-   is a static PIE, whose instrumented copy crashes when it starts.
+   so a process forked from its instrumented copy writes the profile
+   every second and once more after the copy exits
+   (`-instrumentation-sleep-time=1 -instrumentation-no-counters-clear`).
+   `pgo.sh` waits for that process after each project, validates the
+   file with `merge-fdata`, moves it aside, and reruns a project up to
+   three times when the file is unusable; a dynamic binary writes one
+   file per process (`-instrumentation-file-append-pid`). The rewritten
+   binary must answer `vlied --build-id` before it replaces the
+   original. The macOS and Windows legs skip BOLT, and so does
+   `linux-x64-musl`: its engine is a static PIE, whose instrumented copy
+   crashes when it starts.
 
 Signing, version and build identity verification, static linkage checks
 on musl, and packaging cover both final executables. A manual `Release`
