@@ -33,6 +33,7 @@ vlie-service = { path = "../vlie-service" }
 vlie-starlark = { path = "../vlie-starlark" }
 
 [dev-dependencies]
+expect-test = "1"
 vlie-stubs = { path = "../vlie-stubs" }
 
 [[test]]

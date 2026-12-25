@@ -1,0 +1,857 @@
+# Vlie script API 0.1.0
+
+This file is generated from the declarations in `crates/vlie-script`; do
+not edit it. A script reads the same with `api()`.
+
+A script is one Starlark file. It returns the value of its last
+expression, or of `main(args)` when it defines `main`. The value is
+written as JSON. `print` goes to the log. Nothing outside the workspace
+is readable and `load` is off.
+
+A script declares its arguments as
+`ARGS = {"name": arg.string(doc = "...")}`, one statement at the top
+level, and reads them as `args.name` in `main`.
+
+## `workspace`
+
+The workspace: files, declarations, diagnostics; `ws` too.
+
+### `workspace.files`
+
+`files(glob: str = "**", *, limit: int = 1000) -> Page[file]` (stable)
+
+The source files whose workspace path matches, in path order.
+
+- `glob`: A glob over workspace paths; `*` stays in its directory and
+  `**` crosses them.
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when a glob is malformed.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.files("src/**/*.java", limit = 10)
+```
+
+### `workspace.file`
+
+`file(path: str, /) -> file | None` (stable)
+
+The source file at a workspace path, or `None`.
+
+- `path`: A workspace path, relative to its root.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java")
+```
+
+### `workspace.find`
+
+`find(target: str, /, *, limit: int = 1000) -> Page[Declaration]`
+(stable)
+
+The declarations a target selects, in path order.
+
+- `target`: A name, `Type#member`, `path::name` or `path:line:column`.
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when the target is malformed.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.find("p.Shape#area")
+```
+
+### `workspace.symbols`
+
+`symbols(query: str, /, *, limit: int = 1000) -> Page[Declaration]`
+(stable)
+
+The declarations whose names match, best first.
+
+- `query`: Part of a name, matched as an editor's workspace symbol
+  search does.
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when `limit` is below 1.
+
+Limits: At most 256 matches; `total` counts all. 100 ticks, and one per
+item.
+
+```python
+workspace.symbols("Shape")
+```
+
+### `workspace.diagnostics`
+
+`diagnostics(paths: list[str] = [], *, limit: int = 1000) -> Page[Diagnostic]`
+(stable)
+
+The diagnostics of the files the globs match, as
+`vlie check --format json` prints them, without `fixes`.
+
+- `paths`: Globs of the files to check; none means every file.
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when a glob is malformed.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.diagnostics(["src/**"])
+```
+
+## `file`
+
+A source file and what is in it.
+
+- `path: str`: Its workspace path.
+- `language: str`: `java`, `kotlin` or `kotlin_script`.
+
+### `file.declarations`
+
+`declarations() -> list[Declaration]` (stable)
+
+Every declaration of the file, in source order.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java").declarations()
+```
+
+### `file.outline`
+
+`outline() -> list[OutlineEntry]` (stable)
+
+The file's declarations as a tree.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java").outline()
+```
+
+### `file.diagnostics`
+
+`diagnostics() -> list[Diagnostic]` (stable)
+
+The file's diagnostics, as `vlie check` reports them.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java").diagnostics()
+```
+
+### `file.node_at`
+
+`node_at(location: Location | tuple, /) -> Node | None` (stable)
+
+The innermost syntax node there.
+
+- `location`: A location in this file, a `(line, column)` pair counted
+  from 1, or the `start` of a diagnostic's range.
+- Fails when a `location` that is in another file or outside this one.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java").node_at((8, 5))
+```
+
+### `file.type_at`
+
+`type_at(location: Location | tuple, /) -> TypeRef | None` (stable)
+
+The type of the expression or declaration there.
+
+- `location`: A location in this file, a `(line, column)` pair counted
+  from 1, or the `start` of a diagnostic's range.
+- Fails when a `location` that is in another file or outside this one.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java").type_at((8, 52))
+```
+
+### `file.resolve`
+
+`resolve(location: Location | tuple, /) -> list[Declaration]` (stable)
+
+The declarations the name there refers to.
+
+- `location`: A location in this file, a `(line, column)` pair counted
+  from 1, or the `start` of a diagnostic's range.
+- Fails when a `location` that is in another file or outside this one.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java").resolve((8, 52))
+```
+
+### `file.completions`
+
+`completions(location: Location | tuple, /) -> Completions`
+(experimental)
+
+The completions there, best first.
+
+- `location`: A location in this file, a `(line, column)` pair counted
+  from 1, or the `start` of a diagnostic's range.
+- Fails when a `location` that is in another file or outside this one.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java").completions((8, 52))
+```
+
+### `file.fixes`
+
+`fixes(diagnostic: Diagnostic, /) -> list[Fix]` (experimental)
+
+The quick fixes of one of the file's diagnostics.
+
+- `diagnostic`: One of this file's diagnostics.
+- Fails when the diagnostic is another file's or is gone.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.file("src/p/Shape.java").fixes(workspace.file("src/p/Shape.java").diagnostics()[0])
+```
+
+## `Declaration`
+
+Any declaration; see its `kinds`.
+
+- `kind: str`: `class`, `method`, `parameter` and so on.
+- `name: str`: Its name.
+- `target: str | None`: Text that selects it in a later run.
+- `location: Location | None`: Where its name is.
+- `language: str`: `java`, `kotlin`, `kotlin_script` or `unknown`.
+- `owner: Declaration | None`: What it is declared in or is a part of.
+- `type: TypeRef | None`: Its declared or inferred type.
+
+### `Declaration.refs`
+
+`refs(*, limit: int = 1000) -> Page[Reference]` (stable)
+
+Its references, the declaration itself left out.
+
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.find("p.Shape#area").items[0].refs()
+```
+
+### `Declaration.impls`
+
+`impls(*, limit: int = 1000) -> Page[Declaration]` (stable)
+
+The types that extend it, or the members that override it.
+
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.find("p.Shape#area").items[0].impls()
+```
+
+### `Declaration.callers`
+
+`callers(*, limit: int = 1000) -> Page[Call]` (stable)
+
+The declarations that call it, with the call sites.
+
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.find("p.Shape#area").items[0].callers()
+```
+
+### `Declaration.callees`
+
+`callees(*, limit: int = 1000) -> Page[Call]` (stable)
+
+The declarations it calls, with the call sites.
+
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.find("p.Shape#twice").items[0].callees()
+```
+
+### `Declaration.supertypes`
+
+`supertypes(*, limit: int = 1000) -> Page[Declaration]` (stable)
+
+A type's direct supertypes.
+
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when the declaration isn't a type.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.find("p.Square").items[0].supertypes()
+```
+
+### `Declaration.subtypes`
+
+`subtypes(*, limit: int = 1000) -> Page[Declaration]` (stable)
+
+A type's direct subtypes.
+
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when the declaration isn't a type.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+workspace.find("p.Shape").items[0].subtypes()
+```
+
+### `Declaration.hover`
+
+`hover() -> str | None` (stable)
+
+The hover text the editor shows, as Markdown.
+
+Limits: 100 ticks, and one per item returned.
+
+```python
+workspace.find("p.Shape#area").items[0].hover()
+```
+
+## `Node`
+
+A syntax node or token of one file.
+
+- `kind: str`: The syntax kind.
+- `text: str`: Its text, with the space before it.
+- `text_range: TextRange`: Its byte range in the file.
+- `location: Location`: Where it is.
+- `is_token: bool`: Whether it is a token.
+- `parent: Node | None`: The node around it.
+- `children: list[Node]`: Its nodes and tokens, in order.
+
+## `Diagnostic`
+
+A diagnostic of `vlie check`; see `file.fixes`.
+
+- `file: str`: The workspace path.
+- `range: Range`: Where it is, in UTF-16 units from 0.
+- `severity: str`: `error`, `warning`, `information` or `hint`.
+- `code: str`: The diagnostic code.
+- `message: str`: The message.
+- `tags: list[str]`: `unnecessary` or `deprecated`.
+- `relatedInformation: list[RelatedInformation]`: Other places that
+  explain it.
+- `rule: str | None`: The javac lint category.
+- `reportedAt: Position`: Where javac reports it, when that isn't the
+  start.
+- `module: str`: The build module, for one of a whole compilation.
+
+## `global`
+
+The functions with no object: `api` and `rename_preview`.
+
+### `global.rename_preview`
+
+`rename_preview(declaration: Declaration, new_name: str, /, *, limit: int = 1000) -> RenamePreview`
+(experimental)
+
+What a rename would change, applying nothing.
+
+- `declaration`: What to rename.
+- `new_name`: The new simple name.
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when the declaration is a library's.
+- Fails when the rename is refused, as for a name that isn't an
+  identifier.
+- Fails when `limit` is below 1.
+
+Limits: At most `limit` edits and `limit` moves, with their totals.
+
+```python
+rename_preview(workspace.find("p.Shape#area").items[0], "surface")
+```
+
+### `global.api`
+
+`api(name: any = ..., /, *, search: str = ...) -> dict` (stable)
+
+Describes the script API: `api()` the areas and types, `api(name)` one
+of them.
+
+- `name`: A name such as `ws.find`, or any other value to describe its
+  type; `api("str")` describes strings.
+- `search`: A word to find in names and descriptions.
+- Fails when `name` names nothing.
+- Fails when both `name` and `search` are given.
+
+Limits: `api()` renders to at most 2,000 characters, an area or search
+to 6,000, one call, field or type to 3,000.
+
+```python
+api("ws.find")
+```
+
+## `arg`
+
+The argument types a script declares in `ARGS`.
+
+### `arg.string`
+
+`string(*, doc: str, default: any = ...) -> ArgSpec` (stable)
+
+A string argument.
+
+- `doc`: What the argument is, in one line.
+- `default`: Its value when none is given; without one the argument is
+  required.
+- Fails when the default isn't a JSON value.
+
+Limits: None.
+
+```python
+arg.string(doc = "What it is.")
+```
+
+### `arg.int`
+
+`int(*, doc: str, default: any = ...) -> ArgSpec` (stable)
+
+An integer argument.
+
+- `doc`: What the argument is, in one line.
+- `default`: Its value when none is given; without one the argument is
+  required.
+- Fails when the default isn't a JSON value.
+
+Limits: None.
+
+```python
+arg.int(doc = "What it is.")
+```
+
+### `arg.bool`
+
+`bool(*, doc: str, default: any = ...) -> ArgSpec` (stable)
+
+A `True` or `False` argument.
+
+- `doc`: What the argument is, in one line.
+- `default`: Its value when none is given; without one the argument is
+  required.
+- Fails when the default isn't a JSON value.
+
+Limits: None.
+
+```python
+arg.bool(doc = "What it is.")
+```
+
+### `arg.list`
+
+`list(*, doc: str, default: any = ...) -> ArgSpec` (stable)
+
+A list of strings.
+
+- `doc`: What the argument is, in one line.
+- `default`: Its value when none is given; without one the argument is
+  required.
+- Fails when the default isn't a JSON value.
+
+Limits: None.
+
+```python
+arg.list(doc = "What it is.")
+```
+
+### `arg.path`
+
+`path(*, doc: str, default: any = ...) -> ArgSpec` (stable)
+
+A path inside the workspace.
+
+- `doc`: What the argument is, in one line.
+- `default`: Its value when none is given; without one the argument is
+  required.
+- Fails when the default isn't a JSON value.
+
+Limits: None.
+
+```python
+arg.path(doc = "What it is.")
+```
+
+### `arg.target`
+
+`target(*, doc: str, default: any = ...) -> ArgSpec` (stable)
+
+A declaration target, which arrives as the declaration.
+
+- `doc`: What the argument is, in one line.
+- `default`: Its value when none is given; without one the argument is
+  required.
+- Fails when the default isn't a JSON value.
+
+Limits: None.
+
+```python
+arg.target(doc = "What it is.")
+```
+
+### `arg.enum`
+
+`enum(values: list[str], /, *, doc: str, default: any = ...) -> ArgSpec`
+(stable)
+
+One of some words.
+
+- `values`: The words it accepts.
+- `doc`: What the argument is, in one line.
+- `default`: Its value when none is given; without one the argument is
+  required.
+- Fails when the default isn't a JSON value.
+- Fails when `values` is empty or repeats one.
+
+Limits: None.
+
+```python
+arg.enum(["a", "b"], doc = "Which.")
+```
+
+## `ClassDecl`
+
+A class, interface, enum, record, annotation or object.
+
+It also has all that `Declaration` has.
+
+- `modality: str`: `final`, `open`, `abstract` or `sealed`.
+- `properties: list[PropertyDecl]`: Its Kotlin properties.
+- `access: str`: `public`, `protected`, `package`, `internal` or
+  `private`.
+- `modifiers: list[str]`: Its other written modifiers.
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+- `type_params: list[TypeParamDecl]`: Its type parameters.
+- `fields: list[FieldDecl]`: Its fields.
+- `record_components: list[ParamDecl]`: A record's components.
+- `constructors: list[ConstructorDecl]`: Its constructors.
+- `methods: list[MethodDecl]`: Its methods.
+- `nested: list[ClassDecl]`: The types declared in it.
+- `enclosing: list[str]`: The names of the types around it.
+- `package: str`: The file's package.
+- `imports: list[ImportDecl]`: The imports of its file.
+- `superclass: TypeRef | None`: The class it extends.
+- `interfaces: list[TypeRef]`: The interfaces it names.
+
+## `MethodDecl`
+
+A method.
+
+It also has all that `Declaration` has.
+
+- `params: list[ParamDecl]`: Its parameters.
+- `returns: TypeRef | None`: The written return type.
+- `modality: str`: `final`, `open`, `abstract` or `sealed`.
+- `receiver: TypeRef | None`: A Kotlin extension's receiver.
+- `access: str`: `public`, `protected`, `package`, `internal` or
+  `private`.
+- `modifiers: list[str]`: Its other written modifiers.
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+- `type_params: list[TypeParamDecl]`: Its type parameters.
+- `throws: list[TypeRef]`: The types its `throws` names.
+
+## `ConstructorDecl`
+
+A constructor.
+
+It also has all that `Declaration` has.
+
+- `params: list[ParamDecl]`: Its parameters.
+- `access: str`: `public`, `protected`, `package`, `internal` or
+  `private`.
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+- `type_params: list[TypeParamDecl]`: Its type parameters.
+- `throws: list[TypeRef]`: The types its `throws` names.
+
+## `FieldDecl`
+
+A field.
+
+It also has all that `Declaration` has.
+
+- `access: str`: `public`, `protected`, `package`, `internal` or
+  `private`.
+- `modifiers: list[str]`: Its other written modifiers.
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+- `has_initializer: bool`: Whether it has an initializer.
+
+## `PropertyDecl`
+
+A Kotlin property.
+
+It also has all that `Declaration` has.
+
+- `receiver: TypeRef | None`: A Kotlin extension's receiver.
+- `access: str`: `public`, `protected`, `package`, `internal` or
+  `private`.
+- `modality: str`: `final`, `open`, `abstract` or `sealed`.
+- `modifiers: list[str]`: Its other written modifiers.
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+- `mutable: bool`: Whether it is a `var`.
+- `has_initializer: bool`: Whether it has an initializer.
+
+## `FunctionDecl`
+
+A top-level Kotlin function.
+
+It also has all that `Declaration` has.
+
+- `package: str`: The file's package.
+- `params: list[ParamDecl]`: Its parameters.
+- `returns: TypeRef | None`: The written return type.
+- `receiver: TypeRef | None`: A Kotlin extension's receiver.
+- `access: str`: `public`, `protected`, `package`, `internal` or
+  `private`.
+- `modifiers: list[str]`: Its other written modifiers.
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+- `type_params: list[TypeParamDecl]`: Its type parameters.
+
+## `EnumConstantDecl`
+
+An enum constant.
+
+It also has all that `Declaration` has.
+
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+
+## `ParamDecl`
+
+A parameter or record component.
+
+It also has all that `Declaration` has.
+
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+
+## `TypeParamDecl`
+
+A type parameter.
+
+It also has all that `Declaration` has.
+
+- `bounds: list[TypeRef]`: Its bounds.
+
+## `AnnotationDecl`
+
+An annotation written on a declaration.
+
+It also has all that `Declaration` has.
+
+- `qualified_name: str | None`: The name its file's imports give it.
+- `values: dict`: Each element's value by its name.
+
+## `ImportDecl`
+
+An import of a class's file.
+
+It also has all that `Declaration` has.
+
+- `path: str`: The dotted path, without `.*`.
+- `static: bool`: Whether it is `import static`.
+- `star: bool`: Whether it ends in `.*`.
+
+## `LocalDecl`
+
+A local variable or other declaration inside a body.
+
+It also has all that `Declaration` has.
+
+## `TypeRef`
+
+A type as written; `kind` says which other fields it has.
+
+- `kind: str`: `class`, `primitive`, `array`, `wildcard`,
+  `intersection`, `function` or `other`.
+- `name: str`: A `class` or `primitive`: the name as written.
+- `args: list[TypeRef]`: A `class`: its type arguments.
+- `nullable: str`: `unknown`, `nullable` or `not_null`.
+- `element: TypeRef`: An `array`: what it holds.
+- `bound: str | None`: A `wildcard`: `extends`, `super` or `None`.
+- `type: TypeRef | None`: A `wildcard`: the bound's type.
+- `types: list[TypeRef]`: An `intersection`: its types.
+- `receiver: TypeRef | None`: A `function`: its receiver.
+- `params: list[TypeRef]`: A `function`: its parameter types.
+- `ret: TypeRef`: A `function`: its return type.
+- `suspend: bool`: A `function`: whether it suspends.
+- `function_kind: str`: A `function`: `function` or `reflective`.
+
+## `Location`
+
+A range in characters, lines and columns from 1.
+
+- `path: str`: The workspace path, or `vlie-lib:///...` in a library.
+- `line: int`: The first line.
+- `column: int`: The first column, in characters.
+- `end_line: int`: The last line.
+- `end_column: int`: The column past the end.
+
+## `Range`
+
+A diagnostic's range.
+
+- `start: Position`: The first position.
+- `end: Position`: The position past the last.
+
+## `Position`
+
+A position from 0, in UTF-16 units.
+
+- `line: int`: The line.
+- `character: int`: The column.
+
+## `TextRange`
+
+A range of bytes.
+
+- `start: int`: The first byte.
+- `end: int`: The byte past the last.
+
+## `RelatedInformation`
+
+Another place a diagnostic names.
+
+- `file: str`: The workspace path.
+- `range: Range`: Where it is.
+- `message: str`: What is there.
+
+## `Page`
+
+Part of a longer answer.
+
+- `items: list[any]`: The items.
+- `total: int`: How many there are in all.
+- `truncated: bool`: Whether some are left out.
+
+## `Call`
+
+One other end of a declaration's calls.
+
+- `declaration: Declaration`: The caller, or the callee.
+- `sites: list[Location]`: Where the calls are.
+- `total: int`: How many calls there are.
+- `truncated: bool`: Whether `limit` cut the sites.
+
+## `Reference`
+
+One reference to a declaration.
+
+- `location: Location`: Where it is.
+- `kind: str`: `read`, `write`, `import`, `type`, `operator` or
+  `declaration`.
+
+## `OutlineEntry`
+
+One declaration of a file's outline.
+
+- `name: str`: The declared name.
+- `kind: str`: Its kind, as a declaration's `kind`.
+- `location: Location`: Where the name is.
+- `deprecated: bool`: Whether it is deprecated.
+- `children: list[OutlineEntry]`: The declarations inside it.
+
+## `Completions`
+
+The answer of `file.completions`.
+
+- `items: list[Completion]`: The completions, best first.
+- `incomplete: bool`: Whether typing more gives others.
+
+## `Completion`
+
+One completion.
+
+- `label: str`: What the editor lists.
+- `kind: str`: What it completes to, such as `method`.
+- `detail: str | None`: Its signature or type.
+- `insert: str | None`: The text inserted, when it isn't the label.
+- `import_name: str | None`: The name it would import.
+- `deprecated: bool`: Whether it is deprecated.
+
+## `Fix`
+
+One quick fix of a diagnostic.
+
+- `title: str`: What it does.
+- `edit: struct`: The LSP `WorkspaceEdit`: UTF-16 text edits by file
+  URI.
+
+## `RenamePreview`
+
+What `rename_preview` would change.
+
+- `edits: list[TextEdit]`: The text edits, in path and position order.
+- `total_edits: int`: How many edits there are.
+- `moves: list[FileMove]`: The files that would be renamed.
+- `total_moves: int`: How many moves there are.
+- `truncated: bool`: Whether `limit` cut either list.
+
+## `TextEdit`
+
+One edit of a rename.
+
+- `location: Location`: What is replaced.
+- `new_text: str`: What replaces it.
+
+## `FileMove`
+
+One file a rename would rename.
+
+- `path: str`: The file's workspace path.
+- `new_name: str`: Its new file name.
+
+## `ArgSpec`
+
+One argument's declaration, a value of `ARGS`.

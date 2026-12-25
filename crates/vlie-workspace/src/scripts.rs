@@ -50,6 +50,27 @@ pub struct CollectedScripts {
 /// scripts share calls the bundled one, or neither of two project scripts.
 /// The script left out is refused, so a name always means one script.
 pub fn collect_scripts(project_root: &Path, trust: ExtensionTrust) -> CollectedScripts {
+    collect(project_root, trust, |dir, entry| {
+        read_entry(dir, entry).and_then(|text| {
+            // The parse finds a syntax error or a `load` without running the file.
+            sandbox::parse(entry, &text).map_err(|e| e.to_string())?;
+            Ok(Arc::from(text))
+        })
+    })
+}
+
+/// What the manifests of those scripts say, reading no source file: each
+/// entry of a project script is empty, and one that can't run is listed too.
+pub fn list_scripts(project_root: &Path, trust: ExtensionTrust) -> CollectedScripts {
+    collect(project_root, trust, |_, _| Ok(Arc::from("")))
+}
+
+/// [`collect_scripts`], with `entry_of` reading a project script's entry.
+fn collect(
+    project_root: &Path,
+    trust: ExtensionTrust,
+    entry_of: impl Fn(&Path, &str) -> Result<Arc<str>, String>,
+) -> CollectedScripts {
     let ProjectManifests {
         by_id,
         mut refused,
@@ -76,15 +97,10 @@ pub fn collect_scripts(project_root: &Path, trust: ExtensionTrust) -> CollectedS
         let Some(declared) = &project.manifest.script else {
             continue;
         };
-        // The parse finds a syntax error or a `load` without running the file.
-        let read = read_entry(&project.dir, &declared.entry).and_then(|entry| {
-            sandbox::parse(&declared.entry, &entry).map_err(|e| e.to_string())?;
-            Ok(entry)
-        });
-        match read {
+        match entry_of(&project.dir, &declared.entry) {
             Ok(entry) => {
                 let origin = ExtensionOrigin::Project(project.dir);
-                if let Some(script) = packaged(origin, &project.manifest, Arc::from(entry)) {
+                if let Some(script) = packaged(origin, &project.manifest, entry) {
                     by_name
                         .entry(script.manifest.name.clone())
                         .or_default()
@@ -172,6 +188,24 @@ mod tests {
         assert_eq!(plugins.refused, Vec::new());
         let bundled = vlie_starlark::StarlarkHost::bundled_sources();
         assert_eq!(plugins.host.extensions().len(), bundled.len());
+    }
+
+    /// Listing reads manifests alone, so a script whose entry is missing is
+    /// listed and an untrusted workspace's directories stay unread.
+    #[test]
+    fn a_listing_reads_no_entry_file() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "one", "count", ENTRY);
+        let entry = root
+            .path()
+            .join(crate::PROJECT_EXTENSIONS_DIR)
+            .join("one/main.star");
+        std::fs::remove_file(entry).unwrap();
+        let listed = list_scripts(root.path(), ExtensionTrust::Trusted);
+        assert_eq!(names(&listed), ["count", "deprecated-callers"]);
+        assert_eq!(listed.refused, Vec::new());
+        let untrusted = list_scripts(root.path(), ExtensionTrust::Untrusted);
+        assert_eq!(names(&untrusted), ["deprecated-callers"]);
     }
 
     /// REQ-0796: a name calls one script, so a project script that takes a

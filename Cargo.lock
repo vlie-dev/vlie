@@ -4184,6 +4184,7 @@ name = "vlie-script"
 version = "0.0.1"
 dependencies = [
  "allocative",
+ "expect-test",
  "globset",
  "parking_lot 0.13.0",
  "rowan",

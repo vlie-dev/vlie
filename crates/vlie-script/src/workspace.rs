@@ -3,7 +3,10 @@
 
 //! The `workspace` value and the calls that need no file or declaration.
 
+use crate::api::Me;
+use crate::api::{LIMIT, Method, PAGED, PLAIN, Param, Pass, Type, field, record};
 use std::sync::Arc;
+use vlie_starlark::Stability;
 
 use allocative::Allocative;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
@@ -78,10 +81,10 @@ fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
 }
 
 #[starlark_module]
-fn workspace_methods(builder: &mut MethodsBuilder) {
+pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
     /// The source files whose workspace path matches a glob, in path order.
     fn files<'v>(
-        this: &WorkspaceValue,
+        this: Me<'v, WorkspaceValue>,
         #[starlark(default = "**")] glob: &str,
         #[starlark(require = named, default = 1000)] limit: i32,
         eval: &mut Evaluator<'v, '_, '_>,
@@ -105,7 +108,7 @@ fn workspace_methods(builder: &mut MethodsBuilder) {
 
     /// The source file at a workspace path.
     fn file<'v>(
-        this: &WorkspaceValue,
+        this: Me<'v, WorkspaceValue>,
         #[starlark(require = pos)] path: &str,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
@@ -123,7 +126,7 @@ fn workspace_methods(builder: &mut MethodsBuilder) {
 
     /// The declarations a target selects.
     fn find<'v>(
-        this: &WorkspaceValue,
+        this: Me<'v, WorkspaceValue>,
         #[starlark(require = pos)] target: &str,
         #[starlark(require = named, default = 1000)] limit: i32,
         eval: &mut Evaluator<'v, '_, '_>,
@@ -143,7 +146,7 @@ fn workspace_methods(builder: &mut MethodsBuilder) {
 
     /// The workspace declarations whose names match a query, best first.
     fn symbols<'v>(
-        this: &WorkspaceValue,
+        this: Me<'v, WorkspaceValue>,
         #[starlark(require = pos)] query: &str,
         #[starlark(require = named, default = 1000)] limit: i32,
         eval: &mut Evaluator<'v, '_, '_>,
@@ -175,7 +178,7 @@ fn workspace_methods(builder: &mut MethodsBuilder) {
 
     /// The diagnostics of the files some globs match.
     fn diagnostics<'v>(
-        this: &WorkspaceValue,
+        this: Me<'v, WorkspaceValue>,
         #[starlark(default = UnpackListOrTuple::default())] paths: UnpackListOrTuple<&'v str>,
         #[starlark(require = named, default = 1000)] limit: i32,
         eval: &mut Evaluator<'v, '_, '_>,
@@ -276,3 +279,217 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
         ])))
     }
 }
+
+/// The declaration of `workspace`.
+pub(crate) const WORKSPACE: Type = Type {
+    name: "workspace",
+    doc: "The workspace: files, declarations, diagnostics; `ws` too.",
+    example: "workspace",
+    base: None,
+    fields: &[],
+    methods: &[
+        Method {
+            name: "files",
+            params: &[
+                Param {
+                    name: "glob",
+                    ty: "str",
+                    default: Some("\"**\""),
+                    passed: Pass::Either,
+                    doc: "A glob over workspace paths; `*` stays in its directory and `**` crosses them.",
+                },
+                LIMIT,
+            ],
+            returns: "Page[file]",
+            doc: "The source files whose workspace path matches, in path order.",
+            errors: &["a glob is malformed", "`limit` is below 1"],
+            limits: PAGED,
+            stability: Stability::Stable,
+            example: "workspace.files(\"src/**/*.java\", limit = 10)",
+        },
+        Method {
+            name: "file",
+            params: &[Param {
+                name: "path",
+                ty: "str",
+                default: None,
+                passed: Pass::Positional,
+                doc: "A workspace path, relative to its root.",
+            }],
+            returns: "file | None",
+            doc: "The source file at a workspace path, or `None`.",
+            errors: &[],
+            limits: PLAIN,
+            stability: Stability::Stable,
+            example: "workspace.file(\"src/p/Shape.java\")",
+        },
+        Method {
+            name: "find",
+            params: &[
+                Param {
+                    name: "target",
+                    ty: "str",
+                    default: None,
+                    passed: Pass::Positional,
+                    doc: "A name, `Type#member`, `path::name` or `path:line:column`.",
+                },
+                LIMIT,
+            ],
+            returns: "Page[Declaration]",
+            doc: "The declarations a target selects, in path order.",
+            errors: &["the target is malformed", "`limit` is below 1"],
+            limits: PAGED,
+            stability: Stability::Stable,
+            example: "workspace.find(\"p.Shape#area\")",
+        },
+        Method {
+            name: "symbols",
+            params: &[
+                Param {
+                    name: "query",
+                    ty: "str",
+                    default: None,
+                    passed: Pass::Positional,
+                    doc: "Part of a name, matched as an editor's workspace symbol search does.",
+                },
+                LIMIT,
+            ],
+            returns: "Page[Declaration]",
+            doc: "The declarations whose names match, best first.",
+            errors: &["`limit` is below 1"],
+            limits: "At most 256 matches; `total` counts all. 100 ticks, and one per item.",
+            stability: Stability::Stable,
+            example: "workspace.symbols(\"Shape\")",
+        },
+        Method {
+            name: "diagnostics",
+            params: &[
+                Param {
+                    name: "paths",
+                    ty: "list[str]",
+                    default: Some("[]"),
+                    passed: Pass::Either,
+                    doc: "Globs of the files to check; none means every file.",
+                },
+                LIMIT,
+            ],
+            returns: "Page[Diagnostic]",
+            doc: "The diagnostics of the files the globs match, as `vlie check --format json` prints them, without `fixes`.",
+            errors: &["a glob is malformed", "`limit` is below 1"],
+            limits: PAGED,
+            stability: Stability::Stable,
+            example: "workspace.diagnostics([\"src/**\"])",
+        },
+    ],
+};
+
+/// The declaration of `global`.
+pub(crate) const GLOBAL: Type = Type {
+    name: "global",
+    doc: "The functions with no object: `api` and `rename_preview`.",
+    example: "",
+    base: None,
+    fields: &[],
+    methods: &[
+        Method {
+            name: "rename_preview",
+            params: &[
+                Param {
+                    name: "declaration",
+                    ty: "Declaration",
+                    default: None,
+                    passed: Pass::Positional,
+                    doc: "What to rename.",
+                },
+                Param {
+                    name: "new_name",
+                    ty: "str",
+                    default: None,
+                    passed: Pass::Positional,
+                    doc: "The new simple name.",
+                },
+                LIMIT,
+            ],
+            returns: "RenamePreview",
+            doc: "What a rename would change, applying nothing.",
+            errors: &[
+                "the declaration is a library's",
+                "the rename is refused, as for a name that isn't an identifier",
+                "`limit` is below 1",
+            ],
+            limits: "At most `limit` edits and `limit` moves, with their totals.",
+            stability: Stability::Experimental,
+            example: "rename_preview(workspace.find(\"p.Shape#area\").items[0], \"surface\")",
+        },
+        Method {
+            name: "api",
+            params: &[
+                Param {
+                    name: "name",
+                    ty: "any",
+                    default: Some("..."),
+                    passed: Pass::Positional,
+                    doc: "A name such as `ws.find`, or any other value to describe its type; `api(\"str\")` describes strings.",
+                },
+                Param {
+                    name: "search",
+                    ty: "str",
+                    default: Some("..."),
+                    passed: Pass::Named,
+                    doc: "A word to find in names and descriptions.",
+                },
+            ],
+            returns: "dict",
+            doc: "Describes the script API: `api()` the areas and types, `api(name)` one of them.",
+            errors: &["`name` names nothing", "both `name` and `search` are given"],
+            limits: "`api()` renders to at most 2,000 characters, an area or search to 6,000, one call, field or type to 3,000.",
+            stability: Stability::Stable,
+            example: "api(\"ws.find\")",
+        },
+    ],
+};
+
+/// The declaration of `RenamePreview`.
+pub(crate) const RENAME_PREVIEW: Type = record(
+    "RenamePreview",
+    "What `rename_preview` would change.",
+    "rename_preview(workspace.find(\"p.Shape#area\").items[0], \"surface\")",
+    &[
+        field(
+            "edits",
+            "list[TextEdit]",
+            "The text edits, in path and position order.",
+        ),
+        field("total_edits", "int", "How many edits there are."),
+        field(
+            "moves",
+            "list[FileMove]",
+            "The files that would be renamed.",
+        )
+        .shown_by("rename_preview(workspace.find(\"p.Shape\").items[0], \"Form\").moves"),
+        field("total_moves", "int", "How many moves there are."),
+        field("truncated", "bool", "Whether `limit` cut either list."),
+    ],
+);
+
+/// The declaration of `TextEdit`.
+pub(crate) const TEXT_EDIT: Type = record(
+    "TextEdit",
+    "One edit of a rename.",
+    "rename_preview(workspace.find(\"p.Shape#area\").items[0], \"surface\").edits[0]",
+    &[
+        field("location", "Location", "What is replaced."),
+        field("new_text", "str", "What replaces it."),
+    ],
+);
+
+/// The declaration of `FileMove`.
+pub(crate) const FILE_MOVE: Type = record(
+    "FileMove",
+    "One file a rename would rename.",
+    "rename_preview(workspace.find(\"p.Shape\").items[0], \"Form\").moves[0]",
+    &[
+        field("path", "str", "The file's workspace path."),
+        field("new_name", "str", "Its new file name."),
+    ],
+);

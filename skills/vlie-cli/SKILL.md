@@ -91,9 +91,11 @@ before subsequent errors, then run `check` again.
 
 `vlie eval` evaluates Starlark over the workspace and prints the value
 as JSON: declarations, references, callers, types and diagnostics.
-`vlie run` does so for a packaged script or a `.star` file.
+`vlie run` does so for a packaged script or a `.star` file. To learn
+what a script can call, start with `api()` and go one level deeper.
 
 ```sh
+vlie eval "api()"
 vlie eval "workspace.find('p.Shape#area').items[0].callers()"
 vlie run deprecated-callers --arg "files=src/**"
 ```

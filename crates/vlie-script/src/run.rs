@@ -19,6 +19,7 @@ use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use salsa::{Cancelled, Database as _};
 use smol_str::SmolStr;
+use starlark::any::ProvidesStaticType;
 use starlark::eval::Evaluator;
 use vlie_common::FileId;
 use vlie_parser::LineIndex;
@@ -28,7 +29,7 @@ use vlie_starlark::Stability;
 use crate::api;
 use crate::error::ScriptError;
 use crate::limits::{CALL_TICKS, Limits};
-use crate::snapshot::{Analysis, Snapshot};
+use crate::snapshot::{Analysis, PackagedScripts, Snapshot};
 
 /// Why a run must end before its script does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +44,14 @@ pub(crate) enum Stop {
     Ticks(&'static str),
     /// A query this run waited for panicked on another thread.
     Panicked,
+    /// A run with no workspace read it.
+    NeedsWorkspace,
 }
+
+/// The run as a global function reaches it, which has no host value to
+/// reach it through.
+#[derive(ProvidesStaticType)]
+pub(crate) struct Host(pub(crate) Arc<Run>);
 
 /// One run's shared state.
 pub(crate) struct Run {
@@ -54,6 +62,11 @@ pub(crate) struct Run {
     /// The workspace root's logical path, without a trailing slash.
     root: SmolStr,
     analysis: Arc<dyn Analysis>,
+    scripts: PackagedScripts,
+    /// The type of the object whose call is unpacking its arguments.
+    called: Mutex<Option<&'static str>>,
+    /// Whether no workspace is loaded, so the first read ends the run.
+    detached: bool,
     stability: Stability,
     limits: Limits,
     stopped: AtomicBool,
@@ -86,11 +99,17 @@ pub(crate) fn refuse(message: impl Into<String>) -> starlark::Error {
 }
 
 impl Run {
-    pub(crate) fn new(snapshot: Snapshot, stability: Stability, limits: Limits) -> Self {
+    pub(crate) fn new(
+        snapshot: Snapshot,
+        stability: Stability,
+        limits: Limits,
+        detached: bool,
+    ) -> Self {
         let Snapshot {
             mut db,
             root,
             analysis,
+            scripts,
         } = snapshot;
         let cancellation = Arc::new(CallCancellation::default());
         db.set_call(Some(Arc::clone(&cancellation)));
@@ -99,6 +118,9 @@ impl Run {
             cancellation,
             root,
             analysis,
+            scripts,
+            called: Mutex::new(None),
+            detached,
             stability,
             limits,
             stopped: AtomicBool::new(false),
@@ -166,10 +188,12 @@ impl Run {
         name: &'static str,
         eval: &Evaluator<'_, '_, '_>,
     ) -> starlark::Result<()> {
+        // The arguments are bound, so no error is theirs any more.
+        self.called.lock().take();
         self.ticked
             .store(eval.get_total_tick_count(), Ordering::Relaxed);
-        if let Some(call) = api::host_call(name)
-            && call.stability > self.stability
+        if let Some(stability) = api::stability(name)
+            && stability > self.stability
         {
             return Err(refuse(format!(
                 "`{name}` is experimental in script API {}, so the manifest's `script_api` must be \
@@ -228,6 +252,10 @@ impl Run {
         if self.is_stopped() {
             return Err(stopped());
         }
+        if self.detached {
+            self.stop(Stop::NeedsWorkspace);
+            return Err(stopped());
+        }
         let taken = self.db.lock().take();
         let Some(db) = taken else {
             return Err(refuse("the workspace is already being read"));
@@ -261,6 +289,20 @@ impl Run {
 
     pub(crate) fn analysis(&self) -> &dyn Analysis {
         &*self.analysis
+    }
+
+    pub(crate) fn scripts(&self) -> &PackagedScripts {
+        &self.scripts
+    }
+
+    /// Records that a method of `owner` is being called.
+    pub(crate) fn calling(&self, owner: &'static str) {
+        *self.called.lock() = Some(owner);
+    }
+
+    /// The type whose method refused its arguments, if a method did.
+    pub(crate) fn refused_by(&self) -> Option<&'static str> {
+        self.called.lock().take()
     }
 
     /// The diagnostics of `files`, or with their fixes.

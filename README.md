@@ -313,7 +313,14 @@ run. It reads declarations, references, callers, types, hover text, and
 diagnostics, and it can't change files. The result is JSON on stdout,
 and `print` goes to stderr.
 
+A script learns the API from the binary, one level at a time: `api()`
+lists the areas and types, `api("ws.find")` explains one call and
+`api(search = "callers")` finds one. It needs no synced or trusted
+workspace. The [script API reference](crates/vlie-script/reference.md)
+holds the same.
+
 ```sh
+vlie eval "api()"
 vlie eval "[c.declaration.target for c in workspace.find('p.Shape#area').items[0].callers().items]"
 vlie run deprecated-callers --arg "files=src/main/**"
 vlie run path/to/script.star
@@ -340,9 +347,9 @@ directory into your agent's skills directory.
 Launch `vlie mcp` as a stdio subprocess from the target workspace, or
 pass `--root <DIR>`. The hidden command serves MCP revisions
 `2026-07-28` and `2025-11-25`. The tool `vlie_eval` evaluates Starlark
-text or runs a packaged script, the resource `vlie://api` lists the
-calls a script can make, and `vlie://scripts/<name>` gives a packaged
-script's arguments.
+text or runs a packaged script, the resource `vlie://api` says how to
+explore the script API with `api()`, and `vlie://scripts/<name>` gives a
+packaged script's arguments.
 
 ## Editor integrations
 
