@@ -11,6 +11,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A scheduled prefetch uses only admitted shared background workers. | concurrency or cancellation | REQ-3121 | `prefetch::tests::shared_prefetch_uses_only_admitted_workers` |
 //! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `stub_memo::tests::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
 
 mod automatic_module;

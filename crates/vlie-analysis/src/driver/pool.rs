@@ -1,0 +1,372 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Analysis driver worker admission and pool selection.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use vlie_common::scheduler::{Lane, Scheduler};
+
+use super::DriverError;
+
+/// A standalone driver pool. Its coordinator runs outside the pool.
+pub(super) fn analysis_pool(threads: usize) -> Option<rayon::ThreadPool> {
+    let context = vlie_common::context::current();
+    match rayon::ThreadPoolBuilder::new()
+        .num_threads(threads)
+        .stack_size(vlie_common::depth::stack_size())
+        .thread_name(|i| format!("vlie-analysis-{i}"))
+        .start_handler(move |_| vlie_common::context::adopt(context.clone()))
+        .build()
+    {
+        Ok(pool) => Some(pool),
+        Err(e) => {
+            tracing::warn!("falling back to serial analysis: {e}");
+            None
+        }
+    }
+}
+
+/// A shared pass includes its coordinator in its job budget.
+pub(super) struct SharedPass {
+    scheduler: Scheduler,
+    lane: Lane,
+    workers: usize,
+    _permits: Option<tokio::sync::OwnedSemaphorePermit>,
+}
+
+impl SharedPass {
+    pub(super) fn current(threads: usize) -> Option<Self> {
+        let (scheduler, lane) = Scheduler::current()?;
+        let permits = if lane == Lane::Batch {
+            scheduler.batch_workers(threads.saturating_sub(1))
+        } else {
+            None
+        };
+        let workers = match lane {
+            Lane::Batch => permits.as_ref().map_or(0, |p| p.num_permits()),
+            // The LSP has already reserved permits for its cloned handles.
+            Lane::Background => threads.saturating_sub(1),
+            Lane::Interactive => 0,
+        };
+        Some(Self {
+            scheduler,
+            lane,
+            workers,
+            _permits: permits,
+        })
+    }
+
+    /// The caller executes tasks too. Every submitted worker owns its handle
+    /// and work, and the coordinator joins using channels, never a Rayon
+    /// scope that could run a different session's job while it waits.
+    pub(super) fn run<D, T>(
+        self,
+        db: &D,
+        steps: usize,
+        work: impl Fn(&D, usize) -> Option<Result<T, DriverError>> + Send + Sync + 'static,
+        mut deliver: impl FnMut(T),
+    ) -> Result<(), DriverError>
+    where
+        D: Clone + Send + 'static,
+        T: Send + 'static,
+    {
+        if self.workers == 0 {
+            for step in 0..steps {
+                if let Some(done) = work(db, step) {
+                    deliver(done?);
+                }
+            }
+            return Ok(());
+        }
+        let work = Arc::new(work);
+        let cursor = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        // Drop the receiving channel before joining on early return/unwind.
+        let mut joined = Joined {
+            stop: stop.clone(),
+            workers: Vec::new(),
+        };
+        let (sender, receiver) = std::sync::mpsc::sync_channel(self.workers);
+        for _ in 0..self.workers {
+            let (work, cursor, stop) = (work.clone(), cursor.clone(), stop.clone());
+            let sender = sender.clone();
+            let worker = db.clone();
+            joined.workers.push(self.scheduler.submit(
+                self.lane,
+                vlie_common::cancellation::carry(move || {
+                    while !stop.load(Ordering::Acquire) {
+                        let step = cursor.fetch_add(1, Ordering::Relaxed);
+                        if step >= steps {
+                            break;
+                        }
+                        if let Some(done) = work(&worker, step) {
+                            if done.is_err() {
+                                stop.store(true, Ordering::Release);
+                            }
+                            if sender.send(done).is_err() {
+                                break;
+                            }
+                        }
+                    }
+                }),
+            ));
+        }
+        drop(sender);
+
+        while !stop.load(Ordering::Acquire) {
+            let step = cursor.fetch_add(1, Ordering::Relaxed);
+            if step >= steps {
+                break;
+            }
+            if let Some(done) = work(db, step) {
+                deliver(done?);
+            }
+            while let Ok(done) = receiver.try_recv() {
+                deliver(done?);
+            }
+        }
+        for done in receiver {
+            deliver(done?);
+        }
+        joined.finish();
+        Ok(())
+    }
+}
+
+/// Join only this call's workers, including on cancellation and unwind.
+struct Joined {
+    stop: Arc<AtomicBool>,
+    workers: Vec<tokio::sync::oneshot::Receiver<std::thread::Result<()>>>,
+}
+
+impl Joined {
+    fn finish(&mut self) {
+        while let Some(worker) = self.workers.pop() {
+            if let Err(payload) = worker.blocking_recv().expect("analysis worker exited") {
+                std::panic::resume_unwind(payload);
+            }
+        }
+    }
+}
+
+impl Drop for Joined {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        for worker in self.workers.drain(..) {
+            drop(worker.blocking_recv());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Jobs, Schedule, diagnostics_for};
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use vlie_common::scheduler::{Lane, Scheduler};
+    use vlie_salsa::TestDb;
+
+    /// The caller and its workers share the session's job budget even
+    /// when the daemon has more available batch permits.
+    #[test]
+    fn shared_pass_uses_exactly_the_session_jobs() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        let scheduler = Scheduler::new(8, 3).unwrap();
+        for jobs in [2, 3] {
+            let permit = scheduler.batch().try_acquire_owned().unwrap();
+            let permits = scheduler.batch();
+            let peak = scheduler
+                .submit(Lane::Batch, move || {
+                    let _permit = permit;
+                    let db = TestDb::new();
+                    let active = Arc::new(AtomicUsize::new(0));
+                    let peak = Arc::new(AtomicUsize::new(0));
+                    let reached = Arc::new(AtomicBool::new(false));
+                    let mut delivered = Vec::new();
+                    super::super::fan_out(
+                        db.db(),
+                        Jobs::pool(jobs),
+                        &(0..24).collect::<Vec<_>>(),
+                        {
+                            let peak = peak.clone();
+                            move |_, &item| {
+                                assert_eq!(permits.available_permits(), 8 - jobs);
+                                let busy = active.fetch_add(1, Ordering::SeqCst) + 1;
+                                peak.fetch_max(busy, Ordering::SeqCst);
+                                if busy >= jobs {
+                                    reached.store(true, Ordering::Release);
+                                }
+                                let end = std::time::Instant::now() + Duration::from_secs(5);
+                                while !reached.load(Ordering::Acquire) {
+                                    assert!(
+                                        std::time::Instant::now() < end,
+                                        "pass did not reach requested width"
+                                    );
+                                    std::thread::sleep(Duration::from_millis(1));
+                                }
+                                std::thread::sleep(Duration::from_millis(10));
+                                active.fetch_sub(1, Ordering::SeqCst);
+                                Ok(item)
+                            }
+                        },
+                        |_, value| delivered.push(value),
+                    )
+                    .unwrap();
+                    assert_eq!(delivered, (0..24).collect::<Vec<_>>());
+                    peak.load(Ordering::SeqCst)
+                })
+                .blocking_recv()
+                .unwrap()
+                .unwrap();
+            assert_eq!(peak, jobs);
+            assert_eq!(scheduler.batch().available_permits(), 8);
+        }
+    }
+
+    /// A cancelled coordinator waits only for its own sibling, even if an
+    /// independent job queues while all other analysis workers are busy.
+    #[test]
+    fn shared_pass_interrupt_does_not_run_another_session() {
+        use std::sync::mpsc;
+        use std::time::Duration;
+        use vlie_salsa::{CallCancellation, Db as _, VlieDatabase};
+
+        let scheduler = Scheduler::new(2, 1).unwrap();
+        let other_workers = scheduler.threads() - 2;
+        let (entered, wait_entered) = mpsc::channel();
+        let mut releases = Vec::new();
+        for _ in 0..other_workers {
+            let (release, wait) = mpsc::channel::<()>();
+            releases.push(release);
+            let entered = entered.clone();
+            drop(scheduler.submit(Lane::Interactive, move || {
+                entered.send(()).unwrap();
+                let _ = wait.recv();
+            }));
+        }
+        for _ in 0..other_workers {
+            wait_entered.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+
+        let call = Arc::new(CallCancellation::default());
+        let interrupted = call.clone();
+        let permit = scheduler.batch().try_acquire_owned().unwrap();
+        let (holding, held) = mpsc::channel();
+        let (release_sibling, sibling) = mpsc::channel::<()>();
+        let sibling = Arc::new(parking_lot::Mutex::new(sibling));
+        let (leaving, left) = mpsc::channel();
+        let (ended, finished) = mpsc::channel();
+        let pass = scheduler.submit(Lane::Batch, move || {
+            let _permit = permit;
+            interrupted.scoped(|| {
+                let db = TestDb::new();
+                let coordinator = std::thread::current().id();
+                let result = super::super::fan_out(
+                    db.db(),
+                    Jobs::pool(2),
+                    &[0, 1],
+                    move |_, _| {
+                        assert!(vlie_common::cancellation::is_scoped());
+                        holding.send(()).unwrap();
+                        if std::thread::current().id() == coordinator {
+                            while !vlie_common::cancellation::is_cancelled() {
+                                std::thread::sleep(Duration::from_millis(1));
+                            }
+                            leaving.send(()).unwrap();
+                            Err(super::DriverError::Cancelled)
+                        } else {
+                            let _ = sibling.lock().recv();
+                            Err(super::DriverError::Cancelled)
+                        }
+                    },
+                    |_, _: ()| {},
+                );
+                ended.send(result).unwrap();
+            });
+        });
+        for _ in 0..2 {
+            held.recv_timeout(Duration::from_secs(5)).unwrap();
+        }
+        let (unrelated_entered, unrelated_started) = mpsc::channel();
+        let (release_other, other) = mpsc::channel::<()>();
+        let other_permit = scheduler.background().0.try_acquire_owned().unwrap();
+        let unrelated = scheduler.submit(Lane::Background, move || {
+            let _permit = other_permit;
+            assert!(!vlie_common::cancellation::is_scoped());
+            assert!(!VlieDatabase::new().call_cancelled());
+            vlie_common::cancellation::checkpoint();
+            unrelated_entered.send(()).unwrap();
+            let _ = other.recv();
+        });
+        call.cancel();
+        left.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert!(
+            unrelated_started
+                .recv_timeout(Duration::from_millis(100))
+                .is_err()
+        );
+        release_sibling.send(()).unwrap();
+        assert_eq!(
+            finished.recv_timeout(Duration::from_secs(5)).unwrap(),
+            Err(super::DriverError::Cancelled)
+        );
+        unrelated_started
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap();
+        drop((release_other, releases));
+        pass.blocking_recv().unwrap().unwrap();
+        unrelated.blocking_recv().unwrap().unwrap();
+        assert_eq!(scheduler.batch().available_permits(), 2);
+    }
+
+    /// The shared driver's workers keep the Java and Kotlin gold
+    /// fixtures' diagnostics and caller order, including longest-first work.
+    #[test]
+    fn shared_workers_preserve_gold_diagnostics() {
+        let analyze = |schedule: Schedule, jobs: Jobs| {
+            let mut db = TestDb::new();
+            let units = [
+                db.add_java(include_str!(
+                    "../../../../tests/diagnostics/java/06-resolution/UnresolvedName.java"
+                ))
+                .0,
+                db.add_kotlin(include_str!(
+                    "../../../../tests/diagnostics/kotlin/06-resolution/UnresolvedReturnLabel.kt"
+                ))
+                .0,
+                db.add_java("class SchedulingClean { int value() { return 1; } }")
+                    .0,
+                db.add_kotlin(include_str!(
+                    "../../../../tests/diagnostics/kotlin/06-resolution/ImplicitItRefClean.kt"
+                ))
+                .0,
+            ];
+            db.seal_workspace();
+            diagnostics_for(db.db(), &units, &schedule, jobs)
+                .unwrap()
+                .into_iter()
+                .map(|report| report.diagnostics.to_vec())
+                .collect::<Vec<_>>()
+        };
+        let expected = analyze(Schedule::Given, Jobs::Serial);
+        assert!(!expected[0].is_empty());
+        assert!(!expected[1].is_empty());
+        let scheduler = Scheduler::new(4, 3).unwrap();
+        for schedule in [Schedule::Given, Schedule::LongestFirst] {
+            let permit = scheduler.batch().try_acquire_owned().unwrap();
+            let found = scheduler
+                .submit(Lane::Batch, move || {
+                    let _permit = permit;
+                    analyze(schedule, Jobs::pool(4))
+                })
+                .blocking_recv()
+                .unwrap()
+                .unwrap();
+            assert_eq!(found, expected);
+        }
+        assert_eq!(scheduler.batch().available_permits(), 4);
+    }
+}

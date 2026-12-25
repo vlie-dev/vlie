@@ -137,6 +137,10 @@ defect shows that a boundary itself is drawn in the wrong place, redraw
 the boundary through the method's design step and update this
 specification with the code rather than working around it.
 
+In-process daemon calls share the daemon's bounded analysis scheduler in
+`vlie-common::scheduler` and one async runtime. Interactive, batch and
+background admission is defined in `SPC-0755` and `SPC-0260`.
+
 The current workspace dependency graph across runtime crates (omitting
 test/gold dev-dependencies and developer-tooling crates):
 

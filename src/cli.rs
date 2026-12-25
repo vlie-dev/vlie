@@ -333,6 +333,8 @@ pub enum SessionProbe {
     Wait,
     /// Wait for a release file before finishing normally.
     Drain,
+    /// Fill the session's batch admission and wait for a release file.
+    Saturate,
 }
 
 /// The workspace `vlie run` and `vlie eval` read.

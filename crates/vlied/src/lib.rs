@@ -1136,6 +1136,14 @@ impl WorkspaceSession {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
             }
+            Some(vlie::cli::SessionProbe::Saturate) => {
+                workspace_session::saturate_batch(
+                    project_dir,
+                    loaded.jobs,
+                    cancellation.as_ref(),
+                    &mut on_warning,
+                );
+            }
             None => {}
         }
         let Loaded {

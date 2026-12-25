@@ -9,7 +9,7 @@ use std::ops::ControlFlow;
 use vlie_salsa::VlieDatabase;
 
 use super::reruns::{Reruns, runs};
-use super::{PROPAGATED, Run, Snapshots, Work, analysis_runtime, resumed, reused};
+use super::{PROPAGATED, Run, Snapshots, Work, analysis_scheduler, resumed, reused};
 use crate::cancellation::is_cancellation;
 use crate::router::Router;
 use crate::server::ServerState;
@@ -95,7 +95,7 @@ pub(crate) fn spawn_prepared<E, P, W>(
     let background = state.background.as_ref().map(crate::priority::Budget::pool);
     let ended = runs(state, prepare, reruns, background, None);
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         match ended.await {
             Ok(value) => {
                 let _ = client.emit(Finished {
@@ -141,24 +141,56 @@ pub(crate) fn spawn_disk_job<E, W, F>(
     W: FnOnce() -> E + Send + 'static,
     F: FnOnce(String) -> E + Send + 'static,
 {
+    dispatch_disk_job(state, kind, work, failed, false);
+}
+
+/// External build tools can wait for minutes without doing analysis.
+pub(crate) fn spawn_external_job<E, W, F>(
+    state: &mut ServerState,
+    kind: &'static str,
+    work: W,
+    failed: F,
+) where
+    E: Send + 'static,
+    W: FnOnce() -> E + Send + 'static,
+    F: FnOnce(String) -> E + Send + 'static,
+{
+    dispatch_disk_job(state, kind, work, failed, true);
+}
+
+fn dispatch_disk_job<E, W, F>(
+    state: &mut ServerState,
+    kind: &'static str,
+    work: W,
+    failed: F,
+    external: bool,
+) where
+    E: Send + 'static,
+    W: FnOnce() -> E + Send + 'static,
+    F: FnOnce(String) -> E + Send + 'static,
+{
     let generation = state.workspace.jobs.start(kind);
-    let runtime = match analysis_runtime() {
-        Ok(runtime) => runtime,
-        Err(message) => {
-            crate::window::log_error(
-                &state.client,
-                format!("the {kind} job didn't run: {message}"),
-            );
-            let _ = state.client.emit(Finished {
-                kind,
-                generation,
-                value: failed(message),
-            });
-            return;
+    let scheduler = if external {
+        None
+    } else {
+        match analysis_scheduler() {
+            Ok(scheduler) => Some(scheduler),
+            Err(message) => {
+                crate::window::log_error(
+                    &state.client,
+                    format!("the {kind} job didn't run: {message}"),
+                );
+                let _ = state.client.emit(Finished {
+                    kind,
+                    generation,
+                    value: failed(message),
+                });
+                return;
+            }
         }
     };
     let client = state.client.clone();
-    runtime.spawn_blocking(vlie_common::context::carry(move || {
+    let work = vlie_common::context::carry(move || {
         let value = match run_job(work) {
             Run::Done(value) => value,
             Run::Panicked(message) => {
@@ -180,7 +212,24 @@ pub(crate) fn spawn_disk_job<E, W, F>(
             generation,
             value,
         });
-    }));
+    });
+    if let Some(scheduler) = scheduler {
+        let (pool, _) = scheduler.background();
+        vlie_common::context::spawn(async move {
+            if let Ok(permit) = pool.acquire_owned().await {
+                drop(
+                    scheduler
+                        .submit(vlie_common::scheduler::Lane::Background, move || {
+                            let _permit = permit;
+                            work();
+                        })
+                        .await,
+                );
+            }
+        });
+    } else {
+        tokio::task::spawn_blocking(work);
+    }
 }
 
 /// Run a disk job's `work`, catching its cancellation and its panic.

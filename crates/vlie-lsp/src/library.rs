@@ -205,7 +205,7 @@ fn ask_to_refetch(state: &mut ServerState, changed: Vec<(String, u64)>) {
         return;
     }
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         for (path, _) in &changed {
             let params = TextDocumentContentRefreshParams {
                 uri: uri::library(path),

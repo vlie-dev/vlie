@@ -54,16 +54,8 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     }
     // A check that may run a trusted build uses the existing worker-process
     // path, so interrupts still reach the external build's process group.
-    if may_sync && vlie_project::is_workspace_trusted(root.path()) {
-        let model = vlie_project::sync::inspect_model(root.path());
-        if matches!(
-            model.freshness,
-            Some(vlie_project::sync::Freshness::Stale { .. })
-        ) || (matches!(model.model, Ok(None))
-            && vlie_project::detect_project(root.path()).is_some())
-        {
-            return Ok(None);
-        }
+    if may_sync && super::host::needs_worker_for_sync(root.path()) {
+        return Ok(None);
     }
     // These measurements report process-wide values. A fresh worker gives
     // their callers the same isolated counters as a standalone invocation.
@@ -97,56 +89,83 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     let stop = Arc::new(vlied::CallCancellation::default());
     let cancellation = Arc::clone(&stop);
     let (ended, outcome) = oneshot::channel();
-    std::thread::Builder::new()
-        .name("vlie-check".to_owned())
-        .stack_size(vlie_common::depth::stack_size())
-        .spawn(move || {
-            let scope = Scope::for_command(stderr, request, recorded_root);
-            let _entered = scope.context().enter();
-            crate::streams::set_stdout(writer);
-            if let Some(notice) = notice {
-                crate::streams::report(format_args!("{notice}"));
-            }
-            crate::logging::stack_warning();
-            let invocation = match vlie::cli::parse(&args, crate::terminal_state(&handoff)) {
-                Ok(invocation) => invocation,
-                Err(code) => {
-                    drop(ended.send(Outcome::Exited(code)));
-                    return;
+    let scheduler = host.scheduler.clone();
+    tokio::spawn(async move {
+        // Serialize calls for the same root before claiming any worker or
+        // batch permit, so queued calls cannot starve independent sessions.
+        let admission = async {
+            let root = workspace.admission.lock().await;
+            let permit = scheduler.batch().acquire_owned().await.ok()?;
+            Some((root, permit))
+        };
+        let admitted = tokio::select! {
+            admission = admission => admission,
+            () = cancelled(&cancellation) => None,
+        };
+        let Some((root, permit)) = admitted else {
+            drop(ended.send(super::session::interrupted()));
+            return;
+        };
+        let workspace = workspace.clone();
+        let result = scheduler
+            .submit(vlie_common::scheduler::Lane::Batch, move || {
+                let _permit = permit;
+                let scope = Scope::for_command(stderr, request, recorded_root);
+                let _entered = scope.context().enter();
+                let _stdout = crate::streams::set_stdout(writer);
+                if let Some(notice) = notice {
+                    crate::streams::report(format_args!("{notice}"));
                 }
-            };
-            let answer = workspace.run(&cancellation, |workspace| {
-                if cancellation.is_cancelled() {
-                    return super::session::interrupted();
-                }
-                workspace.set_cancellation(Some(cancellation.clone()));
-                let code = cancellation.scoped(|| {
-                    crate::run_command(&args, &handoff, invocation, Some((workspace, &directory)))
-                });
-                if cancellation.finish() {
-                    // A canceled Salsa handle stays canceled; discard it.
-                    *workspace = vlied::WorkspaceSession::retained();
-                    super::session::interrupted()
-                } else {
-                    workspace.set_cancellation(None);
-                    Outcome::Exited(code)
-                }
-            });
-            let outcome = answer
-                .unwrap_or_else(|_| {
+                crate::logging::stack_warning();
+                let invocation = match vlie::cli::parse(&args, crate::terminal_state(&handoff)) {
+                    Ok(invocation) => invocation,
+                    Err(code) => return Outcome::Exited(code),
+                };
+                let answer = workspace.run(&cancellation, |workspace| {
                     if cancellation.is_cancelled() {
-                        Some(super::session::interrupted())
-                    } else {
-                        crate::streams::report(format_args!(
-                            "Error: internal failure; the analysis panicked"
-                        ));
-                        Some(Outcome::Exited(2))
+                        return super::session::interrupted();
                     }
-                })
-                .unwrap_or_else(super::session::interrupted);
-            cancellation.finish();
-            drop(ended.send(outcome));
-        })?;
+                    workspace.set_cancellation(Some(cancellation.clone()));
+                    let code = cancellation.scoped(|| {
+                        crate::run_command(
+                            &args,
+                            &handoff,
+                            invocation,
+                            Some((workspace, &directory)),
+                        )
+                    });
+                    if cancellation.finish() {
+                        // A canceled Salsa handle stays canceled; discard it.
+                        *workspace = vlied::WorkspaceSession::retained();
+                        super::session::interrupted()
+                    } else {
+                        workspace.set_cancellation(None);
+                        Outcome::Exited(code)
+                    }
+                });
+                let outcome = answer
+                    .unwrap_or_else(|_| {
+                        if cancellation.is_cancelled() {
+                            Some(super::session::interrupted())
+                        } else {
+                            crate::streams::report(format_args!(
+                                "Error: internal failure; the analysis panicked"
+                            ));
+                            Some(Outcome::Exited(2))
+                        }
+                    })
+                    .unwrap_or_else(super::session::interrupted);
+                cancellation.finish();
+                outcome
+            })
+            .await;
+        drop(root);
+        let outcome = result
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or(Outcome::Exited(2));
+        drop(ended.send(outcome));
+    });
     Ok(Some(Running {
         body: Body::Session(Session {
             outcome,
@@ -155,4 +174,11 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
         input: Box::new(tokio::io::sink()),
         outputs,
     }))
+}
+
+/// Wait for a queued call to be interrupted without occupying a worker.
+async fn cancelled(cancellation: &vlied::CallCancellation) {
+    while !cancellation.is_cancelled() {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }

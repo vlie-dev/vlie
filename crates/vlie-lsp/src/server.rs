@@ -634,11 +634,10 @@ impl ServerState {
             crate::protocol::initialization::Options::read(params.initialization_options.as_ref());
         self.requested_jobs = options.jobs;
         self.client_trust = options.trust;
-        let jobs = self.analysis_jobs();
-        let threads = crate::executor::start_analysis_runtime(jobs).map_err(|e| {
-            async_lsp::ResponseError::new(async_lsp::ErrorCode::INTERNAL_ERROR, e.to_string())
-        })?;
-        tracing::info!(threads, "analysis runtime started");
+        let threads = crate::executor::analysis_scheduler()
+            .map(|scheduler| scheduler.threads())
+            .map_err(|e| async_lsp::ResponseError::new(async_lsp::ErrorCode::INTERNAL_ERROR, e))?;
+        tracing::info!(threads, "analysis scheduler available");
         let progress = self.client.filter().negotiated().work_done_progress;
         self.window
             .configure(params.trace.as_ref(), options.telemetry, progress);
@@ -675,20 +674,6 @@ impl ServerState {
                 version: Some(env!("CARGO_PKG_VERSION").to_owned()),
             }),
         })
-    }
-
-    /// The job count the analysis runtime's thread cap follows: the
-    /// client's `jobs` initialization option, then `VLIE_JOBS`, then the
-    /// first folder's `.vlie.toml` `[analysis] jobs`, then the machine's
-    /// parallelism, with `0` at any of them meaning the machine's, as
-    /// `vlie check` resolves `--jobs` (SPC-0130).
-    fn analysis_jobs(&self) -> vlie_analysis::Jobs {
-        let configured = self
-            .roots
-            .first()
-            .and_then(|root| vlie_project::load_from(root).ok())
-            .and_then(|config| config.analysis.jobs);
-        vlie_analysis::resolve_jobs(self.requested_jobs, configured).0
     }
 
     /// Index the workspace roots, as cancellable work-done progress, once

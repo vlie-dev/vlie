@@ -679,6 +679,6 @@ mod tests {
             "a duplicate Modified event must not trip the snapshot guard"
         );
         drop(held);
-        runtime.shutdown_background();
+        drop(runtime);
     }
 }

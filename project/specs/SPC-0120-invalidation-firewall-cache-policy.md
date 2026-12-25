@@ -265,10 +265,10 @@ Body inference splits at the Salsa boundary into two tracked queries:
 `vlie_analysis::set_memo_capacity(db, budget)` and
 `vlie_service::set_memo_capacity(db, budget)` size every registered
 LRU-bounded query via `MemoBudget`: `Pool { threads, scale }` scales
-caps with worker count (`4` per worker for `full_cst`, `2` for
-`ranked_symbols`, `8` for 128-cap queries, `64` for `member_closure`),
-`Restore` reapplies configured caps, and `Flush` sets each bounded cap
-to `1` for idle sweeps.
+caps with the configured jobs ceiling for the session (`4` per worker
+for `full_cst`, `2` for `ranked_symbols`, `8` for 128-cap queries, `64`
+for `member_closure`), `Restore` reapplies configured caps, and `Flush`
+sets each bounded cap to `1` for idle sweeps.
 
 Cross-file query cache policies:
 

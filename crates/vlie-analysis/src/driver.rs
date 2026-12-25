@@ -92,7 +92,9 @@ impl std::error::Error for DriverError {}
 
 mod costs;
 mod longest_first;
+mod pool;
 mod schedule;
+use pool::analysis_pool;
 pub(crate) mod unit;
 
 pub use costs::{CostKey, CostLedger, StoreCosts, order_by_cost, warm_shared_queries};
@@ -119,7 +121,7 @@ pub fn diagnostics_for<D>(
     jobs: Jobs,
 ) -> BatchResult
 where
-    D: Db + Clone + Send,
+    D: Db + Clone + Send + 'static,
 {
     diagnostics_for_streaming(db, units, schedule, jobs, |_, _| {})
 }
@@ -144,7 +146,7 @@ pub fn diagnostics_for_costed<D>(
     ledger: &dyn CostLedger,
 ) -> BatchResult
 where
-    D: Db + Clone + Send,
+    D: Db + Clone + Send + 'static,
 {
     if units.is_empty() {
         return Ok(Vec::new());
@@ -168,7 +170,7 @@ pub fn diagnostics_for_streaming<D>(
     on_report: impl FnMut(usize, &UnitReport),
 ) -> BatchResult
 where
-    D: Db + Clone + Send,
+    D: Db + Clone + Send + 'static,
 {
     diagnostics_for_streaming_at(
         db,
@@ -194,7 +196,7 @@ pub fn diagnostics_for_streaming_at<D>(
     mut on_report: impl FnMut(usize, &UnitReport),
 ) -> BatchResult
 where
-    D: Db + Clone + Send,
+    D: Db + Clone + Send + 'static,
 {
     if units.is_empty() {
         return Ok(Vec::new());
@@ -203,12 +205,13 @@ where
         return longest_first::diagnostics(db, units, jobs, None, on_report);
     }
     let order = schedule.order(units);
+    let work_units: Arc<[SourceFile]> = units.into();
     let mut computed = vec![None; units.len()];
     fan_out(
         db,
         jobs,
         &order,
-        |db, &index| run_unit_at(db, units[index], level),
+        move |db, &index| run_unit_at(db, work_units[index], level),
         |step, report| {
             let index = order[step];
             on_report(index, &report);
@@ -270,9 +273,9 @@ pub fn diagnostics_resuming<D>(
     events: impl FnMut(&D, DriverEvent<'_>),
 ) -> Result<Resumed<D>, DriverError>
 where
-    D: Db + Clone + Send,
+    D: Db + Clone + Send + 'static,
 {
-    resume_with(snapshot, units, schedule, jobs, events, |db, unit| {
+    resume_with(snapshot, units, schedule, jobs, events, move |db, unit| {
         run_unit_at(db, unit, level)
     })
 }
@@ -285,10 +288,10 @@ fn resume_with<D>(
     schedule: &Schedule,
     jobs: Jobs,
     mut events: impl FnMut(&D, DriverEvent<'_>),
-    run: impl Fn(&D, SourceFile) -> Result<UnitReport, DriverError> + Sync,
+    run: impl Fn(&D, SourceFile) -> Result<UnitReport, DriverError> + Send + Sync + 'static,
 ) -> Result<Resumed<D>, DriverError>
 where
-    D: Db + Clone + Send,
+    D: Db + Clone + Send + 'static,
 {
     if units.is_empty() {
         let db = snapshot().ok_or(DriverError::Cancelled)?;
@@ -298,6 +301,8 @@ where
         });
     }
     let order = schedule.order(units);
+    let work_units: Arc<[SourceFile]> = units.into();
+    let run = Arc::new(run);
     loop {
         // Dropped at the end of a round that requeues, before the next one
         // asks for a snapshot of the newer revision.
@@ -309,7 +314,10 @@ where
             &db,
             jobs,
             &order,
-            |db, &index| Ok(run(db, units[index])),
+            {
+                let (run, units) = (run.clone(), work_units.clone());
+                move |db, &index| Ok(run(db, units[index]))
+            },
             |step, result| {
                 let index = order[step];
                 match result {
@@ -341,17 +349,34 @@ fn fan_out<D, I, T>(
     db: &D,
     jobs: Jobs,
     items: &[I],
-    work: impl Fn(&D, &I) -> Result<T, DriverError> + Sync,
+    work: impl Fn(&D, &I) -> Result<T, DriverError> + Send + Sync + 'static,
     mut deliver: impl FnMut(usize, T),
 ) -> Result<(), DriverError>
 where
-    D: Db + Clone + Send,
-    I: Sync,
-    T: Send,
+    D: Db + Clone + Send + 'static,
+    I: Clone + Send + Sync + 'static,
+    T: Send + 'static,
 {
     use std::sync::atomic::{AtomicBool, AtomicUsize};
 
     let threads = jobs.threads().min(items.len());
+    if let Some(pass) = pool::SharedPass::current(threads) {
+        let items: Arc<[I]> = items.into();
+        let mut ready: Vec<Option<T>> = (0..items.len()).map(|_| None).collect();
+        let mut next = 0;
+        return pass.run(
+            db,
+            items.len(),
+            move |db, step| Some(work(db, &items[step]).map(|value| (step, value))),
+            |(step, value)| {
+                ready[step] = Some(value);
+                while let Some(value) = ready.get_mut(next).and_then(Option::take) {
+                    deliver(next, value);
+                    next += 1;
+                }
+            },
+        );
+    }
     let pool = if threads > 1 {
         analysis_pool(threads)
     } else {
@@ -376,7 +401,7 @@ where
         let (sender, receiver) = std::sync::mpsc::sync_channel(threads);
         for worker in handles {
             let sender = sender.clone();
-            scope.spawn(move |_| {
+            let work_on_thread = vlie_common::cancellation::carry(move || {
                 while !cancelled.load(Ordering::Relaxed) {
                     let step = cursor.fetch_add(1, Ordering::Relaxed);
                     let Some(item) = items.get(step) else { break };
@@ -389,6 +414,7 @@ where
                     }
                 }
             });
+            scope.spawn(move |_| work_on_thread());
         }
         drop(sender);
 
@@ -435,27 +461,6 @@ fn record_phase(total: &PhaseTotal, elapsed: Duration, count: u64) {
     total.count.fetch_add(count, Ordering::Relaxed);
 }
 
-/// An owned pool of `threads` analysis workers with the analysis stack size,
-/// or `None` when the platform refuses one: a pool that will not build is not
-/// worth failing a check over, so the caller runs serially instead. The workers
-/// serve the caller's batch alone, so they work in its context.
-fn analysis_pool(threads: usize) -> Option<rayon::ThreadPool> {
-    let context = vlie_common::context::current();
-    let pool = rayon::ThreadPoolBuilder::new()
-        .num_threads(threads)
-        .stack_size(vlie_common::depth::stack_size())
-        .thread_name(|i| format!("vlie-analysis-{i}"))
-        .start_handler(move |_| vlie_common::context::adopt(context.clone()))
-        .build();
-    match pool {
-        Ok(pool) => Some(pool),
-        Err(e) => {
-            tracing::warn!("falling back to serial analysis: {e}");
-            None
-        }
-    }
-}
-
 /// The tracing target of the batch phase reports, which `vlie check`
 /// prints under `VLIE_PHASES=1`.
 pub const PHASE_TARGET: &str = "vlie_phases";
@@ -495,7 +500,7 @@ pub fn forcing_totals() -> ForcingTotals {
     }
 }
 
-fn run_unit_at<D: Db + Clone + Send>(
+fn run_unit_at<D: Db + Clone + Send + 'static>(
     db: &D,
     unit: SourceFile,
     level: AvailabilityLevel,
@@ -587,7 +592,7 @@ mod tests {
         use std::sync::atomic::{AtomicUsize, Ordering};
 
         let (db, units) = files(&["class A {}", "class B {}", "class C {}"]);
-        let round = AtomicUsize::new(0);
+        let round = Arc::new(AtomicUsize::new(0));
         let mut events = Vec::new();
         let flaky = units[1];
         let result = resume_with(
@@ -599,11 +604,14 @@ mod tests {
             &Schedule::Given,
             Jobs::Serial,
             |_, event| events.push(Step::of(event)),
-            |db, unit| {
-                if unit == flaky && round.load(Ordering::SeqCst) == 1 {
-                    return Err(DriverError::Cancelled);
+            {
+                let round = round.clone();
+                move |db, unit| {
+                    if unit == flaky && round.load(Ordering::SeqCst) == 1 {
+                        return Err(DriverError::Cancelled);
+                    }
+                    run_unit(db, unit)
                 }
-                run_unit(db, unit)
             },
         )
         .unwrap();
@@ -656,7 +664,7 @@ mod tests {
         ]);
         let schedule = Schedule::PriorityFirst(vec![units[2], units[1]]);
         for jobs in [Jobs::Serial, Jobs::pool(2), Jobs::pool(4)] {
-            let round = AtomicUsize::new(0);
+            let round = Arc::new(AtomicUsize::new(0));
             let caller = std::thread::current().id();
             let mut seen = Vec::new();
             let reports = resume_with(
@@ -678,11 +686,15 @@ mod tests {
                     }
                     seen.push((round.load(Ordering::SeqCst), Step::of(event)));
                 },
-                |db, unit| {
-                    if unit == units[1] && round.load(Ordering::SeqCst) == 1 {
-                        return Err(DriverError::Cancelled);
+                {
+                    let round = round.clone();
+                    let flaky = units[1];
+                    move |db, unit| {
+                        if unit == flaky && round.load(Ordering::SeqCst) == 1 {
+                            return Err(DriverError::Cancelled);
+                        }
+                        run_unit(db, unit)
                     }
-                    run_unit(db, unit)
                 },
             )
             .unwrap();
@@ -759,25 +771,28 @@ mod tests {
             let order: Vec<usize> = (0..items).collect();
             // Every call waits for `threads` callers at once, so the pool
             // provably reaches its width and `peak` shows any excess.
-            let rendezvous = Barrier::new(threads);
-            let (active, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
-            let seen = Mutex::new(BTreeSet::new());
+            let rendezvous = Arc::new(Barrier::new(threads));
+            let (active, peak) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+            let seen = Arc::new(Mutex::new(BTreeSet::new()));
             let mut delivered = Vec::new();
             fan_out(
                 db.db(),
                 jobs,
                 &order,
-                |_, &item| {
-                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
-                    peak.fetch_max(now, Ordering::SeqCst);
-                    let thread = std::thread::current();
-                    seen.lock().insert((
-                        thread.id() == caller,
-                        thread.name().unwrap_or_default().to_owned(),
-                    ));
-                    rendezvous.wait();
-                    active.fetch_sub(1, Ordering::SeqCst);
-                    Ok(item)
+                {
+                    let (peak, seen) = (peak.clone(), seen.clone());
+                    move |_, &item| {
+                        let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                        peak.fetch_max(now, Ordering::SeqCst);
+                        let thread = std::thread::current();
+                        seen.lock().insert((
+                            thread.id() == caller,
+                            thread.name().unwrap_or_default().to_owned(),
+                        ));
+                        rendezvous.wait();
+                        active.fetch_sub(1, Ordering::SeqCst);
+                        Ok(item)
+                    }
                 },
                 |step, item| delivered.push((step, item)),
             )
@@ -789,7 +804,7 @@ mod tests {
                 order.iter().copied().enumerate().collect::<Vec<_>>(),
                 "{jobs:?}"
             );
-            let seen = seen.into_inner();
+            let seen = seen.lock();
             if threads == 1 {
                 assert_eq!(seen.len(), 1, "{jobs:?}");
                 assert!(seen.iter().all(|(on_caller, _)| *on_caller), "{jobs:?}");

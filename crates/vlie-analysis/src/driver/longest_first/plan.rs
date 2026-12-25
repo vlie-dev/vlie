@@ -8,7 +8,7 @@
 use std::time::Instant;
 
 use rustc_hash::FxHashMap;
-use vlie_hir::FunctionLoc;
+use vlie_hir::{BodyOwner, FileId, FunctionLoc, InnerStep, ItemLoc};
 use vlie_salsa::{Db, SourceFile};
 
 use super::super::costs::{CostKey, CostLedger, priorities};
@@ -16,13 +16,13 @@ use super::super::{DriverError, Unwound, catch_unit, log_panic, report_phase};
 
 /// One function body of a file: its static size, what it is called in the
 /// cost ledger, and its address.
-pub(super) struct BodyEstimate<'db> {
+pub(super) struct BodyEstimate {
     /// The body's lowered expression count: the cost predicted for a body
     /// that no run has measured.
     pub(super) exprs: usize,
     /// `None` for a body with no source text of its own.
     pub(super) key: Option<CostKey>,
-    pub(super) func: FunctionLoc<'db>,
+    pub(super) func: BodyAddress,
 }
 
 /// A file's function bodies, each with its static size.
@@ -33,7 +33,7 @@ pub(super) struct BodyEstimate<'db> {
 /// a run against inference's two thirds. The item tree records a body's source
 /// range only for inline and expression-bodied functions, so there is no
 /// cheaper number that covers every body.
-pub(super) fn file_bodies<'db>(db: &'db dyn Db, unit: SourceFile) -> Vec<BodyEstimate<'db>> {
+pub(super) fn file_bodies(db: &dyn Db, unit: SourceFile) -> Vec<BodyEstimate> {
     let content = unit.content(db);
     vlie_hir::file_functions(db, unit)
         .into_iter()
@@ -42,7 +42,7 @@ pub(super) fn file_bodies<'db>(db: &'db dyn Db, unit: SourceFile) -> Vec<BodyEst
             BodyEstimate {
                 exprs: lowered.body.exprs.len(),
                 key: body_key(content, &lowered),
-                func,
+                func: BodyAddress::new(db, func),
             }
         })
         .collect()
@@ -65,19 +65,47 @@ pub(super) struct Slot {
 }
 
 /// One body to force, and the slot of the file that owns it.
-#[derive(Copy, Clone)]
-pub(super) struct Body<'db> {
+pub(super) struct Body {
     pub(super) slot: usize,
-    pub(super) func: FunctionLoc<'db>,
+    pub(super) func: BodyAddress,
     /// What the ledger calls the body, if it has a name there.
     pub(super) key: Option<CostKey>,
+}
+
+/// An owned HIR address, resolved in the worker's own database handle.
+pub(super) struct BodyAddress {
+    file: FileId,
+    item: Option<ItemLoc>,
+    owner: BodyOwner,
+    inner: Option<Box<[InnerStep]>>,
+}
+
+impl BodyAddress {
+    fn new(db: &dyn Db, func: FunctionLoc<'_>) -> Self {
+        Self {
+            file: func.file(db),
+            item: func.item_loc(db).cloned(),
+            owner: func.owner(db),
+            inner: func.inner_path(db).clone(),
+        }
+    }
+
+    pub(super) fn locate<'db>(&self, db: &'db dyn Db) -> FunctionLoc<'db> {
+        FunctionLoc::new(
+            db,
+            self.file,
+            self.item.clone(),
+            self.owner,
+            self.inner.clone(),
+        )
+    }
 }
 
 /// One claimable piece of work.
 #[derive(Copy, Clone)]
 pub(super) enum Task<'db> {
     /// Force a body; collect its file if it was the file's last.
-    Force(Body<'db>),
+    Force(&'db Body),
     /// Collect a file that has no body to wait for.
     Collect(usize),
 }
@@ -90,12 +118,12 @@ pub(super) enum Task<'db> {
 /// claimed in is a function of the input alone, and a bug that depends on it
 /// reproduces. Body-less files go last because they wait on nothing and are
 /// the cheapest work there is.
-pub(super) struct Plan<'db> {
+pub(super) struct Plan {
     /// The number of caller indices.
     pub(super) len: usize,
     pub(super) slots: Vec<Slot>,
     /// Every body, most expensive first.
-    pub(super) bodies: Vec<Body<'db>>,
+    pub(super) bodies: Vec<Body>,
     /// Bodies per slot: what each slot's collection waits on.
     pub(super) counts: Vec<usize>,
     /// Slots with no body to wait for.
@@ -104,7 +132,7 @@ pub(super) struct Plan<'db> {
     pub(super) panicked: Vec<bool>,
 }
 
-impl<'db> Plan<'db> {
+impl Plan {
     /// Enumerate and cost every distinct file's bodies with `bodies_of`, and
     /// order them by what `ledger` recalls of them.
     ///
@@ -115,7 +143,7 @@ impl<'db> Plan<'db> {
     pub(super) fn estimate(
         db: &dyn Db,
         units: &[SourceFile],
-        bodies_of: impl Fn(SourceFile) -> Vec<BodyEstimate<'db>>,
+        bodies_of: impl Fn(SourceFile) -> Vec<BodyEstimate>,
         ledger: Option<&dyn CostLedger>,
     ) -> Result<Self, DriverError> {
         let started = Instant::now();
@@ -175,13 +203,13 @@ impl<'db> Plan<'db> {
             },
         );
         let costs = priorities(&sizes, &recalled);
-        let mut ranked: Vec<(u64, Body<'db>)> = costs
+        let mut ranked: Vec<(u64, Body)> = costs
             .into_iter()
             .zip(costed)
             .map(|(cost, (_, body))| (cost, body))
             .collect();
         ranked.sort_by_key(|&(cost, _)| std::cmp::Reverse(cost));
-        let bodies: Vec<Body<'db>> = ranked.into_iter().map(|(_, body)| body).collect();
+        let bodies: Vec<Body> = ranked.into_iter().map(|(_, body)| body).collect();
         let idle = (0..slots.len()).filter(|&slot| counts[slot] == 0).collect();
         report_phase("estimate", started.elapsed(), bodies.len());
         Ok(Plan {
@@ -200,9 +228,9 @@ impl<'db> Plan<'db> {
     }
 
     /// The task at `step` of the work list, or `None` past its end.
-    pub(super) fn task(&self, step: usize) -> Option<Task<'db>> {
+    pub(super) fn task(&self, step: usize) -> Option<Task<'_>> {
         match self.bodies.get(step) {
-            Some(&body) => Some(Task::Force(body)),
+            Some(body) => Some(Task::Force(body)),
             None => self
                 .idle
                 .get(step - self.bodies.len())
@@ -239,7 +267,7 @@ mod tests {
         ]);
         let plan =
             Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
-        let order = |plan: &Plan<'_>| {
+        let order = |plan: &Plan| {
             (0..plan.steps())
                 .map(|step| match plan.task(step) {
                     Some(Task::Force(body)) => format!("force {}", body.slot),
@@ -278,7 +306,7 @@ mod tests {
                 "return a + x; } }"
             ),
         ]);
-        let order = |plan: &Plan<'_>| plan.bodies.iter().map(|body| body.slot).collect::<Vec<_>>();
+        let order = |plan: &Plan| plan.bodies.iter().map(|body| body.slot).collect::<Vec<_>>();
         let plain =
             Plan::estimate(db.db(), &units, |unit| file_bodies(db.db(), unit), None).unwrap();
         assert_eq!(

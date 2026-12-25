@@ -71,6 +71,8 @@ pub(super) struct Analyzed {
     pub(super) reports: Vec<UnitReport>,
 }
 
+/// The session's job limit follows its initialization option, VLIE_JOBS,
+/// project configuration, then machine parallelism (SPC-0130).
 pub(crate) fn analysis_jobs(state: &ServerState) -> Jobs {
     vlie_analysis::resolve_jobs(
         state.requested_jobs,
@@ -288,7 +290,7 @@ mod tests {
         let hold_again = Arc::new(AtomicBool::new(true));
         let priority = crate::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
         let first = edited.clone();
-        let mut wire = Wire::serve_with_priority(priority, move |router| {
+        let mut wire = Wire::serve_with_priority(&priority, move |router| {
             router.request::<HeldBatch, _>(move |state, _| {
                 let mapper = state.uri_mapper();
                 let mut targets: Vec<Target> = state
@@ -531,7 +533,7 @@ mod tests {
         }
         let edited = uri::from_path(&workspace.path().join(EDITED)).0;
         let priority = crate::priority::PriorityLayer::for_jobs(Jobs::pool(JOBS));
-        let mut wire = Wire::serve_with_priority(priority, |router| {
+        let mut wire = Wire::serve_with_priority(&priority, |router| {
             router.request::<Live, _>(|state, _| {
                 let budget = state.background.as_ref();
                 std::future::ready(Ok(json!({

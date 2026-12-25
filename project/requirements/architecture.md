@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: architecture
-revised: 2026-12-20
+revised: 2026-12-25
 ---
 
 # Architecture requirements
@@ -343,15 +343,24 @@ duplicate import resolution or cyclic optional features.
 
 - class: operational
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-25
 - verification: behavioural
+- tests: [tests/it/lsp_process/scheduling.rs,
+  crates/vlie-common/src/scheduler.rs,
+  crates/vlie-analysis/src/driver/pool.rs,
+  crates/vlied/src/daemon/host.rs, crates/vlied/src/daemon/reclaim.rs,
+  crates/vlie-lsp/src/host_link.rs, tests/it/daemon/ends.rs]
 
 Vlie MUST ship a thin client executable (`vlie`) and a multiplexed
 per-user daemon executable (`vlied`) as a matching sibling pair. The
 daemon auto-starts lazily on first CLI, LSP, or MCP request, proxies
 stdio sessions concurrently across workspaces, shuts down after
 configurable inactivity, and supports host-to-container path translation
-and opt-in TLS-authenticated multi-user remote mode.
+and opt-in TLS-authenticated multi-user remote mode. The local daemon
+MUST share one bounded analysis pool and one async runtime across its
+sessions, reserving interactive capacity while bounding batch and
+background work. A session's jobs setting MUST cap its share of batch
+work without creating additional analysis threads.
 
 ## REQ-8660
 

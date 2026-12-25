@@ -265,6 +265,26 @@ pub(crate) fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
     if busy(state) {
         return None;
     }
+    if let Some((scheduler, _)) = vlie_common::scheduler::Scheduler::current() {
+        let (pool, _) = scheduler.background();
+        let permit = pool.try_acquire_owned().ok()?;
+        let flushed = scheduler.install(vlie_common::scheduler::Lane::Background, move || {
+            let _permit = permit;
+            run_action(state, action)
+        });
+        // The worker has dropped the memos; collect the main loop's heap
+        // and ask the other workers to collect theirs when available.
+        if flushed {
+            vlie_common::memory::purge();
+            scheduler.purge_workers();
+        }
+        return Some(action);
+    }
+    run_action(state, action);
+    Some(action)
+}
+
+fn run_action(state: &mut ServerState, action: Action) -> bool {
     state.workspace.idle.done.insert(action);
     let oversized = match action {
         Action::Flush => {
@@ -316,7 +336,7 @@ pub(crate) fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
     if state.workspace.idle.finished() {
         state.workspace.idle.parked.store(true, Ordering::Release);
     }
-    Some(action)
+    action == Action::Flush || oversized || pressure
 }
 
 /// Replace the database with one built from its inputs, which drops the
@@ -349,7 +369,7 @@ pub(crate) fn start(state: &ServerState) {
     let client = state.client.clone();
     let parked = state.workspace.idle.parked.clone();
     let wake = state.workspace.idle.wake.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {

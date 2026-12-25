@@ -184,6 +184,46 @@ fn run(
     (answers, left)
 }
 
+/// REQ-9954: a script reports an invalid stack size once on stderr in
+/// both execution modes, including when it loads a semantic workspace.
+#[test]
+fn eval_reports_the_stack_size_warning_through_the_daemon() {
+    let home = Home::new();
+    let root = project();
+    let run = |standalone: bool| {
+        let mut command = home.vlie();
+        command.env("VLIE_STACK_SIZE", "8");
+        if standalone {
+            command.arg("--no-daemon");
+        }
+        command
+            .args([
+                "eval",
+                "--quiet",
+                "workspace.files().total",
+                "--no-sync",
+                "--root",
+            ])
+            .arg(root.path())
+            .output()
+            .unwrap()
+    };
+    let forwarded = run(false);
+    let alone = run(true);
+    assert!(forwarded.status.success(), "{forwarded:?}");
+    assert_eq!(forwarded.status, alone.status);
+    assert_eq!(forwarded.stdout, alone.stdout);
+    assert_eq!(forwarded.stderr, alone.stderr);
+    assert_eq!(
+        String::from_utf8_lossy(&forwarded.stderr)
+            .matches("VLIE_STACK_SIZE")
+            .count(),
+        1
+    );
+    assert_eq!(home.answered(), 1);
+    home.only_daemon();
+}
+
 /// REQ-0768: a call sees the arguments, directory, environment and terminal of
 /// its own client, and answers, writes and changes what a run without the
 /// daemon does.

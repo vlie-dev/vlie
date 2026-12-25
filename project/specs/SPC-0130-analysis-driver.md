@@ -34,10 +34,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                                                               |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — batch, streaming, and resuming entry points, owned Rayon pool, barrier-free body scheduling, panic isolation, and jobs invariance                                                                                                                         |
-| Owning crate         | `crates/vlie-analysis/src/driver.rs`, `crates/vlie-analysis/src/driver/{schedule,unit,costs,longest_first}.rs` and `crates/vlie-analysis/src/driver/longest_first/plan.rs` (with `crates/vlie-xtask/src/check_jobs.rs` and `crates/vlie-analysis/tests/jobs_invariance.rs`) |
+| Dimension            | Current state                                                                                                                                                                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — batch, streaming, and resuming entry points, standalone and shared Rayon pools, barrier-free body scheduling, panic isolation, and jobs invariance                                                                                                             |
+| Owning crate         | `crates/vlie-analysis/src/driver.rs`, `crates/vlie-analysis/src/driver/{schedule,unit,costs,longest_first,pool}.rs` and `crates/vlie-analysis/src/driver/longest_first/plan.rs` (with `crates/vlie-xtask/src/check_jobs.rs` and `crates/vlie-analysis/tests/jobs_invariance.rs`) |
 
 ## Scope
 
@@ -182,7 +182,7 @@ paths.
 
 `Schedule::LongestFirst`
 (`crates/vlie-analysis/src/driver/longest_first.rs`) forces bodies and
-collects files on one work list and one owned pool, with no barrier
+collects files on one work list and one analysis pool, with no barrier
 between forcing and collection:
 
 - **Body granularity and LPT ordering**: Heavy-tailed file costs (where
@@ -202,7 +202,9 @@ between forcing and collection:
   every body (see _Measured cost_ below) and stably sorts all bodies in
   descending price, keeping enumeration order on ties. The work list is
   that sorted body list followed by every slot with no body, so the
-  order work is claimed in is a pure function of the input.
+  order work is claimed in is a pure function of the input. The plan
+  owns each body address, resolved into a `FunctionLoc` on the worker's
+  database handle.
 - **Per-file outstanding-body counters**: Each slot holds an
   `AtomicUsize` seeded with its body count. A task either forces one
   body or collects one body-less slot. After forcing a body, the worker
@@ -213,14 +215,16 @@ between forcing and collection:
   bounds in `SPC-0120` allow earlier bodies to be evicted before
   collection.
 - **Serial and pool paths**: `Jobs::Serial` walks the same work list on
-  the calling thread with no pool. `Jobs::Pool(n)` builds one owned pool
-  of `min(n, tasks)` workers, where `tasks` is the number of bodies plus
-  body-less files, so a one-file batch with many bodies still uses every
+  the calling thread with no pool. `Jobs::Pool(n)` admits up to
+  `min(n, tasks)` workers from the active shared scheduler or builds an
+  owned pool, where `tasks` is the number of bodies plus body-less
+  files. A one-file batch with many bodies can use every admitted
   worker. Workers claim tasks from one atomic cursor and send each
   finished file's report through a channel bounded by the worker count.
-  On either path the coordinator on the calling thread buffers each
-  report collected ahead of an earlier caller index and delivers each
-  contiguous caller-order prefix.
+  In a scheduled session the coordinator claims tasks too, while the
+  standalone coordinator receives results from its private pool. On
+  either path the coordinator buffers each report collected ahead of an
+  earlier caller index and delivers each contiguous caller-order prefix.
 - **Implicit-return cycles**: Forcing makes `inference` the first query
   to enter most Kotlin implicit-return cycles, and on a pool the members
   of one cycle can be forced on different workers at once. `K10001` is
@@ -329,26 +333,35 @@ between forcing and collection:
   caller's thread (`REQ-3207`). Under `Schedule::LongestFirst` an item
   is a task (a body, or a body-less file), so a single file can still
   use multiple workers to force its bodies. Larger parallel passes build
-  an owned Rayon pool of `min(jobs.threads(), items.len())` workers
-  named `vlie-analysis-{i}` with the analysis stack size and the
-  caller's context (`vlie_common::context`), which decides whose log
-  their events go to (`REQ-7385`, `REQ-7396`, `REQ-3208`). If pool
-  construction fails the driver logs a warning and runs serially.
-- **Handle cloning**: The parent thread clones `threads` database
-  handles before entering `pool.in_place_scope` and moves one owned
-  handle into each worker, avoiding any `&D: Send` (`D: Sync`)
-  requirement (`REQ-1043`). Rayon's `map_init(|| db.clone, ...)` cannot
-  compile because its closure captures `&D` across threads (requiring
-  `D: Sync`), and cloning per work item is forbidden because it
-  allocates a `ZalsaLocal` (`RefCell<QueryStack>` and page cache) per
-  item instead of per worker; `StorageHandle<Db>` with `into_storage` is
-  the supported counterpart when spawning workers without an existing
-  database to clone. Because each per-worker clone allocates its own
-  `ZalsaLocal` query stack and page cache, baseline worker memory scales
-  with worker count. This cloning design would only reverse if Salsa
-  made `salsa::Storage` `Sync` (allowing one shared `&D`) or if
-  profiling showed per-worker `ZalsaLocal` overhead dominating short
-  batches, favoring `StorageHandle`.
+  an owned Rayon pool for standalone commands of
+  `min(jobs.threads(), items.len())` workers named `vlie-analysis-{i}`
+  with the analysis stack size and the caller's context
+  (`vlie_common::context`), which decides whose log their events go to
+  (`REQ-7385`, `REQ-7396`, `REQ-3208`). If pool construction fails the
+  driver logs a warning and runs serially. Work in a shared scheduler
+  (`SPC-0755`, `SPC-0260`) uses its fixed workers. A batch coordinator
+  acquires available batch worker permits without waiting, up to its
+  configured jobs less one coordinator. LSP diagnostic batches supply
+  workers already admitted by the background budget. The coordinator
+  also analyzes tasks, so a two-job pass can use two workers. Shared
+  workers own their tasks and database handles and carry the caller's
+  context and cancellation scope. The coordinator joins those workers
+  without running other sessions' queued work.
+- **Handle cloning**: The parent thread clones one database handle per
+  additional worker and moves the owned handle into that worker,
+  avoiding any `&D: Send` (`D: Sync`) requirement (`REQ-1043`). Rayon's
+  `map_init(|| db.clone, ...)` cannot compile because its closure
+  captures `&D` across threads (requiring `D: Sync`), and cloning per
+  work item is forbidden because it allocates a `ZalsaLocal`
+  (`RefCell<QueryStack>` and page cache) per item instead of per worker;
+  `StorageHandle<Db>` with `into_storage` is the supported counterpart
+  when spawning workers without an existing database to clone. Because
+  each per-worker clone allocates its own `ZalsaLocal` query stack and
+  page cache, baseline worker memory scales with worker count. This
+  cloning design would only reverse if Salsa made `salsa::Storage`
+  `Sync` (allowing one shared `&D`) or if profiling showed per-worker
+  `ZalsaLocal` overhead dominating short batches, favoring
+  `StorageHandle`.
 - **Subtype instrumentation in worker threads**. Subtype checks record
   an aggregate count with one relaxed atomic increment per entry, using
   constant space across all workers (`SPC-0830`).
@@ -357,18 +370,16 @@ between forcing and collection:
   (`vlie_analysis::set_memo_capacity(&mut db, jobs.threads, memo_scale)`
   in `crates/vlied/src/lib.rs`, `SPC-0120`) so concurrent workers do not
   evict each other's hot entries and turn memo hits into re-parses.
-- **Separate bounded I/O prefetch pool and worker ceiling (`REQ-7385`,
-  `REQ-3121`)**: Classpath archive prefetch
-  (`vlie_stubs::prefetch_archives` in `crates/vlied/src/lib.rs` for
-  `vlie check`, and `Prefetch::replace` in
+- **Bounded prefetch and worker ceiling (`REQ-7385`, `REQ-3121`)**:
+  Classpath archive prefetch (`vlie_stubs::prefetch_archives` in
+  `crates/vlied/src/lib.rs` for `vlie check`, and `Prefetch::replace` in
   `crates/vlie-lsp/src/server/indexing.rs` for the language server) runs
-  on its own bounded I/O pool (`vlie-prefetch-{i}`, at most
-  `min(4, jobs)` threads) rather than inside the CPU analysis pool so
-  blocking disk and archive I/O never stalls CPU workers. Together, a
-  `vlie check` run creates at most `jobs` CPU-bound analysis threads
-  (`vlie-analysis-{i}`) plus at most `min(4, jobs)` separate I/O
-  prefetch threads (`SPC-0740`). A new archive list is handed to the
-  workers already alive, so reloads never add threads beyond the cap.
+  on the shared scheduler's background lane when one is active. Each
+  worker requires a background permit, up to `min(4, jobs)`. A
+  standalone CLI check uses a private bounded I/O pool
+  (`vlie-prefetch-{i}`) and at most `jobs` CPU-bound analysis workers. A
+  new archive list is handed to the workers already alive, so reloads
+  never add threads beyond the cap (`SPC-0740`).
 - **Worker stack size and depth budget**: `vlie_common::depth::enter`
   maintains one shared thread-local `DepthGuard` counter
   (`MAX_DEPTH = 2_000`) across recursive walks on a thread, including

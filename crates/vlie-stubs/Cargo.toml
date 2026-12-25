@@ -11,6 +11,7 @@ description = "Bytecode stubs: .class parsing, ClassStub model, JVM signature pa
 workspace = true
 
 [dependencies]
+tokio = { version = "1", features = ["sync"] }
 rkyv.workspace = true
 fst = { version = "0.4.7" }
 xxhash-rust.workspace = true

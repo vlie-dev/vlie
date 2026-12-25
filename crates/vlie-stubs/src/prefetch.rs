@@ -17,10 +17,9 @@
 //! [`crate::queries`]'s single-flight memo is for. Without single-flight, a
 //! prefetch would *cause* the duplicate work it is meant to avoid.
 //!
-//! The pool is small and separate from the analysis pool on purpose. This work
-//! blocks on disk; spending CPU-pool slots on threads waiting for I/O takes
-//! those slots away from analysis, and blocking inside a work-stealing worker is
-//! a classic way to deadlock.
+//! A daemon session shares the analysis scheduler's background permits.
+//! Standalone commands use a small I/O pool; prefetch never creates a
+//! per-session worker pool when a shared scheduler is active.
 //!
 //! Priority is the order of the archive list. Callers put the platform archives
 //! and the Kotlin stdlib first and the remaining dependencies after them in
@@ -38,6 +37,7 @@ use std::sync::Arc;
 use std::thread::JoinHandle;
 
 use parking_lot::Mutex;
+use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_salsa::JarEntry;
 
 /// Upper bound on prefetch threads, whatever the analysis pool is sized to.
@@ -129,7 +129,31 @@ fn work(shared: &Shared, index: usize) {
 /// they proceed.
 pub struct Prefetch {
     shared: Arc<Shared>,
-    workers: Vec<JoinHandle<()>>,
+    workers: Vec<Worker>,
+}
+
+enum Worker {
+    Standalone(JoinHandle<()>),
+    Shared(tokio::sync::oneshot::Receiver<std::thread::Result<()>>),
+}
+
+impl Worker {
+    fn finished(&mut self) -> bool {
+        match self {
+            Self::Standalone(worker) => worker.is_finished(),
+            Self::Shared(worker) => !matches!(
+                worker.try_recv(),
+                Err(tokio::sync::oneshot::error::TryRecvError::Empty)
+            ),
+        }
+    }
+
+    fn join(self) {
+        match self {
+            Self::Standalone(worker) => drop(worker.join()),
+            Self::Shared(worker) => drop(worker.blocking_recv()),
+        }
+    }
 }
 
 impl Default for Prefetch {
@@ -166,7 +190,7 @@ impl Prefetch {
     /// alive. When the cap shrinks, the surplus exit before anyone claims from
     /// the new list. Never blocks on an archive.
     pub fn replace(&mut self, archives: Vec<JarEntry>, analysis_jobs: usize) {
-        self.workers.retain(|worker| !worker.is_finished());
+        self.workers.retain_mut(|worker| !worker.finished());
         let mut state = self.shared.state.lock();
         state.limit = worker_count(analysis_jobs, archives.len());
         state.cancelled = false;
@@ -182,10 +206,28 @@ impl Prefetch {
             let shared = Arc::clone(&self.shared);
             // A prefetch thread that will not spawn is not worth failing the
             // run over: the demand path does the same work.
-            if let Ok(worker) = std::thread::Builder::new()
-                .name(format!("vlie-prefetch-{index}"))
-                .spawn(vlie_common::context::carry(move || work(&shared, index)))
-            {
+            let worker = if let Some((scheduler, _)) = Scheduler::current() {
+                let (pool, _) = scheduler.background();
+                // Prefetch is optional. Leave the demand path to warm any
+                // archive when there is no background capacity now.
+                let Ok(permit) = pool.try_acquire_owned() else {
+                    break;
+                };
+                Some(Worker::Shared(scheduler.submit(
+                    Lane::Background,
+                    move || {
+                        let _permit = permit;
+                        work(&shared, index);
+                    },
+                )))
+            } else {
+                std::thread::Builder::new()
+                    .name(format!("vlie-prefetch-{index}"))
+                    .spawn(vlie_common::context::carry(move || work(&shared, index)))
+                    .ok()
+                    .map(Worker::Standalone)
+            };
+            if let Some(worker) = worker {
                 state.seats[index] = true;
                 self.workers.push(worker);
             }
@@ -205,17 +247,19 @@ impl Prefetch {
         self.shared.state.lock().cancelled
     }
 
-    /// Wait for the prefetch to finish every archive it was given, unless
-    /// it was cancelled first.
+    /// Join the admitted prefetch workers. Archives without admitted workers
+    /// are left to demand loading, and a stopped call abandons the queue.
     pub fn join(mut self) {
-        while vlie_common::cancellation::is_scoped()
-            && self.workers.iter().any(|worker| !worker.is_finished())
-        {
+        while vlie_common::cancellation::is_scoped() {
+            self.workers.retain_mut(|worker| !worker.finished());
+            if self.workers.is_empty() {
+                break;
+            }
             vlie_common::cancellation::checkpoint();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         for worker in std::mem::take(&mut self.workers) {
-            let _ = worker.join();
+            worker.join();
         }
     }
 }
@@ -308,6 +352,38 @@ mod tests {
 
     fn alive(prefetch: &Prefetch) -> usize {
         prefetch.shared.state.lock().alive()
+    }
+
+    /// REQ-3121: a session uses available background admission on the
+    /// shared scheduler and never creates auxiliary prefetch threads.
+    #[test]
+    fn shared_prefetch_uses_only_admitted_workers() {
+        let scheduler = Scheduler::new(4, 3).unwrap();
+        let _entered = scheduler.enter(Lane::Interactive);
+        let (pool, _) = scheduler.background();
+        let held = pool.clone().try_acquire_many_owned(2).unwrap();
+        let log = Arc::new(Log::default());
+        let worker_log = log.clone();
+        let mut prefetch = Prefetch::with_warm(move |archive| {
+            worker_log.enter(archive);
+            worker_log.leave();
+        });
+        prefetch.replace(entries("a", 5), 4);
+        prefetch.join();
+        assert_eq!(log.warmed(), paths("a", 5));
+        assert_eq!(log.peak.load(Ordering::SeqCst), 1);
+        assert!(
+            log.threads
+                .lock()
+                .iter()
+                .all(|name| name.starts_with("vlie-analysis-"))
+        );
+        let last = pool.try_acquire_owned().unwrap();
+        let mut prefetch = Prefetch::with_warm(|_| panic!("no background permit"));
+        prefetch.replace(entries("b", 5), 4);
+        assert!(prefetch.workers.is_empty());
+        prefetch.join();
+        drop((held, last));
     }
 
     /// REQ-3121: the pool is `min(4, jobs, archives)` threads, never zero.

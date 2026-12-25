@@ -234,13 +234,14 @@ introduced by the edit.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-script/tests/it/limits.rs,
   crates/vlie-def/src/extensions/tests.rs,
   crates/vlie-script/tests/it/cancellation.rs,
   crates/vlied/tests/it/script.rs, crates/vlie-analysis/src/driver.rs,
-  crates/vlie-salsa/src/cancellation.rs, tests/it/script_surfaces.rs]
+  crates/vlie-salsa/src/cancellation.rs, tests/it/script_surfaces.rs,
+  tests/it/daemon/ends.rs]
 
 A canceled script run MUST terminate, release the analysis state it
 holds, and leave the script engine ready to execute subsequent scripts,

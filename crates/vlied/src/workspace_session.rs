@@ -3,6 +3,9 @@
 
 //! The analysis retained between commands for one canonical workspace.
 
+mod scheduling;
+pub(crate) use scheduling::saturate_batch;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 

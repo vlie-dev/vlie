@@ -227,10 +227,9 @@ flowchart LR
      clones.
    - Interactive requests (`completion`, `hover`, `definition`, and
      every other method outside the background list) have no count
-     limit. Each one clones a snapshot and queues its work on the
-     analysis runtime's blocking pool (Tokio's default of 512 threads,
-     past which tasks wait in an unbounded queue), so a burst of them
-     can run as many analysis threads as it has requests.
+     limit. Each one clones a snapshot and queues its work on the shared
+     bounded analysis pool; a burst past its worker count queues for a
+     worker.
    - Same-document superseding keeps at most one
      `textDocument/completion` in flight per document.
    - A diagnostics batch (push, a closed-file push or a workspace pull)
@@ -258,7 +257,8 @@ flowchart LR
 8. **Priority (`PriorityLayer`, `priority.rs`, `priority/budget.rs`,
    `REQ-1300`)**. A semaphore with
    `max(1, min(jobs - 1, BACKGROUND_SNAPSHOTS))` permits, where `jobs`
-   is `VLIE_JOBS` or the machine's parallelism and
+   is the machine's parallelism in the daemon, or `VLIE_JOBS` capped at
+   the machine's parallelism for a standalone server, and
    `BACKGROUND_SNAPSHOTS` is half of `MAX_OUTSTANDING_SNAPSHOTS` (8),
    limits diagnostic pulls, workspace symbol requests, references,
    hierarchy traversals, code lenses, `willRenameFiles`, and
@@ -270,30 +270,33 @@ flowchart LR
    `ServerState::background` (a `priority::Budget`). A diagnostics batch
    (`delivery/batch.rs::Batch::diagnostics`) runs on the permit of the
    request or job that calls it and asks `Budget::workers` for up to
-   `min(jobs, units)` workers, where `jobs` is the client's `jobs`
-   initialization option, `VLIE_JOBS`, `[analysis] jobs` or the
-   machine's parallelism. `Budget::workers` takes each permit with
-   `try_acquire_owned` and never waits, because a batch waiting for
+   `min(jobs, units) - 1` additional workers, where `jobs` is the
+   client's `jobs` initialization option, `VLIE_JOBS`, `[analysis] jobs`
+   or the machine's parallelism. `Budget::workers` takes each permit
+   with `try_acquire_owned` and never waits, because a batch waiting for
    permits while holding one could wait on another batch doing the same.
    It never takes the last `REQUEST_RESERVE` (2) free permits: after
    taking one it checks what is left, and a permit that leaves fewer
    than two free goes straight back, so two batches admitting at once
    never both take the reserve. A document pull and a code lens request
-   (`REQ-9882`), or an open's warm-up (`REQ-8797`), therefore start at
-   once beside a running batch, and a request or job already waiting for
-   a permit has the semaphore's queue, which the permits a batch returns
-   go to first. Fewer than two workers run the batch serially on its
-   coordinator, since one worker beside the coordinator adds a handle
-   and no parallelism; on a budget of 4 permits or fewer (5 jobs or
-   fewer) every batch runs serially. The batch holds its worker permits
-   until it returns or unwinds, so the coordinator's snapshot and every
-   worker clone each hold one permit. A state without a budget runs
-   every batch serially. Completion, hover, and definition bypass it.
-   Disk jobs such as indexing scans and build syncs hold neither a
-   snapshot nor a permit. The executor acquires a permit before cloning
-   a snapshot or dispatching work to `vlie-analysis`. For background
-   methods that skip the executor, the layer acquires the permit before
-   polling the response future.
+   (`REQ-9882`), or an open's warm-up (`REQ-8797`), can start beside a
+   running batch while its reserved permits are free. A request or job
+   already waiting for a permit has the semaphore's queue, which the
+   permits a batch returns go to first. The coordinator participates in
+   analysis. With no additional workers the batch runs serially; a
+   budget of four permits can admit one additional worker beside the
+   coordinator. The batch holds its worker permits until it returns or
+   unwinds, so the coordinator's snapshot and every worker clone each
+   hold one permit. A state without a budget runs every batch serially.
+   Completion, hover, and definition bypass it. Disk jobs such as
+   indexing scans hold a background permit without a snapshot. External
+   build sync waits run outside the analysis lanes. Prefetch and
+   maintenance also use that budget. The executor acquires a permit
+   before cloning a snapshot or dispatching work to `vlie-analysis`. For
+   background methods that skip the executor, the layer acquires the
+   permit before polling the response future. All daemon sessions share
+   the scheduler and its background budget (`SPC-0755`). A standalone
+   server creates a private scheduler with the same lanes.
 
 ### Notification and event isolation (`REQ-9942`)
 
@@ -379,7 +382,7 @@ At `initialize`, the server negotiates position encoding
 `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
 (SPC-0880, REQ-3681).
 
-The `experimental.vlie` object declares `protocol: 2`, `requests` and
+The `experimental.vlie` object declares `protocol: 3`, `requests` and
 `notifications` by method name, `commands` from the execute-command
 registry, `settings` as fully qualified dotted keys from the settings
 registry, `initializationOptions` as `jobs`, `telemetry`, and `trusted`,
@@ -391,11 +394,12 @@ The initialization option registry in `protocol/initialization.rs`
 provides both the advertised keys and the parser used by `initialize`.
 Unknown keys and malformed values are ignored individually. `jobs`
 accepts a nonnegative integer representable as `usize` and takes
-precedence over the other analysis worker settings. `telemetry` is a
-boolean, defaulting to `false`. `trusted` accepts a boolean. `true`
-grants editor trust to workspace folders, `false` refuses build sync and
-workspace extension evaluation, and omission uses the per-user list in
-SPC-0160 (REQ-0756, REQ-0792).
+precedence over the other analysis worker settings and caps the
+session's analysis jobs on its scheduler. `telemetry` is a boolean,
+defaulting to `false`. `trusted` accepts a boolean. `true` grants editor
+trust to workspace folders, `false` refuses build sync and workspace
+extension evaluation, and omission uses the per-user list in SPC-0160
+(REQ-0756, REQ-0792).
 
 After `initialized`, the server requests the client's `vlie`
 configuration (`workspace/configuration`) and starts cancellable
@@ -637,13 +641,16 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
 
 ### Request execution, cancellation, and background jobs
 
-Notification and main-loop event handlers alone mutate `ServerState::db`
-on the main loop; requests (including commands such as `vlie.restart`,
-which emits a `RestartRequested` main-loop event instead of reloading
-synchronously) and background jobs never mutate the database in a
-request handler and read from cloned `VlieDatabase` snapshots
-(`REQ-1305`) on a dedicated `vlie-analysis` Tokio runtime whose worker
-threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
+Notification and main-loop event handlers alone mutate the writable
+`WorkspaceData::db` on the serialized workspace writer; requests
+(including commands such as `vlie.restart`, which emits a
+`RestartRequested` main-loop event instead of reloading synchronously)
+and background jobs never mutate the database in a request handler and
+read from cloned `VlieDatabase` snapshots (`REQ-1305`) on the bounded
+`vlie-analysis` Rayon workers of the scheduler, with `VLIE_STACK_SIZE`
+(`executor.rs`, `REQ-9889`). A daemon session uses the process-wide
+scheduler and async runtime (`SPC-0755`), while a standalone server owns
+a private scheduler and transport runtime:
 
 - **Dispatch and snapshot handoff (`REQ-1300`)**. Handlers pass a
   request type and a closure to the executor. The type supplies the
@@ -720,7 +727,7 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
   `-32603 InternalError` on failure) until a later reload installs a
   usable index.
 - **Snapshot mutation guard (`guard.rs`, `REQ-8796`)**: Every snapshot
-  handed to the analysis runtime waits in a `Claim` slot the worker
+  handed to the analysis scheduler waits in a `Claim` slot the worker
   takes it from when the run starts. Before a main-loop write of an
   input, `ServerState::before_db_mutation` checks
   `VlieDatabase::outstanding_snapshots()`. Above 16 live snapshots,
@@ -792,19 +799,20 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
   `vlie_service::completion`, which answers an empty list itself
   (`SPC-0300`), while `logging::log_panics` logs the first panic once.
 - **Background jobs (`executor::spawn_job`, `spawn_resuming_job`,
-  `spawn_disk_job`, `REQ-6049, REQ-6050, REQ-6060`, `REQ-3988`)**: Each
-  job kind carries a monotonic generation so superseded results are
-  dropped on the main loop (`on_job`, or `on_each_job` for per-document
-  publishes). Snapshot jobs, resuming ones included, draw on the
-  `PriorityLayer` background budget through `ServerState::background`,
-  like background requests, and use `Reruns::AFTER_INTERNAL` (publish,
-  closed-file ticks, warm-up, usage collection) or `Reruns::ALWAYS`
-  (library refresh); neither reruns across a reload, whose installed
-  index publishes, collects usages and refreshes libraries again.
-  `spawn_disk_job` holds no Salsa snapshot because multi-second disk
-  scans or build syncs holding a snapshot would stall every editor write
-  until completion; timers and awaits on client replies stay ordinary
-  async tasks rather than `spawn_job` jobs.
+  `spawn_disk_job`, `spawn_external_job`,
+  `REQ-6049, REQ-6050, REQ-6060`, `REQ-3988`)**: Each job kind carries a
+  monotonic generation so superseded results are dropped on the main
+  loop (`on_job`, or `on_each_job` for per-document publishes). Snapshot
+  jobs, resuming ones included, draw on the `PriorityLayer` background
+  budget through `ServerState::background`, like background requests,
+  and use `Reruns::AFTER_INTERNAL` (publish, closed-file ticks, warm-up,
+  usage collection) or `Reruns::ALWAYS` (library refresh); neither
+  reruns across a reload, whose installed index publishes, collects
+  usages and refreshes libraries again. `spawn_disk_job` and
+  `spawn_external_job` hold no Salsa snapshot, so long scans and
+  external builds do not stall editor writes. Disk scans acquire
+  background admission; external builds wait outside the analysis lanes.
+  Timers and awaits on client replies stay ordinary async tasks.
 - **Background usage collection (`usages::Collector`)**: Uses an `Idle`
   / `Running` / `Pending` state machine. Document edits
   (`delivery.rs::document_changed`) transition the collector to
@@ -1027,12 +1035,12 @@ The main loop reclaims analysis memory without extra cancellation
 whenever no snapshot is outstanding and no indexing, usage collection,
 or build sync is active:
 
-| Moment                                                 | Action                                                                                                                                                                                                                              |
-| :----------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Every 64th `didChange`                                 | Runs `gc_sweep()` immediately after applying the edit                                                                                                                                                                               |
-| No document open + 2 s quiet                           | Soft flush: applies `MemoBudget::Flush` (sets bounded LRU caps to `1`), sweeps, restores pool capacities (including `[analysis] diet_trees`), and purges allocator pages (`mi_collect`) after idle analysis threads exit (1 s idle) |
-| Document open + 30 s quiet                             | Runs `gc_sweep()`, retaining open-document memos up to each query's capacity                                                                                                                                                        |
-| 5 min quiet + >250,000 Salsa structs or >100,000 memos | Rebuilds `VlieDatabase` in place via `rebuild_into` (preserving `FileId`s, VFS, per-file durabilities, open documents, and published diagnostics without disk I/O), then runs a soft flush                                          |
+| Moment                                                 | Action                                                                                                                                                                                                                                                                     |
+| :----------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Every 64th `didChange`                                 | Runs `gc_sweep()` immediately after applying the edit                                                                                                                                                                                                                      |
+| No document open + 2 s quiet                           | Soft flush: applies `MemoBudget::Flush` (sets bounded LRU caps to `1`), sweeps, restores pool capacities (including `[analysis] diet_trees`), and purges allocator pages (`mi_collect`); the main loop purges its heap and requests a purge on all shared analysis workers |
+| Document open + 30 s quiet                             | Runs `gc_sweep()`, retaining open-document memos up to each query's capacity                                                                                                                                                                                               |
+| 5 min quiet + >250,000 Salsa structs or >100,000 memos | Rebuilds `VlieDatabase` in place via `rebuild_into` (preserving `FileId`s, VFS, per-file durabilities, open documents, and published diagnostics without disk I/O), then runs a soft flush                                                                                 |
 
 The server loads per-folder persisted handles before reapplying open
 documents. Each folder’s store tracks files under its canonical VFS
@@ -1082,10 +1090,11 @@ separate memo and struct ceilings still apply. The server traces
 finish. The reference workload and RSS gate are specified in `SPC-0830`.
 
 A daemon that passes its memory budget asks each session it hosts for
-memory (`SPC-0755`). The main loop then runs a soft flush whatever the
-quiet time. While a snapshot, indexing, usage collection or build sync
-would be cancelled by it, the request stays pending, and the daemon
-repeats it until the session flushes or the budget holds.
+memory (`SPC-0755`). The main loop admits a soft flush on the background
+lane whatever the quiet time. While a snapshot, indexing, usage
+collection or build sync would be cancelled by it, or no background
+permit is available, the request stays pending. The daemon repeats it
+until the session flushes or the budget holds.
 
 Each idle action runs at most once per quiet period;
 background/housekeeping messages (`$/cancelRequest`, `$/setTrace`,

@@ -1,0 +1,250 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Shared analysis workers and daemon-wide admission for long-running work.
+
+use std::cell::RefCell;
+use std::sync::Arc;
+
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot};
+
+/// The kind of work occupying an analysis worker.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Lane {
+    /// User-facing queries, which need no permit.
+    Interactive,
+    /// Workspace-wide command analysis.
+    Batch,
+    /// Indexing, diagnostic delivery and maintenance.
+    Background,
+}
+
+/// One fixed pool of analysis threads, with independent admission budgets
+/// whose sum leaves capacity for interactive work.
+#[derive(Clone)]
+pub struct Scheduler(Arc<Shared>);
+
+struct Shared {
+    pool: rayon::ThreadPool,
+    batch: Arc<Semaphore>,
+    batch_slots: usize,
+    background: Arc<Semaphore>,
+    background_slots: usize,
+}
+
+thread_local! {
+    static CURRENT: RefCell<Option<(Scheduler, Lane)>> = const { RefCell::new(None) };
+}
+
+/// Restores the enclosing scheduler and lane when work ends or unwinds.
+pub struct Entered {
+    previous: Option<(Scheduler, Lane)>,
+    _call: crate::cancellation::Restore,
+}
+
+impl Drop for Entered {
+    fn drop(&mut self) {
+        CURRENT.set(self.previous.take());
+    }
+}
+
+impl Scheduler {
+    /// Builds the process's analysis pool. The background cap also bounds
+    /// the live database snapshots held by background LSP work.
+    ///
+    /// # Errors
+    /// Returns the platform error if the worker pool cannot start.
+    pub fn new(jobs: usize, background_slots: usize) -> std::io::Result<Self> {
+        let threads = jobs.saturating_mul(2).max(4).min(rayon::max_num_threads());
+        let background_slots = background_slots.clamp(1, threads - 2);
+        let batch_slots = jobs.max(1).min(threads - background_slots - 1);
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads)
+            .stack_size(crate::depth::stack_size())
+            .thread_name(|index| format!("vlie-analysis-{index}"))
+            .build()
+            .map_err(std::io::Error::other)?;
+        Ok(Self(Arc::new(Shared {
+            pool,
+            batch: Arc::new(Semaphore::new(batch_slots)),
+            batch_slots,
+            background: Arc::new(Semaphore::new(background_slots)),
+            background_slots,
+        })))
+    }
+
+    /// Total analysis threads, independent of the number of callers.
+    pub fn threads(&self) -> usize {
+        self.0.pool.current_num_threads()
+    }
+
+    /// Background permits shared by every session, including their workers.
+    pub fn background(&self) -> (Arc<Semaphore>, usize) {
+        (self.0.background.clone(), self.0.background_slots)
+    }
+
+    /// Batch admission, acquired asynchronously before submitting work.
+    pub fn batch(&self) -> Arc<Semaphore> {
+        self.0.batch.clone()
+    }
+
+    /// Whether admitted batch work may still hold a workspace database.
+    pub fn batch_busy(&self) -> bool {
+        self.0.batch.available_permits() < self.0.batch_slots
+    }
+
+    /// The scheduler and lane of the calling thread, if it serves a session.
+    pub fn current() -> Option<(Self, Lane)> {
+        CURRENT.with_borrow(Clone::clone)
+    }
+
+    /// Bind the scheduler to synchronous work in this lane.
+    #[must_use]
+    pub fn enter(&self, lane: Lane) -> Entered {
+        Entered {
+            previous: CURRENT.replace(Some((self.clone(), lane))),
+            _call: crate::cancellation::clear(),
+        }
+    }
+
+    /// Poll a session future with its scheduler bound on every poll.
+    pub async fn scope<T>(&self, lane: Lane, future: impl Future<Output = T>) -> T {
+        let mut future = std::pin::pin!(future);
+        std::future::poll_fn(|cx| {
+            let _entered = self.enter(lane);
+            future.as_mut().poll(cx)
+        })
+        .await
+    }
+
+    /// Ask every fixed worker to purge its heap when it next becomes idle.
+    pub fn purge_workers(&self) {
+        self.0.pool.spawn_broadcast(|_| crate::memory::purge());
+    }
+
+    /// Claim up to `wanted` additional batch workers without waiting. The
+    /// coordinator already holds one permit and can always run serially.
+    pub fn batch_workers(&self, wanted: usize) -> Option<OwnedSemaphorePermit> {
+        let mut permits: Option<OwnedSemaphorePermit> = None;
+        for _ in 0..wanted {
+            let Ok(permit) = self.0.batch.clone().try_acquire_owned() else {
+                break;
+            };
+            match &mut permits {
+                Some(permits) => permits.merge(permit),
+                None => permits = Some(permit),
+            }
+        }
+        permits
+    }
+
+    /// Execute admitted synchronous work borrowing caller-owned state.
+    pub fn install<T: Send>(&self, lane: Lane, work: impl FnOnce() -> T + Send) -> T {
+        self.0.pool.install(crate::context::carry(|| {
+            let _entered = self.enter(lane);
+            work()
+        }))
+    }
+
+    /// Submit admitted work, with its caller's context. The caller moves
+    /// any admission permit into `work` so it lives until the work exits.
+    /// An unwind is delivered to the caller instead of escaping the pool.
+    pub fn submit<T: Send + 'static>(
+        &self,
+        lane: Lane,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> oneshot::Receiver<std::thread::Result<T>> {
+        let (sender, receiver) = oneshot::channel();
+        let scheduler = self.clone();
+        self.0.pool.spawn_fifo(crate::context::carry(move || {
+            let _entered = scheduler.enter(lane);
+            // Work owns its captures, which are dropped even if it unwinds.
+            // The scheduler reads none of that state again; the caller
+            // receives the payload and owns recovery of any shared state.
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(work));
+            // Fixed workers retain their allocator heap between calls.
+            crate::memory::purge();
+            drop(sender.send(result));
+        }));
+        receiver
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn entering_a_lane_isolates_a_stop_flag() {
+        let scheduler = Scheduler::new(1, 1).unwrap();
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(true));
+        crate::cancellation::scoped(stopped, || {
+            {
+                let _entered = scheduler.enter(Lane::Background);
+                assert!(!crate::cancellation::is_scoped());
+                crate::cancellation::checkpoint();
+            }
+            assert!(crate::cancellation::is_cancelled());
+        });
+    }
+
+    #[test]
+    fn sessions_share_fixed_workers_and_batch_admission() {
+        let scheduler = Scheduler::new(4, 3).unwrap();
+        let first = scheduler.0.pool.broadcast(|_| std::thread::current().id());
+        for _ in 0..5 {
+            let session = scheduler.clone();
+            assert_eq!(
+                first,
+                session.0.pool.broadcast(|_| std::thread::current().id())
+            );
+            let coordinator = session.batch().try_acquire_owned().unwrap();
+            let workers = session.batch_workers(2).unwrap();
+            assert_eq!(workers.num_permits(), 2);
+            let last = scheduler.batch_workers(10).unwrap();
+            assert_eq!(last.num_permits(), 1);
+            assert!(session.batch_workers(1).is_none());
+            drop((coordinator, workers, last));
+            assert_eq!(scheduler.batch().available_permits(), 4);
+        }
+        assert_eq!(first.len(), scheduler.threads());
+    }
+
+    #[tokio::test]
+    async fn saturated_lanes_leave_an_interactive_worker() {
+        let scheduler = Scheduler::new(4, 3).unwrap();
+        let (background, slots) = scheduler.background();
+        let batch = scheduler.batch();
+        let mut held = Vec::new();
+        let mut entered = Vec::new();
+        for (pool, count, lane) in [
+            (background, slots, Lane::Background),
+            (batch.clone(), batch.available_permits(), Lane::Batch),
+        ] {
+            for _ in 0..count {
+                let permit = pool.clone().acquire_owned().await.unwrap();
+                let (ready, waiting) = oneshot::channel();
+                let (release, blocked) = std::sync::mpsc::channel::<()>();
+                held.push(release);
+                entered.push(waiting);
+                drop(scheduler.submit(lane, move || {
+                    let _permit = permit;
+                    ready.send(()).unwrap();
+                    blocked.recv().unwrap();
+                }));
+            }
+        }
+        for waiting in entered {
+            waiting.await.unwrap();
+        }
+        let result = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            scheduler.submit(Lane::Interactive, || 42),
+        )
+        .await;
+        for release in held {
+            release.send(()).unwrap();
+        }
+        assert_eq!(result.unwrap().unwrap().unwrap(), 42);
+    }
+}

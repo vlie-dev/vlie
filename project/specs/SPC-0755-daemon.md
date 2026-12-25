@@ -240,10 +240,13 @@ an empty one says nothing. For each session the daemon keeps an estimate
 of its memory, Salsa's lower bound of the retained memo bytes, taken
 between calls.
 
-Every five seconds the daemon reclaims memory. It orders the sessions by
-when each was last used and takes the least recently used first. It
-leaves a session that a call holds, or that a call used after the daemon
-ordered them. A command session goes through these states:
+Every five seconds the daemon requests memory reclamation on the
+background lane. It orders the sessions by when each was last used and
+takes the least recently used first. It skips a root whose admission or
+session lock is held, and a session that a call used after the daemon
+ordered them. Reclamation purges the worker's heap as it frees memory
+and requests a purge on all fixed workers after freeing session or stub
+memo state. A command session goes through these states:
 
 - **Swept**, five minutes after its last call, or over the budget. Every
   bounded query drops to one memo, the database is swept, the capacities
@@ -259,16 +262,18 @@ The decoded stubs of a library archive that nothing has read for fifteen
 minutes leave the stub memo. Over the budget the daemon sweeps the
 sessions one at a time until resident memory is within it, then
 hibernates them one at a time. If memory is still past the budget, no
-session holds a database and no language server session is connected,
-every archive leaves the memo
+session holds a database, no batch work is admitted and no language
+server session is connected, every archive leaves the memo
 ([SPC-0170](SPC-0170-stub-disk-cache-and-reparse.md)).
 
 A language server workspace with attached clients is never hibernated.
 When the sweeps aren't enough, the daemon asks each workspace actor to
 flush its memos, once until resident memory is within the budget again.
-The actor does so on its serialized writer. While it has yet to join, or
-work of its own would be cancelled, the request stays pending and the
-daemon repeats it at each reclaim.
+The actor admits the flush on its serialized writer using a background
+permit. While it has yet to join, work of its own would be cancelled, or
+the background lane is full, the request stays pending. The daemon
+repeats pending requests after releasing its reclamation permit while
+the budget is exceeded.
 
 ### Memory pressure
 
@@ -345,29 +350,35 @@ Arguments, paths, and variables needn't be Unicode.
 
 `DaemonHost` owns the session map. A finite `check` or `bench query`
 whose launch matches the daemon takes a session for its canonical root.
-Its analysis thread locks only that root's session, so calls for
-distinct roots run concurrently with separate Salsa revisions. When the
-root has attached editors, their workspace actor owns a single writable
-database. The command submits admission and refresh turns through a live
-endpoint. It verifies filesystem and bootstrap inputs off the writer,
-then admits a snapshot only if the revision still matches. If indexing
-failed, the endpoint closed, or the configuration or trust decision
-differs, the command uses the command-only disk session and reports disk
-provenance for divergent editor buffers. A stale bootstrap is reloaded
-before a shared revision becomes available. The analysis worker releases
-the writer between turns and checks snapshots in waves. The writer
-sweeps between waves after outstanding snapshots finish. That sweep
-changes no input and keeps the revision, so a background usage
-collection that holds no snapshot meanwhile goes on (`SPC-0260`). A
-changed revision causes the command to retry. Disk or severity overrides
-use an independent revision and restore editor inputs before the next
-turn. A check that needs a build invocation, a watch, a CST dump, a
-process-wide instrumentation run, and the remaining commands, `run` and
-`eval` among them, run in worker processes. Such a script loads the
-workspace itself. MCP sessions use workers with their protocol input and
-output relayed by the daemon. A launch mismatch also uses a worker with
-the client's engine, environment, directory and umask (`REQ-0768`).
-Resource limits and scheduling priority are the daemon's.
+The call takes the root's asynchronous admission lock before taking a
+batch permit and handing work to the daemon's shared analysis scheduler.
+Calls for distinct roots have separate Salsa revisions and may run
+concurrently when batch permits are available. They queue for batch
+admission when the lane is full. When the root has attached editors,
+their workspace actor owns a single writable database. The command
+submits admission and refresh turns through a live endpoint. It verifies
+filesystem and bootstrap inputs off the writer, then admits a snapshot
+only if the revision still matches. If indexing failed, the endpoint
+closed, or the configuration or trust decision differs, the command uses
+the command-only disk session and reports disk provenance for divergent
+editor buffers. A stale bootstrap is reloaded before a shared revision
+becomes available. The analysis worker releases the writer between turns
+and checks snapshots in waves. The writer sweeps between waves after
+outstanding snapshots finish. That sweep changes no input and keeps the
+revision, so a background usage collection that holds no snapshot
+meanwhile goes on (`SPC-0260`). A changed revision causes the command to
+retry. Disk or severity overrides use an independent revision and
+restore editor inputs before the next turn. A check that needs a build
+invocation, a watch, a CST dump, a process-wide instrumentation run, and
+commands requiring a separate process use worker processes. Matching
+`run` and `eval` calls first explore the script on the interactive lane.
+A script that needs a semantic workspace acquires a batch permit and
+loads its own workspace before evaluation. Scripts that need automatic
+external build synchronization use the worker process path. MCP sessions
+use workers with their protocol input and output relayed by the daemon.
+A launch mismatch also uses a worker with the client's engine,
+environment, directory and umask (`REQ-0768`). Resource limits and
+scheduling priority are the daemon's.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
@@ -389,11 +400,11 @@ fingerprints include directories of classes, archives (even replacements
 with equal size and modification time), processor paths, captured
 generated classes, and missing entries that may arrive later. The
 session keeps the fingerprints the bootstrap used before reading class
-metadata. `--jobs` selects the worker count and memo capacities for each
-call, and `--min-severity` updates the diagnostics configuration input.
-Neither discards the session. The extension loader checks trust before
-each warm call, rereads permitted manifests, entry scripts and their
-configuration files, and updates only changed inputs (`REQ-0664`,
+metadata. `--jobs` sets each call's batch-lane share ceiling and memo
+capacities, and `--min-severity` updates the diagnostics configuration
+input. Neither discards the session. The extension loader checks trust
+before each warm call, rereads permitted manifests, entry scripts and
+their configuration files, and updates only changed inputs (`REQ-0664`,
 `REQ-0792`, `SPC-0330`). The native watcher can drop events or fail to
 start without invalidating the synchronous freshness check.
 
@@ -461,18 +472,20 @@ the recovery. Exhaustion reports the daemon's log path. The replacement
 daemon counts admitted reconnect calls in its status and logs them.
 
 The daemon serves the session itself with `vlie_lsp::serve_scoped`: a
-connection-local protocol state on its transport runtime. Attached
-connections on a canonical root submit handler turns to one workspace
-actor on an analysis-sized stack (`vlie_common::depth::stack_size`).
-Standalone LSP uses the same actor with a private workspace. Sessions
-share the process's analysis threads, whose number the first session
-sets, and its library archive memos, keyed by content. The memory
-`vlie/metrics` reports is the daemon's. The actor owns the database,
-indexing, watcher state, and usage collector. Each connection owns its
-document versions and buffers. When several editors hold a file, the
-latest changed divergent buffer is selected, preferring divergent text
-over text matching disk. Closing one connection releases its buffers and
-retains the remaining editors' buffers.
+connection-local protocol state on the daemon's shared transport
+runtime. Attached connections on a canonical root submit handler turns
+to one workspace actor on an analysis-sized stack
+(`vlie_common::depth::stack_size`). Each turn carries the caller's
+scheduler, background admission, logging context, and session task
+lifetime. Standalone LSP uses the same actor with a private workspace
+and analysis pool. Daemon sessions share the fixed analysis workers and
+their library archive memos, keyed by content. The memory `vlie/metrics`
+reports is the daemon's. The actor owns the database, indexing, watcher
+state, and usage collector. Each connection owns its document versions
+and buffers. When several editors hold a file, the latest changed
+divergent buffer is selected, preferring divergent text over text
+matching disk. Closing one connection releases its buffers and retains
+the remaining editors' buffers.
 
 A finite check uses selected overlays by default. With `--disk`, the
 writer prepares a private revision containing saved text for diverging
@@ -505,6 +518,41 @@ stands. Its end cancels its progress and the queries it left running,
 hands its parsed stubs to the stub cache, and returns free memory to the
 operating system. Other sessions go on.
 
+### Shared analysis scheduler
+
+`DaemonHost` owns one `vlie_common::scheduler::Scheduler` for the
+process. At startup it reads the machine's available parallelism `J` and
+creates `max(4, 2 * J)` Rayon analysis workers with the analysis stack
+size. The worker count is independent of every session's configuration
+and of the number of sessions. The daemon's Tokio runtime carries
+streams, timers, asynchronous permit waits and every session's detached
+tasks. The scheduler carries the caller's context onto shared workers.
+
+- Interactive work (completion, hover, definition and short script
+  exploration) submits directly to the shared pool without a permit.
+- Batch work (finite checks and workspace-dependent scripts) acquires
+  one of `J` batch permits before dispatch. A check's coordinator counts
+  toward the call's jobs limit. Parallel driver passes take available
+  additional permits without waiting, up to that limit less the
+  coordinator. The coordinator participates in the pass, which runs
+  serially when no additional permit is available.
+- Background requests, indexing, classpath prefetch, diagnostic batches,
+  eviction and compaction share `max(1, min(J - 1, 8))` background
+  permits. The LSP snapshot rules and diagnostic-worker reserve are in
+  `SPC-0260`. Optional prefetch skips additional workers when no permit
+  is available.
+
+The sum of batch and background permits is smaller than the worker
+count, reserving capacity for interactive work across all workspaces.
+Permits wait asynchronously before worker dispatch and remain held until
+work exits, including cancellation or unwind. Checks acquire the root
+lock before the batch permit. Eviction and GC acquire each root lock
+asynchronously before its background permit, with GC admitting one root
+at a time. Calls waiting for admission hold neither a worker nor a
+cloned database snapshot. Session tasks are canceled when their session
+ends, and queued or active work releases its resources on exit. Workers
+return free allocator pages when their work finishes.
+
 ## Administration
 
 The authenticated local channel accepts a `daemon` request with a typed
@@ -522,27 +570,29 @@ episode. Each canonical root appears once, including when a finite
 command uses its editor endpoint. Unmeasured metrics are unavailable.
 Inspection does not wait for an active session lock.
 
-Eviction clears the retained command state under its session lock and
-removes the map entry when no editor is attached and no other callers
-hold it. Queued command-only calls use the same slot and bootstrap fresh
-state. GC sweeps the retained command databases under their session
-locks, flushes pending stub cache writes, clears the process-wide
-decoded stub memo, compacts open stores according to SPC-0175 and purges
-free allocator pages. A stop request ends open-ended LSP, MCP, and watch
-calls and lets admitted finite calls finish. An established LSP bridge
-receives a reconnect outcome from the drain and recovers its editor
-session. During the drain the listener continues accepting, answering
-administration requests and refusing new analysis calls with an
-unstarted outcome. It asks a reconnecting editor to wait for the drain
-using a reconnect outcome. If a connection closes before the first
-progress message, the client treats the call as unstarted and uses the
-standalone path. After calls drain, the daemon flushes the stub cache
-while continuing to accept clients and closes the listener under the
-startup lock when no calls remain. Foreground start binds under the
-startup lock and keeps the engine attached with diagnostic logs on
-stderr. Terminal interrupts request the same graceful shutdown. GC
-attempts every open store, purges free memory, and reports any
-maintenance failures.
+Eviction and GC take each root's admission lock before acquiring a
+background permit. Eviction clears the retained command state under its
+session lock and removes the map entry when no editor is attached and no
+other callers hold it. Queued command-only calls use the same slot and
+bootstrap fresh state. GC sweeps the retained command databases under
+their session locks, flushes pending stub cache writes, clears the
+process-wide decoded stub memo, compacts open stores according to
+SPC-0175 and purges free allocator pages. GC and eviction also request a
+heap purge on every fixed analysis worker. A stop request ends
+open-ended LSP, MCP, and watch calls and lets admitted finite calls
+finish. An established LSP bridge receives a reconnect outcome from the
+drain and recovers its editor session. During the drain the listener
+continues accepting, answering administration requests and refusing new
+analysis calls with an unstarted outcome. It asks a reconnecting editor
+to wait for the drain using a reconnect outcome. If a connection closes
+before the first progress message, the client treats the call as
+unstarted and uses the standalone path. After calls drain, the daemon
+flushes the stub cache while continuing to accept clients and closes the
+listener under the startup lock when no calls remain. Foreground start
+binds under the startup lock and keeps the engine attached with
+diagnostic logs on stderr. Terminal interrupts request the same graceful
+shutdown. GC attempts every open store, purges free memory, and reports
+any maintenance failures.
 
 `vlie daemon logs` reads the log itself and starts no daemon. It takes
 the path from a running daemon, as the operating system spells it, and

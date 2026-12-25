@@ -407,7 +407,7 @@ fn schedule(state: &mut ServerState) {
     let generation = state.delivery.generation;
     state.delivery.debounce = generation;
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         tokio::time::sleep(DEBOUNCE).await;
         let _ = client.emit(DebounceElapsed(generation));
     });

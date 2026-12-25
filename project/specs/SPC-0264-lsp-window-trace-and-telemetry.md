@@ -89,23 +89,24 @@ progress from a lost daemon connection before replaying the editor state
   several sessions in one process (`SPC-0755`). Each session has a
   `Scope`, which carries the session's stderr and is the context
   (`vlie_common::context`) of the threads that work for it. Work that a
-  session hands to another thread takes the context along: its runtime's
-  threads, executor jobs, the analysis pool's workers, the classpath
-  prefetch, the workspace scanner, and the disk batcher. An event raised
-  in a scope reaches the session of that scope alone. An event raised
-  outside every scope belongs to no session's work, as one of the stub
-  cache writer the sessions share, so it goes to the process's stderr,
-  which is the daemon's log, and to no scoped session. A fault found
-  once for all sessions, an archive that can't be read, is reported once
-  to each session whose classpath names it. A process that serves one
-  session uses no scope, so every event is that session's. The daemon's
-  own events (target `vlied::daemon`) and its records
-  (`vlied::daemon::record`, SPC-0755) go to its log and to no session,
-  and the log leaves out the event of a panic outside every scope. A
-  finite check uses `Scope::for_command`, which routes filtered events
-  and mandatory plain driver error records to its stderr and preserves
-  the explicit CLI warning and status reports. A finite workspace turn
-  on the editor main loop enters the command's context for its duration.
+  session hands to another thread takes the context along: each poll of
+  a session task on the shared runtime, executor jobs, the analysis
+  pool's workers, the classpath prefetch, the workspace scanner, and the
+  disk batcher. An event raised in a scope reaches the session of that
+  scope alone. An event raised outside every scope belongs to no
+  session's work, as one of the stub cache writer the sessions share, so
+  it goes to the process's stderr, which is the daemon's log, and to no
+  scoped session. A fault found once for all sessions, an archive that
+  can't be read, is reported once to each session whose classpath names
+  it. A process that serves one session uses no scope, so every event is
+  that session's. The daemon's own events (target `vlied::daemon`) and
+  its records (`vlied::daemon::record`, SPC-0755) go to its log and to
+  no session, and the log leaves out the event of a panic outside every
+  scope. A finite check or script uses `Scope::for_command`, which
+  routes filtered events and mandatory plain driver error records to its
+  stderr and preserves the explicit CLI warning and status reports. A
+  finite workspace turn on the editor main loop enters the command's
+  context for its duration.
 - **Stderr log (`crates/vlied/src/logging.rs::init`, `REQ-9955`)**: The
   engine installs one subscriber before dispatch. For LSP and daemon
   modes it attaches `ClientLog`; the subscriber writes plain, non-ANSI

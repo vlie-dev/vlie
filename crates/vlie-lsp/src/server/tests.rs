@@ -66,6 +66,10 @@ async fn initialization_options_match_the_handler() {
         let result = state.initialize(&params).unwrap();
         let experimental = result.capabilities.experimental.unwrap();
         assert_eq!(
+            experimental["vlie"]["protocol"],
+            json!(crate::protocol::EDITOR_PROTOCOL)
+        );
+        assert_eq!(
             experimental["vlie"]["initializationOptions"],
             json!(["jobs", "telemetry", "trusted"])
         );
@@ -76,7 +80,7 @@ async fn initialization_options_match_the_handler() {
             } else {
                 vlie_analysis::Jobs::pool(jobs)
             };
-            assert_eq!(state.analysis_jobs(), expected);
+            // The pool is fixed; this is the session's diagnostic job limit.
             assert_eq!(crate::delivery::analysis_jobs(&state), expected);
         }
         assert_eq!(state.window.telemetry_enabled(), telemetry);

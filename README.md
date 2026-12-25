@@ -217,6 +217,11 @@ refreshes editor results. It exits with an error after three failed
 reconnects within a minute. Status counts admitted editor reconnects.
 Inspection never starts a daemon.
 
+The daemon shares a bounded analysis pool across its workspaces and
+reserves workers for interactive editor queries while batch checks and
+background indexing run. A check's `--jobs` setting caps its share of
+that pool.
+
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it
 and run the verification with the signer named in the notes

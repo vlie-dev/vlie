@@ -19,6 +19,7 @@
 //! | Disk command turns restore unsaved editor inputs even on failure. | concurrency or cancellation | REQ-0767 | `session::tests::disk_turn_restores_unsaved_inputs_after_failure` |
 //! | Canonical paths share a usage collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_share_a_permit_for_canonical_workspace_roots` |
 //! | A second process waits for a held workspace collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_wait_for_the_same_workspace_across_processes` |
+//! | Interactive requests answer while shared background permits are occupied by snapshot and disk jobs. | concurrency or cancellation | REQ-1300 | `priority::tests::interactive_requests_answer_while_jobs_and_a_disk_job_run` |
 //! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `delivery::tests::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
 //! | A slow parse in warm-up or declaration hashing stays capped on a subsequent pull. | incremental recomputation | REQ-8742 | `delivery::tests::pull_after_slow_warm_keeps_syntax_cap` |
 //! | A shutdown flush waits for pending membership discovery before taking its snapshot. | concurrency or cancellation | REQ-9895 | `executor::reruns::tests::a_shutdown_flush_waits_for_membership_discovery` |
@@ -184,14 +185,11 @@ pub async fn serve_with(
     output: impl AsyncWrite + Unpin,
     configure: impl FnOnce(&mut ServerState),
 ) -> Result<i32, ServerError> {
-    serve_with_priority(
-        input,
-        output,
-        PriorityLayer::for_this_machine(),
-        |router| configure(router.state_mut()),
-        None,
-    )
-    .await
+    let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
+    let scheduler = priority::scheduler(vlie_analysis::Jobs::pool(
+        jobs.threads().min(vlie_analysis::Jobs::auto().threads()),
+    ))?;
+    serve_scheduled(input, output, &scheduler, configure, None).await
 }
 
 /// [`serve`], with `priority` configuring the background request pool and
@@ -239,14 +237,32 @@ pub async fn serve_with_trust_config_dir(
     output: impl AsyncWrite + Unpin,
     trust_config_dir: Option<std::path::PathBuf>,
 ) -> Result<i32, ServerError> {
-    serve_with_priority(
-        input,
-        output,
-        PriorityLayer::for_this_machine(),
-        |_| {},
-        trust_config_dir,
-    )
-    .await
+    let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
+    let scheduler = priority::scheduler(vlie_analysis::Jobs::pool(
+        jobs.threads().min(vlie_analysis::Jobs::auto().threads()),
+    ))?;
+    serve_scheduled(input, output, &scheduler, |_| {}, trust_config_dir).await
+}
+
+async fn serve_scheduled(
+    input: impl AsyncBufRead + Unpin,
+    output: impl AsyncWrite + Unpin,
+    scheduler: &vlie_common::scheduler::Scheduler,
+    configure: impl FnOnce(&mut ServerState),
+    trust_config_dir: Option<std::path::PathBuf>,
+) -> Result<i32, ServerError> {
+    scheduler
+        .scope(
+            vlie_common::scheduler::Lane::Interactive,
+            vlie_common::context::scope_tasks(serve_with_priority(
+                input,
+                output,
+                PriorityLayer::shared(scheduler),
+                |router| configure(router.state_mut()),
+                trust_config_dir,
+            )),
+        )
+        .await
 }
 
 /// Serve one session over this process's stdin and stdout.
@@ -271,7 +287,7 @@ pub fn serve_stdio() -> Result<i32, ServerError> {
 }
 
 /// Serve one of a process's sessions over `input` and `output` on the calling
-/// thread and a runtime of its own, whose threads work in `scope`.
+/// thread, with the daemon's shared runtime and scheduler.
 ///
 /// Returns `None` when `stopped` completes first, which drops the session
 /// where it stands, as an interrupt ends a server that owns its process. The
@@ -285,20 +301,33 @@ pub fn serve_scoped(
     input: impl tokio::io::AsyncRead + Unpin,
     output: impl tokio::io::AsyncWrite + Unpin,
     scope: &logging::Scope,
+    scheduler: &vlie_common::scheduler::Scheduler,
+    runtime: &tokio::runtime::Handle,
     stopped: impl Future<Output = ()>,
     configure: impl FnOnce(&mut ServerState),
 ) -> Result<Option<i32>, ServerError> {
     let _entered = scope.context().enter();
-    let context = scope.context();
-    let runtime = session_runtime()
-        // The threads end with the runtime, so they never leave the scope.
-        .on_thread_start(move || vlie_common::context::adopt(Some(context.clone())))
-        .build()?;
-    let served = run_session(runtime, async {
+    let served = runtime.block_on(async {
         let input = futures::io::BufReader::new(input.compat());
         tokio::select! {
-            served = serve_with(input, output.compat_write(), configure) => served.map(Some),
+            served = serve_scheduled(input, output.compat_write(), scheduler, configure, None) => served.map(Some),
             () = stopped => Ok(None),
+        }
+    });
+    // Cache writes belong to the daemon after the session ends. Flush on
+    // background admission without keeping the departing client's pipe open.
+    let scheduler = scheduler.clone();
+    runtime.spawn(async move {
+        let (pool, _) = scheduler.background();
+        if let Ok(permit) = pool.acquire_owned().await {
+            drop(
+                scheduler
+                    .submit(vlie_common::scheduler::Lane::Background, move || {
+                        let _permit = permit;
+                        vlie_stubs::flush_stub_cache();
+                    })
+                    .await,
+            );
         }
     });
     // The process goes on without the session's memory.
@@ -322,9 +351,9 @@ fn session_runtime() -> tokio::runtime::Builder {
 /// Run `session` to its end on `runtime`.
 fn run_session<T>(runtime: tokio::runtime::Runtime, session: impl Future<Output = T>) -> T {
     let served = runtime.block_on(session);
-    // This runtime holds the transport, the timers and the requests to the
-    // client; indexing, syncs and requests' analysis run on the executor's
-    // own runtime. The session is over, so whatever still waits here is
+    // This runtime holds the transport, timers and requests to the client.
+    // Analysis runs on the private scheduler. The session is over, so
+    // whatever still waits here is
     // dropped at once rather than waited for (REQ-9959).
     runtime.shutdown_background();
     // The next session starts from the stubs this one parsed (REQ-3114).

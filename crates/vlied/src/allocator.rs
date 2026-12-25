@@ -21,9 +21,9 @@ static GLOBAL: CountingAlloc = CountingAlloc(mimalloc::MiMalloc);
 /// `mi_collect` reaches the calling thread's heap and the segments the heaps
 /// of exited threads abandoned, not the free pages a live thread's heap
 /// keeps, and `mimalloc` has no call that collects another thread's heap. The
-/// language server's analysis threads exit after a second idle, before its
-/// soft flush calls this, so the pages they freed are abandoned by then; a
-/// thread still alive keeps its free pages until it collects or exits.
+/// shared analysis scheduler calls this on its workers when work ends,
+/// and maintenance and idle flushes request a purge on every worker and
+/// on the coordinating thread.
 pub(crate) fn purge() {
     // SAFETY: `mi_collect` takes no pointer and only walks `mimalloc`'s own
     // heaps, which is safe from any thread at any time.

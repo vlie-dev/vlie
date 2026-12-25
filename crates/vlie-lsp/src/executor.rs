@@ -55,12 +55,12 @@ use std::sync::Arc;
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{Request, Uri};
 use tokio::sync::OwnedSemaphorePermit;
-use vlie_common::context;
 use vlie_salsa::VlieDatabase;
 
 pub use self::jobs::Jobs;
 pub(crate) use self::jobs::{
-    on_each_job, on_job, on_job_if, spawn_disk_job, spawn_job, spawn_prepared, spawn_resuming_job,
+    on_each_job, on_job, on_job_if, spawn_disk_job, spawn_external_job, spawn_job, spawn_prepared,
+    spawn_resuming_job,
 };
 pub use self::reruns::register;
 pub(crate) use self::reruns::{
@@ -176,85 +176,20 @@ pub(crate) enum Run<T> {
 const PROPAGATED: &str = "failed on a panic Salsa propagated from a query that panicked \
      earlier in this revision; the server log holds the first panic";
 
-/// How long an idle analysis thread lives before it exits.
-///
-/// Shorter than the 2 seconds before the soft flush (ADR-0871), because the
-/// allocator's purge runs on the main loop and frees what that thread's heap
-/// and the heaps of threads that exited hold, never the free pages another
-/// live thread's heap keeps: an analysis thread that has exited by then gave
-/// its heap up, so the purge reaches it. Tokio's default of 10 seconds kept
-/// every analysis thread's heap out of the purge's reach.
-const ANALYSIS_KEEP_ALIVE: std::time::Duration = std::time::Duration::from_secs(1);
-
-/// Analysis threads per job: one for the background request or job a job
-/// slot runs, and one for an interactive request beside it, because the
-/// priority layer keeps interactive requests out of the background pool.
-const THREADS_PER_JOB: usize = 2;
-
-/// The fewest analysis threads the runtime keeps, so a one-job machine
-/// still answers a hover while a background job and a diagnostic pull run.
-const MIN_ANALYSIS_THREADS: usize = 4;
-
-/// How many blocking analysis threads the runtime may hold at once for
-/// `jobs`: [`THREADS_PER_JOB`] per job and at least
-/// [`MIN_ANALYSIS_THREADS`]. Work past the cap queues for a free thread,
-/// so a burst of requests never grows the process by one enlarged analysis
-/// stack each, as tokio's default of 512 threads let it.
-pub(crate) fn analysis_thread_cap(jobs: vlie_analysis::Jobs) -> usize {
-    jobs.threads()
-        .saturating_mul(THREADS_PER_JOB)
-        .max(MIN_ANALYSIS_THREADS)
-}
-
-/// The server's analysis runtime and its thread cap, once
-/// [`start_analysis_runtime`] built it, or why it couldn't be built.
-static ANALYSIS: std::sync::OnceLock<Result<AnalysisRuntime, String>> = std::sync::OnceLock::new();
-
-/// The analysis runtime with the thread cap it was built with.
-struct AnalysisRuntime {
-    runtime: tokio::runtime::Runtime,
-    threads: usize,
-}
-
-/// The server's analysis runtime, built at the default cap when no session
-/// started it first, or why it couldn't be built.
-fn analysis_runtime() -> Result<&'static tokio::runtime::Runtime, String> {
-    ANALYSIS
-        .get_or_init(|| build_analysis_runtime(analysis_thread_cap(vlie_analysis::Jobs::auto())))
-        .as_ref()
-        .map(|analysis| &analysis.runtime)
-        .map_err(Clone::clone)
-}
-
-/// Build an analysis runtime holding at most `threads` blocking threads.
-fn build_analysis_runtime(threads: usize) -> Result<AnalysisRuntime, String> {
-    tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(1)
-        .max_blocking_threads(threads)
-        .thread_name("vlie-analysis")
-        .thread_stack_size(vlie_common::depth::stack_size())
-        .thread_keep_alive(ANALYSIS_KEEP_ALIVE)
-        .build()
-        .map(|runtime| AnalysisRuntime { runtime, threads })
-        .map_err(|e| format!("the analysis runtime didn't start: {e}"))
-}
-
-/// Build the analysis runtime with [`analysis_thread_cap`]'s cap for
-/// `jobs`, so a server that can't start one fails at `initialize`, not at
-/// its first request, and return the cap in force.
-///
-/// The runtime belongs to the process, so the first session's `jobs` sets
-/// the cap and a later session in the same process shares it.
-///
-/// # Errors
-///
-/// Returns the error that building the runtime gave.
-pub(crate) fn start_analysis_runtime(jobs: vlie_analysis::Jobs) -> std::io::Result<usize> {
-    ANALYSIS
-        .get_or_init(|| build_analysis_runtime(analysis_thread_cap(jobs)))
-        .as_ref()
-        .map(|analysis| analysis.threads)
-        .map_err(|e| std::io::Error::other(e.clone()))
+/// Direct routers also use fixed analysis workers. Served sessions always
+/// have their process scheduler bound by the main loop.
+pub(crate) fn analysis_scheduler() -> Result<vlie_common::scheduler::Scheduler, String> {
+    use vlie_common::scheduler::Scheduler;
+    if let Some((scheduler, _)) = Scheduler::current() {
+        return Ok(scheduler);
+    }
+    static DIRECT: std::sync::OnceLock<Result<Scheduler, String>> = std::sync::OnceLock::new();
+    DIRECT
+        .get_or_init(|| {
+            crate::priority::scheduler(vlie_analysis::Jobs::auto())
+                .map_err(|error| error.to_string())
+        })
+        .clone()
 }
 
 /// Prepare work from `state` and start it on a snapshot of its revision.
@@ -326,18 +261,19 @@ where
     T: Send + 'static,
     W: Work<Output = T>,
 {
-    match analysis_runtime() {
-        Ok(runtime) => start_on(runtime, snapshot, work, guard, lease),
+    if lease.is_cancelled() {
+        return Box::pin(std::future::ready(Run::Cancelled));
+    }
+    match analysis_scheduler() {
+        Ok(scheduler) => start_on(&scheduler, snapshot, work, guard, lease),
         Err(message) => Box::pin(std::future::ready(Run::Panicked(message))),
     }
 }
 
-/// [`start`] on `runtime`'s blocking threads. The snapshot waits for a
-/// thread in a claim `guard` or the lease's cancellation can drop it from
-/// (REQ-8796, REQ-1355), and the thread holds the lease's permit until the
-/// work exits (REQ-1300).
+/// Hand the claim to the shared scheduler; cancellation may drop its
+/// snapshot before a worker takes it (REQ-8796, REQ-1355).
 pub(crate) fn start_on<T, W>(
-    runtime: &tokio::runtime::Runtime,
+    scheduler: &vlie_common::scheduler::Scheduler,
     snapshot: VlieDatabase,
     work: W,
     guard: &mut SnapshotGuard,
@@ -348,15 +284,39 @@ where
     W: Work<Output = T>,
 {
     if lease.is_cancelled() {
-        drop(snapshot);
         return Box::pin(std::future::ready(Run::Cancelled));
     }
+    let lane = if lease.holds_permit() {
+        vlie_common::scheduler::Lane::Background
+    } else {
+        vlie_common::scheduler::Lane::Interactive
+    };
+    let task = scheduler.submit(lane, claimed_work(snapshot, work, guard, lease));
+    Box::pin(async move {
+        match task.await {
+            Ok(Ok(run)) => run,
+            Ok(Err(payload)) => Run::Panicked(crate::panic_message(&*payload)),
+            Err(error) => Run::Panicked(error.to_string()),
+        }
+    })
+}
+
+fn claimed_work<T, W>(
+    snapshot: VlieDatabase,
+    work: W,
+    guard: &mut SnapshotGuard,
+    lease: Lease,
+) -> impl FnOnce() -> Run<T> + Send + 'static
+where
+    T: Send + 'static,
+    W: Work<Output = T>,
+{
     let claim = guard.hand_off(snapshot);
     if let Some(cancel) = &lease.cancel {
         cancel.track_claim(claim.slot());
     }
     // The analysis threads serve every session of the process.
-    let task = runtime.spawn_blocking(context::carry(move || {
+    move || {
         // The whole lease, its permit included, moves to this thread and
         // drops only once the work exits, so a request whose future the
         // client dropped still counts against the background budget.
@@ -371,8 +331,7 @@ where
             return Run::Cancelled;
         }
         work.run(snapshot, &lease)
-    }));
-    Box::pin(async move { task.await.unwrap_or_else(|e| Run::Panicked(e.to_string())) })
+    }
 }
 
 /// What a run that unwound with `payload` ended as. Salsa's
@@ -674,34 +633,41 @@ pub(crate) mod tests {
 
     use crate::guard::{MAX_OUTSTANDING_SNAPSHOTS, Update};
 
-    /// The analysis runtime holds two threads per job and at least four,
-    /// never tokio's default of 512 (SPC-0130).
+    /// The shared pool holds two threads per job and at least four.
     #[test]
     fn the_analysis_thread_cap_follows_the_jobs() {
-        assert_eq!(analysis_thread_cap(vlie_analysis::Jobs::Serial), 4);
-        assert_eq!(analysis_thread_cap(vlie_analysis::Jobs::pool(2)), 4);
-        assert_eq!(analysis_thread_cap(vlie_analysis::Jobs::pool(6)), 12);
-        let auto = analysis_thread_cap(vlie_analysis::Jobs::auto());
-        assert!(auto < 512, "{auto}");
+        for (jobs, threads) in [(1, 4), (2, 4), (6, 12)] {
+            let scheduler = crate::priority::scheduler(vlie_analysis::Jobs::pool(jobs)).unwrap();
+            assert_eq!(scheduler.threads(), threads);
+        }
     }
 
-    /// A runtime whose one blocking thread is busy until the returned
-    /// sender sends, so a run started on it waits in the queue until then.
-    pub(crate) fn occupied() -> (tokio::runtime::Runtime, mpsc::Sender<()>) {
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .max_blocking_threads(1)
-            .thread_stack_size(vlie_common::depth::stack_size())
-            .build()
-            .unwrap();
+    /// Occupy every analysis worker so a submitted claim stays queued.
+    pub(crate) fn occupied() -> (vlie_common::scheduler::Scheduler, mpsc::Sender<()>) {
+        use vlie_common::scheduler::{Lane, Scheduler};
+        let scheduler = Scheduler::new(1, 1).unwrap();
+        let barrier = Arc::new(std::sync::Barrier::new(scheduler.threads()));
         let (entered, wait_entered) = mpsc::channel();
         let (release, wait_release) = mpsc::channel::<()>();
-        runtime.spawn_blocking(move || {
-            let _ = entered.send(());
+        let first = entered.clone();
+        let first_barrier = barrier.clone();
+        drop(scheduler.submit(Lane::Interactive, move || {
+            let _ = first.send(());
             let _ = wait_release.recv();
-        });
-        wait_entered.recv().unwrap();
-        (runtime, release)
+            first_barrier.wait();
+        }));
+        for _ in 1..scheduler.threads() {
+            let entered = entered.clone();
+            let barrier = barrier.clone();
+            drop(scheduler.submit(Lane::Interactive, move || {
+                let _ = entered.send(());
+                barrier.wait();
+            }));
+        }
+        for _ in 0..scheduler.threads() {
+            wait_entered.recv().unwrap();
+        }
+        (scheduler, release)
     }
 
     /// `db` holding `file` with `text`.
@@ -768,7 +734,7 @@ pub(crate) mod tests {
         let _ = release.send(());
         assert!(matches!(run.await, Run::Cancelled));
         assert!(!ran.load(Ordering::SeqCst), "the shed run ran");
-        runtime.shutdown_background();
+        drop(runtime);
     }
 
     /// A reload cancels work on the old database before it reassigns file
@@ -924,6 +890,6 @@ pub(crate) mod tests {
             !ran.load(Ordering::SeqCst),
             "superseded queued run must not execute its worker"
         );
-        runtime.shutdown_background();
+        drop(runtime);
     }
 }

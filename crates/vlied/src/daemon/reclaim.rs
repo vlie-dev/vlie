@@ -36,12 +36,14 @@ impl DaemonHost {
     /// degrade more. A session whose call holds it is left alone, and so is
     /// one a call used since it was chosen.
     pub(super) fn reclaim(&self, now: Instant, budget: Option<u64>, rss: impl Fn() -> Option<u64>) {
-        self.degrade(
+        if self.degrade(
             &self.least_recently_used(),
             now,
             || budget.is_some_and(|budget| rss().is_some_and(|rss| rss > budget)),
             vlie_stubs::evict_cold_stub_archives,
-        );
+        ) {
+            self.scheduler.purge_workers();
+        }
     }
 
     /// The command sessions, least recently used first. Each time is read
@@ -68,7 +70,7 @@ impl DaemonHost {
         now: Instant,
         over: impl Fn() -> bool,
         evict: impl Fn(Duration) -> usize,
-    ) {
+    ) -> bool {
         let mut freed = false;
         for Candidate { slot, last_used } in candidates {
             slot.measure();
@@ -88,14 +90,15 @@ impl DaemonHost {
             for editor in self.editors() {
                 editor.budget_held();
             }
-            return;
+            return freed;
         }
         // Sweep, one session at a time, until the budget holds.
         for Candidate { slot, last_used } in candidates {
             if slot.sweep(*last_used) {
+                freed = true;
                 vlie_common::memory::purge();
                 if !over() {
-                    return;
+                    return true;
                 }
             }
         }
@@ -107,18 +110,24 @@ impl DaemonHost {
         }
         for Candidate { slot, last_used } in candidates {
             if slot.hibernate(*last_used) {
+                freed = true;
                 tracing::info!(target: DAEMON_TARGET, "a session was hibernated to stay within the memory budget");
                 vlie_common::memory::purge();
                 if !over() {
-                    return;
+                    return true;
                 }
             }
         }
-        // With a session still awake, the archives in use stay.
-        let awake = !editors.is_empty() || self.slots().iter().any(|slot| slot.is_awake());
+        // Semantic scripts hold batch admission but have no retained root slot.
+        // With a database still awake, the archives in use stay.
+        let awake = self.scheduler.batch_busy()
+            || !editors.is_empty()
+            || self.slots().iter().any(|slot| slot.is_awake());
         if !awake && evict(Duration::ZERO) > 0 {
+            freed = true;
             vlie_common::memory::purge();
         }
+        freed
     }
 }
 
@@ -138,12 +147,34 @@ pub(super) async fn run(host: Arc<DaemonHost>, budget: Option<u64>, period: Dura
         } else {
             budget
         };
-        let host = Arc::clone(&host);
-        let reclaimed = tokio::task::spawn_blocking(move || {
-            host.reclaim(Instant::now(), budget, vlie_common::memory::current_rss);
+        let (pool, _) = host.scheduler.background();
+        let Ok(permit) = pool.acquire_owned().await else {
+            return;
+        };
+        let reclaiming = Arc::clone(&host);
+        let reclaimed =
+            host.scheduler
+                .submit(vlie_common::scheduler::Lane::Background, move || {
+                    let _permit = permit;
+                    reclaiming.reclaim(Instant::now(), budget, vlie_common::memory::current_rss);
+                });
+        match reclaimed.await {
+            Ok(Ok(())) => {}
+            Ok(Err(_)) => tracing::warn!(target: DAEMON_TARGET, "memory reclamation panicked"),
+            Err(error) => tracing::warn!(target: DAEMON_TARGET, "memory wasn't reclaimed: {error}"),
+        }
+        // A request sent during reclamation may have found every background
+        // permit occupied. Wake pending editors again once ours is free,
+        // unless reclaiming memory brought us back within the budget.
+        let over = budget.is_some_and(|budget| {
+            vlie_common::memory::current_rss().is_some_and(|rss| rss > budget)
         });
-        if let Err(error) = reclaimed.await {
-            tracing::warn!(target: DAEMON_TARGET, "memory wasn't reclaimed: {error}");
+        for editor in host.editors() {
+            if !over {
+                editor.budget_held();
+            } else if editor.relief_pending() {
+                editor.request_relief();
+            }
         }
     }
 }
@@ -206,7 +237,7 @@ mod tests {
 
     #[test]
     fn past_the_budget_the_least_recently_used_session_is_hibernated_first() {
-        let host = DaemonHost::of_this_process(None);
+        let host = DaemonHost::of_this_process(None).unwrap();
         let sessions = workspaces(&host);
         let [(old_dir, old), (new_dir, new)] = &sessions[..] else {
             unreachable!()
@@ -231,7 +262,7 @@ mod tests {
 
     #[test]
     fn an_idle_session_is_swept_and_later_hibernated() {
-        let host = DaemonHost::of_this_process(None);
+        let host = DaemonHost::of_this_process(None).unwrap();
         let sessions = workspaces(&host);
         let (dir, slot) = &sessions[0];
         check(slot, dir.path());
@@ -249,7 +280,7 @@ mod tests {
 
     #[test]
     fn a_session_a_call_holds_is_left_alone() {
-        let host = DaemonHost::of_this_process(None);
+        let host = DaemonHost::of_this_process(None).unwrap();
         let sessions = workspaces(&host);
         let (dir, slot) = &sessions[0];
         check(slot, dir.path());
@@ -258,13 +289,18 @@ mod tests {
         })
         .unwrap();
         assert!(!slot.is_hibernated());
+
+        // A call waiting for batch admission already owns this root.
+        let _admitted = slot.admission.try_lock().unwrap();
+        host.reclaim(Instant::now() + IDLE_STAGE * 2, Some(0), || Some(1));
+        assert!(!slot.is_swept() && !slot.is_hibernated());
     }
 
     /// A call that ends after its session was chosen keeps it from being
     /// degraded as idle.
     #[test]
     fn a_session_used_since_it_was_chosen_is_left_alone() {
-        let host = DaemonHost::of_this_process(None);
+        let host = DaemonHost::of_this_process(None).unwrap();
         let sessions = workspaces(&host);
         let (dir, slot) = &sessions[0];
         check(slot, dir.path());
@@ -279,7 +315,7 @@ mod tests {
     /// A call that ends between two stages takes its session out of them.
     #[test]
     fn a_call_during_a_reclaim_keeps_its_session() {
-        let host = DaemonHost::of_this_process(None);
+        let host = DaemonHost::of_this_process(None).unwrap();
         let sessions = workspaces(&host);
         let [(old_dir, old), (new_dir, new)] = &sessions[..] else {
             unreachable!()
@@ -300,7 +336,7 @@ mod tests {
 
     #[test]
     fn every_archive_goes_only_when_no_session_is_awake() {
-        let host = DaemonHost::of_this_process(None);
+        let host = DaemonHost::of_this_process(None).unwrap();
         let sessions = workspaces(&host);
         let (dir, slot) = &sessions[0];
         check(slot, dir.path());
@@ -319,13 +355,16 @@ mod tests {
             assert_eq!(evicted(true), [IDLE_STAGE * 3]);
         })
         .unwrap();
-        assert_eq!(evicted(true), [IDLE_STAGE * 3, Duration::ZERO]);
+        let batch = host.scheduler.batch().try_acquire_owned().unwrap();
+        assert_eq!(evicted(true), [IDLE_STAGE * 3]);
         assert!(slot.is_hibernated());
+        drop(batch);
+        assert_eq!(evicted(true), [IDLE_STAGE * 3, Duration::ZERO]);
     }
 
     #[test]
     fn each_editor_is_asked_for_memory_while_the_budget_is_passed() {
-        let host = DaemonHost::of_this_process(None);
+        let host = DaemonHost::of_this_process(None).unwrap();
         let over = || host.reclaim(Instant::now(), Some(10), || Some(100));
         let first = host.lsp_link();
         over();

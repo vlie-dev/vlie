@@ -271,7 +271,7 @@ pub fn request_configuration(state: &mut ServerState) {
             .collect()
     };
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         let sections = client
             .request::<ConfigurationRequest>(ConfigurationParams { items })
             .await

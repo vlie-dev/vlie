@@ -300,7 +300,7 @@ pub fn telemetry(state: &ServerState, event: TelemetryEvent) {
 /// Open `uri` in the editor, as a command's result (REQ-9825).
 pub fn show_document(client: &Client, uri: Uri) {
     let client = client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         let shown = client
             .request::<ShowDocumentRequest>(ShowDocumentParams {
                 uri,
@@ -353,7 +353,7 @@ pub(crate) fn ask_to_first_sync(state: &ServerState, root: PathBuf) {
 /// when the user picks `Sync`.
 fn prompt_sync<E: Send + 'static>(state: &ServerState, message: String, accepted: E) {
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         let answer = client
             .request::<ShowMessageRequest>(ShowMessageRequestParams {
                 kind: MessageType::Info,
@@ -471,7 +471,7 @@ pub fn start_progress<W: Send + 'static>(state: &mut ServerState, title: &str, w
         .insert(name.clone(), cancelled.clone());
     let token = ProgressToken::String(name);
     let title = title.to_owned();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         let created = client
             .request::<WorkDoneProgressCreateRequest>(WorkDoneProgressCreateParams {
                 token: token.clone(),
