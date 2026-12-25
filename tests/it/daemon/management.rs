@@ -8,6 +8,39 @@ use std::process::Stdio;
 use super::{Home, check, eventually, is_running};
 
 #[test]
+fn version_reports_daemon_state_without_starting_one() {
+    let home = Home::new();
+    let version = |remote: bool| {
+        let mut command = home.vlie();
+        if remote {
+            command.env("VLIE_DAEMON_ADDR", "example.invalid:1234");
+        }
+        let output = command.args(["version", "--json"]).output().unwrap();
+        assert!(output.status.success());
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    assert_eq!(version(false)["daemon_state"], "none");
+    assert_eq!(version(true)["daemon_state"], "remote");
+    assert!(home.daemons().is_empty());
+    assert!(
+        home.vlie()
+            .args(["daemon", "start"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(version(false)["daemon_state"], "local");
+    assert_eq!(version(true)["daemon_state"], "remote");
+    assert!(
+        home.vlie()
+            .args(["daemon", "stop"])
+            .status()
+            .unwrap()
+            .success()
+    );
+}
+
+#[test]
 fn daemon_management_lifecycle() {
     let home = Home::new();
     let command = |args: &[&str]| {

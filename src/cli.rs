@@ -524,8 +524,9 @@ fn validate(cli: &Cli) -> Result<(), &'static str> {
 }
 
 /// Prints `vlie <version>`, or the JSON object with the version and the
-/// `build_id` when `json` is set (`REQ-9962`).
-pub fn print_version(json: bool) {
+/// build identity, sibling protocol, features and daemon state when `json` is set
+/// (`REQ-9962`, `REQ-3681`).
+pub fn print_version(json: bool, editor_features: Option<&serde_json::Value>, daemon_state: &str) {
     let mut stdout = std::io::stdout().lock();
     // A reader that closed the pipe wants no more output, and no panic.
     let _ = if json {
@@ -533,6 +534,9 @@ pub fn print_version(json: bool) {
             "name": "vlie",
             "version": crate::version(),
             "build_id": crate::BUILD_ID,
+            "editor_protocol": editor_features.and_then(|features| features.get("protocol")),
+            "editor_features": editor_features,
+            "daemon_state": daemon_state,
         });
         writeln!(stdout, "{payload}")
     } else {

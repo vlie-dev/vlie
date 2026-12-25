@@ -2,7 +2,7 @@
 id: SPC-0880
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-6951,
@@ -12,7 +12,7 @@ states:
     REQ-9988,
     REQ-9972,
     REQ-9967,
-    REQ-9968,
+    REQ-3681,
     REQ-6063,
     REQ-6064,
     REQ-9970,
@@ -35,10 +35,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                                                                     |
-| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `crates/vlied/src/main.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/editors.yml`, `.github/workflows/editor-*.yml`, and `.github/workflows/grammars.yml`. |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                                                                                    |
+| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `protocol.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `crates/vlied/src/main.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/editors.yml`, `.github/workflows/editor-*.yml`, and `.github/workflows/grammars.yml`. |
 
 ## Scope
 
@@ -344,11 +344,20 @@ the nightly run and on manual dispatch.
 
 - Every plugin carries the full SemVer identity of the server release it
   ships (`REQ-9965`), verified against `serverInfo.version` and
-  `vlie version`. A plugin starting an unbundled server warns once when
-  major or minor versions differ (`REQ-9968`). The Zed extension cannot
-  run a binary, so it neither checks the version of a `vlie` on `PATH`
-  nor warns, and it cannot verify a downloaded archive's checksum
-  (`SPC-0888`).
+  `vlie version`.
+- The server exposes the Vlie client protocol under
+  `capabilities.experimental.vlie.protocol` (currently 1). Features are
+  identified by the advertised `requests`, `notifications`, `commands`,
+  `settings`, `initializationOptions`, and `uriSchemes` lists.
+  `vlie version --json` provides the local sibling's protocol, feature
+  lists and daemon state before launch. A remote server's `initialize`
+  result determines its protocol (SPC-0750, REQ-3681). The requirements
+  define the inclusive client compatibility range and feature gating
+  (REQ-9968).
+- The VS Code and coc.nvim clients warn once when an unbundled server's
+  major or minor version differs. The Zed extension cannot run a binary,
+  so it cannot check a binary on `PATH` or verify a downloaded archive's
+  checksum (SPC-0888).
 - Pre-releases carry a stage suffix and go only to a pre-release
   channel. VS Code uses a numeric manifest version and a separate
   pre-release flag. npm uses `next` for suffixed versions and `latest`

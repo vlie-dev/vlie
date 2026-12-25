@@ -455,36 +455,18 @@ impl ServerState {
                 .collect();
         }
         self.delivery.configure(self.client.filter(), self.encoding);
-        self.requested_jobs = params
-            .initialization_options
-            .as_ref()
-            .and_then(|options| options.get("jobs"))
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|jobs| usize::try_from(jobs).ok());
+        let options =
+            crate::protocol::initialization::Options::read(params.initialization_options.as_ref());
+        self.requested_jobs = options.jobs;
+        self.client_trust = options.trust;
         let jobs = self.analysis_jobs();
         let threads = crate::executor::start_analysis_runtime(jobs).map_err(|e| {
             async_lsp::ResponseError::new(async_lsp::ErrorCode::INTERNAL_ERROR, e.to_string())
         })?;
         tracing::info!(threads, "analysis runtime started");
-        let telemetry = params
-            .initialization_options
-            .as_ref()
-            .and_then(|options| options.get("telemetry"))
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        self.client_trust = match params
-            .initialization_options
-            .as_ref()
-            .and_then(|options| options.get("trusted"))
-            .and_then(serde_json::Value::as_bool)
-        {
-            Some(true) => vlie_project::TrustPolicy::ClientTrusted,
-            Some(false) => vlie_project::TrustPolicy::ClientUntrusted,
-            None => vlie_project::TrustPolicy::UserList,
-        };
         let progress = self.client.filter().negotiated().work_done_progress;
         self.window
-            .configure(params.trace.as_ref(), telemetry, progress);
+            .configure(params.trace.as_ref(), options.telemetry, progress);
 
         let mut capabilities = ServerCapabilities {
             position_encoding: Some(self.encoding.kind()),
@@ -500,7 +482,7 @@ impl ServerState {
             })),
             workspace: Some(crate::workspace::options()),
             execute_command_provider: Some(crate::commands::options()),
-            experimental: Some(crate::debug::experimental()),
+            experimental: Some(crate::protocol::experimental()),
             ..ServerCapabilities::default()
         };
         if let Some(workspace) = capabilities.workspace.as_mut() {

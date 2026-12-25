@@ -76,6 +76,7 @@ fn only_the_invocation_forms_run() {
         &[][..],
         &["check"],
         &["--build-id", "check"],
+        &["--editor-protocol", "check"],
         &["--oneshot"],
         &["--oneshot", "--verbose"],
         &["--oneshot", "--client-build-id=x"],
@@ -87,10 +88,34 @@ fn only_the_invocation_forms_run() {
         assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            "usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id\n",
+            "usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id | vlied --editor-protocol\n",
             "{args:?}"
         );
     }
+}
+
+/// REQ-3681: the inspection form reports the engine's protocol without serving.
+#[test]
+fn editor_protocol_is_an_inspection_form() {
+    let run_dir = tempfile::tempdir().unwrap();
+    let output = Command::new(vlied_path())
+        .arg("--editor-protocol")
+        .env("VLIE_DAEMON_DIR", run_dir.path())
+        .output()
+        .expect("vlied runs");
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let identity: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(identity["build_id"], build_id());
+    assert_eq!(
+        identity["editor_protocol"],
+        vlie_lsp::protocol::EDITOR_PROTOCOL
+    );
+    assert_eq!(
+        identity["editor_features"],
+        vlie_lsp::protocol::experimental()["vlie"]
+    );
+    assert!(!run_dir.path().join("vlie").exists());
 }
 
 /// REQ-0768: the engine that runs checks the client's build itself.

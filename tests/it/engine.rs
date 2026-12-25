@@ -7,8 +7,8 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// A `vlied` that answers `--build-id` with the text of `answer` beside it,
-/// and records any other command line in `ran`. A file `replacement` beside it
+/// A `vlied` that answers `--build-id` from `answer` and `--editor-protocol`
+/// from `probe`, and records other commands in `ran`. A file `replacement` beside it
 /// takes its place as soon as it has answered, as an installer running between
 /// the client's two starts of the engine would.
 const FAKE_ENGINE: &str = r#"
@@ -22,6 +22,13 @@ fn main() {
         if replacement.exists() {
             std::fs::rename(&exe, dir.join("replaced")).unwrap();
             std::fs::rename(replacement, &exe).unwrap();
+        }
+        return;
+    }
+    if args == ["--editor-protocol"] {
+        println!("{}", std::fs::read_to_string(dir.join("probe")).unwrap());
+        if dir.join("probe-failed").exists() {
+            std::process::exit(2);
         }
         return;
     }
@@ -112,7 +119,7 @@ fn assert_broken(output: &Output, reason: &str) {
 }
 
 #[test]
-fn the_pair_shares_a_build_id_and_version_reports_it() {
+fn the_pair_shares_a_build_id_and_editor_protocol() {
     let build_id = build_id();
 
     let mut version = crate::vlie_command();
@@ -120,6 +127,100 @@ fn the_pair_shares_a_build_id_and_version_reports_it() {
     let version: serde_json::Value = serde_json::from_str(&stdout_of(version)).unwrap();
 
     assert_eq!(version["build_id"], build_id.as_str());
+    let mut engine = Command::new(crate::vlied_beside(&crate::vlie_bin()));
+    engine.arg("--editor-protocol");
+    let probe: serde_json::Value = serde_json::from_str(&stdout_of(engine)).unwrap();
+    assert!(probe["editor_protocol"].as_u64().is_some());
+    assert_eq!(version["editor_protocol"], probe["editor_protocol"]);
+    assert_eq!(version["editor_features"], probe["editor_features"]);
+    assert!(version["daemon_state"].is_string());
+}
+
+/// REQ-3681: the client validates the build, protocol and every feature list.
+#[test]
+fn editor_protocol_rejects_malformed_or_mismatched_probes() {
+    use serde_json::{Value, json};
+
+    let (dir, client) = lone_client();
+    let build = build_id();
+    fake_engine(&client, &build);
+    let mut engine = Command::new(crate::vlied_beside(&crate::vlie_bin()));
+    engine.arg("--editor-protocol");
+    let valid: Value = serde_json::from_str(&stdout_of(engine)).unwrap();
+    let version = |response: &str| {
+        std::fs::write(dir.path().join("probe"), response).unwrap();
+        let mut command = crate::without_daemon(&client);
+        command.args(["version", "--json"]);
+        serde_json::from_str::<Value>(&stdout_of(command)).unwrap()
+    };
+    let assert_invalid = |response: &str| {
+        let result = version(response);
+        assert!(result["editor_protocol"].is_null(), "{response}: {result}");
+        assert!(result["editor_features"].is_null(), "{response}: {result}");
+    };
+    let result = version(&valid.to_string());
+    assert_eq!(result["editor_protocol"], valid["editor_protocol"]);
+    assert_eq!(result["editor_features"], valid["editor_features"]);
+
+    for field in ["build_id", "editor_protocol", "editor_features"] {
+        let mut missing = valid.clone();
+        missing.as_object_mut().unwrap().remove(field);
+        assert_invalid(&missing.to_string());
+    }
+    let mut missing_version = valid.clone();
+    missing_version["editor_features"]
+        .as_object_mut()
+        .unwrap()
+        .remove("protocol");
+    assert_invalid(&missing_version.to_string());
+    for (field, value) in [
+        ("build_id", json!("another build")),
+        ("editor_protocol", json!(0)),
+        ("editor_protocol", json!("1")),
+        (
+            "editor_protocol",
+            json!(valid["editor_protocol"].as_u64().unwrap() + 1),
+        ),
+        (
+            "editor_features",
+            json!({"protocol": valid["editor_protocol"]}),
+        ),
+        ("editor_features", json!(null)),
+        ("editor_features", json!([])),
+    ] {
+        let mut invalid = valid.clone();
+        invalid[field] = value;
+        assert_invalid(&invalid.to_string());
+    }
+    for key in [
+        "requests",
+        "notifications",
+        "commands",
+        "settings",
+        "initializationOptions",
+        "uriSchemes",
+    ] {
+        let mut missing = valid.clone();
+        missing["editor_features"]
+            .as_object_mut()
+            .unwrap()
+            .remove(key);
+        assert_invalid(&missing.to_string());
+        for malformed in [json!(null), json!("not a list"), json!([1]), json!([""])] {
+            let mut invalid = valid.clone();
+            invalid["editor_features"][key] = malformed;
+            assert_invalid(&invalid.to_string());
+        }
+    }
+    for protocol in [json!(0), json!(-1), json!(1.5), json!(u64::MAX)] {
+        let mut invalid = valid.clone();
+        invalid["editor_features"]["protocol"] = protocol.clone();
+        invalid["editor_protocol"] = protocol;
+        assert_invalid(&invalid.to_string());
+    }
+    assert_invalid("invalid JSON");
+    std::fs::write(dir.path().join("probe-failed"), "").unwrap();
+    assert_invalid(&valid.to_string());
 }
 
 #[test]
@@ -136,6 +237,12 @@ fn a_lone_client_reports_the_path_it_searched_and_still_answers_for_itself() {
         &output,
         &format!("the engine is missing at {}", engine.display()),
     );
+
+    let mut version = crate::without_daemon(&client);
+    version.args(["version", "--json"]);
+    let version: serde_json::Value = serde_json::from_str(&stdout_of(version)).unwrap();
+    assert!(version["editor_protocol"].is_null());
+    assert!(version["editor_features"].is_null());
 
     for args in [&["version"][..], &["--help"]] {
         let output = crate::without_daemon(&client).args(args).output().unwrap();

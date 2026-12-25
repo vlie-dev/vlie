@@ -2,7 +2,7 @@
 id: SPC-0886
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-8830, REQ-9967]
 ---
 
@@ -58,7 +58,7 @@ including any stage suffix.
   GitHub fetch and still allows installation from the bundled archive.
 - **Version mismatch**: a server from the setting or `PATH` whose major
   or minor version differs from the extension's, or that reports none,
-  is warned about once per activation and keeps running (`REQ-9968`).
+  is warned about once per activation and keeps running.
 - **Settings**: `schema/settings.schema.json` records
   `vlie lsp --settings-schema`, and `package.json` declares exactly its
   keys plus the client's own `vlie.enable`, `vlie.server.path`,

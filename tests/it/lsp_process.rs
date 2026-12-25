@@ -218,6 +218,47 @@ fn workspace() -> tempfile::TempDir {
     workspace
 }
 
+/// REQ-3681: both server paths advertise the protocol reported by the binary.
+#[test]
+fn editor_protocol_matches_version_in_daemon_and_oneshot() {
+    with_and_without_daemon(|vlie| {
+        let output = vlie().args(["version", "--json"]).output().unwrap();
+        assert!(output.status.success());
+        let version: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let mut server = Server::start(vlie);
+        let root = workspace();
+        server.send(&json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"processId": null, "rootUri": file_uri(root.path()), "capabilities": {}}
+        }));
+        let response = server.receive_until(|message| message["id"] == 1);
+        let advertised = &response["result"]["capabilities"]["experimental"]["vlie"];
+        assert!(advertised["protocol"].is_u64(), "{response}");
+        assert_eq!(advertised["protocol"], version["editor_protocol"]);
+        assert_eq!(*advertised, version["editor_features"]);
+        for list in [
+            "requests",
+            "notifications",
+            "commands",
+            "settings",
+            "initializationOptions",
+            "uriSchemes",
+        ] {
+            assert!(
+                advertised[list]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty()),
+                "{list}: {advertised}"
+            );
+        }
+        server.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
+        server.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}));
+        server.receive_until(|message| message["id"] == 2);
+        server.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+        assert_eq!(server.exit_code(), 0);
+    });
+}
+
 /// REQ-9955: under `VLIE_LOG=trace` the log goes to stderr, and stdout
 /// carries only framed protocol messages.
 #[test]

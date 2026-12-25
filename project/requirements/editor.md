@@ -1,10 +1,35 @@
 ---
 artifact: requirements
 topic: editor
-revised: 2026-12-19
+revised: 2026-12-25
 ---
 
 # Editor requirements
+
+## REQ-3681
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/conformance.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/tests/it/window.rs, crates/vlied/tests/it/main.rs,
+  tests/it/engine.rs, tests/it/daemon/management.rs,
+  tests/it/lsp_process.rs, tools/test-editor-protocol.py]
+
+The server MUST advertise an integer editor protocol version and the
+names of supported custom requests, notifications, commands, settings,
+initialization options and URI schemes in
+`capabilities.experimental.vlie`. The same contract MUST hold in daemon
+and oneshot sessions. `vlie version --json` MUST report the sibling
+engine's editor protocol, feature lists, and local daemon state without
+starting a daemon. An unavailable or mismatched sibling or a failed
+probe MUST report null for both editor fields. A successful probe MUST
+include all six feature lists as arrays of nonempty strings and matching
+positive integer protocol versions. A remote daemon configuration MUST
+be reported without contacting the remote server.
 
 ## REQ-6063
 
@@ -183,26 +208,15 @@ checksum breaks installation on that platform.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: behavioural
-- tests: [editors/vscode/test/manifest.test.ts,
-  editors/vscode/test/assets.test.ts,
-  editors/vim/coc-vlie/test/client.test.ts,
-  editors/vscode/test/server.test.ts,
-  editors/vscode/test/version.test.ts,
-  editors/vim/coc-vlie/test/server.test.ts]
 
-When an editor plugin starts a `vlie` server it didn't ship, from `PATH`
-or a path override, and the `serverInfo.version` of `initialize` differs
-from the plugin's own version in its major or minor number, the plugin
-MUST warn the user once and keep the server running.
-
-The compatibility check MUST accept SemVer pre-release suffixes and
-compare the major and minor components of the parsed versions.
-
-SemVer lets a minor release add what a plugin then uses and a major one
-break it, so a mismatch there is where a plugin can fail, and the server
-still answers what it can.
+An editor plugin MUST declare an inclusive `minProtocol` through
+`maxProtocol` range of supported Vlie client protocol versions. A server
+is compatible when its declared protocol lies within that range. The
+plugin MUST enable only the custom features the server advertises and
+MUST treat an absent or out-of-range protocol as incompatible. A remote
+server's `initialize` result is authoritative.
 
 ## REQ-9970
 

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: stability
-revised: 2026-12-23
+revised: 2026-12-25
 ---
 
 # Public surface stability requirements
@@ -88,16 +88,18 @@ loading.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: judgement
 - verifier: person
 
-The LSP custom requests and commands MUST be versioned by the Vlie
-client protocol that the server declares, and a change to one MUST raise
-that protocol's version.
+The Vlie client protocol version MUST increase on every observable
+change to custom requests, notifications, commands and arguments,
+settings, initialization options, URI schemes or their payload shapes.
+Standard LSP capabilities use LSP negotiation. A removed or changed
+custom surface MUST coexist with its replacement for one protocol
+version. CI MUST reject custom surface changes without a protocol bump.
 
-A plugin negotiates the client protocol in addition to the server
-version check that an editor plugin performs (`editor.md`).
+Plugins negotiate the client protocol as specified by REQ-9968.
 
 ## REQ-0806
 

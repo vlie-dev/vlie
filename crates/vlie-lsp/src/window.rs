@@ -151,6 +151,11 @@ impl Window {
         self.telemetry = enabled;
     }
 
+    /// The telemetry choice in force after initialization or configuration.
+    pub(crate) fn telemetry_enabled(&self) -> bool {
+        self.telemetry
+    }
+
     /// The trace level in force.
     pub fn trace(&self) -> Trace {
         self.trace.get()
@@ -284,7 +289,7 @@ pub fn trace(state: &ServerState, message: impl Into<String>, verbose: impl FnOn
 /// Send a telemetry event, only while the user has enabled telemetry
 /// (REQ-9828).
 pub fn telemetry(state: &ServerState, event: TelemetryEvent) {
-    if !state.window.telemetry {
+    if !state.window.telemetry_enabled() {
         return;
     }
     if let Ok(value) = serde_json::to_value(event) {

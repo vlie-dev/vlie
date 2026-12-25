@@ -144,3 +144,43 @@ fn hand_over(engine: &Path, args: &[OsString], watch: bool) -> Result<i32, Broke
         code
     })
 }
+
+/// Query the sibling's editor protocol without starting its analysis runtime.
+pub(crate) fn editor_protocol() -> Option<serde_json::Value> {
+    let engine = sibling().ok()?;
+    let output = Command::new(engine)
+        .arg("--editor-protocol")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let mut payload: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    if payload["build_id"] != vlie::BUILD_ID {
+        return None;
+    }
+    let features = payload.as_object_mut()?.remove("editor_features")?;
+    let version = u32::try_from(features["protocol"].as_u64()?).ok()?;
+    if version == 0 || payload["editor_protocol"] != version {
+        return None;
+    }
+    for key in [
+        "requests",
+        "notifications",
+        "commands",
+        "settings",
+        "initializationOptions",
+        "uriSchemes",
+    ] {
+        let names = features.get(key)?.as_array()?;
+        if names
+            .iter()
+            .any(|name| name.as_str().is_none_or(str::is_empty))
+        {
+            return None;
+        }
+    }
+    Some(features)
+}

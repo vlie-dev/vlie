@@ -73,6 +73,31 @@ fn incoming(model: &MetaModel) -> impl Iterator<Item = &Message> {
         .filter(|m| m.message_direction != "serverToClient")
 }
 
+/// The advertised custom request list is exactly the registered requests
+/// outside the standard LSP model.
+#[test]
+fn editor_protocol_lists_the_custom_request_handlers() {
+    let model = meta_model();
+    let standard: BTreeSet<_> = model
+        .requests
+        .iter()
+        .map(|message| message.method.as_str())
+        .collect();
+    let router = router();
+    let actual: BTreeSet<_> = router
+        .handled_requests()
+        .filter(|method| !standard.contains(method))
+        .collect();
+    let experimental = vlie_lsp::protocol::experimental();
+    let listed: BTreeSet<_> = experimental["vlie"]["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|method| method.as_str().unwrap())
+        .collect();
+    assert_eq!(listed, actual);
+}
+
 /// REQ-9812: every message the client sends has a handler, or a decision
 /// of this branch that adds one.
 #[test]

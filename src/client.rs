@@ -197,6 +197,27 @@ fn outputs_are_one_file() -> bool {
     vlie::handoff::console::outputs_are_one()
 }
 
+/// Inspect the current build's daemon without starting one.
+pub(crate) fn daemon_state() -> &'static str {
+    if std::env::var_os(ADDRESS_VAR).is_some() {
+        return "remote";
+    }
+    let Ok(endpoint) = vlie::daemon::endpoint() else {
+        return "unknown";
+    };
+    let Ok(runtime) = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    else {
+        return "unknown";
+    };
+    match runtime.block_on(connect::running(&endpoint)) {
+        Ok(Some(_)) => "local",
+        Ok(None) => "none",
+        Err(_) => "unknown",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use clap::Parser as _;

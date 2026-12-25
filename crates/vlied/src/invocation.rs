@@ -10,10 +10,10 @@ use vlie::handoff::Handoff;
 
 use crate::BUILD_ID;
 use crate::daemon::SERVE_ARG;
-use crate::streams::report;
+use crate::streams::{emit, report};
 
 /// The engine's own line when it is started without a command to run.
-const USAGE: &str = "usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id";
+const USAGE: &str = "usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id | vlied --editor-protocol";
 
 /// Reports [`USAGE`] and returns the exit code of a usage error.
 pub(crate) fn refuse() -> i32 {
@@ -21,10 +21,25 @@ pub(crate) fn refuse() -> i32 {
     2
 }
 
+/// Report the editor wire contract and build identity before starting the engine.
+pub(crate) fn report_editor_protocol() -> i32 {
+    let identity = serde_json::json!({
+        "build_id": BUILD_ID,
+        "editor_protocol": vlie_lsp::protocol::EDITOR_PROTOCOL,
+        "editor_features": vlie_lsp::protocol::experimental()["vlie"],
+    });
+    match emit(format_args!("{identity}\n")) {
+        Ok(()) => 0,
+        Err(code) => code,
+    }
+}
+
 /// What the engine was started to do.
 pub(crate) enum Invocation {
     /// Print the build identity.
     BuildId,
+    /// Print the editor-facing protocol version.
+    EditorProtocol,
     /// Run one command: its command line, with `vlie` as the program, and what
     /// the client states about itself.
     Oneshot(Vec<OsString>, Handoff),
@@ -49,6 +64,7 @@ impl Invocation {
         };
         match form.to_str() {
             Some("--build-id") if args.is_empty() => Ok(Self::BuildId),
+            Some("--editor-protocol") if args.is_empty() => Ok(Self::EditorProtocol),
             Some(SERVE_ARG) if args.is_empty() => Ok(Self::Serve),
             Some("--oneshot") => {
                 let handoff = Handoff::take(&mut args);

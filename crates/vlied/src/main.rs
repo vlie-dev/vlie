@@ -42,6 +42,7 @@ fn main() {
                 Err(code) => code,
             });
         }
+        Ok(Invocation::EditorProtocol) => std::process::exit(invocation::report_editor_protocol()),
         Ok(Invocation::Background(handoff)) => std::process::exit(daemon::launch(&handoff)),
         Ok(mode @ (Invocation::Serve | Invocation::Foreground)) => {
             vlie_common::memory::set_purge(allocator::purge);
@@ -288,7 +289,11 @@ fn run_command(
         // `vlie` answers a line without a command itself.
         None => invocation::refuse(),
         Some(Commands::Version { json }) => {
-            vlie::cli::print_version(json || format == OutputFormat::Json);
+            vlie::cli::print_version(
+                json || format == OutputFormat::Json,
+                Some(&vlie_lsp::protocol::experimental()["vlie"]),
+                "unknown",
+            );
             0
         }
         Some(Commands::Sync {

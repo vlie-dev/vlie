@@ -46,6 +46,7 @@ states:
     REQ-0965,
     REQ-9961,
     REQ-9962,
+    REQ-3681,
     REQ-9963,
     REQ-9964,
     REQ-0964,
@@ -214,11 +215,13 @@ what `vlie` states about itself; a run without it, as `bench` and
 profilers start, skips the checks it drives. The daemon starts its
 workers the same way. `vlied --background` starts the daemon
 (`SPC-0755`), whose process it starts as `vlied --serve`.
-`vlied --build-id` prints the build identity and exits `0`. Any other
-invocation, including `--build-id` with further arguments or daemon
-starts with invalid handoff arguments and `--oneshot` without a command,
-prints
-`usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id`
+`vlied --build-id` prints the build identity and exits `0`.
+`vlied --editor-protocol` prints the build identity and editor protocol
+version and feature lists as a JSON object and exits `0`. Any other
+invocation, including these inspection flags with further arguments or
+daemon starts with invalid handoff arguments and `--oneshot` without a
+command, prints
+`usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id | vlied --editor-protocol`
 on stderr and exits `2`.
 
 The engine installs `mimalloc` wrapped in a lightweight atomic
@@ -868,9 +871,23 @@ in the omission count.
 one line to stdout — `vlie <version>` (for example `vlie 0.0.1`, the
 package version, with no `v` prefix) — and exit `0` (`REQ-9962`).
 Passing `--json` (`vlie version --json`) or the global `--format json`
-(`vlie --format json version` / `vlie version --format json`) prints
-`{"name":"vlie","version":"<version>","build_id":"<build_id>"}` on
-stdout and exits `0`. The client answers all of these without an engine.
+(`vlie --format json version` / `vlie version --format json`) prints a
+JSON object on stdout and exits `0` (REQ-3681). Its fields are `name`
+(`"vlie"`), `version`, `build_id`, `editor_protocol` (integer or null),
+`editor_features` (the sibling's `experimental.vlie` object or null),
+and `daemon_state` (`"none"`, `"local"`, `"remote"`, or `"unknown"`).
+The client queries the sibling's build identity, protocol and features
+with `vlied --editor-protocol`, which returns before starting the
+analysis runtime. A missing or mismatched sibling, or a failed probe,
+yields null for both editor fields. The probe must report the same build
+identity as the client, matching positive 32-bit unsigned integer
+protocol versions, and all six feature lists as arrays of nonempty
+strings. `local` indicates a successful local build-ID and IPC
+handshake, `none` indicates no listening daemon, `remote` indicates
+`VLIE_DAEMON_ADDR` is set, and `unknown` indicates the local daemon
+state cannot be determined. The inspection starts no daemon and does not
+contact a remote daemon. The client answers the text version without an
+engine.
 
 ### Hidden `vlie bench workspace`
 

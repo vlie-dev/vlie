@@ -138,6 +138,13 @@ installation otherwise. The build takes its revision from the Git
 checkout; to build a source tree without one, set `VLIE_BUILD_COMMIT` to
 its revision.
 
+`vlie version --json` reports the client's build identity, its sibling's
+editor protocol and feature lists, and whether a local daemon is running
+or a remote daemon address is configured. It starts no daemon. A failed
+sibling inspection gives null protocol and feature fields. The LSP
+`initialize` response advertises the server's editor protocol and custom
+features, including when a remote daemon serves the session.
+
 `vlie check`, `run`, `eval`, `fmt`, `sync`, `trust` and `lsp` run in a
 background `vlied`, which `vlie` starts on first use, one per user and
 build. Compatible checks reuse warm analysis for their workspace and

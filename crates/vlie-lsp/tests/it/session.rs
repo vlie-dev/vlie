@@ -7285,6 +7285,30 @@ async fn debug_requests_show_the_trees_and_the_metrics() {
             "vlie/textSearch"
         ])
     );
+    let capabilities = &initialized["result"]["capabilities"];
+    let protocol = &capabilities["experimental"]["vlie"];
+    assert_eq!(protocol["protocol"], vlie_lsp::protocol::EDITOR_PROTOCOL);
+    assert_eq!(
+        protocol["commands"],
+        capabilities["executeCommandProvider"]["commands"]
+    );
+    let schema = vlie_lsp::workspace::settings_schema();
+    let settings = protocol["settings"].as_array().unwrap();
+    let properties = schema["properties"].as_object().unwrap();
+    assert_eq!(settings.len(), properties.len());
+    assert!(
+        settings
+            .iter()
+            .all(|key| properties.contains_key(key.as_str().unwrap()))
+    );
+    assert_eq!(
+        protocol["initializationOptions"],
+        json!(["jobs", "telemetry", "trusted"])
+    );
+    assert_eq!(
+        protocol["uriSchemes"],
+        json!([vlie_lsp::uri::LIBRARY_SCHEME])
+    );
     client.notify("initialized", json!({})).await;
     for (path, language, class, function) in
         [(&java, "java", "A", "f"), (&kotlin, "kotlin", "K", "g")]
