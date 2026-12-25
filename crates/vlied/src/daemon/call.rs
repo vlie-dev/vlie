@@ -185,7 +185,7 @@ fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bo
         })
     };
     let running = match method {
-        Method::Lsp if host.matches(&call) => Session::start(host.log_notice(), host.lsp_roots())?,
+        Method::Lsp if host.matches(&call) => Session::start(host.log_notice(), host.lsp_link())?,
         Method::Command if host.matches(&call) => {
             match tokio::task::block_in_place(|| super::check::start(&call, host))? {
                 Some(running) => running,

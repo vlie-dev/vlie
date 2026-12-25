@@ -118,11 +118,12 @@ underlying protocol-agnostic service API (`SPC-0220`).
 - **LSP 3.18.0 over stdio (`REQ-9810`, `REQ-9811`, `REQ-9812`)**:
   `vlie lsp` runs `vlie_lsp::serve_stdio` over stdin/stdout JSON-RPC. In
   the background daemon, `vlie_lsp::serve_scoped` serves each session
-  over the streams of its client and exposes the initialized workspace
-  roots for daemon inspection while the session lives (`SPC-0755`).
-  `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0 metaModel) with
-  `async-lsp`'s transport/main loop and untyped Tower layers through a
-  Vlie-owned typed `Router<ServerState>`
+  over the streams of its client. Through a `HostLink` the session
+  publishes its initialized workspace roots and last measured memo bytes
+  for daemon inspection while it lives, and takes the daemon's request
+  for memory (`SPC-0755`). `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0
+  metaModel) with `async-lsp`'s transport/main loop and untyped Tower
+  layers through a Vlie-owned typed `Router<ServerState>`
   (`crates/vlie-lsp/src/router.rs`) and zero-sized `bridge::Client`
   adapter (`crates/vlie-lsp/src/bridge.rs`). This keeps `lsp-types` 0.95
   confined to the transport boundary without maintaining a fork of
@@ -1029,6 +1030,12 @@ change to the limit resets this rule. Zero disables both RSS checks. The
 separate memo and struct ceilings still apply. The server traces
 `idle memory flushed` once an idle flush and any resulting rebuild
 finish. The reference workload and RSS gate are specified in `SPC-0830`.
+
+A daemon that passes its memory budget asks each session it hosts for
+memory (`SPC-0755`). The main loop then runs a soft flush whatever the
+quiet time. While a snapshot, indexing, usage collection or build sync
+would be cancelled by it, the request stays pending, and the daemon
+repeats it until the session flushes or the budget holds.
 
 Each idle action runs at most once per quiet period;
 background/housekeeping messages (`$/cancelRequest`, `$/setTrace`,

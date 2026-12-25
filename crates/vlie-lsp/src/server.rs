@@ -43,6 +43,7 @@ use crate::window::{self, Progress, ProgressReady, Window};
 use crate::workspace::EditorSettings;
 
 mod indexing;
+mod project_config;
 mod scan_hold;
 mod teardown;
 
@@ -104,8 +105,8 @@ pub struct ServerState {
     pub(crate) vfs: Vfs,
     /// The workspace folders, in the order the client gave them.
     pub(crate) roots: Vec<PathBuf>,
-    /// Optional daemon-owned snapshot of the initialized workspace roots.
-    reported_roots: Option<std::sync::Arc<parking_lot::Mutex<Vec<PathBuf>>>>,
+    /// The link to the daemon that hosts this session, if one does.
+    pub(crate) host: Option<std::sync::Arc<crate::HostLink>>,
     /// The source roots indexing found under every folder.
     pub(crate) source_roots: Vec<PathBuf>,
     /// How indexing found the folders' modules claim a source file, so a
@@ -237,7 +238,7 @@ impl ServerState {
             db: VlieDatabase::new(),
             vfs: Vfs::new(),
             roots: Vec::new(),
-            reported_roots: None,
+            host: None,
             source_roots: Vec::new(),
             layout: vlie_workspace::SourceLayout::default(),
             watchers_registered: Arc::default(),
@@ -414,11 +415,6 @@ impl ServerState {
         }
     }
 
-    /// Publish the initialized roots into a shared inspection snapshot.
-    pub fn report_roots(&mut self, roots: std::sync::Arc<parking_lot::Mutex<Vec<PathBuf>>>) {
-        self.reported_roots = Some(roots);
-    }
-
     fn initialize(
         &mut self,
         params: &InitializeParams,
@@ -447,12 +443,13 @@ impl ServerState {
             self.roots
                 .extend(params.root_uri.as_ref().and_then(uri::to_path));
         }
-        if let Some(roots) = &self.reported_roots {
-            *roots.lock() = self
-                .roots
-                .iter()
-                .map(|root| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()))
-                .collect();
+        if let Some(host) = &self.host {
+            host.publish_roots(
+                self.roots
+                    .iter()
+                    .map(|root| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()))
+                    .collect(),
+            );
         }
         self.delivery.configure(self.client.filter(), self.encoding);
         let options =
@@ -546,131 +543,6 @@ impl ServerState {
         for file in open {
             delivery::document_changed(self, file);
         }
-    }
-
-    /// The first folder's configuration supplies workspace-wide analysis settings.
-    pub(crate) fn project_config(&self) -> Option<&vlie_project::Config> {
-        self.project_configs.first().map(|(_, config)| config)
-    }
-
-    /// Install every folder's configuration in workspace order when the
-    /// database has none, including when indexing ends without a source scan.
-    fn initialize_project_configs(&mut self) -> bool {
-        if !self.project_configs.is_empty() {
-            return false;
-        }
-        let mut changed = false;
-        for index in 0..self.roots.len() {
-            changed |= self.apply_project_config(index);
-        }
-        changed
-    }
-
-    /// Reload the configurations reached by a watched change. Initialize all
-    /// folders first if the change arrives before the first scan installs them.
-    pub(crate) fn reload_project_configs(&mut self, reaches: impl Fn(&Path) -> bool) -> bool {
-        if self.project_configs.is_empty() {
-            return self.roots.iter().any(|root| reaches(root))
-                && self.initialize_project_configs();
-        }
-        let mut changed = false;
-        for index in 0..self.roots.len() {
-            if reaches(&self.roots[index]) {
-                changed |= self.apply_project_config(index);
-            }
-        }
-        changed
-    }
-
-    /// Reload the first folder's extensions if its trust decision changed.
-    pub(crate) fn refresh_extension_trust(&mut self) -> bool {
-        let Some(root) = self.roots.first() else {
-            return false;
-        };
-        if self.shutting_down
-            || self.project_config().is_none()
-            || self.watch.extension_trust() == self.is_folder_trusted(root)
-        {
-            return false;
-        }
-        let changed = self.apply_project_config(0);
-        if changed {
-            crate::watch::refresh_config_watch(self);
-        }
-        changed
-    }
-
-    /// Load the `.vlie.toml` for the workspace folder at `index` (REQ-9944,
-    /// REQ-9950). The first workspace folder supplies project-wide settings.
-    /// A malformed configuration file is shown once and defaults apply.
-    fn apply_project_config(&mut self, index: usize) -> bool {
-        let root = self.roots[index].clone();
-        let canonical_root = Vfs::canonical_path(&root);
-        let config = match vlie_project::find_config_file(&root) {
-            Some(path) => {
-                let key = format!("config:{}", Vfs::canonical_path(&path).display());
-                match vlie_project::load(&path) {
-                    Ok(config) => {
-                        window::clear_condition(self, &key);
-                        config
-                    }
-                    Err(e) => {
-                        window::show_once(
-                            self,
-                            &key,
-                            format!("Vlie ignores .vlie.toml until it is fixed: {e}"),
-                        );
-                        vlie_project::Config::default()
-                    }
-                }
-            }
-            None => vlie_project::Config::default(),
-        };
-        let previous = self.project_configs.get(index).map(|(_, config)| config);
-        let lint_changed = previous.is_none_or(|old| old.lint != config.lint);
-        let trusted = index == 0 && self.is_folder_trusted(&root);
-        let workspace_changed = index == 0
-            && (previous.is_none_or(|old| old != &config)
-                || self.watch.extension_trust() != trusted);
-        if lint_changed || workspace_changed {
-            self.internal_change();
-            self.before_db_mutation(Update::Configuration);
-        }
-        if workspace_changed {
-            vlie_workspace::apply_language_versions(&mut self.db, &config);
-            // Apply the shared extension loading rules under the client trust
-            // policy, with refusals in the server's log (REQ-1457, REQ-1459).
-            let vlie_workspace::ExtensionReport { refused, skipped } =
-                vlie_workspace::apply_extensions(&mut self.db, &config, &root, trusted.into());
-            self.watch.set_extension_trust(trusted);
-            if !skipped.is_empty() {
-                let notice = vlie_workspace::skipped_extensions_notice(&skipped, self.client_trust);
-                window::show_once(self, &format!("extension-trust:{}", root.display()), notice);
-            }
-            for refused in refused {
-                tracing::warn!("{refused}");
-            }
-        }
-        if lint_changed {
-            // An editor shows every level; the client filters.
-            let diagnostics = vlie_workspace::diagnostics_config(&self.db, &config, None);
-            let mut configs = self.db.diagnostics_configs().to_vec();
-            if let Some((_, entry)) = configs.get_mut(index) {
-                *entry = diagnostics;
-            } else {
-                configs.push((vlie_common::logical_path(&canonical_root), diagnostics));
-            }
-            self.db.set_diagnostics_configs(configs);
-        }
-        if let Some((_, entry)) = self.project_configs.get_mut(index) {
-            *entry = config;
-        } else {
-            self.project_configs.push((root, config));
-        }
-        if workspace_changed {
-            crate::idle::size_memos(self);
-        }
-        lint_changed || workspace_changed
     }
 
     /// Replace the database with a fresh index of the workspace, keeping the

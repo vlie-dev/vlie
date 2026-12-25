@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 use std::time::SystemTime;
 
 use parking_lot::Mutex;
@@ -27,6 +27,7 @@ use crate::jar::{JarClassIndex, JarReadError, JarReader, KotlinFacades};
 use crate::jdk::{JdkSource, list_jdk_entries, read_jdk_class};
 use crate::library_callables::CallablesBuilder;
 use crate::library_symbols::{LibrarySymbolIndex, library_class_name};
+use crate::stub_memo::stub_memo;
 use crate::symbol_cache::ArchiveValue;
 
 /// Salsa tracked query that returns a `ClassStub` for a given class in a JAR or JDK source.
@@ -77,162 +78,10 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     }
 }
 
-/// Number of lock shards in the process-global parsed-stub memo (power of two).
-const STUB_MEMO_SHARDS: usize = 16;
-
-/// Maximum entries per generation in each shard (`16 * 2 * 256 = 8,192` stubs
-/// maximum across both active and previous generations).
-const STUB_MEMO_SHARD_CAP: usize = 256;
-
-/// One shard of the bounded two-generation in-memory stub cache.
-#[derive(Default)]
-struct StubMemoShard {
-    current: FxHashMap<[u8; 16], FxHashMap<SmolStr, Arc<ClassStub>>>,
-    previous: FxHashMap<[u8; 16], FxHashMap<SmolStr, Arc<ClassStub>>>,
-    current_len: usize,
-    flights: FxHashMap<([u8; 16], SmolStr), Weak<Mutex<()>>>,
-}
-
-impl StubMemoShard {
-    fn get(&mut self, jar_hash: [u8; 16], path_str: &str) -> Option<Arc<ClassStub>> {
-        if let Some(stub) = self
-            .current
-            .get(&jar_hash)
-            .and_then(|entries| entries.get(path_str))
-            .cloned()
-        {
-            return Some(stub);
-        }
-        let promoted = self
-            .previous
-            .get(&jar_hash)
-            .and_then(|entries| entries.get(path_str))
-            .cloned()?;
-        self.insert_with_cap(jar_hash, path_str, promoted.clone(), STUB_MEMO_SHARD_CAP);
-        Some(promoted)
-    }
-
-    fn insert_with_cap(
-        &mut self,
-        jar_hash: [u8; 16],
-        path_str: &str,
-        stub: Arc<ClassStub>,
-        cap: usize,
-    ) {
-        if self
-            .current
-            .get(&jar_hash)
-            .is_some_and(|entries| entries.contains_key(path_str))
-        {
-            return;
-        }
-        if self.current_len >= cap {
-            self.previous = std::mem::take(&mut self.current);
-            self.current_len = 0;
-        }
-        self.current
-            .entry(jar_hash)
-            .or_default()
-            .insert(SmolStr::new(path_str), stub);
-        self.current_len += 1;
-    }
-}
-
-/// Sharded bounded in-memory memo for decoded [`ClassStub`]s keyed by
-/// `(jar_hash, class_path)` — the same immutable content key as the disk cache.
-struct StubMemo {
-    shards: [Mutex<StubMemoShard>; STUB_MEMO_SHARDS],
-}
-
-impl StubMemo {
-    fn new() -> Self {
-        Self {
-            shards: std::array::from_fn(|_| Mutex::new(StubMemoShard::default())),
-        }
-    }
-
-    fn shard_index(jar_hash: &[u8; 16], path_str: &str) -> usize {
-        use std::hash::{Hash, Hasher};
-        let mut h = rustc_hash::FxHasher::default();
-        jar_hash.hash(&mut h);
-        path_str.hash(&mut h);
-        (h.finish() as usize) & (STUB_MEMO_SHARDS - 1)
-    }
-
-    fn get(&self, jar_hash: [u8; 16], path_str: &str) -> Option<Arc<ClassStub>> {
-        let idx = Self::shard_index(&jar_hash, path_str);
-        self.shards[idx].lock().get(jar_hash, path_str)
-    }
-
-    /// One lock per class being decoded, held independently of the shard's
-    /// bounded memo. Weak entries expire even if a decoder unwinds.
-    fn flight(&self, jar_hash: [u8; 16], path_str: &str) -> Arc<Mutex<()>> {
-        let idx = Self::shard_index(&jar_hash, path_str);
-        let mut shard = self.shards[idx].lock();
-        shard.flights.retain(|_, flight| flight.strong_count() > 0);
-        let entry = shard
-            .flights
-            .entry((jar_hash, SmolStr::new(path_str)))
-            .or_default();
-        if let Some(flight) = entry.upgrade() {
-            return flight;
-        }
-        let flight = Arc::new(Mutex::new(()));
-        *entry = Arc::downgrade(&flight);
-        flight
-    }
-
-    fn insert(&self, jar_hash: [u8; 16], path_str: &str, stub: Arc<ClassStub>) {
-        let idx = Self::shard_index(&jar_hash, path_str);
-        self.shards[idx]
-            .lock()
-            .insert_with_cap(jar_hash, path_str, stub, STUB_MEMO_SHARD_CAP);
-    }
-
-    fn size(&self) -> usize {
-        self.shards
-            .iter()
-            .map(|shard| {
-                let shard = shard.lock();
-                shard.current_len
-                    + shard
-                        .previous
-                        .values()
-                        .map(|entries| entries.len())
-                        .sum::<usize>()
-            })
-            .sum()
-    }
-
-    fn clear(&self) {
-        for shard in &self.shards {
-            let mut shard = shard.lock();
-            shard.current = FxHashMap::default();
-            shard.previous = FxHashMap::default();
-            shard.current_len = 0;
-        }
-    }
-}
-
-fn stub_memo() -> &'static StubMemo {
-    static MEMO: OnceLock<StubMemo> = OnceLock::new();
-    MEMO.get_or_init(StubMemo::new)
-}
-
-/// Number of entries in the process-wide decoded stub memo.
-pub fn stub_memo_size() -> usize {
-    stub_memo().size()
-}
-
-/// Release decoded stub cache entries while preserving in-flight decodes.
-pub fn clear_stub_memo() {
-    stub_memo().clear();
-}
-
 /// Load a `ClassStub` from the in-memory memo or shared disk cache, else read
 /// and parse the archive and queue the result for the cache writer, so it
 /// persists across processes.
-fn load_class_stub_cached(
+pub(crate) fn load_class_stub_cached(
     jar_path: &str,
     jar_hash: [u8; 16],
     path_str: &str,
@@ -1749,15 +1598,17 @@ where
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::io::{Cursor, Write};
     use tempfile::TempDir;
     use vlie_salsa::{JarEntry, VlieDatabase};
 
+    /// Eviction takes an archive only when nothing has read any of its
+    /// classes, in whichever shard, for the given time.
     /// A class file of the binary name `name` that holds nothing else, so
     /// its parses are counted apart from every other test's.
-    fn minimal_class(name: &str) -> Vec<u8> {
+    pub(crate) fn minimal_class(name: &str) -> Vec<u8> {
         let utf8 = |s: &str| {
             let mut e = vec![1];
             e.extend((s.len() as u16).to_be_bytes());
@@ -1777,7 +1628,7 @@ mod tests {
 
     /// A jar of `classes` and a manifest unique to `dir`, so no earlier run
     /// cached it, with its content hash.
-    fn jar_of_classes(dir: &Path, classes: &[(&str, &[u8])]) -> (PathBuf, [u8; 16]) {
+    pub(crate) fn jar_of_classes(dir: &Path, classes: &[(&str, &[u8])]) -> (PathBuf, [u8; 16]) {
         let path = dir.join("lib.jar");
         let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
         let options = zip::write::SimpleFileOptions::default();
@@ -2890,50 +2741,5 @@ mod class_directory {
             .collect();
         names.sort_unstable();
         assert_eq!(names, ["invoke", "invokeExact"]);
-    }
-
-    /// The bounded two-generation stub memo promotes warm entries from the
-    /// previous generation and evicts entries older than two generations once
-    /// capacity is exceeded (ADR-0874).
-    #[test]
-    fn stub_memo_shard_promotes_previous_generation_and_bounds_entries() {
-        let mut shard = StubMemoShard::default();
-        let jar = [7u8; 16];
-        let stub = |name: &str| Arc::new(ClassStub::new(SmolStr::new(name)));
-
-        shard.insert_with_cap(jar, "a.class", stub("a"), 2);
-        shard.insert_with_cap(jar, "b.class", stub("b"), 2);
-        // Third insert rotates {a, b} into `previous` and places c in `current`.
-        shard.insert_with_cap(jar, "c.class", stub("c"), 2);
-        assert!(shard.get(jar, "a.class").is_some(), "a promoted to current");
-        // Now `current` holds {c, a} (len 2). Next insert rotates {c, a} into
-        // `previous`, dropping `b` which was never touched.
-        shard.insert_with_cap(jar, "d.class", stub("d"), 2);
-        assert!(shard.get(jar, "b.class").is_none(), "unpromoted b evicted");
-        assert!(
-            shard.get(jar, "c.class").is_some(),
-            "c survives in previous"
-        );
-        assert!(shard.get(jar, "d.class").is_some(), "d present in current");
-    }
-
-    #[test]
-    fn stub_memo_compaction_preserves_flights_and_clears_both_generations() {
-        let memo = StubMemo::new();
-        let jar = [7; 16];
-        let path = "A.class";
-        let index = StubMemo::shard_index(&jar, path);
-        let flight = memo.flight(jar, path);
-        {
-            let mut shard = memo.shards[index].lock();
-            for name in ["A.class", "B.class", "C.class"] {
-                shard.insert_with_cap(jar, name, Arc::new(ClassStub::new(SmolStr::new(name))), 2);
-            }
-        }
-        assert_eq!(memo.size(), 3);
-        memo.clear();
-        assert_eq!(memo.size(), 0);
-        assert!(memo.get(jar, path).is_none());
-        assert!(Arc::ptr_eq(&flight, &memo.flight(jar, path)));
     }
 }

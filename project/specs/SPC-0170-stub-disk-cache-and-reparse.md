@@ -2,7 +2,7 @@
 id: SPC-0170
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1155,
@@ -104,6 +104,12 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-1`
   classes its class files name (`SPC-0740`). Its key is the symbol
   index's with a marker and a layout version of its own, and the cache
   writer commits it in the same transactions.
+- **Cold archives**: the memo records when a stub of each archive was
+  last read or decoded. The daemon drops every stub of the archives that
+  nothing has read for a given time to reclaim memory (`SPC-0755`). It
+  locks every shard from the choice of the cold archives to their
+  removal, so a read can't fall between the two. A read time lasts no
+  longer than the archive's entries.
 - **Daemon GC**: the process-wide decoded stub memo reports its entry
   count across both generations. Explicit daemon GC clears both
   generations under their shard locks, preserving in-flight decoder

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: daemon
-revised: 2026-12-24
+revised: 2026-12-25
 ---
 
 # Daemon requirements
@@ -131,8 +131,10 @@ are loaded and consuming resources.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
+- tests: [tests/it/daemon/memory.rs,
+  crates/vlied/src/daemon/pressure.rs, crates/vlied/src/daemon.rs]
 
 On Linux and macOS, an idle daemon (`vlied`) MUST exit when the
 operating system reports memory pressure; a daemon actively serving a

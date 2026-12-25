@@ -157,7 +157,15 @@ without a client. To change that, set the seconds in `config.toml` in
 ```toml
 [daemon]
 idle_timeout_secs = 60
+max_memory_mb = 4096
 ```
+
+The daemon keeps its memory within `max_memory_mb`, half of physical
+memory by default, by hibernating the workspaces used least recently.
+`VLIE_DAEMON_MAX_MEMORY_MB` overrides the setting. A hibernated
+workspace loads again on its next call. On Linux and macOS the daemon
+also exits, once no call is running, when the system reports memory
+pressure.
 
 Pass `--no-daemon`, or set `VLIE_NO_DAEMON=1`, to run a command in its
 own process and leave none behind, as in a CI job or a container. Ctrl+C

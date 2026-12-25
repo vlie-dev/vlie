@@ -53,6 +53,7 @@ pub mod executor;
 pub mod formatting;
 mod guard;
 pub mod hierarchy;
+mod host_link;
 pub mod idle;
 pub mod inlay;
 pub mod inline_values;
@@ -85,6 +86,7 @@ mod watch;
 pub mod window;
 pub mod workspace;
 
+pub use host_link::HostLink;
 use std::sync::Arc;
 
 use async_lsp::MainLoop;

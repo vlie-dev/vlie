@@ -18,6 +18,9 @@ use serde::Deserialize;
 use vlie_common::{Category, JavaVersion, KotlinVersion, ParseKotlinVersionError, Severity};
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
+/// The daemon's settings, which come from the user's own configuration
+/// ([`crate::user_config`]) and never from `.vlie.toml`.
+pub use crate::user_config::DaemonConfig;
 
 /// The config file name searched for upward from a starting directory.
 pub const CONFIG_FILE_NAME: &str = ".vlie.toml";
