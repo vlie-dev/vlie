@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                                                                                                                                     |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                         |
-| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), and `vlie-project` (`user_config.rs`) |
+| Field         | Value                                                                                                                                                                                                                                                                      |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented for `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                          |
+| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), and `vlie-config` (user configuration) |
 
 ## Scope
 
@@ -61,14 +61,15 @@ hidden `bench query` and `mcp` go through the daemon. Help, `version`,
 `lsp --settings-schema`, `init`, `doctor`, `bench workspace`, and usage
 errors neither use nor start one.
 
-A caller opts out of automatic forwarding in any of three ways, and the
+A caller opts out of automatic forwarding in any of these ways, and the
 command then runs as `vlied --oneshot` and starts no daemon
 (`REQ-0762`):
 
 - `--no-daemon`, before or after the subcommand.
-- `VLIE_NO_DAEMON` set to anything but the empty string or `0`.
-- `VLIE_DAEMON_ADDR` set to any value, the empty string included. It
-  names a daemon elsewhere, so `vlie` starts no local one.
+- Effective `[daemon] enabled = false` (including the environment
+  override and the `VLIE_NO_DAEMON` alias).
+- An effective daemon address, the empty string included. It names a
+  daemon elsewhere, so `vlie` starts no local one.
 
 When the daemon can't be reached or started, or can't start the call,
 `vlie` prints
@@ -175,10 +176,11 @@ A foreground daemon writes no file and logs to its standard error.
 Records have the engine subscriber's timestamped, target-labeled format.
 The log holds the daemon's start and stop, refused clients, calls that
 didn't start, at `debug` each call and whether a worker or the daemon's
-own process runs it, and events that belong to no session. `VLIE_LOG` or
-`RUST_LOG` in the daemon's environment sets its filter, which is `warn`
-and `vlied::daemon=info` by default. A session's own events go to its
-client, not to the log.
+own process runs it, and events that belong to no session. The effective
+daemon `log_level` (`SPC-0770`) sets its filter. When unset, `VLIE_LOG`
+or `RUST_LOG` in the daemon's environment sets its filter, which is
+`warn` and `vlied::daemon=info` by default. A session's own events go to
+its client, not to the log.
 
 The filter does not apply to records of the target
 `vlied::daemon::record`:
@@ -208,18 +210,10 @@ completed the handshake, or from the daemon's start. A connection that
 ends before the handshake, such as an endpoint probe, doesn't extend it.
 An open connection holds the exit off for as long as it lasts.
 
-The idle time is the first of:
-
-1. `VLIE_DAEMON_IDLE_SECS` in the daemon's environment.
-2. `idle_timeout_secs` in the `[daemon]` table of the user
-   configuration, `config.toml` in Vlie's user configuration directory
-   ([SPC-0770](SPC-0770-vlie-toml-configuration.md)).
-3. 600 seconds.
-
-Both values are whole seconds, and `0` ends the daemon with its last
-client. The daemon reads them once, when it starts. A value that isn't a
-whole number, or a user configuration that can't be read, is logged and
-skipped.
+The idle time is resolved through the shared user configuration
+(`SPC-0770`), with environment overrides and a default of 600 seconds.
+Zero ends the daemon with its last client. The daemon reads the
+effective timeout and log level when it starts.
 
 To exit, the daemon tries the startup lock without waiting. When another
 process holds it, a client may be about to connect, and the daemon tries
@@ -387,8 +381,10 @@ recorded, checking omitted copies against their recorded content
 identities. The session runs full discovery when membership or content
 changes, reusing validated VFS hashes during copy detection (`SPC-0140`,
 `REQ-0766`). Changes to the project model, source-root location,
-captured compilation record, configuration, trust, classpath content
-fingerprints, or extension lock invalidate the bootstrap. Classpath
+captured compilation record, configuration path or applied workspace
+settings, trust, classpath content fingerprints, or extension lock
+invalidate the bootstrap. Ignored workspace daemon table edits leave the
+bootstrap warm, and each check reports the current warning. Classpath
 fingerprints include directories of classes, archives (even replacements
 with equal size and modification time), processor paths, captured
 generated classes, and missing entries that may arrive later. The

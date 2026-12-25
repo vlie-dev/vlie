@@ -47,11 +47,15 @@ fn main() {
         Ok(mode @ (Invocation::Serve | Invocation::Foreground { .. })) => {
             vlie_common::memory::set_purge(allocator::purge);
             let verbose = matches!(mode, Invocation::Foreground { verbose: true });
-            let log_notice = logging::init_daemon(verbose);
+            let config = vlie_project::config::DaemonConfig::effective(|warning| {
+                report(format_args!("{warning}"));
+            });
+            let log_notice = logging::init_daemon(verbose, config.log_level);
             if std::env::var_os("VLIE_PHASES").is_some() {
                 vlie_common::phase_spans::enable();
             }
             std::process::exit(daemon::serve(
+                &config,
                 log_notice,
                 matches!(mode, Invocation::Foreground { .. }),
             ));

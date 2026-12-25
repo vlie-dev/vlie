@@ -1,0 +1,429 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The user's own configuration, `config.toml` in
+//! [`user_config_dir`]: how Vlie runs on this machine, for every
+//! project. What a project's analysis does is `.vlie.toml`'s alone.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | The user file is optional and unknown keys fail loading | configuration, project-model or command-line parsing | REQ-0763 | `tests::the_file_is_optional_and_a_misspelled_key_is_an_error` |
+//! | Environment values override daemon settings | configuration, project-model or command-line parsing | REQ-3316 | `tests::daemon_keys_load_and_environment_overrides_each` |
+//! | User roots are absolute | configuration, project-model or command-line parsing | REQ-3316 | `path::tests::user_config_dir_ignores_empty_and_relative_values` |
+
+use std::error::Error as _;
+use std::ffi::OsString;
+use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+mod path;
+
+pub use path::user_config_dir;
+
+/// The file's name in the user configuration directory.
+pub const USER_CONFIG_FILE_NAME: &str = "config.toml";
+
+/// The user configuration. A key it doesn't know is an error, so a misspelled
+/// one doesn't go unnoticed.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct UserConfig {
+    /// The background daemon.
+    pub daemon: DaemonConfig,
+}
+
+/// The `[daemon]` table.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct DaemonConfig {
+    /// How many seconds the daemon stays without a connected client.
+    pub idle_timeout_secs: Option<u64>,
+    /// Automatic daemon use.
+    pub enabled: Option<bool>,
+    /// Memory budget in MiB.
+    pub max_memory_mb: Option<u64>,
+    /// Remote endpoint.
+    pub address: Option<String>,
+    /// Explicit log level.
+    pub log_level: Option<LogLevel>,
+}
+
+/// Supported daemon log levels.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogLevel {
+    /// All events.
+    Trace,
+    /// Debug events and above.
+    Debug,
+    /// Informational events and above.
+    Info,
+    /// Warnings and errors.
+    Warn,
+    /// Errors only.
+    Error,
+    /// No events.
+    Off,
+}
+
+impl LogLevel {
+    /// Tracing filter corresponding to the level.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Trace => "trace",
+            Self::Debug => "debug",
+            Self::Info => "info",
+            Self::Warn => "warn",
+            Self::Error => "error",
+            Self::Off => "off",
+        }
+    }
+}
+
+/// A user configuration read or parse failure.
+#[derive(Debug, thiserror::Error)]
+pub enum ConfigError {
+    #[error("failed to read {path}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("failed to parse {path}")]
+    Toml {
+        path: PathBuf,
+        #[source]
+        source: Box<toml::de::Error>,
+    },
+}
+
+/// Loads the user configuration, or the default when the user has none.
+///
+/// # Errors
+///
+/// Fails when the file can't be read or parsed.
+pub fn load() -> Result<UserConfig, ConfigError> {
+    match user_config_dir() {
+        Some(dir) => load_in(&dir),
+        None => Ok(UserConfig::default()),
+    }
+}
+
+fn load_in(dir: &Path) -> Result<UserConfig, ConfigError> {
+    let path = dir.join(USER_CONFIG_FILE_NAME);
+    match fs::read_to_string(&path) {
+        Ok(text) => toml::from_str(&text).map_err(|source| ConfigError::Toml {
+            path,
+            source: Box::new(source),
+        }),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(UserConfig::default()),
+        Err(source) => Err(ConfigError::Io { path, source }),
+    }
+}
+
+/// Default idle timeout in seconds.
+pub const DEFAULT_IDLE_TIMEOUT_SECS: u64 = 600;
+
+impl DaemonConfig {
+    /// Loads the user file and applies the process environment.
+    pub fn effective(mut warn: impl FnMut(String)) -> Self {
+        let config = load().unwrap_or_else(|error| {
+            let message = error
+                .source()
+                .map_or_else(|| error.to_string(), |source| format!("{error}: {source}"));
+            warn(format!("ignoring the user configuration: {message}"));
+            UserConfig::default()
+        });
+        config
+            .daemon
+            .with_environment(|key| std::env::var_os(key), warn)
+    }
+
+    fn with_environment(
+        mut self,
+        var: impl Fn(&str) -> Option<OsString>,
+        mut warn: impl FnMut(String),
+    ) -> Self {
+        for (key, alias, slot) in [
+            (
+                "VLIE_DAEMON_IDLE_TIMEOUT_SECS",
+                Some("VLIE_DAEMON_IDLE_SECS"),
+                &mut self.idle_timeout_secs,
+            ),
+            ("VLIE_DAEMON_MAX_MEMORY_MB", None, &mut self.max_memory_mb),
+        ] {
+            let setting = var(key).map(|value| (key, value)).or_else(|| {
+                let alias = alias?;
+                var(alias).map(|value| (alias, value))
+            });
+            if let Some((name, value)) = setting
+                && !value.is_empty()
+            {
+                match value.to_str().and_then(|value| value.trim().parse().ok()) {
+                    Some(value) => *slot = Some(value),
+                    None => warn(format!("ignoring {name}: expected a whole number")),
+                }
+            }
+        }
+        if let Some(value) = var("VLIE_DAEMON_ENABLED") {
+            match value.to_str() {
+                Some("true" | "1") => self.enabled = Some(true),
+                Some("false" | "0") => self.enabled = Some(false),
+                _ => warn("ignoring VLIE_DAEMON_ENABLED: expected true or false".into()),
+            }
+        }
+        let address = var("VLIE_DAEMON_ADDRESS")
+            .map(|value| ("VLIE_DAEMON_ADDRESS", value))
+            .or_else(|| var("VLIE_DAEMON_ADDR").map(|value| ("VLIE_DAEMON_ADDR", value)));
+        if let Some((name, value)) = address {
+            match value.into_string() {
+                Ok(value) => self.address = Some(value),
+                Err(_) => warn(format!("ignoring {name}: expected UTF-8")),
+            }
+        }
+        if let Some(value) = var("VLIE_DAEMON_LOG_LEVEL") {
+            match value.to_str() {
+                Some("trace") => self.log_level = Some(LogLevel::Trace),
+                Some("debug") => self.log_level = Some(LogLevel::Debug),
+                Some("info") => self.log_level = Some(LogLevel::Info),
+                Some("warn") => self.log_level = Some(LogLevel::Warn),
+                Some("error") => self.log_level = Some(LogLevel::Error),
+                Some("off") => self.log_level = Some(LogLevel::Off),
+                _ => warn("ignoring VLIE_DAEMON_LOG_LEVEL: invalid log level".into()),
+            }
+        }
+        if var("VLIE_NO_DAEMON").is_some_and(|value| !value.is_empty() && value != "0") {
+            self.enabled = Some(false);
+        }
+        self.enabled.get_or_insert(true);
+        self.idle_timeout_secs
+            .get_or_insert(DEFAULT_IDLE_TIMEOUT_SECS);
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn all_daemon_log_levels_load_and_override() {
+        let dir = tempfile::tempdir().unwrap();
+        for level in [
+            LogLevel::Trace,
+            LogLevel::Debug,
+            LogLevel::Info,
+            LogLevel::Warn,
+            LogLevel::Error,
+            LogLevel::Off,
+        ] {
+            let text = format!("[daemon]\nlog_level = '{}'\n", level.as_str());
+            fs::write(dir.path().join(USER_CONFIG_FILE_NAME), text).unwrap();
+            assert_eq!(load_in(dir.path()).unwrap().daemon.log_level, Some(level));
+            let effective = DaemonConfig::default().with_environment(
+                |name| (name == "VLIE_DAEMON_LOG_LEVEL").then(|| level.as_str().into()),
+                |warning| panic!("{warning}"),
+            );
+            assert_eq!(effective.log_level, Some(level));
+        }
+    }
+
+    #[test]
+    fn invalid_address_overrides_keep_the_lower_layer() {
+        // OsString can contain non-Unicode data on every supported platform.
+        #[cfg(unix)]
+        let invalid = {
+            use std::os::unix::ffi::OsStringExt as _;
+            OsString::from_vec(vec![0xff])
+        };
+        #[cfg(windows)]
+        let invalid = {
+            use std::os::windows::ffi::OsStringExt as _;
+            OsString::from_wide(&[0xd800])
+        };
+        for key in ["VLIE_DAEMON_ADDRESS", "VLIE_DAEMON_ADDR"] {
+            for lower in [None, Some("unix:///file".to_owned())] {
+                let mut warnings = Vec::new();
+                let config = DaemonConfig {
+                    address: lower.clone(),
+                    ..DaemonConfig::default()
+                };
+                let effective = config.with_environment(
+                    |name| (name == key).then(|| invalid.clone()),
+                    |warning| warnings.push(warning),
+                );
+                assert_eq!(effective.address, lower);
+                assert_eq!(warnings, [format!("ignoring {key}: expected UTF-8")]);
+            }
+        }
+    }
+
+    #[test]
+    fn daemon_keys_load_and_environment_overrides_each() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(
+            dir.path().join(USER_CONFIG_FILE_NAME),
+            r#"[daemon]
+enabled = false
+idle_timeout_secs = 30
+max_memory_mb = 512
+address = "unix:///file"
+log_level = "warn"
+"#,
+        )
+        .unwrap();
+        let config = load_in(dir.path()).unwrap().daemon;
+        assert_eq!(config.enabled, Some(false));
+        assert_eq!(config.idle_timeout_secs, Some(30));
+        assert_eq!(config.max_memory_mb, Some(512));
+        assert_eq!(config.address.as_deref(), Some("unix:///file"));
+        assert_eq!(config.log_level, Some(LogLevel::Warn));
+        let effective = config.with_environment(
+            |key| match key {
+                "VLIE_DAEMON_ENABLED" => Some("true".into()),
+                "VLIE_DAEMON_IDLE_TIMEOUT_SECS" => Some("45".into()),
+                "VLIE_DAEMON_IDLE_SECS" => Some("90".into()),
+                "VLIE_DAEMON_MAX_MEMORY_MB" => Some("1024".into()),
+                "VLIE_DAEMON_ADDRESS" => Some("unix:///env".into()),
+                "VLIE_DAEMON_ADDR" => Some("unix:///alias".into()),
+                "VLIE_DAEMON_LOG_LEVEL" => Some("debug".into()),
+                _ => None,
+            },
+            |warning| panic!("{warning}"),
+        );
+        assert_eq!(effective.enabled, Some(true));
+        assert_eq!(effective.idle_timeout_secs, Some(45));
+        assert_eq!(effective.max_memory_mb, Some(1024));
+        assert_eq!(effective.address.as_deref(), Some("unix:///env"));
+        assert_eq!(effective.log_level, Some(LogLevel::Debug));
+    }
+
+    #[test]
+    fn daemon_defaults_aliases_and_invalid_overrides() {
+        let defaults =
+            DaemonConfig::default().with_environment(|_| None, |warning| panic!("{warning}"));
+        assert_eq!(defaults.enabled, Some(true));
+        assert_eq!(defaults.idle_timeout_secs, Some(600));
+        let mut warnings = Vec::new();
+        let effective = defaults.with_environment(
+            |key| match key {
+                "VLIE_NO_DAEMON" => Some("1".into()),
+                "VLIE_DAEMON_ENABLED" => Some("true".into()),
+                "VLIE_DAEMON_IDLE_SECS" => Some("0".into()),
+                "VLIE_DAEMON_ADDR" => Some("".into()),
+                "VLIE_DAEMON_MAX_MEMORY_MB" => Some("-1".into()),
+                "VLIE_DAEMON_LOG_LEVEL" => Some("invalid".into()),
+                _ => None,
+            },
+            |warning| warnings.push(warning),
+        );
+        assert_eq!(effective.enabled, Some(false));
+        assert_eq!(effective.idle_timeout_secs, Some(0));
+        assert_eq!(effective.address.as_deref(), Some(""));
+        assert_eq!(effective.max_memory_mb, None);
+        assert_eq!(effective.log_level, None);
+        assert_eq!(warnings.len(), 2);
+    }
+
+    #[test]
+    fn memory_budget_environment_overrides_file() {
+        for (variable, configured, effective, warns) in [
+            (None, None, None, false),
+            (None, Some(2048), Some(2048), false),
+            (Some("512"), Some(2048), Some(512), false),
+            (Some(" 512 "), None, Some(512), false),
+            (Some("0"), Some(2048), Some(0), false),
+            (Some(""), Some(2048), Some(2048), false),
+            (Some("2G"), Some(2048), Some(2048), true),
+            (Some("-1"), None, None, true),
+        ] {
+            let config = DaemonConfig {
+                max_memory_mb: configured,
+                ..DaemonConfig::default()
+            };
+            let mut warnings = Vec::new();
+            let result = config.with_environment(
+                |key| {
+                    if key == "VLIE_DAEMON_MAX_MEMORY_MB" {
+                        variable.map(OsString::from)
+                    } else {
+                        None
+                    }
+                },
+                |warning| warnings.push(warning),
+            );
+            assert_eq!(result.max_memory_mb, effective);
+            assert_eq!(!warnings.is_empty(), warns);
+        }
+    }
+
+    #[test]
+    fn legacy_idle_and_opt_out_values_keep_their_meaning() {
+        for (variable, configured, expected, warned) in [
+            (None, None, 600, false),
+            (None, Some(30), 30, false),
+            (Some("5"), Some(30), 5, false),
+            (Some("0"), None, 0, false),
+            (Some(""), Some(30), 30, false),
+            (Some("ten"), Some(30), 30, true),
+            (Some("-1"), None, 600, true),
+        ] {
+            let config = DaemonConfig {
+                idle_timeout_secs: configured,
+                ..DaemonConfig::default()
+            };
+            let mut warnings = Vec::new();
+            let effective = config.with_environment(
+                |key| {
+                    (key == "VLIE_DAEMON_IDLE_SECS")
+                        .then(|| variable.map(OsString::from))
+                        .flatten()
+                },
+                |warning| warnings.push(warning),
+            );
+            assert_eq!(effective.idle_timeout_secs, Some(expected));
+            assert_eq!(!warnings.is_empty(), warned);
+        }
+        for (value, enabled) in [
+            (None, true),
+            (Some(""), true),
+            (Some("0"), true),
+            (Some("1"), false),
+            (Some("true"), false),
+        ] {
+            let effective = DaemonConfig::default().with_environment(
+                |key| {
+                    (key == "VLIE_NO_DAEMON")
+                        .then(|| value.map(OsString::from))
+                        .flatten()
+                },
+                |warning| panic!("{warning}"),
+            );
+            assert_eq!(effective.enabled, Some(enabled));
+        }
+    }
+
+    #[test]
+    fn the_file_is_optional_and_a_misspelled_key_is_an_error() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(load_in(dir.path()).unwrap(), UserConfig::default());
+        for (text, idle) in [
+            ("", Some(None)),
+            ("[daemon]\n", Some(None)),
+            ("[daemon]\nidle_timeout_secs = 30\n", Some(Some(30))),
+            ("[daemon]\nidle_timeout = 30\n", None),
+            ("[deamon]\nidle_timeout_secs = 30\n", None),
+            ("[daemon]\nidle_timeout_secs = -1\n", None),
+        ] {
+            fs::write(dir.path().join(USER_CONFIG_FILE_NAME), text).unwrap();
+            let loaded = load_in(dir.path()).ok();
+            let found = loaded.map(|config| config.daemon.idle_timeout_secs);
+            assert_eq!(found, idle, "{text:?}");
+        }
+    }
+}

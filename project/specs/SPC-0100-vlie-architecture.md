@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `doctor`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`) and 30 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                      |
+| Owning crates        | Workspace root `vlie` (`src/`) and 31 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                      |
 
 ## Scope
 
@@ -145,6 +145,7 @@ graph TD
  CLI["Thin client and command line: vlie"]
  BIN["Engine binary: vlied"]
  IPC["Local IPC: vlie-ipc"]
+ USR["User configuration: vlie-config"]
  LSP["LSP server: vlie-lsp"]
  MCP["MCP adapter: vlie-mcp"]
  SVC["Service & indexes: vlie-service"]
@@ -171,6 +172,9 @@ graph TD
  BIN --> CLI
  BIN --> IPC
  CLI --> IPC
+ CLI --> USR
+ CMN --> USR
+ PRJ --> USR
  BIN --> LSP
  BIN --> MCP
  MCP --> CMN
@@ -230,14 +234,14 @@ graph TD
 
 Key structural properties of the workspace graph:
 
-- The root `vlie` package depends on `vlie-ipc` alone among the
-  workspace crates, so `cargo tree -p vlie` lists no engine crate
+- The root `vlie` package depends on `vlie-ipc` and `vlie-config` among
+  the workspace crates, so `cargo tree -p vlie` lists no engine crate
   (`REQ-6222`). `vlied` depends on its library for the shared command
   line, and `vlie` runs `vlied` as a program, never as a dependency.
-- `vlie-vfs` and `vlie-project` depend only on `vlie-common`, not
-  `vlie-salsa`; `vlie-workspace` bridges them into `vlie-salsa`
-  (`SPC-0150`).
-- `vlie-ipc` has no workspace crate dependencies.
+- `vlie-vfs` depends on `vlie-common`; `vlie-project` depends on
+  `vlie-common` and `vlie-config`. Neither depends on `vlie-salsa`;
+  `vlie-workspace` bridges them into `vlie-salsa` (`SPC-0150`).
+- `vlie-ipc` and `vlie-config` have no workspace crate dependencies.
 - `vlie-store` depends on `vlie-common` for the `FileId` archive
   adapter.
 - `vlie-ext-abi` has no workspace crate dependencies, and its dependency
@@ -270,7 +274,7 @@ The engine installs its process subscriber in
 `crates/vlied/src/logging.rs`; the thin client installs its own
 subscriber for locally executed commands.
 
-The workspace comprises the root `vlie` crate plus 30 member crates
+The workspace comprises the root `vlie` crate plus 31 member crates
 declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 `vlied` together (`default-members`):
 
@@ -279,6 +283,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie` (root)    | The thin client (`src/main.rs`, `src/client.rs`, `src/engine.rs`), the calls it shares with the daemon (`src/daemon.rs`), the command line, usage errors and color decision it shares with `vlied` (`src/cli.rs`, `src/usage.rs`, `src/terminal.rs`), and the `build_id` build script (`build.rs`)               |
 | `vlied`          | The engine binary (`crates/vlied/src/main.rs`), the background daemon (`crates/vlied/src/daemon.rs`), `vlie check` orchestration (`crates/vlied/src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`), script loading and live edits (`crates/vlied/src/script.rs`), and `vlie bench workspace` |
 | `vlie-ipc`       | Per-user local endpoints, peer verification, and the daemon wire protocol ([SPC-0755](SPC-0755-daemon.md))                                                                                                                                                                                                       |
+| `vlie-config`    | Per-user configuration directory, daemon schema, defaults, and environment precedence (`SPC-0770`).                                                                                                                                                                                                              |
 | `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                                                                                                                                                     |
 | `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`)                                                                                                 |
 | `vlie-ext-abi`   | Versioned extension data model and host contract: declaration view, member outputs, facts, plugin output and failure, `ExtensionHost`, `ActiveExtensions`, `API_VERSION` with its compatibility rule, and `SCRIPT_API_VERSION` (`SPC-0330`); depends on no runtime                                               |
@@ -528,7 +533,7 @@ local benchmarks measure performance on other workspaces (`SPC-0830`).
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package and all 30 member crates
+Every workspace crate (the root `vlie` package and all 31 member crates
 under `crates/`) inherits `[lints] workspace = true` from root
 `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml`
 enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`,

@@ -288,6 +288,11 @@ fn load_diagnostics_config(
         Some(path) => vlie_project::load(path)?,
         None => vlie_project::load_from(project_dir)?,
     };
+    if config.daemon_ignored {
+        let message = vlie_project::config::WORKSPACE_DAEMON_WARNING.to_owned();
+        on_warning(&message);
+        warnings.push(message);
+    }
     vlie_workspace::apply_language_versions(db, &config);
     // Apply the shared extension loading rules under per-user trust,
     // recording refusals for the check's output (REQ-1457, REQ-1459).

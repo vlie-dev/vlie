@@ -2,7 +2,7 @@
 id: SPC-0340
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-25
 states:
   [
     REQ-9972,
@@ -344,6 +344,11 @@ keep `vlie-service` free of configuration reads.
 | `textDocument/willSaveWaitUntil` | Advertised (`textDocumentSync.willSaveWaitUntil: true`)                                | Formats workspace documents via `vlie_service::format` with the resolved per-file settings and no editor options when `vlie.formatOnSave` is `true` (`REQ-9831`); returns `null` when `false` (default)                                            |
 
 ## Failure paths
+
+`vlie fmt` reports a warning once for each workspace configuration file
+it reads that contains a user-only `[daemon]` table (`SPC-0770`). The
+language server gives the same warning for per-document formatting and
+import layout, sharing the notice with root configuration loading.
 
 - Unsupported languages return `FormatError::UnsupportedLanguage`
   without panicking.

@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 blake3 = "1"
+vlie-config = { path = "../vlie-config" }
 parking_lot = { workspace = true }
 vlie-common = { path = "../vlie-common" }
 serde = { version = "1", features = ["derive"] }

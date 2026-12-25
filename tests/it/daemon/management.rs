@@ -565,3 +565,42 @@ fn concurrent_panicking_workers_keep_the_log_bounded() {
     }
     assert_eq!(records.matches("a panic").count(), 4);
 }
+
+#[test]
+fn version_reports_effective_daemon_address() {
+    let home = Home::new();
+    let version = |mut command: std::process::Command| {
+        let output = command.args(["version", "--json"]).output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        value["daemon_state"].clone()
+    };
+    assert_eq!(version(home.vlie()), "none");
+    for key in ["VLIE_DAEMON_ADDRESS", "VLIE_DAEMON_ADDR"] {
+        let mut command = home.vlie();
+        command.env(key, "example.invalid:1234");
+        assert_eq!(version(command), "remote");
+    }
+    let config = home.dir.path().join("config/vlie");
+    std::fs::create_dir_all(&config).unwrap();
+    let path = config.join("config.toml");
+    std::fs::write(&path, "[daemon]\naddress = 'example.invalid:1234'\n").unwrap();
+    assert_eq!(version(home.vlie()), "remote");
+    assert!(home.daemons().is_empty());
+    std::fs::remove_file(path).unwrap();
+    assert!(
+        home.vlie()
+            .args(["daemon", "start"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert_eq!(version(home.vlie()), "local");
+    assert!(
+        home.vlie()
+            .args(["daemon", "stop"])
+            .status()
+            .unwrap()
+            .success()
+    );
+}

@@ -17,15 +17,71 @@ use gen_lsp_types::{
     DocumentRangesFormattingRequest, FormattingOptions, Range, TextEdit, Uri,
     WillSaveTextDocumentWaitUntilRequest,
 };
+use parking_lot::Mutex;
 use rowan::TextRange;
+use rustc_hash::FxHashSet;
 use vlie_common::{IndentStyle, Language};
 use vlie_project::{FormatConfigs, FormatOverrides, FormatSection};
 use vlie_service::formatting::{FormatOptions, ImportLayout};
 
+use crate::bridge::Client;
 use crate::executor::on_document;
 use crate::router::Router;
 use crate::server::ServerState;
 use crate::structure::Text;
+
+/// Shared per-file formatting settings and daemon-table notices for one LSP
+/// session, including workspace-root settings and background edit requests.
+#[derive(Clone)]
+pub(crate) struct WorkspaceFormats {
+    configs: FormatConfigs,
+    client: Client,
+    warned: Arc<Mutex<FxHashSet<PathBuf>>>,
+}
+
+impl WorkspaceFormats {
+    /// Create an empty formatting cache and notice set for this client.
+    pub(crate) fn new(client: Client) -> Self {
+        Self {
+            configs: FormatConfigs::default(),
+            client,
+            warned: Arc::default(),
+        }
+    }
+
+    /// Forget notices for configuration files that have disappeared.
+    pub(crate) fn clear_missing(&self) {
+        self.warned.lock().retain(|path| path.is_file());
+    }
+
+    /// Announce a daemon table once per configuration file while it is present.
+    pub(crate) fn observe_daemon(&self, path: &Path, ignored: bool) {
+        let path = vlie_vfs::Vfs::canonical_path(path);
+        let mut warned = self.warned.lock();
+        if !ignored {
+            warned.remove(&path);
+        } else if !warned.contains(&path) {
+            let message = format!(
+                "{}: {}",
+                path.display(),
+                vlie_project::config::WORKSPACE_DAEMON_WARNING
+            );
+            warned.insert(path);
+            if self.client.filter().negotiated().show_message {
+                crate::window::show_warning(&self.client, message);
+            } else {
+                crate::window::log_warning(&self.client, message);
+            }
+        }
+    }
+
+    fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, vlie_project::ConfigError> {
+        self.clear_missing();
+        self.configs.section_for_observing(path, |config, ignored| {
+            self.observe_daemon(config, ignored);
+        })
+    }
+}
 
 /// What a formatting request needs to resolve its document's settings.
 /// Building it reads nothing; [`FormatRequest::options`] reads the
@@ -41,7 +97,7 @@ pub(crate) struct FormatRequest {
     path: Option<PathBuf>,
     language: Language,
     editor: FormatOverrides,
-    configs: FormatConfigs,
+    configs: WorkspaceFormats,
 }
 
 impl FormatRequest {
@@ -77,13 +133,12 @@ impl FormatRequest {
         let Some(path) = &self.path else {
             return FormatOptions::default();
         };
-        let settings = self
-            .configs
-            .resolve(self.language, path, self.editor)
-            .unwrap_or_else(|error| {
-                tracing::warn!(%error, "formatting without the malformed .vlie.toml");
-                FormatSection::default().resolve(self.language, path, self.editor)
-            });
+        let path = vlie_project::normalize_path(path);
+        let section = self.configs.section_for(&path).unwrap_or_else(|error| {
+            tracing::warn!(%error, "formatting without the malformed .vlie.toml");
+            Arc::default()
+        });
+        let settings = section.resolve(self.language, &path, self.editor);
         FormatOptions::new(
             settings.indent_style,
             settings.indent_width,
@@ -102,7 +157,7 @@ impl FormatRequest {
 /// alone, so no `.editorconfig` is read. A malformed `.vlie.toml` is logged
 /// and the file keeps the default layout.
 pub(crate) fn import_layout(
-    configs: &FormatConfigs,
+    configs: &WorkspaceFormats,
     path: &Path,
     language: Language,
 ) -> ImportLayout {

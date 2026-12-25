@@ -66,7 +66,16 @@ fn doctor(directory: &Path, fixture: &Path) -> Command {
         .current_dir(directory)
         .arg("doctor")
         .env("XDG_CONFIG_HOME", fixture.join("config"))
-        .env("XDG_CACHE_HOME", fixture.join("cache"));
+        .env("XDG_CACHE_HOME", fixture.join("cache"))
+        .env_remove("VLIE_DAEMON_ENABLED")
+        .env_remove("VLIE_DAEMON_IDLE_TIMEOUT_SECS")
+        .env_remove("VLIE_DAEMON_IDLE_SECS")
+        .env_remove("VLIE_DAEMON_MAX_MEMORY_MB")
+        .env_remove("VLIE_DAEMON_ADDRESS")
+        .env_remove("VLIE_DAEMON_ADDR")
+        .env_remove("VLIE_DAEMON_LOG_LEVEL")
+        .env_remove("VLIE_LOG")
+        .env_remove("RUST_LOG");
     command
 }
 
@@ -141,6 +150,7 @@ fn doctor_reports_an_untrusted_stale_maven_workspace_without_writing() {
         ("workspace_store", "Workspace store"),
         ("library_store", "Shared library store"),
         ("configuration", "Configuration"),
+        ("daemon", "Daemon configuration"),
     ] {
         let section = &report[key];
         assert!(text.contains(&format!(
@@ -337,4 +347,41 @@ fn doctor_distinguishes_unusable_and_missing_kotlin_archives() {
             .unwrap()
             .contains("vlie sync")
     );
+}
+
+#[test]
+fn doctor_reports_each_effective_daemon_setting() {
+    let fixture = tempfile::tempdir().unwrap();
+    let config = fixture.path().join("config/vlie");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("config.toml"), "[daemon]\nenabled = false\nidle_timeout_secs = 12\nmax_memory_mb = 512\naddress = 'unix:///file'\nlog_level = 'info'\n").unwrap();
+    std::fs::write(
+        fixture.path().join(".vlie.toml"),
+        "[daemon]\nenabled = true\nidle_timeout_secs = 99\n",
+    )
+    .unwrap();
+    let text = output(&mut doctor(fixture.path(), fixture.path()));
+    assert!(
+        text.contains("[daemon] in workspace configuration is ignored"),
+        "{text}"
+    );
+    let report = json(
+        doctor(fixture.path(), fixture.path())
+            .env_remove("VLIE_NO_DAEMON")
+            .env("VLIE_DAEMON_ENABLED", "true")
+            .env("VLIE_DAEMON_MAX_MEMORY_MB", "1024"),
+    );
+    assert_eq!(report["configuration"]["status"], "warning");
+    assert!(
+        report["configuration"]["summary"]
+            .as_str()
+            .unwrap()
+            .contains("[daemon]")
+    );
+    let daemon = &report["daemon"];
+    assert_eq!(daemon["enabled"], true);
+    assert_eq!(daemon["idle_timeout_secs"], 12);
+    assert_eq!(daemon["max_memory_mb"], 1024);
+    assert_eq!(daemon["address"], "unix:///file");
+    assert_eq!(daemon["log_level"], "info");
 }

@@ -362,7 +362,7 @@ pub struct FormatConfigs {
 }
 
 /// A parsed `.vlie.toml` and the stamp it was read at.
-type Loaded = (Stamp, Arc<FormatSection>);
+type Loaded = (Stamp, Arc<FormatSection>, bool);
 
 impl FormatConfigs {
     /// The `[format]` tables of the nearest `.vlie.toml` above `path`, or the
@@ -372,20 +372,63 @@ impl FormatConfigs {
     ///
     /// Returns the [`ConfigError`] of a malformed `.vlie.toml`.
     pub fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, ConfigError> {
+        self.section_for_observing(path, |_, _| {})
+    }
+
+    /// Resolve the nearest format section and report whether its file contains
+    /// ignored daemon settings. The observer sees cached and freshly read
+    /// entries alike, in the order they are read. It must not re-enter this
+    /// resolver while the cache is locked.
+    ///
+    /// # Errors
+    /// Returns the configuration error of a malformed file.
+    pub fn section_for_observing(
+        &self,
+        path: &Path,
+        observe: impl FnOnce(&Path, bool),
+    ) -> Result<Arc<FormatSection>, ConfigError> {
         let path = normalize_path(path);
         let Some(config_path) = path.parent().and_then(config::find_config_file) else {
             return Ok(Arc::default());
         };
         let stamp = Stamp::of(&config_path);
         let mut loaded = self.loaded.lock();
-        if let Some((seen, section)) = loaded.get(&config_path)
+        if let Some((seen, section, ignored)) = loaded.get(&config_path)
             && *seen == stamp
         {
+            observe(&config_path, *ignored);
             return Ok(Arc::clone(section));
         }
-        let section = Arc::new(config::load(&config_path)?.format);
-        loaded.insert(config_path, (stamp, Arc::clone(&section)));
+        let config = match config::load(&config_path) {
+            Ok(config) => config,
+            Err(error) => {
+                loaded.remove(&config_path);
+                observe(&config_path, false);
+                return Err(error);
+            }
+        };
+        observe(&config_path, config.daemon_ignored);
+        let section = Arc::new(config.format);
+        loaded.insert(
+            config_path,
+            (stamp, Arc::clone(&section), config.daemon_ignored),
+        );
         Ok(section)
+    }
+
+    /// Warnings for workspace configuration files read by this resolver.
+    pub fn daemon_warnings(&self) -> Vec<String> {
+        let loaded = self.loaded.lock();
+        let mut paths: Vec<_> = loaded
+            .iter()
+            .filter(|(_, (_, _, ignored))| *ignored)
+            .map(|(path, _)| path)
+            .collect();
+        paths.sort_unstable();
+        paths
+            .into_iter()
+            .map(|path| format!("{}: {}", path.display(), config::WORKSPACE_DAEMON_WARNING))
+            .collect()
     }
 
     /// The settings for the file at `path` written in `language`, given the
@@ -691,6 +734,27 @@ mod tests {
         fs::write(root.join("proj/.editorconfig"), "[*]\nindent_size = 2\n").unwrap();
         let found = editorconfig_overrides(&root.join("proj/../other/A.java"));
         assert_eq!(found.indent_width, None);
+    }
+
+    #[test]
+    fn daemon_keys_in_format_config_warn_once_per_file() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join(".vlie.toml"),
+            "[daemon]\nenabled = false\n[format]\nindent_width = 2",
+        )
+        .unwrap();
+        let configs = FormatConfigs::default();
+        for path in ["A.java", "B.kt"] {
+            configs.section_for(&root.join(path)).unwrap();
+        }
+        let warnings = configs.daemon_warnings();
+        assert_eq!(warnings.len(), 1);
+        assert!(warnings[0].contains(config::WORKSPACE_DAEMON_WARNING));
+        fs::write(root.join(".vlie.toml"), "[format]\nindent_width = 3").unwrap();
+        configs.section_for(&root.join("A.java")).unwrap();
+        assert!(configs.daemon_warnings().is_empty());
     }
 
     /// The cache serves the nearest `.vlie.toml` of each file and reads an

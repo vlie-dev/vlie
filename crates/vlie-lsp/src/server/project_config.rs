@@ -74,15 +74,19 @@ impl ServerState {
     fn apply_project_config(&mut self, index: usize) -> bool {
         let root = self.roots[index].clone();
         let canonical_root = Vfs::canonical_path(&root);
+        self.format_configs.clear_missing();
         let config = match vlie_project::find_config_file(&root) {
             Some(path) => {
                 let key = format!("config:{}", Vfs::canonical_path(&path).display());
                 match vlie_project::load(&path) {
                     Ok(config) => {
                         window::clear_condition(self, &key);
+                        self.format_configs
+                            .observe_daemon(&path, config.daemon_ignored);
                         config
                     }
                     Err(e) => {
+                        self.format_configs.observe_daemon(&path, false);
                         window::show_once(
                             self,
                             &key,

@@ -3767,6 +3767,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "vlie-common",
+ "vlie-config",
  "vlie-ipc",
  "vlie-project",
  "vlie-salsa",
@@ -3871,8 +3872,19 @@ dependencies = [
  "tempfile",
  "thiserror",
  "tracing",
+ "vlie-config",
  "windows-sys 0.61.2",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vlie-config"
+version = "0.0.2-pre-alpha"
+dependencies = [
+ "serde",
+ "tempfile",
+ "thiserror",
+ "toml",
 ]
 
 [[package]]
@@ -4143,6 +4155,7 @@ dependencies = [
  "toml",
  "tracing",
  "vlie-common",
+ "vlie-config",
  "walkdir",
  "which",
  "xxhash-rust",

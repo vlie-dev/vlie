@@ -193,10 +193,11 @@ Vlie maintains a per-user trust list outside every workspace so a
 repository cannot trust itself (REQ-0756, REQ-0758):
 
 - **Location**: `vlie_common::user_config_dir` resolves
-  `$XDG_CONFIG_HOME/vlie` when `XDG_CONFIG_HOME` is non-empty, else
+  `$XDG_CONFIG_HOME/vlie` when `XDG_CONFIG_HOME` is absolute, else
   `$HOME/.config/vlie` (falling back to `%USERPROFILE%\.config\vlie` on
-  Windows), returning `None` when no home directory is known so no
-  relative fallback can land inside a workspace. The trust list lives at
+  Windows). Empty or relative home roots count as unset; it returns
+  `None` when no absolute home directory is known so no relative
+  fallback can land inside a workspace. The trust list lives at
   `<user_config_dir>/trust.toml` with `#[serde(deny_unknown_fields)]`
   entries `[[workspaces]] { root, trusted_at }` (ISO-8601 UTC
   timestamp), written atomically under `<user_config_dir>/trust.lock`.

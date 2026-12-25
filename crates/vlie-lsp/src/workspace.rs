@@ -134,6 +134,9 @@ pub(crate) fn files_changed(
             .file_name()
             .is_some_and(|name| name == vlie_project::CONFIG_FILE_NAME)
         {
+            if kind == ChangeKind::Deleted {
+                state.format_configs.observe_daemon(&path, false);
+            }
             let changed = state.reload_project_configs(|root| config_reaches(&path, root));
             crate::watch::refresh_config_watch(state);
             if changed {

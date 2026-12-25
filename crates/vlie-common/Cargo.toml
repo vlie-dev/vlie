@@ -11,6 +11,7 @@ description = "Shared SyntaxKind taxonomy and common types for the Vlie platform
 workspace = true
 
 [dependencies]
+vlie-config = { path = "../vlie-config" }
 parking_lot = { workspace = true }
 rowan = "0.17"
 smol_str = { workspace = true }

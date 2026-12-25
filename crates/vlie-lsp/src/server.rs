@@ -280,7 +280,7 @@ pub struct ServerState {
     /// The `[format]` tables of the nearest `.vlie.toml` of each file, read
     /// on demand: formatting answers before indexing ends and for files
     /// outside the first folder.
-    pub(crate) format_configs: vlie_project::FormatConfigs,
+    pub(crate) format_configs: crate::formatting::WorkspaceFormats,
     /// Set by the `shutdown` request, after which no warming starts.
     shutting_down: bool,
     /// The client's `jobs` initialization option, which outranks every other
@@ -310,6 +310,7 @@ impl ServerState {
     pub fn new(client: Client) -> Self {
         let window = Window::default();
         let log = crate::logging::attach(client.clone(), window.shared_trace());
+        let format_configs = crate::formatting::WorkspaceFormats::new(client.clone());
         static NEXT_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         ServerState {
             workspace: WorkspaceData::default(),
@@ -341,7 +342,7 @@ impl ServerState {
             #[cfg(test)]
             change_fault: None,
             refresh: crate::refresh::Refresh::default(),
-            format_configs: vlie_project::FormatConfigs::default(),
+            format_configs,
             shutting_down: false,
             requested_jobs: None,
         }

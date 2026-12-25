@@ -132,15 +132,15 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 ## Behaviour
 
 Vlie is two binaries (`REQ-6222`). `vlie`, the root package, is a thin
-client that links no engine crate: its only workspace dependency is
-`vlie-ipc`, its channel to the daemon, and on Windows it declares the
-`kernel32` functions it calls itself (`src/handoff/console.rs`).
-`vlied`, in `crates/vlied`, is the engine and links every analysis
-crate; it depends on the root package's library for the command line the
-two share (`src/cli.rs`), so both parse one surface, report usage errors
-in one form and take one color decision. No `vlie-cli` crate exists. An
-installation is the pair, side by side in one directory, built from one
-build.
+client that links no engine crate: its workspace dependencies are
+`vlie-ipc`, its channel to the daemon, and `vlie-config`, its shared
+user configuration. On Windows it declares the `kernel32` functions it
+calls itself (`src/handoff/console.rs`). `vlied`, in `crates/vlied`, is
+the engine and links every analysis crate; it depends on the root
+package's library for the command line the two share (`src/cli.rs`), so
+both parse one surface, report usage errors in one form and take one
+color decision. No `vlie-cli` crate exists. An installation is the pair,
+side by side in one directory, built from one build.
 
 ### The client
 
@@ -151,16 +151,16 @@ none of these needs an engine. It sends `check`, `run`, `eval`, `fmt`,
 user's background daemon, which it starts when none runs, as
 [SPC-0755](SPC-0755-daemon.md) defines. It handles explicit `daemon`
 lifecycle commands itself. Every other command, and any of those the
-daemon serves with `--no-daemon`, `VLIE_NO_DAEMON` or
-`VLIE_DAEMON_ADDR`, it runs as `vlied --oneshot`, the handoff, and its
-own arguments unchanged, in the same working directory, with the same
-environment and standard streams, and it exits with the engine's exit
-code. Such a command connects to no daemon and starts none, so it is one
-self-contained run (`REQ-0762`). With no divergent editor text, output
-and exit code agree with the standalone command (`REQ-0722`). An
-attached editor may change the result through its unsaved text, which
-the report identifies (`REQ-0767`). The rest of this section describes
-the run without a daemon.
+daemon serves with `--no-daemon` or the effective daemon configuration
+disabling local forwarding (`SPC-0770`), it runs as `vlied --oneshot`,
+the handoff, and its own arguments unchanged, in the same working
+directory, with the same environment and standard streams, and it exits
+with the engine's exit code. Such a command connects to no daemon and
+starts none, so it is one self-contained run (`REQ-0762`). With no
+divergent editor text, output and exit code agree with the standalone
+command (`REQ-0722`). An attached editor may change the result through
+its unsaved text, which the report identifies (`REQ-0767`). The rest of
+this section describes the run without a daemon.
 
 - **Finding the engine.** The engine is the file `vlied` (`vlied.exe` on
   Windows) beside the client's own executable, `std::env::current_exe()`
@@ -315,8 +315,8 @@ Only `start` starts a daemon. The remaining operations succeed when no
 daemon runs, and inspection reports its absence. The inspection commands
 support text and JSON output (SPC-0760). Explicit administration uses
 the local per-user, per-build daemon address (SPC-0755), independent of
-the automatic forwarding opt-out. It exits `2` when `VLIE_DAEMON_ADDR`
-is set, including an empty value.
+the automatic forwarding opt-out. It exits `2` when the effective daemon
+address is set, including an empty value.
 
 ### Global flags and environment variables
 
@@ -355,25 +355,29 @@ The top-level help fits the 1,200-character bound (`REQ-0721`). Each
 verb's own `--help` carries the full description of every option it
 accepts, global ones included.
 
-| Environment variable        | Scope                                                                  | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                          |
-| --------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NO_COLOR`                  | all                                                                    | A non-empty value turns `--color auto` off; `--color always` still forces color. Help follows it too.                                                                                                                                                                                                                                                                                                                     |
-| `XDG_CONFIG_HOME`           | `check`, `run`, `eval`, `mcp`, `sync`, `trust`, `doctor`, `lsp`        | Base directory for Vlie's per-user trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`; defaults to `$HOME/.config/vlie/trust.toml`, or `%USERPROFILE%\.config\vlie\trust.toml` on Windows; ignored if it resolves inside the workspace; no workspace is trusted when unset and no home directory is known).                                                                                                                   |
-| `VLIE_NO_DAEMON`            | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`           | Any value but the empty string or `0` acts as `--no-daemon`.                                                                                                                                                                                                                                                                                                                                                              |
-| `VLIE_DAEMON_ADDR`          | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`, `daemon` | Any value, even an empty one, names a daemon elsewhere, so no local daemon is used or started. Explicit `daemon` administration exits `2`.                                                                                                                                                                                                                                                                                |
-| `VLIE_DAEMON_DIR`           | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`           | The absolute path of an existing directory. Its callers share a daemon of their own, which keeps its files in `vlie` there (`SPC-0755`).                                                                                                                                                                                                                                                                                  |
-| `VLIE_DAEMON_IDLE_SECS`     | the daemon                                                             | Seconds the daemon stays without a client, read when it starts. Overrides `[daemon] idle_timeout_secs` of the user configuration; the default is 600 (`SPC-0755`).                                                                                                                                                                                                                                                        |
-| `VLIE_DAEMON_MAX_MEMORY_MB` | the daemon                                                             | The daemon's memory budget in MiB, read when it starts; `0` turns it off. Overrides `[daemon] max_memory_mb` of the user configuration; the default is half of physical memory (`SPC-0755`).                                                                                                                                                                                                                              |
-| `VLIE_DAEMON_PRESSURE_FILE` | the daemon on Linux                                                    | The file whose stall total tells of memory pressure, `/proc/pressure/memory` by default (`SPC-0755`).                                                                                                                                                                                                                                                                                                                     |
-| `VLIE_JOBS`                 | `check`, `lsp`                                                         | Sets the worker count for multi-file diagnostics: `check` uses the count as given, and `lsp` treats it as a maximum under its background budget, which it also sizes from this value (`SPC-0260`). `0` selects automatic detection. Non-numeric values are ignored. The environment value overrides `[analysis].jobs`, and `vlie check --jobs` takes precedence over both.                                                |
-| `VLIE_STACK_SIZE`           | every command the engine runs                                          | Analysis thread stack size in MiB, read once at startup: default `256`, valid range `64`–`4096`. Out-of-range or non-integer values warn on stderr and fall back to `256` (`REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. |
-| `VLIE_LOG` / `RUST_LOG`     | Every subcommand                                                       | `tracing` filter directive for stderr and LSP client trace. `VLIE_LOG` takes precedence; defaults to `warn` if unset or unparseable, with one notice on invalid input. `--verbose` raises the default level to at least `info` and preserves explicit target directives.                                                                                                                                                  |
-| `VLIE_STORE`                | `check`                                                                | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>`).                                                                                                                                                                                                                                                                                            |
-| `VLIE_STORE`                | `bench workspace`                                                      | The benchmark requires the workspace store and exits `2` when `VLIE_STORE=0`.                                                                                                                                                                                                                                                                                                                                             |
-| `VLIE_PHASES`               | `check`, `lsp`                                                         | When set, enables phase-span timing (`vlie_common::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                              |
-| `VLIE_TIMINGS`              | `check`                                                                | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there.                                                                                                                                                                                                                                                                         |
-| `VLIE_MEMORY`               | `check`                                                                | `VLIE_MEMORY=1` walks Salsa memo tables after analysis and reports inline memo counts and bytes on stderr.                                                                                                                                                                                                                                                                                                                |
-| `VLIE_ALLOC_STATS`          | `check`                                                                | `VLIE_ALLOC_STATS=1` prints global allocation totals on stderr when compiled with `--features alloc-stats`.                                                                                                                                                                                                                                                                                                               |
+| Environment variable            | Scope                                                                                     | Current behavior                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NO_COLOR`                      | all                                                                                       | A non-empty value turns `--color auto` off; `--color always` still forces color. Help follows it too.                                                                                                                                                                                                                                                                                                                     |
+| `XDG_CONFIG_HOME`               | `check`, `run`, `eval`, `fmt`, `mcp`, `sync`, `trust`, `doctor`, `lsp`, `daemon`, `bench` | Base directory for Vlie's per-user daemon configuration (SPC-0770) and trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`; defaults to `$HOME/.config/vlie/trust.toml`, or `%USERPROFILE%\.config\vlie\trust.toml` on Windows; empty and relative configuration roots count as unset; the trust list is ignored if it resolves inside the workspace; no workspace is trusted when unset and no home directory is known).      |
+| `VLIE_NO_DAEMON`                | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`                              | Any value but the empty string or `0` acts as `--no-daemon`.                                                                                                                                                                                                                                                                                                                                                              |
+| `VLIE_DAEMON_ADDR`              | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`, `daemon`                    | When VLIE_DAEMON_ADDRESS is absent, any Unicode value, even an empty one, names a daemon elsewhere, so no local daemon is used or started. Explicit `daemon` administration exits `2`.                                                                                                                                                                                                                                    |
+| `VLIE_DAEMON_DIR`               | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`                              | The absolute path of an existing directory. Its callers share a daemon of their own, which keeps its files in `vlie` there (`SPC-0755`).                                                                                                                                                                                                                                                                                  |
+| `VLIE_DAEMON_IDLE_SECS`         | the daemon                                                                                | Seconds the daemon stays without a client, read when it starts. Overrides `[daemon] idle_timeout_secs` when VLIE_DAEMON_IDLE_TIMEOUT_SECS is absent; the default is 600 (`SPC-0755`).                                                                                                                                                                                                                                     |
+| `VLIE_DAEMON_ENABLED`           | daemon clients                                                                            | Overrides enabled; true/false or 1/0.                                                                                                                                                                                                                                                                                                                                                                                     |
+| `VLIE_DAEMON_IDLE_TIMEOUT_SECS` | the daemon                                                                                | Overrides the idle timeout; the full spelling takes precedence over VLIE_DAEMON_IDLE_SECS.                                                                                                                                                                                                                                                                                                                                |
+| `VLIE_DAEMON_MAX_MEMORY_MB`     | daemon configuration                                                                      | Overrides the configured memory budget in MiB; `0` disables it, and the default is half of physical memory (`SPC-0755`).                                                                                                                                                                                                                                                                                                  |
+| `VLIE_DAEMON_PRESSURE_FILE`     | the daemon on Linux                                                                       | The file whose stall total tells of memory pressure, `/proc/pressure/memory` by default (`SPC-0755`).                                                                                                                                                                                                                                                                                                                     |
+| `VLIE_DAEMON_ADDRESS`           | daemon clients                                                                            | Overrides address when valid Unicode; takes precedence over VLIE_DAEMON_ADDR.                                                                                                                                                                                                                                                                                                                                             |
+| `VLIE_DAEMON_LOG_LEVEL`         | the daemon                                                                                | Overrides log_level; trace, debug, info, warn, error or off.                                                                                                                                                                                                                                                                                                                                                              |
+| `VLIE_JOBS`                     | `check`, `lsp`                                                                            | Sets the worker count for multi-file diagnostics: `check` uses the count as given, and `lsp` treats it as a maximum under its background budget, which it also sizes from this value (`SPC-0260`). `0` selects automatic detection. Non-numeric values are ignored. The environment value overrides `[analysis].jobs`, and `vlie check --jobs` takes precedence over both.                                                |
+| `VLIE_STACK_SIZE`               | every command the engine runs                                                             | Analysis thread stack size in MiB, read once at startup: default `256`, valid range `64`–`4096`. Out-of-range or non-integer values warn on stderr and fall back to `256` (`REQ-9954`). Remains a startup environment variable rather than an LSP setting or `initializationOptions` key because analysis threads are spawned before `initialize`, so no LSP option can size them without restarting threads mid-session. |
+| `VLIE_LOG` / `RUST_LOG`         | Every subcommand                                                                          | `tracing` filter directive for stderr and LSP client trace. `VLIE_LOG` takes precedence; defaults to `warn` if unset or unparseable, with one notice on invalid input. `--verbose` raises the default level to at least `info` and preserves explicit target directives. The daemon uses these when its effective `log_level` is unset (`SPC-0770`).                                                                      |
+| `VLIE_STORE`                    | `check`                                                                                   | `VLIE_STORE=0` disables loading and persisting the workspace LMDB store (`$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>`).                                                                                                                                                                                                                                                                                            |
+| `VLIE_STORE`                    | `bench workspace`                                                                         | The benchmark requires the workspace store and exits `2` when `VLIE_STORE=0`.                                                                                                                                                                                                                                                                                                                                             |
+| `VLIE_PHASES`                   | `check`, `lsp`                                                                            | When set, enables phase-span timing (`vlie_common::phase_spans`) and prints phase times, check execution counts, and the forcing pass's `estimate` and `force` records on stderr in `check`.                                                                                                                                                                                                                              |
+| `VLIE_TIMINGS`                  | `check`                                                                                   | `VLIE_TIMINGS=1` prints per-file timing concentration and slowest files on stderr; any other non-empty path writes NDJSON per-file timings there.                                                                                                                                                                                                                                                                         |
+| `VLIE_MEMORY`                   | `check`                                                                                   | `VLIE_MEMORY=1` walks Salsa memo tables after analysis and reports inline memo counts and bytes on stderr.                                                                                                                                                                                                                                                                                                                |
+| `VLIE_ALLOC_STATS`              | `check`                                                                                   | `VLIE_ALLOC_STATS=1` prints global allocation totals on stderr when compiled with `--features alloc-stats`.                                                                                                                                                                                                                                                                                                               |
 
 ### `vlie check [OPTIONS] [PROJECT_DIR]`
 
@@ -696,17 +700,18 @@ structured events through `tracing` at `warn` level.
 `vlie init` writes `.vlie.toml` in the current directory (`REQ-8862`,
 `SPC-0770`) and prints `Created .vlie.toml` on stdout, nothing under
 `--quiet`. The file is the checked-in template
-`crates/vlied/src/init_template.toml`: every table `SPC-0770` documents,
-and every key of it with a default, appears commented out at that
-default (a line beginning `# `; notes begin `## `), including the empty
-`[lint.categories]` and `[lint.rules]` tables. `[lint].severity` has no
-default, so it appears only in a note. Removing the `# ` from every such
-line sets each default explicitly. A unit test parses that uncommented
-template with `vlie_project::config::parse` and compares each table,
-including `[format]`, `[format.java]` and `[format.kotlin]` separately,
-with `FormatSettings::default()` and the `vlie_common::config_defaults`
-constants the resolvers apply, so a changed default or an added key
-fails it.
+`crates/vlied/src/init_template.toml`: every workspace table `SPC-0770`
+documents, and every key of it with a default, appears commented out at
+that default (a line beginning `# `; notes begin `## `), including the
+empty `[lint.categories]` and `[lint.rules]` tables. `[lint].severity`
+has no default, so it appears only in a note. Removing the `# ` from
+every such line sets each default explicitly. A unit test parses that
+uncommented template with `vlie_project::config::parse` and compares
+each table, including `[format]`, `[format.java]` and `[format.kotlin]`
+separately, with `FormatSettings::default()` and the
+`vlie_common::config_defaults` constants the resolvers apply, so a
+changed default or an added key fails it. The test also checks that the
+template omits the user-only `[daemon]` table.
 
 | Option                         | Effect                                                                                                                               |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------ |
@@ -802,12 +807,15 @@ needed.
   has size zero.
 - **Configuration** gives the `.vlie.toml` path and validation result.
   It honors `--config`; otherwise the nearest file above the workspace
-  is used, or defaults apply.
+  is used, or defaults apply. A workspace daemon table produces a
+  warning.
+- **Daemon configuration** gives the effective per-user daemon settings
+  and any warnings from loading them (`SPC-0770`).
 
 `--format json` prints one JSON object with `workspace` and the section
 objects `analysis_jdk`, `sync_jdk`, `kotlin_stdlib`, `build_tool`,
-`trust`, `model`, `workspace_store`, `library_store`, and
-`configuration`. Each section contains `status`, `summary`, a nullable
+`trust`, `model`, `workspace_store`, `library_store`, `configuration`,
+and `daemon`. Each section contains `status`, `summary`, a nullable
 `hint`, and structured findings. `--format text` selects plain text.
 Doctor performs no builds or filesystem writes. It reads store metadata
 without opening the stores, and inspects model hashes without taking the
@@ -933,11 +941,12 @@ yields null for both editor fields. The probe must report the same build
 identity as the client, matching positive 32-bit unsigned integer
 protocol versions, and all six feature lists as arrays of nonempty
 strings. `local` indicates a successful local build-ID and IPC
-handshake, `none` indicates no listening daemon, `remote` indicates
-`VLIE_DAEMON_ADDR` is set, and `unknown` indicates the local daemon
-state cannot be determined. The inspection starts no daemon and does not
-contact a remote daemon. The client answers the text version without an
-engine.
+handshake, `none` indicates no listening daemon, `remote` indicates an
+address in the
+[effective daemon configuration](SPC-0770-vlie-toml-configuration.md),
+and `unknown` indicates the local daemon state cannot be determined. The
+inspection starts no daemon and does not contact a remote daemon. The
+client answers the text version without an engine.
 
 ### Hidden `vlie bench workspace`
 

@@ -64,6 +64,11 @@ impl Home {
             .env("XDG_CACHE_HOME", self.dir.path().join("cache"))
             .env("VLIE_LOG", LOG_FILTER)
             .env_remove("VLIE_NO_DAEMON")
+            .env_remove("VLIE_DAEMON_ENABLED")
+            .env_remove("VLIE_DAEMON_IDLE_TIMEOUT_SECS")
+            .env_remove("VLIE_DAEMON_MAX_MEMORY_MB")
+            .env_remove("VLIE_DAEMON_ADDRESS")
+            .env_remove("VLIE_DAEMON_LOG_LEVEL")
             .env_remove("VLIE_DAEMON_ADDR")
             .env_remove("VLIE_DAEMON_IDLE_SECS")
             .env_remove("VLIE_DAEMON_MAX_MEMORY_MB")
@@ -286,6 +291,162 @@ fn a_run_without_the_daemon_starts_none() {
     let version = home.vlie().arg("version").output().unwrap();
     assert!(version.status.success(), "{version:?}");
     assert!(!home.run_dir().exists());
+}
+
+#[test]
+fn daemon_user_configuration_controls_forwarding_and_workspace_keys_warn() {
+    let (home, project) = (Home::new(), project());
+    let config = home.dir.path().join("config/vlie");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(config.join("config.toml"), "[daemon]\nenabled = false\n").unwrap();
+    std::fs::write(
+        project.path().join(".vlie.toml"),
+        "[daemon]\nenabled = true\n",
+    )
+    .unwrap();
+    let output = check(home.vlie(), project.path());
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("[daemon] in workspace configuration")
+    );
+    assert!(!home.run_dir().exists());
+    let forwarded = || {
+        home.vlie()
+            .env("VLIE_DAEMON_ENABLED", "true")
+            .args(["check", "--no-sync"])
+            .arg(project.path())
+            .output()
+            .unwrap()
+    };
+    let assert_warning = |output: &Output, warm: bool, warning: bool| {
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr
+                .matches("[daemon] in workspace configuration")
+                .count(),
+            usize::from(warning),
+            "{stderr}"
+        );
+        assert_eq!(stderr.contains("Warm run"), warm, "{stderr}");
+    };
+    assert_warning(&forwarded(), false, true);
+    let daemon = home.only_daemon();
+    assert_warning(&forwarded(), true, true);
+    // Changing only the daemon table keeps the workspace bootstrap warm.
+    std::fs::write(project.path().join(".vlie.toml"), "").unwrap();
+    assert_warning(&forwarded(), true, false);
+    std::fs::write(
+        project.path().join(".vlie.toml"),
+        "[daemon]\nenabled = false\n",
+    )
+    .unwrap();
+    assert_warning(&forwarded(), true, true);
+    // Actual workspace settings still invalidate the bootstrap.
+    std::fs::write(
+        project.path().join(".vlie.toml"),
+        "[daemon]\nenabled = false\n[analysis]\njobs = 1\n",
+    )
+    .unwrap();
+    assert_warning(&forwarded(), false, true);
+    assert_warning(&forwarded(), true, true);
+    // Removing the actual config file can invalidate the bootstrap path.
+    std::fs::remove_file(project.path().join(".vlie.toml")).unwrap();
+    assert_warning(&forwarded(), false, false);
+    assert_eq!(home.only_daemon(), daemon);
+    assert_eq!(home.answered(), 7);
+}
+
+#[test]
+fn daemon_background_startup_ignores_relative_user_roots_and_installs_log_level() {
+    let (home, project) = (Home::idle_after(None), project());
+    let absolute_home = home.dir.path().join("home");
+    let config = absolute_home.join(".config/vlie");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::write(
+        config.join("config.toml"),
+        "[daemon]\nidle_timeout_secs = 37\nlog_level = 'info'\n",
+    )
+    .unwrap();
+    let decoy = project.path().join("relative/vlie");
+    std::fs::create_dir_all(&decoy).unwrap();
+    std::fs::write(decoy.join("config.toml"), "[daemon]\nenabled = false\n").unwrap();
+
+    let mut command = home.vlie();
+    command
+        .current_dir(project.path())
+        .env("XDG_CONFIG_HOME", "relative")
+        .env("HOME", absolute_home);
+    // Relative environment paths require a worker with its own log filter.
+    assert_checked(&check(command, project.path()));
+    home.only_daemon();
+    let log = home.log();
+    assert!(log.contains("idle_secs=37"), "{log}");
+    assert!(!log.contains(" runs a "), "{log}");
+}
+
+#[test]
+fn daemon_startup_uses_environment_log_level_and_legacy_filter() {
+    for (file_level, level, vlie_log, rust_log, debug, session_info) in [
+        (
+            "[daemon]\nlog_level = 'info'\n",
+            Some("debug"),
+            Some("info"),
+            None,
+            true,
+            true,
+        ),
+        (
+            "[daemon]\nlog_level = 'info'\n",
+            None,
+            Some(LOG_FILTER),
+            None,
+            false,
+            true,
+        ),
+        ("[daemon]\n", None, Some(LOG_FILTER), None, true, false),
+        ("[daemon]\n", None, None, Some(LOG_FILTER), true, false),
+        ("[daemon]\n", None, None, None, false, false),
+        (
+            "[daemon]\n",
+            None,
+            Some("info"),
+            Some(LOG_FILTER),
+            false,
+            true,
+        ),
+    ] {
+        let (home, project) = (Home::new(), project());
+        home.configure(file_level);
+        let mut command = home.vlie();
+        for (key, value) in [
+            ("VLIE_DAEMON_LOG_LEVEL", level),
+            ("VLIE_LOG", vlie_log),
+            ("RUST_LOG", rust_log),
+        ] {
+            if let Some(value) = value {
+                command.env(key, value);
+            } else {
+                command.env_remove(key);
+            }
+        }
+        let output = check(command, project.path());
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("error[J01004]"), "{stdout}");
+        assert!(!stdout.contains("running command"), "{stdout}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(
+            stderr.contains("INFO running command"),
+            session_info,
+            "{stderr}"
+        );
+        if !session_info {
+            assert!(stderr.is_empty(), "{stderr}");
+        }
+        home.only_daemon();
+        assert_eq!(home.answered(), usize::from(debug), "{}", home.log());
+    }
 }
 
 /// REQ-0763: the idle time runs from the end of the last connection, and an

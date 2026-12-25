@@ -15,12 +15,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
+
 use vlie_common::{Category, JavaVersion, KotlinVersion, ParseKotlinVersionError, Severity};
+pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel, UserConfig};
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
-/// The daemon's settings, which come from the user's own configuration
-/// ([`crate::user_config`]) and never from `.vlie.toml`.
-pub use crate::user_config::DaemonConfig;
+
+/// Warning for daemon settings found in a workspace configuration.
+pub const WORKSPACE_DAEMON_WARNING: &str =
+    "[daemon] in workspace configuration is ignored; use the user config.toml";
 
 /// The config file name searched for upward from a starting directory.
 pub const CONFIG_FILE_NAME: &str = ".vlie.toml";
@@ -43,6 +46,8 @@ pub struct Config {
     pub extensions: ExtensionsSection,
     pub starlark: StarlarkSection,
     pub format: FormatSection,
+    /// Whether this workspace attempted to set user-only daemon settings.
+    pub daemon_ignored: bool,
 }
 
 /// The `[starlark]` table: the budgets of one script run. `None` keeps the
@@ -207,6 +212,7 @@ struct RawConfig {
     starlark: RawStarlarkSection,
     #[serde(default)]
     format: Option<toml::Value>,
+    daemon: Option<toml::Value>,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -366,6 +372,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
     let format = parse_section(raw.format.as_ref())?;
 
     Ok(Config {
+        daemon_ignored: raw.daemon.is_some(),
         schema_version,
         format,
         starlark,
@@ -432,6 +439,13 @@ mod tests {
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {
         parse(content, Path::new(".vlie.toml"))
+    }
+
+    #[test]
+    fn workspace_daemon_settings_are_ignored_even_when_invalid() {
+        let config = parse_str("[daemon]\nenabled = false\nidle_timeout_secs = 'bad'").unwrap();
+        assert!(config.daemon_ignored);
+        assert!(!parse_str("").unwrap().daemon_ignored);
     }
 
     #[test]

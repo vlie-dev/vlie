@@ -166,7 +166,7 @@ pub(super) fn moved_files_edit(
     db: &vlie_salsa::VlieDatabase,
     moves: &[Moved],
     cx: &crate::edits::EditContext,
-    configs: &vlie_project::FormatConfigs,
+    configs: &crate::formatting::WorkspaceFormats,
 ) -> Option<WorkspaceEdit> {
     let moves: Vec<vlie_service::file_moves::FileMove> = moves
         .iter()

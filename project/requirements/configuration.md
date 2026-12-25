@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: configuration
-revised: 2026-12-19
+revised: 2026-12-25
 ---
 
 # Configuration requirements
@@ -210,3 +210,25 @@ highest version Vlie supports, configuration loading MUST fail with an
 error naming the found and supported versions; a missing
 `schema_version` MUST mean version `1`, and `vlie check` MUST exit `2`
 on a newer version.
+
+## REQ-3316
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: behavioural
+- tests: [crates/vlie-config/src/lib.rs, crates/vlie-config/src/path.rs,
+  crates/vlie-project/src/config.rs, crates/vlie-project/src/format.rs,
+  tests/it/daemon.rs, tests/it/daemon/management.rs,
+  tests/it/doctor_cli.rs, tests/it/smoke.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-workspace/src/freshness.rs]
+
+The user configuration file MUST provide a single daemon table with
+enabled, idle_timeout_secs, max_memory_mb, address, and log_level keys.
+User configuration roots MUST be absolute. The corresponding
+VLIE_DAEMON_* environment variables MUST override file values when
+valid; invalid values MUST warn and retain the lower-layer value.
+VLIE_NO_DAEMON MUST continue to disable automatic daemon use. Workspace
+configuration MUST ignore daemon settings and report a warning when they
+appear. Doctor MUST report the effective daemon configuration.

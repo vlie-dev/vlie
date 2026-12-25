@@ -230,11 +230,17 @@ impl WorkspaceSession {
             loaded.warnings.retain(|warning| {
                 !warning.starts_with("extension ")
                     && !warning.starts_with("Workspace extensions skipped until trusted:")
+                    && warning != vlie_project::config::WORKSPACE_DAEMON_WARNING
             });
             let config = match config {
                 Some(path) => vlie_project::load(path)?,
                 None => vlie_project::load_from(root)?,
             };
+            if config.daemon_ignored {
+                loaded
+                    .warnings
+                    .push(vlie_project::config::WORKSPACE_DAEMON_WARNING.into());
+            }
             let (resolved, source) = vlie_analysis::resolve_jobs(jobs, config.analysis.jobs);
             let budget = vlie_common::MemoBudget::Pool {
                 threads: resolved.threads(),
