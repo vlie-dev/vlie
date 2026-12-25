@@ -123,6 +123,35 @@ failed smoke test blocks publication (`REQ-9960`). The startup check
 after a real registry installation remains the release evaluation in
 `REQ-0961`.
 
+### Release acceptance
+
+The Linux `acceptance` job downloads the assembled distribution after
+`verify` validates its checksums and attestations. It runs the scenario
+in `tools/acceptance/scenario.md` using `tools/acceptance/run.py`. The
+installer from the assembled distribution accepts
+`--assets <directory> --version <version>` to install a local candidate
+into an empty home with checksum verification. The job uses the
+separately verified bundle for provenance. Both Maven and Gradle
+fixtures contain Java, Kotlin, a pinned library dependency and one type
+error. The scenario prepares the Maven model dependencies in an isolated
+local repository, retries with the editor harness mirror if Central
+fails, and uses that repository offline. Gradle resolves its plugin and
+dependencies online into the isolated Gradle home. Both projects declare
+the Kotlin standard library (the Gradle Kotlin plugin adds it) and
+target Java 21. The installed CLI grants trust, syncs and checks each
+project for exactly that diagnostic. The same fixtures run in the
+packaged Linux VSIX and in Neovim using the installed CLI, with the
+shared editor harness. The MCP tool list and a read-only `vlie_eval`
+caller query must identify the Java caller of the Kotlin function in
+each project.
+
+For a tag, the job requires a unique GitHub milestone whose title equals
+the tag and whose open-issue count is zero. Manual builds exercise the
+artifact scenario. The `draft` job requires successful acceptance and
+the native verification jobs. The `release` job requires the verified
+draft and the native installer smoke tests. Release notes link the
+acceptance run (`REQ-9960`, `REQ-0961`).
+
 ### Release preparation
 
 `python3 tools/release-notes.py prepare` orders version tags by SemVer
@@ -178,18 +207,20 @@ default MSVC tools target ARM64, rather than cross-building from
 matches the target, and the Apple SDK comes from the runner's Xcode,
 which also provides `codesign` and `notarytool`.
 
-| Job                                                                        | Host                             | Requirement that fixes the host                                                                                                                       |
-| -------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `meta`                                                                     | `ubuntu-24.04`                   | None                                                                                                                                                  |
-| `build` (Linux legs)                                                       | The runners in the table above   | The target's C library and linker; the musl legs also run the pair in Alpine, and all four legs run the native smoke and version checks               |
-| `build` (macOS legs)                                                       | `macos-15-intel`, `macos-15`     | The Apple SDK, `codesign`, and `notarytool`, and running the native smoke and version checks                                                          |
-| `build` (Windows legs)                                                     | `windows-2025`, `windows-11-arm` | A Windows host for the MSVC linker, Windows SDK, and unsigned pair smoke test                                                                         |
-| `sign-windows`                                                             | `windows-2025`                   | The Azure Artifact Signing action runs on x64 Windows                                                                                                 |
-| `check-windows`                                                            | `windows-2025`, `windows-11-arm` | Checks version lines and the build identity of the signed pair on its own architecture                                                                |
-| `package`                                                                  | `ubuntu-24.04`                   | None: builds the archive with `tools/package-server-archive.sh` and the server SBOM from the locked dependency graph                                  |
-| `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `release` | `ubuntu-24.04`                   | None                                                                                                                                                  |
-| `verify-macos`                                                             | `macos-15-intel`, `macos-15`     | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                                  |
-| `verify-windows`                                                           | `windows-2025`, `windows-11-arm` | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed |
+| Job                                                                                 | Host                                                                                               | Requirement that fixes the host                                                                                                                       |
+| ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `meta`                                                                              | `ubuntu-24.04`                                                                                     | None                                                                                                                                                  |
+| `build` (Linux legs)                                                                | The runners in the table above                                                                     | The target's C library and linker; the musl legs also run the pair in Alpine, and all four legs run the native smoke and version checks               |
+| `build` (macOS legs)                                                                | `macos-15-intel`, `macos-15`                                                                       | The Apple SDK, `codesign`, and `notarytool`, and running the native smoke and version checks                                                          |
+| `build` (Windows legs)                                                              | `windows-2025`, `windows-11-arm`                                                                   | A Windows host for the MSVC linker, Windows SDK, and unsigned pair smoke test                                                                         |
+| `sign-windows`                                                                      | `windows-2025`                                                                                     | The Azure Artifact Signing action runs on x64 Windows                                                                                                 |
+| `check-windows`                                                                     | `windows-2025`, `windows-11-arm`                                                                   | Checks version lines and the build identity of the signed pair on its own architecture                                                                |
+| `package`                                                                           | `ubuntu-24.04`                                                                                     | None: builds the archive with `tools/package-server-archive.sh` and the server SBOM from the locked dependency graph                                  |
+| `checksums`, `vscode`, `bundle`, `provenance`, `sbom`, `verify`, `draft`, `release` | `ubuntu-24.04`                                                                                     | None                                                                                                                                                  |
+| `acceptance`                                                                        | `ubuntu-24.04`                                                                                     | Installs the Linux x64 glibc archive and runs the Linux x64 VSIX, Neovim, CLI, and MCP scenario                                                       |
+| `verify-macos`                                                                      | `macos-15-intel`, `macos-15`                                                                       | Gatekeeper, `codesign`, notarization, and smoke checks of the assembled archive on each architecture                                                  |
+| `verify-installers`                                                                 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises installation from the draft on each native architecture, including Alpine on Linux                                                          |
+| `verify-windows`                                                                    | `windows-2025`, `windows-11-arm`                                                                   | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed |
 
 A native `build` leg never creates an archive. A Linux or macOS build
 leg uploads its final pair and signing status as `binary-<platform>`.
@@ -352,7 +383,8 @@ jobs hold `id-token: write` and `attestations: write`. The `verify` job
 then downloads the assembled assets and runs
 `tools/verify-release.sh "$GITHUB_REF" dist <owner/repo>`, so a manual
 run verifies attestations pinned to its own ref without publishing. Only
-a signed tag run continues to `draft`, which needs `verify`.
+a signed tag run continues to `draft`, which needs `verify`,
+`acceptance`, and native archive verification.
 
 `tools/verify-release.sh <tag-or-ref> <dir> [<owner/repo>]` checks
 `SHA256SUMS`, requires 8 archives and 8 VSIX files, and for each asset

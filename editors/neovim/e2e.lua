@@ -30,6 +30,9 @@ local function run()
   local client = vim.lsp.get_clients({ bufnr = buffer, name = 'vlie' })[1]
   local executable = vim.fn.fnamemodify(client.config.cmd[1], ':t'):lower()
   assert((executable == 'vlie' or executable == 'vlie.exe') and client.config.cmd[2] == 'lsp', vim.inspect(client.config.cmd))
+  if vim.env.VLIE_E2E_BINARY then
+    assert(vim.fn.exepath(client.config.cmd[1]) == vim.env.VLIE_E2E_BINARY, 'Unexpected release CLI')
+  end
   assert(vim.fn.filereadable(vim.env.VLIE_E2E_PROJECT .. '/.vlie/project.json') == 0)
   client:request('workspace/executeCommand', { command = 'vlie.sync', arguments = {} }, function(err)
     assert(not err, vim.inspect(err))
