@@ -85,6 +85,12 @@ profdata_tool() {
   fi
 }
 
+# True when the directory holds a raw profile. The path stays out of the
+# pattern, which would read the backslashes of a Windows path as escapes.
+has_profiles() {
+  (cd "$1" && compgen -G '*.profraw' > /dev/null)
+}
+
 train() {
   [ "$#" -eq 2 ] || fail "usage: pgo.sh train <binary> <profile-dir>"
   local binary=$1 profiles=$2
@@ -95,13 +101,13 @@ train() {
   # `/d/a` for a folder on the current drive. `pwd -W` prints `D:/a` there.
   profiles=$(cd "$profiles" && { pwd -W 2> /dev/null || pwd; })
   LLVM_PROFILE_FILE="$profiles/vlie-%p-%m.profraw" run_workload "$binary"
-  compgen -G "$profiles/*.profraw" > /dev/null || fail "the training run wrote no profile into $profiles"
+  has_profiles "$profiles" || fail "the training run wrote no profile into $profiles"
 }
 
 merge() {
   [ "$#" -eq 2 ] || fail "usage: pgo.sh merge <profile-dir> <out.profdata>"
   local profiles=$1 out=$2 tool
-  compgen -G "$profiles/*.profraw" > /dev/null || fail "no .profraw files in $profiles"
+  has_profiles "$profiles" || fail "no .profraw files in $profiles"
   tool=$(profdata_tool)
   mkdir -p "$(dirname "$out")"
   "$tool" merge --output="$out" "$profiles"/*.profraw
