@@ -2309,7 +2309,7 @@ async fn will_rename_files_orders_each_files_imports_by_its_own_layout() {
         ("x/U.java", user),
         (
             "x/.vlie.toml",
-            "[format.java]\nstatic_imports = \"first\"\n",
+            "[daemon]\nenabled = false\n[format.java]\nstatic_imports = \"first\"\n",
         ),
         ("y/U.java", &user.replace("package x", "package y")),
     ];
@@ -2334,6 +2334,7 @@ async fn will_rename_files_orders_each_files_imports_by_its_own_layout() {
         default.contains("import r.A;\n\nimport static s.S.s;"),
         "{edit}"
     );
+    await_daemon_notices(&mut client, 1).await;
 }
 
 /// REQ-3313, REQ-9930: the Kotlin counterpart, where the layout places
@@ -2346,7 +2347,7 @@ async fn will_rename_files_orders_each_kotlin_files_imports_by_its_own_layout() 
         ("x/U.kt", user),
         (
             "x/.vlie.toml",
-            "[format.kotlin]\nalias_imports = \"last\"\n",
+            "[daemon]\nenabled = false\n[format.kotlin]\nalias_imports = \"last\"\n",
         ),
         ("y/U.kt", &user.replace("package x", "package y")),
         ("b/B.kt", "package b\n\nclass B\n"),
@@ -2366,6 +2367,7 @@ async fn will_rename_files_orders_each_kotlin_files_imports_by_its_own_layout() 
     assert!(first.contains("import r.A\n\nimport b.B as C"), "{edit}");
     let default = ordered(&uris[3]);
     assert!(default.contains("import b.B as C\nimport r.A"), "{edit}");
+    await_daemon_notices(&mut client, 1).await;
 }
 
 /// Restart the session's server, which indexes the workspace again, and
@@ -8407,6 +8409,100 @@ async fn formatting_resolves_the_nearest_config_per_file() {
             "{uri}: {response}"
         );
     }
+}
+
+fn daemon_notice_count(client: &TestClient) -> usize {
+    client
+        .skipped
+        .iter()
+        .filter(|message| {
+            message["method"] == "window/logMessage"
+                && message["params"]["message"]
+                    .as_str()
+                    .is_some_and(|text| text.contains("[daemon] in workspace configuration"))
+        })
+        .count()
+}
+
+async fn await_daemon_notices(client: &mut TestClient, expected: usize) {
+    // A worker's notification and response can arrive in either order.
+    let until = deadline();
+    while daemon_notice_count(client) < expected {
+        let message = client
+            .receive_by(until, "daemon configuration warning")
+            .await;
+        client.skipped.push(message);
+    }
+    assert_eq!(
+        daemon_notice_count(client),
+        expected,
+        "{:?}",
+        client.skipped
+    );
+}
+
+/// REQ-3316: root and nested daemon tables warn once per file, including
+/// Java and Kotlin requests, until a table or its whole file is removed.
+#[tokio::test]
+async fn formatting_warns_once_per_workspace_daemon_table_until_removed() {
+    let java = "class A{int x;}\n";
+    let kotlin = "class B{val x=1}\n";
+    let daemon = "[daemon]\nenabled = false\n[format]\nindent_width = 2\n";
+    let (mut client, workspace, uris) = session_on(
+        &[
+            ("A.java", java),
+            ("java/A.java", java),
+            ("kotlin/B.kt", kotlin),
+            (".vlie.toml", daemon),
+            ("java/.vlie.toml", daemon),
+            ("kotlin/.vlie.toml", daemon),
+        ],
+        json!({}),
+    )
+    .await;
+    open_document(&mut client, &uris[1], "java", java).await;
+    open_document(&mut client, &uris[2], "kotlin", kotlin).await;
+    let options = json!({"tabSize": 8, "insertSpaces": true});
+    for (id, index) in [(2, 0), (3, 1), (4, 2), (5, 0), (6, 1), (7, 2)] {
+        let response = client
+            .request(
+                id,
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uris[index]}, "options": options}),
+            )
+            .await;
+        assert!(response["result"].is_array(), "{response}");
+    }
+    await_daemon_notices(&mut client, 3).await;
+    std::fs::write(
+        workspace.path().join("java/.vlie.toml"),
+        "[format]\nindent_width = 2\n",
+    )
+    .unwrap();
+    std::fs::remove_file(workspace.path().join("kotlin/.vlie.toml")).unwrap();
+    for (id, index) in [(8, 1), (9, 2)] {
+        client
+            .request(
+                id,
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uris[index]}, "options": options}),
+            )
+            .await;
+    }
+    assert_eq!(daemon_notice_count(&client), 3);
+    for name in ["java", "kotlin"] {
+        std::fs::write(workspace.path().join(name).join(".vlie.toml"), daemon).unwrap();
+    }
+    for (id, index) in [(10, 1), (11, 2)] {
+        client
+            .request(
+                id,
+                "textDocument/formatting",
+                json!({"textDocument": {"uri": uris[index]}, "options": options}),
+            )
+            .await;
+    }
+    await_daemon_notices(&mut client, 5).await;
 }
 
 /// REQ-8872: a request that arrives before the server initializes (so

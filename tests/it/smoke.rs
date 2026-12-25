@@ -2793,6 +2793,46 @@ fn vlie_fmt(dir: &std::path::Path, args: &[&str], stdin: Option<&str>) -> std::p
     child.wait_with_output().unwrap()
 }
 
+/// REQ-3316: a workspace daemon table warns once for both language files,
+/// without changing their formatting settings.
+#[test]
+fn fmt_warns_on_workspace_daemon_settings() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[daemon]\nenabled = false\n[format]\nindent_width = 2\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("A.java"), "class A{int x;}\n").unwrap();
+    std::fs::write(root.join("B.kt"), "class B{val x=1}\n").unwrap();
+    let out = vlie_fmt(root, &["."], None);
+    assert!(out.status.success(), "{out:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(
+        stderr
+            .matches("[daemon] in workspace configuration")
+            .count(),
+        1,
+        "{stderr}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        "class A {\n  int x;\n}\n"
+    );
+    let stdin = vlie_fmt(
+        root,
+        &["--stdin", "--language", "kotlin"],
+        Some("class B{val x=1}\n"),
+    );
+    assert!(stdin.status.success(), "{stdin:?}");
+    assert!(String::from_utf8_lossy(&stdin.stderr).contains("[daemon] in workspace configuration"));
+    assert_eq!(
+        String::from_utf8(stdin.stdout).unwrap(),
+        "class B {\n  val x = 1\n}\n"
+    );
+}
+
 /// REQ-8872: each file takes the settings of its nearest `.vlie.toml`, so a
 /// nested project differs from its parent. The language-server test
 /// `formatting_resolves_the_nearest_config_per_file` formats the same layout.

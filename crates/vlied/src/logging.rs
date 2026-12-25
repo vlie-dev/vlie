@@ -37,9 +37,12 @@ pub(crate) fn stack_warning() {
 }
 
 /// Installs the daemon's subscriber and the hook that records its panics.
-pub(crate) fn init_daemon(verbose: bool) -> Option<String> {
+pub(crate) fn init_daemon(
+    verbose: bool,
+    level: Option<vlie_project::config::LogLevel>,
+) -> Option<String> {
     let records = BoxMakeWriter::new(|| vlie_lsp::logging::ProcessLog);
-    let notice = init(LogMode::Daemon, verbose, Some(records));
+    let notice = init(LogMode::Daemon, verbose, level, Some(records));
     vlie_lsp::logging::log_panics();
     vlie_lsp::logging::record_panics();
     notice
@@ -52,7 +55,7 @@ pub(crate) fn init_command(mode: LogMode, cli: &vlie::cli::Cli, daemon_log: Opti
         let records = Records::open(path);
         BoxMakeWriter::new(move || records.clone())
     });
-    init(mode, cli.verbose, records);
+    init(mode, cli.verbose, None, records);
     if daemon_log.is_none() {
         return;
     }
@@ -128,13 +131,17 @@ fn stage_span(metadata: &Metadata<'_>) -> bool {
 ///
 /// `records` is the daemon's log, for a daemon and its workers. It takes the
 /// records that no filter drops, such as a session's panic.
-pub(crate) fn init(mode: LogMode, verbose: bool, records: Option<BoxMakeWriter>) -> Option<String> {
-    let default = if mode == LogMode::Daemon {
-        "warn,vlied::daemon=info"
+pub(crate) fn init(
+    mode: LogMode,
+    verbose: bool,
+    level: Option<vlie_project::config::LogLevel>,
+    records: Option<BoxMakeWriter>,
+) -> Option<String> {
+    let (filter, notice) = if mode == LogMode::Daemon {
+        vlie::logging::daemon_filter(level, verbose)
     } else {
-        "warn"
+        vlie::logging::filter("warn", verbose)
     };
-    let (filter, notice) = vlie::logging::filter(default, verbose);
     let phases = std::env::var_os("VLIE_PHASES").is_some();
     let finite = move || match mode {
         LogMode::Cli => true,
@@ -276,7 +283,7 @@ mod tests {
                 "daemon" => LogMode::Daemon,
                 _ => panic!("unknown log mode {mode}"),
             };
-            let _notice = init(mode, false, None);
+            let _notice = init(mode, false, None, None);
             assert_eq!(LevelFilter::current(), LevelFilter::WARN);
             return;
         }
@@ -306,7 +313,7 @@ mod tests {
         // and lets us assert on stderr without changing other tests' logging.
         const CHILD: &str = "VLIE_TEST_CHECK_LOG";
         if std::env::var_os(CHILD).is_some() {
-            let _notice = init(LogMode::Cli, false, None);
+            let _notice = init(LogMode::Cli, false, None, None);
             let stage = "forcing";
             let message = "body failed";
             tracing::error!(target: "vlie_analysis::driver::unit", file = "C.kt", stage, message, "analysis panicked");
@@ -366,7 +373,7 @@ mod tests {
     fn records_pass_every_filter_without_a_panic_message() {
         const CHILD: &str = "VLIE_TEST_RECORDS";
         if std::env::var_os(CHILD).is_some() {
-            let _notice = init_daemon(false);
+            let _notice = init_daemon(false, None);
             let panics = || {
                 let _ = vlie_common::isolation::catch(|| panic!("class SecretSource"));
                 tracing::error!(

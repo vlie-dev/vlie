@@ -16,7 +16,6 @@ mod reclaim;
 mod session;
 mod worker;
 
-use std::ffi::OsStr;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
@@ -26,7 +25,7 @@ use tokio::time::Instant;
 use vlie::cli::{BenchScenario, Cli, Commands};
 use vlie_ipc::{Endpoint, Incoming, Listener};
 use vlie_lsp::logging::{DAEMON_TARGET, RECORD_TARGET};
-use vlie_project::user_config::UserConfig;
+use vlie_project::config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig};
 
 use self::host::DaemonHost;
 pub(crate) use self::launch::{SERVE_ARG, launch};
@@ -66,12 +65,6 @@ pub(crate) fn record_stop(reason: &str, workspaces: &str) {
     );
 }
 
-/// Overrides the user configuration's `[daemon] idle_timeout_secs`.
-const IDLE_VAR: &str = "VLIE_DAEMON_IDLE_SECS";
-
-/// How long the daemon outlives its last client when nothing says otherwise.
-const DEFAULT_IDLE: Duration = Duration::from_secs(600);
-
 /// How long an idle daemon waits to see a connection that has already been
 /// made. The runtime reports one within a turn or two of its loop.
 const PENDING_CONNECTION: Duration = Duration::from_millis(20);
@@ -91,11 +84,11 @@ const TRANSPORT_THREADS: usize = 2;
 /// time, and returns the process's exit code. [`launch`] starts the process
 /// this runs in. `log_notice` is what its log had to say about the
 /// environment's filter.
-pub(crate) fn serve(log_notice: Option<String>, foreground: bool) -> i32 {
+pub(crate) fn serve(config: &DaemonConfig, log_notice: Option<String>, foreground: bool) -> i32 {
     if !foreground {
         detach();
     }
-    match serve_until_idle(log_notice, foreground) {
+    match serve_until_idle(config, log_notice, foreground) {
         Ok(()) => 0,
         Err(e) => {
             tracing::error!(target: DAEMON_TARGET, "the daemon can't serve: {e}");
@@ -104,31 +97,23 @@ pub(crate) fn serve(log_notice: Option<String>, foreground: bool) -> i32 {
     }
 }
 
-fn serve_until_idle(log_notice: Option<String>, foreground: bool) -> std::io::Result<()> {
+fn serve_until_idle(
+    config: &DaemonConfig,
+    log_notice: Option<String>,
+    foreground: bool,
+) -> std::io::Result<()> {
     let endpoint = vlie::daemon::endpoint()?;
     // A foreground daemon logs to its terminal.
     let log_path = (!foreground).then(|| vlie::daemon::log_path(&endpoint));
     if let Some(path) = &log_path {
         vlie_lsp::logging::set_process_log(RotatingLog::open(path)?);
     }
-    let mut config = vlie_project::user_config::load().unwrap_or_else(|e| {
-        tracing::warn!(target: DAEMON_TARGET, "ignoring the user configuration: {e}");
-        UserConfig::default()
-    });
-    let (idle, warning) = idle_time(
-        std::env::var_os(IDLE_VAR).as_deref(),
-        config.daemon.idle_timeout_secs,
+    let idle = Duration::from_secs(
+        config
+            .idle_timeout_secs
+            .unwrap_or(DEFAULT_IDLE_TIMEOUT_SECS),
     );
-    let memory_warning = config.daemon.override_max_memory_mb(
-        std::env::var_os(vlie_project::user_config::MAX_MEMORY_VAR).as_deref(),
-    );
-    let budget = reclaim::budget(
-        config.daemon.max_memory_mb,
-        vlie_common::memory::physical_memory(),
-    );
-    for warning in warning.into_iter().chain(memory_warning) {
-        tracing::warn!(target: DAEMON_TARGET, "{warning}");
-    }
+    let budget = reclaim::budget(config.max_memory_mb, vlie_common::memory::physical_memory());
     let mut host = DaemonHost::of_this_process(log_notice);
     host.log = log_path;
     let host = Arc::new(host);
@@ -214,24 +199,6 @@ fn detach() {
         // disposition, and no other thread runs yet.
         unsafe { libc::signal(libc::SIGINT, libc::SIG_DFL) };
     }
-}
-
-/// The idle time the environment `variable` or else the user configuration's
-/// `configured` sets, with what to report about a value that sets none.
-fn idle_time(variable: Option<&OsStr>, configured: Option<u64>) -> (Duration, Option<String>) {
-    let mut warning = None;
-    if let Some(value) = variable.filter(|value| !value.is_empty()) {
-        match value.to_str().and_then(|value| value.trim().parse().ok()) {
-            Some(secs) => return (Duration::from_secs(secs), None),
-            None => {
-                warning = Some(format!(
-                    "ignoring {IDLE_VAR}={value:?}, which is no whole number of seconds"
-                ));
-            }
-        }
-    }
-    let idle = configured.map_or(DEFAULT_IDLE, Duration::from_secs);
-    (idle, warning)
 }
 
 /// Serves every client that connects, until none has been for `idle`, or
@@ -469,26 +436,6 @@ mod tests {
                 (request, PathBuf::from(workspace)),
                 "{args:?}"
             );
-        }
-    }
-
-    /// The environment outranks the user configuration, and a value that is
-    /// no number is reported rather than taken for zero.
-    #[test]
-    fn the_idle_time_comes_from_the_environment_then_the_user_configuration() {
-        for (variable, config, secs, warned) in [
-            (None, None, 600, false),
-            (None, Some(30), 30, false),
-            (Some("5"), Some(30), 5, false),
-            (Some("0"), None, 0, false),
-            (Some(""), Some(30), 30, false),
-            (Some("ten"), Some(30), 30, true),
-            (Some("-1"), None, 600, true),
-        ] {
-            let (idle, warning) = idle_time(variable.map(OsStr::new), config);
-            let case = format!("{variable:?} over {config:?}");
-            assert_eq!(idle, Duration::from_secs(secs), "{case}");
-            assert_eq!(warning.is_some(), warned, "{case}: {warning:?}");
         }
     }
 }

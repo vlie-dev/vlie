@@ -64,6 +64,8 @@ impl Section {
             for (key, value) in fields {
                 if key == "writer_version" && value.is_null() {
                     writeln!(out, "  writer version: unknown")?;
+                } else if key == "address" && value.is_null() {
+                    writeln!(out, "  address: local")?;
                 } else if !value.is_null() {
                     let display = value
                         .as_str()
@@ -91,6 +93,7 @@ struct Report {
     workspace_store: Section,
     library_store: Section,
     configuration: Section,
+    daemon: Section,
 }
 
 impl Report {
@@ -124,6 +127,7 @@ impl Report {
             ),
             library_store: store(&vlie_stubs::default_cache_dir(None)),
             configuration: configuration(root, config),
+            daemon: daemon_configuration(),
         }
     }
 
@@ -139,6 +143,7 @@ impl Report {
             ("Workspace store", &self.workspace_store),
             ("Shared library store", &self.library_store),
             ("Configuration", &self.configuration),
+            ("Daemon configuration", &self.daemon),
         ] {
             writeln!(out)?;
             section.write_text(&mut out, title)?;
@@ -574,6 +579,12 @@ fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
         }
     };
     match vlie_project::load(path) {
+        Ok(config) if config.daemon_ignored => Section::new(
+            Status::Warning,
+            "[daemon] in workspace configuration is ignored.",
+            Some("Use the user config.toml for daemon settings."),
+            json!({ "path": path_text(path) }),
+        ),
         Ok(_) => Section::new(
             Status::Ok,
             "Configuration read.",
@@ -587,6 +598,30 @@ fn configuration(root: &Path, explicit: Option<&Path>) -> Section {
             json!({ "path": path_text(path), "error": format_error_chain(&error) }),
         ),
     }
+}
+
+fn daemon_configuration() -> Section {
+    let mut warnings = Vec::new();
+    let config = vlie_project::config::DaemonConfig::effective(|warning| warnings.push(warning));
+    let (filter, notice) = vlie::logging::daemon_filter(config.log_level, false);
+    warnings.extend(notice);
+    Section::new(
+        if warnings.is_empty() {
+            Status::Ok
+        } else {
+            Status::Warning
+        },
+        "Effective daemon configuration.",
+        None,
+        json!({
+            "enabled": config.enabled,
+            "idle_timeout_secs": config.idle_timeout_secs,
+            "max_memory_mb": config.max_memory_mb.map_or_else(|| json!("automatic"), |value| json!(value)),
+            "address": config.address,
+            "log_level": filter.to_string(),
+            "warnings": warnings,
+        }),
+    )
 }
 
 #[cfg(test)]

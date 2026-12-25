@@ -124,6 +124,7 @@ mod tests {
 
         let config = Config {
             schema_version: None,
+            daemon_ignored: false,
             project: vlie_project::ProjectSection {
                 java_version: Some(vlie_common::JavaVersion(17)),
                 kotlin_version: None,
@@ -163,6 +164,7 @@ mod tests {
 
         let config = Config {
             schema_version: None,
+            daemon_ignored: false,
             project: vlie_project::ProjectSection {
                 java_version: Some(vlie_common::JavaVersion(11)),
                 kotlin_version: None,

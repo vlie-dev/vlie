@@ -9,7 +9,7 @@ mod management;
 pub(crate) use management::manage;
 mod relay;
 
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::Path;
 
@@ -20,12 +20,6 @@ use vlie::terminal::TerminalState;
 use self::connect::Unavailable;
 use self::relay::End;
 use crate::engine;
-
-/// Set to run every command without a daemon, as `--no-daemon` does.
-const NO_DAEMON_VAR: &str = "VLIE_NO_DAEMON";
-
-/// Names a daemon elsewhere, in place of a local one.
-const ADDRESS_VAR: &str = "VLIE_DAEMON_ADDR";
 
 /// How the daemon runs a command, and what the client does meanwhile.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -44,12 +38,12 @@ impl Forwarding {
     /// How `cli` goes through a daemon, or `None` for a command that runs
     /// without one: the caller opted out, or it does too little to need one.
     pub(crate) fn of(cli: &Cli) -> Option<Self> {
-        // Set to anything, it says that no daemon is to be started here.
-        let elsewhere = std::env::var_os(ADDRESS_VAR).is_some();
-        if cli.no_daemon || opts_out(std::env::var_os(NO_DAEMON_VAR).as_deref()) || elsewhere {
+        let forwarding = Self::of_command(cli.command.as_ref()?)?;
+        let config = daemon_config();
+        if cli.no_daemon || config.enabled == Some(false) || config.address.is_some() {
             return None;
         }
-        Self::of_command(cli.command.as_ref()?)
+        Some(forwarding)
     }
 
     fn of_command(command: &Commands) -> Option<Self> {
@@ -102,10 +96,8 @@ impl Forwarding {
     }
 }
 
-/// Whether the value of [`NO_DAEMON_VAR`] turns the daemon off. Empty and `0`
-/// leave it on.
-fn opts_out(value: Option<&OsStr>) -> bool {
-    value.is_some_and(|value| !value.is_empty() && value != "0")
+fn daemon_config() -> vlie_config::DaemonConfig {
+    vlie_config::DaemonConfig::effective(|warning| report(&warning))
 }
 
 /// Runs the command line `args`, without the program name, in the daemon,
@@ -211,7 +203,7 @@ fn outputs_are_one_file() -> bool {
 
 /// Inspect the current build's daemon without starting one.
 pub(crate) fn daemon_state() -> &'static str {
-    if std::env::var_os(ADDRESS_VAR).is_some() {
+    if daemon_config().address.is_some() {
         return "remote";
     }
     let Ok(endpoint) = vlie::daemon::endpoint() else {
@@ -270,20 +262,6 @@ mod tests {
             &["vlie", "lsp", "--settings-schema"],
         ] {
             assert_eq!(forwarding(args), None, "{args:?}");
-        }
-    }
-
-    /// REQ-0762.
-    #[test]
-    fn the_variable_opts_out_unless_empty_or_zero() {
-        for (value, off) in [
-            (None, false),
-            (Some(""), false),
-            (Some("0"), false),
-            (Some("1"), true),
-            (Some("true"), true),
-        ] {
-            assert_eq!(opts_out(value.map(OsStr::new)), off, "{value:?}");
         }
     }
 }

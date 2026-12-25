@@ -20,6 +20,7 @@ states:
     REQ-3313,
     REQ-3314,
     REQ-3315,
+    REQ-3316,
     REQ-7423,
     REQ-8853,
     REQ-8872,
@@ -34,32 +35,62 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`script_ticks`, `script_heap_mb`, `script_deadline_seconds`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied.                                                                                                                                           |
-| Owning modules | `crates/vlie-project/src/config.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`script_ticks`, `script_heap_mb`, `script_deadline_seconds`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                                                                                                                                         |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
-This specification defines the `.vlie.toml` schema, discovery order,
-validation rules, and severity resolution semantics. CLI flags live in
-`SPC-0750`, diagnostic metadata and compiler-error configurability in
-`SPC-0230`, target language versions in `SPC-0180`, and editor-only LSP
-settings (`vlie.*`) in `SPC-0266`. Which keys may change between
-releases is set by `SPC-0785`.
+This specification defines the user configuration and `.vlie.toml`
+schema, discovery order, validation rules, and severity resolution
+semantics. CLI flags live in `SPC-0750`, diagnostic metadata and
+compiler-error configurability in `SPC-0230`, target language versions
+in `SPC-0180`, and editor-only LSP settings (`vlie.*`) in `SPC-0266`.
+Which keys may change between releases is set by `SPC-0785`.
 
 ## User configuration
 
 `config.toml` in Vlie's user configuration directory
-(`$XDG_CONFIG_HOME/vlie`, or `~/.config/vlie`) says how Vlie runs on
-this machine, for every project. It holds no analysis setting.
-`crates/vlie-project/src/user_config.rs` reads it. The file is optional,
-and an unknown key is an error.
+(`$XDG_CONFIG_HOME/vlie`, or `$HOME/.config/vlie`, with
+`%USERPROFILE%/.config/vlie` as the Windows home fallback) says how Vlie
+runs on this machine, for every project. Empty and relative
+configuration roots count as unset; if no absolute root is available,
+the user file is absent. It holds no analysis setting. The shared
+Salsa-free `vlie-config` crate reads it and `vlie_project::config`
+exposes the daemon settings to the engine. The file is optional, and an
+unknown key is an error.
 
-| Key                          | Type          | Meaning                                                                                                                                                                         |
-| ---------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `[daemon] idle_timeout_secs` | whole seconds | How long the background daemon stays without a connected client (`REQ-0763`, `SPC-0755`)                                                                                        |
-| `[daemon] max_memory_mb`     | whole MiB     | The resident memory the background daemon keeps itself within; half of physical memory without the key, no budget at `0`; `VLIE_DAEMON_MAX_MEMORY_MB` overrides it (`SPC-0755`) |
+| Key in `[daemon]`   | Type                                 | Default                | Environment override            |
+| ------------------- | ------------------------------------ | ---------------------- | ------------------------------- |
+| `enabled`           | boolean                              | true                   | `VLIE_DAEMON_ENABLED`           |
+| `idle_timeout_secs` | unsigned seconds                     | 600                    | `VLIE_DAEMON_IDLE_TIMEOUT_SECS` |
+| `max_memory_mb`     | unsigned MiB                         | automatic (unset)      | `VLIE_DAEMON_MAX_MEMORY_MB`     |
+| `address`           | string                               | local (unset)          | `VLIE_DAEMON_ADDRESS`           |
+| `log_level`         | trace, debug, info, warn, error, off | default filter (unset) | `VLIE_DAEMON_LOG_LEVEL`         |
+
+The memory budget is half of physical memory by default, with no budget
+at `0` (`SPC-0755`). Environment values override file values
+independently. The enabled variable accepts true, false, 1, and 0. The
+aliases `VLIE_DAEMON_IDLE_SECS` and `VLIE_DAEMON_ADDR` apply when their
+full key spelling is absent. Any nonempty value other than 0 in
+`VLIE_NO_DAEMON` disables automatic daemon use regardless of the other
+settings. Empty numeric variables leave the file value in force. An
+invalid environment value warns and retains the file value or default,
+including a non-Unicode value of either address variable. An unreadable
+or malformed user file warns and supplies defaults. A configured address
+suppresses local daemon startup. An explicit log level selects the
+daemon's filter; otherwise the standard `VLIE_LOG`, `RUST_LOG`, and
+daemon default filter apply. The daemon reads startup settings when it
+starts. Doctor reports the effective configuration, including unset
+automatic settings and the resolved tracing filter in its log_level
+finding. Workspace `.vlie.toml` files ignore `[daemon]` entirely, even
+if its values have incorrect types, and check, fmt, doctor, and the
+language server report a warning (`REQ-3316`). The language server
+shares the notice across root configuration loading, per-document
+formatting and import layout lookup, once per configuration file while
+the table is present. Reading the file without the table or observing
+its removal clears the notice.
 
 ## Boundary
 
@@ -107,7 +138,9 @@ types happens at the apply step. Each new key also lands in
 `crates/vlied/src/init_template.toml`, commented out at its default, and
 a default shared with its consumer lives in
 `vlie_common::config_defaults`; the template test in
-`crates/vlied/src/init.rs` fails until both agree.
+`crates/vlied/src/init.rs` fails until both agree. The workspace
+template omits the user-only `[daemon]` table, and the test checks that
+its parsing reports no ignored daemon settings.
 
 ### Consumers (`vlie check` vs. `vlie lsp`)
 
@@ -383,11 +416,12 @@ naming the offending file, key, or value (`REQ-3302`):
 Invalid values on known keys fail loading because running with a
 partially understood configuration is worse than halting (`vlie check`
 exits `2`; `vlie lsp` warns once and falls back to `Config::default`).
-Unknown top-level tables and unknown keys inside known tables are
-silently ignored (`REQ-3303`) rather than warned on, avoiding
-JSON-Schema-grade validation or a two-pass `toml::Value` check. A typo
-in a table or key name (such as `[formt]` or `memo-scale`) is therefore
-silently ignored too. Separately, a top-level `schema_version` above the
-supported version `1` fails loading with
-`ConfigError::UnsupportedSchemaVersion` before any other key is read, so
-an older Vlie reports a newer file instead of misreading it.
+Except for the user-only daemon table, unknown top-level tables and
+unknown keys inside known tables are silently ignored (`REQ-3303`)
+rather than warned on, avoiding JSON-Schema-grade validation or a
+two-pass `toml::Value` check. A typo in a table or key name (such as
+`[formt]` or `memo-scale`) is therefore silently ignored too.
+Separately, a top-level `schema_version` above the supported version `1`
+fails loading with `ConfigError::UnsupportedSchemaVersion` before any
+other key is read, so an older Vlie reports a newer file instead of
+misreading it.

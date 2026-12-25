@@ -155,15 +155,27 @@ compatible finite check with an attached editor reads its unsaved
 buffers by default. Use `vlie check --disk` to analyze saved text. For
 files with unsaved edits, the answer identifies the text source
 (`overlay` or `disk`). Workspaces have isolated analysis state. It exits
-after ten minutes without a client. To change that, set the seconds in
-`config.toml` in `$XDG_CONFIG_HOME/vlie` (by default `~/.config/vlie`),
-or in `VLIE_DAEMON_IDLE_SECS`:
+after ten minutes without a client. Daemon settings live in
+`config.toml` in `$XDG_CONFIG_HOME/vlie` (by default `~/.config/vlie`;
+empty and relative configuration roots are ignored), or in the
+corresponding environment variables:
 
 ```toml
 [daemon]
+enabled = true
 idle_timeout_secs = 60
-max_memory_mb = 4096
+# max_memory_mb = 2048
+# address = "unix:///path/to/vlied.sock"
+# log_level = "info"
 ```
+
+The environment overrides are `VLIE_DAEMON_ENABLED`,
+`VLIE_DAEMON_IDLE_TIMEOUT_SECS`, `VLIE_DAEMON_MAX_MEMORY_MB`,
+`VLIE_DAEMON_ADDRESS`, and `VLIE_DAEMON_LOG_LEVEL`. The shorter
+`VLIE_DAEMON_IDLE_SECS` and `VLIE_DAEMON_ADDR` aliases also work. A
+configured address prevents local daemon startup. Workspace `.vlie.toml`
+daemon settings are ignored with a warning. `vlie doctor` displays the
+effective settings.
 
 The daemon keeps its memory within `max_memory_mb`, half of physical
 memory by default, by hibernating the workspaces used least recently.
@@ -172,11 +184,12 @@ workspace loads again on its next call. On Linux and macOS the daemon
 also exits, once no call is running, when the system reports memory
 pressure.
 
-Pass `--no-daemon`, or set `VLIE_NO_DAEMON=1`, to run a command in its
-own process and leave none behind, as in a CI job or a container. Ctrl+C
-ends a command in either mode, including while it waits for standard
-input. The [daemon specification](project/specs/SPC-0755-daemon.md) says
-how the two differ.
+Pass `--no-daemon`, set `enabled = false`, or set `VLIE_NO_DAEMON=1` to
+run a command in its own process and leave none behind, as in a CI job
+or a container. Ctrl+C ends a command in either mode, including while it
+waits for standard input. The
+[daemon specification](project/specs/SPC-0755-daemon.md) says how the
+two differ.
 
 The daemon logs to `vlie/vlied-<build_id>.log` in `~/.local/state` on
 Linux, `~/Library/Logs` on macOS and `%LOCALAPPDATA%` on Windows, and

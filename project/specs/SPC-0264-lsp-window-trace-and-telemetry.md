@@ -118,14 +118,16 @@ progress from a lost daemon connection before replaying the editor state
   which the window functions (`log_error`, `log_warning`,
   `show_warning`, `show_error`) emit. Without that session such an event
   stays on stderr, and `window::send_log` writes it to stderr itself
-  when the client can't take it. `EnvFilter` reads `VLIE_LOG`, then
-  `RUST_LOG`, falling back to `warn` when neither is set or when parsing
-  fails (printing one stderr notice on an unparseable directive, which
-  in the daemon goes to each session it serves). `--verbose` raises the
-  default to at least `info` while preserving target directives. The
-  workspace scan and extension loader return user-facing warnings to
-  their callers; the server emits them once through `tracing`, while
-  finite commands use their existing reporting sinks.
+  when the client can't take it. The effective daemon `log_level`
+  (`SPC-0770`) takes precedence for daemon mode. Otherwise `EnvFilter`
+  reads `VLIE_LOG`, then `RUST_LOG`, falling back to `warn` (or
+  `warn,vlied::daemon=info` in daemon mode) when neither is set or when
+  parsing fails (printing one stderr notice on an unparseable directive,
+  which in the daemon goes to each session it serves). `--verbose`
+  raises the default to at least `info` while preserving target
+  directives. The workspace scan and extension loader return user-facing
+  warnings to their callers; the server emits them once through
+  `tracing`, while finite commands use their existing reporting sinks.
 - The server's stderr formatter emits close records for enabled tracing
   stage spans with busy and idle durations. Startup stage records
   identify roots and file counts (SPC-0150, SPC-0140).

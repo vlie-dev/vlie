@@ -10,7 +10,7 @@ revised: 2026-12-25
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlied/src/workspace_session.rs]
 
@@ -94,6 +94,7 @@ The owner wants an agent never to think about the daemon's lifecycle
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/it/daemon.rs, src/client.rs,
+  crates/vlie-config/src/lib.rs,
   crates/vlie-testsuite/tests/it/crate_graph.rs, tests/it/engine.rs,
   crates/vlied/tests/it/main.rs]
 
@@ -110,8 +111,8 @@ that leave no background daemon process running after the command exits.
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon.rs, crates/vlied/src/daemon.rs,
-  crates/vlie-project/src/user_config.rs, tests/it/daemon/upgrade.rs]
+- tests: [tests/it/daemon.rs, crates/vlie-config/src/lib.rs,
+  tests/it/daemon/upgrade.rs]
 
 A daemon (`vlied`) that has served no call for its configured idle
 timeout MUST exit, with ten minutes as the default idle timeout unless

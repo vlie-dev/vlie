@@ -10,7 +10,8 @@ use std::path::{Path, PathBuf};
 
 /// Each crate's layer, lowest first. A crate's `[dependencies]` and
 /// `[build-dependencies]` name only crates of a lower layer.
-const LAYERS: &[(&str, u8)] = &[
+const LAYERS: &[(&str, i8)] = &[
+    ("vlie-config", -1),
     ("vlie-common", 0),
     ("vlie-ext-abi", 0),
     ("vlie-ipc", 0),
@@ -44,7 +45,7 @@ const LAYERS: &[(&str, u8)] = &[
     ("vlie-testsuite", 11),
 ];
 
-fn layer_of(name: &str) -> u8 {
+fn layer_of(name: &str) -> i8 {
     LAYERS
         .iter()
         .find_map(|&(krate, layer)| (krate == name).then_some(layer))
@@ -121,12 +122,12 @@ fn dependencies_flow_to_lower_layers_only() {
     }
 }
 
-/// REQ-0762: the client links no crate of the workspace but its transport to
-/// the daemon, so none of the engine.
+/// REQ-0762: the client links only transport and user configuration.
 #[test]
-fn the_client_depends_on_the_transport_alone() {
+fn the_client_depends_on_transport_and_configuration() {
     let graph = dependencies(&["dependencies", "build-dependencies"]);
-    assert_eq!(graph["vlie"], ["vlie-ipc"]);
+    assert_eq!(graph["vlie"], ["vlie-config", "vlie-ipc"]);
+    assert!(graph["vlie-config"].is_empty());
     assert_eq!(graph["vlie-ipc"], Vec::<String>::new());
 }
 

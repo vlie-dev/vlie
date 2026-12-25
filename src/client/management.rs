@@ -38,7 +38,7 @@ pub(crate) fn manage(command: DaemonCommand, format: OutputFormat, verbose: bool
 }
 
 async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Result<i32, String> {
-    if std::env::var_os(super::ADDRESS_VAR).is_some() {
+    if super::daemon_config().address.is_some() {
         return Err("remote daemon administration is unavailable".into());
     }
     let endpoint = daemon::endpoint().map_err(|e| e.to_string())?;

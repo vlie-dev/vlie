@@ -144,7 +144,7 @@ pub struct BootstrapSettings {
 #[derive(Clone, PartialEq, Eq)]
 struct ConfigInput {
     path: PathBuf,
-    contents: Result<vlie_common::ContentHash, std::io::ErrorKind>,
+    settings: Option<vlie_project::Config>,
 }
 
 impl BootstrapSettings {
@@ -171,10 +171,13 @@ impl BootstrapSettings {
             extension_lock: fingerprint(&root.join(".vlie/extensions.lock")),
             trusted: vlie_project::is_workspace_trusted(&root),
             config: config.map(|path| {
-                let contents = fingerprint(&path);
+                let settings = vlie_project::load(&path).ok().map(|mut config| {
+                    config.daemon_ignored = false;
+                    config
+                });
                 ConfigInput {
                     path: Vfs::canonical_path(&path),
-                    contents,
+                    settings,
                 }
             }),
             root,
@@ -236,14 +239,11 @@ mod tests {
         let config = root.join(".vlie.toml");
 
         let missing = BootstrapSettings::read(root, Some(&config));
-        for fingerprint in [
-            missing.model,
-            missing.captured,
-            missing.extension_lock,
-            missing.config.unwrap().contents,
-        ] {
+        for fingerprint in [missing.model, missing.captured, missing.extension_lock] {
             assert_eq!(fingerprint, Err(ErrorKind::NotFound));
         }
+
+        assert!(missing.config.unwrap().settings.is_none());
 
         std::fs::create_dir(&metadata).unwrap();
         let model_bytes = b"{}\r\n";
@@ -260,9 +260,14 @@ mod tests {
         assert_eq!(saved.captured, Ok(ContentHash::of_bytes(captured_bytes)));
         assert_eq!(saved.extension_lock, Ok(ContentHash::of_bytes(lock_bytes)));
         assert_eq!(
-            saved.config.as_ref().unwrap().contents,
-            Ok(ContentHash::of_bytes(config_bytes))
+            saved.config.as_ref().unwrap().settings,
+            Some(vlie_project::load(&config).unwrap())
         );
+        std::fs::write(&config, "[analysis]\njobs = 2\n[daemon]\nenabled = false\n").unwrap();
+        assert!(saved == BootstrapSettings::read(root, Some(&config)));
+        std::fs::write(&config, "[analysis]\njobs = 3\n").unwrap();
+        assert!(saved != BootstrapSettings::read(root, Some(&config)));
+        std::fs::write(&config, config_bytes).unwrap();
 
         // A same-length replacement also invalidates the bootstrap identity.
         std::fs::write(&captured, b"{}\n").unwrap();

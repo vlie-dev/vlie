@@ -141,11 +141,14 @@ configuration across a daemon restart (SPC-0755).
   folder before indexing installs settings initializes every folder in
   the same order. Format requests read the `[format]` tables of each
   document's nearest `.vlie.toml` on demand (`FormatConfigs`,
-  `SPC-0770`). A malformed `.vlie.toml` is shown once per configuration
-  file via `window/showMessage`, including when several folders share
-  it. Defaults apply to the affected folders and a successful load
-  clears the notice. When client trust is unspecified, the server checks
-  the first folder’s per-user trust decision each second in a background
+  `SPC-0770`). Root configuration, per-document formatting and import
+  layout lookup share a warning for an ignored workspace `[daemon]`
+  table, once per configuration file until the file or table is removed.
+  A malformed `.vlie.toml` is shown once per configuration file via
+  `window/showMessage`, including when several folders share it.
+  Defaults apply to the affected folders and a successful load clears
+  the notice. When client trust is unspecified, the server checks the
+  first folder’s per-user trust decision each second in a background
   task, waking the main loop only when the installed extension trust
   differs. A changed decision reloads extensions in place, refreshes
   configuration watchers and diagnostics, and warns once per folder and

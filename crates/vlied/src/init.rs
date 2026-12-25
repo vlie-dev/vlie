@@ -17,7 +17,7 @@ use std::path::Path;
 use vlie_project::BuildSystemOverride;
 use vlie_project::config::CONFIG_FILE_NAME;
 
-/// The template: every documented table and key, commented out at its default.
+/// The template: documented workspace tables and keys, commented out at their defaults.
 const TEMPLATE: &str = include_str!("init_template.toml");
 
 /// What the flags of `vlie init` select.
@@ -136,10 +136,11 @@ mod tests {
         ] {
             assert!(text.lines().any(|line| line == key), "{key}");
         }
-        // No `..`: a new key fails to compile until this test and the
-        // template cover it.
+        // No `..`: a new field fails to compile until this test covers it.
+        // Workspace keys must be in the template; user-only settings must not be.
         let Config {
             schema_version,
+            daemon_ignored,
             project:
                 ProjectSection {
                     java_version,
@@ -177,6 +178,10 @@ mod tests {
         } = parse_text(&text);
 
         assert_eq!(schema_version, Some(vlie_project::SUPPORTED_SCHEMA_VERSION));
+        assert!(
+            !daemon_ignored,
+            "the workspace template must omit daemon settings"
+        );
         assert_eq!(java_version, Some(JavaVersion::LATEST));
         assert_eq!(kotlin_version, Some(KotlinVersion::LATEST));
         assert_eq!(enabled, Some(defaults::LINT_ENABLED));

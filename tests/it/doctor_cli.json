@@ -24,6 +24,17 @@
     "status": "ok",
     "summary": "Configuration read."
   },
+  "daemon": {
+    "address": null,
+    "enabled": false,
+    "hint": null,
+    "idle_timeout_secs": 600,
+    "log_level": "vlied::daemon=info,warn",
+    "max_memory_mb": "automatic",
+    "status": "ok",
+    "summary": "Effective daemon configuration.",
+    "warnings": []
+  },
   "kotlin_stdlib": {
     "fallback_availability": "readable",
     "fallback_path": "$ROOT/kotlin-stdlib.jar",

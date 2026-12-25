@@ -5,10 +5,11 @@
 //! user-level cache and configuration directories.
 
 use std::borrow::Cow;
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use smol_str::SmolStr;
+pub use vlie_config::user_config_dir;
 
 /// Vlie's directory in the user's cache: where what Vlie keeps across
 /// projects lives, such as decoded library stubs, extracted library sources
@@ -35,6 +36,7 @@ pub fn repo_group_cache_dir(cache_root: &Path, group_hex: &str) -> PathBuf {
 /// which need not be UTF-8 on Unix.
 #[cfg(unix)]
 pub fn path_from_bytes(bytes: &[u8]) -> PathBuf {
+    use std::ffi::OsStr;
     use std::os::unix::ffi::OsStrExt;
     PathBuf::from(OsStr::from_bytes(bytes))
 }
@@ -200,55 +202,6 @@ fn cache_dir(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Opti
         Platform::Unix => set("HOME").map(|home| home.join(".cache")),
     })?;
     Some(base.join("vlie"))
-}
-
-/// Platform environment rules for resolving the user's home directory.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-enum HomePlatform {
-    Unix,
-    Windows,
-}
-
-impl HomePlatform {
-    const fn current() -> Self {
-        if cfg!(windows) {
-            Self::Windows
-        } else {
-            Self::Unix
-        }
-    }
-}
-
-/// Vlie's directory in the user's configuration root: `$XDG_CONFIG_HOME/vlie`,
-/// or `~/.config/vlie` when `XDG_CONFIG_HOME` is unset or empty (falling back
-/// to `%USERPROFILE%` on Windows).
-///
-/// Returns `None` when no home directory is known, because a relative fallback
-/// would land inside the workspace being checked.
-pub fn user_config_dir() -> Option<PathBuf> {
-    resolve_user_config_dir(
-        std::env::var_os("XDG_CONFIG_HOME").as_deref(),
-        std::env::var_os("HOME").as_deref(),
-        std::env::var_os("USERPROFILE").as_deref(),
-        HomePlatform::current(),
-    )
-}
-
-fn resolve_user_config_dir(
-    xdg_config_home: Option<&OsStr>,
-    home: Option<&OsStr>,
-    userprofile: Option<&OsStr>,
-    platform: HomePlatform,
-) -> Option<PathBuf> {
-    fn non_empty(value: Option<&OsStr>) -> Option<&OsStr> {
-        value.filter(|v| !v.is_empty())
-    }
-    if let Some(xdg) = non_empty(xdg_config_home) {
-        return Some(PathBuf::from(xdg).join("vlie"));
-    }
-    let home = non_empty(home)
-        .or_else(|| (platform == HomePlatform::Windows).then(|| non_empty(userprofile))?)?;
-    Some(PathBuf::from(home).join(".config").join("vlie"))
 }
 
 /// Turns an on-disk file path into the `/`-separated logical path stored on
@@ -442,85 +395,5 @@ mod tests {
     fn relative_path_no_leading_slash() {
         let p = logical_path(Path::new("moduleA/com/Foo.java"));
         assert_eq!(p.as_str(), "moduleA/com/Foo.java");
-    }
-
-    #[test]
-    fn user_config_dir_prefers_xdg_config_home() {
-        let dir = resolve_user_config_dir(
-            Some(OsStr::new("/xdg/cfg")),
-            Some(OsStr::new("/home/alice")),
-            Some(OsStr::new("C:\\Users\\alice")),
-            HomePlatform::Unix,
-        );
-        assert_eq!(dir, Some(PathBuf::from("/xdg/cfg").join("vlie")));
-    }
-
-    #[test]
-    fn user_config_dir_falls_back_to_home_dot_config() {
-        let dir = resolve_user_config_dir(
-            None,
-            Some(OsStr::new("/home/alice")),
-            None,
-            HomePlatform::Unix,
-        );
-        assert_eq!(
-            dir,
-            Some(PathBuf::from("/home/alice").join(".config").join("vlie"))
-        );
-    }
-
-    #[test]
-    fn user_config_dir_uses_userprofile_on_windows_when_home_unset() {
-        let win = resolve_user_config_dir(
-            None,
-            None,
-            Some(OsStr::new("C:\\Users\\alice")),
-            HomePlatform::Windows,
-        );
-        assert_eq!(
-            win,
-            Some(
-                PathBuf::from("C:\\Users\\alice")
-                    .join(".config")
-                    .join("vlie")
-            )
-        );
-        let unix = resolve_user_config_dir(
-            None,
-            None,
-            Some(OsStr::new("C:\\Users\\alice")),
-            HomePlatform::Unix,
-        );
-        assert_eq!(unix, None);
-    }
-
-    #[test]
-    fn user_config_dir_ignores_empty_values_and_returns_none_without_home() {
-        let from_home = resolve_user_config_dir(
-            Some(OsStr::new("")),
-            Some(OsStr::new("/home/alice")),
-            None,
-            HomePlatform::Unix,
-        );
-        assert_eq!(
-            from_home,
-            Some(PathBuf::from("/home/alice").join(".config").join("vlie"))
-        );
-
-        let none_unix = resolve_user_config_dir(
-            Some(OsStr::new("")),
-            Some(OsStr::new("")),
-            Some(OsStr::new("/ignored")),
-            HomePlatform::Unix,
-        );
-        assert_eq!(none_unix, None);
-
-        let none_windows = resolve_user_config_dir(
-            None,
-            Some(OsStr::new("")),
-            Some(OsStr::new("")),
-            HomePlatform::Windows,
-        );
-        assert_eq!(none_windows, None);
     }
 }

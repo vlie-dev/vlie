@@ -31,6 +31,7 @@ use vlie_gold::layer::workspace_root;
 /// adds the crate.
 const REQUIRED: &[&str] = &[
     "vlie-analysis",
+    "vlie-config",
     "vlie-def",
     "vlie-ext-abi",
     "vlie-infer",

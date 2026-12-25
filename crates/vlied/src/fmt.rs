@@ -206,6 +206,7 @@ fn run_fmt_with<R: std::io::Read>(
         outcome.files_changed.push(path);
     }
 
+    outcome.warnings.extend(configs.daemon_warnings());
     outcome.exit_code = if options.check && !outcome.files_changed.is_empty() {
         1
     } else {
@@ -272,7 +273,8 @@ fn run_stdin<R: std::io::Read>(
             }
         )),
     };
-    let fmt_opts = options_for(&FormatConfigs::default(), &notional, language)?;
+    let configs = FormatConfigs::default();
+    let fmt_opts = options_for(&configs, &notional, language)?;
     let printed = vlie_formatter::format_source(&input, language, &fmt_opts)?;
     let changed = printed.code != input;
     let mut stdout = String::new();
@@ -291,7 +293,7 @@ fn run_stdin<R: std::io::Read>(
         } else {
             Vec::new()
         },
-        warnings: Vec::new(),
+        warnings: configs.daemon_warnings(),
         stdout,
         exit_code: if options.check && changed { 1 } else { 0 },
     })
