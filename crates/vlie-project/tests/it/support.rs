@@ -69,7 +69,9 @@ impl Workspace {
 
     /// The options a sync of the build root `root` runs with.
     pub(crate) fn options_for(&self, root: &Path) -> SyncOptions {
-        SyncOptions::new(root.to_path_buf()).with_trust_config_dir(self.config_dir().to_path_buf())
+        SyncOptions::new(root.to_path_buf())
+            .with_trust_config_dir(self.config_dir().to_path_buf())
+            .with_cache_root(self.config_dir().join("cache"))
     }
 
     /// Write `content` to the file at `rel` under the root, with its

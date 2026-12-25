@@ -157,8 +157,7 @@ fn workspace_bridge_sits_above_both_inputs() {
 }
 
 /// REQ-1008: apart from the extension loader, which reads Starlark
-/// extension files, and the repository group reader, which reads Git
-/// metadata files, neither of them source text, `vlie-workspace` reads no file from
+/// extension files and no source text, `vlie-workspace` reads no file from
 /// the filesystem itself: source text arrives through `vlie_vfs::DiskReader`.
 #[test]
 fn workspace_reads_source_text_through_the_vfs_only() {
@@ -176,10 +175,7 @@ fn workspace_reads_source_text_through_the_vfs_only() {
     rust_files(&crates_dir().join("vlie-workspace/src"), &mut files);
     assert!(!files.is_empty(), "vlie-workspace sources must be found");
     for file in files {
-        if file
-            .file_name()
-            .is_some_and(|n| n == "extensions.rs" || n == "repo_group.rs")
-        {
+        if file.file_name().is_some_and(|n| n == "extensions.rs") {
             continue;
         }
         let text = std::fs::read_to_string(&file).expect("a source file must be readable");

@@ -647,6 +647,11 @@ fn module_of(config: &ProjectConfig, root: &Path, output: &Path) -> Option<Strin
         .map(|(_, id)| id)
 }
 
+/// Removes `.vlie/captured.json` under `root`, if there is one.
+pub(super) fn discard_captured(root: &Path) {
+    let _ = std::fs::remove_file(root.join(".vlie").join(CAPTURED_FILE));
+}
+
 /// The captured diagnostics of the project at `root`, when its last sync
 /// wrote any and the file reads as the current format.
 pub fn load_captured(root: &Path) -> Option<CapturedModel> {

@@ -145,6 +145,7 @@ class into an error.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-project/tests/it/template.rs]
 
 Vlie MUST share immutable stub, bytecode, and build-fingerprint caches
 across sibling Git worktrees via content-addressed storage keyed by

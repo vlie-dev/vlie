@@ -241,6 +241,13 @@ back. `vlie doctor` reports the discovered store location and size,
 marking the path unconfirmed when macOS system JDK discovery is
 unconfirmed.
 
+Git worktrees of one repository share synced models. When a worktree has
+no current model and its build files, `.vlie.toml`, Vlie version, JDK
+and Kotlin version match an earlier sync of a sibling, the automatic
+sync of `vlie check`, `vlie eval` and `vlie mcp` writes
+`.vlie/project.json` from that sync without running Maven or Gradle.
+`vlie sync` always runs the build.
+
 Maven and Gradle still perform the build and code generation.
 `vlie sync` runs the trusted build tool to capture modules, compiler
 options, classpaths, and source roots, including generated sources

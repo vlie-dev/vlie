@@ -2,7 +2,7 @@
 id: SPC-0160
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-7930,
@@ -162,7 +162,8 @@ load is removed with no working set to keep. Nested builds are extracted
 in memory without modifying their own published models. `sync_gradle`
 and `sync_maven`, called on their own, use the same locked path. A
 resync also discards an interrupted run's `.vlie/sync-output.json` and
-runs the Gradle model again, and it runs Maven's source generation and
+runs the Gradle model again, takes no model template (below), and it
+runs Maven's source generation and
 the captured compile of every annotation-processor module even when the
 compile records say the project is built. Each build-tool run has a
 timeout, `DEFAULT_BUILD_TIMEOUT` (60 minutes, `SyncOptions::timeout`).
@@ -419,7 +420,8 @@ share one build-then-publish path (`run_sync`):
   double-sync) and reads the run record (returning `FailedSyncCached`
   with the recorded error while the build files still match the snapshot
   the failed run began with), and otherwise runs a fresh sync returning
-  `Synced` or `SyncFailed`. `SyncFailed` and `FailedSyncCached` carry
+  `Synced` or `SyncFailed`. A model template (below) is looked up before
+  the recorded failure and the build. `SyncFailed` and `FailedSyncCached` carry
   the build files that differ from the model read under the lock, the
   one a failure leaves in use, none for a first sync. With
   `SyncCheckMode::AutoSyncIncludingFirst` (used by `vlie check`), a
@@ -431,6 +433,53 @@ share one build-then-publish path (`run_sync`):
   text, including the record-write reason of a `FailureUnrecorded` or
   `RunUnrecorded` failure, so a check that can't cache a failure says
   why the build runs again.
+
+### Model templates shared by sibling worktrees (`sync/fingerprint.rs`, `sync/template.rs`)
+
+A worktree whose build matches a synced one of the same repository gets
+its model without running Maven or Gradle (REQ-6223).
+
+- **Fingerprint**: BLAKE3 over the Vlie version, the build tool the sync
+  would run, the JDK discovery selects (feature version and `release`
+  file digest), the bytes of `.vlie.toml`, the Kotlin version
+  (`[project].kotlin_version`, else what convention detection reads from
+  the build files) and the sorted `(path, hash)` pairs of
+  `collect_build_file_hashes` from a walk of the checkout alone, which a
+  checkout with no model computes too.
+- **Store**: After a sync publishes a complete model, it writes the
+  model to
+  `<cache root>/repos/<repository group id>/models/<fingerprint>.json`
+  under the fingerprint taken before the build ran. The cache root is
+  the user cache directory (`SyncOptions::with_cache_root` replaces it),
+  and `SPC-0150` defines the group id. The write is atomic. A model with
+  failed builds or unresolved dependencies is not stored, and a template
+  that can't be written is logged and costs only the reuse. The working
+  set is left out.
+- **Root independence**: Every mention of the checkout root that begins
+  a path, alone, in a path list or as the value of an option, is
+  replaced by a token, in both its canonical spelling and, where a link
+  makes it differ, the spelling the sync was given. This covers source
+  roots, outputs, generated-source directories, inter-module classpath
+  entries and compiler arguments. A model that still names the root
+  after this, or whose class output or generated-source directory lies
+  outside the checkout, stores a checkout-dependent marker instead. A
+  marker stays, so each checkout of that fingerprint syncs on its own.
+- **Lookup**: `ensure_model_current`, after the trust check and under
+  `.vlie/sync.lock`, looks up the fingerprint of a checkout whose model
+  is missing or stale, unless `SyncOptions::resync` is set. `sync`,
+  `sync_gradle` and `sync_maven` always run the build.
+- **Materialization**: The tokens are replaced with the checkout's own
+  root and the model is published as a sync publishes one, without
+  `.vlie/sync-run.json` changes. It is refused, and the check syncs,
+  when a source root, dependency archive, toolchain home, or class
+  directory of a compiler Vlie doesn't analyze that had content in the
+  synced checkout is missing or empty here, when the `src/<set>/<language>`
+  directories of the root and modules differ, when the build-file hashes
+  collected with the model (module directories, included builds, parent
+  POMs) differ from the recorded ones, or when the model is invalid.
+- **Captured diagnostics**: A reused model keeps no
+  `.vlie/captured.json` of an earlier sync, because it doesn't describe
+  that model. A record that says capture is off stays.
 
 `vlie doctor` uses the same freshness verdict as `ensure_model_current`.
 It reads the published model and last sync run record without locking or

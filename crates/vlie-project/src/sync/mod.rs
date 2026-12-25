@@ -8,6 +8,7 @@ mod build_inputs;
 pub mod capture;
 mod capture_policy;
 mod config;
+mod fingerprint;
 mod first;
 mod freshness;
 mod gradle;
@@ -26,6 +27,7 @@ mod options;
 mod process;
 mod refinement;
 mod run;
+mod template;
 mod tool;
 
 use std::fs;
@@ -53,6 +55,7 @@ pub use options::BuildTool as BuildSystemOverride;
 pub use options::{BuildTool, CaptureMode, DEFAULT_BUILD_TIMEOUT, SyncError, SyncOptions};
 pub use refinement::ModelViolation;
 
+use fingerprint::BuildFingerprint;
 use inputs::BuildFiles;
 use run::{RunRecord, RunState, SyncLockGuard, SyncRequest, acquire_sync_lock};
 
@@ -246,6 +249,9 @@ pub(crate) fn ensure_workspace_trusted(
 ///   after acquiring the lock so two callers never run two syncs.
 /// - Syncs with the tool the published model was synced with, so a root that
 ///   holds both tools' files keeps the one the user chose.
+/// - Publishes the model a sync of the same build files stored for the
+///   repository, without running a build tool, unless `options` asks to
+///   resync (REQ-6223).
 /// - Reuses the failure recorded in `.vlie/sync-run.json` while the build
 ///   files it failed on are unchanged.
 ///
@@ -301,6 +307,20 @@ pub fn ensure_model_current(
         },
         None => Vec::new(),
     };
+    let build_system = selected_build_system(root, options.build_system, published.as_ref());
+    let first_sync = config.is_none();
+    // A sibling worktree's model of the same build files stands for a sync,
+    // and for a failure recorded here too. `--resync` asks for the build.
+    if !options.resync
+        && let Some(reused) = reuse_template(&sync_lock, root, options, build_system)
+    {
+        let modules = reused.modules.len();
+        return Ok(if first_sync {
+            ModelSyncOutcome::FirstSynced { modules }
+        } else {
+            ModelSyncOutcome::Synced { modules }
+        });
+    }
     if let Some(RunRecord {
         build_files,
         state: RunState::Failed { error },
@@ -311,8 +331,6 @@ pub fn ensure_model_current(
         return Ok(ModelSyncOutcome::FailedSyncCached { error, stale });
     }
 
-    let build_system = selected_build_system(root, options.build_system, published.as_ref());
-    let first_sync = config.is_none();
     match run_sync(&sync_lock, root, options, build_system, published) {
         Ok(new_config) if first_sync => Ok(ModelSyncOutcome::FirstSynced {
             modules: new_config.modules.len(),
@@ -325,6 +343,29 @@ pub fn ensure_model_current(
             error: err.to_string(),
             stale,
         }),
+    }
+}
+
+/// Publish the model of `root` from the template a sync of the same build
+/// files stored, without running a build tool, and return it.
+fn reuse_template(
+    sync_lock: &SyncLockGuard,
+    root: &Path,
+    options: &SyncOptions,
+    build_system: BuildSystem,
+) -> Option<ProjectConfig> {
+    let fingerprint = BuildFingerprint::compute(root, build_tool(build_system)?, options)?;
+    let config = template::reuse(sync_lock, root, options, fingerprint)?;
+    capture_policy::forget(root);
+    options.report_info("Reused the project model of the same build files; no build ran.");
+    Some(config)
+}
+
+fn build_tool(build_system: BuildSystem) -> Option<BuildTool> {
+    match build_system {
+        BuildSystem::Gradle => Some(BuildTool::Gradle),
+        BuildSystem::Maven => Some(BuildTool::Maven),
+        BuildSystem::Unknown => None,
     }
 }
 
@@ -475,6 +516,10 @@ fn run_sync(
     }
     for _ in 0..MAX_SYNC_ATTEMPTS {
         let mut flight = InFlight::starting();
+        // Taken before the build reads the files, so the template is never
+        // filed under files it didn't come from.
+        let fingerprint = build_tool(build_system)
+            .and_then(|tool| BuildFingerprint::compute(root, tool, &options));
         let built = build_model(
             root,
             &options,
@@ -505,6 +550,9 @@ fn run_sync(
         match built {
             Ok(Built::Published(config)) => {
                 flight.settle_published();
+                if let Some(fingerprint) = fingerprint {
+                    template::store(root, &options, fingerprint, &config);
+                }
                 for module in &config.modules {
                     for dep in &module.unresolved_dependencies {
                         options.report_warn(&format!(

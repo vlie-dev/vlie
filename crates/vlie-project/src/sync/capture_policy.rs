@@ -22,6 +22,15 @@ pub fn last_capture_mode(root: &Path) -> CaptureMode {
     CaptureMode::from_enabled(!capture::load_captured(root).is_some_and(|c| c.disabled))
 }
 
+/// Removes the diagnostics an earlier sync captured, which don't describe a
+/// model taken from a template. A record that says capture is off stays, as
+/// it holds the user's choice.
+pub(super) fn forget(root: &Path) {
+    if last_capture_mode(root) == CaptureMode::Enabled {
+        capture::discard_captured(root);
+    }
+}
+
 /// Replaces the capture record of a sync whose compiles ran uncaptured with
 /// one that says why, so an earlier sync's diagnostics aren't read as
 /// current, and warns when the record can't be written.
