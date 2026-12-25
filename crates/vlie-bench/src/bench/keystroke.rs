@@ -46,7 +46,7 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
     let mut files = args.file.clone();
     for (dir, extension) in [(&args.java, "java"), (&args.kotlin, "kt")] {
         if let Some(dir) = dir {
-            let Some(file) = super::lsp::measured_file(dir, extension) else {
+            let Some(file) = super::lsp::measured_file(dir, extension)? else {
                 bail!(
                     "no .{extension} file of up to 5,000 lines outside build/ under {}",
                     dir.display()

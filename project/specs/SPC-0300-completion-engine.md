@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/member_stub.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/registration.rs` |
-| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                  |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates     | `crates/vlie-service/src/completion.rs`, `crates/vlie-service/src/completion/`, `crates/vlie-service/src/member_stub.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/usages.rs`, `crates/vlie-lsp/src/completion.rs`, `crates/vlie-lsp/src/recency.rs`, `crates/vlie-lsp/src/executor/superseding.rs`, `crates/vlie-lsp/src/usages.rs`, `crates/vlie-lsp/src/usages/`, `crates/vlie-lsp/src/registration.rs` |
+| Provided requests | `textDocument/completion`, `completionItem/resolve`, `textDocument/inlineCompletion` (`REQ-9836`)                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## Scope
 
@@ -388,6 +388,15 @@ Each `Context` gathers candidates from the database:
    deduplication never take it for a class of the same qualified name.
 6. `JAVA_KEYWORDS` or `KOTLIN_KEYWORDS` (base score `0`).
 
+Only a type whose name the typed prefix matches becomes a candidate. The
+classpath types are ranked by name before any item is made
+(`completion::library_types`). An item is made for each type the file
+names without an import, each type `CompletionStats` counts a use of,
+the expected type of a `Type` context, and the best `GATHERED` (1,000)
+of the others by name match and then name. No other bonus applies to
+those others, so the list equals the one that ranking an item per type
+gives.
+
 A top-level declaration of the file's own package (`+20`), or one that a
 named, star or default import brings in (`+30`), needs no import. Any
 other carries the import of its qualified name (`+5`), or, where another
@@ -697,14 +706,17 @@ collecting external telemetry:
   by declared expected class
 - `overall`: total uses across all contexts
 - The LSP `Collector` runs aggregation on a background snapshot after
-  indexing, document opens and closes, and saves. Document edits
+  indexing, document opens and closes, and saves. Aggregation stops
+  between files once an edit cancels its revision. Document edits
   schedule collection once edits pause. It writes missing entries for
   all seven content indexes and missing or stale usage lists for saved
-  open files in batches (`SPC-0175`). The main loop refreshes changed
-  persisted handles and installs the `CompletionStats` Salsa input when
-  counts change. An unchanged collection completes without a database
-  mutation or refresh. Resolving an open Kotlin body can read inferred
-  types from closed declarations (`SPC-0470`).
+  open files in batches (`SPC-0175`). The main loop drops counts of a
+  revision that no longer stands and collects again (`SPC-0260`). Else
+  it refreshes changed persisted handles and installs the
+  `CompletionStats` Salsa input when counts change. An unchanged
+  collection completes without a database mutation or refresh. Resolving
+  an open Kotlin body can read inferred types from closed declarations
+  (`SPC-0470`).
 - During scoring, a candidate uses the first applicable count
   (`by_receiver` in member access, else `by_expected`, else `overall`)
   and receives `min(25, round(8 * ln(1 + count)))` points. Until the

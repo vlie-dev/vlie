@@ -27,11 +27,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                          |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                    |
-| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `open.rs`, `reclaim.rs`, `references.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                     |
-| Related crates       | `vlie-def` (`persist.rs`, `persist/checkout.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`, `repo_group.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `portable.rs`, `subtype_edges.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                                                              |
+| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `open.rs`, `reclaim.rs`, `references.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                                                               |
+| Related crates       | `vlie-def` (`persist.rs`, `persist/batch.rs`, `persist/checkout.rs`, `persist/handles.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`, `repo_group.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `portable.rs`, `subtype_edges.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
 
@@ -261,7 +261,13 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   `NEEDS_CURRENT_CHECK` is true) in batches of `BATCH_FILES = 512`.
   Files with one text encode a content entry once. Each batch commits
   its entries and its files' references in one atomic LMDB write
-  transaction (REQ-9909).
+  transaction (REQ-9909). `Batch` exposes the steps one by one. Only
+  `Batch::of` and `Batch::encode` read the database, so the language
+  server holds no snapshot while it waits on the store (`SPC-0260`).
+  `Presence` and handles tell what a store held when it was probed. A
+  reclaim can remove values since, so write-back always probes the store
+  and never relies on a handle. `Batch::encode` leaves out a file whose
+  content or compilation changed since the batch was made.
 - **Table coverage** differs by caller. `vlie check` reads and writes
   item trees and type names. The benchmark writes all seven content
   indexes. The language server loads all eight indexes and refreshes

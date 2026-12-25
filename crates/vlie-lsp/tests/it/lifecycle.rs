@@ -128,11 +128,16 @@ impl TestClient {
 
     /// Wait until the server traces that it indexed the workspace.
     async fn indexed(&mut self) {
+        self.traced("indexed").await;
+    }
+
+    /// Wait until the server traces a message that starts with `text`.
+    async fn traced(&mut self, text: &str) {
         loop {
             let traced = self.notification("$/logTrace").await;
             if traced["params"]["message"]
                 .as_str()
-                .is_some_and(|m| m.starts_with("indexed"))
+                .is_some_and(|m| m.starts_with(text))
             {
                 return;
             }

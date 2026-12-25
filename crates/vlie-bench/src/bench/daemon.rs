@@ -90,13 +90,6 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
     let (binary, profile) = probe::benchmark_binary(&root)?;
     let conditions = Conditions::current(profile, None, false);
     println!("{}", conditions.describe());
-    match sysinfo::System::load_average() {
-        Ok(load) => println!(
-            "load: {:.2}, {:.2}, {:.2}",
-            load.one, load.five, load.fifteen
-        ),
-        Err(error) => eprintln!("load average unavailable: {error}"),
-    }
     // Use one isolated endpoint. Its idle timeout also reclaims the process
     // shortly after the final measured call, including on an error path.
     let daemon = run_directory()?;

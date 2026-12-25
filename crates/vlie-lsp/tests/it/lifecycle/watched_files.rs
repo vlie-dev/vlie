@@ -256,99 +256,140 @@ async fn watched_files_create_modify_delete_and_recreate() {
 /// REQ-8800, REQ-8799, SPC-0140: deleting a file, reopening it via `didOpen`,
 /// hitting a non-absent disk reload failure on `didClose`, and then receiving
 /// a watched deletion removes the file from VFS and Salsa rather than leaving
-/// a zombie entry behind.
+/// a zombie entry behind, in Java and Kotlin.
+///
+/// A directory in the file's place fails the reload on every platform and for
+/// every user, where file permissions don't stop a privileged one.
 #[tokio::test]
 async fn delete_reopen_failed_reload_then_watched_delete_removes_file() {
-    let workspace = tempfile::tempdir().unwrap();
-    let (java_dir, _) = write_java_kotlin_model(workspace.path());
-    let use_j = java_dir.join("Use.java");
-    let dep_j = java_dir.join("Dep.java");
-    let use_text = "class Use extends Dep {}\n";
-    let dep_text = "class Dep {}\n";
-    std::fs::write(&use_j, use_text).unwrap();
-    std::fs::write(&dep_j, dep_text).unwrap();
+    for (language, extension, use_text, dep_text, unsaved) in [
+        (
+            "java",
+            "java",
+            "class Use extends Dep {}\n",
+            "class Dep {}\n",
+            "class Dep { int unsaved; }\n",
+        ),
+        (
+            "kotlin",
+            "kt",
+            "class Use : Dep()\n",
+            "open class Dep\n",
+            "open class Dep { val unsaved = 1 }\n",
+        ),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let (java_dir, kotlin_dir) = write_java_kotlin_model(workspace.path());
+        let dir = if language == "java" {
+            java_dir
+        } else {
+            kotlin_dir
+        };
+        let user = dir.join(format!("Use.{extension}"));
+        let dep = dir.join(format!("Dep.{extension}"));
+        std::fs::write(&user, use_text).unwrap();
+        std::fs::write(&dep, dep_text).unwrap();
 
-    let root = vlie_lsp::uri::from_path(workspace.path()).0;
-    let use_uri = vlie_lsp::uri::from_path(&use_j).0;
-    let dep_uri = vlie_lsp::uri::from_path(&dep_j).0;
+        let root = vlie_lsp::uri::from_path(workspace.path()).0;
+        let use_uri = vlie_lsp::uri::from_path(&user).0;
+        let dep_uri = vlie_lsp::uri::from_path(&dep).0;
 
-    let mut client = initialize(json!({
-        "rootUri": root,
-        "capabilities": {
-            "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}
-        }
-    }))
-    .await;
-    client.indexed().await;
+        let mut client = initialize(json!({
+            "rootUri": root,
+            "capabilities": {
+                "workspace": {"didChangeWatchedFiles": {"dynamicRegistration": true}}
+            }
+        }))
+        .await;
+        client.indexed().await;
 
-    open_doc(&mut client, &use_uri, "java", use_text).await;
-    let initial = publish_for(&mut client, &use_uri, "initial clean publish").await;
-    assert_eq!(codes(&initial), Vec::<String>::new(), "{initial}");
+        open_doc(&mut client, &use_uri, language, use_text).await;
+        let initial = publish_for(&mut client, &use_uri, "initial clean publish").await;
+        assert_eq!(codes(&initial), Vec::<String>::new(), "{initial}");
 
-    // 1. Watched delete marks Dep deleted in VFS and removes it from Salsa.
-    std::fs::remove_file(&dep_j).unwrap();
-    client
-        .notify(
-            "workspace/didChangeWatchedFiles",
-            json!({"changes": [{"uri": dep_uri, "type": 3}]}),
+        // 1. Watched delete marks Dep deleted in VFS and removes it from
+        // Salsa. The membership discovery it starts ends before the reopen:
+        // one that found the file gone while an editor holds it makes the
+        // close start another, which retires a path that holds no file.
+        std::fs::remove_file(&dep).unwrap();
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes": [{"uri": dep_uri, "type": 3}]}),
+            )
+            .await;
+        let broken = publish_for(&mut client, &use_uri, "Use sees Dep deleted").await;
+        assert!(!codes(&broken).is_empty(), "{broken}");
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            client.traced("membership finished"),
+        )
+        .await
+        .expect("the discovery after the deletion ends");
+
+        // 2. Reopen Dep through an overlay, reviving it in Salsa.
+        open_doc(&mut client, &dep_uri, language, unsaved).await;
+        let revived = publish_for(&mut client, &use_uri, "Use sees Dep revived").await;
+        assert_eq!(codes(&revived), Vec::<String>::new(), "{revived}");
+        publish_for(&mut client, &dep_uri, "Dep initial publish").await;
+
+        // 3. Close Dep while its path can't be read: the reload fails without
+        // deleting Dep from Salsa or marking it deleted in VFS. Only the
+        // overlay had the member, so the text kept is the editor's.
+        std::fs::create_dir(&dep).unwrap();
+        let unreadable = std::fs::read(&dep).unwrap_err().kind();
+        assert!(
+            !matches!(
+                unreadable,
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+            ),
+            "the path must not read as absent: {unreadable:?}"
+        );
+        close_doc(&mut client, &dep_uri).await;
+        publish_for(&mut client, &dep_uri, "Dep cleared diagnostics").await;
+        let kept = client
+            .request(
+                50,
+                "textDocument/documentSymbol",
+                json!({"textDocument": {"uri": dep_uri}}),
+            )
+            .await;
+        assert!(
+            kept["result"].to_string().contains("unsaved"),
+            "a failed reload must keep the editor's text in Salsa: {kept}"
+        );
+
+        // 4. Free the path and deliver a watched deletion: Dep must leave
+        // VFS and Salsa, and Use must report Dep missing again.
+        std::fs::remove_dir(&dep).unwrap();
+        client
+            .notify(
+                "workspace/didChangeWatchedFiles",
+                json!({"changes": [{"uri": dep_uri, "type": 3}]}),
+            )
+            .await;
+        let gone = publish_for(
+            &mut client,
+            &use_uri,
+            "Use sees Dep deleted after failed reload",
         )
         .await;
-    let broken = publish_for(&mut client, &use_uri, "Use sees Dep deleted").await;
-    assert!(!codes(&broken).is_empty(), "{broken}");
+        assert!(!codes(&gone).is_empty(), "{gone}");
 
-    // 2. Reopen Dep through an overlay, reviving it in Salsa.
-    open_doc(&mut client, &dep_uri, "java", dep_text).await;
-    let revived = publish_for(&mut client, &use_uri, "Use sees Dep revived").await;
-    assert_eq!(codes(&revived), Vec::<String>::new(), "{revived}");
-    publish_for(&mut client, &dep_uri, "Dep initial publish").await;
-
-    // 3. Make Dep unreadable on disk (directory) and close it: reload fails
-    // without deleting Dep from Salsa or marking it deleted in VFS.
-    std::fs::create_dir(&dep_j).unwrap();
-    close_doc(&mut client, &dep_uri).await;
-    publish_for(&mut client, &dep_uri, "Dep cleared diagnostics").await;
-    let kept = client
-        .request(
-            50,
-            "textDocument/documentSymbol",
-            json!({"textDocument": {"uri": dep_uri}}),
-        )
-        .await;
-    assert!(
-        kept["result"].to_string().contains("Dep"),
-        "failed reload must keep Dep live in Salsa: {kept}"
-    );
-
-    // 4. Remove the directory and deliver a watched deletion: Dep must leave
-    // VFS and Salsa, and Use must report Dep missing again.
-    std::fs::remove_dir(&dep_j).unwrap();
-    client
-        .notify(
-            "workspace/didChangeWatchedFiles",
-            json!({"changes": [{"uri": dep_uri, "type": 3}]}),
-        )
-        .await;
-    let gone = publish_for(
-        &mut client,
-        &use_uri,
-        "Use sees Dep deleted after failed reload",
-    )
-    .await;
-    assert!(!codes(&gone).is_empty(), "{gone}");
-
-    let syms = client
-        .request(
-            51,
-            "textDocument/documentSymbol",
-            json!({"textDocument": {"uri": dep_uri}}),
-        )
-        .await;
-    assert!(syms.get("error").is_none(), "unexpected error: {syms}");
-    assert_eq!(
-        syms.get("result"),
-        Some(&Value::Null),
-        "watched deletion after failed reload must remove Dep from Salsa: {syms}"
-    );
+        let syms = client
+            .request(
+                51,
+                "textDocument/documentSymbol",
+                json!({"textDocument": {"uri": dep_uri}}),
+            )
+            .await;
+        assert!(syms.get("error").is_none(), "unexpected error: {syms}");
+        assert_eq!(
+            syms.get("result"),
+            Some(&Value::Null),
+            "watched deletion after failed reload must remove Dep from Salsa: {syms}"
+        );
+    }
 }
 
 /// REQ-9906, REQ-8800: a source file first created after indexing in a root

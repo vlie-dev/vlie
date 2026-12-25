@@ -903,7 +903,9 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
 - **`bench compare <base> <change>`:** Loads two JSON records of the
   same `kind`, records every condition (`revision`, `profile`,
   `machine`, `jobs`, `cache`, `REQ-3920`), and warns if conditions
-  differ. Flags a timing or memory figure as a regression iff
+  differ. The records also name the load averages at the start of each
+  run, which are shown and never compared. Flags a timing or memory
+  figure as a regression iff
   `change.min > base.min * (1.0 + max(base.spread, change.spread, 0.05))`
   (`REQ-3918`). Compares `phase:*` figures only when both records used
   `--jobs 1` (`REQ-3917`), prints a table of changed `Unit::Count`
@@ -923,11 +925,14 @@ measured p95, including cold full and cached delta semantic-token
 latency, the measured full-token computation time, full-document
 formatting, and the Java private-symbol references scenario. Cold-start
 and keystroke budgets are also checked. Workspace requests have no fixed
-budget. Semantic-token rows are omitted when source-file selection finds
-no eligible file for that language. When an eligible file exists,
-missing semantic-token figures fail the gate. Missing required
-measurements, request errors, and budget breaches fail the command.
-Private references use the Java facts oracle described above.
+budget. Source-file selection reads every UTF-8 source of the language
+outside `build` directories, and a directory or file it can't read fails
+it. Semantic-token rows are omitted only when a complete selection finds
+no eligible file for that language. A failed selection fails the gate.
+When an eligible file exists, missing semantic-token figures fail the
+gate. Missing required measurements, request errors, and budget breaches
+fail the command. Private references use the Java facts oracle described
+above.
 
 The same session chooses a Java member-select in an executable block
 from javac facts or a Kotlin member-select from its parsed syntax tree.
@@ -942,11 +947,11 @@ and completed soak windows are retained. A failed completion reports the
 server error or the missing expected completion label. The workflow
 uploads JSON records even on a budget failure and the benchmark writes a
 Markdown budget verdict table to the job summary. The record names the
-machine and release profile. The gate uses absolute thresholds within
-its runner class, without reading historical measurements from other
-runners. Gate records have kind `lsp-gate`; `bench compare` rejects
-comparisons with different machines, profiles, worker counts, or cache
-states.
+machine, its load averages when the run began, and the release profile.
+The gate uses absolute thresholds within its runner class, without
+reading historical measurements from other runners. Gate records have
+kind `lsp-gate`; `bench compare` rejects comparisons with different
+machines, profiles, worker counts, or cache states.
 
 ### Build profiles and release builds
 

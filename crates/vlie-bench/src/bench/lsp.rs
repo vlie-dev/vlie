@@ -45,9 +45,12 @@ use crate::lsp_client::{Client, Response, WaitError};
 mod gate;
 mod report;
 mod sample;
+mod sources;
 mod tokens;
 
 use sample::{FAILED_LOOKUPS, PRIVATE_REFERENCES, Sampled};
+pub(crate) use sources::measured_file;
+use sources::{Gaps, measured_file_up_to};
 
 /// How long one request may take before the session fails.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(600);
@@ -185,21 +188,23 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     }
     let mut jdk = None;
     let mut projects = Vec::new();
-    let mut failures = Vec::new();
-    let mut without_tokens = Vec::new();
+    let mut gaps = Gaps::default();
     for (name, dir) in targets {
         let before = projects.len();
         if !dir.is_dir() {
-            failures.push(format!("missing project {name}"));
+            gaps.failures.push(format!("missing project {name}"));
             eprintln!("skipping {name} — {} isn't there", dir.display());
             continue;
         }
         if args.gate && !dir.join(".vlie/project.json").is_file() {
-            failures.push(format!("missing prepared project model for {name}"));
+            gaps.failures
+                .push(format!("missing prepared project model for {name}"));
             continue;
         }
         for language in ["java", "kt"] {
-            let Some(file) = measured_file(&dir, language) else {
+            let project = format!("{name} ({language})");
+            let file = measured_file(&dir, language);
+            let Some(file) = gaps.selected(&project, args.gate, file)?.flatten() else {
                 continue;
             };
             eprintln!(
@@ -219,17 +224,13 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 JavaSites::default()
             };
             let tokens_file = tokens::tokens_file(&dir, language);
-            if tokens_file.is_none() {
-                without_tokens.push(format!("{name} ({language})"));
-            }
+            let tokens_file = gaps.tokens_file(&project, args.gate, tokens_file)?;
             match &tokens_file {
                 Some(file) => eprintln!(
                     "  semantic tokens on {}",
                     file.strip_prefix(&dir).unwrap_or(file).display()
                 ),
-                None => eprintln!(
-                    "  no semantic-tokens figure for {name}: no {language} file has about 1,000 lines"
-                ),
+                None => eprintln!("  no semantic-tokens figure for {project}"),
             }
             let mut runs = Vec::new();
             for _ in 0..args.runs {
@@ -243,26 +244,26 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                     args.gate,
                 ) {
                     Ok(run) => {
-                        failures.extend(
+                        gaps.failures.extend(
                             run.failures
                                 .iter()
-                                .map(|error| format!("{name} ({language}): {error}")),
+                                .map(|error| format!("{project}: {error}")),
                         );
                         runs.push(run);
                     }
                     Err(error) if args.gate => {
-                        failures.push(format!("{name} ({language}): {error:#}"));
+                        gaps.failures.push(format!("{project}: {error:#}"));
                     }
                     Err(error) => return Err(error),
                 }
             }
             projects.push(ProjectRecord {
-                name: format!("{name} ({language})"),
+                name: project,
                 figures: figures(&runs),
             });
         }
         if projects.len() == before {
-            failures.push(format!("no source file in {name}"));
+            gaps.failures.push(format!("no source file in {name}"));
         }
     }
     if projects.is_empty() && !args.gate {
@@ -279,7 +280,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     println!();
     println!("saved {}", path.display());
     if args.gate {
-        gate::check(&record, &failures, &without_tokens)?;
+        gate::check(&record, &gaps)?;
     }
     Ok(())
 }
@@ -316,39 +317,6 @@ fn java_sites(
             Vec::new()
         },
     })
-}
-
-/// The largest source file of `language` under `dir` with at most 5,000
-/// lines, ties broken by path, so two runs measure the same file.
-pub(crate) fn measured_file(dir: &Path, language: &str) -> Option<PathBuf> {
-    measured_file_up_to(dir, language, 5000)
-}
-
-fn measured_file_up_to(dir: &Path, language: &str, max_lines: usize) -> Option<PathBuf> {
-    source_files(dir, language)
-        .into_iter()
-        .filter(|(lines, _)| *lines <= max_lines)
-        .max()
-        .map(|(_, path)| path)
-}
-
-/// Each source file of `language` under `dir`, outside its `build`
-/// directories, with its line count.
-fn source_files(dir: &Path, language: &str) -> Vec<(usize, PathBuf)> {
-    walkdir::WalkDir::new(dir)
-        .into_iter()
-        .filter_map(|entry| entry.ok())
-        .filter(|entry| entry.file_type().is_file())
-        .filter(|entry| entry.path().extension().is_some_and(|e| e == language))
-        .filter(|entry| {
-            let inside = entry.path().strip_prefix(dir).unwrap_or(entry.path());
-            !inside.components().any(|c| c.as_os_str() == "build")
-        })
-        .filter_map(|entry| {
-            let text = std::fs::read_to_string(entry.path()).ok()?;
-            Some((text.lines().count(), entry.into_path()))
-        })
-        .collect()
 }
 
 /// One run's latencies: each method's samples and the cold start's.
@@ -467,7 +435,7 @@ fn session(
             dir,
             if language == "kotlin" { "kt" } else { "java" },
             SHORT_DOCUMENT_LINES,
-        )
+        )?
     };
     let short_uri = short_file.as_ref().map(|file| file_uri(file));
     if let Some((file, secondary_uri)) = short_file.as_ref().zip(short_uri.as_ref()) {

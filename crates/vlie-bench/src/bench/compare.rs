@@ -280,6 +280,7 @@ mod tests {
                 machine: "m".to_string(),
                 jobs: jobs.to_string(),
                 cache: "warm".to_string(),
+                load: None,
             },
             projects: vec![ProjectRecord {
                 name: "vavr".to_string(),
@@ -293,6 +294,9 @@ mod tests {
         let mut base = record("4", vec![]);
         base.kind = "lsp-gate".into();
         let mut change = base.clone();
+        assert!(validate_records(&base, &change).is_ok());
+        // Records of two runs compare whatever the load of each was.
+        change.conditions.load = Some("3.10, 2.00, 1.00".into());
         assert!(validate_records(&base, &change).is_ok());
         change.conditions.machine = "another runner class".into();
         assert!(validate_records(&base, &change).is_err());

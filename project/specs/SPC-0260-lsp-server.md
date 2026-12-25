@@ -809,17 +809,43 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
   pull modes. `usages::edits_paused` restarts `usages::collect` when
   `Pending`, and `didSave` runs it immediately. Opening and closing
   documents also start collection. The open views and store membership
-  are captured for each snapshot, including retries. A result is
-  delivered only while `Running`; a discarded result emits no completion
-  trace. A current result traces completion even when its counts and
-  handles are unchanged. Only a change to counts or persisted handles
-  triggers a database mutation, memo sweep, and `UsagesCollected`
-  refresh. The collector belongs to the workspace actor and takes a
-  permit for the canonical root of each folder, shared by the processes
-  of one user cache independently of their daemon build and store
-  format, so those on one worktree collect in turn, and sibling
-  worktrees, which share its store (`SPC-0175`), don't wait for each
-  other (`REQ-0773`).
+  are captured for each snapshot, including retries. A result names the
+  revision it is of (`SnapshotVersion`). It is delivered only while
+  `Running` and while that revision stands. A change such as a file
+  changed on disk can follow the run's last look at the database without
+  starting a collection, so the main loop then discards the result and
+  collects again. A discarded result emits no completion trace. A
+  current result traces completion even when its counts and handles are
+  unchanged. Only a change to counts or persisted handles triggers a
+  database mutation, memo sweep, and `UsagesCollected` refresh. The
+  collector belongs to the workspace actor and takes a permit for the
+  canonical root of each folder, shared by the processes of one user
+  cache independently of their daemon build and store format, so those
+  on one worktree collect in turn, and sibling worktrees, which share
+  its store (`SPC-0175`), don't wait for each other (`REQ-0773`). A run
+  takes them before its first query and holds them to its end
+  (`usages/permits.rs`). Its wait for them ends once a change cancels
+  its snapshot. The job holds a snapshot only while it reads the
+  database. It drops the snapshot before it reads a saved file or probes
+  or writes a store, where it reaches no cancellation point, so an edit
+  never waits for the disk or for another writer of the store
+  (`REQ-6049`). It asks for the same revision again (`Snapshots::again`)
+  to encode each batch of missing values. Any change in between ends the
+  run as cancelled, and its rerun rules apply.
+- **Turns at the stores (`usages/turns.rs`, `REQ-6049`, `REQ-9909`)**:
+  Collections and the shutdown flush take turns at a session's workspace
+  stores. A turn covers one record of the files held, one probe or one
+  write and never a query, and `Access` waits for it only where its run
+  holds no snapshot. For each folder, a run first records which text
+  each saved file holds (`CheckoutStore::hold`), then writes missing
+  values, then runs the store's daily reclaim, which needs no turn. It
+  records and writes only if its revision still stands when its turn
+  comes (`Snapshots::current`). A write that already waits on the store
+  can still finish after an edit, and it records a text the editor has
+  left. Every later run therefore records the current texts in a turn
+  after that write, so a reclaim keeps their values. The shutdown flush
+  also checks its revision after its last write and runs again when a
+  change came during it.
 - Requests that need the complete workspace, including file moves, wait
   for the full indexing result before taking their next snapshot.
 - **Determinism and isolation (`REQ-9880`, `REQ-9893`)**: Server-facing
@@ -1018,11 +1044,14 @@ document views. Unopened files contribute usage counts only from current
 archives (`REQ-1007`). The shutdown flush waits for the latest pending
 membership discovery to settle before taking its snapshot, including on
 a retry after cancellation, so it writes indexes for the reconciled
-workspace order. The worker excludes unsaved editor text and checks each
-batch’s store keys before writing. After collection the main loop
-refreshes the persisted handles (`SPC-0175`). An unsaved declaration
-change prevents the worker from replacing saved usage lists with
-resolutions from the editor overlay.
+workspace order. Each run asks the store about every saved file,
+whatever the file’s handle names, because a reclaim can have removed the
+values since the handle was attached. The worker excludes unsaved editor
+text and checks each batch’s store keys before writing. After collection
+the main loop attaches new handles to the files whose handle lacked a
+table and to those whose values the run wrote (`SPC-0175`). An unsaved
+declaration change prevents the worker from replacing saved usage lists
+with resolutions from the editor overlay.
 
 The default `[analysis] memory_limit` is 1907 MiB, the largest whole MiB
 below the 2 GB target. With a document open, the main loop checks RSS

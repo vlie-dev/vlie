@@ -29,6 +29,10 @@ pub(crate) struct Conditions {
     pub jobs: String,
     /// `cold` when the stub cache was cleared before every run, else `warm`.
     pub cache: String,
+    /// The machine's 1, 5 and 15 minute load averages when the run began,
+    /// which tells contention apart from work of the code measured.
+    #[serde(default)]
+    pub load: Option<String>,
 }
 
 impl Conditions {
@@ -40,14 +44,22 @@ impl Conditions {
             machine: machine(),
             jobs: jobs.map_or_else(|| "auto".to_string(), |n| n.to_string()),
             cache: if cold { "cold" } else { "warm" }.to_string(),
+            load: sysinfo::System::load_average()
+                .ok()
+                .map(|load| format!("{:.2}, {:.2}, {:.2}", load.one, load.five, load.fifteen)),
         }
     }
 
     /// One line naming every condition, for a report header.
     pub(crate) fn describe(&self) -> String {
         format!(
-            "revision {}, profile {}, {} jobs, {} stub cache, on {}",
-            self.revision, self.profile, self.jobs, self.cache, self.machine
+            "revision {}, profile {}, {} jobs, {} stub cache, on {}, load {}",
+            self.revision,
+            self.profile,
+            self.jobs,
+            self.cache,
+            self.machine,
+            self.load.as_deref().unwrap_or("unknown")
         )
     }
 }
@@ -224,6 +236,60 @@ mod tests {
         let stats = Stats::of(&[1.2, 1.0, 1.1]).unwrap();
         assert_eq!(stats.min, 1.0);
         assert!((stats.spread() - 0.2).abs() < 1e-9);
+    }
+
+    fn record(load: Option<&str>) -> Record {
+        Record {
+            kind: "lsp".into(),
+            label: "test".into(),
+            conditions: Conditions {
+                revision: "0123456789ab".into(),
+                profile: "release".into(),
+                machine: "linux x86_64 test, 4 cores".into(),
+                jobs: "auto".into(),
+                cache: "warm".into(),
+                load: load.map(str::to_owned),
+            },
+            projects: vec![ProjectRecord {
+                name: "p (java)".into(),
+                figures: vec![Figure::new("index", Unit::Seconds, vec![1.5, 1.25])],
+            }],
+        }
+    }
+
+    /// REQ-3920: a saved record reads back with the load it was measured
+    /// under, and the report header names it.
+    #[test]
+    fn a_saved_record_keeps_its_load() {
+        let root = tempfile::tempdir().unwrap();
+        let measured = record(Some("0.50, 1.25, 2.00"));
+        let path = measured.save(root.path()).unwrap();
+        assert_eq!(
+            path,
+            root.path().join("target/bench/0123456789ab-test.json")
+        );
+        let loaded = Record::load(root.path(), "0123456789ab-test").unwrap();
+        assert_eq!(loaded, measured);
+        assert_eq!(
+            loaded.conditions.describe(),
+            "revision 0123456789ab, profile release, auto jobs, warm stub cache, \
+             on linux x86_64 test, 4 cores, load 0.50, 1.25, 2.00"
+        );
+    }
+
+    /// REQ-3920: a record saved without a load still reads, and its header
+    /// says that the load is unknown.
+    #[test]
+    fn a_record_without_a_load_reads_as_unknown() {
+        let mut saved = serde_json::to_value(record(Some("0.50, 1.25, 2.00"))).unwrap();
+        let removed = saved["conditions"].as_object_mut().unwrap().remove("load");
+        assert!(removed.is_some());
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("old.json");
+        std::fs::write(&path, saved.to_string()).unwrap();
+        let loaded = Record::load(root.path(), path.to_str().unwrap()).unwrap();
+        assert_eq!(loaded, record(None));
+        assert!(loaded.conditions.describe().ends_with(", load unknown"));
     }
 
     #[test]

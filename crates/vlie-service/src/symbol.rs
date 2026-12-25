@@ -15,6 +15,9 @@ use vlie_def::ClassViewKey;
 use vlie_hir::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
+/// What ends the usage key of a library type, whichever archive holds it.
+const LIBRARY_TYPE: &str = "@library";
+
 mod library_key;
 
 /// A type's or member's identity across requests and processes.
@@ -125,12 +128,22 @@ impl SymbolId {
             return usage.clone();
         }
         match &self.archive {
-            Some(_) if !self.key.contains('#') => smol_str::format_smolstr!("{}@library", self.key),
+            Some(_) if !self.key.contains('#') => {
+                smol_str::format_smolstr!("{}{LIBRARY_TYPE}", self.key)
+            }
             Some(archive) if !self.shared_member() => {
                 smol_str::format_smolstr!("{}@{archive}", self.key)
             }
             _ => self.key.clone(),
         }
+    }
+
+    /// The binary name of the library type that usage key `index_key`
+    /// counts, or `None` for the key of a member or a workspace type.
+    pub(crate) fn library_type_key(index_key: &str) -> Option<&str> {
+        index_key
+            .strip_suffix(LIBRARY_TYPE)
+            .filter(|key| !key.contains('#'))
     }
 
     /// The view in which the resolved member index is meaningful.

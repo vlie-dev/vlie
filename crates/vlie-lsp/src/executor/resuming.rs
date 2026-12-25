@@ -131,6 +131,38 @@ impl Snapshots {
         claim.take()
     }
 
+    /// Another snapshot of the revision of the last one, for work that
+    /// dropped it to wait on a disk or a store, where it reaches no
+    /// cancellation point and an edit would wait with it. `None` once
+    /// anything changed since, even a change the run's rules go on after,
+    /// because what the work read before then no longer holds. That ends the
+    /// run as cancelled, and its rules decide whether it runs again.
+    ///
+    /// Call it holding no other snapshot of the run's, as [`Self::next`].
+    pub(crate) fn again(&mut self) -> Option<VlieDatabase> {
+        let resume = self.resume.as_ref()?;
+        let started = resume.latest();
+        let cancel = self.cancel.clone();
+        let claim = resume.ask(move |state| {
+            (SnapshotVersion::current(state) == started)
+                .then(|| claim(state, cancel.as_ref()))
+                .flatten()
+        })??;
+        claim.take()
+    }
+
+    /// The revision of the last snapshot, or `None` once anything changed
+    /// since or the server is shutting down, for work whose last step waits
+    /// on a disk or a store. It takes no snapshot, so work can ask while it
+    /// keeps others from the store.
+    pub(crate) fn current(&self) -> Option<SnapshotVersion> {
+        let resume = self.resume.as_ref()?;
+        let started = resume.latest();
+        resume
+            .ask(move |state| SnapshotVersion::current(state) == started)?
+            .then_some(started)
+    }
+
     /// Whether a write cancelled the revision of the last snapshot the run
     /// took, which tells a propagated panic the write caused from one a
     /// panicking query caused.
@@ -160,11 +192,17 @@ fn grant(
     reruns: Reruns,
     cancel: Option<&CancelHandle>,
 ) -> Option<(Claim, SnapshotVersion)> {
-    if cancel.is_some_and(CancelHandle::is_cancelled) {
-        return None;
-    }
     let current = SnapshotVersion::current(state);
     if current.reloads != started.reloads || !current.permits(started, reruns, StartKind::Rerun) {
+        return None;
+    }
+    Some((claim(state, cancel)?, current))
+}
+
+/// A snapshot of `state`'s current revision, claimed through the guard, or
+/// `None` once a newer request superseded the run `cancel` cancels.
+fn claim(state: &mut ServerState, cancel: Option<&CancelHandle>) -> Option<Claim> {
+    if cancel.is_some_and(CancelHandle::is_cancelled) {
         return None;
     }
     let snapshot = state.snapshot();
@@ -172,7 +210,7 @@ fn grant(
     if let Some(cancel) = cancel {
         cancel.track_claim(claim.slot());
     }
-    Some((claim, current))
+    Some(claim)
 }
 
 /// Work that takes the snapshots it needs from [`Snapshots`], answering

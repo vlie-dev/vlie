@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, ensure};
 use serde_json::json;
 
+use super::sources::Gaps;
 use super::{Class, REQUEST_TIMEOUT, percentile, report, sample, tokens};
 use crate::bench::record::{Figure, Record, Unit};
 use crate::bench::servers::sampler::{Sampler, resident_at};
@@ -257,8 +258,8 @@ fn collect_completions(
 }
 
 /// Evaluate all recorded budgets, emitting the summary before failing CI.
-pub(super) fn check(record: &Record, failures: &[String], without_tokens: &[String]) -> Result<()> {
-    let (passed, summary) = evaluate(record, failures, without_tokens);
+pub(super) fn check(record: &Record, gaps: &Gaps) -> Result<()> {
+    let (passed, summary) = evaluate(record, &gaps.failures, &gaps.without_tokens);
     emit_summary(&summary)?;
     ensure!(
         passed,
@@ -487,6 +488,46 @@ mod tests {
                 assert!(summary.contains(&format!("| {name} | missing |")));
             }
         }
+    }
+
+    /// Without token rows, a project passes only when its selection read
+    /// every source and none has the size. A selection that failed is a
+    /// failure and exempts nothing.
+    #[test]
+    fn nightly_gate_fails_on_a_failed_source_selection() {
+        let mut measured = record(1000.0);
+        let project = &mut measured.projects[0];
+        project.figures.retain(|figure| {
+            !tokens::ROWS
+                .iter()
+                .any(|(name, _)| figure.name == format!("p95 {name}"))
+        });
+        let project = project.name.clone();
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("Short.java"), "class Short {}\n").unwrap();
+        let missing = tmp.path().join("missing");
+        let select = |dir: &Path, gate: bool| {
+            let mut gaps = Gaps::default();
+            let file = gaps.tokens_file(&project, gate, tokens::tokens_file(dir, "java"));
+            (file, gaps)
+        };
+
+        let (file, gaps) = select(tmp.path(), true);
+        assert_eq!(file.unwrap(), None);
+        assert_eq!(gaps.without_tokens, std::slice::from_ref(&project));
+        assert!(evaluate(&measured, &gaps.failures, &gaps.without_tokens).0);
+
+        let (file, gaps) = select(&missing, true);
+        assert_eq!(file.unwrap(), None);
+        assert!(gaps.without_tokens.is_empty());
+        assert_eq!(gaps.failures.len(), 1, "{:?}", gaps.failures);
+        assert!(gaps.failures[0].starts_with(&project));
+        let (passed, summary) = evaluate(&measured, &gaps.failures, &gaps.without_tokens);
+        assert!(!passed);
+        assert!(summary.contains(&format!("| {} | missing |", tokens::DELTA_WARM)));
+
+        // A run nothing gates has no use for a partial record.
+        assert!(select(&missing, false).0.is_err());
     }
 
     #[test]

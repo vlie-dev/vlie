@@ -282,7 +282,8 @@ server.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-service/src/completion.rs]
+- tests: [crates/vlie-service/src/completion.rs,
+  crates/vlie-service/src/completion/library_types_tests.rs]
 
 Completion MUST return at most 100 candidates, chosen by score from at
 most 1,000 gathered candidates. The gathered candidates are the best

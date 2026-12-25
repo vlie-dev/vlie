@@ -9,6 +9,7 @@ use salsa::Database as _;
 use vlie_salsa::VlieDatabase;
 
 use super::ServerState;
+use crate::executor::{Resuming, Snapshots};
 use crate::guard::Update;
 
 /// Ends the session's work with the session, because the process may go on to
@@ -47,7 +48,7 @@ impl ServerState {
             self,
             |state| {
                 let write = crate::usages::IndexWrite::new(state);
-                move |db: &VlieDatabase| write.persist(db)
+                Resuming(move |snapshots: &mut Snapshots| write.persist(snapshots))
             },
             crate::executor::Reruns::AFTER_MEMBERSHIP,
             None,

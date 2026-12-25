@@ -124,14 +124,14 @@ pub(super) enum StartKind {
 
 /// The changes a run's revision had taken, which say what cancelled it.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct SnapshotVersion {
+pub(crate) struct SnapshotVersion {
     internal_changes: u64,
     pub(super) reloads: u64,
     db_mutations: u64,
 }
 
 impl SnapshotVersion {
-    pub(super) fn current(state: &ServerState) -> Self {
+    pub(crate) fn current(state: &ServerState) -> Self {
         Self {
             internal_changes: state.workspace.internal_changes,
             reloads: state.workspace.rebuilds.reloads,

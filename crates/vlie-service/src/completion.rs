@@ -28,9 +28,7 @@ use vlie_types::{Type, TypeKind};
 use crate::access::Access;
 
 use crate::implementation::{all_supertypes, class_of};
-use crate::importable::{
-    classpath_type_is_nameable, classpath_types, workspace_type_is_importable,
-};
+use crate::importable::{classpath_type_is_nameable, workspace_type_is_importable};
 use crate::navigation::{NavTarget, def_target, file_package, type_decl};
 use crate::render::{param_text, parameters, type_ref_text};
 use crate::symbol::SymbolId;
@@ -38,6 +36,7 @@ use crate::symbol::SymbolId;
 mod callables;
 mod cursor;
 mod implicit;
+mod library_types;
 mod members;
 mod named_arguments;
 mod names;
@@ -51,6 +50,7 @@ mod unlowered;
 pub use self::overrides::{OverrideInsertion, override_insertion};
 
 use self::cursor::CursorSyntax;
+use self::library_types::{Wanted, library_types};
 use self::members::members as collect_members;
 use self::names::{
     JAVA_KEYWORDS, JAVA_STATEMENT_KEYWORDS, KOTLIN_KEYWORDS, KOTLIN_STATEMENT_KEYWORDS, names,
@@ -412,6 +412,9 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         expected,
         offset: replace.start(),
     };
+    let expected_symbol = expected
+        .and_then(|ty| class_of(db, ty))
+        .and_then(|tid| SymbolId::of_in(db, site.access.view.declared(), &DefKind::Type(tid)));
     let lowered = prefix.to_lowercase();
     let matches_prefix =
         |name: &str| prefix.is_empty() || name_score(name, &prefix, &lowered).is_some();
@@ -463,9 +466,13 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         Context::Annotation => annotation_types(db, file, kotlin, &prefix),
         Context::Import { qualifier } => imports(db, qualifier),
         Context::Type => {
-            let mut found = types(db, file, kotlin, |_| true);
             let in_scope = enclosing_member_types(&site.access);
-            drop_named(&mut found, &in_scope);
+            let wanted = Wanted {
+                score: &|name| name_score(name, &prefix, &lowered),
+                expected: expected_symbol.as_ref(),
+                named: &names_of(&in_scope),
+            };
+            let mut found = types(db, file, kotlin, &wanted, |_| true);
             found.extend(in_scope);
             let wanted = top_level::Wanted::TypeAliases;
             found.extend(top_level::candidates(&site, wanted, &matches_prefix).0);
@@ -503,9 +510,6 @@ fn gather(db: &dyn Db, file: SourceFile, offset: TextSize) -> Completions {
         _ => None,
     }
     .and_then(|owner| crate::symbol::type_index_key(db, site.access.view.declared(), owner));
-    let expected_symbol = expected
-        .and_then(|ty| class_of(db, ty))
-        .and_then(|tid| SymbolId::of_in(db, site.access.view.declared(), &DefKind::Type(tid)));
     let expected_key = expected_symbol.as_ref().map(SymbolId::index_key);
     for item in &mut gathered {
         item.score += name_score(&item.label, &prefix, &lowered).unwrap_or(0);
@@ -798,16 +802,18 @@ fn annotation_types(
     prefix: &str,
 ) -> Vec<CompletionItem> {
     let lowered = prefix.to_lowercase();
-    let mut found = types(db, file, kotlin, |k| {
+    let wanted = Wanted {
+        score: &|name| name_score(name, prefix, &lowered),
+        expected: None,
+        named: &FxHashSet::default(),
+    };
+    let mut found = types(db, file, kotlin, &wanted, |k| {
         k == crate::structure::SymbolKind::Annotation
     });
     found.retain(|item| {
         let in_scope = item.target.is_none() && item.import.is_none() && item.insert.is_none();
-        if !in_scope {
-            return true;
-        }
-        name_score(&item.label, prefix, &lowered).is_some()
-            && item.detail.as_deref().is_some_and(|fqn| {
+        !in_scope
+            || item.detail.as_deref().is_some_and(|fqn| {
                 classpath_type_is_annotation(db, fqn) && classpath_type_is_nameable(db, file, fqn)
             })
     });
@@ -1410,11 +1416,13 @@ fn source_member(
 
 /// The types a type position can name: the file's own and same-package
 /// types, the imported ones, and every other workspace and classpath type
-/// with the import it needs.
+/// with the import it needs, as far as `wanted` asks for it and the ranking
+/// can keep it.
 fn types(
     db: &dyn Db,
     file: SourceFile,
     kotlin: bool,
+    wanted: &Wanted<'_>,
     keep: impl Fn(crate::structure::SymbolKind) -> bool,
 ) -> Vec<CompletionItem> {
     let package = file_package(db, file);
@@ -1428,7 +1436,7 @@ fn types(
     };
     let mut out = Vec::new();
     for symbol in crate::workspace_symbols::workspace_types(db) {
-        if !keep(symbol.kind) {
+        if !keep(symbol.kind) || (wanted.score)(&symbol.name).is_none() {
             continue;
         }
         let Some(symbol_file) = db.lookup_file(symbol.file) else {
@@ -1441,6 +1449,9 @@ fn types(
         } else {
             format!("{}.{}", symbol.container, symbol.name).into()
         };
+        if wanted.named.contains(fqn.as_str()) {
+            continue;
+        }
         let (score, import, insert) = if symbol.file == here {
             (40, None, None)
         } else if top_level && symbol_package == package {
@@ -1485,37 +1496,9 @@ fn types(
     }
     // Telling a classpath annotation apart needs its stub, so the ranking
     // asks only of the candidates it keeps (REQ-9320).
-    for ty in classpath_types(db).iter() {
-        let (simple, fqn) = (&ty.simple, &ty.fqn);
-        let (score, import, insert) = if imports.clashes(simple, fqn) {
-            imports.offer(simple, fqn)
-        } else if ty.is_top_level() && ty.package == package {
-            (20, None, None)
-        } else if imports.names(fqn) || ty.is_top_level() && implicit.contains(&ty.package.as_str())
-        {
-            (30, None, None)
-        } else {
-            imports.offer(simple, fqn)
-        };
-        out.push(CompletionItem {
-            label: simple.clone(),
-            kind: CompletionKind::Class,
-            detail: Some(fqn.to_string()),
-            snippet: None,
-            import,
-            insert,
-            deprecated: false,
-            target: None,
-            symbol: SymbolId::of_classpath_name_in(
-                db,
-                crate::navigation::symbol_view(db, file),
-                fqn,
-            ),
-            remove: None,
-            stub: None,
-            score,
-        });
-    }
+    out.extend(library_types(
+        db, file, &package, &imports, implicit, wanted,
+    ));
     out
 }
 
@@ -1532,18 +1515,13 @@ fn enclosing_member_types(access: &Access<'_>) -> Vec<CompletionItem> {
     in_scope
 }
 
-/// Drop from `types` the types that the member types `in_scope` name, which
-/// stand for them.
-fn drop_named(types: &mut Vec<CompletionItem>, in_scope: &[CompletionItem]) {
-    let named: FxHashSet<&str> = in_scope
+/// The qualified names of the member types `in_scope`, which stand for the
+/// types of those names.
+fn names_of(in_scope: &[CompletionItem]) -> FxHashSet<&str> {
+    in_scope
         .iter()
         .filter_map(|item| item.detail.as_deref())
-        .collect();
-    types.retain(|item| {
-        item.detail
-            .as_deref()
-            .is_none_or(|detail| !named.contains(detail))
-    });
+        .collect()
 }
 
 /// The `SymbolId` key of the type `fqn` names in `package`: its binary
@@ -1668,7 +1646,9 @@ fn simple_item(label: String, kind: CompletionKind) -> CompletionItem {
 /// The file's imports, to tell an imported type from one to import and
 /// from a clash.
 struct Imports {
-    named: Vec<String>,
+    /// The qualified names imported, by simple name, so asking about each
+    /// type of a classpath doesn't walk them all.
+    named: FxHashMap<SmolStr, Vec<String>>,
     stars: Vec<String>,
     /// The names imports give under an alias, with the alias.
     aliases: Vec<(String, SmolStr)>,
@@ -1683,7 +1663,13 @@ impl Imports {
                 .collect::<Vec<_>>()
                 .join(".")
         };
-        let mut named = Vec::new();
+        let mut named: FxHashMap<SmolStr, Vec<String>> = FxHashMap::default();
+        let mut name = |fqn: String| {
+            named
+                .entry(SmolStr::new(simple_name(&fqn)))
+                .or_default()
+                .push(fqn);
+        };
         let mut stars = Vec::new();
         let mut aliases = Vec::new();
         for import in tree.imports.iter() {
@@ -1694,9 +1680,9 @@ impl Imports {
                     ..
                 } => {
                     aliases.push((dotted(path), alias.as_str().into()));
-                    named.push(dotted(path));
+                    name(dotted(path));
                 }
-                ImportItem::Named { path, .. } => named.push(dotted(path)),
+                ImportItem::Named { path, .. } => name(dotted(path)),
                 ImportItem::Star { path, .. } => stars.push(dotted(path)),
                 _ => {}
             }
@@ -1719,7 +1705,8 @@ impl Imports {
     fn packages(&self) -> impl Iterator<Item = SmolStr> + '_ {
         let named = self
             .named
-            .iter()
+            .values()
+            .flatten()
             .map(|name| name.rsplit_once('.').map_or("", |(package, _)| package));
         named
             .chain(self.stars.iter().map(String::as_str))
@@ -1728,7 +1715,9 @@ impl Imports {
 
     /// Whether an import already brings `fqn` into scope.
     fn names(&self, fqn: &str) -> bool {
-        self.named.iter().any(|n| n == fqn)
+        self.named
+            .get(simple_name(fqn))
+            .is_some_and(|named| named.iter().any(|n| n == fqn))
             || fqn
                 .rsplit_once('.')
                 .is_some_and(|(package, _)| self.stars.iter().any(|s| s == package))
@@ -1738,8 +1727,8 @@ impl Imports {
     /// the file then can't use for `fqn`.
     fn clashes(&self, simple: &str, fqn: &str) -> bool {
         self.named
-            .iter()
-            .any(|n| n.rsplit('.').next() == Some(simple) && n != fqn)
+            .get(simple)
+            .is_some_and(|named| named.iter().any(|n| n != fqn))
     }
 
     /// The score, import and inserted text for a type that needs an import:
@@ -1754,6 +1743,11 @@ impl Imports {
     }
 }
 
+/// The last segment of the qualified name `fqn`.
+fn simple_name(fqn: &str) -> &str {
+    fqn.rsplit_once('.').map_or(fqn, |(_, simple)| simple)
+}
+
 /// How `name` matches the typed prefix, as SPC-0300 scores it, or `None`
 /// when it doesn't match at all.
 fn name_score(name: &str, prefix: &str, lowered: &str) -> Option<i32> {
@@ -1765,6 +1759,16 @@ fn name_score(name: &str, prefix: &str, lowered: &str) -> Option<i32> {
     }
     if name.starts_with(prefix) {
         return Some(22);
+    }
+    // Most of a classpath's names don't match, so an ASCII name is ruled out
+    // before anything is allocated: the letters of every match below are in
+    // the name in order.
+    if name.is_ascii() && lowered.is_ascii() {
+        let mut bytes = name.bytes();
+        let in_order = |c: u8| bytes.any(|b| b.eq_ignore_ascii_case(&c));
+        if !lowered.bytes().all(in_order) {
+            return None;
+        }
     }
     let lower = name.to_lowercase();
     if lower.starts_with(lowered) {
@@ -2601,7 +2605,7 @@ mod tests {
 
     /// A classpath of empty class entries named `entries`, for the ranking
     /// of names that need no decoded stub, and the directory holding its jar.
-    fn classpath_of(db: &mut TestDb, entries: &[&str]) -> tempfile::TempDir {
+    pub(super) fn classpath_of(db: &mut TestDb, entries: &[&str]) -> tempfile::TempDir {
         use std::io::Write;
 
         let dir = tempfile::tempdir().unwrap();
@@ -3965,5 +3969,7 @@ class A {
     }
 }
 
+#[cfg(test)]
+mod library_types_tests;
 #[cfg(test)]
 mod top_level_tests;

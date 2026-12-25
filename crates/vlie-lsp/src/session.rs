@@ -379,7 +379,9 @@ impl ServerState {
         if self.workspace.db.outstanding_snapshots() != 0 {
             return Err(SessionError::Busy);
         }
-        self.before_db_mutation(Update::Sweep);
+        // With no snapshot live, the sweep cancels nothing, and it changes no
+        // input. So it is no write of the revision, and work that waits on a
+        // disk or a store between two snapshots goes on after it.
         self.workspace.db.gc_sweep();
         vlie_common::memory::purge();
         crate::idle::command_activity(self);
@@ -626,6 +628,26 @@ mod tests {
             "cancelled".into(),
         );
         assert!(!state.command_index_ready());
+    }
+
+    /// REQ-3988: a usage collection holds no snapshot while it waits on a
+    /// store. A command that reclaims memos then must not outdate it, because
+    /// no change follows that would start another.
+    #[tokio::test]
+    async fn a_command_wave_keeps_the_revision_background_work_is_of() {
+        let mut state = ServerState::for_test();
+        let revision = state.workspace.db_mutations;
+        let background = crate::executor::SnapshotVersion::current(&state);
+        let (snapshot, next) = state.command_wave(revision).unwrap();
+        assert_eq!(next, revision);
+        assert_eq!(
+            crate::executor::SnapshotVersion::current(&state),
+            background
+        );
+        // A live snapshot still holds the next wave up.
+        assert!(matches!(state.command_wave(next), Err(SessionError::Busy)));
+        drop(snapshot);
+        assert!(state.command_wave(next).is_ok());
     }
 
     /// If one editor saves its text while another still differs, the command
