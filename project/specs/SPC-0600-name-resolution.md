@@ -519,9 +519,16 @@ backbone:
   `source_facade_classes`, honoring `@file:JvmName` and
   `@file:JvmMultifileClass`; `REQ-9913`, `REQ-6045, REQ-6046`,
   `REQ-9917`).
-- Java bean getters and setters (`getX`/`isX`/`setX`) are synthesized
-  into Kotlin property candidates during member lookup, through a
-  receiver and by a bare name.
+- A Java getter and the setter paired with it (`getX`/`isX` and `setX`)
+  are synthesized into a Kotlin property during member lookup, through a
+  receiver and by a bare name (`walk/java_property.rs`, `REQ-9917`,
+  `REQ-9971`). A field or property the code can access comes before it,
+  and an extension property and a field the code can't access come after
+  it. A getter the code can access comes before a hidden one that gives
+  the same name, and a hidden getter stays bound where nothing else has
+  the name, so its read reports `K04002`. A read calls the getter and an
+  assignment calls the setter, and in a bare call the property's value
+  competes with the functions of the name (`SPC-0550`).
 - JVM projection annotations (`@JvmName`, `@JvmStatic`, `@JvmField`,
   `@JvmOverloads`, `@JvmSynthetic`) are modeled in `vlie-def`.
 

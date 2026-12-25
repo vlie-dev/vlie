@@ -493,14 +493,16 @@ type table MUST answer with no members rather than inventing any.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/kotlin/11-call-application/JavaCollectionOfCollectionsFitsKotlinParameter.kt]
 
 The analyzer MUST treat a Kotlin core type and its JVM mapped
 counterpart, such as `kotlin.collections.List<String>` and
 `java.util.List<String>`, as the same type, neither a supertype of the
-other.
+other. The same MUST hold for a type argument.
 
 ## REQ-2152
 

@@ -164,7 +164,7 @@ pub use formatting::{
     FormatOptions, IndentStyle, TextEdit as FormatTextEdit, format, format_range,
 };
 pub use hierarchy::{
-    Call, HierarchyItem, anonymous_at, callable_at, callable_item, declaration, incoming_calls,
+    Call, HierarchyItem, anonymous_at, callable_item, callables_at, declaration, incoming_calls,
     outgoing_calls, subtypes, supertypes, type_at, type_item,
 };
 pub use hover::{HoverResult, LinkUri, doc_to_markdown, hover, hover_linked};
@@ -174,7 +174,7 @@ pub use implementation::{
 pub use imports::import_transaction;
 pub use member_stub::MemberStub;
 pub use moniker::{MONIKER_SCHEME, Moniker, MonikerKind, MonikerUnique, moniker};
-pub use navigation::{Destination, NavTarget, definition, name_at, symbol_at};
+pub use navigation::{Destination, NavTarget, definition, name_at, symbol_at, symbols_at};
 pub use references::{
     FileReferences, Reference, ReferenceKind, file_references, find_references,
     find_references_by_file_in,

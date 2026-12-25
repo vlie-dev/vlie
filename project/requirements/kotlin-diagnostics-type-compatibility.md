@@ -44,8 +44,12 @@ revised: 2026-12-20
   tests/diagnostics/kotlin/10-type-inference/InvokedValueTakesItsFunctionTypeResultIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/ImplicitItLambdaInTypedLocalIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsFlagged.kt,
-  tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionInitializationBodiesAreFlagged.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionInitializationBodiesAreFlagged.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/PrimitiveArrayPrintsAsKotlinArrayClass.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt]
 
 When a Kotlin initializer's resolved type is not assignable to the
 property's resolved declared type for a reason other than nullability,
-the type inference MUST report K08001 TypeMismatch.
+the type inference MUST report K08001 TypeMismatch. A Java platform type
+is no exception: `String!` for `Int` is a mismatch, and K46001 isn't
+reported for it.

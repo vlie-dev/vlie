@@ -118,6 +118,19 @@ fn kotlin_failed_calls_include_member_extension_and_outer_scope_overloads() {
     assert_targets(db.db(), file, text, "top(w)", &["top(w: W)"]);
 }
 
+/// A Kotlin safe call names the callee of the call inside it, so one that
+/// selects no overload leads to every candidate too.
+#[test]
+fn kotlin_failed_safe_calls_go_to_all_candidates() {
+    let text = "class X; class Y; class Z; class A { fun f(x: X?) {} fun f(y: Y?) {} } \
+        fun g(a: A?, z: Z, x: X) { a?.f(z); a?.f(x) }";
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(text).0;
+    db.seal_workspace();
+    assert_targets(db.db(), file, text, "f(z)", &["f(x: X?", "f(y: Y?"]);
+    assert_targets(db.db(), file, text, "f(x)", &["f(x: X?"]);
+}
+
 #[test]
 fn java_constructor_overloads_include_creation_and_delegation() {
     let text = "class X {} class Y {} class Z {} class B { B(X x) {} B(Y y) {} B() { this(null); } } \

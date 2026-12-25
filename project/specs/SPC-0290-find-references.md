@@ -48,10 +48,10 @@ completion (`SPC-0300`) build directly on these queries.
 `vlie-service` exposes the core reference and index queries:
 
 ```rust
-pub fn symbol_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<DefKind<'db>>;
+pub fn symbols_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>>;
 pub fn find_references(db: &dyn Db, symbol: &DefKind<'_>, include_declaration: bool) -> Vec<Reference>;
 
-pub enum ReferenceKind { Declaration, Read, Write, TypeRef, Import }
+pub enum ReferenceKind { Declaration, Read, Write, TypeRef, Import, Operator }
 pub struct Reference { pub file: FileId, pub range: TextRange, pub kind: ReferenceKind }
 
 #[salsa::tracked(returns(clone))]
@@ -70,8 +70,9 @@ In `crates/vlie-lsp`:
   (`referencesProvider: true`) at `AvailabilityLevel::FullSemantic`.
 - `navigation.rs` handles `textDocument/references` through
   `executor::on_document` on a Salsa snapshot:
-- For a workspace file, it resolves `symbol_at` and runs
-  `find_references_by_file_in` with the file's declared class view.
+- For a workspace file, it resolves `symbols_at` and runs
+  `find_references_by_file_in` over all of them with the file's declared
+  class view, which lists each use once (`SPC-0280`).
 - For a read-only `LibraryDocument`, it resolves `library_symbol_at`,
   runs `find_references_by_file_in` with the document's archive view,
   and prepends the library declaration location when
@@ -91,7 +92,7 @@ from the decoded property and its JVM relationships.
 
 ```mermaid
 flowchart TD
- Pos["Cursor offset"] --> Sym["symbol_at / library_symbol_at"]
+ Pos["Cursor offset"] --> Sym["symbols_at / library_symbol_at"]
  Sym --> Fam["Expand method or property override family"]
  Fam --> Names["Spellings::of_in -> own + JVM + Kotlin property names"]
  Fam --> Cand["candidate_files (visibility filter)"]
@@ -124,11 +125,12 @@ flowchart TD
    override only through its declaring compilation when its supertype
    walk reaches the ancestor. Source members' ancestors come from their
    declaring compilation. Each family member is searched using its own
-   spellings and visibility. Properties with the same name in one class
-   use the per-file semantic index to distinguish extension receivers
-   when the persisted property key is ambiguous. The internal search
-   retains the member each reference names, including short Kotlin
-   template entries, for rename.
+   spellings and visibility, and once where two searched accessors share
+   a family. Properties with the same name in one class use the per-file
+   semantic index to distinguish extension receivers when the persisted
+   property key is ambiguous. The internal search retains the member
+   each reference names, including short Kotlin template entries, for
+   rename.
 4. **Visibility (`REQ-1335`)** combines the member's visibility with
    every enclosing class before selecting candidate files.
 
@@ -244,7 +246,7 @@ current archive or a fresh semantic query.
   Other metadata-only members use their unique erased signature; only
   ambiguous overloads retain archive-specific slot identity. Library
   type usage keys match across copies by binary name. `UsageIndex`
-  stores the list in LMDB `Table::Usage` (format version 15), including
+  stores the list in LMDB `Table::Usage` (format version 16), including
   Kotlin operator, convention and constructor uses, with separate keys
   for compilation views of a shared source.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
@@ -292,8 +294,10 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   Kotlin source declarations (`FooKt` / `@file:JvmName`,
   `get*`/`is*`/`set*` and `@get:JvmName`/`@set:JvmName`, `@JvmField`,
   `Companion`, `INSTANCE`, `@JvmStatic`, `@JvmOverloads`, `@JvmName`),
-  the Kotlin synthetic property name for a Java getter/accessor, and the
-  Kotlin metadata name of a bytecode function with a mangled JVM name.
+  the Kotlin synthetic property names of a Java accessor (`name` for
+  `getName`, and `open` and `isOpen` for `setOpen`), which a Kotlin
+  override of a Java accessor has too, and the Kotlin metadata name of a
+  bytecode function with a mangled JVM name.
 - **Declared-view identity**: Every resolution read from a Java file
   viewing Kotlin source passes through `symbol::declared_symbol`,
   mapping JVM-projected members (such as `setSize`, `Outer.make`,
@@ -328,28 +332,32 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   operator token (`spelling::operator_use`), never a name, so a variable
   spelled `invoke` isn't a use of the `invoke` it reaches by that name.
 - **Shared resolution invariant (`REQ-9929`)**: For ordinary identifier
-  tokens, both `navigation::symbol_at` (`in_body`) and
+  tokens, both `navigation::symbols_at` (`in_body`) and
   `references::file_references` (`body_references`) share the inference
   resolution lists in `spelling.rs`: `raw_resolutions` (including
   `constructor_resolution` on Java `new` expressions and Kotlin
-  constructor calls) and `operator_resolutions_of` on Kotlin operators.
-  Both normalize the symbols to the declared view and match the token
-  via `Spellings::of_in` and `use_token` or `operator_use`, so
-  definition, find references, highlights, and rename agree on what
-  those expression names denote. The matcher strips Kotlin identifier
-  backticks before comparing a token with a symbol’s spellings. A Kotlin
-  operator, an index expression and an `in` condition name their
-  function with no identifier, so the operator token is the use and an
-  operand spelled like the function isn't one. Rename refuses a function
-  an operator calls (`SPC-0360`). An infix call's name is its middle
-  identifier. The call `v()` of a value names the value: a member
-  through `call_resolutions`, a local through
-  `InferenceResult::value_callee`, as lowering gives the callee no
-  expression of its own. Find references on the value's `invoke` answers
-  the same range from the call's convention site. Of the convention
-  sites, only the `by` of a delegated property selects its function for
-  definition and highlights, `getValue` first; at any other site the
-  source names something else, which the cursor selects.
+  constructor calls, and `update_setter` on the target of a Kotlin `++`,
+  `--` or compound assignment, which is a use of the Java getter and of
+  the setter) and `operator_resolutions_of` on Kotlin operators. A
+  Kotlin safe call `k?.name` resolves as the access or call inside it.
+  Both normalize the symbols to the declared view with
+  `spelling::declared` and match the token via `Spellings::of_in` and
+  `use_token` or `operator_use`, so definition, find references,
+  highlights, and rename agree on what those expression names denote.
+  The matcher strips Kotlin identifier backticks before comparing a
+  token with a symbol’s spellings. A Kotlin operator, an index
+  expression and an `in` condition name their function with no
+  identifier, so the operator token is the use and an operand spelled
+  like the function isn't one. Rename refuses a function an operator
+  calls (`SPC-0360`). An infix call's name is its middle identifier. The
+  call `v()` of a value names the value: a member through
+  `call_resolutions`, a local through `InferenceResult::value_callee`,
+  as lowering gives the callee no expression of its own. Find references
+  on the value's `invoke` answers the same range from the call's
+  convention site. Of the convention sites, only the `by` of a delegated
+  property selects its function for definition and highlights,
+  `getValue` first; at any other site the source names something else,
+  which the cursor selects.
 - **Kotlin constructor calls**: The callee identifier is a read of the
   selected constructor. Each overload has its own uses across Kotlin and
   Java source. An implicit default construction names its class. A

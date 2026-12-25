@@ -265,28 +265,38 @@ pub fn setter_name(name: &str) -> String {
     format!("set{rest}")
 }
 
-/// The property Kotlin reads the Java accessor `method` as (REQ-9917), or
-/// `None` for a method name that isn't an accessor: `getName` and `setName`
-/// are `name`, `getURL` is `url` and `getHTMLText` is `htmlText`, and
-/// `isOpen` stays `isOpen`.
+/// The property Kotlin reads the Java getter `method` as (REQ-9917), or
+/// `None` for a method name that isn't a getter's: `getName` is `name`,
+/// `getURL` is `url` and `getHTMLText` is `htmlText`, and `isOpen` stays
+/// `isOpen`.
 ///
 /// The prefix must be followed by a character that isn't an ASCII lowercase
-/// letter, so `getaway` names no property. After `get` or `set`, kotlinc
-/// lowercases the leading run of ASCII capitals, all but the last when a
-/// lowercase letter follows it, because that capital starts the next word.
-pub fn kotlin_property_of_java_accessor(method: &str) -> Option<String> {
-    kotlin_property_of_java_getter(method)
-        .or_else(|| accessor_rest(method, "set").map(decapitalize_leading_capitals))
-}
-
-/// The property Kotlin reads the Java getter `method` as, by the rule of
-/// [`kotlin_property_of_java_accessor`] for `get` and `is` names, or `None`
-/// for a method name that isn't a getter's.
+/// letter, so `getaway` names no property. After `get`, kotlinc lowercases
+/// the leading run of ASCII capitals, all but the last when a lowercase
+/// letter follows it, because that capital starts the next word.
 pub fn kotlin_property_of_java_getter(method: &str) -> Option<String> {
     if let Some(rest) = accessor_rest(method, "get") {
         return Some(decapitalize_leading_capitals(rest));
     }
     accessor_rest(method, "is").map(|_| method.to_owned())
+}
+
+/// The setter Kotlin pairs with the Java getter `method`, `setName` for
+/// `getName` and `setOpen` for `isOpen`, or `None` for a method name that
+/// isn't a getter's.
+pub fn setter_of_java_getter(method: &str) -> Option<String> {
+    accessor_rest(method, "get")
+        .or_else(|| accessor_rest(method, "is"))
+        .map(|rest| format!("set{rest}"))
+}
+
+/// The properties a Kotlin assignment can name the Java setter `method` by:
+/// `name` for `setName`, whose getter is `getName`, and `isName` where the
+/// getter is `isName`. Empty for a method name that isn't a setter's.
+pub fn kotlin_properties_of_java_setter(method: &str) -> Vec<String> {
+    accessor_rest(method, "set").map_or_else(Vec::new, |rest| {
+        vec![decapitalize_leading_capitals(rest), format!("is{rest}")]
+    })
 }
 
 /// What follows the accessor prefix `prefix` of `method`, when a character
@@ -389,12 +399,12 @@ mod tests {
         assert_eq!(setter_name("island"), "setIsland");
     }
 
-    /// REQ-9917: the property names kotlinc gives Java accessors.
+    /// REQ-9917: the property names kotlinc gives Java getters.
     #[test]
-    fn java_accessors_read_as_kotlins_property_names() {
+    fn java_getters_read_as_kotlins_property_names() {
         let cases = [
             ("getName", Some("name")),
-            ("setName", Some("name")),
+            ("setName", None),
             ("getX", Some("x")),
             ("getURL", Some("url")),
             ("getURLs", Some("urLs")),
@@ -407,21 +417,36 @@ mod tests {
             ("island", None),
             ("get", None),
             ("fetch", None),
-            ("setURL", Some("url")),
-            ("setup", None),
         ];
         for (method, property) in cases {
             assert_eq!(
-                kotlin_property_of_java_accessor(method).as_deref(),
+                kotlin_property_of_java_getter(method).as_deref(),
                 property,
                 "{method}"
             );
         }
-        assert_eq!(kotlin_property_of_java_getter("setName"), None);
+    }
+
+    /// REQ-9971: the setter kotlinc pairs with a getter, and the properties
+    /// an assignment names it by.
+    #[test]
+    fn java_setters_pair_with_their_getters() {
+        for (getter, setter) in [
+            ("getName", Some("setName")),
+            ("getURL", Some("setURL")),
+            ("isOpen", Some("setOpen")),
+            ("setName", None),
+            ("island", None),
+        ] {
+            assert_eq!(setter_of_java_getter(getter).as_deref(), setter, "{getter}");
+        }
+        assert_eq!(kotlin_properties_of_java_setter("setURL"), ["url", "isURL"]);
         assert_eq!(
-            kotlin_property_of_java_getter("getURL").as_deref(),
-            Some("url")
+            kotlin_properties_of_java_setter("setOpen"),
+            ["open", "isOpen"]
         );
+        assert!(kotlin_properties_of_java_setter("getName").is_empty());
+        assert!(kotlin_properties_of_java_setter("setup").is_empty());
     }
 
     #[test]

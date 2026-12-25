@@ -18,8 +18,8 @@ use crate::navigation::{
     enclosing_class_path, is_qualified_name, is_type_arguments, name_segments, qualified_symbol,
 };
 use crate::spelling::{
-    Spellings, UseToken, convention_resolutions, operator_resolutions, operator_use, resolutions,
-    use_token,
+    Spellings, UseToken, convention_resolutions, naming_expr, operator_resolutions, operator_use,
+    resolutions, use_token,
 };
 
 /// How a reference uses its symbol.
@@ -68,7 +68,11 @@ pub struct UsageContext<'db> {
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct FileReferences<'db> {
     refs: FxHashMap<DefKind<'db>, Vec<(TextRange, ReferenceKind)>>,
+    /// The names a smart cast narrows where they stand.
     smart_casts: FxHashSet<TextRange>,
+    /// The Kotlin callees that name the property of a Java getter whose
+    /// value the call takes, `callback` in `r.callback(1)`.
+    property_callees: FxHashSet<TextRange>,
 }
 
 /// The context of each use that has one, by the range of its name.
@@ -84,6 +88,13 @@ impl<'db> FileReferences<'db> {
     /// included, which names no symbol.
     pub fn smart_casts(&self) -> impl Iterator<Item = TextRange> + '_ {
         self.smart_casts.iter().copied()
+    }
+
+    /// Whether the name that spans `range` is a callee that names the
+    /// property of a Java getter, whose value the call takes, and not the
+    /// getter. `j.isCallback(1)` and `j.isCallback()` spell the two alike.
+    pub fn is_property_callee(&self, range: TextRange) -> bool {
+        self.property_callees.contains(&range)
     }
 
     /// Every symbol the file names, with its references, in no fixed order.
@@ -106,7 +117,7 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 // Salsa does not implement the trait for, which the orphan rule keeps this
 // crate from doing: the `BindingId` of a `DefKind::Local` key of
 // `FileReferences::refs`, a `la_arena::Idx<T>`, so `DefKind` cannot derive the
-// trait, and the `text_size::TextRange` the map and set of `FileReferences`
+// trait, and the `text_size::TextRange` the map and sets of `FileReferences`
 // hold beside `'db` data. An `Idx<T>` is a `u32` plus a `PhantomData<fn() -> T>`
 // with no borrow and a `TextRange` is two `u32` offsets; every other key part
 // is an interned handle (`TypeId`, `FunctionLoc`, `Name`) or an index, every
@@ -140,17 +151,16 @@ fn index_file<'db>(
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let mut found: FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)> = FxHashSet::default();
-    let mut smart_casts = FxHashSet::default();
-    body_references(db, file, &root, &mut found, contexts, &mut smart_casts);
+    let mut index = FileReferences::default();
+    body_references(db, file, &root, &mut found, &mut index, contexts);
     qualified_references(db, file, &root, &mut found);
-    let mut refs: FxHashMap<DefKind<'db>, Vec<(TextRange, ReferenceKind)>> = FxHashMap::default();
     for (symbol, range, kind) in found {
-        refs.entry(symbol).or_default().push((range, kind));
+        index.refs.entry(symbol).or_default().push((range, kind));
     }
-    for list in refs.values_mut() {
+    for list in index.refs.values_mut() {
         list.sort_by_key(|(range, _)| range.start());
     }
-    FileReferences { refs, smart_casts }
+    index
 }
 
 /// The class `func` is declared in, for a use with no receiver.
@@ -253,15 +263,16 @@ thread_local! {
     pub(crate) static CONTEXT_BODIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// The references inference resolved in the bodies of `file`, with the
-/// context of each when `contexts` collects them.
+/// The references inference resolved in the bodies of `file`, in `index` the
+/// names smart casts narrow and the callees that name a Java property, and
+/// the context of each use when `contexts` collects them.
 fn body_references<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     root: &SyntaxNode,
     found: &mut FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)>,
+    index: &mut FileReferences<'db>,
     mut contexts: Option<&mut UsageContexts<'db>>,
-    smart_casts: &mut FxHashSet<TextRange>,
 ) {
     // A file names one symbol many times, and listing its spellings reads
     // its declaration, so each symbol's are listed once.
@@ -297,9 +308,9 @@ fn body_references<'db>(
                 let name = vlie_parser::identifier_name(name);
                 // The entry is the name itself, the implicit `it` included.
                 if narrowed.contains(&expr) {
-                    smart_casts.insert(ptr.range);
+                    index.smart_casts.insert(ptr.range);
                 }
-                for symbol in resolutions(db, view, &inference, expr) {
+                for symbol in resolutions(db, view, &body.body, &inference, expr) {
                     if spellings_of(db, view, &mut spellings, symbol)
                         .is_some_and(|spellings| spellings.spells(name))
                     {
@@ -308,9 +319,12 @@ fn body_references<'db>(
                 }
                 continue;
             }
-            let symbols = resolutions(db, view, &inference, expr);
+            let symbols = resolutions(db, view, &body.body, &inference, expr);
             let mut operators = operator_resolutions(db, view, &inference, expr).peekable();
-            let smart_cast = narrowed.contains(&expr);
+            // A smart cast narrows the call or access inside a safe call, which
+            // is what the name denotes.
+            let named = naming_expr(&body.body, expr);
+            let smart_cast = narrowed.contains(&named);
             // Most expressions resolve to nothing and need no node.
             if symbols.is_empty() && operators.peek().is_none() && !smart_cast {
                 continue;
@@ -325,7 +339,7 @@ fn body_references<'db>(
                     found.insert((symbol, token.text_range(), ReferenceKind::Operator));
                 }
             }
-            let mut named = false;
+            let mut cast_symbol = false;
             for symbol in symbols {
                 // A Java call names a Kotlin property by its accessor, and a
                 // `new` expression its constructor by its class's name.
@@ -351,7 +365,7 @@ fn body_references<'db>(
                     let context = UsageContext {
                         receiver: is_member
                             .then(|| {
-                                receiver_class(db, &body.body.exprs[expr], &inference, *enclosing)
+                                receiver_class(db, &body.body.exprs[named], &inference, *enclosing)
                             })
                             .flatten(),
                         expected: expected.get(&expr).copied(),
@@ -360,21 +374,24 @@ fn body_references<'db>(
                         contexts.insert(token.text_range(), context);
                     }
                 }
+                if inference.calls_java_property(named) {
+                    index.property_callees.insert(token.text_range());
+                }
                 found.insert((symbol, token.text_range(), access(&node)));
                 if smart_cast {
-                    named = true;
-                    smart_casts.insert(token.text_range());
+                    cast_symbol = true;
+                    index.smart_casts.insert(token.text_range());
                 }
             }
             // The implicit `it` names no symbol, and is narrowed all the same.
             if smart_cast
-                && !named
+                && !cast_symbol
                 && let Some(token) = node
                     .descendants_with_tokens()
                     .filter_map(rowan::NodeOrToken::into_token)
                     .find(|t| t.kind() == SyntaxKind::IDENT && t.text() == "it")
             {
-                smart_casts.insert(token.text_range());
+                index.smart_casts.insert(token.text_range());
             }
         }
     }

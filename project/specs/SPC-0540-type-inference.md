@@ -325,9 +325,11 @@ fail silently).
   `constructor_resolutions` by its owning type and member index
   (SPC-0550). A call of an implicit default constructor records a class
   target in `path_resolutions`.
-- **Java getters by bare name** (`implicit_java_getter`): In Kotlin a
-  bare `name` reads the getter `getName()` of an implicit receiver of a
-  Java class, before any declaration outside that receiver (REQ-9917).
+- **Java getters by bare name** (`extension_property::before`): In
+  Kotlin a bare `name` reads the getter `getName()` of an implicit
+  receiver of a Java class, before any declaration outside that receiver
+  and before an extension property on it (REQ-9917). An assignment to
+  the bare `name` writes the same property (REQ-9971).
 - **Members of classes declared in a Kotlin body**
   (`walk/receivers.rs`): A member of an object expression or a local
   class has its class as receiver, then the receivers of the function
@@ -438,12 +440,24 @@ During fixup:
   `anonymous_creation_throws`, `anonymous_supertypes`,
   `serializable_functions`, `implicit_returns_read`,
   `implicit_return_calls`, `compound_assign_operators`,
-  `operator_resolutions`, `lambdas_called_in_place`, `lambda_receivers`,
+  `operator_resolutions`, `update_setters`, `java_property_calls`,
+  `lambdas_called_in_place`, `lambda_receivers`,
   `discarded_lambda_values`, `converted_lambda_params` (the type of the
   implicit parameter `it` of each Kotlin lambda converted to a
   functional interface), `class_facts`, `class_implicit_params` (what a
   Kotlin `it` names where the body declares each local or anonymous
   class, `SPC-0560`), `smart_casts`, and `value_callees`.
+- **`update_setters` contract (`SparseMap<ExprId, DefId>`)**: For a
+  Kotlin `++`, `--` or compound assignment that writes back to the
+  property of a Java getter, `vlie-infer` (`walk/setter_access.rs`)
+  records the setter it calls, keyed by the target. `call_resolutions`
+  keeps the getter the write reads first. A plain `=` records the setter
+  in `call_resolutions`.
+- **`java_property_calls` contract (`SparseSet<ExprId>`)**: The Kotlin
+  calls of the value of a Java getter's property, `r.callback(1)`
+  (`walk/invoke.rs`). `call_resolutions` holds the getter, so this set
+  tells the call from a call of the getter itself, which an `is` getter
+  spells alike.
 - **`discarded_lambda_values` contract (`SparseSet<ExprId>`)**: the
   Kotlin lambdas whose value nothing uses, because their function type
   or the method of their functional interface returns `Unit` or `void`.

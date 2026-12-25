@@ -3,7 +3,7 @@
 
 use rustc_hash::FxHashMap;
 use vlie_def::jvm_names::{
-    getter_name, kotlin_property_of_java_accessor, kotlin_property_of_java_getter, setter_name,
+    getter_name, kotlin_properties_of_java_setter, kotlin_property_of_java_getter, setter_name,
 };
 
 use super::*;
@@ -12,6 +12,8 @@ use super::*;
 /// Kotlin property share one property name but have distinct declarations.
 pub(super) struct FamilyNames<'db> {
     requested: SmolStr,
+    /// The new name of the Kotlin property, in a family with an accessor.
+    property: Option<SmolStr>,
     mixed_names: FxHashMap<DefKind<'db>, SmolStr>,
 }
 
@@ -26,6 +28,7 @@ impl<'db> FamilyNames<'db> {
     ) -> Result<Self, RenameError> {
         let mut names = Self {
             requested: new_name.into(),
+            property: None,
             mixed_names: FxHashMap::default(),
         };
         let property = family.iter().find(|m| matches!(m, DefKind::Property(_)));
@@ -42,15 +45,13 @@ impl<'db> FamilyNames<'db> {
         };
         let property_name = match symbol {
             DefKind::Function(m) if setter(m) => {
-                let name = kotlin_property_of_java_accessor(new_name)
-                    .filter(|_| new_name.starts_with("set"))
-                    .ok_or_else(refusal)?;
+                // The setter writes `name`, or `isName` where the getter is.
                 let old = def_name(db, view, property).ok_or(RenameError::NoSymbol)?;
-                if getter_name(&old) == old.as_str() {
-                    format!("is{}", &new_name[3..])
-                } else {
-                    name
-                }
+                let is_property = getter_name(&old) == old.as_str();
+                kotlin_properties_of_java_setter(new_name)
+                    .into_iter()
+                    .nth(usize::from(is_property))
+                    .ok_or_else(refusal)?
             }
             DefKind::Function(_) => kotlin_property_of_java_getter(new_name).ok_or_else(refusal)?,
             _ => new_name.to_owned(),
@@ -81,7 +82,13 @@ impl<'db> FamilyNames<'db> {
             }
             names.mixed_names.insert(*member, name);
         }
+        names.property = Some(property_name.into());
         Ok(names)
+    }
+
+    /// The one name Kotlin uses every accessor of a mixed family by.
+    pub(super) fn property(&self) -> Option<&SmolStr> {
+        self.property.as_ref()
     }
 
     pub(super) fn after(&self, member: &DefKind<'db>) -> &str {

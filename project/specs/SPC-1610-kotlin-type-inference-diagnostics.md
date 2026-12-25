@@ -66,8 +66,10 @@ for source builders.
   declaring function through substitution. Probing a result to guide
   argument typing or compare candidates records no edge. Consuming the
   selected result records the edge, including when a generic call
-  supplies all type arguments explicitly. The `implicit_return` fixpoint
-  checks whether these direct edges lead back to the function
+  supplies all type arguments explicitly, and when the function is a
+  Kotlin override of a Java getter whose property the body reads or
+  whose value it calls (`hook`, `hook(1)`). The `implicit_return`
+  fixpoint checks whether these direct edges lead back to the function
   (`SPC-0540`). The call-site check walks the same edges from the
   callee, skipping proven acyclic branches, with a visited set local to
   the walk.

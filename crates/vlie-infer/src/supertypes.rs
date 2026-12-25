@@ -219,6 +219,26 @@ pub fn direct_supertypes<'db>(
     resolve_direct_supertypes(db, view, tid).ids
 }
 
+/// Whether the class of `ty` and each of its supertypes resolve every
+/// supertype they declare, so a member none of them has is absent rather
+/// than inherited from a class that isn't found.
+pub(crate) fn hierarchy_resolved<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> bool {
+    let supertypes = parameterized_supertypes(db, view, ty);
+    std::iter::once(&ty)
+        .chain(supertypes.iter())
+        .all(|class| match class.kind(db) {
+            TypeKind::Applied { base, .. } => {
+                !matches!(base.origin_ref(db), DeclOrigin::Error)
+                    && resolve_direct_supertypes(db, view, *base).complete
+            }
+            _ => false,
+        })
+}
+
 pub(crate) struct DirectSupertypes<'db> {
     pub(crate) ids: Vec<TypeId<'db>>,
     pub(crate) complete: bool,

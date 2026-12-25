@@ -11,6 +11,7 @@
 //! by that name.
 
 use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{FileId, Language};
 use vlie_def::{MemberDeclKind, Modifiers};
@@ -18,12 +19,12 @@ use vlie_hir::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
 use crate::navigation::{
-    def_location, def_name, def_target, named_symbol_at, symbol_at, symbol_view, type_decl,
+    def_location, def_name, def_target, named_symbols_at, symbol_at, symbol_view, type_decl,
 };
 use crate::references::{
     ReferenceKind, ResolvedReference, find_references, find_references_with_members,
 };
-use crate::spelling::{Spellings, UseSite};
+use crate::spelling::{Spellings, UseSite, use_site};
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
 /// Why a rename or a file move is refused before `FullSemantic`: its edit
@@ -82,30 +83,97 @@ pub fn prepare_rename(
     file: SourceFile,
     offset: TextSize,
 ) -> Result<(TextRange, SmolStr), RenameError> {
-    let (symbol, _) = renamable(db, file, offset)?;
+    let symbols = renamable(db, file, offset)?;
+    let (symbol, _) = symbols.first().ok_or(RenameError::NoSymbol)?;
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = vlie_parser::SyntaxNode::new_root(parse.green().clone());
     let token = crate::navigation::identifier_at(&root, offset)
         .filter(|token| !crate::navigation::constructor_keyword(token))
         .ok_or(RenameError::NoSymbol)?;
-    let name = def_name(db, symbol_view(db, file), &symbol).ok_or(RenameError::NoSymbol)?;
+    let name = def_name(db, symbol_view(db, file), symbol).ok_or(RenameError::NoSymbol)?;
     Ok((token.text_range(), name))
 }
 
+/// A symbol a rename changes, and the name it takes.
+struct Renamed<'db> {
+    symbol: DefKind<'db>,
+    /// The symbol with every declaration that has to keep its name.
+    family: Vec<DefKind<'db>>,
+    new_name: SmolStr,
+    spellings: Spellings,
+}
+
 /// Rename the symbol at `offset` to `new_name`.
+///
+/// The target of a Kotlin `++`, `--` or compound assignment to the property
+/// of a Java getter names the getter and the setter, and the write needs
+/// both. `new_name` is the getter's there, and the setter takes the name
+/// Kotlin pairs with it: `getCount` for `getSize` renames `setSize` to
+/// `setCount` (REQ-9971).
 pub fn rename(
     db: &dyn Db,
     file: SourceFile,
     offset: TextSize,
     new_name: &str,
 ) -> Result<RefactoringTransaction, RenameError> {
-    let (symbol, family) = renamable(db, file, offset)?;
-    let view = symbol_view(db, file);
-    let language = declaring_language(db, &symbol).unwrap_or(file.language(db));
-    if !is_identifier(new_name, language) {
-        return Err(RenameError::InvalidName(new_name.into()));
+    let mut targets: Vec<Renamed<'_>> = Vec::new();
+    for (symbol, family) in renamable(db, file, offset)? {
+        // A Kotlin property that overrides both accessors puts the setter in
+        // the getter's family, which renames it already.
+        if targets.iter().any(|target| target.family.contains(&symbol)) {
+            continue;
+        }
+        let new_name = if targets.is_empty() {
+            new_name.into()
+        } else {
+            vlie_def::jvm_names::setter_of_java_getter(new_name)
+                .ok_or(RenameError::NotRenamable {
+                    reason: crate::spelling::NOT_THE_SAME_ACCESSOR,
+                })?
+                .into()
+        };
+        let spellings = Spellings::of(db, &symbol).ok_or(RenameError::NoSymbol)?;
+        targets.push(Renamed {
+            symbol,
+            family,
+            new_name,
+            spellings,
+        });
     }
-    let names = FamilyNames::new(db, view, symbol, &family, new_name, language)?;
+    let first = targets.first().ok_or(RenameError::NoSymbol)?;
+    let title = format!("Rename '{}' to '{new_name}'", first.spellings.own());
+    let mut transaction = RefactoringTransaction::new(title);
+    // A name two targets share, which a compound write is, is edited once.
+    let mut edited: FxHashSet<(FileId, TextRange)> = FxHashSet::default();
+    for target in &targets {
+        rename_uses(db, file, target, first, &mut edited, &mut transaction)?;
+    }
+    transaction.validate(db).map_err(RenameError::Edit)
+}
+
+/// Add the edits that rename `target`, whose rename starts in `file`, to
+/// `transaction`, except those of the names in `edited`. `getter` is the
+/// first target, which decides the new name of a property that both spell.
+fn rename_uses<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    target: &Renamed<'db>,
+    getter: &Renamed<'db>,
+    edited: &mut FxHashSet<(FileId, TextRange)>,
+    transaction: &mut RefactoringTransaction,
+) -> Result<(), RenameError> {
+    let Renamed {
+        symbol,
+        family,
+        new_name,
+        spellings,
+    } = target;
+    let view = symbol_view(db, file);
+    let language = declaring_language(db, symbol).unwrap_or(file.language(db));
+    if !is_identifier(new_name, language) {
+        return Err(RenameError::InvalidName(new_name.clone()));
+    }
+    let names = FamilyNames::new(db, view, *symbol, family, new_name, language)?;
     if let Some(existing) = family.iter().find_map(|member| {
         let declaring_view = def_target(db, member)
             .and_then(|location| db.lookup_file(location.file))
@@ -116,27 +184,27 @@ pub fn rename(
             conflicting_with: existing,
         });
     }
-    let mut ranges: Vec<_> = renamed_references(db, view, symbol)
+    let mut ranges: Vec<_> = renamed_references(db, view, *symbol)
         .map(|(r, resolved)| (r.file, r.range, resolved))
         .collect();
     // Find references includes only the selected declaration. Add the
     // declarations of every override, including siblings in other modules.
-    for other in &family {
-        if *other != symbol
+    for other in family {
+        if other != symbol
             && let Some(target) = def_target(db, other)
         {
             ranges.push((target.file, target.focus_range, *other));
         }
     }
     let mut file_rename = None;
-    if let DefKind::Type(tid) = &symbol {
+    if let DefKind::Type(tid) = symbol {
         for constructor in constructors(db, view, *tid) {
             if let Some(target) = def_target(db, &DefKind::Constructor(constructor))
                 && db
                     .lookup_file(target.file)
                     .is_some_and(|file| file.language(db) == Language::Java)
             {
-                ranges.push((target.file, target.focus_range, symbol));
+                ranges.push((target.file, target.focus_range, *symbol));
             }
         }
         file_rename = class_file_rename(db, *tid, new_name);
@@ -146,7 +214,7 @@ pub fn rename(
     let shadowed = family
         .iter()
         .find(|m| matches!(m, DefKind::Property(_)))
-        .unwrap_or(&symbol);
+        .unwrap_or(symbol);
     let positions: Vec<_> = ranges
         .iter()
         .filter(|&&(file, range, member)| {
@@ -163,9 +231,8 @@ pub fn rename(
                 return true;
             }
             let root = vlie_parser::queries::full_cst(db, source).cst();
-            crate::navigation::identifier_at(&root, range.start()).is_some_and(|token| {
-                UseSite::of(&token, source.language(db)) == UseSite::KotlinPropertyRead
-            })
+            crate::navigation::identifier_at(&root, range.start())
+                .is_some_and(|token| use_site(db, source, &token) == UseSite::KotlinProperty)
         })
         .map(|&(file, range, _)| (file, range))
         .collect();
@@ -174,17 +241,16 @@ pub fn rename(
             conflicting_with: existing,
         });
     }
-    let spellings = Spellings::of(db, &symbol).ok_or(RenameError::NoSymbol)?;
-    let old_name = spellings.own().clone();
-    let mut transaction =
-        RefactoringTransaction::new(format!("Rename '{old_name}' to '{new_name}'"));
     for group in ranges.chunk_by(|a, b| a.0 == b.0) {
         let id = group[0].0;
         if let Some(source) = db.lookup_file(id) {
-            text_occurrences(db, source, &symbol, &old_name, new_name, &mut transaction)?;
+            text_occurrences(db, source, symbol, spellings.own(), new_name, transaction)?;
         }
     }
     for (file, range, resolved) in ranges {
+        if !edited.insert((file, range)) {
+            continue;
+        }
         // A reference in a file the workspace no longer has refuses the
         // whole rename, which a skipped file would leave half done.
         let source = db
@@ -198,27 +264,35 @@ pub fn rename(
         let root = vlie_parser::SyntaxNode::new_root(
             vlie_parser::queries::full_cst(db, source).green().clone(),
         );
-        let language = source.language(db);
         let site = match crate::navigation::identifier_at(&root, range.start()) {
-            Some(token) => UseSite::of(&token, language),
-            None if language == Language::Java => UseSite::Java,
+            Some(token) => use_site(db, source, &token),
+            None if source.language(db) == Language::Java => UseSite::Java,
             // The Kotlin short-template reference has a name range but no
             // identifier token; it reads the value of the property.
-            None => UseSite::KotlinPropertyRead,
+            None => UseSite::KotlinProperty,
         };
-        // A pinned JVM name keeps its text, so its range gets no edit.
-        let member = resolved;
         let member_spellings;
-        let use_spellings = if member == symbol {
-            &spellings
+        let use_spellings = if resolved == *symbol {
+            spellings
         } else {
-            member_spellings = Spellings::of(db, &member).ok_or(RenameError::NoSymbol)?;
+            member_spellings = Spellings::of(db, &resolved).ok_or(RenameError::NoSymbol)?;
             &member_spellings
         };
-        let Some(text) = use_spellings
-            .after(&spelled, site, names.after(&member))
-            .map_err(|reason| RenameError::NotRenamable { reason })?
-        else {
+        // Both accessors spell a property, so it takes one name: that of the
+        // Kotlin property in the family, or else the one the getter gives.
+        let as_property = site == UseSite::KotlinProperty;
+        let renamed = if as_property
+            && use_spellings.names_property(&spelled)
+            && let Some(property) = names.property()
+        {
+            Ok(Some(property.clone()))
+        } else if as_property && getter.spellings.names_property(&spelled) {
+            getter.spellings.after(&spelled, site, &getter.new_name)
+        } else {
+            use_spellings.after(&spelled, site, names.after(&resolved))
+        };
+        // A pinned JVM name keeps its text, so its range gets no edit.
+        let Some(text) = renamed.map_err(|reason| RenameError::NotRenamable { reason })? else {
             continue;
         };
         transaction
@@ -236,26 +310,42 @@ pub fn rename(
         }
         transaction.move_file(file, name);
     }
-    transaction.validate(db).map_err(RenameError::Edit)
+    Ok(())
 }
 
-/// The symbol at `offset`, when rename accepts it.
+/// A symbol with the family of declarations that share its name.
+type WithFamily<'db> = (DefKind<'db>, Vec<DefKind<'db>>);
+
+/// The symbols at `offset`, each with its family, when rename accepts them:
+/// one, or the getter and the setter a compound write names.
 fn renamable<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
-) -> Result<(DefKind<'db>, Vec<DefKind<'db>>), RenameError> {
+) -> Result<Vec<WithFamily<'db>>, RenameError> {
     if !crate::semantic(db) {
         return Err(UNANALYZED);
     }
-    let Some(symbol) = named_symbol_at(db, file, offset) else {
+    let symbols = named_symbols_at(db, file, offset);
+    if symbols.is_empty() {
         // An operator has no name of its own to edit.
         return Err(match symbol_at(db, file, offset) {
             Some(_) => CALLED_BY_OPERATOR,
             None => RenameError::NoSymbol,
         });
-    };
-    let view = symbol_view(db, file);
+    }
+    symbols
+        .into_iter()
+        .map(|symbol| accepted(db, symbol_view(db, file), symbol))
+        .collect()
+}
+
+/// `symbol` with its family, when rename accepts it.
+fn accepted<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    symbol: DefKind<'db>,
+) -> Result<WithFamily<'db>, RenameError> {
     match &symbol {
         DefKind::Local { .. }
         | DefKind::Type(_)
@@ -318,7 +408,8 @@ fn renamed_references<'db>(
         .chain(record_component_family(db, view, &symbol))
         .flat_map(move |member| {
             let mut found = Vec::new();
-            find_references_with_members(db, &member, true, &mut |batch| {
+            let member = std::slice::from_ref(&member);
+            find_references_with_members(db, member, true, &mut |batch| {
                 found.extend_from_slice(batch);
             });
             found

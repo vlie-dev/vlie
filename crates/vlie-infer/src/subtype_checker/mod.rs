@@ -1152,6 +1152,11 @@ impl<'db> SubtypeChecker<'db> {
     /// candidate declares `Tuple2<K2, V2>`, and the whole overload read as
     /// inapplicable — `J11002` — purely from that outermost inequality.)
     ///
+    /// A Kotlin type and the JVM class it maps to are one declaration here, as
+    /// they are for [`Self::check_subtype`]: Java's `Map<String, List<String>>`
+    /// is a `MutableMap<String, List<String>>` and a `MutableMap<String,
+    /// MutableList<String>>`.
+    ///
     /// An unresolved marker (`Error`, a bare `TypeParam`, a `Postponed`) is
     /// checked *first*, and unconditionally lenient — matching
     /// `check_type_args_compatible`'s own outermost `arg_is_unbound` exactly,
@@ -1192,8 +1197,13 @@ impl<'db> SubtypeChecker<'db> {
                 outer: b_outer,
             },
         ) = (&a_kind, &b_kind)
-            && a_base == b_base
             && a_args.is_empty() == b_args.is_empty()
+            && vlie_def::same_mapped_type(
+                self.db,
+                self.view.target_platform(self.db),
+                *a_base,
+                *b_base,
+            )
         {
             // A member class of a generic class is the same type only under
             // the same enclosing type (JLS 4.8, 4.10.2): `Outer<T>.Inner`

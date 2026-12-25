@@ -14,7 +14,7 @@ use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 
 use crate::navigation::{
     Destination, NavTarget, declaration_named, declared_here, def_location, def_name, def_target,
-    destination, header_name, location_target, symbol_at, type_decl, use_at,
+    destination, header_name, location_target, symbol_at, symbols_at, type_decl, use_at,
 };
 use crate::references::{ReferenceKind, file_references, find_references_in};
 use crate::structure::SymbolKind;
@@ -29,11 +29,11 @@ pub fn declaration(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Desti
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return Vec::new();
     }
-    let symbol = symbol_at(db, file, offset);
+    let symbols = symbols_at(db, file, offset);
     // A Kotlin top-level `actual` has no symbol yet, but its own name has a
     // location.
-    let location = symbol
-        .as_ref()
+    let location = symbols
+        .first()
         .and_then(|s| def_location(db, s))
         .or_else(|| {
             let parse = vlie_parser::queries::full_cst(db, file);
@@ -60,9 +60,9 @@ pub fn declaration(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Desti
             }
         }
     }
-    symbol
-        .and_then(|s| destination(db, Some(file.file_id(db)), &s))
-        .into_iter()
+    symbols
+        .iter()
+        .filter_map(|s| destination(db, Some(file.file_id(db)), s))
         .collect()
 }
 
@@ -286,23 +286,38 @@ pub fn supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     vlie_infer::direct_supertypes(db, vlie_def::ClassViewKey::POOL, tid)
 }
 
-/// The method, constructor or Kotlin property the name at `offset`
-/// declares or names: a property's accessors are calls, which run its
-/// getter's and setter's bodies.
-pub fn callable_at<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    offset: TextSize,
-) -> Option<DefKind<'db>> {
+/// The methods, constructors or Kotlin properties the name at `offset`
+/// declares or names ([`symbols_at`]): a property's accessors are calls,
+/// which run its getter's and setter's bodies.
+pub fn callables_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
-        return None;
+        return Vec::new();
     }
-    symbol_at(db, file, offset).filter(|s| {
-        matches!(
-            s,
-            DefKind::Function(_) | DefKind::Constructor(_) | DefKind::Property(_)
-        )
-    })
+    symbols_at(db, file, offset)
+        .into_iter()
+        .filter(is_callable)
+        .collect()
+}
+
+/// Whether `symbol` is code a call runs: a method, a constructor or a Kotlin
+/// property.
+fn is_callable(symbol: &DefKind<'_>) -> bool {
+    matches!(
+        symbol,
+        DefKind::Function(_) | DefKind::Constructor(_) | DefKind::Property(_)
+    )
+}
+
+/// Whether a use of `symbol` as `kind` calls it. An operator calls the
+/// function it stands for. A write to a property calls its setter, and `=`,
+/// `++`, `--` and a compound assignment to the property of a Java getter
+/// write through the methods themselves. A field a write names calls nothing.
+fn is_call(symbol: &DefKind<'_>, kind: ReferenceKind) -> bool {
+    match kind {
+        ReferenceKind::Read | ReferenceKind::Operator => true,
+        ReferenceKind::Write => is_callable(symbol),
+        _ => false,
+    }
 }
 
 /// The hierarchy entry of a method, constructor, or of a type or field
@@ -368,7 +383,8 @@ pub struct Call {
 }
 
 /// The callers of `symbol`, grouped by the declaration each call sits in,
-/// method and constructor references included (REQ-9847).
+/// method and constructor references, operators and writes through an
+/// accessor included (REQ-9847).
 pub fn incoming_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
     incoming_calls_in(db, ClassViewKey::POOL, symbol)
 }
@@ -384,11 +400,7 @@ pub fn incoming_calls_in<'db>(
     }
     let mut calls: Vec<(DefKind<'_>, Call)> = Vec::new();
     for reference in find_references_in(db, view, symbol, false) {
-        if !matches!(
-            reference.kind,
-            ReferenceKind::Read | ReferenceKind::Operator
-        ) && !(reference.kind == ReferenceKind::Write && matches!(symbol, DefKind::Property(_)))
-        {
+        if !is_call(symbol, reference.kind) {
             continue;
         }
         let Some(source) = db.lookup_file(reference.file) else {
@@ -449,24 +461,13 @@ pub fn outgoing_calls(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<Call> {
     let index = file_references(db, source);
     let mut calls: Vec<(TextSize, Call)> = index
         .iter()
-        .filter(|(callee, _)| {
-            matches!(
-                callee,
-                DefKind::Function(_) | DefKind::Constructor(_) | DefKind::Property(_)
-            )
-        })
+        .filter(|(callee, _)| is_callable(callee))
         .filter_map(|(callee, refs)| {
-            // A property is called by its accessors: a read calls its
-            // getter and an assignment its setter.
-            let is_call = |kind: ReferenceKind| match callee {
-                DefKind::Property(_) => {
-                    matches!(kind, ReferenceKind::Read | ReferenceKind::Write)
-                }
-                _ => matches!(kind, ReferenceKind::Read | ReferenceKind::Operator),
-            };
             let from_ranges: Vec<TextRange> = refs
                 .iter()
-                .filter(|(range, kind)| is_call(*kind) && target.full_range.contains_range(*range))
+                .filter(|(range, kind)| {
+                    is_call(callee, *kind) && target.full_range.contains_range(*range)
+                })
                 .map(|(range, _)| *range)
                 .collect();
             let first = from_ranges.first()?.start();
@@ -492,6 +493,13 @@ mod tests {
 
     fn names(items: impl IntoIterator<Item = HierarchyItem>) -> Vec<String> {
         items.into_iter().map(|i| i.name.to_string()).collect()
+    }
+
+    /// The one callable the name at `offset` denotes.
+    fn only_callable<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> DefKind<'db> {
+        let found = callables_at(db, file, offset);
+        assert_eq!(found.len(), 1);
+        found[0]
     }
 
     fn in_workspace(destination: &Destination) -> &NavTarget {
@@ -721,7 +729,7 @@ mod tests {
             let mut db = TestDb::new();
             let file = db.add_file_lang(text, language).0;
             db.seal_workspace();
-            let leaf = callable_at(db.db(), file, at(text, "leaf", 0)).unwrap();
+            let leaf = only_callable(db.db(), file, at(text, "leaf", 0));
             let incoming = incoming_calls(db.db(), &leaf);
             assert_eq!(
                 names(incoming.iter().map(|c| c.item.clone())),
@@ -740,7 +748,7 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_java(text).0;
         db.seal_workspace();
-        let leaf = callable_at(db.db(), file, at(text, "leaf", 0)).unwrap();
+        let leaf = only_callable(db.db(), file, at(text, "leaf", 0));
         let incoming = incoming_calls(db.db(), &leaf);
         let callers: Vec<(String, usize)> = incoming
             .iter()
@@ -748,7 +756,7 @@ mod tests {
             .collect();
         assert_eq!(callers, [("mid".to_owned(), 2), ("top".to_owned(), 1)]);
 
-        let top = callable_at(db.db(), file, at(text, "top", 0)).unwrap();
+        let top = only_callable(db.db(), file, at(text, "top", 0));
         let outgoing = outgoing_calls(db.db(), &top);
         assert_eq!(names(outgoing.into_iter().map(|c| c.item)), ["mid", "leaf"]);
     }
@@ -763,11 +771,11 @@ mod tests {
         let mut db = TestDb::new();
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
-        let size = callable_at(db.db(), file, at(text, "size", 0)).unwrap();
+        let size = only_callable(db.db(), file, at(text, "size", 0));
         assert!(matches!(size, DefKind::Property(_)));
         let incoming = incoming_calls(db.db(), &size);
         assert_eq!(names(incoming.into_iter().map(|c| c.item)), ["top"]);
-        let top = callable_at(db.db(), file, at(text, "top", 0)).unwrap();
+        let top = only_callable(db.db(), file, at(text, "top", 0));
         let outgoing = outgoing_calls(db.db(), &top);
         assert_eq!(
             names(outgoing.into_iter().map(|c| c.item)),
@@ -785,16 +793,70 @@ mod tests {
         let file = db.add_kotlin(text).0;
         db.seal_workspace();
         for (function, operator) in [("plus", "+"), ("compareTo", "<")] {
-            let callee = callable_at(db.db(), file, at(text, function, 0)).unwrap();
+            let callee = only_callable(db.db(), file, at(text, function, 0));
             let incoming = incoming_calls(db.db(), &callee);
             assert_eq!(names(incoming.iter().map(|c| c.item.clone())), ["top"]);
             assert_eq!(&text[incoming[0].from_ranges[0]], operator);
         }
-        let top = callable_at(db.db(), file, at(text, "top", 0)).unwrap();
+        let top = only_callable(db.db(), file, at(text, "top", 0));
         assert_eq!(
             names(outgoing_calls(db.db(), &top).into_iter().map(|c| c.item)),
             ["plus", "compareTo"]
         );
+    }
+
+    /// REQ-9847, REQ-9848: a write calls its accessors as a read does. `=`
+    /// to the property of a Java getter calls the setter, `+=` and `++` call
+    /// the getter and the setter, and the write to a Kotlin property calls
+    /// the property, each in both directions.
+    #[test]
+    fn a_write_calls_its_accessors_in_both_directions() {
+        let java = "package p;\npublic class J { private int size; public int getSize() { return size; } public void setSize(int s) { size = s; } }";
+        let kt = "package q\nimport p.J\nclass K { var n: Int = 0 }\nfun plain(j: J) { j.size = 1 }\n\
+                  fun update(j: J, o: J?) { j.size++; j.size += 2; o?.size = 3 }\n\
+                  fun read(j: J): Int = j.size\nfun own(k: K) { k.n = 1; k.n++ }";
+        let mut db = TestDb::new();
+        let (java_file, _) = db.add_file_at("src/p/J.java", java, vlie_salsa::Language::Java);
+        let (file, _) = db.add_file_at("src/q/F.kt", kt, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        let db = db.db();
+        let getter = only_callable(db, java_file, at(java, "getSize", 0));
+        let setter = only_callable(db, java_file, at(java, "setSize", 0));
+        let property = only_callable(db, file, at(kt, "n:", 0));
+        let callers = |of: &DefKind<'_>| {
+            incoming_calls(db, of)
+                .into_iter()
+                .map(|c| (c.item.name.to_string(), c.from_ranges.len()))
+                .collect::<Vec<_>>()
+        };
+        let counted = |calls: &[(&str, usize)]| {
+            calls
+                .iter()
+                .map(|&(name, calls)| (name.to_owned(), calls))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(callers(&getter), counted(&[("update", 2), ("read", 1)]));
+        assert_eq!(callers(&setter), counted(&[("plain", 1), ("update", 3)]));
+        assert_eq!(callers(&property), counted(&[("own", 2)]));
+        let callees = |name: &str| {
+            let caller = only_callable(db, file, at(kt, name, 0));
+            let mut calls: Vec<_> = outgoing_calls(db, &caller)
+                .into_iter()
+                .map(|c| (c.item.name.to_string(), c.from_ranges.len()))
+                .collect();
+            calls.sort();
+            calls
+        };
+        assert_eq!(callees("plain"), counted(&[("setSize", 1)]));
+        assert_eq!(
+            callees("update"),
+            counted(&[("getSize", 2), ("setSize", 3)])
+        );
+        assert_eq!(callees("read"), counted(&[("getSize", 1)]));
+        assert_eq!(callees("own"), counted(&[("n", 2)]));
+        // The hierarchy of an update starts from both accessors.
+        assert!(callables_at(db, file, at(kt, "size++", 0)) == [getter, setter]);
+        assert!(callables_at(db, file, at(kt, "size = 1", 0)) == [setter]);
     }
 
     /// REQ-9834: an overriding method, in a class or a record, is declared

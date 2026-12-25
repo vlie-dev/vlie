@@ -31,7 +31,7 @@ when a class extends a class or an interface extends an interface.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-24
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/04-visibility-and-access/ExtensionBesideHiddenMemberIsClean.kt,
@@ -45,6 +45,8 @@ when a class extends a class or an interface extends an interface.
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateExtensionOfAnotherFileThroughReceiver.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InternalExtensionOfAnotherModuleThroughReceiver.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/PrivateExtensionIsNoCandidateForAnUnknownReceiver.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleJavaFieldWithoutGetter.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/JavaProtectedMemberFromSamePackageIsClean.kt,
   crates/vlie-service/tests/invisible_reference.rs]
 
 When a Kotlin member access on a directly typed receiver resolves to a
@@ -58,7 +60,9 @@ friend, MUST report it as well.
 
 A call or a property access that an extension in scope answers in the
 inaccessible member's place MUST NOT report K04002, as kotlinc selects
-the extension.
+the extension. The property of an accessible Java getter answers for an
+inaccessible Java field in the same way (REQ-9917), and a protected Java
+member is accessible in its own package.
 
 Hover and go to definition on a member access that K04002 flags MUST
 answer with the declaration the access names.
@@ -75,12 +79,13 @@ answer with the declaration the access names.
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterViaThisSubclass.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfAnyWrite.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfPackageQualifiedProperty.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/InvisibleSetterOfJavaProperty.kt,
   tests/it/multiplatform.rs]
 
 When Kotlin code writes a readable property through `=`, a compound
 assignment that writes back, `++` or `--`, and the property's private,
-protected or internal setter is not visible there, the type inference
-MUST report K04003 InvisibleSetter.
+protected, internal or, in Java, package-private setter is not visible
+there, the type inference MUST report K04003 InvisibleSetter.
 
 ## REQ-5754
 

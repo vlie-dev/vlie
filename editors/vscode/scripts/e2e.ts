@@ -15,15 +15,13 @@ import { tmpdir } from "node:os";
 import { createServer } from "node:net";
 import { join, resolve } from "node:path";
 import { build } from "esbuild";
-import {
-  downloadAndUnzipVSCode,
-  resolveCliPathFromVSCodeExecutablePath,
-} from "@vscode/test-electron";
+import { resolveCliPathFromVSCodeExecutablePath } from "@vscode/test-electron";
 import assert from "node:assert/strict";
+import { downloadVSCode } from "./download-vscode.ts";
 
 const vsix = resolve(process.argv[2]!);
 const root = resolve(import.meta.dirname, "..");
-const executable = await downloadAndUnzipVSCode("1.91.0");
+const executable = await downloadVSCode();
 const cli = resolveCliPathFromVSCodeExecutablePath(executable);
 
 // Accept the actual modal dialogs in the local test renderer.

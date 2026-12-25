@@ -6,7 +6,7 @@
 //!
 //! [`Spellings`] lists every way source spells one symbol: its own name,
 //! the JVM names Java sees a Kotlin member under (ADR-0439), and the
-//! property Kotlin reads a Java accessor as. [`name_token`] finds the token
+//! property Kotlin uses a Java accessor as. [`name_token`] finds the token
 //! in a syntax node that spells it, with one rule per role, [`use_token`]
 //! adds the Kotlin operator that calls a function without its name, and
 //! [`resolutions`] lists what inference resolved an expression to.
@@ -31,8 +31,9 @@ pub struct Spellings {
     own: SmolStr,
     /// The JVM names Java sees a Kotlin source member under.
     projected: Vec<JvmName>,
-    /// The property Kotlin reads a Java accessor as.
-    property: Option<SmolStr>,
+    /// The properties Kotlin names an accessor by: one for a getter, and for
+    /// a setter the one of each getter it can be paired with.
+    properties: Vec<SmolStr>,
     /// The Kotlin source name of a bytecode function with a mangled JVM name.
     library_name: Option<SmolStr>,
 }
@@ -60,17 +61,17 @@ impl Spellings {
             }
             _ => None,
         };
-        let property = match symbol {
-            DefKind::Function(member) if !declared_in_kotlin(db, member.owner) => {
-                vlie_def::jvm_names::kotlin_property_of_java_accessor(&own).map(SmolStr::from)
-            }
-            _ => None,
+        // A Kotlin override of a Java accessor keeps the property, and a use
+        // of any other Kotlin function by a property's name resolves to none.
+        let properties = match symbol {
+            DefKind::Function(_) => kotlin_properties(&own),
+            _ => Vec::new(),
         };
         Some(Spellings {
             projected: jvm_spellings(db, view, symbol),
             library_name,
             own,
-            property,
+            properties,
         })
     }
 
@@ -86,7 +87,7 @@ impl Spellings {
             .projected
             .iter()
             .map(|jvm| &jvm.name)
-            .chain(self.property.as_ref())
+            .chain(&self.properties)
             .chain(self.library_name.as_ref());
         for name in others {
             if !names.contains(name) {
@@ -101,16 +102,24 @@ impl Spellings {
         let text = vlie_parser::identifier_name(text);
         self.own == text
             || self.projected.iter().any(|jvm| jvm.name == text)
-            || self.property.as_deref() == Some(text)
+            || self.names_property(text)
             || self.library_name.as_deref() == Some(text)
+    }
+
+    /// Whether Kotlin names the symbol, a Java accessor, as the property
+    /// `text`, in backticks or not.
+    pub(crate) fn names_property(&self, text: &str) -> bool {
+        let text = vlie_parser::identifier_name(text);
+        self.properties.iter().any(|property| property == text)
     }
 
     /// The text the spelling `spelled` at `site` becomes when the symbol is
     /// renamed to `new_name` (REQ-9916): `Some(text)`, `None` for a JVM name
     /// `@JvmName` pins, which keeps its text, or the reason the rename is
-    /// refused, for a Java getter Kotlin reads as a property renamed to a
-    /// name that isn't a getter. Any other use, such as the declaration or
-    /// a constructor spelled with its class's name, takes the new name.
+    /// refused, for a Java accessor Kotlin uses as a property renamed to a
+    /// name that isn't the same accessor's. Any other use, such as the
+    /// declaration or a constructor spelled with its class's name, takes the
+    /// new name.
     ///
     /// The site decides which spelling the text is, because the text alone
     /// doesn't: `isOpen` is both a Kotlin property and its Java getter, and
@@ -121,10 +130,7 @@ impl Spellings {
         site: UseSite,
         new_name: &str,
     ) -> Result<Option<SmolStr>, &'static str> {
-        use vlie_def::jvm_names::{
-            getter_name, kotlin_property_of_java_accessor, kotlin_property_of_java_getter,
-            setter_name,
-        };
+        use vlie_def::jvm_names::{getter_name, kotlin_property_of_java_getter, setter_name};
         let spelled = vlie_parser::identifier_name(spelled);
         match site {
             // Java sees a Kotlin source member only by its JVM names.
@@ -139,19 +145,45 @@ impl Spellings {
                 })),
                 None => Ok(Some(new_name.into())),
             },
-            UseSite::KotlinPropertyRead if self.property.as_deref() == Some(spelled) => {
-                // A getter stays readable only under another getter's name.
-                let property = if kotlin_property_of_java_getter(&self.own).is_some() {
-                    kotlin_property_of_java_getter(new_name)
-                } else {
-                    kotlin_property_of_java_accessor(new_name)
+            UseSite::Kotlin if self.own == spelled => Ok(Some(new_name.into())),
+            // `j.callback(1)` calls the value of the property of
+            // `getCallback()`.
+            UseSite::KotlinProperty | UseSite::Kotlin => {
+                let Some(at) = self.properties.iter().position(|p| p == spelled) else {
+                    return Ok(Some(new_name.into()));
                 };
-                property
-                    .map(|property| Some(property.into()))
-                    .ok_or("a getter Kotlin reads as a property to a name that isn't a getter")
+                // An accessor stays a property only under a name of the same
+                // kind, a getter's or a setter's, and `setShut` then gives
+                // `isShut` where `setOpen` gave `isOpen`.
+                let getter = kotlin_property_of_java_getter(&self.own).is_some();
+                let renamed = kotlin_properties(new_name);
+                if getter != kotlin_property_of_java_getter(new_name).is_some() {
+                    return Err(NOT_THE_SAME_ACCESSOR);
+                }
+                renamed
+                    .get(at)
+                    .map(|property| Some(property.clone()))
+                    .ok_or(NOT_THE_SAME_ACCESSOR)
             }
-            UseSite::KotlinPropertyRead | UseSite::Kotlin => Ok(Some(new_name.into())),
         }
+    }
+}
+
+/// The rename [`Spellings::after`] refuses, as its error names it.
+pub(crate) const NOT_THE_SAME_ACCESSOR: &str =
+    "an accessor Kotlin uses as a property to a name that isn't the same kind of accessor";
+
+/// The properties Kotlin names the accessor `method` by, the getter's one or
+/// the setter's by each getter it can be paired with, always in one order.
+/// Empty for a name that isn't an accessor's.
+pub(crate) fn kotlin_properties(method: &str) -> Vec<SmolStr> {
+    use vlie_def::jvm_names::{kotlin_properties_of_java_setter, kotlin_property_of_java_getter};
+    match kotlin_property_of_java_getter(method) {
+        Some(property) => vec![property.into()],
+        None => kotlin_properties_of_java_setter(method)
+            .into_iter()
+            .map(SmolStr::from)
+            .collect(),
     }
 }
 
@@ -161,15 +193,30 @@ impl Spellings {
 pub enum UseSite {
     /// A use in a Java file.
     Java,
-    /// A Kotlin name read as a property: neither a call's callee nor a
-    /// callable reference, so `j.isOpen` and not `j.isOpen()`.
-    KotlinPropertyRead,
+    /// A Kotlin name read or written as a property, `j.isOpen`, and the
+    /// callee of a call of a Java property's value, `j.isCallback(1)`.
+    KotlinProperty,
     /// Any other use in a Kotlin file, a call or a declaration included.
     Kotlin,
 }
 
+/// The site of the name `token` of `file`. Syntax tells a callee, and
+/// inference whether it names a method or the property whose value the call
+/// takes, which `isCallback` in `j.isCallback(1)` spells alike.
+pub(crate) fn use_site(db: &dyn Db, file: vlie_salsa::SourceFile, token: &SyntaxToken) -> UseSite {
+    match UseSite::of(token, file.language(db)) {
+        UseSite::Kotlin
+            if crate::file_references(db, file).is_property_callee(token.text_range()) =>
+        {
+            UseSite::KotlinProperty
+        }
+        site => site,
+    }
+}
+
 impl UseSite {
-    /// The site of the name `token` in a file of `language`.
+    /// The site of the name `token` in a file of `language`, as syntax tells
+    /// it: every callee is a [`UseSite::Kotlin`].
     pub fn of(token: &SyntaxToken, language: vlie_salsa::Language) -> Self {
         if language == vlie_salsa::Language::Java {
             return UseSite::Java;
@@ -197,7 +244,7 @@ impl UseSite {
                 UseSite::Kotlin
             }
             Some(reference) if reference.kind() == SyntaxKind::KT_CALLABLE_REF => UseSite::Kotlin,
-            _ => UseSite::KotlinPropertyRead,
+            _ => UseSite::KotlinProperty,
         }
     }
 }
@@ -344,9 +391,21 @@ pub(crate) fn is_operator_use(token: &SyntaxToken) -> bool {
         .is_some_and(|node| operator_tokens(&node).any(|operator| operator == *token))
 }
 
-/// What inference resolved the expression `expr` to: its path, field,
-/// method reference and call resolutions, the function an operator calls,
-/// the selected constructor, and the type a qualified type name or a class
+/// The expression that holds what the name in `expr` denotes: the access or
+/// call inside a Kotlin safe call, `k?.size` and `k?.grow()`, whose source is
+/// the whole safe call's, and any other expression itself.
+pub(crate) fn naming_expr<'db>(body: &vlie_hir::Body<'db>, expr: ExprId<'db>) -> ExprId<'db> {
+    match &body.exprs[expr] {
+        vlie_hir::Expr::SafeCall { call, .. } => *call,
+        _ => expr,
+    }
+}
+
+/// What inference resolved the expression `expr` of `body` to, a safe call's
+/// being what it accesses or calls: its path, field, method reference and
+/// call resolutions, the Java setter an increment or a compound assignment
+/// of it calls after the getter, the function an operator calls, the
+/// selected constructor, and the type a qualified type name or a class
 /// literal names (ADR-0762). Each is the symbol in the declared view, as
 /// `crate::symbol::declared_symbol` maps it from `view`, the view of the
 /// file whose inference it is, so a Java call of a Kotlin property's
@@ -354,21 +413,35 @@ pub(crate) fn is_operator_use(token: &SyntaxToken) -> bool {
 pub fn resolutions<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
+    body: &vlie_hir::Body<'db>,
     inference: &InferenceResult<'db>,
     expr: ExprId<'db>,
 ) -> Vec<DefKind<'db>> {
-    raw_resolutions(inference, expr)
-        .into_iter()
-        .map(|symbol| crate::symbol::declared_symbol(db, view, &symbol))
-        .map(|symbol| crate::navigation::class_property(db, symbol))
+    raw_resolutions(body, inference, expr)
+        .iter()
+        .map(|symbol| declared(db, view, symbol))
         .collect()
 }
 
-/// The member indices in the caller's analysis view, before navigation normalization.
+/// The symbol a request compares for `symbol` of a body that `view` reads:
+/// the declared one, and a class's property for the binding its
+/// initialization body sees.
+pub(crate) fn declared<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    symbol: &DefKind<'db>,
+) -> DefKind<'db> {
+    crate::navigation::class_property(db, crate::symbol::declared_symbol(db, view, symbol))
+}
+
+/// What [`resolutions`] lists, with the member indices of the caller's
+/// analysis view, before navigation normalization.
 pub(crate) fn raw_resolutions<'db>(
+    body: &vlie_hir::Body<'db>,
     inference: &InferenceResult<'db>,
     expr: ExprId<'db>,
 ) -> Vec<DefKind<'db>> {
+    let expr = naming_expr(body, expr);
     let path = inference.path_resolutions.get(expr);
     // A bare type name is a path, which records its type already.
     let named = inference
@@ -380,6 +453,7 @@ pub(crate) fn raw_resolutions<'db>(
         inference.field_resolutions.get(expr),
         inference.method_ref_resolution(expr),
         inference.call_resolutions.get(expr),
+        inference.update_setter(expr),
         inference.constructor_resolution(expr),
         inference.value_callee(expr),
     ]
@@ -399,10 +473,9 @@ pub fn operator_resolutions<'db>(
     inference: &InferenceResult<'db>,
     expr: ExprId<'db>,
 ) -> impl Iterator<Item = DefKind<'db>> {
-    inference.operator_resolutions_of(expr).map(move |def| {
-        let symbol = crate::symbol::declared_symbol(db, view, &def.kind);
-        crate::navigation::class_property(db, symbol)
-    })
+    inference
+        .operator_resolutions_of(expr)
+        .map(move |def| declared(db, view, &def.kind))
 }
 
 /// The functions that the source at `site` calls by convention without
@@ -619,6 +692,60 @@ mod tests {
         });
     }
 
+    /// REQ-9929: a Kotlin update names the getter and the setter, so
+    /// definition leads to both, and find references and highlights list the
+    /// uses of either, a read and a plain write included.
+    #[test]
+    fn an_update_of_a_java_property_names_both_accessors() {
+        let java = "package p;\npublic class J { public int getSize() { return 0; } public void setSize(int s) {} }";
+        let kotlin = "package q\nimport p.J\nfun f(j: J) { j.size++; j.size += 1; --j.size; j.size = 2; j.size }";
+        let mut db = TestDb::new();
+        let (java_file, java_id) = db.add_file_at("src/p/J.java", java, vlie_salsa::Language::Java);
+        let (file, _) = db.add_file_at("src/q/F.kt", kotlin, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        let db = db.db();
+        let accessors: Vec<DefKind<'_>> = ["getSize", "setSize"]
+            .map(|name| crate::symbol_at(db, java_file, at(java, name, 0)).unwrap())
+            .into();
+        let uses: Vec<TextRange> = (0..5)
+            .map(|nth| TextRange::at(at(kotlin, "size", nth), TextSize::of("size")))
+            .collect();
+        // The names each accessor is used by: the getter's leave out the
+        // plain write and the setter's the read.
+        let of = [
+            (&accessors[0], [&uses[..3], &uses[4..]].concat()),
+            (&accessors[1], uses[..4].to_vec()),
+        ];
+        for (accessor, expected) in &of {
+            let found: Vec<TextRange> = crate::find_references(db, accessor, false)
+                .iter()
+                .map(|r| r.range)
+                .collect();
+            assert_eq!(found, *expected);
+        }
+        let document = crate::document::SyntaxDocument::File(file);
+        for update in &uses[..3] {
+            assert!(crate::symbols_at(db, file, update.start()) == accessors);
+            let declared: Vec<TextSize> = crate::definition(db, file, update.start())
+                .into_iter()
+                .map(|to| match to {
+                    crate::Destination::Workspace(t) if t.file == java_id => t.focus_range.start(),
+                    to => panic!("{to:?}"),
+                })
+                .collect();
+            assert_eq!(declared, [at(java, "getSize", 0), at(java, "setSize", 0)]);
+            assert_eq!(crate::highlights(db, &document, update.start()), uses);
+            let mut found = Vec::new();
+            let view = crate::navigation::symbol_view(db, file);
+            crate::find_references_by_file_in(db, view, &accessors, true, &mut |batch| {
+                found.extend(batch.iter().map(|r| r.range));
+            });
+            assert_eq!(found.len(), uses.len() + 2, "each use once: {found:?}");
+        }
+        assert!(crate::symbols_at(db, file, uses[3].start()) == accessors[1..]);
+        assert!(crate::symbols_at(db, file, uses[4].start()) == accessors[..1]);
+    }
+
     #[test]
     fn kotlin_definition_references_and_highlights_agree_on_a_call() {
         let text =
@@ -645,7 +772,7 @@ mod tests {
             Ok(Some("getCount".into()))
         );
         assert_eq!(
-            spellings.after("size", UseSite::KotlinPropertyRead, "count"),
+            spellings.after("size", UseSite::KotlinProperty, "count"),
             Ok(Some("count".into()))
         );
         let java = "class J { int getName() { return 0; } boolean isOpen() { return true; } }";
@@ -654,26 +781,48 @@ mod tests {
         let spellings = Spellings::of(db.db(), &getter).unwrap();
         assert!(spellings.spells("name"));
         assert_eq!(
-            spellings.after("name", UseSite::KotlinPropertyRead, "getTitle"),
+            spellings.after("name", UseSite::KotlinProperty, "getTitle"),
             Ok(Some("title".into()))
         );
         assert_eq!(
-            spellings.after("`name`", UseSite::KotlinPropertyRead, "getTitle"),
+            spellings.after("`name`", UseSite::KotlinProperty, "getTitle"),
             Ok(Some("title".into()))
         );
+        assert!(spellings.names_property("`name`"));
         for not_a_getter in ["title", "setTitle"] {
             assert!(
                 spellings
-                    .after("name", UseSite::KotlinPropertyRead, not_a_getter)
+                    .after("name", UseSite::KotlinProperty, not_a_getter)
                     .is_err(),
                 "{not_a_getter}"
             );
         }
+        // A setter is written as the property of either getter it pairs with.
+        let java = "class J { void setOpen(boolean b) {} }";
+        let (db, file) = TestDb::single_java(java);
+        let setter = crate::symbol_at(db.db(), file, at(java, "setOpen", 0)).unwrap();
+        let spellings = Spellings::of(db.db(), &setter).unwrap();
+        for (spelled, renamed) in [("open", "shut"), ("isOpen", "isShut")] {
+            assert_eq!(
+                spellings.after(spelled, UseSite::KotlinProperty, "setShut"),
+                Ok(Some(renamed.into()))
+            );
+            for not_a_setter in ["shut", "getShut"] {
+                assert!(
+                    spellings
+                        .after(spelled, UseSite::KotlinProperty, not_a_setter)
+                        .is_err(),
+                    "{not_a_setter}"
+                );
+            }
+        }
+        let java = "class J { int getName() { return 0; } boolean isOpen() { return true; } }";
+        let (db, file) = TestDb::single_java(java);
         let is_getter = crate::symbol_at(db.db(), file, at(java, "isOpen", 0)).unwrap();
         let spellings = Spellings::of(db.db(), &is_getter).unwrap();
         assert!(
             spellings
-                .after("isOpen", UseSite::KotlinPropertyRead, "fetch")
+                .after("isOpen", UseSite::KotlinProperty, "fetch")
                 .is_err()
         );
         assert_eq!(
@@ -699,10 +848,10 @@ mod tests {
         assert_eq!(
             sites,
             [
-                UseSite::KotlinPropertyRead,
+                UseSite::KotlinProperty,
                 UseSite::Kotlin,
-                UseSite::KotlinPropertyRead,
-                UseSite::KotlinPropertyRead,
+                UseSite::KotlinProperty,
+                UseSite::KotlinProperty,
                 UseSite::Kotlin,
             ]
         );

@@ -520,19 +520,22 @@ pub fn highlights(db: &dyn Db, document: &SyntaxDocument, offset: TextSize) -> V
         .collect()
 }
 
-/// The uses of the symbol at `offset` in `file`, or `None` when no name
+/// The uses of the symbols at `offset` in `file`, or `None` when no name
 /// there resolves to one with a use.
 fn resolved_highlights(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<Vec<TextRange>> {
-    let symbol = crate::symbol_at(db, file, offset)?;
+    use crate::references::{class_constructors, reference_declaration};
+
     let index = crate::file_references(db, file);
-    let mut ranges: Vec<TextRange> = std::iter::once(symbol)
-        .chain(crate::references::class_constructors(db, &symbol))
-        .flat_map(|symbol| index.of(&symbol).iter().map(|&(range, _)| range))
-        .collect();
-    if let Some(target) = crate::references::reference_declaration(db, &symbol)
-        && vlie_salsa::same_declaring_file(db, target.file, file.file_id(db))
-    {
-        ranges.push(target.focus_range);
+    let mut ranges: Vec<TextRange> = Vec::new();
+    for symbol in crate::symbols_at(db, file, offset) {
+        for named in std::iter::once(symbol).chain(class_constructors(db, &symbol)) {
+            ranges.extend(index.of(&named).iter().map(|&(range, _)| range));
+        }
+        if let Some(target) = reference_declaration(db, &symbol)
+            && vlie_salsa::same_declaring_file(db, target.file, file.file_id(db))
+        {
+            ranges.push(target.focus_range);
+        }
     }
     ranges.sort_by_key(|r| r.start());
     ranges.dedup();

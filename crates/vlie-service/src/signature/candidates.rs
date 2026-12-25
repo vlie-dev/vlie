@@ -59,6 +59,11 @@ pub(crate) fn call_resolution<'db>(access: &Access<'db>, range: TextRange) -> Op
             Expr::SafeCall { call, .. } => (call, true),
             _ => (expr, false),
         };
+        // `r.callback(1)` calls the value of a Java getter's property, and
+        // the getter it resolves to doesn't take the arguments (REQ-9917).
+        if inference.calls_java_property(expr) {
+            return None;
+        }
         let data = &body.body.exprs[expr];
         let resolved = call_member(&inference, expr);
         let mut instantiation = Instantiation {

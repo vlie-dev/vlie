@@ -10,13 +10,13 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 
 ## Status
 
-| Metric            | Value                                                                                                                    |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                 |
-| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                              |
-| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                         |
-| Gold fixtures     | `41` (`K21001`: 15, `K21002`: 14, both: 7, `K21003`: 7, clean: 12)                                                       |
-| Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`) |
+| Metric            | Value                                                                                                                                             |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                          |
+| Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                       |
+| Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                  |
+| Gold fixtures     | `43` (`K21001`: 15, `K21002`: 16, both: 7, `K21003`: 7, clean: 12)                                                                                |
+| Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
 
@@ -27,11 +27,11 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
 
 ## Boundary
 
-- `K21001` and `K21002` run in flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`) over each function body's
-  CFG (`builder::kotlin_cfg`), reusing the shared `vlie-cfg`
-  definite-assignment and finality passes rather than separate
-  Kotlin-only dataflow passes because those passes consume only
+- `K21001`, and `K21002` for a local or a parameter, run in flow
+  analysis (`crates/vlie-cfg/src/flow_diagnostics.rs`) over each
+  function body's CFG (`builder::kotlin_cfg`), reusing the shared
+  `vlie-cfg` definite-assignment and finality passes rather than
+  separate Kotlin-only dataflow passes because those passes consume only
   `CfgOp::Declare`, `CfgOp::Read`, and `CfgOp::Write` operations without
   depending on `clean_parse`. `builder::kotlin_cfg` stays free of
   `InferenceResult`, taking two predicates computed from
@@ -48,6 +48,9 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   scope-function lambdas) or when a Kotlin flow rule requires type-model
   facts inside CFG construction; type and exhaustiveness facts are
   consumed after `cfg` so CFG construction remains type-free.
+- `K21002` for the property of a Java getter runs in type inference
+  (`crates/vlie-infer/src/walk/setter_access.rs`), which resolves the
+  setter a write calls.
 - `K21003` runs in two complementary passes: syntax analysis
   (`crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs`) checks
   simple assignments (`=`) whose CST left-hand-side shape can never be
@@ -68,7 +71,7 @@ lint category, and `Counterpart::Kotlinc` in
 | Code     | Variant                  | Level | Lint | Counterpart (`kind.rs`)                                                                             | Stage                      |
 | -------- | ------------------------ | ----- | ---- | --------------------------------------------------------------------------------------------------- | -------------------------- |
 | `K21001` | `KUninitializedVariable` | Error | none | `kotlinc["UNINITIALIZED_VARIABLE", "UNINITIALIZED_PARAMETER", "INITIALIZATION_BEFORE_DECLARATION"]` | flow analysis              |
-| `K21002` | `KValReassignment`       | Error | none | `kotlinc["VAL_REASSIGNMENT", "VAL_REASSIGNMENT_VIA_BACKING_FIELD_ERROR"]`                           | flow analysis              |
+| `K21002` | `KValReassignment`       | Error | none | `kotlinc["VAL_REASSIGNMENT", "VAL_REASSIGNMENT_VIA_BACKING_FIELD_ERROR"]`                           | flow analysis, inference   |
 | `K21003` | `KVariableExpected`      | Error | none | `kotlinc["VARIABLE_EXPECTED"]`                                                                      | syntax analysis, inference |
 
 ### K21001 UninitializedVariable
@@ -131,9 +134,17 @@ lint category, and `Counterpart::Kotlinc` in
   operator (`plus`, …) writes the local. An inferred assignment operator
   (`plusAssign`, …) only reads it. Flow treats an undecided operator on
   a `val` as a read (`SPC-0620`).
+- **Java properties**: `setter_access::check` in type inference reports
+  a write to the property of a Java getter that no setter is paired
+  with, by `=`, `++`, `--` or a compound assignment that writes back
+  (`REQ-9971`, `SPC-0550`). It stays silent when a supertype of the
+  receiver doesn't resolve. A property whose getter is hidden and has no
+  setter reports `K04002` too, as `kotlinc` does.
 - **Stage and range**: flow analysis
-  (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the write
-  expression.
+  (`crates/vlie-cfg/src/flow_diagnostics.rs`), anchored on the write
+  expression, and type inference
+  (`crates/vlie-infer/src/walk/setter_access.rs`), anchored on the
+  property's name.
 - **Message template**:
   `"'{0}' is a 'val' and cannot be reassigned. Change it to 'var', or remove the assignment."`
 - **Counterpart**:

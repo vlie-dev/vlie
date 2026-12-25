@@ -246,9 +246,9 @@ pub fn register(router: &mut Router<ServerState>) {
             Ok(None),
             move |db, document, text| {
                 let offset = text.offset(at.position);
-                let (symbol, view) = match document {
+                let (symbols, view) = match document {
                     Document::Workspace(file) => (
-                        vlie_service::callable_at(db, *file, offset),
+                        vlie_service::callables_at(db, *file, offset),
                         vlie_service::navigation::symbol_view(db, *file),
                     ),
                     Document::Library(library) => {
@@ -264,16 +264,18 @@ pub fn register(router: &mut Router<ServerState>) {
                                         | vlie_service::DefKind::Constructor(_)
                                 )
                             });
-                        (symbol, view)
+                        (symbol.into_iter().collect(), view)
                     }
                 };
-                let Some(item) =
-                    symbol.and_then(|s| vlie_service::hierarchy::callable_item_in(db, view, &s))
-                else {
-                    return Ok(None);
-                };
                 let mut cx = Converter::new(db, &uris, text.encoding);
-                Ok(Some(vec![call_item(&mut cx, db, &item)?]))
+                let items = symbols
+                    .iter()
+                    .filter_map(|symbol| {
+                        vlie_service::hierarchy::callable_item_in(db, view, symbol)
+                    })
+                    .map(|item| call_item(&mut cx, db, &item))
+                    .collect::<Result<Vec<_>, _>>()?;
+                Ok((!items.is_empty()).then_some(items))
             },
         );
         async move { prepared.await? }
