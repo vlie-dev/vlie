@@ -96,6 +96,7 @@ states:
     REQ-0790,
     REQ-0791,
     REQ-0792,
+    REQ-8265,
   ]
 ---
 
@@ -196,7 +197,9 @@ without a daemon.
   (`--interrupt-event`), which stays set until the engine reads it:
   `vlie check --watch` then ends cleanly with exit `0`, and any other
   command ends with `STATUS_CONTROL_C_EXIT`, as an uncaught interrupt
-  ends it (`REQ-8265`). The engine also inherits a handle of the
+  ends it (`REQ-8265`). For this exit status, the engine and client use
+  process termination that cancels pending synchronous I/O, including a
+  read from an open input pipe. The engine also inherits a handle of the
   client's process (`--client-process`) and ends itself when that
   process ends, so killing the client ends the run; this takes effect
   once the engine has parsed its command line. Processes the engine

@@ -101,12 +101,24 @@ mod platform {
     /// because joining that console means leaving one's own, which the tests on
     /// other threads and their children use.
     pub(crate) fn interrupt(process: u32) {
-        let status = Command::new(std::env::current_exe().unwrap())
+        let mut sender = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "daemon::process::platform::press_ctrl_c"])
             .env(TARGET_VAR, process.to_string())
             .stdout(Stdio::null())
-            .status()
+            .spawn()
             .unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        let status = loop {
+            if let Some(status) = sender.try_wait().unwrap() {
+                break status;
+            }
+            if std::time::Instant::now() >= deadline {
+                let _ = sender.kill();
+                kill(process);
+                panic!("Ctrl+C delivery to process {process} timed out");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
         assert!(status.success(), "Ctrl+C was pressed: {status}");
     }
 

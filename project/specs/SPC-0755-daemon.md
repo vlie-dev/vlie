@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-0722,
@@ -19,6 +19,7 @@ states:
     REQ-0770,
     REQ-0771,
     REQ-0792,
+    REQ-8265,
   ]
 ---
 
@@ -190,9 +191,10 @@ needn't be Unicode.
 - **Interrupts.** Ctrl+C in the client sends a cancellation, which
   interrupts the call. Its end then reaches the client as any other:
   `check --watch` exits `0`, and other commands end by `SIGINT` on Unix
-  and with `STATUS_CONTROL_C_EXIT` on Windows. A second Ctrl+C ends the
-  client at once, and so do five seconds without an end, except for a
-  watch.
+  and with `STATUS_CONTROL_C_EXIT` on Windows. On Windows the client and
+  worker terminate even while a synchronous standard input read is
+  pending. A second Ctrl+C ends the client at once, and so do five
+  seconds without an end, except for a watch.
 - **A lost client.** When the connection ends, the daemon signals the
   in-process call to stop or sends the worker `SIGTERM`, or an interrupt
   on Windows, and kills the worker after five seconds.

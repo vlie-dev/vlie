@@ -276,7 +276,7 @@ fn an_idle_daemon_leaves_and_a_connected_client_keeps_it() {
     )
     .unwrap();
 
-    let mut held = hold(home.vlie());
+    let mut held = hold(home.vlie(), "daemon fmt --stdin");
     let daemon = home.only_daemon();
     std::thread::sleep(Duration::from_millis(2500));
     assert!(is_running(daemon), "it left its client: {}", home.log());
@@ -320,7 +320,7 @@ fn clients_that_meet_a_leaving_daemon_are_answered_by_one() {
 
 /// Starts a command that runs until its input ends, and waits until it has
 /// started.
-fn hold(vlie: Command) -> Child {
+fn hold(vlie: Command, case: &str) -> Child {
     use std::io::Write as _;
 
     let mut vlie = vlie;
@@ -333,9 +333,21 @@ fn hold(vlie: Command) -> Child {
         .unwrap();
     // More than the pipes and queues in between hold, so the write returns
     // only once the command reads.
-    let input = held.stdin.as_mut().unwrap();
-    input.write_all(b"class A {}\n").unwrap();
-    input.write_all(&vec![b'\n'; 4 * 1024 * 1024]).unwrap();
+    let mut input = held.stdin.take().unwrap();
+    let (ready, written) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let result = input
+            .write_all(b"class A {}\n")
+            .and_then(|()| input.write_all(&vec![b'\n'; 4 * 1024 * 1024]));
+        let _ = ready.send((input, result));
+    });
+    match written.recv_timeout(Duration::from_secs(20)) {
+        Ok((input, Ok(()))) => held.stdin = Some(input),
+        result => {
+            let _ = held.kill();
+            panic!("{case}: writing input did not complete: {result:?}");
+        }
+    }
     held
 }
 

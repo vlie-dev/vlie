@@ -153,9 +153,10 @@ idle_timeout_secs = 60
 ```
 
 Pass `--no-daemon`, or set `VLIE_NO_DAEMON=1`, to run a command in its
-own process and leave none behind, as in a CI job or a container. The
-[daemon specification](project/specs/SPC-0755-daemon.md) says where its
-log is and how the two differ.
+own process and leave none behind, as in a CI job or a container. Ctrl+C
+ends a command in either mode, including while it waits for standard
+input. The [daemon specification](project/specs/SPC-0755-daemon.md) says
+where its log is and how the two differ.
 
 Use `vlie daemon start` to start it explicitly (`--foreground` keeps it
 attached), `vlie daemon status --format json` to inspect process

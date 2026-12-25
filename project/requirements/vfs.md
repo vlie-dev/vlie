@@ -337,13 +337,15 @@ answering requests as each capability becomes available.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlied/src/watch.rs, crates/vlied/src/watch/session.rs,
-  tests/it/smoke.rs, tests/it/windows_engine.rs]
+  tests/it/smoke.rs, tests/it/windows_engine.rs,
+  tests/it/daemon/ends.rs]
 
 `vlie check --watch` MUST re-run on every file change and exit on
-Ctrl+C.
+Ctrl+C. Ctrl+C MUST end a command with the same exit status with and
+without the daemon, including while it waits for standard input.
 
 ## REQ-8266
 

@@ -19,7 +19,13 @@ use crate::client::Forwarding;
 
 fn main() {
     let args: Vec<OsString> = std::env::args_os().collect();
-    std::process::exit(run(&args));
+    let code = run(&args);
+    #[cfg(windows)]
+    if code == vlie::handoff::console::INTERRUPTED_EXIT {
+        // The daemon relay may still have a thread blocked in stdin.
+        vlie::handoff::console::end(code);
+    }
+    std::process::exit(code);
 }
 
 fn run(args: &[OsString]) -> i32 {
