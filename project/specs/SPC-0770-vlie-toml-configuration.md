@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-3300,
@@ -56,9 +56,10 @@ this machine, for every project. It holds no analysis setting.
 `crates/vlie-project/src/user_config.rs` reads it. The file is optional,
 and an unknown key is an error.
 
-| Key                          | Type          | Meaning                                                                                  |
-| ---------------------------- | ------------- | ---------------------------------------------------------------------------------------- |
-| `[daemon] idle_timeout_secs` | whole seconds | How long the background daemon stays without a connected client (`REQ-0763`, `SPC-0755`) |
+| Key                          | Type          | Meaning                                                                                                                                                                         |
+| ---------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `[daemon] idle_timeout_secs` | whole seconds | How long the background daemon stays without a connected client (`REQ-0763`, `SPC-0755`)                                                                                        |
+| `[daemon] max_memory_mb`     | whole MiB     | The resident memory the background daemon keeps itself within; half of physical memory without the key, no budget at `0`; `VLIE_DAEMON_MAX_MEMORY_MB` overrides it (`SPC-0755`) |
 
 ## Boundary
 

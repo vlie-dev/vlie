@@ -27,7 +27,7 @@ pub fn purge() {
 }
 
 /// Resident process memory in bytes where the platform exposes it.
-pub use sys::{current_rss, peak_rss, private_rss};
+pub use sys::{current_rss, peak_rss, physical_memory, private_rss};
 
 mod sys {
     /// This process's peak resident memory in bytes.
@@ -105,6 +105,42 @@ mod sys {
     /// This process's resident memory now, in bytes.
     #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     pub fn current_rss() -> Option<u64> {
+        None
+    }
+
+    /// The machine's physical memory in bytes.
+    #[cfg(unix)]
+    pub fn physical_memory() -> Option<u64> {
+        // SAFETY: `sysconf` reads a configuration value and has no preconditions.
+        let (pages, page) = unsafe {
+            (
+                libc::sysconf(libc::_SC_PHYS_PAGES),
+                libc::sysconf(libc::_SC_PAGESIZE),
+            )
+        };
+        u64::try_from(pages)
+            .ok()?
+            .checked_mul(u64::try_from(page).ok()?)
+    }
+
+    /// The machine's physical memory in bytes.
+    #[cfg(windows)]
+    pub fn physical_memory() -> Option<u64> {
+        use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+
+        let size = u32::try_from(std::mem::size_of::<MEMORYSTATUSEX>()).ok()?;
+        // SAFETY: the status struct is writable and `dwLength` names its size,
+        // as the call requires.
+        unsafe {
+            let mut status: MEMORYSTATUSEX = std::mem::zeroed();
+            status.dwLength = size;
+            (GlobalMemoryStatusEx(&mut status) != 0).then_some(status.ullTotalPhys)
+        }
+    }
+
+    /// The machine's physical memory in bytes.
+    #[cfg(not(any(unix, windows)))]
+    pub fn physical_memory() -> Option<u64> {
         None
     }
 

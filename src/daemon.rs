@@ -104,6 +104,8 @@ pub struct SessionInfo {
     pub kind: SessionKind,
     /// Whether a call holds the workspace.
     pub busy: bool,
+    /// Whether the daemon dropped the session's database until its next call.
+    pub hibernated: bool,
     /// Last measured indexed file count.
     pub files: Option<usize>,
     /// Last measured memo memory in bytes.

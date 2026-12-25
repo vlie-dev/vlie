@@ -11,7 +11,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `queries::class_directory::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
+//! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `stub_memo::tests::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
 
 mod automatic_module;
 mod cache_writer;
@@ -39,6 +39,7 @@ mod prefetch;
 mod proprietary;
 mod queries;
 mod signature;
+mod stub_memo;
 mod symbol_cache;
 mod timing;
 
@@ -113,11 +114,11 @@ pub use library_symbols::{
 };
 pub use queries::{
     ClassLocation, IndexBuilds, MergedClassIndex, StubDb, archive_service_providers,
-    classpath_class_index, classpath_class_references, classpath_jar_indexes, clear_stub_memo,
-    index_builds, jar_callable_index, jar_class_index, jar_class_references, jar_module,
-    jar_module_name, jar_services, jar_symbol_index, lookup_class_stub, service_providers,
-    set_memo_capacity, stub_memo_size,
+    classpath_class_index, classpath_class_references, classpath_jar_indexes, index_builds,
+    jar_callable_index, jar_class_index, jar_class_references, jar_module, jar_module_name,
+    jar_services, jar_symbol_index, lookup_class_stub, service_providers, set_memo_capacity,
 };
+pub use stub_memo::{clear_stub_memo, evict_cold_stub_archives, stub_memo_size};
 
 /// Disk cache for parsed stubs.
 pub use cache_writer::{drain_stub_cache, flush_stub_cache};

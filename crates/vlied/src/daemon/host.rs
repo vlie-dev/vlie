@@ -15,6 +15,7 @@ use std::time::{Instant, SystemTime};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use vlie::daemon::{Call, Control, ControlReply, SessionInfo, SessionKind, Status};
+use vlie_lsp::HostLink;
 use vlied::WorkspaceSession;
 
 /// The variables a session takes a path from as it stands, so a relative one
@@ -49,16 +50,15 @@ impl CanonicalRoot {
     }
 }
 
-/// A language server's root snapshot, owned by its server state.
-pub(super) type LspRoots = Arc<Mutex<Vec<PathBuf>>>;
-
 /// What the daemon's process was started as.
 pub(super) struct DaemonHost {
     pub(super) stopping: tokio::sync::watch::Sender<bool>,
+    /// Set once the system has warned of memory pressure.
+    pub(super) pressed: tokio::sync::watch::Sender<bool>,
     clients: AtomicUsize,
     started: Instant,
     workspaces: Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>,
-    lsp: Mutex<Vec<Weak<Mutex<Vec<PathBuf>>>>>,
+    lsp: Mutex<Vec<Weak<HostLink>>>,
     launch: Launch,
     /// What the log had to say about the environment's filter. A session here
     /// has the same environment, and its client is to hear of it too.
@@ -71,6 +71,7 @@ impl DaemonHost {
     pub(super) fn of_this_process(log_notice: Option<String>) -> Self {
         Self {
             stopping: tokio::sync::watch::channel(false).0,
+            pressed: tokio::sync::watch::channel(false).0,
             clients: AtomicUsize::new(0),
             started: Instant::now(),
             workspaces: Mutex::default(),
@@ -108,13 +109,23 @@ impl DaemonHost {
         Connected(self)
     }
 
-    /// Register a live editor session's root snapshot.
-    pub(super) fn lsp_roots(&self) -> LspRoots {
-        let roots = LspRoots::default();
+    /// Register a live editor session, which keeps the link while it lives.
+    pub(super) fn lsp_link(&self) -> Arc<HostLink> {
+        let link = Arc::<HostLink>::default();
         let mut sessions = self.lsp.lock();
         sessions.retain(|session| session.strong_count() > 0);
-        sessions.push(Arc::downgrade(&roots));
-        roots
+        sessions.push(Arc::downgrade(&link));
+        link
+    }
+
+    /// The live editor sessions.
+    pub(super) fn editors(&self) -> Vec<Arc<HostLink>> {
+        self.lsp.lock().iter().filter_map(Weak::upgrade).collect()
+    }
+
+    /// Every retained command session.
+    pub(super) fn slots(&self) -> Vec<Arc<WorkspaceSlot>> {
+        self.workspaces.lock().values().cloned().collect()
     }
 
     fn sessions(&self) -> Vec<SessionInfo> {
@@ -127,45 +138,28 @@ impl DaemonHost {
         let mut sessions: Vec<_> = slots
             .into_iter()
             .filter_map(|(root, slot)| {
-                let (busy, files, memory_bytes, present) =
-                    if let Some(mut session) = slot.0.try_lock() {
-                        let files = session.is_loaded().then(|| session.file_count());
-                        let memory_bytes = session.is_loaded().then(|| session.memo_bytes());
-                        *slot.1.lock() = SessionMetrics {
-                            files,
-                            memory_bytes,
-                        };
-                        (false, files, memory_bytes, session.is_loaded())
-                    } else {
-                        let SessionMetrics {
-                            files,
-                            memory_bytes,
-                        } = *slot.1.lock();
-                        (true, files, memory_bytes, true)
-                    };
-                present.then_some(SessionInfo {
+                let busy = slot.try_with(|session| slot.record(session)).is_none();
+                let metrics = *slot.metrics.lock();
+                (busy || metrics.loaded || metrics.hibernated).then(|| SessionInfo {
                     root: root.to_string_lossy().into_owned(),
                     kind: SessionKind::Check,
                     busy,
-                    files,
-                    memory_bytes,
+                    hibernated: !busy && metrics.hibernated,
+                    files: metrics.files,
+                    memory_bytes: metrics.memory_bytes,
                 })
             })
             .collect();
-        let mut lsp = self.lsp.lock();
-        lsp.retain(|session| {
-            let Some(roots) = session.upgrade() else {
-                return false;
-            };
-            sessions.extend(roots.lock().iter().map(|root| SessionInfo {
+        for link in self.editors() {
+            sessions.extend(link.roots().iter().map(|root| SessionInfo {
                 root: root.to_string_lossy().into_owned(),
                 kind: SessionKind::Lsp,
                 busy: true,
+                hibernated: false,
                 files: None,
-                memory_bytes: None,
+                memory_bytes: link.memo_bytes(),
             }));
-            true
-        });
+        }
         sessions.sort_by(|a, b| a.root.cmp(&b.root));
         sessions
     }
@@ -196,9 +190,9 @@ impl DaemonHost {
                 };
                 let slot = self.workspaces.lock().get(&root).cloned();
                 if let Some(slot) = slot {
-                    let mut session = slot.0.lock();
+                    let mut session = slot.session.lock();
                     *session = WorkspaceSession::retained();
-                    *slot.1.lock() = SessionMetrics::default();
+                    *slot.metrics.lock() = SessionMetrics::default();
                     let mut workspaces = self.workspaces.lock();
                     if Arc::strong_count(&slot) == 2
                         && workspaces
@@ -218,12 +212,9 @@ impl DaemonHost {
             Control::Gc => {
                 let slots: Vec<_> = self.workspaces.lock().values().cloned().collect();
                 for slot in slots {
-                    let mut session = slot.0.lock();
+                    let mut session = slot.session.lock();
                     session.compact();
-                    *slot.1.lock() = SessionMetrics {
-                        files: session.is_loaded().then(|| session.file_count()),
-                        memory_bytes: session.is_loaded().then(|| session.memo_bytes()),
-                    };
+                    slot.record(&mut session);
                 }
                 vlie_stubs::drain_stub_cache();
                 vlie_stubs::clear_stub_memo();
@@ -259,17 +250,47 @@ impl Drop for Connected<'_> {
 }
 
 /// A serialized workspace, including the recovery boundary for every call.
-pub(super) struct WorkspaceSlot(Mutex<WorkspaceSession>, Mutex<SessionMetrics>);
+pub(super) struct WorkspaceSlot {
+    session: Mutex<WorkspaceSession>,
+    /// What can be told of the session while a call holds it.
+    metrics: Mutex<SessionMetrics>,
+}
 
-#[derive(Copy, Clone, Default)]
+#[derive(Copy, Clone)]
 struct SessionMetrics {
     files: Option<usize>,
+    /// The estimate of the session's memory: the lower bound of its retained
+    /// memo bytes.
     memory_bytes: Option<usize>,
+    loaded: bool,
+    hibernated: bool,
+    /// Whether the memos were swept since the last call.
+    swept: bool,
+    /// Whether a call has ended since the estimate was taken.
+    unmeasured: bool,
+    last_used: Instant,
+}
+
+impl Default for SessionMetrics {
+    fn default() -> Self {
+        Self {
+            files: None,
+            memory_bytes: None,
+            loaded: false,
+            hibernated: false,
+            swept: false,
+            unmeasured: false,
+            last_used: Instant::now(),
+        }
+    }
 }
 
 impl Default for WorkspaceSlot {
     fn default() -> Self {
-        Self(Mutex::new(WorkspaceSession::retained()), Mutex::default())
+        Self {
+            session: Mutex::new(WorkspaceSession::retained()),
+            metrics: Mutex::default(),
+        }
     }
 }
 
@@ -283,7 +304,10 @@ impl WorkspaceSlot {
             if cancellation.is_cancelled() {
                 return Ok(None);
             }
-            if let Some(workspace) = self.0.try_lock_for(std::time::Duration::from_millis(10)) {
+            if let Some(workspace) = self
+                .session
+                .try_lock_for(std::time::Duration::from_millis(10))
+            {
                 break workspace;
             }
         };
@@ -293,12 +317,90 @@ impl WorkspaceSlot {
         if answer.is_err() {
             *workspace = WorkspaceSession::retained();
         }
-        let mut metrics = self.1.lock();
+        let mut metrics = self.metrics.lock();
+        metrics.loaded = workspace.is_loaded();
+        metrics.hibernated = workspace.is_hibernated();
         metrics.files = workspace.is_loaded().then(|| workspace.file_count());
         if !workspace.is_loaded() {
             metrics.memory_bytes = None;
         }
+        metrics.swept = false;
+        metrics.unmeasured = workspace.is_loaded();
+        metrics.last_used = Instant::now();
         answer.map(Some)
+    }
+
+    /// Do `work` on the session unless a call holds it.
+    pub(super) fn try_with<T>(&self, work: impl FnOnce(&mut WorkspaceSession) -> T) -> Option<T> {
+        self.session
+            .try_lock()
+            .map(|mut session| work(&mut session))
+    }
+
+    /// Take the session's state and memory estimate for what is told of it.
+    fn record(&self, session: &mut WorkspaceSession) {
+        let loaded = session.is_loaded();
+        let memory_bytes = loaded.then(|| session.memo_bytes());
+        let mut metrics = self.metrics.lock();
+        metrics.loaded = loaded;
+        metrics.hibernated = session.is_hibernated();
+        metrics.files = loaded.then(|| session.file_count());
+        metrics.memory_bytes = memory_bytes;
+        metrics.unmeasured = false;
+    }
+
+    /// Estimate the session's memory, if a call has changed it.
+    pub(super) fn measure(&self) {
+        if self.metrics.lock().unmeasured {
+            self.try_with(|session| self.record(session));
+        }
+    }
+
+    /// When the last call on the session ended.
+    pub(super) fn last_used(&self) -> Instant {
+        self.metrics.lock().last_used
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_hibernated(&self) -> bool {
+        self.metrics.lock().hibernated
+    }
+
+    #[cfg(test)]
+    pub(super) fn is_swept(&self) -> bool {
+        self.metrics.lock().swept
+    }
+
+    /// Sweep the session's memos, unless they were since its last call, a
+    /// call holds it, or one used it after `unused_since`, and say whether it
+    /// did.
+    pub(super) fn sweep(&self, unused_since: Instant) -> bool {
+        self.try_with(|session| {
+            let metrics = *self.metrics.lock();
+            if !session.is_loaded() || metrics.swept || metrics.last_used != unused_since {
+                return false;
+            }
+            session.sweep_memos();
+            self.record(session);
+            self.metrics.lock().swept = true;
+            true
+        })
+        .unwrap_or(false)
+    }
+
+    /// Hibernate the session, unless it holds no database, a call holds it,
+    /// or one used it after `unused_since`, and say whether it did.
+    pub(super) fn hibernate(&self, unused_since: Instant) -> bool {
+        self.try_with(|session| {
+            // A call records its end before it lets go of the session.
+            if !session.is_loaded() || self.metrics.lock().last_used != unused_since {
+                return false;
+            }
+            session.hibernate();
+            self.record(session);
+            true
+        })
+        .unwrap_or(false)
     }
 }
 

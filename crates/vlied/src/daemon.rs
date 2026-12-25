@@ -10,6 +10,8 @@ mod check;
 mod host;
 mod launch;
 mod pipes;
+mod pressure;
+mod reclaim;
 mod session;
 mod worker;
 
@@ -40,6 +42,9 @@ const PENDING_CONNECTION: Duration = Duration::from_millis(20);
 /// as a full file table or a startup lock another process holds.
 const RETRY: Duration = Duration::from_secs(1);
 
+/// How often the daemon looks for memory to reclaim.
+const RECLAIM: Duration = Duration::from_secs(5);
+
 /// The threads that carry the clients' streams. Commands run in processes and
 /// sessions on threads of their own, so two are plenty.
 const TRANSPORT_THREADS: usize = 2;
@@ -63,11 +68,22 @@ pub(crate) fn serve(log_notice: Option<String>, foreground: bool) -> i32 {
 
 fn serve_until_idle(log_notice: Option<String>, foreground: bool) -> std::io::Result<()> {
     let endpoint = vlie::daemon::endpoint()?;
+    let mut config = vlie_project::user_config::load().unwrap_or_else(|e| {
+        tracing::warn!(target: DAEMON_TARGET, "ignoring the user configuration: {e}");
+        UserConfig::default()
+    });
     let (idle, warning) = idle_time(
         std::env::var_os(IDLE_VAR).as_deref(),
-        vlie_project::user_config::load(),
+        config.daemon.idle_timeout_secs,
     );
-    if let Some(warning) = warning {
+    let memory_warning = config.daemon.override_max_memory_mb(
+        std::env::var_os(vlie_project::user_config::MAX_MEMORY_VAR).as_deref(),
+    );
+    let budget = reclaim::budget(
+        config.daemon.max_memory_mb,
+        vlie_common::memory::physical_memory(),
+    );
+    for warning in warning.into_iter().chain(memory_warning) {
         tracing::warn!(target: DAEMON_TARGET, "{warning}");
     }
     let host = Arc::new(DaemonHost::of_this_process(log_notice));
@@ -107,6 +123,8 @@ fn serve_until_idle(log_notice: Option<String>, foreground: bool) -> std::io::Re
             idle_secs = idle.as_secs(),
             "started"
         );
+        pressure::watch(host.pressed.clone());
+        tokio::spawn(reclaim::run(Arc::clone(&host), budget, RECLAIM));
         let reason = accept_calls(&endpoint, listener, idle, &host, signal).await;
         tracing::info!(target: DAEMON_TARGET, "stopped, as {reason}");
         Ok(())
@@ -153,12 +171,9 @@ fn detach() {
     }
 }
 
-/// The idle time the environment `variable` or else the user configuration
-/// sets, with what to report about a value that sets none.
-fn idle_time(
-    variable: Option<&OsStr>,
-    config: Result<UserConfig, vlie_project::ConfigError>,
-) -> (Duration, Option<String>) {
+/// The idle time the environment `variable` or else the user configuration's
+/// `configured` sets, with what to report about a value that sets none.
+fn idle_time(variable: Option<&OsStr>, configured: Option<u64>) -> (Duration, Option<String>) {
     let mut warning = None;
     if let Some(value) = variable.filter(|value| !value.is_empty()) {
         match value.to_str().and_then(|value| value.trim().parse().ok()) {
@@ -170,19 +185,12 @@ fn idle_time(
             }
         }
     }
-    match config {
-        Ok(config) => {
-            let idle = config.daemon.idle_timeout_secs;
-            (idle.map_or(DEFAULT_IDLE, Duration::from_secs), warning)
-        }
-        Err(e) => (
-            DEFAULT_IDLE,
-            Some(format!("ignoring the user configuration: {e}")),
-        ),
-    }
+    let idle = configured.map_or(DEFAULT_IDLE, Duration::from_secs);
+    (idle, warning)
 }
 
-/// Serves every client that connects, until none has been for `idle`.
+/// Serves every client that connects, until none has been for `idle`, or
+/// none is at all once the system warns of memory pressure.
 async fn accept_calls(
     endpoint: &Endpoint,
     listener: Listener,
@@ -204,17 +212,21 @@ async fn accept_calls(
     let mut retry = Duration::ZERO;
     let mut flushing = None;
     let mut flushed = false;
+    let mut pressure = host.pressed.subscribe();
     loop {
         let stopping = *host.stopping.borrow();
+        let pressed = *pressure.borrow_and_update();
         if stopping && clients.is_empty() && !flushed && flushing.is_none() {
             flushing = Some(tokio::task::spawn_blocking(vlie_stubs::drain_stub_cache));
         }
-        let left = if stopping {
+        let left = if stopping || pressed {
             retry
         } else {
             idle.saturating_sub(idle_since.elapsed()).max(retry)
         };
         tokio::select! {
+            // Wakes the loop, which then sees the warning.
+            Ok(()) = pressure.changed(), if !pressed => {},
             () = &mut signal, if !stopping => {
                 host.stopping.send_replace(true);
             },
@@ -247,7 +259,13 @@ async fn accept_calls(
             }
             () = tokio::time::sleep(left), if clients.is_empty() && (!stopping || flushed) => {
                 match retire(endpoint, listener, stopping).await {
-                    Retired::Yes => return if stopping { "shutdown was requested" } else { "no client is connected" },
+                    Retired::Yes => return if stopping {
+                        "shutdown was requested"
+                    } else if pressed {
+                        "the system reports memory pressure"
+                    } else {
+                        "no client is connected"
+                    },
                     Retired::Client(kept, incoming) => {
                         listener = kept;
                         clients.spawn(answer(*incoming, Arc::clone(host)));
@@ -351,15 +369,43 @@ async fn answer(incoming: Incoming, host: Arc<DaemonHost>) -> Served {
 mod tests {
     use super::*;
 
+    /// A warning from any platform's source ends a daemon with no client,
+    /// long before its idle time.
+    #[test]
+    fn a_warned_daemon_with_no_client_exits() {
+        // A socket's path is short, and so is this one, with every ancestor
+        // of it trusted.
+        #[cfg(unix)]
+        let dir = {
+            use std::os::unix::fs::PermissionsExt as _;
+            tempfile::Builder::new()
+                .permissions(std::fs::Permissions::from_mode(0o700))
+                .tempdir_in(std::path::Path::new("/tmp").canonicalize().unwrap())
+                .unwrap()
+        };
+        #[cfg(not(unix))]
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = Endpoint::in_directory("test", dir.path()).unwrap();
+        endpoint.create_run_dir().unwrap();
+        let host = Arc::new(DaemonHost::of_this_process(None));
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let why = runtime.block_on(async {
+            let listener = endpoint.bind().unwrap();
+            host.pressed.send_replace(true);
+            let idle = Duration::from_secs(3600);
+            let signal = None::<std::future::Ready<()>>;
+            accept_calls(&endpoint, listener, idle, &host, signal).await
+        });
+        assert_eq!(why, "the system reports memory pressure");
+    }
+
     /// The environment outranks the user configuration, and a value that is
     /// no number is reported rather than taken for zero.
     #[test]
     fn the_idle_time_comes_from_the_environment_then_the_user_configuration() {
-        let set = |secs| {
-            let mut config = UserConfig::default();
-            config.daemon.idle_timeout_secs = secs;
-            config
-        };
         for (variable, config, secs, warned) in [
             (None, None, 600, false),
             (None, Some(30), 30, false),
@@ -369,7 +415,7 @@ mod tests {
             (Some("ten"), Some(30), 30, true),
             (Some("-1"), None, 600, true),
         ] {
-            let (idle, warning) = idle_time(variable.map(OsStr::new), Ok(set(config)));
+            let (idle, warning) = idle_time(variable.map(OsStr::new), config);
             let case = format!("{variable:?} over {config:?}");
             assert_eq!(idle, Duration::from_secs(secs), "{case}");
             assert_eq!(warning.is_some(), warned, "{case}: {warning:?}");

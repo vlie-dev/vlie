@@ -157,7 +157,13 @@ fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> 
             "{}\t{}\t{}\t{} files\t{} bytes",
             session.root,
             kind,
-            if session.busy { "busy" } else { "idle" },
+            if session.hibernated {
+                "hibernated"
+            } else if session.busy {
+                "busy"
+            } else {
+                "idle"
+            },
             files,
             memory
         )?;

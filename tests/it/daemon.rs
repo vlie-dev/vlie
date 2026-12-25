@@ -14,6 +14,7 @@ use self::process::{is_running, kill};
 
 mod ends;
 mod management;
+mod memory;
 mod parity;
 pub(crate) mod process;
 
@@ -61,11 +62,27 @@ impl Home {
             .env("VLIE_LOG", LOG_FILTER)
             .env_remove("VLIE_NO_DAEMON")
             .env_remove("VLIE_DAEMON_ADDR")
-            .env_remove("VLIE_DAEMON_IDLE_SECS");
+            .env_remove("VLIE_DAEMON_IDLE_SECS")
+            .env_remove("VLIE_DAEMON_MAX_MEMORY_MB")
+            // A loaded machine's own memory pressure must not end a test's
+            // daemon, so the file it watches is one only a test writes.
+            .env("VLIE_DAEMON_PRESSURE_FILE", self.pressure_file());
         if let Some(secs) = self.idle_secs {
             program.env("VLIE_DAEMON_IDLE_SECS", secs);
         }
         program
+    }
+
+    /// The simulated source of memory pressure, which Linux daemons watch.
+    fn pressure_file(&self) -> PathBuf {
+        self.dir.path().join("pressure")
+    }
+
+    /// Write `text` as the user's configuration.
+    fn configure(&self, text: &str) {
+        let config = self.dir.path().join("config/vlie");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::write(config.join("config.toml"), text).unwrap();
     }
 
     /// Where the daemon keeps its files, once a command wanted one.
@@ -268,13 +285,7 @@ fn a_run_without_the_daemon_starts_none() {
 #[test]
 fn an_idle_daemon_leaves_and_a_connected_client_keeps_it() {
     let home = Home::idle_after(None);
-    let config = home.dir.path().join("config/vlie");
-    std::fs::create_dir_all(&config).unwrap();
-    std::fs::write(
-        config.join("config.toml"),
-        "[daemon]\nidle_timeout_secs = 1\n",
-    )
-    .unwrap();
+    home.configure("[daemon]\nidle_timeout_secs = 1\n");
 
     let mut held = hold(home.vlie(), "daemon fmt --stdin");
     let daemon = home.only_daemon();

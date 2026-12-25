@@ -36,7 +36,7 @@ impl Session {
     /// about the environment's filter, which is the client's environment too.
     pub(super) fn start(
         log_notice: Option<&str>,
-        roots: super::host::LspRoots,
+        link: std::sync::Arc<vlie_lsp::HostLink>,
     ) -> io::Result<Running> {
         let (input, session_input) = tokio::io::duplex(CHUNK);
         let (session_output, output) = tokio::io::duplex(CHUNK);
@@ -58,7 +58,7 @@ impl Session {
                     &scope,
                     log_notice.as_deref(),
                     stopped,
-                    roots,
+                    link,
                 );
                 // The connection may be gone, and the session with it.
                 drop(ended.send(outcome));
@@ -98,7 +98,7 @@ fn run(
     scope: &Scope,
     log_notice: Option<&str>,
     stopped: oneshot::Receiver<()>,
-    roots: super::host::LspRoots,
+    link: std::sync::Arc<vlie_lsp::HostLink>,
 ) -> Outcome {
     let entered = scope.context().enter();
     let mut stderr = vlie_lsp::logging::Stderr;
@@ -118,7 +118,7 @@ fn run(
             async {
                 drop(stopped.await);
             },
-            |state| state.report_roots(roots),
+            |state| state.join_host(link),
         )
     }));
     let outcome = match served {

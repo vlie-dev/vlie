@@ -8,6 +8,7 @@ states:
     REQ-0722,
     REQ-0676,
     REQ-0764,
+    REQ-0765,
     REQ-0664,
     REQ-0760,
     REQ-0761,
@@ -37,11 +38,11 @@ states:
 The daemon is one `vlied` process per user and build. It runs the calls
 of every `vlie` client of that user and build. This specification covers
 explicit and automatic startup, explicit and idle shutdown, the lock
-that orders the two, how commands and language server sessions pass
-through it, and the local channel beneath. The commands themselves and
-the client's other duties are in
-[SPC-0750](SPC-0750-cli-command-surface.md). The language server is in
-[SPC-0260](SPC-0260-lsp-server.md).
+that orders the two, the memory budget and exit under memory pressure,
+how commands and language server sessions pass through it, and the local
+channel beneath. The commands themselves and the client's other duties
+are in [SPC-0750](SPC-0750-cli-command-surface.md). The language server
+is in [SPC-0260](SPC-0260-lsp-server.md).
 
 The daemon retains a `WorkspaceSession` for each canonical workspace
 root it checks. Each session has its own Salsa database, VFS, project
@@ -156,6 +157,69 @@ another daemon's is in its place, and exits `0`. A client that connects
 after the last look finds the endpoint unserved, waits for the lock, and
 starts a daemon.
 
+## Memory
+
+The daemon keeps its resident memory within a budget by degrading idle
+command sessions. The budget, in MiB, is the first of:
+
+1. `VLIE_DAEMON_MAX_MEMORY_MB` in the daemon's environment.
+2. `max_memory_mb` in the `[daemon]` table of the user configuration.
+3. Half of the machine's physical memory.
+
+`0` turns the budget off. The daemon reads both values once, when it
+starts. A variable that isn't a whole number is logged and ignored, and
+an empty one says nothing. For each session the daemon keeps an estimate
+of its memory, Salsa's lower bound of the retained memo bytes, taken
+between calls.
+
+Every five seconds the daemon reclaims memory. It orders the sessions by
+when each was last used and takes the least recently used first. It
+leaves a session that a call holds, or that a call used after the daemon
+ordered them. A command session goes through these states:
+
+- **Swept**, five minutes after its last call, or over the budget. Every
+  bounded query drops to one memo, the database is swept, the capacities
+  return, and the free pages are purged, as in a language server's soft
+  flush ([SPC-0260](SPC-0260-lsp-server.md)).
+- **Hibernated**, ten minutes after its last call, or over the budget
+  once the sweeps weren't enough. The session drops its database and its
+  source watcher. It keeps its root and what it recorded of the project
+  model and configuration. Its next call is a cold load from disk, the
+  workspace store and the stub cache, and answers as any first call.
+
+The decoded stubs of a library archive that nothing has read for fifteen
+minutes leave the stub memo. Over the budget the daemon sweeps the
+sessions one at a time until resident memory is within it, then
+hibernates them one at a time. If memory is still past the budget, no
+session holds a database and no language server session is connected,
+every archive leaves the memo
+([SPC-0170](SPC-0170-stub-disk-cache-and-reparse.md)).
+
+A language server session always has its client, so it is never
+hibernated. When the sweeps aren't enough, the daemon asks each to flush
+its memos, once until resident memory is within the budget again. The
+session does so on its main loop. While it has yet to join, or work of
+its own would be cancelled, the request stays pending and the daemon
+repeats it at each reclaim.
+
+### Memory pressure
+
+On Linux and macOS, a warning of memory pressure from the operating
+system ends the daemon (`REQ-0765`). With no client connected, it exits
+as when idle. Otherwise it serves what is connected to its end, and
+exits at the first moment no client is connected. Until then it
+hibernates every session no call holds. A call that arrives meanwhile is
+served.
+
+- **Linux.** The daemon reads the `some` stall total of
+  `/proc/pressure/memory` every two seconds. A tenth of the time since
+  the last reading spent stalled is a warning. A kernel without pressure
+  stall information gives none. `VLIE_DAEMON_PRESSURE_FILE` in the
+  daemon's environment names another file of that format.
+- **macOS.** A `DISPATCH_SOURCE_TYPE_MEMORYPRESSURE` source reports the
+  warning and critical levels.
+- **Windows.** The budget applies, and no warning is watched.
+
 ## Calls
 
 One connection carries one call. The client sends a request whose method
@@ -221,27 +285,28 @@ A launch mismatch also uses a worker with the client's engine,
 environment, directory and umask (`REQ-0768`). Resource limits and
 scheduling priority are the daemon's.
 
-A session reuses valid Salsa inputs and memos until it is evicted or the
-daemon ends. Before a warm call it verifies every known file using the
-VFS scanner's stamp and decoded-content comparison and applies validated
-disk changes. The scanner walks source names using the roots and filters
-discovery recorded, checking omitted copies against their recorded
-content identities. The session runs full discovery when membership or
-content changes, reusing validated VFS hashes during copy detection
-(`SPC-0140`, `REQ-0766`). Changes to the project model, source-root
-location, captured compilation record, configuration, trust, classpath
-content fingerprints, or extension lock invalidate the bootstrap.
-Classpath fingerprints include directories of classes, archives (even
-replacements with equal size and modification time), processor paths,
-captured generated classes, and missing entries that may arrive later.
-The session keeps the fingerprints the bootstrap used before reading
-class metadata. `--jobs` selects the worker count and memo capacities
-for each call, and `--min-severity` updates the diagnostics
-configuration input. Neither discards the session. The extension loader
-checks trust before each warm call, rereads permitted manifests, entry
-scripts and their configuration files, and updates only changed inputs
-(`REQ-0664`, `REQ-0792`, `SPC-0330`). The native watcher can drop events
-or fail to start without invalidating the synchronous freshness check.
+A session reuses valid Salsa inputs and memos until it is hibernated or
+evicted, or the daemon ends. Before a warm call it verifies every known
+file using the VFS scanner's stamp and decoded-content comparison and
+applies validated disk changes. The scanner walks source names using the
+roots and filters discovery recorded, checking omitted copies against
+their recorded content identities. The session runs full discovery when
+membership or content changes, reusing validated VFS hashes during copy
+detection (`SPC-0140`, `REQ-0766`). Changes to the project model,
+source-root location, captured compilation record, configuration, trust,
+classpath content fingerprints, or extension lock invalidate the
+bootstrap. Classpath fingerprints include directories of classes,
+archives (even replacements with equal size and modification time),
+processor paths, captured generated classes, and missing entries that
+may arrive later. The session keeps the fingerprints the bootstrap used
+before reading class metadata. `--jobs` selects the worker count and
+memo capacities for each call, and `--min-severity` updates the
+diagnostics configuration input. Neither discards the session. The
+extension loader checks trust before each warm call, rereads permitted
+manifests, entry scripts and their configuration files, and updates only
+changed inputs (`REQ-0664`, `REQ-0792`, `SPC-0330`). The native watcher
+can drop events or fail to start without invalidating the synchronous
+freshness check.
 
 The call boundary catches unwinds under the session lock, discards the
 affected workspace's state and reports exit `2` for an internal failure.
@@ -305,11 +370,13 @@ The authenticated local channel accepts a `daemon` request with a typed
 control payload and a single response. The host reports process ID,
 uptime, RSS, decoded stub memo entry count, connected client count, and
 workspace sessions. Each retained command session reports its canonical
-root, kind, whether the session lock is held, and its last measured file
-count and lower bound of retained memo bytes. In-process LSP sessions
-publish their initialized workspace roots while the editor session
-lives, with kind LSP and an active state. Unmeasured metrics are
-unavailable. Inspection does not wait for an active session lock.
+root, kind, whether the session lock is held or the session is
+hibernated, and its last measured file count and lower bound of retained
+memo bytes. A hibernated session has neither measure. In-process LSP
+sessions publish their initialized workspace roots while the editor
+session lives, with kind LSP and an active state, and their memo bytes
+once they have measured them. Unmeasured metrics are unavailable.
+Inspection does not wait for an active session lock.
 
 Eviction clears the canonical root under its session lock and removes
 the map entry when no other callers hold it. Queued calls use the same

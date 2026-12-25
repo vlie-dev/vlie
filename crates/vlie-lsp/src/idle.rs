@@ -13,6 +13,7 @@
 //! whether a document is open. The loop also releases mapped workspace
 //! pages under pressure between requests, without cancelling work.
 
+mod flush;
 mod mapped_pages;
 
 use std::ops::ControlFlow;
@@ -30,6 +31,9 @@ use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
 
+pub(crate) use self::flush::flush;
+pub use self::flush::flush_memos;
+use self::flush::set_capacities;
 use self::mapped_pages::{FailedRelease, release_open_store_pages};
 
 /// How many `didChange` notifications pass between two sweeps.
@@ -230,18 +234,6 @@ pub(crate) fn edited(state: &mut ServerState) {
     }
 }
 
-/// Size every LRU-bounded query the server runs for `budget`, with the
-/// user's diet-tree cap `diet_trees` over the budget's, because it is the
-/// user's memory bound for closed files (REQ-9897). A flush lowers the diet
-/// trees with everything else, so it passes no cap.
-fn set_capacities(db: &mut VlieDatabase, budget: MemoBudget, diet_trees: Option<usize>) {
-    vlie_analysis::set_memo_capacity(db, budget);
-    vlie_service::set_memo_capacity(db, budget);
-    if let Some(trees) = diet_trees.filter(|_| budget != MemoBudget::Flush) {
-        vlie_parser::queries::set_diet_capacity(db, trees);
-    }
-}
-
 /// Whether an idle action would cancel work or be undone at once: a
 /// snapshot is outstanding, or indexing, a usage collection or a build sync
 /// runs, the first two of which take snapshots again and the last of which
@@ -273,6 +265,7 @@ pub(crate) fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
         }
         Action::Measure => {
             let usage = vlie_salsa::memo_usage(&mut state.db);
+            state.publish_memo_bytes(usage.bytes);
             if usage.structs > STRUCT_CEILING || usage.memos > MEMO_CEILING {
                 tracing::info!(
                     structs = usage.structs,
@@ -308,21 +301,6 @@ pub(crate) fn tick(state: &mut ServerState, now: Instant) -> Option<Action> {
         state.idle.parked.store(true, Ordering::Release);
     }
     Some(action)
-}
-
-/// The soft flush: every LRU-bounded query keeps one memo, then gets its
-/// capacity back, and the allocator returns the freed pages (REQ-4016).
-/// Capacity 1 is the floor, because Salsa reads 0 as unbounded.
-///
-/// The stub cache isn't flushed here: its writer thread commits each stub
-/// as it is queued, and flushing would only wait, up to two seconds, for
-/// another process's write lock, while a request waits on the main loop.
-/// The server flushes it once, at exit.
-pub(crate) fn flush(state: &mut ServerState) {
-    set_capacities(&mut state.db, MemoBudget::Flush, None);
-    state.db.gc_sweep();
-    set_capacities(&mut state.db, state.idle.budget, state.idle.diet_trees);
-    vlie_common::memory::purge();
 }
 
 /// Replace the database with one built from its inputs, which drops the
@@ -377,6 +355,7 @@ pub fn register(router: &mut Router<ServerState>) {
         tick(state, now);
         ControlFlow::Continue(())
     });
+    crate::host_link::register(router);
 }
 
 #[cfg(test)]
