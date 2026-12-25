@@ -214,7 +214,13 @@ mod tests {
     #[test]
     fn the_sampler_reads_its_own_process_tree() {
         let sampler = Sampler::start(std::process::id());
-        std::thread::sleep(Duration::from_millis(350));
+        // A loaded machine can delay the sampler by any amount, so wait for
+        // the readings themselves; the test runner's time limit bounds this.
+        while sampler.samples().len() < 2 {
+            let running = sampler.thread.as_ref().is_some_and(|t| !t.is_finished());
+            assert!(running, "the sampler thread ended early");
+            std::thread::sleep(Duration::from_millis(10));
+        }
         let samples = sampler.stop();
         assert!(samples.len() >= 2, "{} samples", samples.len());
         assert!(samples.iter().all(|s| s.resident > 0));
