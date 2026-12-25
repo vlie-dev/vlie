@@ -133,7 +133,7 @@ const DAEMON_POLL: std::time::Duration = std::time::Duration::from_millis(500);
 ///
 /// # Errors
 ///
-/// Fails when the waiting thread can't start.
+/// Fails when the waiting thread or Windows console handler cannot be installed.
 pub fn follow_client(handoff: &Handoff, survives_interrupt: bool) -> std::io::Result<()> {
     #[cfg(windows)]
     return console::follow_client(handoff, survives_interrupt);

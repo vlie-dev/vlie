@@ -242,6 +242,16 @@ pub fn client_interrupted() -> bool {
     INTERRUPTED.load(Ordering::SeqCst)
 }
 
+/// Ends an engine on a console interrupt without running process-exit
+/// cleanup while another thread may be blocked in a synchronous pipe read.
+unsafe extern "system" fn end_on_interrupt(event: u32) -> i32 {
+    if event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT {
+        return 0;
+    }
+    end(INTERRUPTED_EXIT);
+    1
+}
+
 /// In the engine, waits on a thread of its own for the client named by
 /// `handoff` to end or to report an interrupt. A handoff naming no client
 /// does nothing.
@@ -253,7 +263,7 @@ pub fn client_interrupted() -> bool {
 ///
 /// # Errors
 ///
-/// Fails when the waiting thread can't start.
+/// Fails when the console handler or waiting thread cannot be installed.
 pub fn follow_client(handoff: &Handoff, survives_interrupt: bool) -> io::Result<()> {
     let (Some(client), Some(event)) = (handoff.client_process, handoff.interrupt_event) else {
         return Ok(());
@@ -266,15 +276,23 @@ pub fn follow_client(handoff: &Handoff, survives_interrupt: bool) -> io::Result<
         // default processing.
         unsafe { SetConsoleCtrlHandler(None, 0) };
     }
+    if !survives_interrupt {
+        // The default console handler calls ExitProcess, which can deadlock
+        // during cleanup with another thread blocked in synchronous I/O.
+        // SAFETY: the handler is a static function valid on any thread.
+        if unsafe { SetConsoleCtrlHandler(Some(end_on_interrupt), 1) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+    }
     std::thread::Builder::new()
         .name("client".to_owned())
         .spawn(move || wait_on_client(client, event, survives_interrupt, worker))?;
     Ok(())
 }
 
-/// Ends this process as a kill would: the client that started it is what its
-/// run was for.
-fn end(exit_code: i32) {
+/// Terminates this process with the given exit code, canceling pending I/O
+/// without running process-exit cleanup on threads blocked in that I/O.
+pub fn end(exit_code: i32) {
     // SAFETY: the pseudo handle of this process is always valid.
     unsafe { TerminateProcess(GetCurrentProcess(), exit_code.cast_unsigned()) };
 }

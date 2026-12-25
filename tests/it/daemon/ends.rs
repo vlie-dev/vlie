@@ -7,6 +7,7 @@
 use std::io::Read as _;
 use std::path::Path;
 use std::process::{Child, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
 
 use super::parity::write_build;
 use super::process::{children, descendants, interrupt, interruptible, is_running, kill};
@@ -22,13 +23,28 @@ fn watch(home: &Home, project: &Path) -> Child {
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let stderr = watch.stderr.as_mut().unwrap();
-    let mut seen = Vec::new();
-    while !seen.ends_with(b"Ctrl+C to stop.\n") {
-        let mut byte = [0];
-        assert_eq!(stderr.read(&mut byte).unwrap(), 1, "the watch ended");
-        seen.push(byte[0]);
-    }
+    let mut stderr = watch.stderr.take().unwrap();
+    let (ready, started) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let mut seen = Vec::new();
+        while !seen.ends_with(b"Ctrl+C to stop.\n") {
+            let mut byte = [0];
+            if stderr.read(&mut byte).ok() != Some(1) {
+                break;
+            }
+            seen.push(byte[0]);
+        }
+        let _ = ready.send((stderr, seen));
+    });
+    let Ok((stderr, seen)) = started.recv_timeout(Duration::from_secs(30)) else {
+        let _ = watch.kill();
+        panic!("daemon watch: did not start");
+    };
+    watch.stderr = Some(stderr);
+    assert!(
+        seen.ends_with(b"Ctrl+C to stop.\n"),
+        "the watch ended: {seen:?}"
+    );
     let seen = String::from_utf8_lossy(&seen);
     assert!(!seen.contains("without the daemon"), "{seen}");
     watch
@@ -77,6 +93,24 @@ fn assert_interrupted(status: ExitStatus, case: &str) {
     assert!(interrupted, "{case}: {status}");
 }
 
+/// Wait without closing stdin: the command must end by interrupt even if
+/// its producer is still writing or waiting to write.
+fn wait_for_exit(child: &mut Child, engines: &[u32], case: &str) -> ExitStatus {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Some(status) = child.try_wait().unwrap()
+            && engines.iter().all(|&process| !is_running(process))
+        {
+            return status;
+        }
+        if Instant::now() >= deadline {
+            let _ = child.kill();
+            panic!("{case}: client or engine did not exit after Ctrl+C");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 /// Ctrl+C reaches a command in the daemon and ends the client as it ends a
 /// run without one: by the signal, or with exit 0 for a watch (REQ-8265).
 #[test]
@@ -84,19 +118,29 @@ fn an_interrupt_ends_a_call_as_it_ends_a_run_without_the_daemon() {
     let (home, project) = (Home::new(), project());
     let mut alone = home.vlie();
     alone.arg("--no-daemon");
-    for mut vlie in [home.vlie(), alone] {
+    for (with_daemon, case, mut vlie) in [
+        (true, "daemon fmt --stdin", home.vlie()),
+        (false, "standalone fmt --stdin", alone),
+    ] {
         interruptible(&mut vlie);
-        let case = format!("{vlie:?}");
-        let mut held = hold(vlie);
+        let mut held = hold(vlie, case);
+        let processes = if with_daemon {
+            children(home.only_daemon())
+        } else {
+            children(held.id())
+        };
+        eprintln!("interrupting {case}");
         interrupt(held.id());
-        assert_interrupted(held.wait().unwrap(), &case);
+        // Keep the producer open until the engine is gone too.
+        assert_interrupted(wait_for_exit(&mut held, &processes, case), case);
     }
     let mut watch = watch(&home, project.path());
+    eprintln!("interrupting daemon watch");
     interrupt(watch.id());
-    let status = watch.wait().unwrap();
+    let status = wait_for_exit(&mut watch, &[], "daemon watch");
     assert_eq!(status.code(), Some(0), "{status}");
     let daemon = home.only_daemon();
-    eventually("no command outlives its client", || {
+    eventually("daemon watch: no command outlives its client", || {
         children(daemon).is_empty()
     });
     assert_eq!(home.answered(), 2, "{}", home.log());
@@ -266,7 +310,6 @@ fn a_call_that_never_started_keeps_its_input() {
 /// a different workspace must keep answering with its warm database.
 #[test]
 fn an_interrupt_ends_running_and_queued_daemon_checks() {
-    use std::time::{Duration, Instant};
     let (home, root, other) = (Home::new(), project(), project());
     super::assert_checked(&super::check(home.vlie(), root.path()));
     super::assert_checked(&super::check(home.vlie(), other.path()));
