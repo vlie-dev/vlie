@@ -15,9 +15,9 @@ revised: 2026-12-25
 - tests: [crates/vlie-lsp/tests/it/conformance.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/server/tests.rs,
-  crates/vlie-lsp/tests/it/window.rs, tests/it/engine.rs,
-  tests/it/daemon/management.rs, tests/it/lsp_process.rs,
-  tools/test-editor-protocol.py]
+  crates/vlie-lsp/tests/it/window.rs, crates/vlied/tests/it/main.rs,
+  tests/it/engine.rs, tests/it/daemon/management.rs,
+  tests/it/lsp_process.rs, tools/test-editor-protocol.py]
 
 The server MUST advertise an integer editor protocol version and the
 names of supported custom requests, notifications, commands, settings,
