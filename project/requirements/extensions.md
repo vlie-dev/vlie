@@ -355,9 +355,10 @@ features in addition to querying existing analysis results.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-25
 - verification: static
-- tests: [crates/vlie-script/tests/it/api.rs,
+- tests: [crates/vlie-script/src/api/mod.rs,
+  crates/vlie-script/tests/it/api.rs,
   crates/vlie-script/tests/it/arguments.rs]
 
 Every part of the script API MUST carry an explicit stability level that

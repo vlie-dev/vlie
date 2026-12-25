@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-5869,
@@ -83,6 +83,7 @@ states:
     REQ-0792,
     REQ-0793,
     REQ-0795,
+    REQ-6231,
   ]
 ---
 
@@ -451,10 +452,15 @@ end the run with an error, and so does a packaged script that binds
 #### Script API and stability
 
 `vlie_ext_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host calls
-apart from the extension API. `vlie_script::HOST_CALLS` lists each call
-with its stability, `stable` or `experimental`, and
-`vlie_script::reference` prints the table (`REQ-0795`). The MCP resource
-`vlie://api` serves that text.
+apart from the extension API. Each binding and value type of
+`vlie_script` is declared beside its Rust code with its names,
+parameter, field and return types, descriptions, errors, limits,
+stability and an example. The host takes a call's stability from that
+declaration (`REQ-0795`), and `api`, the hints of errors, the MCP
+resource `vlie://api` and the published reference,
+`crates/vlie-script/reference.md`, are made from the same declarations.
+Tests hold each declaration to the signature of its binding, run every
+example and check the reference file.
 
 - A manifest without `script_api` admits the stable calls.
 - A `script_api` range that holds the current version also admits the
@@ -472,7 +478,59 @@ admit fails at that call, and the message names `script_api`.
 | `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                               |
 | file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes` |
 | declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                        |
-| global      | experimental: `rename_preview(declaration, new_name)`, which applies nothing                                    |
+| global      | `api`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                             |
+
+`ws` is a second name of `workspace`.
+
+#### Exploring the API
+
+`api` describes the script API in levels and returns dictionaries and
+lists that the script can filter (`REQ-6231`):
+
+| Call                                                  | Returns                                                                                                                              | Most characters |
+| ----------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------- |
+| `api()`                                               | The areas and the value types, one line each                                                                                         | 2,000           |
+| `api("workspace")`, `api("ws")`, `api(ws)`            | An area's `fields` with their types and `methods` with signatures and one line                                                       | 6,000           |
+| `api("MethodDecl")`, `api(value)`                     | A type's fields and methods; a value answers for its own type                                                                        | 3,000           |
+| `api("ws.find")`, `api("MethodDecl.params")`          | One member: parameters with types and defaults, return type, errors, limits, stability, the `vlie_eval` modes that allow it, example | 3,000           |
+| `api("scripts")`, `api("scripts.deprecated-callers")` | The packaged scripts, and one script's arguments                                                                                     | 6,000           |
+| `api("scripts.<script>.<argument>")`                  | One argument: its `arg` type, the type of its value, default, values and the argument after it                                       | 3,000           |
+| `api(search = "callers")`                             | The types, members and scripts whose name or description holds the word, whatever its case                                           | 6,000           |
+
+A type expression such as `list[MethodDecl]`, `Location | None` or
+`Page[Call]` is a name `api` accepts, so every type a declaration writes
+leads to its own entry. A string given to `api` is read as a name, so
+`api("str")` describes strings. Any other value is described by its
+type: `api(None)` gives `None`, and a list or a page says what it holds,
+as `list[file]` or `Page[MethodDecl]`. A signature marks the parameters
+given by position alone with `/` and those given by name alone with `*`.
+A declaration is described by the form of the data model it has:
+`ClassDecl`, `MethodDecl`, `ConstructorDecl`, `FieldDecl`,
+`PropertyDecl`, `FunctionDecl`, `EnumConstantDecl`, `ParamDecl`,
+`TypeParamDecl`, `AnnotationDecl`, `ImportDecl`, or `LocalDecl` for one
+inside a body.
+
+The bounds hold for the JSON a result writes. A list that would pass its
+bound is continued by name: `scripts` gives `next` as `scripts:<n>`, a
+script's entry gives the first argument it leaves out, each argument
+gives the one after it, and an argument with many values gives `more`. A
+search says how many matches it leaves out.
+
+`api("scripts")` lists the scripts the caller may run, so a workspace's
+own appear once the workspace is trusted (`REQ-0792`). The list is made
+from the manifests, the first time `api` needs it, and reads no entry
+file, so it can name a script whose entry is missing; running it says
+why. A script that names `api` first runs with no workspace loaded. It
+answers there unless it reads the workspace, so exploring needs no sync,
+trust or load, reads no source file and uses the default budgets. At its
+first read the run ends, and the script runs again over the loaded
+workspace.
+
+A misuse of the API names the call that explains it. An unknown name
+given to `api` gives the closest one. An unknown attribute gives the
+closest member, with each type it could belong to. An argument a call
+refuses adds `see api("file.diagnostics")`, naming the call of the
+object that refused it.
 
 A class and its members carry the fields of the plugin API's `cls`
 (`ClassDecl` and its member declarations), and for a declaration also

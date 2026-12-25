@@ -8,20 +8,24 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use smol_str::SmolStr;
 use starlark::PrintHandler;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
 use starlark::values::Value;
+use vlie_common::FileId;
+use vlie_salsa::VlieDatabase;
 use vlie_starlark::args::{ArgSchema, ArgValues};
 use vlie_starlark::{Budget, PluginFailure, Stability, sandbox};
 
+use crate::api;
 use crate::arguments::{self, Arguments};
 use crate::diagnostic;
 use crate::error::ScriptError;
 use crate::limits::{Limits, MAX_LOG_BYTES};
 use crate::render::render;
-use crate::run::{Run, Stop};
-use crate::snapshot::Snapshot;
+use crate::run::{Host, Run, Stop};
+use crate::snapshot::{Analysis, Fixes, PackagedScripts, Snapshot};
 use crate::top_level::{ARGS, MAIN, TopLevel};
 use crate::watch::watched;
 use crate::workspace::{self, WorkspaceValue};
@@ -149,11 +153,13 @@ pub fn run(
     cancelled: &AtomicBool,
     snapshots: &mut dyn FnMut() -> Snapshot,
 ) -> RunOutput {
-    match attempt(invocation, cancelled, snapshots()) {
+    let mut once = || attempt(invocation, cancelled, snapshots(), false);
+    match once() {
         Attempt::Done(output) => output,
-        Attempt::Changed => match attempt(invocation, cancelled, snapshots()) {
+        // Only a run with no workspace ends for want of one.
+        Attempt::NeedsWorkspace | Attempt::Changed => match once() {
             Attempt::Done(output) => output,
-            Attempt::Changed => RunOutput {
+            Attempt::NeedsWorkspace | Attempt::Changed => RunOutput {
                 log: String::new(),
                 result: Err(ScriptError::ChangedTwice),
             },
@@ -161,14 +167,64 @@ pub fn run(
     }
 }
 
+/// Runs a script that explores the API with no workspace loaded, so `api`
+/// answers where there is none to sync, trust or read.
+///
+/// Returns `None` for a script that doesn't name `api` and for one that
+/// reads the workspace, which the caller then loads and runs with [`run`].
+///
+/// # Panics
+///
+/// As [`run`] does.
+pub fn run_without_workspace(
+    invocation: Invocation<'_>,
+    cancelled: &AtomicBool,
+    scripts: PackagedScripts,
+) -> Option<RunOutput> {
+    if !invocation.script.source.contains("api") {
+        return None;
+    }
+    let snapshot = Snapshot {
+        db: VlieDatabase::default(),
+        root: SmolStr::default(),
+        analysis: Arc::new(NoAnalysis),
+        scripts,
+    };
+    match attempt(invocation, cancelled, snapshot, true) {
+        Attempt::Done(output) => Some(output),
+        Attempt::NeedsWorkspace | Attempt::Changed => None,
+    }
+}
+
+/// The analysis of no workspace, which no run asks.
+struct NoAnalysis;
+
+impl Analysis for NoAnalysis {
+    fn diagnostics(
+        &self,
+        _: &VlieDatabase,
+        _: &[FileId],
+        _: Fixes,
+    ) -> Option<Vec<serde_json::Value>> {
+        None
+    }
+}
+
 enum Attempt {
     Done(RunOutput),
     Changed,
+    NeedsWorkspace,
 }
 
-fn attempt(invocation: Invocation<'_>, cancelled: &AtomicBool, snapshot: Snapshot) -> Attempt {
+fn attempt(
+    invocation: Invocation<'_>,
+    cancelled: &AtomicBool,
+    snapshot: Snapshot,
+    detached: bool,
+) -> Attempt {
     let limits = invocation.limits;
-    let run = Arc::new(Run::new(snapshot, invocation.script.stability, limits));
+    let stability = invocation.script.stability;
+    let run = Arc::new(Run::new(snapshot, stability, limits, detached));
     let log = Log::default();
     let started = Instant::now();
     let look = || {
@@ -191,6 +247,7 @@ fn attempt(invocation: Invocation<'_>, cancelled: &AtomicBool, snapshot: Snapsho
     let result = match stop {
         None => result,
         Some(Stop::Changed) => return Attempt::Changed,
+        Some(Stop::NeedsWorkspace) => return Attempt::NeedsWorkspace,
         Some(Stop::Panicked) => {
             std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))
         }
@@ -214,6 +271,7 @@ fn attempt(invocation: Invocation<'_>, cancelled: &AtomicBool, snapshot: Snapsho
 fn globals() -> Globals {
     GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Print])
         .with(workspace::globals)
+        .with(api::globals)
         .with_namespace("arg", arguments::arg_types)
         .build()
 }
@@ -306,26 +364,28 @@ fn evaluate<'v>(
         checked_arguments(script, invocation.arguments, &top_level, budget, run)?;
 
     let globals = globals();
+    let host = Host(Arc::clone(run));
     let mut eval = Evaluator::new(module);
     sandbox::limit(&mut eval, budget).map_err(failure)?;
     eval.set_check_cancelled(Box::new(|| run.must_stop()));
     eval.set_print_handler(log);
+    eval.extra = Some(&host);
     let heap = module.heap();
-    module.set(
-        "workspace",
-        heap.alloc(WorkspaceValue {
-            run: Arc::clone(run),
-        }),
-    );
+    let workspace = heap.alloc(WorkspaceValue {
+        run: Arc::clone(run),
+    });
+    module.set("workspace", workspace);
+    // The short name `api` takes too.
+    module.set("ws", workspace);
 
     let args = arguments::alloc(run, heap, &schema, &values)?;
     let last = eval
         .eval_module(ast, &globals)
-        .map_err(|e| raised(&eval, budget, &e))?;
+        .map_err(|e| raised(&eval, run, budget, &e))?;
     let value: Value<'v> = match module.get(MAIN) {
         Some(main) => eval
             .eval_function(main, &[args], &[])
-            .map_err(|e| raised(&eval, budget, &e))?,
+            .map_err(|e| raised(&eval, run, budget, &e))?,
         // A branch the script didn't take defines it.
         None if script.schema.is_some() || top_level.declares_args() => {
             return Err(without_main(script));
@@ -362,10 +422,18 @@ fn evaluate<'v>(
 
 /// The error of an evaluation that failed: a passed budget, or what the
 /// script raised.
-fn raised(eval: &Evaluator<'_, '_, '_>, budget: Budget, error: &starlark::Error) -> ScriptError {
+fn raised(
+    eval: &Evaluator<'_, '_, '_>,
+    run: &Run,
+    budget: Budget,
+    error: &starlark::Error,
+) -> ScriptError {
     match sandbox::budget_failure(eval, budget) {
         Some(over) => failure(over),
-        None => ScriptError::Raised(error.to_string()),
+        None => ScriptError::Raised(match api::hint(error, run.refused_by()) {
+            Some(hint) => format!("{error}\n{hint}"),
+            None => error.to_string(),
+        }),
     }
 }
 

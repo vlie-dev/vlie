@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use vlie::cli::ScriptWorkspace as Target;
-use vlie_script::{Arguments, Attached, Script, ScriptError};
+use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
 use vlied::script::{ScriptLookupError, ScriptWorkspace};
 
 use crate::project_cli::{ensure_model_current, report_failure, report_sync_failure, resolve_dir};
@@ -112,11 +112,23 @@ fn evaluate(
     args: &[(String, String)],
     options: Options<'_>,
 ) -> i32 {
+    // An interrupt ends this process, so nothing cancels the run.
+    let never = AtomicBool::new(false);
+    // A script that only explores the API needs no workspace.
+    let explored = vlied::script::explore(
+        root,
+        script,
+        Arguments::Text(args),
+        None,
+        Attached::Nothing,
+        &never,
+    );
+    if let Some(output) = explored {
+        return report_output(output);
+    }
     if let Err(e) = ensure_model_current(root, no_sync, options.quiet, options.format, None) {
         return report_sync_failure(&e);
     }
-    // An interrupt ends this process, so nothing cancels the run.
-    let never = AtomicBool::new(false);
     let workspace = match ScriptWorkspace::open(root, options.config, &never, warn) {
         Ok(workspace) => workspace,
         Err(e) => return report_failure(crate::project_cli::format_error_chain(&e)),
@@ -128,6 +140,11 @@ fn evaluate(
         Attached::Nothing,
         &never,
     );
+    report_output(output)
+}
+
+/// Writes a run's log and result, and returns the exit status.
+fn report_output(output: RunOutput) -> i32 {
     for line in output.log.lines() {
         report(format_args!("{line}"));
     }

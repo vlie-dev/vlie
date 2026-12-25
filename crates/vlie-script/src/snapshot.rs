@@ -4,11 +4,12 @@
 //! What a run reads: one state of the workspace, and the analysis that
 //! reports on it.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_salsa::VlieDatabase;
+use vlie_starlark::args::ArgSchema;
 
 /// Whether diagnostics come with the fixes they offer, which take longer.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -43,6 +44,29 @@ pub trait Analysis: Send + Sync {
     ) -> Option<Vec<serde_json::Value>>;
 }
 
+/// The packaged scripts a run may list, found when `api` first asks, so a run
+/// that never does reads no manifest.
+pub type PackagedScripts =
+    Arc<LazyLock<Vec<PackagedScriptInfo>, Box<dyn FnOnce() -> Vec<PackagedScriptInfo> + Send>>>;
+
+/// The [`PackagedScripts`] `find` gives.
+pub fn packaged_scripts(
+    find: impl FnOnce() -> Vec<PackagedScriptInfo> + Send + 'static,
+) -> PackagedScripts {
+    Arc::new(LazyLock::new(Box::new(find)))
+}
+
+/// A packaged script as `api("scripts")` lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackagedScriptInfo {
+    /// The name it is called by.
+    pub name: SmolStr,
+    /// What it answers, in one line.
+    pub description: String,
+    /// The arguments it declares.
+    pub args: ArgSchema,
+}
+
 /// One state of a workspace, which the run owns until it ends.
 pub struct Snapshot {
     /// The run's own handle to the database.
@@ -51,4 +75,7 @@ pub struct Snapshot {
     pub root: SmolStr,
     /// Where diagnostics come from.
     pub analysis: Arc<dyn Analysis>,
+    /// The packaged scripts the caller may run, in name order: the bundled
+    /// ones and, once the user trusts it, the workspace's own (REQ-0792).
+    pub scripts: PackagedScripts,
 }

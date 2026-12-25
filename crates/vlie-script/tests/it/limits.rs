@@ -191,6 +191,7 @@ fn the_deadline_ends_a_host_call_that_never_returns() {
             db: db.clone(),
             root: ROOT.into(),
             analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
+            scripts: vlie_script::packaged_scripts(Vec::new),
         },
     );
     let error = output.result.unwrap_err();
@@ -282,6 +283,7 @@ fn run_during_edits(waits: usize) -> RunOutput {
                 db: db.lock().clone(),
                 root: ROOT.into(),
                 analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
+                scripts: vlie_script::packaged_scripts(Vec::new),
             },
         );
         ended.store(true, Ordering::Release);

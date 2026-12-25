@@ -134,6 +134,7 @@ fn the_deadline_unwinds_the_workers_of_an_analysis() {
             analysis: Arc::new(Workers {
                 unwound: Arc::clone(&unwound),
             }),
+            scripts: vlie_script::packaged_scripts(Vec::new),
         },
     );
     assert_eq!(

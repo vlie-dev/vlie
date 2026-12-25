@@ -3,6 +3,7 @@
 
 //! Where something is, as a script reads and writes it.
 
+use crate::api::{Type, field, record};
 use rowan::{TextRange, TextSize};
 use smol_str::{SmolStr, format_smolstr};
 use starlark::values::list_or_tuple::UnpackListOrTuple;
@@ -179,3 +180,43 @@ impl Position {
         Some(TextSize::from(start + bytes))
     }
 }
+
+/// The declaration of `Location`.
+pub(crate) const LOCATION: Type = record(
+    "Location",
+    "A range in characters, lines and columns from 1.",
+    "workspace.find(\"p.Shape#area\").items[0].location",
+    &[
+        field(
+            "path",
+            "str",
+            "The workspace path, or `vlie-lib:///...` in a library.",
+        ),
+        field("line", "int", "The first line."),
+        field("column", "int", "The first column, in characters."),
+        field("end_line", "int", "The last line."),
+        field("end_column", "int", "The column past the end."),
+    ],
+);
+
+/// The declaration of `Range`.
+pub(crate) const RANGE: Type = record(
+    "Range",
+    "A diagnostic's range.",
+    "workspace.diagnostics().items[0].range",
+    &[
+        field("start", "Position", "The first position."),
+        field("end", "Position", "The position past the last."),
+    ],
+);
+
+/// The declaration of `Position`.
+pub(crate) const POSITION_TYPE: Type = record(
+    "Position",
+    "A position from 0, in UTF-16 units.",
+    "workspace.diagnostics().items[0].range.start",
+    &[
+        field("line", "int", "The line."),
+        field("character", "int", "The column."),
+    ],
+);

@@ -3,6 +3,7 @@
 
 //! A workspace-wide read's answer: some items and how many there are.
 
+use crate::api::{Type, field, record};
 use std::sync::Arc;
 
 use starlark::values::list::AllocList;
@@ -89,3 +90,15 @@ pub(crate) fn sorted_page<T, K: Ord>(
         limit,
     )
 }
+
+/// The declaration of `Page`.
+pub(crate) const PAGE: Type = record(
+    "Page",
+    "Part of a longer answer.",
+    "workspace.find(\"p.Shape\")",
+    &[
+        field("items", "list[any]", "The items."),
+        field("total", "int", "How many there are in all."),
+        field("truncated", "bool", "Whether some are left out."),
+    ],
+);

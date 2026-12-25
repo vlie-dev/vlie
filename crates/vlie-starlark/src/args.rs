@@ -258,6 +258,16 @@ impl ArgDecl {
     pub fn ty(&self) -> &ArgType {
         &self.ty
     }
+
+    /// The value it has when none is given, `None` for a required argument.
+    pub fn default_value(&self) -> Option<&ArgValue> {
+        self.default.as_ref()
+    }
+
+    /// What it is, in one line.
+    pub fn description(&self) -> &str {
+        &self.description
+    }
 }
 
 /// Why an invocation's arguments don't match the script's declaration.

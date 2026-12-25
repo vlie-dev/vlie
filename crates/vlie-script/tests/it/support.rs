@@ -63,6 +63,7 @@ pub fn snapshot(db: &VlieDatabase) -> Snapshot {
         db: db.clone(),
         root: ROOT.into(),
         analysis: Arc::new(OnePerFile),
+        scripts: vlie_script::packaged_scripts(Vec::new),
     }
 }
 

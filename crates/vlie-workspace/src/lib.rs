@@ -38,4 +38,4 @@ pub use extensions::{
 
 pub use placement::{Discovery, discover_sources, place_arrivals, reconcile_membership};
 pub use repo_group::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};
-pub use scripts::{CollectedScripts, PackagedScript, collect_scripts};
+pub use scripts::{CollectedScripts, PackagedScript, collect_scripts, list_scripts};

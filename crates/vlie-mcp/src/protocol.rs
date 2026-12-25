@@ -309,7 +309,7 @@ fn cacheable(mut result: Value) -> Value {
 fn tool_list() -> Value {
     json!({"tools":[{
         "name":TOOL,
-        "description":"Evaluate a read-only Starlark script against the workspace and return its result as JSON. Give either `script`, the text, or `name`, a packaged script. The resource vlie://api lists what a script can call, and vlie://scripts/<name> the arguments of a packaged one.",
+        "description":"Evaluate a read-only Starlark script against the workspace and return its result as JSON. Give either `script`, the text, or `name`, a packaged script. Call `api()` first: it explains the script API one level at a time, as the resource vlie://api says. vlie://scripts/<name> gives the arguments of a packaged one.",
         "inputSchema":{
             "type":"object",
             "additionalProperties":false,
