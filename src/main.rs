@@ -11,6 +11,7 @@ mod client;
 mod engine;
 
 use std::ffi::OsString;
+use std::io::Write as _;
 
 use vlie::cli::{Commands, OutputFormat};
 use vlie::terminal::TerminalState;
@@ -40,6 +41,9 @@ fn run(args: &[OsString]) -> i32 {
     {
         return code;
     }
+    if matches!(cli.command, None | Some(Commands::Version { .. })) {
+        init_local_log(cli.verbose);
+    }
     match cli.command {
         // The same line clap prints for `--version`, so a plugin parses one
         // format whichever it runs (REQ-9962).
@@ -55,11 +59,32 @@ fn run(args: &[OsString]) -> i32 {
                 vlie::cli::print_version(false, None, "unknown");
             }
         }
-        Some(Commands::Daemon { command }) => return client::manage(command, cli.format),
+        Some(Commands::Daemon { command }) => {
+            return client::manage(command, cli.format, cli.verbose);
+        }
         Some(command) => {
             let watch = matches!(command, Commands::Check { watch: true, .. });
             return engine::run(command_line, watch);
         }
     }
     0
+}
+
+/// Install the subscriber for a command executed by the thin client.
+fn init_local_log(verbose: bool) {
+    let (filter, notice) = vlie::logging::filter("warn", verbose);
+    let subscriber = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_target(false)
+        .without_time()
+        .with_env_filter(filter)
+        .finish();
+    if let Err(error) = tracing::subscriber::set_global_default(subscriber) {
+        let _ = writeln!(std::io::stderr(), "The log isn't installed: {error}");
+    }
+    if let Some(notice) = notice {
+        let _ = writeln!(std::io::stderr(), "{notice}");
+    }
+    tracing::info!("running command");
 }

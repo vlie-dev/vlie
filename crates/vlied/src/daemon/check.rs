@@ -28,6 +28,9 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     let Ok(cli) = Cli::try_parse_from(&args) else {
         return Ok(None);
     };
+    if cli.verbose {
+        return Ok(None);
+    }
     let (project_dir, may_sync) = match cli.command {
         Some(Commands::Check {
             project_dir,
@@ -74,6 +77,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     {
         return Ok(None);
     }
+    let notice = host.log_notice().map(str::to_owned);
     let workspace = host.workspace(root);
     let (stdout, writer) = pipes::output()?;
     let mut outputs = vec![(StreamKind::Stdout, stdout)];
@@ -98,16 +102,25 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
             let scope = Scope::for_command(stderr);
             let _entered = scope.context().enter();
             crate::streams::set_stdout(writer);
-            if let Some(warning) = vlie_common::depth::stack_size_warning() {
-                crate::streams::report(format_args!("{warning}"));
+            if let Some(notice) = notice {
+                crate::streams::report(format_args!("{notice}"));
             }
+            crate::logging::stack_warning();
+            let invocation = match vlie::cli::parse(&args, crate::terminal_state(&handoff)) {
+                Ok(invocation) => invocation,
+                Err(code) => {
+                    drop(ended.send(Outcome::Exited(code)));
+                    return;
+                }
+            };
             let answer = workspace.run(&cancellation, |workspace| {
                 if cancellation.is_cancelled() {
                     return super::session::interrupted();
                 }
                 workspace.set_cancellation(Some(cancellation.clone()));
-                let code = cancellation
-                    .scoped(|| crate::run_command(&args, &handoff, Some((workspace, &directory))));
+                let code = cancellation.scoped(|| {
+                    crate::run_command(&args, &handoff, invocation, Some((workspace, &directory)))
+                });
                 if cancellation.finish() {
                     // A canceled Salsa handle stays canceled; discard it.
                     *workspace = vlied::WorkspaceSession::retained();

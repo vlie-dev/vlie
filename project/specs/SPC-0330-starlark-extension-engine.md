@@ -265,9 +265,9 @@ with the same `id` as a bundled extension replaces the bundled one; two
 in-project extensions declaring the same `id` are both refused.
 `StarlarkHost::load_source` also refuses an id already installed on the
 host and retains the first extension and its descriptor. Refused
-manifests and duplicate IDs are logged and returned as
-`RefusedExtension`s, which `vlie check` prints as warnings on stderr and
-`vlie lsp` logs (`REQ-1459`).
+manifests and duplicate IDs are returned as `RefusedExtension`s, which
+`vlie check` prints as warnings on stderr and `vlie lsp` logs
+(`REQ-1459`).
 
 The daemon's session checks per-user trust each call, rebuilds when it
 changes, and applies the same validation and skipped-extension reporting
@@ -1022,8 +1022,9 @@ checked-exception diagnostics.
 ## Failure paths
 
 - **Invalid manifest or duplicate project ID**: excluded from the
-  installed extension host, logged via `tracing::warn!`, and reported to
-  stderr by `vlie check` (`REQ-1459`).
+  installed extension host and returned as a refusal. `vlie lsp` logs it
+  via `tracing::warn!` and `vlie check` reports it to stderr
+  (`REQ-1459`).
 - **Starlark error, unbound name, `load`, budget overrun, or no `PLUGIN`
   value while an entry file loads**: `collect_extensions` refuses the
   extension and returns a `RefusedExtension` that `vlie check` prints as

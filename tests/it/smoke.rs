@@ -317,6 +317,7 @@ fn check_warns_of_a_missing_archive_on_stderr_apart_from_json() {
         stderr.contains(&format!("warning: JAR not found: {}", missing.display())),
         "{stderr}"
     );
+    assert_eq!(stderr.matches("JAR not found:").count(), 1, "{stderr}");
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(!stdout.is_empty(), "the syntax error must be reported");
     for line in stdout.lines() {
@@ -343,6 +344,7 @@ fn check_reports_the_forcing_pass_under_vlie_phases() {
     let output = crate::vlie_command()
         .args(["check", "--jobs", "1", tmp.path().to_str().unwrap()])
         .env("VLIE_PHASES", "1")
+        .env("VLIE_LOG", "off")
         .env("VLIE_STORE", "0")
         .output()
         .expect("failed to run vlie binary");
@@ -2168,6 +2170,9 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
     assert!(store_marker.is_file() && library_marker.is_file());
 
     let bench_out = bench_command()
+        .arg("-v")
+        .env("VLIE_LOG", "[")
+        .env("VLIE_STACK_SIZE", "invalid")
         .env_remove("VLIE_STORE")
         .output()
         .expect("failed to run vlie bench workspace");
@@ -2177,6 +2182,21 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
         "bench workspace failed: {bench_stderr}"
     );
     assert!(bench_stderr.contains(&expected), "{bench_stderr}");
+    assert_eq!(
+        bench_stderr.matches("Ignoring the log filter").count(),
+        1,
+        "{bench_stderr}"
+    );
+    assert_eq!(
+        bench_stderr.matches("VLIE_STACK_SIZE=invalid").count(),
+        1,
+        "{bench_stderr}"
+    );
+    assert_eq!(
+        bench_stderr.matches("INFO running command").count(),
+        3,
+        "{bench_stderr}"
+    );
     assert!(
         !store_marker.exists(),
         "benchmark kept the previous workspace store"

@@ -176,9 +176,16 @@ ends a command in either mode, including while it waits for standard
 input. The [daemon specification](project/specs/SPC-0755-daemon.md) says
 where its log is and how the two differ.
 
+Set `VLIE_LOG` (or `RUST_LOG` when `VLIE_LOG` is unset) to control logs
+for any subcommand. Logs go to stderr, default to `warn`, and `-v`
+raises the default to at least `info` while preserving target
+directives. For example, `VLIE_LOG=warn,vlie_analysis=debug vlie check`
+shows analysis logs.
+
 Use `vlie daemon start` to start it explicitly (`--foreground` keeps it
-attached), `vlie daemon status --format json` to inspect process
-metrics, `vlie daemon list` to list retained and open editor workspaces,
+attached, and `-v` raises the foreground daemon's default log level),
+`vlie daemon status --format json` to inspect process metrics,
+`vlie daemon list` to list retained and open editor workspaces,
 `vlie daemon evict <path>` to release one, `vlie daemon gc` to reclaim
 cached memory, and `vlie daemon stop` to shut down after finite calls
 finish and editor/watch sessions end. Inspection never starts a daemon.

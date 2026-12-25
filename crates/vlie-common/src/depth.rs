@@ -83,13 +83,6 @@ fn parse_stack_config(value: Option<&str>) -> StackConfig {
         },
         None => {
             let raw = value.unwrap_or_default();
-            tracing::warn!(
-                value = %raw,
-                min_mib = MIN_STACK_MIB,
-                max_mib = MAX_STACK_MIB,
-                default_mib = DEFAULT_STACK_MIB,
-                "ignoring invalid VLIE_STACK_SIZE"
-            );
             StackConfig {
                 bytes: DEFAULT_STACK_MIB * 1024 * 1024,
                 warning: Some(format!(
@@ -114,9 +107,8 @@ fn stack_config() -> &'static StackConfig {
 /// `VLIE_STACK_SIZE` sets it in MiB, for a machine whose address space or a
 /// file whose nesting needs another size; a value that isn't a whole number
 /// from [`MIN_STACK_MIB`] to [`MAX_STACK_MIB`] is ignored and falls back to
-/// [`DEFAULT_STACK_MIB`], logging through `tracing` and recording the message
-/// in [`stack_size_warning`] for CLI entry points to print before a
-/// subscriber is installed.
+/// [`DEFAULT_STACK_MIB`], recording the message in [`stack_size_warning`] for the engine
+/// to report after installing its subscriber.
 pub fn stack_size() -> usize {
     stack_config().bytes
 }

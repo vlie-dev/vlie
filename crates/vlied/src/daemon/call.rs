@@ -173,19 +173,25 @@ enum StartError {
 fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bool), StartError> {
     let method = Method::from_name(method).ok_or(StartError::UnknownMethod)?;
     let call: Call = vlie::daemon::from_payload(payload)?;
-    let open_ended = method == Method::Lsp || {
+    let (watch, verbose) = {
         use clap::Parser as _;
         let args =
             std::iter::once(std::ffi::OsString::from("vlie")).chain(call.args.iter().cloned());
-        vlie::cli::Cli::try_parse_from(args).is_ok_and(|cli| {
-            matches!(
-                cli.command,
-                Some(vlie::cli::Commands::Check { watch: true, .. })
+        vlie::cli::Cli::try_parse_from(args).map_or((false, false), |cli| {
+            (
+                matches!(
+                    cli.command,
+                    Some(vlie::cli::Commands::Check { watch: true, .. })
+                ),
+                cli.verbose,
             )
         })
     };
+    let open_ended = method == Method::Lsp || watch;
     let running = match method {
-        Method::Lsp if host.matches(&call) => Session::start(host.log_notice(), host.lsp_roots())?,
+        Method::Lsp if !verbose && host.matches(&call) => {
+            Session::start(host.log_notice(), host.lsp_roots())?
+        }
         Method::Command if host.matches(&call) => {
             match tokio::task::block_in_place(|| super::check::start(&call, host))? {
                 Some(running) => running,

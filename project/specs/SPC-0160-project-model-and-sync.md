@@ -177,13 +177,15 @@ and exits `0` but prints
 build's path and error lines, and a closing line saying the model may be
 incomplete and to fix the failures and re-run `vlie sync --resync`, in
 place of `Success!`, and `vlie lsp` logs a warning naming the failed
-builds. The sync's own warnings reach standard error through `tracing`
-at `warn` level, with `--verbose` adding `info`. The workspace load
-warns of an incomplete model it reads, with the same entries, through
-`tracing` and `BootstrapReport::model_warning`, so `vlie check` prints
-it on standard error even under `--quiet`, and the language server,
-`vlie bench workspace` and `vlie fmt` report it too (REQ-8661). The
-language server also logs every line of each entry after its own sync.
+builds. Sync progress and warning reports go to the caller's progress
+sink. Library log events follow the common filter (`warn` by default,
+with `--verbose` raising the default to at least `info`). The workspace
+load returns the same entries in `BootstrapReport::model_warning` when
+it reads an incomplete model. `vlie check` prints them on standard error
+even under `--quiet`, `vlie bench workspace` and `vlie fmt` report them,
+and the language server emits them through its subscriber once
+(REQ-8661). The language server also logs every line of each entry after
+its own sync.
 
 ### Workspace trust list (`trust.rs`)
 

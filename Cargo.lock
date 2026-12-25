@@ -3762,6 +3762,8 @@ dependencies = [
  "tempfile",
  "tokio",
  "toml",
+ "tracing",
+ "tracing-subscriber",
  "vlie-common",
  "vlie-ipc",
  "vlie-project",

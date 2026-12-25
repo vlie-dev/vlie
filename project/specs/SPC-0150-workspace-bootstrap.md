@@ -538,15 +538,16 @@ source sets.
   `.vlie/project.json`. Loading the model never runs a build tool
   (REQ-8722).
 - **Malformed or newer model**: A `.vlie/project.json` that can't be
-  read or parsed logs a `tracing` warning naming the error and
-  suggesting `vlie sync --resync`, and bootstrap proceeds as unsynced,
-  with convention detection and no synced classpath. A model whose
-  `version` is newer than `PROJECT_CONFIG_VERSION` logs a warning naming
-  both versions and loads with every field this Vlie knows (REQ-1127).
+  read or parsed returns a warning naming the error and suggesting
+  `vlie sync --resync`, and bootstrap proceeds as unsynced, with
+  convention detection and no synced classpath. A model whose `version`
+  is newer than `PROJECT_CONFIG_VERSION` returns a warning naming both
+  versions and loads with every field this Vlie knows (REQ-1127).
 - **Incomplete model**: A model with a non-empty `failed_builds` loads,
-  logs a `tracing` warning listing each failed build's path and error,
-  and returns it in `BootstrapReport::model_warning` for the caller to
-  print (REQ-8661).
+  returns a warning listing each failed build's path and error in
+  `BootstrapReport::model_warning` for the caller to report (REQ-8661).
+  The CLI reports this warning through its explicit warning sink and LSP
+  emits it through the subscriber once.
 - **Unlisted nested build reactors**: Files discovered only by the
   catch-all (such as an unlisted same-kind sub-build or a failed nested
   sync) have no dependency classpath beyond the JDK and Kotlin stdlib;

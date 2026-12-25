@@ -2034,19 +2034,12 @@ struct SyncedModel {
 }
 
 /// The synced project model at `workspace_root`, with the warning reading
-/// it gave, which is logged as well.
+/// it gave for the caller to report.
 fn synced_model(workspace_root: &Path) -> SyncedModel {
     let reads = vlie_project::sync::PROJECT_CONFIG_VERSION;
     let (config, warning) = match vlie_project::load_project_config(workspace_root) {
         Ok(Some(config)) => {
             let warning = config.from_newer_schema().then(|| {
-                tracing::warn!(
-                    root = %workspace_root.display(),
-                    version = config.version,
-                    reads,
-                    "a newer Vlie wrote the project model; fields this one doesn't know are \
-                     ignored"
-                );
                 format!(
                     "the project model in {} was written by a newer Vlie (schema version {}, \
                      this one reads {reads}); fields this one doesn't know are ignored",
@@ -2054,31 +2047,21 @@ fn synced_model(workspace_root: &Path) -> SyncedModel {
                     config.version,
                 )
             });
-            let incomplete = config.incomplete_report().map(|report| {
-                let report = format!("the synced model is incomplete:\n{report}");
-                tracing::warn!("{report}");
-                report
-            });
+            let incomplete = config
+                .incomplete_report()
+                .map(|report| format!("the synced model is incomplete:\n{report}"));
             let warnings: Vec<String> = warning.into_iter().chain(incomplete).collect();
             let warning = (!warnings.is_empty()).then(|| warnings.join("\n"));
             (Some(config), warning)
         }
         Ok(None) => (None, None),
-        Err(error) => {
-            tracing::warn!(
-                root = %workspace_root.display(),
-                %error,
-                "the project model doesn't load, so source roots come from convention \
-                 detection; run `vlie sync --resync` to rebuild it"
-            );
-            (
-                None,
-                Some(format!(
-                    "{error}, so source roots come from convention detection; run \
+        Err(error) => (
+            None,
+            Some(format!(
+                "{error}, so source roots come from convention detection; run \
                      `vlie sync --resync` to rebuild it"
-                )),
-            )
-        }
+            )),
+        ),
     };
     SyncedModel { config, warning }
 }

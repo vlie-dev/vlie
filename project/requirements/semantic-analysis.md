@@ -1667,11 +1667,11 @@ comments or literals unhighlighted.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/driver/unit.rs,
   crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/logs.rs]
+  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/logging.rs]
 
 When the analysis of one unit panics, the driver MUST report an
 internal-error diagnostic for the unit that panicked and keep every
@@ -1732,10 +1732,11 @@ them.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-corpus/tests/cli.rs, tests/it/smoke.rs,
+  tests/it/logging.rs, tests/it/lsp_process.rs,
   crates/vlied/src/main.rs]
 
 Every thread that runs analysis, in `vlie check` and in the LSP server

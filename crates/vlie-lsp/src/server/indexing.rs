@@ -314,6 +314,7 @@ impl ServerState {
                 scan,
             );
             if let Some(warning) = report.model_warning {
+                tracing::warn!("{warning}");
                 self.workspace.workspace_warnings.push(warning);
             }
             self.workspace.source_roots.extend(report.source_roots);

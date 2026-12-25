@@ -209,7 +209,6 @@ fn record_classpath_warnings(
 ) {
     for warning in scanned {
         let message = warning.to_string();
-        tracing::warn!("{message}");
         on_warning(&message);
         warnings.push(message);
     }
@@ -226,7 +225,6 @@ fn record_model_warning(
 ) {
     if let Some(warning) = &report.model_warning {
         let message = warning.to_string();
-        tracing::warn!("{message}");
         on_warning(&message);
         warnings.push(message);
     }
@@ -257,7 +255,6 @@ fn record_extension_report(
     }
     for refused in refused {
         let message = refused.to_string();
-        tracing::warn!("{message}");
         on_warning(&message);
         warnings.push(message);
     }
@@ -938,7 +935,7 @@ pub fn run_check(
         None,
         None,
         Measure::default(),
-        |_| {},
+        |warning| tracing::warn!("{warning}"),
     )
 }
 

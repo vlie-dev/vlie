@@ -27,10 +27,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                    |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                              |
-| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logs.rs` (`install_lsp_log`) |
+| Field          | Value                                                                                                                                                                            |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                      |
+| Owning modules | `crates/vlie-lsp/src/window.rs`, `delivery.rs` (`log_internal_errors`), `logging.rs`, `sync.rs`, `crates/vlie-common/src/context.rs`, and `crates/vlied/src/logging.rs` (`init`) |
 
 All LSP window channels (`window/logMessage`, `window/showMessage`,
 `window/showMessageRequest`, `window/showDocument`, work-done progress,
@@ -96,25 +96,30 @@ any memory-triggered rebuild finish (`SPC-0260`).
   to each session whose classpath names it. A process that serves one
   session uses no scope, so every event is that session's. The daemon's
   own events (target `vlied::daemon`) go to its log and to no session. A
-  finite check uses `Scope::for_command`, which routes driver error
-  events through the CLI's plain stderr filter and preserves the
-  explicit CLI warning and status reports. A finite workspace turn on
-  the editor main loop enters the command's context for its duration.
-- **Stderr log (`crates/vlied/src/logs.rs::install_lsp_log`,
-  `REQ-9955`)**: `vlie lsp` installs a `tracing_subscriber` writing
-  plain, non-ANSI text to stderr so stdout remains reserved for
-  JSON-RPC. The stderr layer uses a dynamic filter that omits an event
-  for which `logging::sent_typed` holds: while the session the event
-  belongs to is attached, any `warn` or `error` event except a panic's
-  or the transport's, and any event of target
-  `window::CLIENT_LOG_TARGET`, which the window functions (`log_error`,
-  `log_warning`, `show_warning`, `show_error`) emit. Without that
-  session such an event stays on stderr, and `window::send_log` writes
-  it to stderr itself when the client can't take it. `EnvFilter` reads
-  `VLIE_LOG`, then `RUST_LOG`, falling back to `warn` when neither is
-  set or when parsing fails (printing one stderr notice on an
-  unparseable directive, which in the daemon goes to each session it
-  serves).
+  finite check uses `Scope::for_command`, which routes filtered events
+  and mandatory plain driver error records to its stderr and preserves
+  the explicit CLI warning and status reports. A finite workspace turn
+  on the editor main loop enters the command's context for its duration.
+- **Stderr log (`crates/vlied/src/logging.rs::init`, `REQ-9955`)**: The
+  engine installs one subscriber before dispatch. For LSP and daemon
+  modes it attaches `ClientLog`; the subscriber writes plain, non-ANSI
+  text with timestamps and targets to stderr so stdout remains reserved
+  for JSON-RPC. Finite commands retain their plain log format. The
+  stderr layer uses a dynamic filter that omits an event for which
+  `logging::sent_typed` holds: while the session the event belongs to is
+  attached, any `warn` or `error` event except a panic's or the
+  transport's, and any event of target `window::CLIENT_LOG_TARGET`,
+  which the window functions (`log_error`, `log_warning`,
+  `show_warning`, `show_error`) emit. Without that session such an event
+  stays on stderr, and `window::send_log` writes it to stderr itself
+  when the client can't take it. `EnvFilter` reads `VLIE_LOG`, then
+  `RUST_LOG`, falling back to `warn` when neither is set or when parsing
+  fails (printing one stderr notice on an unparseable directive, which
+  in the daemon goes to each session it serves). `--verbose` raises the
+  default to at least `info` while preserving target directives. The
+  workspace scan and extension loader return user-facing warnings to
+  their callers; the server emits them once through `tracing`, while
+  finite commands use their existing reporting sinks.
 - **Typed delivery (`logging.rs::ClientLog`, `REQ-0932`)**: `ClientLog`
   sends each `warn` and `error` event admitted by the filter to the
   session it belongs to as `window/logMessage` of type `Warning` or
