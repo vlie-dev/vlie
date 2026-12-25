@@ -51,13 +51,14 @@ pub(super) fn modifiers(
     tokens: &mut FxHashMap<TextRange, SemanticToken>,
 ) {
     let view = crate::navigation::symbol_view(db, file);
+    let declared = crate::navigation::declared_names(db, file);
     for range in names {
-        let Some(token) = token_at_offset(root, range.start()).right_biased() else {
-            continue;
-        };
-        let bits = match crate::navigation::declared_here(db, file, &token) {
-            Some(symbol) => classes::def_class(db, view, &symbol, root).map(|(_, bits)| bits),
-            None => (file.language(db) == Language::KotlinScript).then(|| script_bits(&token)),
+        let bits = match declared.get(&range) {
+            Some(symbol) => classes::def_class(db, view, symbol, root).map(|(_, bits)| bits),
+            None => (file.language(db) == Language::KotlinScript)
+                .then(|| token_at_offset(root, range.start()).right_biased())
+                .flatten()
+                .map(|token| script_bits(&token)),
         };
         if let Some(bits) = bits
             && let Some(found) = tokens.get_mut(&range)
@@ -117,10 +118,15 @@ fn is_definition(root: &SyntaxNode, name: TextRange) -> bool {
     let Some(token) = token_at_offset(root, name.start()).right_biased() else {
         return true;
     };
-    if token
-        .parent_ancestors()
-        .any(|node| has_keyword(&node, "expect"))
-    {
+    if token.parent_ancestors().any(|node| {
+        matches!(
+            node.kind(),
+            SyntaxKind::KT_CLASS_DECL
+                | SyntaxKind::KT_OBJECT_DECL
+                | SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_PROPERTY_DECL
+        ) && has_modifier(&node, "expect")
+    }) {
         return false;
     }
     let declaration = token
@@ -147,31 +153,30 @@ fn is_definition(root: &SyntaxNode, name: TextRange) -> bool {
                     .children()
                     .filter(|c| matches!(c.kind(), SyntaxKind::KT_GETTER | SyntaxKind::KT_SETTER))
                     .any(|accessor| {
-                        accessor
-                            .children_with_tokens()
-                            .any(|c| matches!(c.kind(), SyntaxKind::KT_BLOCK | SyntaxKind::EQ))
+                        accessor.children_with_tokens().any(|c| {
+                            matches!(
+                                c.kind(),
+                                SyntaxKind::KT_BLOCK | SyntaxKind::BLOCK_STUB | SyntaxKind::EQ
+                            )
+                        })
                     });
             value
-                || !(has_keyword(&declaration, "abstract")
-                    || has_keyword(&declaration, "external")
+                || !(has_modifier(&declaration, "abstract")
+                    || has_modifier(&declaration, "external")
                     || in_interface(&declaration))
         }
         _ => true,
     }
 }
 
-/// Whether `declaration` writes the modifier `keyword`.
-fn has_keyword(declaration: &SyntaxNode, keyword: &str) -> bool {
+/// Whether the modifier list of `declaration` writes `keyword` itself: an
+/// annotation's arguments may name anything.
+pub(super) fn has_modifier(declaration: &SyntaxNode, keyword: &str) -> bool {
     declaration
-        .children_with_tokens()
-        .flat_map(|child| match child {
-            rowan::NodeOrToken::Node(node) if node.kind() == SyntaxKind::KT_MODIFIER_LIST => node
-                .descendants_with_tokens()
-                .filter_map(rowan::NodeOrToken::into_token)
-                .collect(),
-            rowan::NodeOrToken::Token(token) => vec![token],
-            rowan::NodeOrToken::Node(_) => Vec::new(),
-        })
+        .children()
+        .filter(|child| child.kind() == SyntaxKind::KT_MODIFIER_LIST)
+        .flat_map(|list| list.children_with_tokens())
+        .filter_map(rowan::NodeOrToken::into_token)
         .any(|token| token.text() == keyword)
 }
 

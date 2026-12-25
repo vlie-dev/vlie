@@ -30,6 +30,10 @@ public class Box<T> {
         gone();
         outer: for (;;) { break outer; }
     }
+    static final int FIRST = 1, SECOND = 2;
+    @Deprecated static class Retired { Retired() {} }
+    @Deprecated static class Bare {}
+    Object retire() { new Retired(); new Bare(); return SECOND; }
 }
 "#;
 
@@ -101,6 +105,16 @@ fun use(a: Vec, maybe: String?, any: Any, source: Source, old: Old?) {
     for (item in listOf()) item
     fun String.local() {}
 }
+typealias Name = Int
+fun alias(n: Name) = Old()
+@Suppress(expect) fun real() {}
+@Ann(abstract) lateinit var late: String
+@Suppress(suspend) fun calm() {}
+class Cell {
+    @Deprecated("") operator fun get(i: Int) = i
+    operator fun set(i: Int, v: Int) {}
+}
+fun bump(cell: Cell) { cell[0] += 1 }
 "#;
 
 const SCRIPT: &str = r#"fun work(a: Any, b: String?) {
@@ -236,6 +250,19 @@ fn java_declarations_and_uses_carry_their_modifiers() {
             ("gone", 1, "method static deprecated"),
             ("outer", 0, "label"),
             ("outer", 1, "label"),
+            (
+                "FIRST",
+                0,
+                "property declaration definition readonly static",
+            ),
+            (
+                "SECOND",
+                0,
+                "property declaration definition readonly static",
+            ),
+            ("Retired", 2, "class deprecated"),
+            ("Bare", 1, "class deprecated"),
+            ("SECOND", 1, "property readonly static"),
         ],
     );
 }
@@ -384,6 +411,13 @@ fn kotlin_declarations_and_uses_carry_their_modifiers() {
             ("item", 1, "variable readonly"),
             ("String", 7, "class defaultLibrary"),
             ("local", 0, "function declaration definition extension"),
+            ("Name", 0, "type declaration definition"),
+            ("Name", 1, "type"),
+            ("Old", 2, "class deprecated"),
+            ("real", 0, "function declaration definition static"),
+            ("late", 1, "property declaration definition static mutable"),
+            ("calm", 0, "function declaration definition static"),
+            ("[0] +=", 0, "operator deprecated"),
         ],
     );
 }

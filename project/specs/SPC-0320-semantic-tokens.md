@@ -109,7 +109,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 flowchart TD
  DOC["SyntaxDocument (Workspace or Library)"] --> LEX["Pass 1: lexical over CST tokens"]
  LEX --> LIB{"Library document?"}
- LIB -- "yes" --> OUTL["document_symbols outline (DECLARATION, DEFINITION, DEPRECATED, def_class modifiers)"]
+ LIB -- "yes" --> OUTL["document_symbols outline (DECLARATION, DEFINITION, DEPRECATED)"]
  LIB -- "workspace below FullyParsed" --> SORT
  LIB -- "workspace at FullyParsed or above" --> SYM["Pass 2a: file_symbols outline (DECLARATION, DEFINITION, DEPRECATED, def_class modifiers)"]
  SYM -- "FullyParsed" --> SORT
@@ -148,21 +148,25 @@ semantic facts refine identifiers after indexing.
    Java/Kotlin labels (`Label`, `REQ-9879`), package segments
    (`Namespace`), type parameter declarations and matching
    single-segment type references (`TypeParameter`), parameters
-   (`Parameter`), Kotlin `for`-loop variables (`Variable` +
-   `DECLARATION | READONLY`), Kotlin local `val`/`var` and destructured
-   locals (`Variable` + `DECLARATION` + `READONLY` for `val`), and Java
-   local `DECLARATOR` names (`Variable` + `DECLARATION`).
+   (`Parameter`), Kotlin `for`-loop variables (`Variable` + `READONLY`),
+   Kotlin local `val`/`var` and destructured locals (`Variable`, +
+   `READONLY` for `val`), and Java local `DECLARATOR` names
+   (`Variable`). Each of these declarations also takes `DECLARATION` and
+   `DEFINITION`.
 2. **Library documents**: `SyntaxDocument::Library` skips body analysis,
    overlays outline declarations from `document_symbols(db, document)`
-   with `DECLARATION` (and `DEPRECATED` when flagged), and returns the
-   sorted tokens.
+   with `DECLARATION`, `DEFINITION` where the declaration has its body,
+   and `DEPRECATED` when flagged, and returns the sorted tokens.
 3. **Pass 2 — Semantic (workspace files)**:
 
 - **Outline declarations**: at `FullyParsed` and above, overlays
   `file_symbols(db, file)` with `symbol_class(symbol.kind)`,
   `DECLARATION`, `DEFINITION` where the declaration has its body, and
   `DEPRECATED`. Each declared name then takes the modifiers `def_class`
-  gives its uses (`declarations::modifiers`, through `declared_here`). A
+  gives its uses (`declarations::modifiers`, which finds every name in
+  one walk, `declared_names`), each declarator of a Java field among
+  them. `DEFINITION` and `async` read the declaration's own modifier
+  keywords, not an annotation's arguments. A
   script has no file facade, so its top-level declarations take
   `readonly`, `mutable`, `async` and `extension` from what they write,
   and a use of one is not classified. Names in a script's top-level
@@ -188,13 +192,18 @@ semantic facts refine identifiers after indexing.
   identifiers keep their lexical classification or emit no token
   (`REQ-8809`). A resolved name in a short template entry, `"$name"`, is
   classified like any other use, and the lexical `string` token keeps the
-  `$` before it.
+  `$` before it. A Kotlin type or import name that names a `typealias`
+  (`type_alias_named`) is a `type`, with only the `DEPRECATED` of the
+  type it stands for. Constructing a `@Deprecated` class is
+  `deprecated`, as naming the class is.
 - **Operators**: a `ReferenceKind::Operator` reference classifies what the
   source writes to call the function as `operator`, with the function's
   modifiers: the operator token (`+`, `in`, `..`, `+=`), both brackets of
   an index, or the parentheses of a call that calls a value's `invoke`. A
   name there keeps its own class. An operator of a primitive that calls no
-  function, and every Java operator, has no token.
+  function, and every Java operator, has no token. Where two functions
+  are called at the same brackets, as `a[0] += 1` calls `get` and `set`,
+  the token carries the modifiers of both.
 - **Smart casts**: at `FullSemantic`, adds `SMART_CAST` at each range in
   `FileReferences::smart_casts`, which `file_references` reads from
   `InferenceResult::smart_casts` (`SPC-0560`), so tokens and diagnostics

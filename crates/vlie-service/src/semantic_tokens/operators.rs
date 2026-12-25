@@ -30,12 +30,18 @@ pub(super) fn classify<'db>(
 ) {
     let mut operator = |token: &SyntaxToken| {
         let range = token.text_range();
+        // `a[0] += 1` calls `get` and `set` at the same brackets, in no
+        // fixed order, so the token carries what both declare.
+        let earlier = tokens
+            .get(&range)
+            .filter(|t| t.kind == TokenType::Operator)
+            .map_or(0, |t| t.modifiers);
         tokens.insert(
             range,
             SemanticToken {
                 range,
                 kind: TokenType::Operator,
-                modifiers,
+                modifiers: earlier | modifiers,
             },
         );
     };

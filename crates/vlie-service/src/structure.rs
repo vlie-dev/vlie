@@ -316,7 +316,7 @@ pub(crate) fn declaration_range(node: &SyntaxNode) -> TextRange {
 
 /// The identifier that names declaration `node` as `name`, found in its own
 /// header and never inside a body.
-fn name_token(node: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
+pub(crate) fn name_token(node: &SyntaxNode, name: &str) -> Option<SyntaxToken> {
     let mut walk = node.preorder_with_tokens();
     while let Some(event) = walk.next() {
         let WalkEvent::Enter(element) = event else {

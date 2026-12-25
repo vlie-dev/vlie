@@ -17,6 +17,7 @@
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
+use rustc_hash::FxHashMap;
 use vlie_common::{FileId, SyntaxKind};
 use vlie_def::{TypeRef, declaration_nodes};
 use vlie_hir::{DefKind, ExprId, FunctionLoc};
@@ -759,13 +760,24 @@ pub(crate) fn declaration_named(
     let parse = vlie_parser::queries::expanded_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());
     let declaration = declaration_node_at(&root, span)?;
-    let name = header_name(&declaration)?;
-    if name.text_range() != token.text_range() {
+    // The declarators of a Java field share its declaration node, and each
+    // takes the next id.
+    let names_it = |node: &SyntaxNode| {
+        header_name(node).is_some_and(|name| name.text_range() == token.text_range())
+    };
+    let nth = if declaration.kind() == SyntaxKind::FIELD_DECL {
+        declaration
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
+            .position(|declarator| names_it(&declarator))?
+    } else if names_it(&declaration) {
+        0
+    } else {
         return None;
-    }
+    };
     let location = vlie_def::SourceLocation {
         file: vlie_salsa::declaring_file(db, file.file_id(db)),
-        ast_id: vlie_def::FileAstId(u32::try_from(index).ok()?),
+        ast_id: vlie_def::FileAstId(u32::try_from(index + nth).ok()?),
     };
     Some((location, declaration))
 }
@@ -851,6 +863,68 @@ pub(crate) fn declared_at<'db>(
         .iter()
         .find(|m| declares(m.source_location.clone()))?;
     Some(crate::symbol::member_symbol(owner, member))
+}
+
+/// Every type and member declaration of `file` by the range of its name, as
+/// [`declared_here`] finds one, in one walk over the file.
+pub(crate) fn declared_names<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+) -> FxHashMap<TextRange, DefKind<'db>> {
+    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let nodes = vlie_def::declaration_nodes(&root, file.language(db));
+    let view = symbol_view(db, file);
+    let here = vlie_salsa::declaring_file(db, file.file_id(db));
+    let mut out = FxHashMap::default();
+    let mut owners = Vec::new();
+    for (index, node) in nodes.iter().enumerate() {
+        if !is_type_declaration(node.kind()) {
+            continue;
+        }
+        let Some(tid) = source_type(db, file, node) else {
+            continue;
+        };
+        let declares = type_decl(db, view, tid)
+            .source_location(db)
+            .is_some_and(|l| l.file == here && l.ast_id.0 as usize == index);
+        if declares {
+            if let Some(name) = header_name(node) {
+                out.insert(name.text_range(), DefKind::Type(tid));
+            }
+            owners.push((tid, Some(node)));
+        }
+    }
+    owners.extend(vlie_def::source_facade(db, file).map(|facade| (facade, None)));
+    for (owner, class) in owners {
+        let parameters: Vec<SyntaxToken> = class
+            .into_iter()
+            .flat_map(header_parameters)
+            .filter_map(|parameter| header_name(&parameter))
+            .collect();
+        for member in type_decl(db, view, owner).members(db).iter() {
+            let stored = matches!(
+                member.kind,
+                vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::Property { .. }
+            );
+            let parameter = parameters
+                .iter()
+                .find(|token| stored && names(token, member.name.as_str()));
+            let name = parameter.cloned().or_else(|| {
+                let location = member.source_location.as_ref().filter(|l| l.file == here)?;
+                let node = nodes.get(location.ast_id.0 as usize)?;
+                // A member a class implies shares its location or its
+                // parameter's, and has no name of its own.
+                (!is_type_declaration(node.kind()) && node.kind() != SyntaxKind::KT_CLASS_PARAM)
+                    .then(|| crate::structure::name_token(node, member.name.as_str()))?
+            });
+            if let Some(name) = name {
+                out.entry(name.text_range())
+                    .or_insert_with(|| crate::symbol::member_symbol(owner, member));
+            }
+        }
+    }
+    out
 }
 
 /// The member a header parameter declares, when `token` is its name: a
@@ -1750,6 +1824,20 @@ pub(crate) mod tests {
             crate::rename::prepare_rename(db.db(), file, at(text, "getSize", 0)),
             Err(crate::rename::RenameError::NotRenamable { .. })
         ));
+    }
+
+    /// Every declarator of a Java field is the symbol its uses name, not
+    /// only the first.
+    #[test]
+    fn a_later_declarator_is_its_own_symbol() {
+        let java = "package p;\nclass C {\n  int first, second;\n  int f() { return second; }\n}\n";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_java(java);
+        db.seal_workspace();
+        let declared = symbol_at(db.db(), file, at(java, "second", 0));
+        assert!(matches!(declared, Some(DefKind::Field(_))));
+        assert!(declared == symbol_at(db.db(), file, at(java, "second", 1)));
+        assert!(declared != symbol_at(db.db(), file, at(java, "first", 0)));
     }
 
     /// BUG-0941: a member of a companion object declared without a name is

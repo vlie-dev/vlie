@@ -4,13 +4,16 @@
 //! The class of a resolved symbol and what its declaration says about it
 //! (SPC-0320).
 
-use vlie_def::{Annotation, ClassViewKey, DeclKind, MemberDeclKind, Modifiers};
+use rowan::TextRange;
+use vlie_common::SyntaxKind;
+use vlie_def::{Annotation, ClassViewKey, DeclKind, MemberDeclKind, Modifiers, TypeRef};
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, DeclOrigin};
+use vlie_parser::positioning::token_at_offset;
+use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
 use super::{TokenType, locals, modifier};
-use crate::navigation::type_decl;
+use crate::navigation::{name_segments, type_decl};
 
 /// The class of a resolved symbol, with the modifiers its declaration
 /// carries, a library member's in the copy `view` reads, whose members its
@@ -78,7 +81,11 @@ pub(super) fn def_class<'db>(
                         TokenType::Method
                     }
                 }
-                MemberDeclKind::Constructor { .. } => TokenType::Class,
+                // Constructing a class uses the class too.
+                MemberDeclKind::Constructor { .. } => {
+                    bits |= deprecated_bit(&decl.annotations(db));
+                    TokenType::Class
+                }
                 MemberDeclKind::EnumConstant { .. } => {
                     bits |= modifier::READONLY | modifier::STATIC;
                     TokenType::EnumMember
@@ -114,6 +121,57 @@ pub(super) fn def_class<'db>(
         DefKind::TypeParam { .. } => Some((TokenType::TypeParameter, 0)),
         DefKind::Package(_) => Some((TokenType::Namespace, 0)),
     }
+}
+
+/// Whether the Kotlin type or import name at `range` names a typealias, whose
+/// uses resolve to the type it stands for.
+pub(super) fn names_alias(
+    db: &dyn Db,
+    file: SourceFile,
+    root: &SyntaxNode,
+    range: TextRange,
+) -> bool {
+    if !file.language(db).is_kotlin() {
+        return false;
+    }
+    let reference = token_at_offset(root, range.start())
+        .right_biased()
+        .and_then(|token| {
+            token
+                .parent_ancestors()
+                .skip_while(|node| {
+                    !matches!(
+                        node.kind(),
+                        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_IMPORT_DIRECTIVE
+                    )
+                })
+                .take_while(|node| {
+                    matches!(
+                        node.kind(),
+                        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_IMPORT_DIRECTIVE
+                    )
+                })
+                .last()
+        });
+    let Some(reference) = reference else {
+        return false;
+    };
+    let mut segments: Vec<vlie_def::Name> = name_segments(&reference)
+        .iter()
+        .take_while(|token| token.text_range().start() <= range.start())
+        .map(|token| vlie_def::Name::new(vlie_parser::identifier_name(token.text())))
+        .collect();
+    let Some(name) = segments.pop() else {
+        return false;
+    };
+    let written = TypeRef::Named {
+        qualifier: segments.into(),
+        name,
+        type_args: Box::new([]),
+        qualifier_args: Box::new([]),
+        nullable: vlie_types::Nullability::NotNull,
+    };
+    vlie_def::type_alias_named(db, file.file_id(db), &written).is_some()
 }
 
 /// The `deprecated` bit for a declaration annotated `@Deprecated`.

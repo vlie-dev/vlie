@@ -10,7 +10,7 @@ use vlie_hir::{BindingId, FunctionLoc};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
-use super::{SemanticToken, TokenType, modifier, overlaps};
+use super::{SemanticToken, TokenType, declarations, modifier, overlaps};
 
 /// Marks the declaration of every local and parameter of `file`, with what
 /// its uses carry: `readonly` or `mutable` (REQ-9943, REQ-9946).
@@ -110,23 +110,15 @@ pub(super) fn class<'db>(
 /// from what it writes.
 pub(super) fn function_bits(declaration: &SyntaxNode) -> u32 {
     let mut bits = 0;
-    for child in declaration.children_with_tokens() {
-        match child {
-            rowan::NodeOrToken::Node(node) if node.kind() == SyntaxKind::KT_MODIFIER_LIST => {
-                if node
-                    .descendants_with_tokens()
-                    .filter_map(rowan::NodeOrToken::into_token)
-                    .any(|t| t.text() == "suspend")
-                {
-                    bits |= modifier::ASYNC;
-                }
-            }
-            // The `.` between a receiver type and the name.
-            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::DOT => {
-                bits |= modifier::EXTENSION;
-            }
-            _ => {}
-        }
+    if declarations::has_modifier(declaration, "suspend") {
+        bits |= modifier::ASYNC;
+    }
+    // The `.` between a receiver type and the name.
+    if declaration
+        .children_with_tokens()
+        .any(|child| child.kind() == SyntaxKind::DOT)
+    {
+        bits |= modifier::EXTENSION;
     }
     bits
 }
