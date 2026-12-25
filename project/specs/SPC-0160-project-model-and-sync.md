@@ -163,10 +163,10 @@ in memory without modifying their own published models. `sync_gradle`
 and `sync_maven`, called on their own, use the same locked path. A
 resync also discards an interrupted run's `.vlie/sync-output.json` and
 runs the Gradle model again, takes no model template (below), and it
-runs Maven's source generation and
-the captured compile of every annotation-processor module even when the
-compile records say the project is built. Each build-tool run has a
-timeout, `DEFAULT_BUILD_TIMEOUT` (60 minutes, `SyncOptions::timeout`).
+runs Maven's source generation and the captured compile of every
+annotation-processor module even when the compile records say the
+project is built. Each build-tool run has a timeout,
+`DEFAULT_BUILD_TIMEOUT` (60 minutes, `SyncOptions::timeout`).
 
 A model is complete when `failed_builds` is empty
 (`ProjectConfig::is_complete`). A sync that kept a model from a build

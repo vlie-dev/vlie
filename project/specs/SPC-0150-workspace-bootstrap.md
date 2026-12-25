@@ -29,11 +29,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                       |
-| Owning crate         | `vlie-workspace` (`bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`)                  |
-| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                 |
+| Field                | Value                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------ |
+| Implementation state | Implemented                                                                                      |
+| Owning crate         | `vlie-workspace` (`bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`) |
+| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                      |
 
 ## Scope
 
@@ -424,12 +424,12 @@ compiled root:
 ### Repository group identity
 
 `discover_common_dir` and `discover_repo_group` (`repo_group.rs` in
-`vlie-project`, re-exported by `vlie-workspace`) name
-the Git repository a workspace root belongs to without starting `git`,
-so sibling worktrees of one repository share one `RepoGroupId`. From the
-canonical root and then each ancestor, discovery looks for a `.git`
-entry. On Unix it stops at a filesystem boundary; on other platforms it
-runs to the filesystem root.
+`vlie-project`, re-exported by `vlie-workspace`) name the Git repository
+a workspace root belongs to without starting `git`, so sibling worktrees
+of one repository share one `RepoGroupId`. From the canonical root and
+then each ancestor, discovery looks for a `.git` entry. On Unix it stops
+at a filesystem boundary; on other platforms it runs to the filesystem
+root.
 
 - **`.git` directory**: A directory holding `HEAD`, `objects/` and
   `refs/` is the common directory. Any other `.git` directory is skipped
@@ -451,8 +451,8 @@ runs to the filesystem root.
 - **Cache path**: `RepoGroupId::cache_dir(cache_root)` and
   `vlie_common::repo_group_cache_dir` compute
   `<cache_root>/repos/<hex id>`. They only compute the path. Project
-  sync keeps the model templates of the repository under `models/`
-  there (`SPC-0160`).
+  sync keeps the model templates of the repository under `models/` there
+  (`SPC-0160`).
 
 ### Classpath and toolchain platforms
 
