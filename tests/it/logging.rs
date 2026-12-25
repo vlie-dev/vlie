@@ -133,3 +133,82 @@ fn verbose_calls_keep_the_daemon_filter_for_other_clients() {
     );
     assert_eq!(home.answered(), 3, "{}", home.log());
 }
+
+/// Whether stderr contains the completed stage with the expected fields and duration.
+pub(crate) fn stage_closed(
+    stderr: &str,
+    name: &str,
+    stage: &str,
+    root: &std::path::Path,
+    count: usize,
+) -> bool {
+    let fields = format!(
+        "{name}{{stage=\"{stage}\" root={} file_count={count}}}",
+        root.display()
+    );
+    stderr
+        .lines()
+        .any(|line| line.contains(&fields) && line.contains("close") && line.contains("time.busy="))
+}
+
+/// The formatting walker counts Java and Kotlin sources in the requested root.
+#[test]
+fn fmt_logs_vfs_scan() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().canonicalize().unwrap();
+    std::fs::write(path.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(path.join("B.kt"), "class B\n").unwrap();
+    std::fs::write(path.join("README.md"), "not a source\n").unwrap();
+    let output = crate::vlie_command()
+        .args(["fmt", "--check"])
+        .arg(&path)
+        .env("XDG_CONFIG_HOME", path.join("config"))
+        .env("VLIE_LOG", "debug")
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(
+        stage_closed(&stderr, "walk_unignored_sources", "vfs_scan", &path, 2),
+        "{stderr}"
+    );
+}
+
+/// REQ-8875: debug logs expose startup stages, roots and completed work.
+#[test]
+fn check_logs_bootstrap_stages() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().canonicalize().unwrap();
+    std::fs::write(path.join("A.java"), "class A {}\n").unwrap();
+    let run = |filter| {
+        crate::vlie_command()
+            .args(["check", "--no-sync", "--format", "json"])
+            .arg(&path)
+            .env("XDG_CONFIG_HOME", path.join("config"))
+            .env("VLIE_LOG", filter)
+            .env_remove("VLIE_STACK_SIZE")
+            .env_remove("VLIE_PHASES")
+            .output()
+            .unwrap()
+    };
+    let debug = run("debug");
+    let stderr = String::from_utf8_lossy(&debug.stderr);
+    assert!(debug.status.success(), "{stderr}");
+    for (name, stage, count) in [
+        ("detect_project", "project_detection", 0),
+        ("bootstrap_workspace", "workspace_bootstrap", 1),
+        ("discover_workspace", "workspace_bootstrap", 1),
+        ("read_workspace", "workspace_bootstrap", 1),
+        ("apply_workspace_scan", "workspace_bootstrap", 1),
+        ("walk_source_files", "vfs_scan", 1),
+    ] {
+        assert!(
+            stage_closed(&stderr, name, stage, &path, count),
+            "missing completed {name} span: {stderr}"
+        );
+    }
+    let off = run("off");
+    assert!(off.status.success());
+    assert!(!String::from_utf8_lossy(&off.stderr).contains("stage="));
+    assert_eq!(debug.stdout, off.stdout);
+}

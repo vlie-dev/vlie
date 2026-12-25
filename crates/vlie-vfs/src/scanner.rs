@@ -182,6 +182,7 @@ pub struct BackgroundScanner {
     /// How often to run the discovery walk (every N passes).
     walk_every_n_cycles: u64,
     discover: Discover,
+    roots: Vec<PathBuf>,
     /// Channel for sending discovered change events.
     disk: DiskSender,
     /// Channel for requesting VFS snapshots from the VFS writer.
@@ -202,10 +203,17 @@ impl BackgroundScanner {
             pacing: Pacing::Every(DEFAULT_SCAN_INTERVAL),
             walk_every_n_cycles: DEFAULT_WALK_EVERY_N_CYCLES,
             discover: Box::new(discover),
+            roots: Vec::new(),
             disk,
             snapshot_request_tx,
             snapshot_timeout: DEFAULT_SNAPSHOT_TIMEOUT,
         }
+    }
+
+    /// Set the workspace roots covered by the discovery walk for tracing.
+    pub fn with_roots(mut self, roots: Vec<PathBuf>) -> Self {
+        self.roots = roots;
+        self
     }
 
     /// Run a pass every `interval` (default: 30 s).
@@ -326,9 +334,18 @@ impl BackgroundScanner {
     /// Report every source file discovery finds that the VFS doesn't hold.
     /// Returns `false` once the scanner was told to stop.
     fn walk(&mut self, snapshot: &ScanSnapshot, stopped: &AtomicBool) -> bool {
+        let span = tracing::debug_span!(
+            "background_walk",
+            stage = "vfs_scan",
+            root = ?self.roots,
+            file_count = tracing::field::Empty,
+        );
+        let _entered = span.enter();
         let known: FxHashSet<&std::path::Path> =
             snapshot.files.iter().map(|f| f.path.as_path()).collect();
-        for canonical in scan_source_names((self.discover)()) {
+        let paths = (self.discover)();
+        span.record("file_count", paths.len());
+        for canonical in scan_source_names(paths) {
             if stopped.load(Ordering::SeqCst) {
                 return false;
             }
@@ -403,6 +420,43 @@ mod tests {
     fn idle_scanner(snap_tx: SyncSender<SnapshotRequest>) -> BackgroundScanner {
         let (disk_tx, _disk_rx) = disk_channel(8);
         BackgroundScanner::new(Vec::new, disk_tx, snap_tx)
+    }
+
+    #[test]
+    fn background_walk_logs_roots_and_discovered_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let roots = vec![dir.path().join("java"), dir.path().join("kotlin")];
+        let paths = vec![roots[0].join("A.java"), roots[1].join("B.kt")];
+        for path in &paths {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let mut vfs = Vfs::new();
+        let known = vfs.intern_file(paths[0].clone(), crate::FileLanguage::Java);
+        vfs.load_file(known).unwrap();
+        let snapshot = vfs.snapshot_for_scanner();
+        let (disk_tx, _disk_rx) = disk_channel(8);
+        let (snap_tx, _snap_rx) = mpsc::sync_channel(1);
+        let mut scanner = BackgroundScanner::new(move || paths.clone(), disk_tx, snap_tx)
+            .with_roots(roots.clone());
+        let log = tempfile::NamedTempFile::new().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(log.reopen().unwrap())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::DEBUG)
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::CLOSE)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            assert!(scanner.walk(&snapshot, &AtomicBool::new(false)));
+        });
+        let stderr = std::fs::read_to_string(log.path()).unwrap();
+        let fields = format!("background_walk{{stage=\"vfs_scan\" root={roots:?} file_count=2}}");
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.contains(&fields) && line.contains("close")),
+            "{stderr}"
+        );
     }
 
     #[test]

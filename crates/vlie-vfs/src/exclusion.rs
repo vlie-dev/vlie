@@ -193,6 +193,13 @@ impl Default for ExclusionSet {
 ///
 /// Returns the traversal error when a directory cannot be read.
 pub fn walk_unignored_sources(root: &Path) -> std::io::Result<Vec<(PathBuf, crate::FileLanguage)>> {
+    let span = tracing::debug_span!(
+        "walk_unignored_sources",
+        stage = "vfs_scan",
+        root = %root.display(),
+        file_count = tracing::field::Empty,
+    );
+    let _entered = span.enter();
     let mut builder = ignore::WalkBuilder::new(root);
     // Formatting writes user sources. Unlike indexing, it skips generated
     // output trees entirely and includes Kotlin build scripts. Compare only
@@ -214,9 +221,15 @@ pub fn walk_unignored_sources(root: &Path) -> std::io::Result<Vec<(PathBuf, crat
                     .any(|name| entry.file_name() == name)
         });
 
-    let mut files = Vec::new();
+    let mut files: Vec<_> = Vec::new();
     for entry in builder.build() {
-        let entry = entry.map_err(std::io::Error::other)?;
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error) => {
+                span.record("file_count", files.len());
+                return Err(std::io::Error::other(error));
+            }
+        };
         let path = entry.path();
         if !entry.file_type().is_some_and(|ft| ft.is_file()) {
             continue;
@@ -232,6 +245,7 @@ pub fn walk_unignored_sources(root: &Path) -> std::io::Result<Vec<(PathBuf, crat
         }
     }
     files.sort_by(|a, b| a.0.cmp(&b.0));
+    span.record("file_count", files.len());
     Ok(files)
 }
 
@@ -492,6 +506,33 @@ mod tests {
         exclusions.add_gitignore(dir.path()).unwrap();
         assert!(exclusions.is_excluded(&dir.path().join("Generated.java")));
         assert!(!exclusions.is_excluded(&dir.path().join("Main.java")));
+    }
+
+    #[test]
+    fn failed_source_walk_logs_completed_count() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("missing");
+        let log = tempfile::NamedTempFile::new().unwrap();
+        let subscriber = tracing_subscriber::fmt()
+            .with_writer(log.reopen().unwrap())
+            .with_ansi(false)
+            .with_max_level(tracing::Level::DEBUG)
+            .with_span_events(tracing_subscriber::fmt::format::FmtSpan::CLOSE)
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            assert!(walk_unignored_sources(&root).is_err());
+        });
+        let stderr = std::fs::read_to_string(log.path()).unwrap();
+        let fields = format!(
+            "walk_unignored_sources{{stage=\"vfs_scan\" root={} file_count=0}}",
+            root.display()
+        );
+        assert!(
+            stderr
+                .lines()
+                .any(|line| line.contains(&fields) && line.contains("close")),
+            "{stderr}"
+        );
     }
 
     #[test]

@@ -705,6 +705,9 @@ share one archive coordinate map.
 
 ### Convention detection (Tier 1)
 
+A debug `project_detection` stage span records the root and a zero
+source-file count (SPC-0150, REQ-8875).
+
 `detect_project(root)` (`crates/vlie-project/src/detector.rs`) inspects
 the filesystem without executing any build tool (REQ-8720):
 

@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-25
 states:
   [
+    REQ-8875,
     REQ-1085,
     REQ-1086,
     REQ-1087,
@@ -50,6 +51,15 @@ exclusions, and the event pipeline that translates watcher, scanner, and
 LSP changes into Salsa input mutations. Workspace bootstrap and initial
 root discovery live in `SPC-0150`; Salsa input storage lives in
 `SPC-0110`.
+
+## Scan tracing
+
+The formatting walker, bootstrap source walker, and background scanner
+emit debug-level `tracing` spans with `stage="vfs_scan"` (REQ-8875).
+`root` identifies the walked directory or the list of workspace roots
+covered by a background pass. `file_count` records the number of source
+paths found by the walk or discovery. These spans contain no source
+text, classpaths, or environments and add no Salsa reads.
 
 ## Boundary
 

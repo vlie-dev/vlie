@@ -11,6 +11,7 @@ use tracing::Metadata;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::Layer as _;
 use tracing_subscriber::filter::{FilterExt as _, dynamic_filter_fn, filter_fn};
+use tracing_subscriber::fmt::format::FmtSpan;
 use tracing_subscriber::fmt::writer::BoxMakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
 use vlie_lsp::logging::RECORD_TARGET;
@@ -116,6 +117,12 @@ fn may_quote_source(metadata: &Metadata<'_>, phases: bool) -> bool {
         || (required(metadata, phases) && vlie_lsp::logging::is_unscoped())
 }
 
+fn stage_span(metadata: &Metadata<'_>) -> bool {
+    metadata.is_span()
+        && metadata.target() != RECORD_TARGET
+        && metadata.fields().field("stage").is_some()
+}
+
 /// Installs one subscriber before any engine work. Returns a filter notice
 /// for the daemon to repeat to clients sharing its environment.
 ///
@@ -143,6 +150,7 @@ pub(crate) fn init(mode: LogMode, verbose: bool, records: Option<BoxMakeWriter>)
         .without_time()
         .with_filter(dynamic_filter_fn(move |metadata, _| {
             finite()
+                && !stage_span(metadata)
                 && metadata.target() != RECORD_TARGET
                 && metadata.target() != vlie_analysis::PHASE_TARGET
                 && !required(metadata, phases)
@@ -161,6 +169,7 @@ pub(crate) fn init(mode: LogMode, verbose: bool, records: Option<BoxMakeWriter>)
             .with_ansi(false)
             .with_filter(dynamic_filter_fn(move |metadata, _| {
                 !finite()
+                    && !stage_span(metadata)
                     && metadata.target() != RECORD_TARGET
                     // A panic's message may quote source text.
                     && !(mode == LogMode::Daemon && may_quote_source(metadata, phases))
@@ -173,6 +182,34 @@ pub(crate) fn init(mode: LogMode, verbose: bool, records: Option<BoxMakeWriter>)
                     .or(filter_fn(|metadata| metadata.target() == STACK_TARGET)
                         .with_max_level_hint(LevelFilter::WARN)),
             )
+    });
+    // Stage spans have their own close formatters, so ordinary spans (such
+    // as LSP requests) keep their existing event-only logging. Disable
+    // timestamps on the finite event formatter alone to retain span timings.
+    let command_stages = tracing_subscriber::fmt::layer()
+        .event_format(
+            tracing_subscriber::fmt::format()
+                .without_time()
+                .with_target(false),
+        )
+        .with_writer(|| vlie_lsp::logging::Stderr)
+        .with_ansi(false)
+        .with_span_events(FmtSpan::CLOSE)
+        .with_filter(dynamic_filter_fn(move |metadata, _| {
+            finite() && stage_span(metadata)
+        }))
+        .with_filter(filter.clone());
+    let server_stages = (mode != LogMode::Cli).then(|| {
+        tracing_subscriber::fmt::layer()
+            .with_writer(|| vlie_lsp::logging::Stderr)
+            .with_ansi(false)
+            .with_span_events(FmtSpan::CLOSE)
+            .with_filter(dynamic_filter_fn(move |metadata, _| {
+                !finite()
+                    && stage_span(metadata)
+                    && !(mode == LogMode::Daemon && may_quote_source(metadata, phases))
+            }))
+            .with_filter(filter.clone())
     });
     // Preserve the plain driver records even when the environment turns
     // logging off. Exclude these from the ordinary layer to emit them once.
@@ -209,6 +246,8 @@ pub(crate) fn init(mode: LogMode, verbose: bool, records: Option<BoxMakeWriter>)
     let subscriber = tracing_subscriber::registry()
         .with(stderr)
         .with(server)
+        .with(command_stages.boxed())
+        .with(server_stages.boxed())
         .with(command)
         .with(client)
         .with(records);
@@ -274,6 +313,8 @@ mod tests {
             tracing::info!(target: vlie_analysis::PHASE_TARGET, "[phase] estimate");
             tracing::warn!("ordinary warning");
             tracing::info!("ordinary info");
+            drop(tracing::info_span!("ordinary_span"));
+            drop(tracing::info_span!("startup_stage", stage = "test"));
             return;
         }
         for (filter, warn, info) in [
@@ -309,6 +350,12 @@ mod tests {
                 );
                 assert_eq!(stderr.contains("ordinary warning"), warn, "{stderr}");
                 assert_eq!(stderr.contains("ordinary info"), info, "{stderr}");
+                assert_eq!(
+                    stderr.contains("startup_stage{stage=\"test\"}: close"),
+                    info,
+                    "{stderr}"
+                );
+                assert!(!stderr.contains("ordinary_span"), "{stderr}");
             }
         }
     }
