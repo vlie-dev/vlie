@@ -251,7 +251,7 @@ jobs:
             export CARGO_TARGET_AARCH64_PC_WINDOWS_MSVC_LINKER=rust-lld
           fi
           RUSTFLAGS="${RUSTFLAGS:-} -C profile-generate" cargo build --locked \
-            --profile dist -p vlied --target "$TARGET" --target-dir target/pgo-instrumented
+            --profile dist -p vlied --features pgo-train --target "$TARGET" --target-dir target/pgo-instrumented
 
       - name: Collect and merge the profile
         run: |
