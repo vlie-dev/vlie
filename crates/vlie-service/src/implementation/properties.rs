@@ -172,52 +172,6 @@ fn projected_setter_type(
     })
 }
 
-/// The value or getter body that supplies an omitted property type.
-fn inferred_property_type<'db>(db: &'db dyn Db, member: MemberId<'db>) -> Option<Type<'db>> {
-    use vlie_hir::{FunctionLoc, InnerClass, InnerMember, InnerStep};
-    let body = match member.owner.origin(db) {
-        DeclOrigin::Source(file) => {
-            let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-            let loc = vlie_def::locate_class_path(tree, &member.owner.fqn(db).class_path)?;
-            let class = vlie_def::navigate_class_item(tree, &loc)?;
-            let MemberItem::Property(p) = class.members.get(member.index as usize)? else {
-                return None;
-            };
-            if p.has_value() {
-                FunctionLoc::of_member(db, file, loc, member.index)
-            } else {
-                FunctionLoc::accessor(db, file, loc, member.index, false)
-            }
-        }
-        DeclOrigin::Anonymous { .. } | DeclOrigin::Local { .. } => {
-            let (declaring, index) = vlie_hir::declaring_body(db, member.owner)?;
-            let items = vlie_hir::local_or_anon_members(db, member.owner)?;
-            let MemberItem::Property(p) = items.get(member.index as usize)? else {
-                return None;
-            };
-            let ordinal = items[..member.index as usize]
-                .iter()
-                .filter(|item| matches!(item, MemberItem::Property(_)))
-                .count() as u32;
-            let class = match member.owner.origin(db) {
-                DeclOrigin::Anonymous { .. } => InnerClass::Anonymous(index),
-                _ => InnerClass::Local(index),
-            };
-            let member = if p.has_value() {
-                InnerMember::Property(ordinal)
-            } else {
-                InnerMember::Accessor {
-                    property: ordinal,
-                    setter: false,
-                }
-            };
-            declaring.child(db, InnerStep { class, member })
-        }
-        _ => return None,
-    };
-    vlie_infer::property_type_from_body(db, body)
-}
-
 /// The JVM erasure of an inferred property type. Keep primitives, arrays,
 /// and JVM-mapped Kotlin classes distinct when the source omits a type.
 fn inferred_erasure(db: &dyn Db, ty: Type<'_>) -> Option<String> {

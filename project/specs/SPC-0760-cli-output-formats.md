@@ -256,11 +256,13 @@ One compact JSON object per line (`format_json` in
 - `module` (optional): build module name, included only for
   compilation-level diagnostics (`REQ-9996`).
 
-MCP hosts pair this same JSON diagnostic object with a plain-text
-rendering. The MCP session carries the object unchanged in
-`structuredContent.diagnostics` and presents the text in a corresponding
-content block. Its output bound retains or omits each pair as a unit
-(`REQ-0746`, `SPC-0750`).
+`vlie mcp` returns this same object for each diagnostic a script's
+result holds. The session carries it unchanged in
+`structuredContent.diagnostics` and presents the line of the `text`
+format (`output::text_of_json`) in a corresponding content block. The
+script's own result, which the first block holds, shows a diagnostic
+without `fixes` (`SPC-0330`). Its output bound retains or omits each
+pair as a unit (`REQ-0746`, `SPC-0750`).
 
 JSON output consists of diagnostic objects and, when workspace
 extensions are skipped for lack of trust, one notice object with

@@ -25,16 +25,17 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                              |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** for Starlark processor plugins; no other extension kind executes                                                                                                                           |
-| Owning crates        | `crates/vlie-starlark` (sandbox), `crates/vlie-def/src/extensions.rs` (query boundary and failure), `crates/vlie-workspace/src/extensions.rs` (discovery and configuration reads), `extensions/` (bundled) |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** for Starlark processor plugins and read-only scripts; no other extension kind executes                                                                                                                                                                                                    |
+| Owning crates        | `crates/vlie-starlark` (sandbox), `crates/vlie-def/src/extensions.rs` (query boundary and failure), `crates/vlie-workspace/src/extensions.rs` (discovery and configuration reads), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlie-script` (script host), `extensions/` (bundled) |
 
 ## Scope
 
 This specification states what extension code may reach, who might abuse
-it, how each limit is enforced, and which test checks it. The engine
-itself is in `SPC-0330`; the bundled Lombok plugin is in `SPC-0331`.
+it, how each limit is enforced, and which test checks it. The engine and
+the script host are in `SPC-0330`; the bundled Lombok plugin is in
+`SPC-0331`.
 
 ## Assets
 
@@ -49,26 +50,27 @@ itself is in `SPC-0330`; the bundled Lombok plugin is in `SPC-0331`.
 
 ## Actors
 
-| Actor                                       | Capability                                                                                                        |
-| ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| A rule or plugin in the analyzed repository | Ships `.vlie/extensions/<dir>/` with arbitrary `.star` source that the host evaluates on the repository's classes |
-| A downloaded pack                           | Third-party code obtained outside the repository                                                                  |
-| A tampered package or cache entry           | Replaces an artifact after it was published or stored                                                             |
-| A malicious workspace in a shared process   | Tries to read or influence another workspace's analysis                                                           |
+| Actor                                         | Capability                                                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| A plugin or script in the analyzed repository | Ships `.vlie/extensions/<dir>/` with arbitrary `.star` source that the host evaluates on the repository's classes or a caller runs by name |
+| A downloaded pack                             | Third-party code obtained outside the repository                                                                                           |
+| A tampered package or cache entry             | Replaces an artifact after it was published or stored                                                                                      |
+| A malicious workspace in a shared process     | Tries to read or influence another workspace's analysis                                                                                    |
 
 ## Extension kinds
 
-Starlark processor plugins are the only extension kind the host runs.
-The host loads no Starlark rule or script entry point, WebAssembly
-(WASI) component, or downloaded package, and it keeps no extension
-download, `.cwasm`, or remote-source cache. Each command and each
-language server session owns one Salsa database. The immutable extension
-host belongs to that database, alongside structural extension inputs
-(`ActiveExtensions`, `ExtensionConfigFiles`). The background daemon runs
-commands in processes of their own and may serve several language server
-sessions in one process (`SPC-0755`), whose databases share no extension
-host, input, or result. `vlie lsp` serves several workspace folders from
-one database and takes extension selection from the first folder, so an
+The host runs two extension kinds: Starlark processor plugins, which
+analysis calls, and scripts, which a caller runs on demand. It loads no
+Starlark rule entry point, WebAssembly (WASI) component, or downloaded
+package, and it keeps no extension download, `.cwasm`, or remote-source
+cache. Each command and each language server session owns one Salsa
+database. The immutable extension host belongs to that database,
+alongside structural extension inputs (`ActiveExtensions`,
+`ExtensionConfigFiles`). The background daemon runs commands in
+processes of their own and may serve several language server sessions in
+one process (`SPC-0755`), whose databases share no extension host,
+input, or result. `vlie lsp` serves several workspace folders from one
+database and takes extension selection from the first folder, so an
 `always = true` plugin of that folder also runs on the other folders'
 Java classes and reads the configuration files found for them. The
 extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
@@ -88,12 +90,41 @@ extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
 | A failed call fails that class only (`REQ-8814`, `REQ-1448`)                                                                     | `ExtensionFailure` in the tracked query discards the plugin's members and facts for the class; `ExtensionFailedCheck` reports `J33058` at the class name                                                                                                                                               | `a_failing_extension_reports_at_its_class_and_nothing_else_changes`, `a_failing_plugin_adds_nothing_and_records_its_failure`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | A failed load refuses that extension only (`REQ-8814`)                                                                           | `collect_extensions` evaluates each entry file and returns a `RefusedExtension` naming the directory and the reason; `vlie check` prints it as a warning and `vlie lsp` logs it                                                                                                                        | `an_extension_that_fails_to_evaluate_is_refused_and_named`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
+## Rules for a script
+
+A script runs in the plugin sandbox: the same dialect, the same absence
+of file-system, network, clock, and process names, the same bounds on
+source size and expression depth, and the same tick and heap metering.
+These rules differ:
+
+| Rule                                                                                       | Enforcing mechanism                                                                                                                                                                                                                                                                                                                  | Test                                                                                   |
+| ------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
+| Reads the loaded workspace and its libraries, and changes nothing (`REQ-8810`, `REQ-8815`) | `vlie_script::HOST_CALLS` is the reviewed list of calls; each is a query over a snapshot, and `rename_preview` and `fixes` return edits as data                                                                                                                                                                                      | `crates/vlie-script/tests/it/api.rs`                                                   |
+| No value outlives the run (`REQ-0783`, `REQ-8811`)                                         | Host values own their data and share the run's handle; the evaluator's heap is dropped with the run                                                                                                                                                                                                                                  | `crates/vlie-script/tests/it/limits.rs`                                                |
+| Bounded ticks, heap, wall-clock time, and result size (`REQ-8813`, `REQ-0784`, `REQ-0785`) | `Limits`: host calls and the items they return are charged as ticks, and the sum with the evaluator's own is compared at each host call and at the end; a watching thread cancels the run's queries and its analysis workers at the deadline, which covers the run and not the load before it; a result over 60,000 characters fails | `crates/vlie-script/tests/it/limits.rs`, `crates/vlie-script/tests/it/cancellation.rs` |
+| No code of a script runs in a refused invocation (`REQ-0789`)                              | The host finds the one `ARGS` declaration in the syntax tree and evaluates that statement alone, without `workspace`; a packaged script's declaration is its manifest's                                                                                                                                                              | `crates/vlie-script/tests/it/arguments.rs`                                             |
+| A script file named on the command line is a regular file of at most 1 MiB (`REQ-8813`)    | `vlie_workspace::read_source_file` checks the kind before it opens the file and reads no more than the bound                                                                                                                                                                                                                         | `tests/it/script_cli.rs`                                                               |
+| A repository's `.vlie.toml` can't lift the bounds without end                              | `[starlark]` budgets have maximum values (`SPC-0770`)                                                                                                                                                                                                                                                                                | `crates/vlie-project/src/config.rs`                                                    |
+| A repository's script doesn't run before the user trusts the workspace (`REQ-0792`)        | `collect_scripts` skips an untrusted workspace's directories unread; `vlie run` refuses a `.star` file inside one                                                                                                                                                                                                                    | `tests/it/script_cli.rs`                                                               |
+| A script a repository ships can't pose as a bundled one                                    | A project script that takes a bundled script's name is refused, unless its extension replaces the bundled one by `id`, which needs trust                                                                                                                                                                                             | `crates/vlie-workspace/src/scripts.rs`                                                 |
+
+Inline text and files outside the workspace come from the caller, so
+they run in an untrusted workspace too. Their reads stay inside the
+loaded workspace.
+
+## Trust and selection
+
 Workspace-supplied Starlark requires explicit workspace trust before
 evaluation (REQ-0792). A plugin is disabled by `[extensions].disable`
 and activated by the rules in `SPC-0330`; a trusted in-project extension
 replaces a bundled one with the same `id`.
 
 ## Accepted exposures
+
+- **A script's result carries source text.** A script can return any
+  text of the workspace, up to the result bound, to the caller that ran
+  it. An agent that reads the result reads whatever the repository's
+  author wrote there.
 
 - **Trusted repository-supplied code influences analysis.** A trusted
   repository’s `.vlie/extensions/` plugin evaluates on that repository’s
@@ -130,6 +161,9 @@ replaces a bundled one with the same `id`.
   bounds what it can do.
 
 ## Failure paths
+
+- **A rule is broken in a script run**: that run returns an error naming
+  the rule and no result, and later runs are unaffected.
 
 - **A rule is broken in a call**: the call fails, none of its output
   applies, `J33058 ExtensionFailed` is reported at the class name, and

@@ -38,6 +38,11 @@ pub fn checkpoint() {
 #[derive(Debug)]
 struct Stopped;
 
+/// Whether an unwind with `payload` came from a [`checkpoint`].
+pub fn is_checkpoint(payload: &(dyn std::any::Any + Send)) -> bool {
+    payload.is::<Stopped>()
+}
+
 /// Whether the current finite call has been stopped.
 pub fn is_cancelled() -> bool {
     STOP.with(|stop| {

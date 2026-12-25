@@ -72,6 +72,7 @@ fn text_format_reports_one_indexed_line_and_col() {
         out,
         "src/Foo.java:2:3: error[J05001]: Duplicate class. A public type must be the only top-level type with that name; rename the type or move it to its own file.\n"
     );
+    assert_eq!(text_of_json(&json_objects(&[d])[0]), out.trim_end());
 }
 
 /// REQ-3214: `compact` prints one 1-indexed line with no ANSI sequences as
@@ -120,6 +121,8 @@ fn a_compilation_diagnostic_prints_its_module_and_no_line() {
         text.starts_with("pom.xml: error[J33002]: ") && text.ends_with(" [module :app]\n"),
         "{text}"
     );
+    let object = &json_objects(std::slice::from_ref(&d))[0];
+    assert_eq!(text_of_json(object), text.trim_end());
     let json: serde_json::Value =
         serde_json::from_str(format_json(std::slice::from_ref(&d)).trim()).unwrap();
     assert_eq!(json["module"], ":app");

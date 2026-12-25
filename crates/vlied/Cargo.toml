@@ -48,6 +48,7 @@ vlie-mcp = { path = "../vlie-mcp" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-project = { path = "../vlie-project" }
 vlie-salsa = { path = "../vlie-salsa" }
+vlie-script = { path = "../vlie-script" }
 vlie-service = { path = "../vlie-service" }
 vlie-store = { path = "../vlie-store" }
 vlie-stubs = { path = "../vlie-stubs" }

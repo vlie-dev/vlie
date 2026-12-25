@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `doctor`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`) and 29 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                      |
+| Owning crates        | Workspace root `vlie` (`src/`) and 30 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                      |
 
 ## Scope
 
@@ -93,23 +93,23 @@ metadata (`.vlie/project.json`, `.vlie.toml`), Java and Kotlin source
 files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`,
 `rt.jar`), and exposes these interfaces over one engine:
 
-| Interface | Consumer          | Purpose                                                                                                                                                     |
-| --------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`), formatting (`fmt`), build sync, workspace setup reporting (`doctor`), LSP entry point |
-| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                                                        |
-| MCP       | Agent clients     | Stdio protocol serving one evaluation tool and the Vlie API resource (`SPC-0750`)                                                                           |
+| Interface | Consumer          | Purpose                                                                                                                                                                              |
+| --------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`), formatting (`fmt`), build sync, workspace setup reporting (`doctor`), scripts (`run`, `eval`), LSP entry point |
+| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                                                                                 |
+| MCP       | Agent clients     | Stdio protocol serving one evaluation tool and the Vlie API resource (`SPC-0750`)                                                                                                    |
 
 The `vlie` command line (`src/cli.rs`) exposes `sync`, `init`, `trust`,
-`doctor`, `daemon`, `check`, `fmt`, `lsp` (including
+`doctor`, `daemon`, `check`, `fmt`, `run`, `eval`, `lsp` (including
 `--settings-schema`), `version`, and the hidden `mcp`, `bench workspace`
 and `bench query` commands. `vlie` answers help and `version` itself. It
-sends `check`, `fmt`, `sync`, `trust`, `lsp`, and `bench query` to a
-background `vlied`, one per user and build, which it starts on demand
-and which exits when idle or after an explicit stop drains calls
-([SPC-0755](SPC-0755-daemon.md)). The client also handles explicit
-daemon startup and sends administration requests for inspection,
-eviction, GC, and shutdown over the local channel. Other commands, and
-analysis commands the caller keeps from the daemon, run as
+sends `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, and
+`bench query` to a background `vlied`, one per user and build, which it
+starts on demand and which exits when idle or after an explicit stop
+drains calls ([SPC-0755](SPC-0755-daemon.md)). The client also handles
+explicit daemon startup and sends administration requests for
+inspection, eviction, GC, and shutdown over the local channel. Other
+commands, and any command the caller keeps from the daemon, run as
 `vlied --oneshot`.
 
 Vlie is not an IDE, a build system, an AI agent, an editor replacement,
@@ -143,6 +143,7 @@ graph TD
  LSP["LSP server: vlie-lsp"]
  MCP["MCP adapter: vlie-mcp"]
  SVC["Service & indexes: vlie-service"]
+ SCR["Script host: vlie-script"]
  WSP["Workspace bridge: vlie-workspace"]
  ANA["Analysis & driver: vlie-analysis"]
  CFG["Flow & CFG: vlie-cfg"]
@@ -168,6 +169,11 @@ graph TD
  BIN --> LSP
  BIN --> MCP
  MCP --> CMN
+ BIN --> SCR
+ SCR --> SVC
+ SCR --> DEF
+ SCR --> STA
+ SCR --> EXT
  BIN --> SVC
  BIN --> FMT
  BIN --> WSP
@@ -238,6 +244,10 @@ Key structural properties of the workspace graph:
 - Per-file symbol, word-filter, trigram, declaration-hash, subtype-edge,
   and usage indexes live in `vlie-service` as Salsa queries backed by
   `vlie-store` (`SPC-0270`).
+- `vlie-script` sits above `vlie-service` and below `vlied`. It takes
+  diagnostics from its caller through the `Analysis` trait, so it
+  doesn't depend on `vlie-analysis`. `vlie-mcp` doesn't depend on it
+  either; `vlied` connects the two.
 - `vlie-def` and `vlie-salsa` depend on `vlie-ext-abi` for the extension
   host contract and structural identities. `vlie-service` uses the
   structural descriptors and qualified-name candidates for usage index
@@ -250,42 +260,43 @@ Key structural properties of the workspace graph:
 
 ### Workspace crates
 
-The workspace comprises the root `vlie` crate plus 29 member crates
+The workspace comprises the root `vlie` crate plus 30 member crates
 declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 `vlied` together (`default-members`):
 
-| Crate            | Owns                                                                                                                                                                                                                                                                                               |
-| ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `vlie` (root)    | The thin client (`src/main.rs`, `src/client.rs`, `src/engine.rs`), the calls it shares with the daemon (`src/daemon.rs`), the command line, usage errors and color decision it shares with `vlied` (`src/cli.rs`, `src/usage.rs`, `src/terminal.rs`), and the `build_id` build script (`build.rs`) |
-| `vlied`          | The engine binary (`crates/vlied/src/main.rs`), the background daemon (`crates/vlied/src/daemon.rs`), `vlie check` orchestration (`crates/vlied/src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`), and `vlie bench workspace`                                                 |
-| `vlie-ipc`       | Per-user local endpoints, peer verification, and the daemon wire protocol ([SPC-0755](SPC-0755-daemon.md))                                                                                                                                                                                         |
-| `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                                                                                                                                       |
-| `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`)                                                                                   |
-| `vlie-ext-abi`   | Versioned extension data model and host contract: declaration view, member outputs, facts, plugin output and failure, `ExtensionHost`, `ActiveExtensions`, and `API_VERSION` with its compatibility rule (`SPC-0330`); depends on no runtime                                                       |
-| `vlie-starlark`  | `StarlarkHost` implementation of `ExtensionHost`, sandboxed Starlark runtime, deterministic tick/heap budget (`SPC-0330`), extension manifests, and conversion between Starlark values and `vlie-ext-abi` types; depends on neither Salsa nor `vlie-def`                                           |
-| `vlie-salsa`     | `VlieDatabase`, `Db` trait, installed `ExtensionHost`, structural `ActiveExtensions` input, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `AvailabilityLevel`, `TestDb`                                                         |
-| `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                                                                                                                                                  |
-| `vlie-project`   | Convention detection, Gradle and Maven `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness.                                                                                                                        |
-| `vlie-stubs`     | `.class`, JAR, `jimage`/`ct.sym`, and Kotlin `@Metadata` / `.kotlin_builtins` readers; `ClassStub`, per-archive indexes, and LMDB stub persistence                                                                                                                                                 |
-| `vlie-parser`    | Java and Kotlin lexers, hand-written recursive-descent parsers, lossless `rowan` CST, typed AST, incremental body reparse, diet parse, syntax checks                                                                                                                                               |
-| `vlie-types`     | Interned `Type<'db>`, `TypeKind`, `Nullability`, `TypeArg`, `PrimitiveType`, `InferTy`, and Java/Kotlin mapped-type conversions                                                                                                                                                                    |
-| `vlie-def`       | `ItemTree`, declaration collectors, `DeclProvider`, `type_decl`, `workspace_type_index`, JVM projection, expect/actual index, runtime-neutral extension host adapter                                                                                                                               |
-| `vlie-hir`       | Unified Java/Kotlin HIR (`Expr`, `Pat`, `Stmt`, `Body`, `BodySourceMap`), lowering, `FunctionLoc`, `DefId`, and local scope trees                                                                                                                                                                  |
-| `vlie-resolve`   | Name resolution, `file_import_map`, scope lookup, visible names, constant evaluation, sealed hierarchies, and source-path resolution                                                                                                                                                               |
-| `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, and inference diagnostics                                                                                                                                                        |
-| `vlie-cfg`       | Control-flow graph builder, worklist dataflow analyses (reachability, definite assignment, field init, exhaustiveness, liveness), flow diagnostics                                                                                                                                                 |
-| `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, JPMS `module_graph`, suppressions, classfile checks                                                                                                                                            |
-| `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, and VFS-to-Salsa change application                                                                                                                                                               |
-| `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                                                                                                         |
-| `vlie-service`   | Protocol-agnostic IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                                                                                                              |
-| `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                                                                                                                                               |
-| `vlie-mcp`       | MCP framing, discovery, validation, cancellation, progress, and bounded results. The `EvalHost` boundary supplies evaluation and API text. Workspace dependencies stop at `vlie-common`.                                                                                                           |
-| `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                                                                                                             |
-| `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests                                                                                                                                                                               |
-| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate                                                                                                                                     |
-| `vlie-corpus`    | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                                                                                                                                            |
-| `vlie-bench`     | Performance and server comparison tools and CI memory and latency gates                                                                                                                                                                                                                            |
-| `vlie-oracle`    | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`)                                                                                                                                                                                                |
+| Crate            | Owns                                                                                                                                                                                                                                                                                                             |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie` (root)    | The thin client (`src/main.rs`, `src/client.rs`, `src/engine.rs`), the calls it shares with the daemon (`src/daemon.rs`), the command line, usage errors and color decision it shares with `vlied` (`src/cli.rs`, `src/usage.rs`, `src/terminal.rs`), and the `build_id` build script (`build.rs`)               |
+| `vlied`          | The engine binary (`crates/vlied/src/main.rs`), the background daemon (`crates/vlied/src/daemon.rs`), `vlie check` orchestration (`crates/vlied/src/lib.rs`), formatters (`text`, `compact`, `json`, `sarif`, `agent`), script loading and live edits (`crates/vlied/src/script.rs`), and `vlie bench workspace` |
+| `vlie-ipc`       | Per-user local endpoints, peer verification, and the daemon wire protocol ([SPC-0755](SPC-0755-daemon.md))                                                                                                                                                                                                       |
+| `vlie-common`    | `FileId`, `ContentHash`, `SyntaxKind`, `Language`, `Diagnostic`, `DiagnosticKind` descriptor table, `JavacStage`, `Severity`, `JavaVersion`, `KotlinVersion`                                                                                                                                                     |
+| `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`)                                                                                                 |
+| `vlie-ext-abi`   | Versioned extension data model and host contract: declaration view, member outputs, facts, plugin output and failure, `ExtensionHost`, `ActiveExtensions`, `API_VERSION` with its compatibility rule, and `SCRIPT_API_VERSION` (`SPC-0330`); depends on no runtime                                               |
+| `vlie-starlark`  | `StarlarkHost` implementation of `ExtensionHost`, sandboxed Starlark runtime, deterministic tick/heap budget (`SPC-0330`), extension manifests, script argument declarations, and conversion between Starlark values and `vlie-ext-abi` types; depends on neither Salsa nor `vlie-def`                           |
+| `vlie-salsa`     | `VlieDatabase`, `Db` trait, installed `ExtensionHost`, structural `ActiveExtensions` input, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `Cancellation` for every handle of one task, `AvailabilityLevel`, `TestDb`                          |
+| `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                                                                                                                                                                |
+| `vlie-project`   | Convention detection, Gradle and Maven `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness.                                                                                                                                      |
+| `vlie-stubs`     | `.class`, JAR, `jimage`/`ct.sym`, and Kotlin `@Metadata` / `.kotlin_builtins` readers; `ClassStub`, per-archive indexes, and LMDB stub persistence                                                                                                                                                               |
+| `vlie-parser`    | Java and Kotlin lexers, hand-written recursive-descent parsers, lossless `rowan` CST, typed AST, incremental body reparse, diet parse, syntax checks                                                                                                                                                             |
+| `vlie-types`     | Interned `Type<'db>`, `TypeKind`, `Nullability`, `TypeArg`, `PrimitiveType`, `InferTy`, and Java/Kotlin mapped-type conversions                                                                                                                                                                                  |
+| `vlie-def`       | `ItemTree`, declaration collectors, `DeclProvider`, `type_decl`, `workspace_type_index`, JVM projection, expect/actual index, runtime-neutral extension host adapter                                                                                                                                             |
+| `vlie-hir`       | Unified Java/Kotlin HIR (`Expr`, `Pat`, `Stmt`, `Body`, `BodySourceMap`), lowering, `FunctionLoc`, `DefId`, and local scope trees                                                                                                                                                                                |
+| `vlie-resolve`   | Name resolution, `file_import_map`, scope lookup, visible names, constant evaluation, sealed hierarchies, and source-path resolution                                                                                                                                                                             |
+| `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, and inference diagnostics                                                                                                                                                                      |
+| `vlie-cfg`       | Control-flow graph builder, worklist dataflow analyses (reachability, definite assignment, field init, exhaustiveness, liveness), flow diagnostics                                                                                                                                                               |
+| `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, JPMS `module_graph`, suppressions, classfile checks                                                                                                                                                          |
+| `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, script discovery, and VFS-to-Salsa change application                                                                                                                                                           |
+| `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                                                                                                                       |
+| `vlie-service`   | Protocol-agnostic IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                                                                                                                            |
+| `vlie-script`    | Script host: the `workspace` API over a Salsa snapshot, its stability table, run budgets, cancellation with one restart, and result rendering (`SPC-0330`)                                                                                                                                                       |
+| `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                                                                                                                                                             |
+| `vlie-mcp`       | MCP framing, discovery, validation, cancellation, progress, logging, change notifications, and bounded results. The `EvalHost` boundary supplies evaluation, the packaged scripts, and API text. Workspace dependencies stop at `vlie-common`.                                                                   |
+| `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                                                                                                                           |
+| `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests                                                                                                                                                                                             |
+| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate                                                                                                                                                   |
+| `vlie-corpus`    | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                                                                                                                                                          |
+| `vlie-bench`     | Performance and server comparison tools and CI memory and latency gates                                                                                                                                                                                                                                          |
+| `vlie-oracle`    | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`)                                                                                                                                                                                                              |
 
 Every development job starts through `cargo xtask <job>`, which runs
 `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly
@@ -480,11 +491,11 @@ build files, or trusted LSP sync) invokes Gradle or Maven to produce
 build-execution path checks workspace trust in `vlie-project` before
 spawning Gradle, Maven, or a wrapper script. The extension discovery
 gate in `vlie-workspace` checks the same workspace trust decision before
-evaluating repository-supplied processors (SPC-0330). Keeping normal
-analysis zero-JVM avoids requiring a JDK runtime for startup or
-distribution and keeps cold start fast, because Rust-native bytecode
-stubs (`vlie-stubs`, `SPC-0730`) provide the declaration facts needed
-for resolution and type checking without executing bytecode. The
+evaluating repository-supplied processors and scripts (SPC-0330).
+Keeping normal analysis zero-JVM avoids requiring a JDK runtime for
+startup or distribution and keeps cold start fast, because Rust-native
+bytecode stubs (`vlie-stubs`, `SPC-0730`) provide the declaration facts
+needed for resolution and type checking without executing bytecode. The
 trade-off is maintaining Vlie's own class-file, JAR, and `jimage`
 readers plus the shared LMDB stub cache (`SPC-0175`), and requiring
 `vlie sync` for build-generated sources unless modeled by a live
@@ -507,7 +518,7 @@ local benchmarks measure performance on other workspaces (`SPC-0830`).
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package and all 29 member crates
+Every workspace crate (the root `vlie` package and all 30 member crates
 under `crates/`) inherits `[lints] workspace = true` from root
 `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml`
 enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`,
@@ -690,9 +701,9 @@ rebuildable.
 - **Salsa cancellation**: Salsa signals cancellation by unwinding with
   `salsa::Cancelled`; `Cargo.toml` keeps `panic = "unwind"` across all
   profiles (`REQ-1045`, `SPC-0110`).
-- **Starlark sandboxing**: Processor plugins in `vlie-starlark` execute
-  without filesystem access, network access, `load`
-  (`enable_load = false`), or any host function that grants or revokes
-  workspace trust, bounded deterministically by `Budget::default`
-  (`82,430` ticks, `10 MiB` heap, `MAX_CALL_STACK = 200`, `SPC-0330`);
-  the threat model is `SPC-0332`.
+- **Starlark sandboxing**: Processor plugins and scripts execute without
+  filesystem access, network access, `load` (`enable_load = false`), or
+  any host function that grants or revokes workspace trust.
+  `Budget::default` (`82,430` ticks, `10 MiB` heap) bounds a plugin call
+  and `vlie_script::Limits` a script run, both with
+  `MAX_CALL_STACK = 200` (`SPC-0330`); the threat model is `SPC-0332`.

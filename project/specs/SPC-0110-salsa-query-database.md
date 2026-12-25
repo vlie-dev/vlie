@@ -467,11 +467,11 @@ during extension discovery (`SPC-0330`).
 
 Any `set_*` mutation bumps the revision and sets Salsa's cancellation
 flag; concurrent read snapshots unwind with `salsa::Cancelled` at the
-next tracked-query checkpoint. A finite daemon call additionally
-installs a `CallCancellation` on its database. Each clone registers its
-own Salsa cancellation token with that call, and a fresh database
-created within the call registers itself. The call checks its stop flag
-between units even when a Salsa write resets a handle's local
+next tracked-query checkpoint. A finite daemon call or a script run
+additionally installs a `CallCancellation` on its database. Each clone
+registers its own Salsa cancellation token with that call, and a fresh
+database created within the call registers itself. The call checks its
+stop flag between units even when a Salsa write resets a handle's local
 cancellation token. Finishing the call releases the registered tokens
 before another call can use the database (`SPC-0755`).
 
@@ -514,6 +514,15 @@ before another call can use the database (`SPC-0755`).
   internal error in the affected file’s partial diagnostic report
   (`SPC-0130`, `SPC-0240`). A propagated panic reaching the request
   executor without a pending write maps to `-32603 InternalError`.
+- **Cancelling one call (`crates/vlie-salsa/src/cancellation.rs`)**: A
+  finite daemon call, a script run, and the workspace load before it
+  each have a `CallCancellation`. `CallCancellation::cancel` unwinds the
+  queries of the call on every thread that works on it with
+  `salsa::Cancelled::Local` (`REQ-0788`). A write and a handle of no
+  call go on. Salsa drops a request that arrives when a handle's
+  outermost query returns, so `Db::call_cancelled` answers between two
+  queries, and the thread that watches a script repeats `cancel` until
+  the run ends (`SPC-0330`).
 - **Cycle recovery**: The untracked `inference` dispatcher selects
   bounded `inference_acyclic` or uncapped `inference_cyclic`.
   Potentially cyclic queries (`inference_cyclic`, `implicit_return`,

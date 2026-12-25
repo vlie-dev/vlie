@@ -247,7 +247,8 @@ impl PerFileIndex for UsageIndex {
     /// 15 uses canonical JVM and metadata usage keys.
     /// 16 includes the Kotlin writes that call a Java setter, and the names
     /// after `?.`.
-    const FORMAT_VERSION: u32 = 16;
+    /// 17 includes annotation names and Java annotation element keys.
+    const FORMAT_VERSION: u32 = 17;
     const NEEDS_CURRENT_CHECK: bool = true;
     /// Each compilation resolves a shared source against its own classpath.
     const PER_COMPILATION: bool = true;

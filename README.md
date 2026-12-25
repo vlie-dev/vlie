@@ -30,13 +30,13 @@ Language names describe the source languages Vlie supports.
 
 ## Pre-alpha status
 
-| Area              | Available today                                                                                                                | In progress                                                                   |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| Java              | Analysis and formatting for Java 8–25, including Java 25 compact source files, module imports, and flexible constructor bodies | Java 27 language features and additional compiler parity                      |
-| Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, and analysis of classpath declarations and extension defaults      | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
-| Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                           | Additional build layouts, variants, and dependency resolution cases           |
-| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                | Broader refactoring support and more verified installation environments       |
-| CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility       | Broader extension APIs and framework modeling                                 |
+| Area              | Available today                                                                                                                                          | In progress                                                                   |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Java              | Analysis and formatting for Java 8–25, including Java 25 compact source files, module imports, and flexible constructor bodies                           | Java 27 language features and additional compiler parity                      |
+| Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, and analysis of classpath declarations and extension defaults                                | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
+| Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                                                     | Additional build layouts, variants, and dependency resolution cases           |
+| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                          | Broader refactoring support and more verified installation environments       |
+| CI and extensions | JSON and SARIF diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and read-only Starlark scripts | Broader extension APIs and framework modeling                                 |
 
 Hover, signature help, and generated library documents share declaration
 formatting. Kotlin signatures display platform nullability, mutable
@@ -135,12 +135,12 @@ installation otherwise. The build takes its revision from the Git
 checkout; to build a source tree without one, set `VLIE_BUILD_COMMIT` to
 its revision.
 
-`vlie check`, `fmt`, `sync`, `trust` and `lsp` run in a background
-`vlied`, which `vlie` starts on first use, one per user and build.
-Compatible checks reuse warm analysis for their workspace and verify
-source files and extensions against disk before answering. Workspaces
-have isolated analysis state. It exits after ten minutes without a
-client. To change that, set the seconds in `config.toml` in
+`vlie check`, `run`, `eval`, `fmt`, `sync`, `trust` and `lsp` run in a
+background `vlied`, which `vlie` starts on first use, one per user and
+build. Compatible checks reuse warm analysis for their workspace and
+verify source files and extensions against disk before answering.
+Workspaces have isolated analysis state. It exits after ten minutes
+without a client. To change that, set the seconds in `config.toml` in
 `$XDG_CONFIG_HOME/vlie` (by default `~/.config/vlie`), or in
 `VLIE_DAEMON_IDLE_SECS`:
 
@@ -194,9 +194,9 @@ vlie sync --trust --project-dir /path/to/project
 vlie check --no-sync /path/to/project
 ```
 
-Workspace processors under `.vlie/extensions/` require workspace trust.
-For a workspace you trust, grant consent without running a build,
-including in CI:
+Workspace processors and scripts under `.vlie/extensions/` require
+workspace trust. For a workspace you trust, grant consent without
+running a build, including in CI:
 
 ```sh
 vlie trust --grant /path/to/project
@@ -306,19 +306,43 @@ indent_width = 4
 alias_imports = "last"
 ```
 
+## Scripts
+
+A Starlark script asks the analyzed workspace several questions in one
+run. It reads declarations, references, callers, types, hover text, and
+diagnostics, and it can't change files. The result is JSON on stdout,
+and `print` goes to stderr.
+
+```sh
+vlie eval "[c.declaration.target for c in workspace.find('p.Shape#area').items[0].callers().items]"
+vlie run deprecated-callers --arg "files=src/main/**"
+vlie run path/to/script.star
+```
+
+`deprecated-callers` is bundled and lists the callers of every method
+and function annotated `@Deprecated`, Java's or Kotlin's. Package your
+own under `.vlie/extensions/<dir>/`, with a `vlie-extension.toml` that
+declares its name and arguments; it runs once you trust the workspace.
+The
+[extension specification](project/specs/SPC-0330-starlark-extension-engine.md#scripts)
+describes the manifest and every call. A run stops at a work, memory, or
+time budget, which the `[starlark]` table of `.vlie.toml` sets.
+
 ## Agent skill
 
 The [`vlie-cli` skill](skills/vlie-cli/SKILL.md) tells a terminal coding
-agent when to run `vlie sync`, `check` and `fmt`, and what to do after
-each exit code. To install it, copy the `skills/vlie-cli` directory into
-your agent's skills directory.
+agent when to run `vlie sync`, `check`, `eval` and `fmt`, and what to do
+after each exit code. To install it, copy the `skills/vlie-cli`
+directory into your agent's skills directory.
 
 ## MCP protocol preview
 
 Launch `vlie mcp` as a stdio subprocess from the target workspace, or
 pass `--root <DIR>`. The hidden command serves MCP revisions
-`2026-07-28` and `2025-11-25` and exposes `vlie_eval` and `vlie://api`.
-This build returns an unavailable error for script evaluation.
+`2026-07-28` and `2025-11-25`. The tool `vlie_eval` evaluates Starlark
+text or runs a packaged script, the resource `vlie://api` lists the
+calls a script can make, and `vlie://scripts/<name>` gives a packaged
+script's arguments.
 
 ## Editor integrations
 

@@ -19,13 +19,13 @@ use vlie_types::Nullability;
 
 use super::annot::kt_annotations;
 use super::modifiers::kt_modifiers;
-use crate::WildcardBound;
 use crate::collector::{
     ClassItem, ClassKind, ConstructorItem, EnumConstantItem, FunctionItem, ItemTreeCollector,
     MemberItem, Modifiers, Name, ParamItem, PropertyItem, TypeAliasItem, TypeRef, Visibility,
     child_node, types,
 };
 use crate::decl_syntax::{KotlinBody, default_value_node, kotlin_body, parameter_nodes};
+use crate::{ClassParameterRole, WildcardBound};
 
 // ── Class declarations ────────────────────────────────────────────────────────
 
@@ -296,7 +296,7 @@ fn collect_primary_constructor_properties(
             annotations: kt_annotations(p)
                 .into_vec()
                 .into_iter()
-                .filter(|a| !a.targets("param"))
+                .filter(|a| ClassParameterRole::Property.has(a.use_site.as_ref().map(Name::as_str)))
                 .collect(),
             receiver_type: None,
             context_params: Box::new([]),
@@ -310,7 +310,7 @@ pub(super) fn kt_class_param(node: &SyntaxNode) -> ParamItem {
     let annotations = kt_annotations(node)
         .into_vec()
         .into_iter()
-        .filter(|a| a.use_site.is_none() || a.targets("param"))
+        .filter(|a| ClassParameterRole::Parameter.has(a.use_site.as_ref().map(Name::as_str)))
         .collect();
     let name = kt_name_or_error(node);
     let type_ref = kt_type_after_colon(node).unwrap_or(TypeRef::Error);

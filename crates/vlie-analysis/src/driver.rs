@@ -528,6 +528,58 @@ mod tests {
         (db, units)
     }
 
+    /// REQ-0788: a cancellation of the caller's handle reaches the handles of
+    /// the pool's workers. It comes from inside a body's inference, on a
+    /// worker, and each worker stops at its next query instead of finishing
+    /// the bodies that are left.
+    #[test]
+    fn cancelling_the_callers_handle_stops_every_worker() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use vlie_salsa::CallCancellation;
+
+        const FILES: usize = 400;
+        const WORKERS: usize = 4;
+        for schedule in [Schedule::LongestFirst, Schedule::Given] {
+            let cancellation = Arc::new(CallCancellation::default());
+            let inferred = Arc::new(AtomicUsize::new(0));
+            let mut db = TestDb::with_event_hook({
+                let (cancellation, inferred) = (Arc::clone(&cancellation), Arc::clone(&inferred));
+                move |event| {
+                    let on_worker = std::thread::current()
+                        .name()
+                        .is_some_and(|name| name.starts_with("vlie-analysis-"));
+                    if on_worker
+                        && matches!(event.kind, salsa::EventKind::WillExecute { .. })
+                        && format!("{:?}", event.kind).contains("inference")
+                    {
+                        inferred.fetch_add(1, Ordering::AcqRel);
+                        cancellation.cancel();
+                    }
+                }
+            });
+            let units: Vec<SourceFile> = (0..FILES)
+                .map(|n| {
+                    db.add_java(&format!("class C{n} {{ int f() {{ return {n}; }} }}"))
+                        .0
+                })
+                .collect();
+            db.seal_workspace();
+            let jobs = Jobs::pool(WORKERS);
+            let mut bound = db.db().clone();
+            bound.set_call(Some(cancellation));
+            let result = diagnostics_for(&bound, &units, &schedule, jobs);
+            assert!(matches!(result, Err(DriverError::Cancelled)));
+            // Each worker was in one body at most when the request came.
+            let reached = inferred.load(Ordering::Acquire);
+            assert!((1..=WORKERS).contains(&reached), "{reached} bodies");
+
+            // The test's own handle isn't bound, so it answers the next batch.
+            let reports = diagnostics_for(db.db(), &units, &schedule, jobs).unwrap();
+            assert_eq!(reports.len(), FILES);
+        }
+    }
+
     /// REQ-9887: a unit cancelled mid-round doesn't stop the others, and the
     /// batch runs again on the next snapshot until a round finishes clean.
     #[test]

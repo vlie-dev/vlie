@@ -4180,6 +4180,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "vlie-script"
+version = "0.0.1"
+dependencies = [
+ "allocative",
+ "globset",
+ "parking_lot 0.13.0",
+ "rowan",
+ "rustc-hash 2.1.4",
+ "salsa",
+ "serde_json",
+ "smol_str",
+ "starlark",
+ "thiserror",
+ "vlie-common",
+ "vlie-def",
+ "vlie-ext-abi",
+ "vlie-hir",
+ "vlie-parser",
+ "vlie-salsa",
+ "vlie-service",
+ "vlie-starlark",
+ "vlie-stubs",
+]
+
+[[package]]
 name = "vlie-service"
 version = "0.0.1"
 dependencies = [
@@ -4225,6 +4250,7 @@ dependencies = [
  "blake3",
  "semver",
  "serde",
+ "serde_json",
  "smol_str",
  "starlark",
  "thiserror",
@@ -4400,6 +4426,7 @@ dependencies = [
  "vlie-parser",
  "vlie-project",
  "vlie-salsa",
+ "vlie-script",
  "vlie-service",
  "vlie-store",
  "vlie-stubs",

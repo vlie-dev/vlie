@@ -10,9 +10,10 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [crates/vlie-mcp/tests/it/scripts.rs]
 
 When the set of scripts available to a running MCP server changes, the
 server MUST notify connected clients using the list-change mechanism
@@ -28,8 +29,10 @@ restarts.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/limits.rs,
+  crates/vlied/tests/it/script.rs]
 
 Every read performed during a script run MUST answer from the single
 consistent analysis snapshot captured when the run started, even if
@@ -43,8 +46,9 @@ invalid edits.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/limits.rs]
 
 Concurrent script runs served by the `vlied` daemon MUST be isolated so
 each run produces the exact same output as when executed alone.
@@ -58,9 +62,10 @@ between callers.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [tests/it/script_cli.rs]
 
 A user MUST be able to run a Starlark script against a workspace from
 the CLI.
@@ -73,9 +78,10 @@ than paying separate CLI process round trips for each step.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [crates/vlie-mcp/tests/it/scripts.rs, tests/it/script_cli.rs]
 
 An agent MUST be able to run a Starlark script against a workspace
 through Vlie's MCP server.
@@ -105,9 +111,11 @@ The pull request's reviewer judges it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [crates/vlie-script/tests/it/answers.rs,
+  crates/vlie-script/tests/it/parts.rs]
 
 A Starlark script MUST be able to read every workspace service answer:
 diagnostics, definitions, references, implementations, symbols, hover
@@ -123,8 +131,10 @@ trips.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [tests/it/script_cli.rs, tests/it/script_surfaces.rs,
+  crates/vlie-script/tests/it/answers.rs]
 
 An answer a Starlark script reads MUST equal what the CLI, MCP, and the
 language server answer for the same question on the same analysis state.
@@ -138,8 +148,10 @@ or unsafe automated edits.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: static
+- tests: [crates/vlie-script/tests/it/api.rs,
+  crates/vlie-script/tests/it/limits.rs]
 
 The script API MUST NOT expose internal HIR, type-inference, or Salsa
 values, or give a script a syntax node or token that remains usable
@@ -156,8 +168,11 @@ them.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/limits.rs,
+  crates/vlie-starlark/src/tests.rs, tests/it/script_cli.rs,
+  crates/vlie-script/tests/it/cancellation.rs]
 
 Every Starlark evaluation—whether an extension, plugin, or script—MUST
 stop at a deterministic work bound that counts loop iterations,
@@ -172,8 +187,9 @@ consumption or machine-dependent termination points.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/limits.rs, tests/it/script_cli.rs]
 
 A script result that exceeds its configured size bound MUST fail
 immediately with an error naming both the result's actual size and the
@@ -187,8 +203,9 @@ or exhaust daemon memory.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/answers.rs]
 
 A workspace-wide read that is truncated by a result-count bound MUST
 report the total number of matching results to the script alongside the
@@ -201,8 +218,10 @@ can falsely conclude that no other callers or matches exist.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/answers.rs,
+  tests/it/script_cli.rs]
 
 Running a script with the same analysis state and arguments MUST produce
 byte-identical output.
@@ -215,8 +234,13 @@ introduced by the edit.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/limits.rs,
+  crates/vlie-def/src/extensions/tests.rs,
+  crates/vlie-script/tests/it/cancellation.rs,
+  crates/vlied/tests/it/script.rs, crates/vlie-analysis/src/driver.rs,
+  crates/vlie-salsa/src/cancellation.rs, tests/it/script_surfaces.rs]
 
 A canceled script run MUST terminate, release the analysis state it
 holds, and leave the script engine ready to execute subsequent scripts,
@@ -230,8 +254,10 @@ frames must leave the engine uncorrupted.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-starlark/src/args.rs,
+  crates/vlie-script/tests/it/arguments.rs, tests/it/script_cli.rs]
 
 The CLI and MCP surfaces MUST both validate a script invocation's
 arguments against the single argument declaration defined by the script
@@ -245,8 +271,10 @@ instead of at the boundary.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/answers.rs,
+  crates/vlie-mcp/tests/it/scripts.rs, tests/it/script_cli.rs]
 
 A script's structured result MUST be delivered to the caller on a
 channel separate from the script's log output.
@@ -258,8 +286,10 @@ such as stray `print` calls mixed into the result stream breaks parsing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/arguments.rs,
+  tests/it/script_cli.rs]
 
 Callers MUST be able to run an ad-hoc script supplied inline or as a
 single file, without an extension manifest, under the same sandbox
@@ -279,7 +309,8 @@ round trips to every query.
 - tests: [crates/vlie-workspace/src/extensions.rs,
   crates/vlie-lsp/src/watch.rs,
   crates/vlie-lsp/tests/it/lifecycle/extension_trust.rs,
-  tests/it/trust_cli.rs, crates/vlied/src/workspace_session.rs,
+  crates/vlie-workspace/src/scripts.rs, tests/it/trust_cli.rs,
+  tests/it/script_cli.rs, crates/vlied/src/workspace_session.rs,
   tests/it/daemon.rs]
 
 A script or extension supplied by a workspace, including processor
@@ -324,8 +355,10 @@ features in addition to querying existing analysis results.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-24
 - verification: static
+- tests: [crates/vlie-script/tests/it/api.rs,
+  crates/vlie-script/tests/it/arguments.rs]
 
 Every part of the script API MUST carry an explicit stability level that
 a script's declared API compatibility range can require.
@@ -2112,7 +2145,8 @@ at run time, so the code the host admitted is the only code that runs.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs]
+- tests: [crates/vlie-starlark/src/tests.rs, tests/it/script_cli.rs,
+  crates/vlie-script/tests/it/limits.rs]
 
 Every extension call MUST run under limits on statements or fuel
 (including loop iterations inside expressions), heap or linear memory,

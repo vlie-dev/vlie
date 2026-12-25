@@ -23,6 +23,16 @@ pub const API_VERSION: ApiVersion = ApiVersion {
     patch: 0,
 };
 
+/// The version of the objects and calls a script's host gives it, apart
+/// from [`API_VERSION`], which governs the declarations plugins read too.
+/// While its major is 0, a minor version may change any call marked
+/// experimental.
+pub const SCRIPT_API_VERSION: ApiVersion = ApiVersion {
+    major: 0,
+    minor: 1,
+    patch: 0,
+};
+
 impl ApiVersion {
     /// Whether this interface version is compatible with `built_for`, the
     /// version an extension was built for: exactly when both have the same

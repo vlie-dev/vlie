@@ -26,6 +26,7 @@ states:
     REQ-1446,
     REQ-1457,
     REQ-1458,
+    REQ-0784,
   ]
 ---
 
@@ -35,7 +36,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied.                                                                                                                                                                                                                       |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`script_ticks`, `script_heap_mb`, `script_deadline_seconds`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied.                                                                                                                                           |
 | Owning modules | `crates/vlie-project/src/config.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
@@ -136,10 +137,11 @@ workspace report without applying analysis settings.
 All keys use snake\_case (`serde` field names). The deserialization
 structs in `crates/vlie-project/src/config.rs` (`RawConfig`,
 `RawProjectSection`, `RawLintSection`, `RawAnalysisSection`,
-`RawExtensionsSection`, `RawFormatTable`) intentionally omit
-`#[serde(deny_unknown_fields)]`, relying on serde's default ignore
-behavior so unrecognized tables and keys (including hyphenated spellings
-such as `memo-scale`) load without error (`REQ-3303`).
+`RawExtensionsSection`, `RawStarlarkSection`, `RawFormatTable`)
+intentionally omit `#[serde(deny_unknown_fields)]`, relying on serde's
+default ignore behavior so unrecognized tables and keys (including
+hyphenated spellings such as `memo-scale`) load without error
+(`REQ-3303`).
 
 #### Top level
 
@@ -203,6 +205,20 @@ The four severity words match LSP's `DiagnosticSeverity` levels
 Each ID in `enable` and `disable` must be 1–64 ASCII characters
 consisting only of lowercase letters, digits, `-`, and `_`, or loading
 fails with `ConfigError::InvalidExtensionId`.
+
+#### `[starlark]`
+
+The budgets of one script run (`SPC-0330`), which `vlie run`,
+`vlie eval` and `vlie mcp` apply. Plugin budgets are fixed.
+
+| Key                       | Type  | Default      | Maximum         | Behavior                                                                          |
+| ------------------------- | ----- | ------------ | --------------- | --------------------------------------------------------------------------------- |
+| `script_ticks`            | `u64` | `10,000,000` | `1,000,000,000` | Work: calls, loop iterations, host calls, and the items they return (`REQ-0784`). |
+| `script_heap_mb`          | `u64` | `64`         | `1,024`         | The script's own memory in MiB.                                                   |
+| `script_deadline_seconds` | `u64` | `60`         | `600`           | Wall-clock time.                                                                  |
+
+Each value is at least `1`. The maximum applies because an untrusted
+repository's `.vlie.toml` is read too.
 
 #### `[format]`
 
@@ -355,6 +371,8 @@ naming the offending file, key, or value (`REQ-3302`):
 - Invalid value in `[lint.rules]` (`ConfigError::InvalidRuleSetting`).
 - Invalid extension ID in `[extensions].enable` or
   `[extensions].disable` (`ConfigError::InvalidExtensionId`).
+- A `[starlark]` budget of zero or above its maximum
+  (`ConfigError::InvalidScriptBudget`).
 - Invalid `[format]`, `[format.java]`, or `[format.kotlin]` value (an
   `indent_style` other than `"space"` or `"tab"`, or an integer outside
   its range, `FormatConfigError::InvalidValue`) and `use_editorconfig`

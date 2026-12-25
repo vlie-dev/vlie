@@ -1,0 +1,311 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The state one run's values share: its snapshot, what it has spent and why
+//! it must stop.
+//!
+//! A Starlark value must be `Send + Sync`, and a Salsa database isn't `Sync`,
+//! so [`Run`] keeps the snapshot in a slot. Each host read takes it out,
+//! queries it with no lock held and puts it back, an unwind included. No
+//! host value holds anything borrowed from it, so nothing outlives the run
+//! (REQ-0783).
+
+use std::panic::AssertUnwindSafe;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
+
+use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
+use salsa::{Cancelled, Database as _};
+use smol_str::SmolStr;
+use starlark::eval::Evaluator;
+use vlie_common::FileId;
+use vlie_parser::LineIndex;
+use vlie_salsa::{CallCancellation, SourceFile, VlieDatabase};
+use vlie_starlark::Stability;
+
+use crate::api;
+use crate::error::ScriptError;
+use crate::limits::{CALL_TICKS, Limits};
+use crate::snapshot::{Analysis, Snapshot};
+
+/// Why a run must end before its script does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Stop {
+    /// The caller cancelled it.
+    Cancelled,
+    /// A write waits for its snapshot to go.
+    Changed,
+    /// The deadline passed.
+    Deadline { single_call: bool },
+    /// A host call would pass the tick budget.
+    Ticks(&'static str),
+    /// A query this run waited for panicked on another thread.
+    Panicked,
+}
+
+/// One run's shared state.
+pub(crate) struct Run {
+    db: Mutex<Option<VlieDatabase>>,
+    /// Cancels the queries of `db` and of every handle cloned from it, an
+    /// analysis worker's too.
+    cancellation: Arc<CallCancellation>,
+    /// The workspace root's logical path, without a trailing slash.
+    root: SmolStr,
+    analysis: Arc<dyn Analysis>,
+    stability: Stability,
+    limits: Limits,
+    stopped: AtomicBool,
+    stop: Mutex<Option<Stop>>,
+    /// Ticks charged for host calls, which the evaluator doesn't count.
+    charged: AtomicU64,
+    /// The evaluator's own ticks at the last host call that could read them.
+    ticked: AtomicU64,
+    /// When the script last reached a check or a host call.
+    progress: Mutex<Instant>,
+    lines: Mutex<FxHashMap<FileId, Arc<LineIndex>>>,
+}
+
+impl std::fmt::Debug for Run {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Run")
+            .field("limits", &self.limits)
+            .finish_non_exhaustive()
+    }
+}
+
+/// The error a stopped host call raises. The run's own error replaces it.
+fn stopped() -> starlark::Error {
+    starlark::Error::new_other(ScriptError::Cancelled)
+}
+
+/// An error in what the script asked for.
+pub(crate) fn refuse(message: impl Into<String>) -> starlark::Error {
+    starlark::Error::new_other(ScriptError::Raised(message.into()))
+}
+
+impl Run {
+    pub(crate) fn new(snapshot: Snapshot, stability: Stability, limits: Limits) -> Self {
+        let Snapshot {
+            mut db,
+            root,
+            analysis,
+        } = snapshot;
+        let cancellation = Arc::new(CallCancellation::default());
+        db.set_call(Some(Arc::clone(&cancellation)));
+        Run {
+            db: Mutex::new(Some(db)),
+            cancellation,
+            root,
+            analysis,
+            stability,
+            limits,
+            stopped: AtomicBool::new(false),
+            stop: Mutex::new(None),
+            charged: AtomicU64::new(0),
+            ticked: AtomicU64::new(0),
+            progress: Mutex::new(Instant::now()),
+            lines: Mutex::default(),
+        }
+    }
+
+    /// Ends the run for `reason`, unless it is ending for another one, and
+    /// unwinds the queries it and its workers are in.
+    pub(crate) fn stop(&self, reason: Stop) {
+        self.stop.lock().get_or_insert(reason);
+        self.stopped.store(true, Ordering::Release);
+        self.cancel_queries();
+    }
+
+    /// Unwinds the queries of a stopped run. Salsa may lose one request that
+    /// arrives between two queries, so the watching thread repeats it.
+    pub(crate) fn cancel_queries(&self) {
+        self.cancellation.cancel();
+    }
+
+    /// Ends the run because its deadline passed. One native call took most
+    /// of the time when the script reached no check for half of it.
+    pub(crate) fn stop_for_deadline(&self) {
+        let single_call = self.progress.lock().elapsed() >= self.limits.deadline / 2;
+        self.stop(Stop::Deadline { single_call });
+    }
+
+    pub(crate) fn stop_reason(&self) -> Option<Stop> {
+        self.stop.lock().clone()
+    }
+
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.stopped.load(Ordering::Acquire)
+    }
+
+    /// The evaluator's cancellation check. It never unwinds: a pending write
+    /// is caught here and only marks the run (REQ-0788).
+    pub(crate) fn must_stop(&self) -> bool {
+        *self.progress.lock() = Instant::now();
+        if self.is_stopped() {
+            return true;
+        }
+        let changed = match &*self.db.lock() {
+            // The query stack is empty between host calls, so the check
+            // unwinds through no query and leaves the database as it was.
+            Some(db) => {
+                Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())).is_err()
+            }
+            None => false,
+        };
+        if changed {
+            self.stop(Stop::Changed);
+        }
+        self.is_stopped()
+    }
+
+    /// Admits the host call `name` and charges for it (REQ-0784, REQ-0795).
+    pub(crate) fn enter(
+        &self,
+        name: &'static str,
+        eval: &Evaluator<'_, '_, '_>,
+    ) -> starlark::Result<()> {
+        self.ticked
+            .store(eval.get_total_tick_count(), Ordering::Relaxed);
+        if let Some(call) = api::host_call(name)
+            && call.stability > self.stability
+        {
+            return Err(refuse(format!(
+                "`{name}` is experimental in script API {}, so the manifest's `script_api` must be \
+                 a range that holds that version",
+                vlie_ext_abi::SCRIPT_API_VERSION
+            )));
+        }
+        self.charge(name)
+    }
+
+    /// [`Self::enter`] for an attribute, which the evaluator gives no tick
+    /// count: the last one a call saw stands in for it.
+    pub(crate) fn charge(&self, name: &'static str) -> starlark::Result<()> {
+        if self.is_stopped() {
+            return Err(stopped());
+        }
+        if self.is_over_budget() {
+            self.stop(Stop::Ticks(name));
+            return Err(stopped());
+        }
+        self.charge_items(CALL_TICKS);
+        Ok(())
+    }
+
+    /// Records the evaluator's own ticks once it has none left to run.
+    pub(crate) fn settle(&self, ticks: u64) {
+        self.ticked.store(ticks, Ordering::Relaxed);
+    }
+
+    /// Whether the evaluator's ticks and the host's charges together pass
+    /// the budget.
+    pub(crate) fn is_over_budget(&self) -> bool {
+        let ticked = self.ticked.load(Ordering::Relaxed);
+        ticked.saturating_add(self.charged.load(Ordering::Relaxed)) > self.limits.ticks
+    }
+
+    /// Charges for the items a host call returned, or for ticks spent before
+    /// the script's own evaluator starts.
+    pub(crate) fn charge_items(&self, count: u64) {
+        self.charged.fetch_add(count, Ordering::Relaxed);
+    }
+
+    /// Reads the snapshot.
+    pub(crate) fn read<R>(&self, query: impl FnOnce(&VlieDatabase) -> R) -> starlark::Result<R> {
+        /// Puts the snapshot back, on an unwind too.
+        struct Lent<'a> {
+            slot: &'a Mutex<Option<VlieDatabase>>,
+            db: Option<VlieDatabase>,
+        }
+        impl Drop for Lent<'_> {
+            fn drop(&mut self) {
+                *self.slot.lock() = self.db.take();
+            }
+        }
+
+        if self.is_stopped() {
+            return Err(stopped());
+        }
+        let taken = self.db.lock().take();
+        let Some(db) = taken else {
+            return Err(refuse("the workspace is already being read"));
+        };
+        let lent = Lent {
+            slot: &self.db,
+            db: Some(db),
+        };
+        let Some(db) = &lent.db else {
+            return Err(refuse("the workspace is already being read"));
+        };
+        // Salsa leaves a database usable after its own cancellation, and any
+        // other unwind goes through, so nothing broken is seen again.
+        let answer = Cancelled::catch(AssertUnwindSafe(|| query(db)));
+        drop(lent);
+        *self.progress.lock() = Instant::now();
+        match answer {
+            Ok(_) if self.is_stopped() => Err(stopped()),
+            Ok(answer) => Ok(answer),
+            Err(cancelled) => {
+                self.stop(match cancelled {
+                    // Only `stop` cancels this handle, so its reason stands.
+                    Cancelled::Local => Stop::Cancelled,
+                    Cancelled::PropagatedPanic => Stop::Panicked,
+                    _ => Stop::Changed,
+                });
+                Err(stopped())
+            }
+        }
+    }
+
+    pub(crate) fn analysis(&self) -> &dyn Analysis {
+        &*self.analysis
+    }
+
+    /// The diagnostics of `files`, or with their fixes.
+    pub(crate) fn analyze(
+        &self,
+        files: &[FileId],
+        fixes: crate::snapshot::Fixes,
+    ) -> starlark::Result<Vec<serde_json::Value>> {
+        self.read(|db| {
+            let answer = self.analysis.diagnostics(db, files, fixes);
+            answer.unwrap_or_else(|| {
+                // The analysis catches the cancellation of its own threads,
+                // so this one looks for the request or the write behind it.
+                db.unwind_if_revision_cancelled();
+                self.stop(Stop::Changed);
+                Vec::new()
+            })
+        })
+    }
+
+    /// `path` as the workspace shows it, relative to its root.
+    pub(crate) fn shown_path<'a>(&self, path: &'a str) -> &'a str {
+        path.strip_prefix(self.root.as_str())
+            .and_then(|below| below.strip_prefix('/'))
+            .filter(|_| !self.root.is_empty())
+            .unwrap_or(path)
+    }
+
+    /// The path the database knows a workspace path by.
+    pub(crate) fn full_path(&self, shown: &str) -> String {
+        if self.root.is_empty() || shown.starts_with('/') {
+            shown.to_owned()
+        } else {
+            format!("{}/{shown}", self.root)
+        }
+    }
+
+    /// The line starts of `file`, built once per run.
+    pub(crate) fn lines(&self, db: &VlieDatabase, file: SourceFile) -> Arc<LineIndex> {
+        let id = file.file_id(db);
+        if let Some(lines) = self.lines.lock().get(&id) {
+            return Arc::clone(lines);
+        }
+        let lines = Arc::new(LineIndex::new(file.content(db)));
+        self.lines.lock().insert(id, Arc::clone(&lines));
+        lines
+    }
+}

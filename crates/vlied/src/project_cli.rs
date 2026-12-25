@@ -7,6 +7,8 @@
 //! found diagnostics.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use crate::streams::{emit, report};
 
@@ -83,12 +85,13 @@ pub(crate) fn trust(revoke: Option<PathBuf>, grant: Option<PathBuf>) -> i32 {
 /// unless `no_sync` (REQ-0678). A sync that ran, failed or was answered from
 /// the record of a failure is stated on standard error, as is what an
 /// incomplete model lacks, even under `quiet` (REQ-8661); a refusal exits 2
-/// (REQ-0757).
+/// (REQ-0757). Setting `cancel` stops a sync that runs.
 pub(crate) fn ensure_model_current(
     project_dir: &Path,
     no_sync: bool,
     quiet: bool,
     format: vlie::cli::OutputFormat,
+    cancel: Option<&Arc<AtomicBool>>,
 ) -> Result<vlie_project::ModelSyncOutcome, vlie_project::SyncError> {
     use vlie_project::ModelSyncOutcome;
 
@@ -98,8 +101,11 @@ pub(crate) fn ensure_model_current(
         vlie_project::SyncCheckMode::AutoSyncIncludingFirst
     };
     // The sync `vlie check` starts keeps the capture choice of the last one.
-    let options = vlie_project::SyncOptions::new(project_dir.to_path_buf())
+    let mut options = vlie_project::SyncOptions::new(project_dir.to_path_buf())
         .capture_mode(vlie_project::sync::last_capture_mode(project_dir));
+    if let Some(cancel) = cancel {
+        options = options.cancellable(Arc::clone(cancel));
+    }
     let outcome = vlie_project::ensure_model_current(project_dir, &options, mode)?;
     let fallback = || {
         if project_dir.join(".vlie/project.json").is_file() {

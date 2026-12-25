@@ -10,10 +10,8 @@ use crate::protocol::complete;
 use crate::{EvalItem, EvalOutcome};
 
 pub(crate) fn bounded(outcome: EvalOutcome, limit: usize, modern: bool) -> Value {
-    let mut result = complete(
-        json!({"content":[],"structuredContent":{"diagnostics":[]},"isError":outcome.is_error}),
-        modern,
-    );
+    let outcome = whole_result(outcome, limit, modern);
+    let mut result = shell(outcome.is_error, modern);
     let base = result.to_string().len();
     let mut size = base;
     let mut items = outcome.items.into_iter();
@@ -25,7 +23,7 @@ pub(crate) fn bounded(outcome: EvalOutcome, limit: usize, modern: bool) -> Value
 
     for item in items.by_ref() {
         let (text, diagnostic) = match item {
-            EvalItem::Text(text) => (text, None),
+            EvalItem::Result(text) | EvalItem::Text(text) => (text, None),
             EvalItem::Diagnostic { object, text } => (text, Some(object)),
         };
         let block = text_block(text);
@@ -48,7 +46,7 @@ pub(crate) fn bounded(outcome: EvalOutcome, limit: usize, modern: bool) -> Value
     }
     for item in items {
         omissions.record(match &item {
-            EvalItem::Text(_) => None,
+            EvalItem::Result(_) | EvalItem::Text(_) => None,
             EvalItem::Diagnostic { object, .. } => Some(object),
         });
     }
@@ -92,6 +90,32 @@ pub(crate) fn bounded(outcome: EvalOutcome, limit: usize, modern: bool) -> Value
     result["content"] = Value::Array(content);
     result["structuredContent"]["diagnostics"] = Value::Array(diagnostics);
     result
+}
+
+fn shell(is_error: bool, modern: bool) -> Value {
+    complete(
+        json!({"content":[],"structuredContent":{"diagnostics":[]},"isError":is_error}),
+        modern,
+    )
+}
+
+/// `outcome`, or an error that names the size of a script's result that
+/// doesn't fit `limit` whole.
+fn whole_result(outcome: EvalOutcome, limit: usize, modern: bool) -> EvalOutcome {
+    let room = limit.saturating_sub(shell(outcome.is_error, modern).to_string().len());
+    let oversized = outcome.items.iter().find_map(|item| match item {
+        EvalItem::Result(text) => {
+            let size = text_block(text.clone()).to_string().len();
+            (size > room).then_some(size)
+        }
+        EvalItem::Text(_) | EvalItem::Diagnostic { .. } => None,
+    });
+    match oversized {
+        Some(size) => EvalOutcome::error(format!(
+            "the result takes {size} bytes, over the {room} that max_output_bytes leaves"
+        )),
+        None => outcome,
+    }
 }
 
 fn text_block(text: String) -> Value {

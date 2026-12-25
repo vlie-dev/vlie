@@ -43,6 +43,7 @@ fn is_confirmed_absent(error: &std::io::Error) -> bool {
     )
 }
 
+#[derive(Clone)]
 pub struct Vfs {
     entries: Vec<Option<VfsEntry>>,
     path_interner: FxHashMap<PathBuf, FileId>,

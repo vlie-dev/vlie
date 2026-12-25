@@ -18,6 +18,7 @@ mod kmp_metadata;
 mod layout;
 mod placement;
 mod repo_group;
+mod scripts;
 
 pub use bootstrap::{
     BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, SourceLayout,
@@ -32,8 +33,9 @@ pub use config::{apply_language_versions, diagnostics_config};
 pub use extensions::{
     CollectedExtensions, ConfigNames, ExtensionConfig, ExtensionReport, ExtensionTrust,
     PROJECT_EXTENSIONS_DIR, RefusedExtension, apply_extensions, collect_extensions,
-    read_extension_config, skipped_extensions_notice,
+    read_extension_config, read_source_file, skipped_extensions_notice,
 };
 
 pub use placement::{Discovery, discover_sources, place_arrivals, reconcile_membership};
 pub use repo_group::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};
+pub use scripts::{CollectedScripts, PackagedScript, collect_scripts};

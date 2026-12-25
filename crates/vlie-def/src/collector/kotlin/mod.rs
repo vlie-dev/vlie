@@ -16,7 +16,7 @@ use crate::collector::{
     ClassKind, ImportItem, Item, ItemTreeCollector, Name, PackageName, collect_qualified_name,
 };
 
-pub(super) mod annot;
+pub(in crate::collector) mod annot;
 pub(super) mod decl;
 pub(super) mod modifiers;
 mod synthetic;

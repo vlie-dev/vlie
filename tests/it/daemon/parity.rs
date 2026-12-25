@@ -246,6 +246,13 @@ fn a_call_does_what_a_run_without_the_daemon_does() {
         ),
         (
             Build::None,
+            &[
+                (&["eval", "--quiet", "workspace.files().total"], Some(0)),
+                (&["run", "--quiet", "no-such-script"], fails),
+            ],
+        ),
+        (
+            Build::None,
             &[(&["sync"], fails), (&["trust", "--revoke"], Some(0))],
         ),
         (

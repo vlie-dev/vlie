@@ -328,39 +328,65 @@ pub(crate) fn quick_fixes<'a>(
 /// Render one JSON object per diagnostic, including validated fixes (REQ-9801).
 pub fn format_json(diagnostics: &[FileDiagnostic]) -> String {
     let mut out = String::new();
-    for d in locate_all(diagnostics) {
-        let mut line = serde_json::json!({
-            "file": path_to_json_string(&d.path),
-            "range": {
-                "start": { "line": d.start_line, "character": d.start_col },
-                "end": { "line": d.end_line, "character": d.end_col },
-            },
-            "severity": severity_plain_label(d.severity),
-            "code": d.code,
-            "message": d.message,
-            "tags": d.tags,
-            "relatedInformation": d.related.iter().map(|r| serde_json::json!({
-                "file": path_to_json_string(&r.path),
-                "range": {
-                    "start": { "line": r.start_line, "character": r.start_col },
-                    "end": { "line": r.end_line, "character": r.end_col },
-                },
-                "message": r.message,
-            })).collect::<Vec<_>>(),
-            "rule": d.rule,
-            "fixes": d.fixes,
-        });
-        if let Some((reported_line, reported_col)) = d.reported {
-            line["reportedAt"] =
-                serde_json::json!({ "line": reported_line, "character": reported_col });
-        }
-        if let Some(module) = &d.module {
-            line["module"] = serde_json::json!(module);
-        }
-        out.push_str(&line.to_string());
-        out.push('\n');
+    for object in json_objects(diagnostics) {
+        let _ = writeln!(out, "{object}");
     }
     out
+}
+
+/// The object [`format_json`] prints for each diagnostic, in its order.
+pub(crate) fn json_objects(diagnostics: &[FileDiagnostic]) -> Vec<serde_json::Value> {
+    locate_all(diagnostics).iter().map(json_object).collect()
+}
+
+/// The line [`format_text`] prints for the diagnostic that [`json_objects`]
+/// gave as `object`, without color.
+pub fn text_of_json(object: &serde_json::Value) -> String {
+    let text = |field: &str| object[field].as_str().unwrap_or_default();
+    let (file, severity, code) = (text("file"), text("severity"), text("code"));
+    let message = text("message");
+    if let Some(module) = object["module"].as_str() {
+        return format!("{file}: {severity}[{code}]: {message} [module {module}]");
+    }
+    let start = &object["range"]["start"];
+    let one_indexed = |part: &str| start[part].as_u64().unwrap_or_default() + 1;
+    format!(
+        "{file}:{}:{}: {severity}[{code}]: {message}",
+        one_indexed("line"),
+        one_indexed("character"),
+    )
+}
+
+fn json_object(d: &Located<'_>) -> serde_json::Value {
+    let mut object = serde_json::json!({
+        "file": path_to_json_string(&d.path),
+        "range": {
+            "start": { "line": d.start_line, "character": d.start_col },
+            "end": { "line": d.end_line, "character": d.end_col },
+        },
+        "severity": severity_plain_label(d.severity),
+        "code": d.code,
+        "message": d.message,
+        "tags": d.tags,
+        "relatedInformation": d.related.iter().map(|r| serde_json::json!({
+            "file": path_to_json_string(&r.path),
+            "range": {
+                "start": { "line": r.start_line, "character": r.start_col },
+                "end": { "line": r.end_line, "character": r.end_col },
+            },
+            "message": r.message,
+        })).collect::<Vec<_>>(),
+        "rule": d.rule,
+        "fixes": d.fixes,
+    });
+    if let Some((reported_line, reported_col)) = d.reported {
+        object["reportedAt"] =
+            serde_json::json!({ "line": reported_line, "character": reported_col });
+    }
+    if let Some(module) = &d.module {
+        object["module"] = serde_json::json!(module);
+    }
+    object
 }
 
 /// SARIF `level`, per `SPC-0760`'s mapping (`error→error`,

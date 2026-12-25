@@ -303,8 +303,9 @@ pub struct SymbolId {
 
 Ties break by shorter byte length, then lexicographic name. Workspace
 declarations precede equally ranked library declarations. Workspace ties
-use file ID and declaration start, then index position. Library ties use
-the container, then the kind.
+use the file's path and the declaration's start, then index position, so
+they don't depend on the order in which files were loaded (`REQ-0787`).
+Library ties use the container, then the kind.
 
 - **LSP integration (`crates/vlie-lsp/src/navigation.rs`,
   `registration.rs`)**:

@@ -4,20 +4,105 @@
 use std::io;
 use std::path::Path;
 
-use vlie_mcp::{EvalContext, EvalHost, EvalOptions, EvalOutcome};
+use vlie::cli::OutputFormat;
+use vlie_mcp::{Code, EvalContext, EvalHost, EvalItem, EvalOptions, EvalOutcome, Untrusted};
+use vlie_script::{Arguments, Attached, RunResult, Script};
+use vlied::script::{ScriptLookupError, ScriptWorkspace};
 
+use crate::project_cli::{ensure_model_current, format_error_chain, plain};
 use crate::streams::report;
 
-/// The command exposes the protocol surface without a script evaluator.
-struct UnavailableHost;
+/// Runs scripts over the workspace the server was started for.
+struct ScriptHost {
+    reference: String,
+}
 
-impl EvalHost for UnavailableHost {
+fn warn(warning: &str) {
+    report(format_args!("warning: {warning}"));
+}
+
+/// The line `vlie run` prints, its end included, and then each diagnostic
+/// the result holds, as an object and as text (REQ-0746).
+fn items(result: RunResult) -> Vec<EvalItem> {
+    let diagnostics = result.diagnostics.into_iter().map(|object| {
+        let text = vlied::output::text_of_json(&object);
+        EvalItem::Diagnostic { object, text }
+    });
+    std::iter::once(EvalItem::Result(format!("{}\n", result.text)))
+        .chain(diagnostics)
+        .collect()
+}
+
+impl EvalHost for ScriptHost {
     fn api_reference(&self) -> &str {
-        "This build has no Starlark evaluator or Vlie script bindings."
+        &self.reference
     }
 
-    fn eval(&self, _: &str, _: &EvalOptions, _: &EvalContext<'_>) -> EvalOutcome {
-        EvalOutcome::error("Starlark evaluation is unavailable in this build")
+    fn scripts(&self, root: &Path) -> Vec<vlie_mcp::PackagedScript> {
+        // A refused extension is reported when a call names a script that
+        // isn't there; this runs over and over.
+        let scripts = vlied::script::scripts(root, |_| {});
+        scripts
+            .into_iter()
+            .map(|script| vlie_mcp::PackagedScript {
+                name: script.manifest.name.into(),
+                description: script.manifest.description,
+                arguments: script.manifest.args.to_json_schema(),
+            })
+            .collect()
+    }
+
+    fn eval(
+        &self,
+        code: &Code,
+        options: &EvalOptions,
+        context: &EvalContext<'_>,
+    ) -> Result<EvalOutcome, Untrusted> {
+        let root = &options.root;
+        let script = match code {
+            Code::Inline(text) => Script::text("eval", text.as_str()),
+            Code::Packaged(name) => match vlied::script::packaged(root, name, warn) {
+                Ok(script) => script,
+                Err(e @ ScriptLookupError::Untrusted(_)) => return Err(Untrusted(e.to_string())),
+                Err(e @ ScriptLookupError::Unknown { .. }) => {
+                    return Ok(EvalOutcome::error(e.to_string()));
+                }
+            },
+        };
+        // stdout carries the protocol, and this writes to stderr alone.
+        let cancelled = context.cancelled();
+        let synced = ensure_model_current(
+            root,
+            options.no_sync,
+            true,
+            OutputFormat::Text,
+            Some(cancelled),
+        );
+        if let Err(e) = synced {
+            return match e.refusal_message() {
+                Some(refusal) => Err(Untrusted(format!(
+                    "{}; here that option is the argument `no_sync`",
+                    plain(&refusal)
+                ))),
+                None => Ok(EvalOutcome::error(plain(&format_error_chain(&e)))),
+            };
+        }
+        let workspace = match ScriptWorkspace::open(root, None, cancelled, warn) {
+            Ok(workspace) => workspace,
+            Err(e) => return Ok(EvalOutcome::error(format_error_chain(&e))),
+        };
+        let output = workspace.run(
+            &script,
+            Arguments::Json(&options.args),
+            options.max_steps,
+            Attached::Diagnostics,
+            cancelled,
+        );
+        let outcome = match output.result {
+            Ok(result) => EvalOutcome::success(items(result)),
+            Err(e) => EvalOutcome::error(e.to_string()),
+        };
+        Ok(outcome.with_log(output.log))
     }
 }
 
@@ -29,6 +114,9 @@ pub(super) fn run(root: &Path) -> i32 {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
+    let host = ScriptHost {
+        reference: vlie_script::reference(),
+    };
     let serve = || {
         let root = root.canonicalize()?;
         if !root.metadata()?.is_dir() {
@@ -40,7 +128,7 @@ pub(super) fn run(root: &Path) -> i32 {
         vlie_mcp::serve(
             io::stdin().lock(),
             io::stdout(),
-            &UnavailableHost,
+            &host,
             &root,
             vlie::version(),
         )

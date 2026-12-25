@@ -13,7 +13,7 @@ use crate::daemon::{Home, LOG_FILTER};
 /// The `file:` URI of absolute `path`, with every byte a URI path can't
 /// carry percent-escaped. A Unix path is escaped byte for byte; on Windows the
 /// separator becomes `/`.
-fn file_uri(path: &std::path::Path) -> String {
+pub(crate) fn file_uri(path: &std::path::Path) -> String {
     #[cfg(unix)]
     let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()).to_vec();
     #[cfg(windows)]
@@ -65,14 +65,14 @@ fn with_and_without_daemon(test: impl Fn(&dyn Fn() -> Command)) {
 }
 
 /// A started `vlie lsp`, with the messages it writes read on a thread.
-struct Server {
+pub(crate) struct Server {
     child: Child,
     stdin: Option<ChildStdin>,
     messages: Receiver<Value>,
 }
 
 impl Server {
-    fn start(vlie: &dyn Fn() -> Command) -> Server {
+    pub(crate) fn start(vlie: &dyn Fn() -> Command) -> Server {
         let mut child = vlie()
             .arg("lsp")
             .stdin(Stdio::piped())
@@ -98,7 +98,7 @@ impl Server {
         }
     }
 
-    fn send(&mut self, message: &Value) {
+    pub(crate) fn send(&mut self, message: &Value) {
         let body = message.to_string();
         let stdin = self.stdin.as_mut().unwrap();
         write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
@@ -107,7 +107,7 @@ impl Server {
 
     /// Initialize a session on a one-file workspace, with `process_id` as
     /// the client's process, and start its indexing.
-    fn initialize(&mut self, workspace: &std::path::Path, process_id: &Value) {
+    pub(crate) fn initialize(&mut self, workspace: &std::path::Path, process_id: &Value) {
         let root = file_uri(workspace);
         self.send(&json!({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -127,7 +127,7 @@ impl Server {
         self.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
     }
 
-    fn receive_until(&self, mut matches: impl FnMut(&Value) -> bool) -> Value {
+    pub(crate) fn receive_until(&self, mut matches: impl FnMut(&Value) -> bool) -> Value {
         let deadline = Instant::now() + SESSION_BOUND;
         loop {
             let message = self

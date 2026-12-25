@@ -9,7 +9,7 @@
 //! method reference, and the body's source map leads from the offset to the
 //! expression. In a declaration header or an import, the qualified name at
 //! the offset resolves in the enclosing class scope, as JLS §6.5.5.1 orders
-//! it, as does a Java annotation's name and a class literal among its
+//! it, as does an annotation's name and a class literal among its
 //! arguments, and an annotation element's name names the annotation type's
 //! method. On a declaration's own name, the declaration is its own
 //! definition.
@@ -67,7 +67,7 @@ pub fn definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Destin
 /// Where `kind` is declared: its source declaration, or else its
 /// declaration in the document of the library class's copy the compilation
 /// of `from`, the requesting file, reads (ADR-0571).
-pub(crate) fn destination(
+pub fn destination(
     db: &dyn Db,
     from: Option<vlie_salsa::FileId>,
     kind: &DefKind<'_>,
@@ -207,28 +207,30 @@ fn symbols_with<'db>(
         .collect()
 }
 
-/// The declaration a name in a Java annotation names that isn't an
-/// expression (ADR-0762): a segment of the annotation's own name names a
-/// type, as in an `extends` clause, and an element's name, `using` in
-/// `@JsonSerialize(using = …)`, names the annotation type's method. Its
+/// The declaration a name in an annotation names that isn't an expression
+/// (ADR-0762): a segment of the annotation's own name names a package or a
+/// type, as in an `extends` clause, and in Java an element's name, `using` in
+/// `@JsonSerialize(using = …)`, names the annotation type's method. The
 /// element values are a body's expressions (ADR-0766).
-fn in_annotation<'db>(
+pub(crate) fn in_annotation<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     token: &SyntaxToken,
 ) -> Option<DefKind<'db>> {
     let enclosing = enclosing_class_path(token);
     let parent = token.parent()?;
-    if parent.kind() == SyntaxKind::NAME_REF
-        && let Some(holder) = parent.parent()
+    if matches!(
+        parent.kind(),
+        SyntaxKind::NAME_REF | SyntaxKind::KT_NAME_REF
+    ) && let Some(holder) = parent.parent()
     {
         match holder.kind() {
-            SyntaxKind::ANNOTATION => {
+            SyntaxKind::ANNOTATION | SyntaxKind::KT_ANNOTATION_ENTRY => {
                 let segments: Vec<SyntaxToken> = annotation_name(&holder)
                     .into_iter()
                     .take_while(|t| t.text_range().start() <= token.text_range().start())
                     .collect();
-                return resolve_segments(db, file, &segments, &enclosing).map(DefKind::Type);
+                return qualified_symbol(db, file, holder.kind(), &segments, &enclosing);
             }
             // The key of `key = value`: a single value has no key.
             SyntaxKind::ANNOTATION_ELEM
@@ -258,14 +260,23 @@ fn in_annotation<'db>(
     None
 }
 
-/// The segments of a Java annotation's own name, without its arguments.
+/// The segments of the own name of a Java `ANNOTATION` or a Kotlin
+/// `KT_ANNOTATION_ENTRY`, without its arguments.
 pub(crate) fn annotation_name(annotation: &SyntaxNode) -> Vec<SyntaxToken> {
     annotation
         .children()
-        .filter(|c| c.kind() == SyntaxKind::NAME_REF)
-        .filter_map(|c| c.first_token())
-        .filter(|t| t.kind() == SyntaxKind::IDENT)
+        .filter(|c| matches!(c.kind(), SyntaxKind::NAME_REF | SyntaxKind::KT_NAME_REF))
+        .filter_map(|c| name_of(&c))
         .collect()
+}
+
+/// The identifier of a name reference. In a Kotlin `@[A B]` group the node
+/// starts with the space before it.
+pub(crate) fn name_of(reference: &SyntaxNode) -> Option<SyntaxToken> {
+    reference
+        .children_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .find(|t| t.kind() == SyntaxKind::IDENT)
 }
 
 /// The names of the import whose last name `token` is, that one included.
@@ -436,7 +447,7 @@ fn imported_top_level<'db>(
 }
 
 /// The type parameters a class or method declaration declares, in order.
-fn type_parameters(declaration: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
+pub(crate) fn type_parameters(declaration: &SyntaxNode) -> impl Iterator<Item = SyntaxNode> {
     declaration
         .children()
         .filter(|c| {
@@ -809,10 +820,21 @@ pub(crate) fn declared_here<'db>(
         return Some(member);
     }
     let (location, declaration) = declaration_named(db, file, token)?;
-    let declares = |found: Option<vlie_def::SourceLocation>| found.as_ref() == Some(&location);
+    declared_at(db, file, &location, &declaration)
+}
+
+/// The type or member the node `declaration`, whose location is `location`,
+/// declares.
+pub(crate) fn declared_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    location: &vlie_def::SourceLocation,
+    declaration: &SyntaxNode,
+) -> Option<DefKind<'db>> {
+    let declares = |found: Option<vlie_def::SourceLocation>| found.as_ref() == Some(location);
     let view = symbol_view(db, file);
     if is_type_declaration(declaration.kind()) {
-        let tid = source_type(db, file, &declaration)?;
+        let tid = source_type(db, file, declaration)?;
         return declares(type_decl(db, view, tid).source_location(db))
             .then_some(DefKind::Type(tid));
     }
@@ -2388,6 +2410,43 @@ pub(crate) mod tests {
             match &definition(db.db(), user_file, use_at)[..] {
                 [Destination::Workspace(t)] => {
                     assert_eq!((t.file, t.focus_range.start()), declared, "{use_at:?}");
+                }
+                other => panic!("{use_at:?}: {other:?}"),
+            }
+        }
+    }
+
+    /// REQ-1332: a Kotlin annotation's name goes to its type, through a
+    /// package, an import alias, a use-site target and a group too.
+    #[test]
+    fn kotlin_annotation_names_go_to_their_types() {
+        let ann = "package p\nannotation class Ann(val n: Int = 0) { annotation class Inner }";
+        let user = "@file:p.Ann\npackage q\nimport p.Ann\nimport p.Ann as Other\n\
+                    @Ann(1) class U(@param:Ann val a: Int) {\n  @p.Ann.Inner fun f() {}\n  \
+                    @[Ann Other(2)] val b = 1\n}\n@Ann fun g() {}";
+        let mut db = TestDb::new();
+        let kotlin = vlie_salsa::Language::Kotlin;
+        let ann_id = db.add_file_at("p/Ann.kt", ann, kotlin).1;
+        let user_file = db.add_file_at("q/U.kt", user, kotlin).0;
+        db.seal_workspace();
+        let outer = at(ann, "Ann", 0);
+        for (use_at, declared) in [
+            (at(user, "Ann\npackage", 0), outer),
+            (at(user, "Ann(1)", 0), outer),
+            (at(user, "Ann val", 0), outer),
+            (at(user, "Ann.Inner", 0), outer),
+            (at(user, "Inner", 0), at(ann, "Inner", 0)),
+            (at(user, "Ann Other", 0), outer),
+            (at(user, "Other(2)", 0), outer),
+            (at(user, "Ann fun", 0), outer),
+        ] {
+            match &definition(db.db(), user_file, use_at)[..] {
+                [Destination::Workspace(t)] => {
+                    assert_eq!(
+                        (t.file, t.focus_range.start()),
+                        (ann_id, declared),
+                        "{use_at:?}"
+                    );
                 }
                 other => panic!("{use_at:?}: {other:?}"),
             }

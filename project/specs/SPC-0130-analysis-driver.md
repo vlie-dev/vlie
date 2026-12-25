@@ -387,12 +387,13 @@ The driver supports cancellation of in-flight batches in two modes
 
 - **Batch and streaming modes**. A revision or local cancellation stops
   workers from claiming further work and returns
-  `Err(DriverError::Cancelled)` (`REQ-7392`). For a finite daemon call,
-  workers check the call’s stop flag at each unit boundary, and their
-  cloned Salsa handles register tokens with that call (`SPC-0110`,
-  `SPC-0755`). A streaming caller can already have received a prefix of
-  that revision. The LSP propagates cancellation to its snapshot
-  executor, which handles retries and protocol errors (`SPC-0260`).
+  `Err(DriverError::Cancelled)` (`REQ-7392`). For a finite daemon call
+  or a script run, workers check the call’s stop flag at each unit
+  boundary, and their cloned Salsa handles register tokens with that
+  call (`SPC-0110`, `SPC-0755`). A streaming caller can already have
+  received a prefix of that revision. The LSP propagates cancellation to
+  its snapshot executor, which handles retries and protocol errors
+  (`SPC-0260`).
 - **Server mode (`diagnostics_resuming`)**: Each round takes a snapshot
   from `snapshot` (returning `Err(DriverError::Cancelled)` if `None`)
   and runs every unit at `level`, without aborting siblings on a
@@ -487,15 +488,21 @@ The driver supports cancellation of in-flight batches in two modes
   `panic = "unwind"` (`REQ-1045`, `SPC-0110`).
 - A revision or explicit `salsa::Cancelled` (`PendingWrite`, `Local`,
   etc.) maps to `DriverError::Cancelled`.
-- On `salsa::Cancelled::PropagatedPanic`, the worker probes
-  `unwind_if_revision_cancelled` while it holds its snapshot. A pending
-  write cancels the batch. Otherwise a propagated or ordinary panic
-  yields an internal error on the affected file’s first line (`K90001`
-  for Kotlin and `J90001` for Java). The diagnostic uses a stable stage
-  name and fixed summary. The driver logs the available panic message
-  with the file and stage through `tracing::error!`. Reads while forming
-  the log and the diagnostic honor cancellation. `vlie check` sends
-  driver errors to stderr on every run.
+- `catch_unit` asks `Db::call_cancelled` before each unit of work, so a
+  cancellation of the caller's call (`vlie_salsa::CallCancellation`,
+  `SPC-0110`) that arrives between two queries of a worker isn't lost.
+  The workers' handles are clones of that handle, so it cancels them all
+  (`REQ-0788`).
+- On `salsa::Cancelled::PropagatedPanic`, the worker asks
+  `Db::call_cancelled` and probes `unwind_if_revision_cancelled` while
+  it holds its snapshot. A cancelled caller or a pending write cancels
+  the batch. Otherwise a propagated or ordinary panic yields an internal
+  error on the affected file’s first line (`K90001` for Kotlin and
+  `J90001` for Java). The diagnostic uses a stable stage name and fixed
+  summary. The driver logs the available panic message with the file and
+  stage through `tracing::error!`. Reads while forming the log and the
+  diagnostic honor cancellation. `vlie check` sends driver errors to
+  stderr on every run.
 - A body whose forcing panics still decrements its file’s outstanding
   count. A file whose cost estimate panics is planned with no bodies.
   Collection runs in either case. If collection itself recovers a panic,

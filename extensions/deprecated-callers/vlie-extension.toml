@@ -1,0 +1,21 @@
+[extension]
+id = "deprecated-callers"
+version = "0.1.0"
+api = ">=2.0, <3.0"
+kinds = ["script"]
+description = "Shows how a script walks a workspace: files, declarations, annotations and calls"
+
+[script]
+entry = "deprecated_callers.star"
+name = "deprecated-callers"
+description = "Lists the callers of every method and function annotated @Deprecated."
+
+[script.args.files]
+type = "string"
+default = "**"
+description = "Glob of the workspace files whose declarations are read."
+
+[script.args.limit]
+type = "int"
+default = 1000
+description = "Most files read, callers listed for one declaration and calls listed for one caller."

@@ -4,7 +4,7 @@
 //! Go to type definition and go to implementation (SPC-0280), and the
 //! override relation that implementation and find references share.
 
-use rowan::{TextRange, TextSize};
+use rowan::TextSize;
 use std::collections::VecDeque;
 
 use rustc_hash::FxHashSet;
@@ -16,6 +16,7 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Type, TypeKind};
 
+use crate::expression_types::{expression_type, inferred_property_type};
 use crate::hierarchy::subtypes;
 use crate::moniker::{binary_name, param_erasures, param_type_refs, primitive_letter, resolve_in};
 use crate::navigation::{
@@ -35,7 +36,8 @@ pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<D
     let Some(token) = use_at(&root, offset) else {
         return Vec::new();
     };
-    let tid = expression_type(db, file, token.text_range()).or_else(|| {
+    let expression = expression_type(db, file, token.text_range());
+    let tid = expression.and_then(|ty| class_of(db, ty)).or_else(|| {
         match symbol_at(db, file, offset)? {
             DefKind::Type(tid) => Some(tid),
             DefKind::Field(m) | DefKind::Property(m) | DefKind::Function(m) => {
@@ -56,39 +58,6 @@ pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<D
     tid.and_then(|t| destination(db, Some(file.file_id(db)), &DefKind::Type(t)))
         .into_iter()
         .collect()
-}
-
-/// The class of the type inference gave the smallest expression around
-/// `range`.
-fn expression_type<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-    range: TextRange,
-) -> Option<TypeId<'db>> {
-    let mut best: Option<(TextRange, Type<'db>)> = None;
-    for func in crate::navigation::file_bodies(db, file) {
-        let body = vlie_hir::function_body(db, func);
-        let candidates: Vec<_> = body
-            .source_map
-            .expr_map
-            .iter()
-            .filter(|(ptr, _)| ptr.range.contains_range(range))
-            .filter(|(ptr, _)| best.as_ref().is_none_or(|(r, _)| ptr.range.len() < r.len()))
-            .map(|(ptr, &expr)| (ptr.range, expr))
-            .collect();
-        if candidates.is_empty() {
-            continue;
-        }
-        let inference = vlie_infer::inference(db, func);
-        for (r, expr) in candidates {
-            if let Some(ty) = inference.expr_types.get(expr)
-                && best.as_ref().is_none_or(|(b, _)| r.len() < b.len())
-            {
-                best = Some((r, ty));
-            }
-        }
-    }
-    class_of(db, best?.1)
 }
 
 /// The class a type names, looking through arrays.

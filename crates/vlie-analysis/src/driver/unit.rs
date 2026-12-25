@@ -25,17 +25,23 @@ pub(super) enum Unwound {
 /// Run `work`, telling a Salsa cancellation apart from any other panic.
 ///
 /// A blocked worker sees PropagatedPanic even when the owner unwound
-/// because of a pending write. Probe the revision to tell those apart.
+/// because of a pending write or a cancelled caller. Probe both to tell
+/// those apart.
 pub(super) fn catch_unit<T>(db: &dyn Db, work: impl FnOnce() -> T) -> Result<T, Unwound> {
     // Salsa releases query state on unwind. Stage output is accepted only
     // on return, and post-processing owns its buffer, which remains valid
     // if a pass stops midway.
+    // Salsa drops a request that arrives between two queries, so each unit
+    // of work asks before it starts.
     if db.call_cancelled() {
         return Err(Unwound::Cancelled(salsa::Cancelled::Local));
     }
     vlie_common::isolation::catch(std::panic::AssertUnwindSafe(work)).map_err(|payload| {
         match payload.downcast::<salsa::Cancelled>() {
-            Ok(cancelled) if matches!(*cancelled, salsa::Cancelled::PropagatedPanic) => {
+            Ok(cancelled)
+                if matches!(*cancelled, salsa::Cancelled::PropagatedPanic)
+                    && !db.call_cancelled() =>
+            {
                 match salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
                     db.unwind_if_revision_cancelled();
                 })) {

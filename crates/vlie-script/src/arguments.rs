@@ -1,0 +1,231 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A script's own `ARGS` declaration, and an invocation's values as the
+//! `args` its `main` receives.
+
+use std::sync::Arc;
+
+use allocative::Allocative;
+use starlark::any::ProvidesStaticType;
+use starlark::environment::GlobalsBuilder;
+use starlark::values::dict::DictRef;
+use starlark::values::list::AllocList;
+use starlark::values::list_or_tuple::UnpackListOrTuple;
+use starlark::values::structs::AllocStruct;
+use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
+use starlark::{starlark_module, starlark_simple_value};
+use vlie_starlark::args::{ArgDecl, ArgSchema, ArgType, ArgValue, ArgValues};
+
+use crate::declaration::DeclarationValue;
+use crate::error::ScriptError;
+use crate::key;
+use crate::run::{Run, refuse};
+
+/// The candidates an error about an ambiguous target names.
+const NAMED_CANDIDATES: usize = 5;
+
+/// What an invocation gives for the arguments, before they are checked.
+#[derive(Copy, Clone, Debug)]
+pub enum Arguments<'a> {
+    /// `name=value` pairs of a command line.
+    Text(&'a [(String, String)]),
+    /// A JSON object.
+    Json(&'a serde_json::Map<String, serde_json::Value>),
+}
+
+impl Arguments<'_> {
+    pub(crate) fn check(self, schema: &ArgSchema) -> Result<ArgValues, ScriptError> {
+        Ok(match self {
+            Arguments::Text(given) => schema.from_text(given)?,
+            Arguments::Json(given) => schema.from_json(given)?,
+        })
+    }
+}
+
+/// One `arg.<type>(...)` of an `ARGS` declaration.
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
+struct ArgSpec {
+    #[allocative(skip)]
+    ty: ArgType,
+    #[allocative(skip)]
+    default: Option<serde_json::Value>,
+    doc: String,
+}
+starlark_simple_value!(ArgSpec);
+
+impl std::fmt::Display for ArgSpec {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "arg.{}(...)", self.ty.as_str())
+    }
+}
+
+#[starlark_value(type = "arg")]
+impl<'v> StarlarkValue<'v> for ArgSpec {}
+
+fn spec(
+    name: &str,
+    values: Option<Vec<String>>,
+    doc: &str,
+    default: Option<Value<'_>>,
+) -> starlark::Result<ArgSpec> {
+    let default = match default.filter(|value| !value.is_none()) {
+        Some(value) => Some(
+            value
+                .to_json_value()
+                .map_err(|e| refuse(format!("`default`: {e}")))?,
+        ),
+        None => None,
+    };
+    Ok(ArgSpec {
+        ty: ArgType::parse(name, values).map_err(|e| refuse(e.to_string()))?,
+        default,
+        doc: doc.to_owned(),
+    })
+}
+
+/// The `arg` namespace.
+#[starlark_module]
+pub(crate) fn arg_types(builder: &mut GlobalsBuilder) {
+    fn string<'v>(
+        #[starlark(require = named)] doc: &str,
+        #[starlark(require = named)] default: Option<Value<'v>>,
+    ) -> starlark::Result<ArgSpec> {
+        spec("string", None, doc, default)
+    }
+
+    fn int<'v>(
+        #[starlark(require = named)] doc: &str,
+        #[starlark(require = named)] default: Option<Value<'v>>,
+    ) -> starlark::Result<ArgSpec> {
+        spec("int", None, doc, default)
+    }
+
+    fn bool<'v>(
+        #[starlark(require = named)] doc: &str,
+        #[starlark(require = named)] default: Option<Value<'v>>,
+    ) -> starlark::Result<ArgSpec> {
+        spec("bool", None, doc, default)
+    }
+
+    fn list<'v>(
+        #[starlark(require = named)] doc: &str,
+        #[starlark(require = named)] default: Option<Value<'v>>,
+    ) -> starlark::Result<ArgSpec> {
+        spec("list", None, doc, default)
+    }
+
+    fn path<'v>(
+        #[starlark(require = named)] doc: &str,
+        #[starlark(require = named)] default: Option<Value<'v>>,
+    ) -> starlark::Result<ArgSpec> {
+        spec("path", None, doc, default)
+    }
+
+    fn target<'v>(
+        #[starlark(require = named)] doc: &str,
+        #[starlark(require = named)] default: Option<Value<'v>>,
+    ) -> starlark::Result<ArgSpec> {
+        spec("target", None, doc, default)
+    }
+
+    fn r#enum<'v>(
+        #[starlark(require = pos)] values: UnpackListOrTuple<String>,
+        #[starlark(require = named)] doc: &str,
+        #[starlark(require = named)] default: Option<Value<'v>>,
+    ) -> starlark::Result<ArgSpec> {
+        spec("enum", Some(values.items), doc, default)
+    }
+}
+
+/// The schema the value of `ARGS` declares.
+pub(crate) fn declared(value: Value<'_>) -> Result<ArgSchema, ScriptError> {
+    let invalid = |reason: String| ScriptError::Declaration(reason);
+    let Some(entries) = DictRef::from_value(value) else {
+        return Err(invalid(format!(
+            "it must be a dict of `arg` values, not `{}`",
+            value.get_type()
+        )));
+    };
+    let mut args = Vec::with_capacity(entries.len());
+    for (name, value) in entries.iter() {
+        let (Some(name), Some(spec)) = (name.unpack_str(), value.downcast_ref::<ArgSpec>()) else {
+            return Err(invalid(format!(
+                "`{}: {}` isn't a name and an `arg` value",
+                name.to_repr(),
+                value.to_repr()
+            )));
+        };
+        args.push(ArgDecl::new(
+            name,
+            spec.ty.clone(),
+            spec.default.as_ref(),
+            &spec.doc,
+        )?);
+    }
+    Ok(ArgSchema::new(args))
+}
+
+/// The struct `main` receives. A `target` argument becomes the one
+/// declaration it selects.
+pub(crate) fn alloc<'v>(
+    run: &Arc<Run>,
+    heap: Heap<'v>,
+    schema: &ArgSchema,
+    values: &ArgValues,
+) -> Result<Value<'v>, ScriptError> {
+    let mut fields = Vec::with_capacity(values.len());
+    for (decl, (name, value)) in schema.args().iter().zip(values) {
+        let value = match value {
+            ArgValue::Str(target) if *decl.ty() == ArgType::Target => {
+                heap.alloc(select(run, name, target)?)
+            }
+            ArgValue::Str(text) => heap.alloc(text.as_str()),
+            ArgValue::Int(number) => heap.alloc(*number),
+            ArgValue::Bool(flag) => Value::new_bool(*flag),
+            ArgValue::List(items) => {
+                let items: Vec<Value<'v>> =
+                    items.iter().map(|item| heap.alloc(item.as_str())).collect();
+                heap.alloc(AllocList(items))
+            }
+        };
+        fields.push((name.as_str(), value));
+    }
+    Ok(heap.alloc(AllocStruct(fields)))
+}
+
+fn select(run: &Arc<Run>, name: &str, target: &str) -> Result<DeclarationValue, ScriptError> {
+    let refused = |reason: String| ScriptError::Target {
+        name: name.to_owned(),
+        reason,
+    };
+    let found = run
+        .read(|db| {
+            key::find(run, db, target).map(|keys| {
+                let mut named: Vec<_> = keys
+                    .into_iter()
+                    .map(|key| (key.order(run, db), key))
+                    .collect();
+                named.sort_by(|a, b| a.0.cmp(&b.0));
+                let targets: Vec<String> = named
+                    .iter()
+                    .take(NAMED_CANDIDATES)
+                    .filter_map(|(_, key)| key.target(run, db))
+                    .map(|target| format!("`{target}`"))
+                    .collect();
+                (named, targets)
+            })
+        })
+        // The run's own reason for stopping replaces this one.
+        .map_err(|_| ScriptError::Cancelled)?;
+    let (mut keys, targets) = found.map_err(|reason| refused(format!("`{target}` {reason}")))?;
+    match (keys.pop(), keys.len()) {
+        (Some((_, key)), 0) => Ok(DeclarationValue::new(run, key)),
+        (None, _) => Err(refused(format!("`{target}` selects no declaration"))),
+        (Some(_), others) => Err(refused(format!(
+            "`{target}` selects {} declarations, such as {}",
+            others + 1,
+            targets.join(", ")
+        ))),
+    }
+}

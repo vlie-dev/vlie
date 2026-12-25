@@ -1,0 +1,380 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A script and one run of it.
+
+use std::cell::{Cell, RefCell};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
+
+use starlark::PrintHandler;
+use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
+use starlark::eval::Evaluator;
+use starlark::values::Value;
+use vlie_starlark::args::{ArgSchema, ArgValues};
+use vlie_starlark::{Budget, PluginFailure, Stability, sandbox};
+
+use crate::arguments::{self, Arguments};
+use crate::diagnostic;
+use crate::error::ScriptError;
+use crate::limits::{Limits, MAX_LOG_BYTES};
+use crate::render::render;
+use crate::run::{Run, Stop};
+use crate::snapshot::Snapshot;
+use crate::top_level::{ARGS, MAIN, TopLevel};
+use crate::watch::watched;
+use crate::workspace::{self, WorkspaceValue};
+
+/// A script ready to run.
+#[derive(Clone, Debug)]
+pub struct Script {
+    name: String,
+    source: Arc<str>,
+    stability: Stability,
+    /// The manifest's declaration, or `None` for a script that declares its
+    /// arguments itself.
+    schema: Option<ArgSchema>,
+}
+
+impl Script {
+    /// A packaged script: the `entry` file of the extension whose manifest
+    /// declares `schema` and admits `stability`.
+    pub fn packaged(
+        name: impl Into<String>,
+        entry: Arc<str>,
+        schema: ArgSchema,
+        stability: Stability,
+    ) -> Script {
+        Script {
+            name: name.into(),
+            source: entry,
+            stability,
+            schema: Some(schema),
+        }
+    }
+
+    /// Inline text or a single file, which runs against this Vlie's own
+    /// script API, experimental calls included (REQ-0791).
+    pub fn text(name: impl Into<String>, source: impl Into<Arc<str>>) -> Script {
+        Script {
+            name: name.into(),
+            source: source.into(),
+            stability: Stability::Experimental,
+            schema: None,
+        }
+    }
+}
+
+/// What a run gives its caller.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RunOutput {
+    /// What the script printed, one line per `print`, apart from its result
+    /// (REQ-0790).
+    pub log: String,
+    /// The result, or why there is none.
+    pub result: Result<RunResult, ScriptError>,
+}
+
+/// What a script answered.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunResult {
+    /// The value as compact JSON.
+    pub text: String,
+    /// With [`Attached::Diagnostics`], each diagnostic the value holds as
+    /// `vlie check --format json` prints it, its fixes included.
+    pub diagnostics: Vec<serde_json::Value>,
+}
+
+/// What a run gives apart from its result's text.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum Attached {
+    /// Nothing.
+    Nothing,
+    /// The diagnostics the result holds.
+    Diagnostics,
+}
+
+/// One call of a script.
+#[derive(Copy, Clone, Debug)]
+pub struct Invocation<'a> {
+    /// The script.
+    pub script: &'a Script,
+    /// The values for the arguments it declares.
+    pub arguments: Arguments<'a>,
+    /// What bounds the run.
+    pub limits: Limits,
+    /// What the caller reads next to the text.
+    pub attached: Attached,
+}
+
+/// Collects `print`, up to [`MAX_LOG_BYTES`]. The first line past the bound
+/// ends the log, so what is kept is always its beginning.
+#[derive(Default)]
+struct Log {
+    text: RefCell<String>,
+    full: Cell<bool>,
+}
+
+impl PrintHandler for Log {
+    fn println(&self, line: &str) -> starlark::Result<()> {
+        if self.full.get() {
+            return Ok(());
+        }
+        let mut text = self.text.borrow_mut();
+        if text.len() + line.len() < MAX_LOG_BYTES {
+            text.push_str(line);
+            text.push('\n');
+        } else {
+            self.full.set(true);
+            text.push_str("(the rest of the log is dropped)\n");
+        }
+        Ok(())
+    }
+}
+
+/// Runs a script on a snapshot from `snapshots` until it ends or `cancelled`
+/// is set (REQ-0665, REQ-0788).
+///
+/// A write that waits for the snapshot cancels the run. The snapshot is
+/// released, and the run starts once more on a new one. The calling thread
+/// needs the analysis stack (`vlie_common::depth::stack_size`).
+///
+/// # Panics
+///
+/// Re-raises the panic of a query the run waited for on another thread, once
+/// the evaluator is gone.
+pub fn run(
+    invocation: Invocation<'_>,
+    cancelled: &AtomicBool,
+    snapshots: &mut dyn FnMut() -> Snapshot,
+) -> RunOutput {
+    match attempt(invocation, cancelled, snapshots()) {
+        Attempt::Done(output) => output,
+        Attempt::Changed => match attempt(invocation, cancelled, snapshots()) {
+            Attempt::Done(output) => output,
+            Attempt::Changed => RunOutput {
+                log: String::new(),
+                result: Err(ScriptError::ChangedTwice),
+            },
+        },
+    }
+}
+
+enum Attempt {
+    Done(RunOutput),
+    Changed,
+}
+
+fn attempt(invocation: Invocation<'_>, cancelled: &AtomicBool, snapshot: Snapshot) -> Attempt {
+    let limits = invocation.limits;
+    let run = Arc::new(Run::new(snapshot, invocation.script.stability, limits));
+    let log = Log::default();
+    let started = Instant::now();
+    let look = || {
+        if run.is_stopped() {
+            run.cancel_queries();
+        } else if cancelled.load(Ordering::Acquire) {
+            run.stop(Stop::Cancelled);
+        } else if started.elapsed() >= limits.deadline {
+            run.stop_for_deadline();
+        }
+    };
+    let result = watched(look, || {
+        // The evaluator and its heap are gone when this returns, so `run`
+        // holds the last handle to the snapshot.
+        Module::with_temp_heap(|module| evaluate(invocation, &run, &module, &log))
+    })
+    .and_then(|result| result);
+    let stop = run.stop_reason();
+    drop(run);
+    let result = match stop {
+        None => result,
+        Some(Stop::Changed) => return Attempt::Changed,
+        Some(Stop::Panicked) => {
+            std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))
+        }
+        Some(Stop::Cancelled) => Err(ScriptError::Cancelled),
+        Some(Stop::Deadline { single_call }) => Err(ScriptError::Deadline {
+            seconds: limits.deadline.as_secs(),
+            single_call,
+        }),
+        Some(Stop::Ticks(call)) => Err(ScriptError::Ticks {
+            ticks: limits.ticks,
+            call: Some(call.to_owned()),
+        }),
+    };
+    Attempt::Done(RunOutput {
+        log: log.text.into_inner(),
+        result,
+    })
+}
+
+/// The functions and types every script sees: a plugin's, and the host's.
+fn globals() -> Globals {
+    GlobalsBuilder::extended_by(&[LibraryExtension::StructType, LibraryExtension::Print])
+        .with(workspace::globals)
+        .with_namespace("arg", arguments::arg_types)
+        .build()
+}
+
+/// The declaration in the statement `source`, the script's `ARGS = ...`.
+///
+/// It runs in a module of its own with the `arg` namespace alone, so an
+/// invocation it refuses has run nothing else of the script (REQ-0789). What
+/// it spends counts toward the run.
+fn declared_schema(
+    script: &Script,
+    source: &str,
+    budget: Budget,
+    run: &Run,
+) -> Result<ArgSchema, ScriptError> {
+    let ast = sandbox::parse(&script.name, source)?;
+    let globals = GlobalsBuilder::standard()
+        .with_namespace("arg", arguments::arg_types)
+        .build();
+    Module::with_temp_heap(|module| {
+        let mut eval = Evaluator::new(&module);
+        sandbox::limit(&mut eval, budget).map_err(failure)?;
+        eval.set_check_cancelled(Box::new(|| run.must_stop()));
+        let evaluated = eval.eval_module(ast, &globals).map(|_| ());
+        run.charge_items(eval.get_total_tick_count());
+        evaluated.map_err(|e| match sandbox::budget_failure(&eval, budget) {
+            Some(over) => failure(over),
+            None => ScriptError::Declaration(format!(
+                "it is read before the script runs, so it may name only `arg` and the \
+                 language's own functions: {e}"
+            )),
+        })?;
+        let value = module
+            .get(ARGS)
+            .ok_or_else(|| ScriptError::Declaration("it has no value".to_owned()))?;
+        arguments::declared(value)
+    })
+}
+
+/// Checks `given` against what `script` declares, before any of the script
+/// runs, and returns the declaration with the values.
+fn checked_arguments(
+    script: &Script,
+    given: Arguments<'_>,
+    top_level: &TopLevel,
+    budget: Budget,
+    run: &Run,
+) -> Result<(ArgSchema, ArgValues), ScriptError> {
+    let schema = match &script.schema {
+        Some(_) if top_level.declares_args() => {
+            return Err(ScriptError::Declaration(
+                "the manifest already declares the script's arguments".to_owned(),
+            ));
+        }
+        Some(schema) => schema.clone(),
+        None => match top_level.args_statement(&script.source)? {
+            Some(statement) => declared_schema(script, &statement, budget, run)?,
+            None => ArgSchema::default(),
+        },
+    };
+    let values = given.check(&schema)?;
+    let declares = script.schema.is_some() || top_level.declares_args();
+    if declares && !top_level.has_main() {
+        return Err(without_main(script));
+    }
+    Ok((schema, values))
+}
+
+fn without_main(script: &Script) -> ScriptError {
+    ScriptError::Load(format!(
+        "{}: a script with declared arguments must define `{MAIN}(args)`",
+        script.name
+    ))
+}
+
+fn evaluate<'v>(
+    invocation: Invocation<'_>,
+    run: &Arc<Run>,
+    module: &Module<'v>,
+    log: &Log,
+) -> Result<RunResult, ScriptError> {
+    let Invocation { script, limits, .. } = invocation;
+    let budget = Budget {
+        ticks: limits.ticks,
+        heap_bytes: limits.heap_bytes,
+    };
+    let ast = sandbox::parse(&script.name, &script.source)?;
+    let top_level = TopLevel::of(&ast);
+    let (schema, values) =
+        checked_arguments(script, invocation.arguments, &top_level, budget, run)?;
+
+    let globals = globals();
+    let mut eval = Evaluator::new(module);
+    sandbox::limit(&mut eval, budget).map_err(failure)?;
+    eval.set_check_cancelled(Box::new(|| run.must_stop()));
+    eval.set_print_handler(log);
+    let heap = module.heap();
+    module.set(
+        "workspace",
+        heap.alloc(WorkspaceValue {
+            run: Arc::clone(run),
+        }),
+    );
+
+    let args = arguments::alloc(run, heap, &schema, &values)?;
+    let last = eval
+        .eval_module(ast, &globals)
+        .map_err(|e| raised(&eval, budget, &e))?;
+    let value: Value<'v> = match module.get(MAIN) {
+        Some(main) => eval
+            .eval_function(main, &[args], &[])
+            .map_err(|e| raised(&eval, budget, &e))?,
+        // A branch the script didn't take defines it.
+        None if script.schema.is_some() || top_level.declares_args() => {
+            return Err(without_main(script));
+        }
+        None => last,
+    };
+
+    // The evaluator counts neither the host's charges nor what rendering
+    // reads, so the whole run is measured once more at its end (REQ-0784).
+    run.settle(eval.get_total_tick_count());
+    let rendered = render(run, heap, value);
+    let result = rendered.and_then(|rendered| {
+        let diagnostics = match invocation.attached {
+            Attached::Nothing => Vec::new(),
+            Attached::Diagnostics => diagnostic::complete(run, &rendered.diagnostics)
+                .map_err(|e| ScriptError::Raised(e.to_string()))?,
+        };
+        Ok(RunResult {
+            text: rendered.text,
+            diagnostics,
+        })
+    });
+    if let Some(over) = sandbox::budget_failure(&eval, budget) {
+        return Err(failure(over));
+    }
+    if run.is_over_budget() {
+        return Err(ScriptError::Ticks {
+            ticks: limits.ticks,
+            call: None,
+        });
+    }
+    result
+}
+
+/// The error of an evaluation that failed: a passed budget, or what the
+/// script raised.
+fn raised(eval: &Evaluator<'_, '_, '_>, budget: Budget, error: &starlark::Error) -> ScriptError {
+    match sandbox::budget_failure(eval, budget) {
+        Some(over) => failure(over),
+        None => ScriptError::Raised(error.to_string()),
+    }
+}
+
+fn failure(failure: PluginFailure) -> ScriptError {
+    match failure {
+        PluginFailure::StepBudget(ticks) => ScriptError::Ticks { ticks, call: None },
+        PluginFailure::HeapBudget(bytes) => ScriptError::Heap { bytes },
+        PluginFailure::Error(text) | PluginFailure::Invalid(text) => ScriptError::Raised(text),
+        // A run loads no plugin.
+        PluginFailure::NotLoaded(id) => ScriptError::Raised(format!("`{id}` isn't loaded")),
+    }
+}

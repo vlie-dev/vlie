@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use vlie_salsa::TestDb;
 
 use super::*;
+use crate::api_model::api_type;
 
 fn class<'a>(tree: &'a ItemTree, name: &str) -> &'a ClassItem {
     tree.items
@@ -78,7 +79,7 @@ fn kotlin_declaration_view_preserves_properties_and_object_kinds() {
         "internal open class C {\n    lateinit var callback: suspend String.(Int) -> Unit\n    companion object {}\n    object Nested {}\n}\n",
     );
     let tree = item_tree(db.db(), file);
-    let context = FileContext::new(db.db(), file, tree);
+    let context = file_context(db.db(), file, tree);
     let view = class_decl(class(tree, "C"), "C", &[], &context);
     assert_eq!(view.access, api::Access::Internal);
     assert_eq!(view.modality, api::Modality::Open);
@@ -113,7 +114,7 @@ fn declaration_view_respects_implicit_modality() {
         "sealed interface S {\n fun abstractMethod(): Int\n fun concreteMethod() = 1\n val abstractProperty: Int\n val concreteProperty: Int get() = 1\n}\nannotation class KAnnotation\n",
     );
     let tree = item_tree(db.db(), java);
-    let context = FileContext::new(db.db(), java, tree);
+    let context = file_context(db.db(), java, tree);
     assert_eq!(
         class_decl(class(tree, "S"), "S", &[], &context).modality,
         api::Modality::Sealed
@@ -131,7 +132,7 @@ fn declaration_view_respects_implicit_modality() {
         api::Modality::Sealed
     );
     let tree = item_tree(db.db(), kotlin);
-    let context = FileContext::new(db.db(), kotlin, tree);
+    let context = file_context(db.db(), kotlin, tree);
     let view = class_decl(class(tree, "S"), "S", &[], &context);
     assert_eq!(view.modality, api::Modality::Sealed);
     assert_eq!(
@@ -160,7 +161,7 @@ fn kotlin_declaration_view_preserves_source_kinds_and_modifiers() {
         "value class V(val x: Int)\nfun interface F { fun f(): Int }\ndata class D(val x: Int) {\n inner class Inner\n typealias Alias = String\n inline fun String.extension() = length\n operator fun plus(other: D) = this\n infix fun combine(other: D) = this\n suspend fun run() {}\n companion object { const val N = 1 }\n}\nexpect class E\nactual class A\n",
     );
     let tree = item_tree(db.db(), file);
-    let context = FileContext::new(db.db(), file, tree);
+    let context = file_context(db.db(), file, tree);
     for (name, kind, modifier) in [
         ("V", api::ClassKind::ValueClass, "value"),
         ("F", api::ClassKind::FunInterface, "fun"),

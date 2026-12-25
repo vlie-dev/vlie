@@ -46,14 +46,17 @@
 
 mod access;
 mod add_override;
+pub mod api_types;
 pub mod callables;
 pub mod colors;
 pub mod completion;
 mod cursor_scope;
+mod declaration_parts;
 pub mod declarations;
 mod dependencies;
 pub mod diagnostics;
 pub mod document;
+mod expression_types;
 pub mod file_moves;
 pub mod fixes;
 pub mod formatting;
@@ -145,6 +148,8 @@ pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
     ]
 }
 
+pub use api_types::{declaration_type, type_at_offset};
+pub use declaration_parts::{Part, PartKind, declaration_part, part_at};
 pub use declarations::{DeclarationHash, file_declaration_hash, workspace_declaration_fingerprint};
 pub use rename::{RenameError, prepare_rename, rename};
 pub use scope::SearchScope;
@@ -153,7 +158,8 @@ pub use semantic_tokens::{
 };
 pub use signature::{Signature, SignatureHelp, signature_help};
 pub use workspace_symbols::{
-    FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, file_symbols, workspace_symbols,
+    FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, SymbolMatches, file_symbols,
+    symbol_matches, workspace_symbols,
 };
 
 pub use completion::{
@@ -174,7 +180,9 @@ pub use implementation::{
 pub use imports::import_transaction;
 pub use member_stub::MemberStub;
 pub use moniker::{MONIKER_SCHEME, Moniker, MonikerKind, MonikerUnique, moniker};
-pub use navigation::{Destination, NavTarget, definition, name_at, symbol_at, symbols_at};
+pub use navigation::{
+    Destination, NavTarget, definition, destination, name_at, symbol_at, symbols_at,
+};
 pub use references::{
     FileReferences, Reference, ReferenceKind, file_references, find_references,
     find_references_by_file_in,

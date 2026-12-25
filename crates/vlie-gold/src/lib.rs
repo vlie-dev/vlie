@@ -205,7 +205,7 @@ fn set_jdk_classpath(
 fn project_config_files(files: &[FixtureFile]) -> Vec<vlie_salsa::ExtensionConfigFile> {
     let keywords: Vec<smol_str::SmolStr> = vlie_starlark::bundled()
         .iter()
-        .filter_map(|e| e.manifest().config_import.clone())
+        .filter_map(|e| e.config_import().cloned())
         .collect();
     files
         .iter()
