@@ -1,0 +1,301 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Opening the environment: one per directory and process, recovered when an
+//! earlier run found it corrupt, with every table created.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, AtomicU32};
+use std::sync::{Arc, OnceLock};
+
+use heed::types::Bytes;
+use heed::{CommitOrAbort, Env, EnvOpenOptions};
+use parking_lot::RwLock;
+
+use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks};
+use crate::{Db, OPEN_STORES, STORE_FORMAT_VERSION, Store, StoreError, Table, Tables, sys};
+
+/// The map size an environment opens with.
+///
+/// The map is address space, not memory: LMDB grows the file as data arrives,
+/// and the operating system pages it in on demand. A write that fills the map
+/// doubles it. Unit tests start at 1 MiB, so growth is tested without
+/// writing a gigabyte.
+pub(crate) const INITIAL_MAP_SIZE: usize = if cfg!(test) { 1 << 20 } else { 1 << 30 };
+
+/// The meta key naming the store's format.
+const META_FORMAT: &[u8] = b"format";
+/// The meta key naming the Vlie version that last opened the store.
+const META_WRITER: &[u8] = b"writer";
+impl Store {
+    /// The store at `dir`, opened once per process and shared after that.
+    ///
+    /// LMDB allows one open environment per path in a process, so every
+    /// caller naming the same directory gets the same store.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when the directory can't be created or LMDB refuses to
+    /// open it.
+    pub fn shared(dir: &Path) -> Result<Arc<Store>, StoreError> {
+        Store::shared_with_map_size(dir, INITIAL_MAP_SIZE)
+    }
+
+    /// [`Store::shared`] with a chosen starting map size, so a test opens a
+    /// small map and grows it without writing a gigabyte.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when the directory can't be created or LMDB refuses to
+    /// open it.
+    #[doc(hidden)]
+    pub fn shared_with_map_size_for_test(
+        dir: &Path,
+        map_size: usize,
+    ) -> Result<Arc<Store>, StoreError> {
+        Store::shared_with_map_size(dir, map_size)
+    }
+
+    fn shared_with_map_size(dir: &Path, map_size: usize) -> Result<Arc<Store>, StoreError> {
+        // The registry holds only fully opened stores, so a thread that
+        // unwinds while opening one leaves every entry valid.
+        let dir = dir.join(format!("format-{STORE_FORMAT_VERSION}"));
+        std::fs::create_dir_all(&dir)?;
+        let key = dir.canonicalize()?;
+        let mut open = OPEN_STORES.lock();
+        if let Some(store) = open.get(&key) {
+            return Ok(store.clone());
+        }
+        let store = Arc::new(Store::open_new(&key, map_size)?);
+        open.insert(key, store.clone());
+        Ok(store)
+    }
+
+    /// Open the environment at `dir`, clearing it when a previous run found
+    /// it corrupt.
+    fn open_new(dir: &Path, map_size: usize) -> Result<Store, StoreError> {
+        let lease = std::fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(dir.join("recovery.lock"))?;
+        let marker = dir.join("corrupt");
+        lease.try_lock_shared().map_err(std::io::Error::from)?;
+        if marker.try_exists()? {
+            lease.unlock()?;
+            lease.try_lock().map_err(std::io::Error::from)?;
+            if marker.try_exists()? {
+                for name in ["data.mdb", "lock.mdb", "corrupt"] {
+                    match std::fs::remove_file(dir.join(name)) {
+                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                        _ => {}
+                    }
+                }
+            }
+            lease.unlock()?;
+            lease.try_lock_shared().map_err(std::io::Error::from)?;
+        }
+        let mut options = EnvOpenOptions::new();
+        // Every table and the meta table.
+        options
+            .map_size(map_size)
+            .max_dbs(Table::ALL.len() as u32 + 1);
+        // SAFETY: only LMDB writes the mapped file, under its own locking.
+        // The shared lease prevents recovery from replacing it during use.
+        let env = match unsafe { options.open(dir) } {
+            Ok(env) => env,
+            Err(error @ heed::Error::Mdb(heed::MdbError::Invalid | heed::MdbError::Corrupted)) => {
+                std::fs::write(marker, b"1")?;
+                return Err(error.into());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        // A process killed while it read leaves its slot in the reader table,
+        // which keeps LMDB from reusing the pages that reader saw.
+        let stale_readers = match env.clear_stale_readers() {
+            Ok(cleared) => {
+                if cleared > 0 {
+                    tracing::debug!(cleared, "cleared the readers of dead processes");
+                }
+                cleared
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not clear stale readers");
+                0
+            }
+        };
+        let write_lock = WriteLocks::open(dir)?;
+        let guard = sys::Guard::new(dir, &env)?;
+        let mapping = guard.mapping(&env);
+        if !sys::guarded(mapping, || guard.extent_intact(&env)).unwrap_or(false) {
+            std::fs::write(marker, b"1")?;
+            return Err(StoreError::Corrupt { table: "data.mdb" });
+        }
+        // The tables borrow the environment for the process lifetime. A
+        // rejected mapping must drop first so the same path can reopen.
+        let env: &'static Env = Box::leak(Box::new(env));
+        let (tables, meta) = match sys::guarded(mapping, || Store::open_tables(env, &write_lock)) {
+            Ok(created) => created?,
+            Err(sys::Faulted) => {
+                std::fs::write(marker, b"1")?;
+                return Err(StoreError::Corrupt { table: "data.mdb" });
+            }
+        };
+
+        let store = Store {
+            env,
+            tables,
+            meta,
+            gate: RwLock::new(guard.mapping(env)),
+            corrupt: AtomicBool::new(false),
+            guard,
+            _lease: lease,
+            write_lock,
+            read_only: AtomicBool::new(false),
+            stale_readers,
+            versions: std::array::from_fn(|_| AtomicU32::new(0)),
+            retire: std::array::from_fn(|_| OnceLock::new()),
+            path: dir.to_path_buf(),
+        };
+        store.validate_format()?;
+        Ok(store)
+    }
+
+    /// Open the tables and the meta table, creating the missing ones under
+    /// the write lock, which a peer that holds it for the whole wait leaves
+    /// this open to fail on, with [`StoreError::ReadOnly`] (REQ-8634). A store
+    /// whose tables exist opens from a read transaction, so a peer's
+    /// transaction never delays it.
+    fn open_tables(env: &'static Env, locks: &WriteLocks) -> Result<(Tables, Db), StoreError> {
+        loop {
+            match Store::existing_tables(env) {
+                Ok(Some(tables)) => return Ok(tables),
+                Ok(None) => break,
+                Err(heed::Error::Mdb(heed::MdbError::MapResized)) => {
+                    // SAFETY: the failed attempt consumed its transaction, the
+                    // store isn't shared yet, and no other code opens one on
+                    // this environment. A size of zero adopts the persisted
+                    // size.
+                    unsafe { env.resize(0)? };
+                }
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let _writer = match locks.acquire(WRITE_LOCK_TIMEOUT) {
+            Ok(held) => held,
+            Err(LockError::Contended) => {
+                return Err(StoreError::ReadOnly {
+                    holder: locks.holder(),
+                });
+            }
+            Err(LockError::Io(error)) => return Err(error.into()),
+        };
+        Store::create_tables(env)
+    }
+
+    /// The tables and the meta table when all of them exist.
+    fn existing_tables(env: &'static Env) -> Result<Option<(Tables, Db)>, heed::Error> {
+        let opened = env.open_databases_and_commit(
+            env.read_txn()?,
+            |opener, rtxn| -> Result<_, heed::Error> {
+                let open = |name: &str| opener.open_database::<Bytes, Bytes>(rtxn, Some(name));
+                let tables = Table::ALL
+                    .iter()
+                    .map(|table| open(table.name()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                let (Some(meta), Some(tables)) = (
+                    open("meta")?,
+                    tables.into_iter().collect::<Option<Vec<_>>>(),
+                ) else {
+                    return Ok(CommitOrAbort::Abort(()));
+                };
+                let Ok(tables) = Tables::try_from(tables) else {
+                    return Ok(CommitOrAbort::Abort(()));
+                };
+                Ok(CommitOrAbort::Commit((tables, meta)))
+            },
+        )?;
+        Ok(match opened {
+            CommitOrAbort::Commit(found) => Some(found),
+            CommitOrAbort::Abort(()) => None,
+        })
+    }
+
+    /// Create the tables and the meta table, or open them when they exist.
+    ///
+    /// Another process may grow the map while this one opens, which the
+    /// transaction reports as a stale or a full map. No transaction of this
+    /// process outlives each attempt, so the map is resized here directly.
+    fn create_tables(env: &'static Env) -> Result<(Tables, Db), StoreError> {
+        loop {
+            let attempt = env.write_txn().and_then(|wtxn| {
+                env.create_databases_and_commit(wtxn, |opener, wtxn| -> Result<_, heed::Error> {
+                    let mut create = |name: &str| {
+                        opener
+                            .database_options()
+                            .types::<Bytes, Bytes>()
+                            .name(name)
+                            .create(wtxn)
+                    };
+                    let tables = Table::ALL
+                        .iter()
+                        .map(|table| create(table.name()))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let Ok(tables) = Tables::try_from(tables) else {
+                        return Ok(CommitOrAbort::Abort(()));
+                    };
+                    let meta = create("meta")?;
+                    Ok(CommitOrAbort::<_, ()>::Commit((tables, meta)))
+                })
+            });
+            match attempt {
+                Ok(committed) => return Ok(committed.unwrap_commit()),
+                Err(heed::Error::Mdb(heed::MdbError::MapResized)) => {
+                    // SAFETY: the failed attempt consumed its transaction, the
+                    // store isn't shared yet, and no other code opens one on
+                    // this environment. A size of zero adopts the persisted
+                    // size.
+                    unsafe { env.resize(0)? };
+                }
+                Err(heed::Error::Mdb(heed::MdbError::MapFull)) => {
+                    let size = env.info().map_size * 2;
+                    // SAFETY: as above.
+                    unsafe { env.resize(size)? };
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+
+    /// Initialize an unrecognized format and record the current writer.
+    /// Recovery from corruption happens before opening the environment.
+    fn validate_format(&self) -> Result<(), StoreError> {
+        let current = STORE_FORMAT_VERSION.to_le_bytes();
+        let writer = env!("CARGO_PKG_VERSION").as_bytes();
+        let written = self.write(|w| {
+            let format = self.meta.get(w.txn, META_FORMAT)?;
+            if format != Some(&current[..]) {
+                for table in Table::ALL {
+                    self.tables[table.index()].clear(w.txn)?;
+                }
+                self.meta.clear(w.txn)?;
+                self.meta.put(w.txn, META_FORMAT, &current)?;
+            }
+            self.meta.put(w.txn, META_WRITER, writer)?;
+            Ok(())
+        });
+        match written {
+            // A peer holds the write lock; a store already in this format
+            // opens read-only, and one that needs the write can't open.
+            Err(StoreError::ReadOnly { .. })
+                if self
+                    .read(|txn| Ok(self.meta.get(txn, META_FORMAT)? == Some(&current[..])))
+                    .unwrap_or(false) =>
+            {
+                Ok(())
+            }
+            other => other,
+        }
+    }
+}

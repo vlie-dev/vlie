@@ -6,6 +6,7 @@
 //! nextest build the binary that suite runs.
 
 mod script;
+mod worktrees;
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};

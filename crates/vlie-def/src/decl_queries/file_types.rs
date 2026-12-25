@@ -11,7 +11,7 @@ use crate::persist::{TypeIndexPersist, with_archived};
 use crate::queries::item_tree;
 
 /// Source names needed by the workspace index, independent of process-local IDs.
-#[derive(PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
+#[derive(Debug, PartialEq, Eq, rkyv::Archive, rkyv::Serialize, rkyv::Deserialize)]
 pub struct FileTypes {
     /// Dot-separated package.
     pub package: SmolStr,

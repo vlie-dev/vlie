@@ -268,12 +268,15 @@ running a build or writing to disk. Add `--format json` for a report to
 attach to a bug.
 
 Workspace indexes for `vlie check` and `vlie lsp` live in the user cache
-(`$XDG_CACHE_HOME/vlie/index`, or `~/.cache/vlie/index` on Unix when
-unset). Each project retains recent toolchain-specific indexes so
-switching JDK or Kotlin versions can reuse a warm index when switching
-back. `vlie doctor` reports the discovered store location and size,
-marking the path unconfirmed when macOS system JDK discovery is
-unconfirmed.
+(`$XDG_CACHE_HOME/vlie/repos`, or `~/.cache/vlie/repos` on Unix when
+unset). The Git worktrees of one repository share them, so a new
+worktree starts warm from what another one indexed, and an edit in one
+never affects the results in another. Each worktree retains recent
+toolchain-specific indexes so switching JDK or Kotlin versions can reuse
+a warm index when switching back. Entries that no worktree has needed
+for a week are removed. `vlie doctor` reports the discovered store
+location and size, marking the path unconfirmed when macOS system JDK
+discovery is unconfirmed.
 
 Git worktrees of one repository share synced models. When a worktree has
 no current model and its build files, `.vlie.toml`, Vlie version, JDK

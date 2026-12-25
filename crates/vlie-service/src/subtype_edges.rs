@@ -625,7 +625,10 @@ mod tests {
             spelled_names(db.db(), file),
         );
         let dir = tempfile::tempdir().unwrap();
-        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let store = vlie_def::persist::CheckoutStore::new(
+            vlie_store::Store::shared(dir.path()).unwrap(),
+            dir.path(),
+        );
         let indexes = [vlie_def::persist::erased::<SubtypeEdgesIndex>()];
         vlie_def::persist::persist(db.db(), &store, &[file], &indexes).unwrap();
         assert_eq!(
@@ -638,5 +641,37 @@ mod tests {
             spelled_names(db.db(), file),
         );
         assert_eq!(stored, live);
+    }
+
+    /// REQ-8304: the edges of a Kotlin file name its facade, so two files
+    /// with one text store a value each, and each reads its own.
+    #[test]
+    fn files_with_one_text_store_the_edges_of_their_own_facade() {
+        let text = "package p\nfun f() = 1\nclass A : B()\n";
+        let session = || {
+            let mut db = TestDb::new();
+            let files = ["p/First.kt", "p/Second.kt"]
+                .map(|path| db.add_file_at(path, text, Language::Kotlin).0);
+            db.seal_workspace();
+            (db, files)
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let store = vlie_def::persist::CheckoutStore::new(
+            vlie_store::Store::shared(dir.path()).unwrap(),
+            dir.path(),
+        );
+        let indexes = [vlie_def::persist::erased::<SubtypeEdgesIndex>()];
+        let (cold, files) = session();
+        let expected = files.map(|file| SubtypeEdgesIndex::current(cold.db(), file));
+        assert_ne!(expected[0], expected[1]);
+        let written = vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
+        assert_eq!(written, 2);
+
+        let (mut warm, files) = session();
+        let loaded = vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
+        assert_eq!(loaded, 2);
+        let read = files
+            .map(|file| vlie_def::persist::stored::<SubtypeEdgesIndex>(warm.db(), file).unwrap());
+        assert_eq!(read, expected);
     }
 }

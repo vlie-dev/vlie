@@ -160,7 +160,7 @@ a `// SAFETY:` comment naming the specific blocker that makes the
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/vlie-def/src/persist.rs]
+- tests: [crates/vlie-def/src/persist/tests.rs]
 
 The Salsa query graph MUST NOT be serialized to disk.
 
@@ -367,7 +367,7 @@ rather than `Snapshot<T>`.
 - status: approved
 - revised: 2026-12-20
 - verification: evaluation
-- tests: [crates/vlie-def/src/persist.rs,
+- tests: [crates/vlie-def/src/persist/tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 The item tree and type index SHOULD persist across sessions, so the
@@ -378,9 +378,11 @@ once per session.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/smoke.rs, crates/vlie-def/src/persist.rs]
+- tests: [tests/it/smoke.rs, crates/vlie-def/src/persist/tests.rs,
+  crates/vlie-service/src/subtype_edges.rs,
+  crates/vlied/tests/it/worktrees.rs]
 
 Analysis results MUST NOT depend on whether a previous session warmed a
 persisted index.
@@ -391,8 +393,8 @@ persisted index.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-def/src/persist.rs,
-  crates/vlie-service/src/usages.rs,
+- tests: [crates/vlie-def/src/persist/tests.rs,
+  crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/tests/usage_freshness.rs,
   crates/vlie-service/tests/scale.rs,
   crates/vlie-service/src/declarations.rs,

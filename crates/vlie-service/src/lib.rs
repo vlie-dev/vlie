@@ -73,6 +73,7 @@ mod member_stub;
 pub mod moniker;
 pub mod navigation;
 pub mod on_type;
+mod portable;
 pub mod references;
 pub mod rename;
 mod render;
@@ -133,7 +134,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
     }
 }
 
-/// The per-file indexes that depend on a file's content alone, which any
+/// The per-file indexes that depend on no other file, which any
 /// front end that has parsed the workspace writes cheaply. The language
 /// server collects semantic usage lists for open files separately.
 pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {

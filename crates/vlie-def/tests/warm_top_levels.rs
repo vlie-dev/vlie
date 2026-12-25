@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use vlie_def::persist::{ItemTreeIndex, TypeIndexPersist, erased, load, persist};
+use vlie_def::persist::{CheckoutStore, ItemTreeIndex, TypeIndexPersist, erased, load, persist};
 use vlie_def::{
     SourceCallable, TypeAliasLoc, package_type_alias, source_callables_named,
     source_package_members,
@@ -25,7 +25,7 @@ fn trees(db: &mut TestDb) -> usize {
 #[test]
 fn package_alias_lookup_leaves_trees_archived_until_an_edit() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::shared(dir.path()).unwrap();
+    let store = CheckoutStore::new(Store::shared(dir.path()).unwrap(), dir.path());
     let indexes = [erased::<ItemTreeIndex>()];
     let plain = "package sample\nclass Ordinary { fun value() = 0 }";
     let alias = "package sample\nclass Model\ntypealias Entry = Model";
@@ -123,7 +123,7 @@ fn stored_trees_give_the_declarations_of_live_ones() {
         (named, members)
     };
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::shared(dir.path()).unwrap();
+    let store = CheckoutStore::new(Store::shared(dir.path()).unwrap(), dir.path());
     let indexes = [erased::<ItemTreeIndex>(), erased::<TypeIndexPersist>()];
     let mut cold = TestDb::new();
     let files = texts.map(|text| cold.add_kotlin(text).0);

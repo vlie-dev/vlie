@@ -14,6 +14,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::time::Instant;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 use vlie_common::testing::lacks;
+use vlie_def::persist::{StoreEntry, present_masks};
 
 mod changes;
 mod diagnostics;
@@ -1685,16 +1686,17 @@ async fn warm_restart_reuses_disk_creations_and_renames() {
     client.notify("exit", Value::Null).await;
     assert_eq!(server.await.unwrap(), 0);
     if let Some(path) = changed {
-        let key = vlie_store::file_key(
-            &vlie_common::logical_path(&path.canonicalize().unwrap()),
-            vlie_common::ContentHash::of(text).as_bytes(),
-        );
+        let entry = store_entry(&root, &path.canonicalize().unwrap(), text);
         let expected = if path == &opened {
             mask
         } else {
             mask & !vlie_store::Table::Usage.bit()
         };
-        assert_eq!(store.present_masks(&[key], &tables), [expected], "{path:?}");
+        assert_eq!(
+            present_masks(&store, &[entry], &indexes),
+            [expected],
+            "{path:?}"
+        );
     }
 }
 
@@ -1754,6 +1756,27 @@ async fn background_indexing_never_runs_the_syntax_validator() {
     assert_eq!(server.await.unwrap(), 0);
 }
 
+/// How the store of the workspace at `root` names the file at `path` holding
+/// `text`. A path the scan doesn't admit is given the compilation of one it
+/// does, as every file of these workspaces shares one.
+fn store_entry(root: &std::path::Path, path: &std::path::Path, text: &str) -> StoreEntry {
+    let reader = vlie_vfs::Vfs::new().disk_reader();
+    let files = vlie_workspace::scan_workspace(root, &reader).read_files();
+    let path = vlie_common::logical_path(path);
+    let scanned = files.iter().find(|file| file.path == path);
+    StoreEntry {
+        compilation: scanned
+            .or(files.first())
+            .and_then(|file| file.compilation.clone()),
+        language: path
+            .rsplit('.')
+            .next()
+            .map_or_else(Default::default, vlie_common::Language::from_extension),
+        path,
+        content_hash: vlie_common::ContentHash::of(text),
+    }
+}
+
 #[tokio::test]
 async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
     let phase = restart_phase();
@@ -1775,12 +1798,7 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
     let store =
         vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
             .unwrap();
-    let key = |path: &std::path::Path, text: &str| {
-        vlie_store::file_key(
-            &vlie_common::logical_path(path),
-            vlie_common::ContentHash::of(text).as_bytes(),
-        )
-    };
+    let key = |path: &std::path::Path, text: &str| store_entry(&root, path, text);
     let keys = [key(&a, original), key(&b, "class B {}")];
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
     let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
@@ -1798,7 +1816,7 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
         usages_collected(&mut client).await;
         if warm {
             assert_eq!(parses(), before);
-            assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
+            assert_eq!(present_masks(&store, &keys, &indexes), [mask, mask]);
             let overlay_document = json!({
                 "uri": vlie_lsp::uri::from_path(&b).0, "languageId": "java",
                 "version": 1, "text": overlay
@@ -1823,7 +1841,7 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
         } else {
             assert!(parses() > before, "cold indexing runs diet parses");
             assert_eq!(
-                store.present_masks(&keys, &tables),
+                present_masks(&store, &keys, &indexes),
                 [mask & !vlie_store::Table::Usage.bit(); 2]
             );
             // Opening saved sources makes them eligible for usage persistence.
@@ -1833,7 +1851,7 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
                 }})).await;
                 usages_collected(&mut client).await;
             }
-            assert_eq!(store.present_masks(&keys, &tables), [mask, mask]);
+            assert_eq!(present_masks(&store, &keys, &indexes), [mask, mask]);
         }
         let response = client.request(2, "shutdown", Value::Null).await;
         assert!(response.get("error").is_none(), "{response}");
@@ -1848,14 +1866,14 @@ async fn warm_restart_reuses_closed_files_and_flushes_saved_edits() {
             phase,
         );
     }
-    let content: Vec<_> = vlie_service::content_indexes()
-        .iter()
-        .map(|i| i.table())
-        .collect();
-    assert_eq!(store.present_masks(&[key(&b, overlay)], &tables), [0]);
-    let masks = store.present_masks(
+    // The old text of the saved file stays for other worktrees until a
+    // reclaim finds that none holds it.
+    store.reclaim(std::time::Duration::ZERO).unwrap();
+    assert_eq!(present_masks(&store, &[key(&b, overlay)], &indexes), [0]);
+    let masks = present_masks(
+        &store,
         &[keys[0].clone(), keys[1].clone(), key(&a, edited)],
-        &content,
+        &vlie_service::content_indexes(),
     );
     assert_eq!(
         masks,
@@ -1971,22 +1989,18 @@ async fn opened_files_join_in_scan_order_and_excluded_ones_never_join() {
         vlie_def::persist::open_workspace_store_in(&root, &crate::workspace_cache_dir(), &indexes)
             .unwrap();
     let tables: Vec<_> = indexes.iter().map(|index| index.table()).collect();
-    let key = |path: &std::path::Path, text: &str| {
-        vlie_store::file_key(
-            &vlie_common::logical_path(path),
-            vlie_common::ContentHash::of(text).as_bytes(),
-        )
-    };
+    let key = |path: &std::path::Path, text: &str| store_entry(&root, path, text);
 
     run_restart_phase(test, &root, 0);
-    let masks = store.present_masks(
+    let masks = present_masks(
+        &store,
         &[
             key(&a, "class A { Z z; }"),
             key(&z, "class Z { A a; }"),
             key(&output, "class Out {}"),
             key(&script, "plugins { java }"),
         ],
-        &tables,
+        &indexes,
     );
     let mask = tables.iter().fold(0, |bits, table| bits | table.bit());
     let content_mask = mask & !vlie_store::Table::Usage.bit();

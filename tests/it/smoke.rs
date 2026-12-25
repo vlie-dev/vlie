@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// REQ-9962: `vlie`, `vlie version` and `vlie --version` print the one line
@@ -2277,6 +2277,112 @@ fn check_watch_exits_2_when_stdout_or_stderr_write_fails() {
     );
 }
 
+/// The one salted workspace store below the user cache `cache`, whose
+/// repository group and salt must both be digests.
+fn only_workspace_store(cache: &Path) -> PathBuf {
+    let only_directory = |parent: &Path, digits: usize| {
+        let directories: Vec<_> = std::fs::read_dir(parent)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.is_dir())
+            .collect();
+        assert_eq!(directories.len(), 1, "{directories:?}");
+        let name = directories[0].file_name().unwrap().to_str().unwrap();
+        assert_eq!(name.len(), digits, "{name}");
+        assert!(name.bytes().all(|byte| byte.is_ascii_hexdigit()), "{name}");
+        directories[0].clone()
+    };
+    only_directory(&only_directory(&cache.join("vlie/repos"), 64), 16)
+}
+
+/// REQ-6223, REQ-8304: two worktrees of one repository check against one
+/// store, and each reports what a check without a store reports there, cold,
+/// warm, warmed by its sibling alone, after its sibling's edit, and at any
+/// number of jobs.
+#[test]
+fn sibling_worktrees_share_a_store_and_report_what_a_cold_check_does() {
+    let dir = tempfile::tempdir().unwrap();
+    let base = dir.path().canonicalize().unwrap();
+    let cache = base.join("cache");
+    let (main, linked) = (base.join("main"), base.join("linked"));
+    std::fs::create_dir(&main).unwrap();
+    let git = |args: &[&str]| {
+        let status = std::process::Command::new("git")
+            .arg("-C")
+            .arg(&main)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]);
+    std::fs::write(
+        main.join("A.java"),
+        "class A extends B { int f() { return g(); } }",
+    )
+    .unwrap();
+    std::fs::write(
+        main.join("B.java"),
+        "class B { String g() { return null; } }",
+    )
+    .unwrap();
+    std::fs::write(main.join("C.kt"), "class C : A() {").unwrap();
+    git(&["add", "."]);
+    git(&["commit", "-q", "-m", "first"]);
+    git(&[
+        "worktree",
+        "add",
+        "-q",
+        linked.to_str().unwrap(),
+        "-b",
+        "other",
+    ]);
+
+    let check = |root: &Path, enabled: bool, jobs: &str| {
+        let out = crate::vlie_command()
+            .arg("check")
+            .arg(root)
+            .args(["--format", "json", "--jobs", jobs])
+            .env("VLIE_STORE", if enabled { "1" } else { "0" })
+            .env("XDG_CACHE_HOME", &cache)
+            .output()
+            .unwrap();
+        assert!(
+            matches!(out.status.code(), Some(0 | 1)),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        // The two worktrees differ in their directory alone.
+        let text = String::from_utf8(out.stdout).unwrap();
+        (
+            out.status.code(),
+            text.replace(root.to_str().unwrap(), "$ROOT"),
+        )
+    };
+    let cold = check(&main, false, "1");
+    assert_eq!(cold.0, Some(1));
+    assert_eq!(check(&main, true, "1"), cold, "filling the store");
+    for jobs in ["1", "2", "4"] {
+        assert_eq!(check(&main, true, jobs), cold, "warm, {jobs} jobs");
+        assert_eq!(check(&linked, true, jobs), cold, "sibling, {jobs} jobs");
+    }
+    only_workspace_store(&cache);
+
+    std::fs::write(linked.join("B.java"), "class B { int g() { return 1; } }").unwrap();
+    let edited = check(&linked, false, "1");
+    assert_ne!(edited, cold);
+    for jobs in ["1", "4"] {
+        assert_eq!(check(&linked, true, jobs), edited, "edited, {jobs} jobs");
+        assert_eq!(
+            check(&main, true, jobs),
+            cold,
+            "beside an edit, {jobs} jobs"
+        );
+    }
+}
+
 #[test]
 fn stored_and_uncached_checks_agree_across_an_edit() {
     let root = tempfile::tempdir().unwrap();
@@ -2306,23 +2412,9 @@ fn stored_and_uncached_checks_agree_across_an_edit() {
     assert_eq!(cold.0, Some(1));
     assert!(!cold.1.is_empty());
     assert_eq!(check(true), cold);
-    let stores: Vec<_> = std::fs::read_dir(cache.path().join("vlie/index"))
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.is_dir())
-        .collect();
-    assert_eq!(stores.len(), 1, "{stores:?}");
-    let name = stores[0].file_name().unwrap().to_str().unwrap();
-    let (project_key, salt) = name.split_once('-').unwrap();
-    for digest in [project_key, salt] {
-        assert_eq!(digest.len(), 16, "{name}");
-        assert!(
-            digest.bytes().all(|byte| byte.is_ascii_hexdigit()),
-            "{name}"
-        );
-    }
+    let store = only_workspace_store(cache.path());
     let format = format!("format-{}", vlie_store::STORE_FORMAT_VERSION);
-    assert!(stores[0].join(format).join("data.mdb").is_file());
+    assert!(store.join(format).join("data.mdb").is_file());
     assert!(!root.path().join(".vlie/cache/index").exists());
     assert_eq!(check(true), cold);
     std::fs::write(&a, "class A extends B {}").unwrap();

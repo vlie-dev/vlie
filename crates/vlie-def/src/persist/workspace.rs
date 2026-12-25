@@ -5,7 +5,8 @@
 
 use std::path::{Path, PathBuf};
 
-/// The directory of a workspace's store, scoped to its model and toolchain.
+/// The directory of a workspace's store, scoped to its repository group,
+/// model and toolchain.
 pub fn workspace_store_dir(project_root: &Path) -> PathBuf {
     workspace_store_dir_in(project_root, &vlie_common::user_cache_dir())
 }
@@ -34,7 +35,9 @@ pub fn workspace_store_dir_for_toolchain(
     )
 }
 
-/// Derive a salted directory in the selected cache base from captured inputs.
+/// Derive the salted directory of the project's repository group in the
+/// selected cache base from captured inputs, so worktrees of one repository
+/// with one model and toolchain share it.
 pub(super) fn directory_for_model(
     project_root: &Path,
     cache: &Path,
@@ -42,9 +45,6 @@ pub(super) fn directory_for_model(
     jdk: Option<&Path>,
     stdlib: Option<&Path>,
 ) -> PathBuf {
-    let root = project_root
-        .canonicalize()
-        .unwrap_or_else(|_| project_root.to_path_buf());
     let home = jdk.and_then(|path| {
         path.ancestors()
             .find(|parent| parent.join("release").is_file())
@@ -52,21 +52,17 @@ pub(super) fn directory_for_model(
     let release = home.map(vlie_project::jdk_identity);
     let kotlin = stdlib.and_then(|path| vlie_project::compute_jar_hash(path).ok());
     let salt = format!("{model:016x}:{release:?}:{kotlin:?}");
-    workspace_store_path(&root, cache, salt.as_bytes())
-}
-
-fn workspace_store_path(root: &Path, cache: &Path, salt: &[u8]) -> PathBuf {
-    use xxhash_rust::xxh3::xxh3_64;
-    let key = xxh3_64(root.as_os_str().as_encoded_bytes());
-    let salt = xxh3_64(salt);
-    cache.join("index").join(format!("{key:016x}-{salt:016x}"))
+    let salt = xxhash_rust::xxh3::xxh3_64(salt.as_bytes());
+    vlie_project::repo_group_id(project_root)
+        .cache_dir(cache)
+        .join(format!("{salt:016x}"))
 }
 
 #[cfg(test)]
 mod tests {
     use std::sync::Arc;
 
-    use vlie_store::{Store, Table};
+    use vlie_store::{Checkout, Store, Table};
 
     use crate::persist::{ItemTreeIndex, erased, open_workspace_store, open_workspace_store_in};
 
@@ -109,12 +105,12 @@ mod tests {
         let newer_kotlin = directory(root, cache.path(), Some(&jdk17), Some(&kotlin20));
         assert_ne!(previous, newer_jdk);
         assert_ne!(previous, newer_kotlin);
-        let store = Store::shared_retained(&previous).unwrap();
+        let store = Store::shared_retained(&previous, &Checkout::new(root)).unwrap();
         store
             .write(|writer| writer.put(Table::ItemTree, b"key", &42u32))
             .unwrap();
         assert_eq!(
-            Store::shared_retained(&newer_jdk)
+            Store::shared_retained(&newer_jdk, &Checkout::new(root))
                 .unwrap()
                 .get::<u32>(Table::ItemTree, b"key"),
             None
@@ -122,7 +118,7 @@ mod tests {
         let reopened = directory(&root.join("."), cache.path(), Some(&jdk17), Some(&kotlin19));
         assert_eq!(previous, reopened);
         assert_eq!(
-            Store::shared_retained(&reopened)
+            Store::shared_retained(&reopened, &Checkout::new(root))
                 .unwrap()
                 .get::<u32>(Table::ItemTree, b"key"),
             Some(42)
@@ -136,7 +132,7 @@ mod tests {
         let default = open_workspace_store(root.path(), &indexes).unwrap();
         let explicit =
             open_workspace_store_in(root.path(), &vlie_common::user_cache_dir(), &indexes).unwrap();
-        assert!(Arc::ptr_eq(&default, &explicit));
+        assert!(Arc::ptr_eq(default.shared(), explicit.shared()));
         assert_eq!(
             default.path().parent(),
             Some(
@@ -223,11 +219,8 @@ mod tests {
         assert_ne!(first, directory(root.path(), cache.path(), None, None));
         let other = tempfile::tempdir().unwrap();
         assert_ne!(
-            first.file_name().unwrap().to_string_lossy()[..16],
-            directory(other.path(), cache.path(), None, None)
-                .file_name()
-                .unwrap()
-                .to_string_lossy()[..16]
+            first.parent(),
+            directory(other.path(), cache.path(), None, None).parent()
         );
     }
 }

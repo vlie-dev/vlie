@@ -87,11 +87,12 @@ impl Discovery {
         Self { roots, unread }
     }
 
-    /// Whether the walk couldn't read a directory that holds `path`, so the
-    /// discovery doesn't tell whether a file is still there: leaving it
-    /// unselected is no evidence that the file is gone.
-    fn leaves_unknown(&self, path: &Path) -> bool {
-        self.unread.iter().any(|dir| path.starts_with(dir))
+    /// Whether leaving `file` unselected is no evidence that it is gone: the
+    /// walk couldn't read a directory that holds it, or the VFS couldn't read
+    /// the file itself when its editor closed it.
+    fn leaves_unknown(&self, vfs: &Vfs, file: FileId) -> bool {
+        let path = vfs.file_path(file);
+        vfs.is_unread(file) || self.unread.iter().any(|dir| path.starts_with(dir))
     }
 
     /// The canonical path of every kept file a byte-identical copy was left
@@ -403,7 +404,9 @@ pub fn place_arrivals<D: Db>(db: &mut D, vfs: &mut Vfs, arrived: &[FileId]) -> V
 ///
 /// A file under a directory the discovery couldn't read is never retired or
 /// rejected, because an unreadable directory is no evidence that its files
-/// are gone (REQ-8266): a member there stays, and an arrival there waits.
+/// are gone (REQ-8266): a member there stays, and an arrival there waits. The
+/// same holds for a file that itself couldn't be read when its editor closed
+/// it (REQ-8799).
 pub fn reconcile_membership<D: Db>(
     db: &mut D,
     vfs: &mut Vfs,
@@ -447,8 +450,7 @@ pub fn reconcile_membership<D: Db>(
         .copied()
         .filter(|&id| vfs.file_of(id) == id)
         .filter(|&id| {
-            let path = vfs.file_path(id);
-            !selected.contains_key(path) && !discovery.leaves_unknown(path)
+            !selected.contains_key(vfs.file_path(id)) && !discovery.leaves_unknown(vfs, id)
         })
         .collect();
     for file in unselected {
@@ -509,11 +511,10 @@ pub fn reconcile_membership<D: Db>(
     // own it has when an editor opened it and has closed it since.
     let mut rejections = Vec::new();
     for &file in &arrived {
-        let path = vfs.file_path(file);
-        let waits = if members.contains(&file) || selected.contains_key(path) {
+        let waits = if members.contains(&file) || selected.contains_key(vfs.file_path(file)) {
             // An editor holds it, so it waits for the editor to close it.
             vfs.has_overlay(file) && !resolved.contains(&file)
-        } else if vfs.has_overlay(file) || discovery.leaves_unknown(path) {
+        } else if vfs.has_overlay(file) || discovery.leaves_unknown(vfs, file) {
             true
         } else {
             rejections.extend(

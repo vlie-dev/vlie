@@ -143,9 +143,18 @@ class into an error.
 
 - class: performance
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-project/tests/it/template.rs]
+- tests: [tests/it/smoke.rs, crates/vlie-def/src/persist/tests.rs,
+  crates/vlie-store/tests/processes.rs,
+  crates/vlie-store/src/references/tests.rs,
+  crates/vlie-store/src/reclaim/tests.rs,
+  crates/vlie-service/src/usages/tests.rs,
+  crates/vlie-service/src/portable.rs, crates/vlie-lsp/src/usages.rs,
+  crates/vlie-common/src/path.rs,
+  crates/vlie-project/src/cache_identity.rs,
+  crates/vlied/tests/it/worktrees.rs,
+  crates/vlie-project/tests/it/template.rs]
 
 Vlie MUST share immutable stub, bytecode, and build-fingerprint caches
 across sibling Git worktrees via content-addressed storage keyed by

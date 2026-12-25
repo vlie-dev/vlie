@@ -450,9 +450,14 @@ root.
   machine.
 - **Cache path**: `RepoGroupId::cache_dir(cache_root)` and
   `vlie_common::repo_group_cache_dir` compute
-  `<cache_root>/repos/<hex id>`. They only compute the path. Project
-  sync keeps the model templates of the repository under `models/` there
-  (`SPC-0160`).
+  `<cache_root>/repos/<hex id>`. They only compute the path. The
+  directory holds the group's workspace stores (`SPC-0175`) and, under
+  `models/`, the model templates that project sync keeps for the
+  repository (`SPC-0160`).
+- **Worktree directory**: `WorktreeLocation::of` returns the group with
+  the directory whose `.git` entry the walk found, or the canonical root
+  itself outside a repository. Paths that worktrees share are relative
+  to it.
 
 ### Classpath and toolchain platforms
 

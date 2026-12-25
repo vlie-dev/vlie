@@ -2,7 +2,7 @@
 id: SPC-0300
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1345,
@@ -680,9 +680,9 @@ Completion boosts symbols frequently used in the workspace without
 collecting external telemetry:
 
 - `UsageIndex` stores each file’s resolved non-local references in the
-  `usage` table under its path, compilation identity if present, and
-  content hash. The archived `FileUsages` carries the stamp of the
-  declarations it was resolved under (`SPC-0270`).
+  `usage` table under its path in the worktree, compilation identity if
+  present, and content hash. Each archived `FileUsages` carries the
+  stamp of the declarations it was resolved under (`SPC-0270`).
 - `vlie_service::usages::usage_counts_for` reads matching archives in
   place and calls `file_usages` for missing or stale lists only for
   files admitted by its caller. Background collection admits open

@@ -6,6 +6,7 @@ revised: 2026-12-25
 states:
   [
     REQ-1162,
+    REQ-6223,
     REQ-8628,
     REQ-8632,
     REQ-9895,
@@ -26,11 +27,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                                                                                                                                                                                             |
-| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                        |
-| Related crates       | `vlie-def` (`persist.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `subtype_edges.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                          |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crate         | `vlie-store` (`lib.rs`, `lock.rs`, `open.rs`, `reclaim.rs`, `references.rs`, `retention.rs`, `writer.rs`, `table.rs`, `rkyv_with.rs`, `sys.rs`, `fault.c`)                                                                                                                                                                                                     |
+| Related crates       | `vlie-def` (`persist.rs`, `persist/checkout.rs`, `persist/workspace.rs`), `vlie-project` (`cache_identity.rs`, `repo_group.rs`), `vlie-service` (`lib.rs`, `word_filter.rs`, `text_search.rs`, `workspace_symbols.rs`, `declarations.rs`, `portable.rs`, `subtype_edges.rs`, `usages.rs`), `vlie-stubs` (`disk_cache.rs`), `vlie-analysis` (`driver/costs.rs`) |
 
 ## Scope
 
@@ -48,43 +49,57 @@ archive prefetching are specified in SPC-0170.
 
 Vlie opens two LMDB environments through `vlie_store::Store::shared`
 (`heed` 0.23.1, `INITIAL_MAP_SIZE = 1 GiB`, dynamically doubled on
-`MapFull`), each placed in a `format-1` (`STORE_FORMAT_VERSION = 1`)
+`MapFull`), each placed in a `format-2` (`STORE_FORMAT_VERSION = 2`)
 subdirectory. LMDB (`heed`) is selected over `redb` (which copies values
 onto the heap on read) and SQLite (page-cache overhead), providing
 memory-mapped reads and non-blocking cross-process readers.
 
-| Environment          | Directory                                                                                             | Purpose                                                                                                                                          |
-| -------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Workspace store      | `$XDG_CACHE_HOME/vlie/index/<project-key>-<salt>/format-1` (`vlie_def::persist::workspace_store_dir`) | Per-file workspace indexes shared by `vlie check` and `vlie lsp`.                                                                                |
-| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-1` (`vlie_stubs::disk_cache::default_cache_dir(None)`)             | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
+| Environment          | Directory                                                                                               | Purpose                                                                                                                                          |
+| -------------------- | ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Workspace store      | `$XDG_CACHE_HOME/vlie/repos/<repo-group-id>/<salt>/format-2` (`vlie_def::persist::workspace_store_dir`) | Per-file workspace indexes shared by `vlie check` and `vlie lsp` in every worktree of a repository.                                              |
+| Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-2` (`vlie_stubs::disk_cache::default_cache_dir(None)`)               | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
 
 Each store format has its own environment and its own recovery and
 writer locks. Two builds using different formats can retain and update
 their workspace indexes concurrently (REQ-0772).
 
-The workspace key is the xxHash3-64 digest of the canonical project
-root. The salt is an xxHash3-64 digest of the project-model fingerprint,
-selected JDK feature and release-file digests (including explicit
-compilation JDKs), Kotlin standard-library content digest, and
-configured target versions. Both hashes use 16 hexadecimal digits. The
-model fingerprint includes the synced model when present, as well as
-convention detection with normalized module paths and order. It excludes
-the sync timestamp, build-file freshness digests, and failed-build
-reports. Source discovery captures this fingerprint and passes it to the
-CLI, benchmark, and LSP store open. Both environments use the platform
-user cache directory fallback when `XDG_CACHE_HOME` is unset.
+The group is the workspace root's `RepoGroupId` (SPC-0150), 64
+hexadecimal digits that every worktree of one repository shares. A root
+outside any repository is a group of its own. The salt is an xxHash3-64
+digest of the project-model fingerprint, selected JDK feature and
+release-file digests (including explicit compilation JDKs), Kotlin
+standard-library content digest, and configured target versions, in 16
+hexadecimal digits. The model fingerprint includes the synced model when
+present, as well as convention detection with normalized module paths
+and order. Each path in the model that lies in the worktree counts
+relative to the worktree's top directory, so worktrees with one model
+and one toolchain open the same environment (REQ-6223). It excludes the
+sync timestamp, build-file freshness digests, and failed-build reports.
+Source discovery captures this fingerprint and passes it to the CLI,
+benchmark, and LSP store open. Both environments use the platform user
+cache directory fallback when `XDG_CACHE_HOME` is unset.
 
-Each project retains four salted workspace stores, ordered by the last
-successful opening, recorded by a monotonically increasing sequence.
-Opening and retention serialize through a project lock in the cache
-directory. A peer waits at most two seconds to acquire the lock, then
-proceeds without the store. Pruning skips any directory whose format has
-an open recovery lease, allowing temporary excess while stores are held
-open. The process-local shared-store registry keeps opened environments
-live for the process lifetime. The project-local `.vlie/cache/index` is
-ignored. A successful open removes recognized unused LMDB format
-directories and the empty index directory. Redirected paths, open
-formats and unrelated files are preserved. No entries are copied.
+Each checkout, the canonical directory of one workspace root, retains
+the four salted stores of its group that it opened last. A store records
+each checkout's last successful opening in `opened-<checkout id>`: a
+monotonically increasing sequence number and the checkout's directory. A
+checkout whose directory no longer exists retains nothing. The group
+keeps the union of what its checkouts retain, and an opening prunes
+every other store of the group. Opening and retention serialize through
+`retention.lock` in the group's directory. A peer waits at most two
+seconds to acquire the lock, then proceeds without the store. Pruning
+skips any directory whose format has an open recovery lease. Such a
+store counts toward no checkout's four, and a later opening prunes it
+once it is closed. The process-local shared-store registry keeps opened
+environments live for the process lifetime. The project-local
+`.vlie/cache/index` and the stores in `<cache>/index` keyed by a project
+directory are not read. A successful open removes the recognized unused
+LMDB format directories of both that belong to the project, and each
+index directory once empty. It leaves a store in `<cache>/index` until
+no build has opened or written it for a week, because a build of an
+earlier format may run beside this one and still use it (REQ-0772).
+Redirected paths, open formats and unrelated files are preserved. No
+entries are copied.
 
 `vlie doctor` reports both environment directories and the sum of
 regular-file sizes without opening LMDB. It skips nested symbolic links
@@ -99,20 +114,90 @@ and, except the `body_cost` table's raw integers, serialized with
 
 | Table (`Table` variant)                | Key format                                                                                                                                                                                                                                                    | Value                                                                                                                                                                                                                                                                                                                                              | Populated by                                                                        |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| `meta`                                 | `format`, `writer`, `used:<table>:<ver>`, archive registry                                                                                                                                                                                                    | Format, writer, version timestamps and archive ownership and retirement                                                                                                                                                                                                                                                                            | `vlie-store`                                                                        |
-| `item_tree` (`ItemTree`)               | `<ver:4><path>\0<content_hash:16>` (`file_key`)                                                                                                                                                                                                               | `ItemTree` (`FORMAT_VERSION = 21`)                                                                                                                                                                                                                                                                                                                 | `vlie-def::persist::ItemTreeIndex` (`content_indexes`)                              |
-| `word_index` (`WordIndex`)             | `file_key`                                                                                                                                                                                                                                                    | Per-file identifier `WordFilter`                                                                                                                                                                                                                                                                                                                   | `vlie-service::word_filter::WordFilterIndex` (`content_indexes`)                    |
-| `trigrams` (`Trigrams`)                | `file_key`                                                                                                                                                                                                                                                    | Per-file trigram set for text search                                                                                                                                                                                                                                                                                                               | `vlie-service::text_search::TrigramIndex` (`content_indexes`)                       |
-| `symbols` (`Symbols`)                  | `file_key`                                                                                                                                                                                                                                                    | Per-file outline `FileSymbols`                                                                                                                                                                                                                                                                                                                     | `vlie-service::workspace_symbols::OutlineIndex` (`content_indexes`)                 |
-| `declaration_hash` (`DeclarationHash`) | `file_key`                                                                                                                                                                                                                                                    | Per-file `DeclarationHash` for the declaration fingerprints                                                                                                                                                                                                                                                                                        | `vlie-service::declarations::DeclarationHashIndex` (`content_indexes`)              |
-| `subtype_edges` (`SubtypeEdges`)       | `file_key`                                                                                                                                                                                                                                                    | Per-file `SubtypeEdges`: each declared type's stable binary name with the supertypes it spells, Kotlin type aliases included, and the hashed names that link the file to other files (`SPC-0270`), version 1                                                                                                                                       | `vlie-service::subtype_edges::SubtypeEdgesIndex` (`content_indexes`)                |
-| `usage` (`Usage`)                      | `file_key`                                                                                                                                                                                                                                                    | Per-file `FileUsages` (`stamp` + resolved symbol usages with receiver/expected context; `NEEDS_CURRENT_CHECK = true`, checked against the closure or workspace fingerprint the stamp names, `SPC-0270`)                                                                                                                                            | `vlie-service::usages::UsageIndex` (`workspace_indexes`, LSP background collection) |
+| `meta`                                 | `format`, `writer`, `used:<table>:<ver>`, archive registry, `checkout:<id:16>`, `ref:<id:16><identity:16>`, `touch:<content_hash:16>`, `reclaimed`, `reclaiming`                                                                                              | Format, writer, version timestamps, archive ownership and retirement, and the content each checkout holds                                                                                                                                                                                                                                          | `vlie-store`                                                                        |
+| `item_tree` (`ItemTree`)               | `<ver:4><content_hash:16><reading:1>` (`content_key`)                                                                                                                                                                                                         | `ItemTree` (`FORMAT_VERSION = 22`)                                                                                                                                                                                                                                                                                                                 | `vlie-def::persist::ItemTreeIndex` (`content_indexes`)                              |
+| `word_index` (`WordIndex`)             | `content_key`                                                                                                                                                                                                                                                 | Per-file identifier `WordFilter`                                                                                                                                                                                                                                                                                                                   | `vlie-service::word_filter::WordFilterIndex` (`content_indexes`)                    |
+| `trigrams` (`Trigrams`)                | `content_key`                                                                                                                                                                                                                                                 | Per-file trigram set for text search                                                                                                                                                                                                                                                                                                               | `vlie-service::text_search::TrigramIndex` (`content_indexes`)                       |
+| `symbols` (`Symbols`)                  | `<ver:4><identity:16><content_hash:16>` (`path_key`)                                                                                                                                                                                                          | Per-file outline `FileSymbols`                                                                                                                                                                                                                                                                                                                     | `vlie-service::workspace_symbols::OutlineIndex` (`content_indexes`)                 |
+| `declaration_hash` (`DeclarationHash`) | `content_key`                                                                                                                                                                                                                                                 | Per-file `DeclarationHash` for the declaration fingerprints                                                                                                                                                                                                                                                                                        | `vlie-service::declarations::DeclarationHashIndex` (`content_indexes`)              |
+| `subtype_edges` (`SubtypeEdges`)       | `path_key`                                                                                                                                                                                                                                                    | Per-file `SubtypeEdges`: each declared type's stable binary name with the supertypes it spells, Kotlin type aliases included, and the hashed names that link the file to other files (`SPC-0270`), version 1                                                                                                                                       | `vlie-service::subtype_edges::SubtypeEdgesIndex` (`content_indexes`)                |
+| `usage` (`Usage`)                      | `path_key`                                                                                                                                                                                                                                                    | `StoredUsages`: one `FileUsages` (`stamp` + resolved symbol usages with receiver/expected context) per declaration state, each with the checkouts that read it (`NEEDS_CURRENT_CHECK = true`, checked against the closure or workspace fingerprint the stamp names, `SPC-0270`)                                                                    | `vlie-service::usages::UsageIndex` (`workspace_indexes`, LSP background collection) |
 | `stubs` (`Stubs`)                      | `<ver:4><jar_hash:16><class_path>` (`archive_key`)                                                                                                                                                                                                            | `ClassStub` (`CACHE_FORMAT_VERSION = 64`)                                                                                                                                                                                                                                                                                                          | `vlie-stubs::disk_cache`                                                            |
 | `decl_index` (`DeclIndex`)             | `<ver:4><jar_hash:16>[release:2]<schema:4><stub_format:4>`; symbol index `<ver:4><jar_hash:16>symbols\0<symbol_schema:4><schema:4><stub_format:4><release flag and 2>[<source_set flag>source_set]`; Kotlin class flag `<ver:4><jar_hash:16>kotlin classes\0` | `JarClassIndex` including embedded Kotlin stubs, version 58; `LibrarySymbolIndex` (`LIBRARY_SYMBOL_SCHEMA_VERSION = 3`) under the symbol key (`SPC-0270`); `ClassReferences` (`CLASS_REFERENCES_SCHEMA_VERSION = 1`) under the same key with the marker `classref` (`SPC-0740`); whether the archive has a class with Kotlin metadata (`SPC-0740`) | `vlie-stubs::disk_cache`                                                            |
-| `type_index` (`TypeIndex`)             | `file_key`                                                                                                                                                                                                                                                    | `FileTypes` with package, top-level class names and optional Kotlin facade, version 1                                                                                                                                                                                                                                                              | `vlie-def::persist::TypeIndexPersist`                                               |
+| `type_index` (`TypeIndex`)             | `path_key`                                                                                                                                                                                                                                                    | `FileTypes` with package, top-level class names and optional Kotlin facade, version 1                                                                                                                                                                                                                                                              | `vlie-def::persist::TypeIndexPersist`                                               |
 | `body_cost` (`BodyCost`)               | `<ver:4><kind:1><content_hash:16>`                                                                                                                                                                                                                            | Little-endian `u64` nanoseconds of measured inference wall time: a body's, or a file's bodies plus its collection (`COST_FORMAT_VERSION = 1`), written by `vlie_analysis::StoreCosts`                                                                                                                                                              | `vlie-analysis::StoreCosts`                                                         |
 
+A file-keyed table has one of two layouts (`Table::keying`):
+
+- **Content tables** hold what follows from a file's text alone. The key
+  names the content hash and how the parser reads the text: the
+  language, with a `module-info.java` descriptor told from another Java
+  file. Every file with that text shares the entry, in any worktree.
+- **Path tables** hold what also depends on where a file is or what
+  compiles it. The key's `path_identity` is an xxHash3-128 digest of the
+  length-delimited module and compilation names and of the path. The
+  path, and a module named by its directory, count relative to the
+  worktree's top directory, so a file has one identity in every
+  worktree, and two compilation views of one shared source have two. A
+  path outside the worktree stays absolute.
+
 ## Behaviour
+
+### Sharing between worktrees
+
+`CheckoutStore` (`vlie-def::persist`) is one workspace's view of the
+shared store: the `Store`, the `Checkout` it records references as, and
+the worktree directory its keys are relative to.
+
+- **References.** `meta` records, for every checkout, the content hash
+  each of its files holds (`ref:`) and when the checkout last loaded,
+  with its directory (`checkout:`). `CheckoutStore::hold` records the
+  exact set, so a file that is gone gives up its reference. It computes
+  the change in the write transaction that makes it, so of two calls at
+  once the later to commit decides the whole set. An unchanged set
+  writes nothing, except that the load time is refreshed once it is an
+  hour old. `vlie check`, the benchmark and the language server call it
+  before they probe the store, so no reclaim removes an entry a session
+  is about to read. `vlie check` calls it again after the analysis, and
+  the language server before each background write, which releases the
+  files deleted while it runs. A file with an unsaved buffer counts with
+  the content its disk holds. `persist` also records the files it writes
+  in the transaction that writes their entries.
+- **Isolation.** A write removes no entry of another content hash. An
+  edit in one worktree therefore never changes what a sibling reads for
+  the text it holds.
+- **Item trees** are stored without what a path decides. The class a
+  compact compilation unit declares implicitly has no name in the stored
+  tree, and the reader names it after its own file.
+- **Usage lists** depend on other files' declarations, so the value
+  under one key holds a list per declaration state with the checkouts
+  that claim each. A write moves the writing checkout's claim to the
+  list with the current stamp. A claim counts only while its checkout
+  holds the key's file with the key's content, and the write drops every
+  other claim and each list left without one. Stamps count paths from
+  the workspace root (`SPC-0270`), so worktrees with equal declarations
+  share one list.
+- **Reclaim.** `Store::reclaim(limit)` removes every entry, of any table
+  version, that no checkout references and whose content was last taken
+  up or given up at least `limit` ago (`touch:`). A path entry needs a
+  reference to its identity and content, a content entry one to its
+  content. A checkout whose directory is gone first gives up its
+  references as of its last load. An entry without a recorded time
+  counts from the pass that finds it. An entry that stays loses, by the
+  same limit, the claims of checkouts that gave its content up, through
+  the function `Store::retire_claims_with` registers for its table. Only
+  values of the process's own table version are rewritten.
+- **Races.** The scan runs in a read transaction and only finds
+  candidates. Removal runs in transactions of 4,096 entries, and each
+  reads the references and the time again. The transaction that releases
+  a checkout reads its record and looks for its directory again.
+- **Schedule.** `Store::reclaim_if_due` runs the pass at most once a day
+  with a limit of seven days (`UNREFERENCED_RETENTION`), after
+  `vlie check`, the benchmark or the language server writes its indexes.
+  A caller claims the pass in a write transaction (`reclaiming`), so one
+  of several callers runs it. A failed pass gives the claim up, and the
+  claim of a process that died ends after an hour. Daemon garbage
+  collection runs the pass with the same limit on every open store.
 
 ### Lazy loading and persistence lifecycle (`vlie-def::persist`)
 
@@ -129,9 +214,10 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   `open_workspace_store_in` accepts an explicit cache base. Both
   delegate to
   `open_workspace_store_for_model_in(project_root, cache, model, indexes)`,
-  which opens `Store::shared_retained` and registers each index's
-  version via `Store::use_table_version`. If the store cannot be opened,
-  the warning is logged and analysis proceeds cold.
+  which opens `Store::shared_retained`, registers each index's version
+  via `Store::use_table_version` and returns a `CheckoutStore`. If the
+  store cannot be opened, the warning is logged and analysis proceeds
+  cold.
 - **Workspace types and JVM facades**. The tracked per-file
   `indexed_file_types` projection reads the persisted type-name entry or
   collects names from the live declarations. It backdates when an edit
@@ -149,8 +235,8 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   by key layout and calls `Store::present_masks` once per group to
   compute a `u16` bitmask of present tables per `SourceFile` without
   copying or deserializing any payload. `attach` checks the current
-  path, compilation and hash before assigning each matching file a
-  `Persisted { content_hash, tables_mask, reader }` handle on its
+  path, compilation, language and hash before assigning each matching
+  file a `Persisted { content_hash, tables_mask, reader }` handle on its
   `SourceFile` Salsa input. Persisted per-file payloads enter Salsa
   exclusively as an input (`SourceFile::persisted`, REQ-1041), never as
   query results; library archive inputs use `Durability::HIGH` while
@@ -159,19 +245,23 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
 - **Mapped reads** use unaligned `rkyv` archives because LMDB places
   values after variable-length keys. `with_archived` reads both the
   persisted handle and current content hash as Salsa dependencies. It
-  requires a known matching hash and the table bit. `Store::access` and
-  `with_archived` validate the mapped bytes with `bytecheck`, including
-  range ordering. Their callbacks finish before the read transaction
-  ends. Only owned names and coordinates cross into Salsa constructors.
-  `stored` and `Store::get` deserialize on demand for callers that
-  require owned values, and `stored` adopts the current file ID.
+  requires a known matching hash and the table bit. The key of a path
+  table comes from the file's current path and compilation, so a file
+  that moves or changes its compilation reads nothing stored for what it
+  was. `Store::access` and `with_archived` validate the mapped bytes
+  with `bytecheck`, including range ordering. Their callbacks finish
+  before the read transaction ends. Only owned names and coordinates
+  cross into Salsa constructors. `stored` and `Store::get` deserialize
+  on demand for callers that require owned values, and `stored` adopts
+  the value to the current file: its ID, and the name of an implicit
+  class.
 - **Batched atomic write-back (`persist`)**: After probing the current
   keys with `present_masks`, `persist` encodes only missing or
   non-current entries (checking `I::is_current` when
-  `NEEDS_CURRENT_CHECK` is true) in batches of `BATCH_FILES = 512`. Each
-  batch commits in one atomic LMDB write transaction, removing prior
-  versions of each written file via `Writer::delete_prefix` before
-  inserting the new `(path, content_hash)` key (REQ-9909).
+  `NEEDS_CURRENT_CHECK` is true) in batches of `BATCH_FILES = 512`.
+  Files with one text encode a content entry once. Each batch commits
+  its entries and its files' references in one atomic LMDB write
+  transaction (REQ-9909).
 - **Table coverage** differs by caller. `vlie check` reads and writes
   item trees and type names. The benchmark writes all seven content
   indexes. The language server loads all eight indexes and refreshes
@@ -179,14 +269,10 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   collection. Collection and shutdown both write missing content indexes
   for saved files and missing or stale usage lists for saved open
   document views. They skip overlays whose content differs from disk.
-  Word filters use version 3. Trigram and outline entries use version 2.
+  Word filters use version 5. Trigram and outline entries use version 2.
   Declaration hash entries use version 4. Subtype edges use version 1.
-  Usage lists use version 16. When a compilation is present, a leading
-  NUL, the decimal byte lengths of the module and compilation names
-  separated and terminated by colons, and the two names precede the
-  path. This separates compilation views of a shared source and prevents
-  aliases with plain path keys. A list is reusable while its stamp
-  holds: the fingerprint of the declarations its file reaches, or for a
+  Usage lists use version 18. A list is reusable while its stamp holds:
+  the fingerprint of the declarations its file reaches, or for a
   dependency the subtype edges do not track, the workspace declaration
   fingerprint (`SPC-0270`). When an unsaved overlay changes
   declarations, the writer preserves the saved usage lists and writes
@@ -223,7 +309,7 @@ eviction.
   every indexed file. With a workspace store, it persists missing trees
   and reloads the handles. Without a store, after a write failure or
   when the reload is incomplete, a shared `MemoryReader` supplies the
-  remaining serialized item trees by path and content hash through the
+  remaining serialized item trees under their content keys through the
   same `Persisted` input. It serves only `ItemTreeIndex`. The batch has
   fixed file contents, so `rebuild_into` can copy these handles on every
   rebuild without extracting declarations again.
@@ -242,11 +328,11 @@ eviction.
   modification time so any rebuild automatically gets a distinct key
   namespace.
 - **Online compaction**: daemon GC clears stale reader slots, applies
-  the version-retention policy to every table of each open store, and
-  synchronizes the environments. LMDB reuses the released pages in the
-  existing mapping, preserving the file identity for concurrent
-  processes. Maintenance attempts every open store and reports all
-  failures.
+  the version-retention policy to every table of each open store,
+  reclaims unreferenced entries, and synchronizes the environments. LMDB
+  reuses the released pages in the existing mapping, preserving the file
+  identity for concurrent processes. Maintenance attempts every open
+  store and reports all failures.
 - **Version prefixing and retention**: Every read, write, `delete`,
   `delete_prefix`, `retain`, and `clear` prefixes keys with the table's
   4-byte big-endian version (`Writer::retain` strips the 4-byte version
@@ -266,7 +352,7 @@ eviction.
   the last committed state intact.
 - **Integrity checks** cover each payload with a little-endian
   xxHash3-64 checksum before structural validation. Failure sets the
-  process corruption flag and writes `format-1/corrupt` without entering
+  process corruption flag and writes `format-2/corrupt` without entering
   LMDB. Reads then miss and writes fail. Each process holds a shared
   lock on `recovery.lock`. The next open takes an exclusive lock to
   discard the marked data and lock files before reopening. If a peer
@@ -347,7 +433,9 @@ eviction.
 | Condition                                      | Current behavior                                                                                                                                          |
 | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Store directory unavailable or LMDB open fails | `open_workspace_store_for_model_in` logs a warning and returns `None`; analysis runs cold without persistence.                                            |
-| Bad checksum or invalid archive                | Quarantines the store and returns a miss.                                                                                                                 |
+| Bad checksum or invalid archive in a read      | Quarantines the store and returns a miss.                                                                                                                 |
+| Bad checksum or invalid archive in a merge     | Quarantines the store, keeps the stored value and fails the write with `StoreError::Corrupt`.                                                             |
+| A value can't be encoded or merged             | The transaction ends without a change, and the write returns the error.                                                                                   |
 | Unix guard encounters `SIGBUS`                 | Marks the environment corrupt without issuing a write into the damaged map.                                                                               |
 | Another build's table version                  | Treated as a miss; other build's entries remain untouched (up to 4 retained versions per table, REQ-1162).                                                |
 | Different `STORE_FORMAT_VERSION`               | Opens a separate `format-<N>` directory beside the existing one.                                                                                          |

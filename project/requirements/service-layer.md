@@ -356,7 +356,7 @@ named arguments.
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-service/src/completion.rs,
   crates/vlie-service/src/completion/top_level_tests.rs,
-  crates/vlie-service/src/usages.rs]
+  crates/vlie-service/src/usages/tests.rs]
 
 Completion SHOULD rank candidates by locality, compatibility with the
 expected type, and usage frequency. For a plain name the locality order

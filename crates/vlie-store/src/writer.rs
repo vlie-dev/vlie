@@ -12,7 +12,7 @@ use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use rustc_hash::FxHashSet;
 
-use crate::{Store, StoreError, Table, frame};
+use crate::{Store, StoreError, Table, frame, unframe};
 
 /// The meta key prefix of a classpath location's content: the location's
 /// 16-byte identity, then the content hash it held when last scanned.
@@ -149,6 +149,35 @@ impl Writer<'_, '_> {
         let key = self.store.versioned(table, key);
         self.store.tables[table.index()].put(self.txn, &key, &framed)?;
         Ok(())
+    }
+
+    /// Store what `combine` makes of the payload under `key`, or of `None`
+    /// where there is none. The transaction holds the write lock, so no
+    /// peer's write falls between the read and the write.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when the stored payload fails its checksum, which marks
+    /// the store corrupt, when `combine` fails, or when LMDB refuses the read
+    /// or the put. The transaction then commits nothing, so the stored value
+    /// stays as it was.
+    pub fn update_raw(
+        &mut self,
+        table: Table,
+        key: &[u8],
+        combine: impl FnOnce(Option<&[u8]>) -> Result<Vec<u8>, StoreError>,
+    ) -> Result<(), StoreError> {
+        let versioned = self.store.versioned(table, key);
+        let stored = self.store.tables[table.index()].get(self.txn, &versioned)?;
+        let stored = stored
+            .map(|framed| {
+                unframe(framed).ok_or(StoreError::Corrupt {
+                    table: table.name(),
+                })
+            })
+            .transpose()?;
+        let payload = combine(stored)?;
+        self.put_raw(table, key, &payload)
     }
 
     /// Remove the value under `key`, if any.

@@ -10,7 +10,7 @@ use std::sync::Arc;
 use vlie_parser::queries::{ParseDb, expanded_cst};
 use vlie_salsa::{Db, SourceFile};
 
-use crate::{FileHeader, ImportSpan, ItemTree, extract_import_spans, extract_item_tree};
+use crate::{FileHeader, ImportSpan, ItemTree, compact_unit, extract_import_spans};
 
 /// The package `file` declares, or `None` for the unnamed package.
 ///
@@ -78,13 +78,8 @@ pub(crate) fn unversioned_item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTr
     }
     vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::ItemTree, || {
         vlie_common::phase_spans::phase_span(AnalysisPhase::ItemTree, || {
-            let expanded = expanded_cst(db, file);
-            let file_id = file.file_id(db);
-            let language = file.language(db);
-            let mut tree = extract_item_tree(file_id, &expanded.cst(), language);
-            if language == vlie_common::Language::Java {
-                name_implicit_class(&mut tree, &expanded.cst(), file.path(db).as_str());
-            }
+            let mut tree = compact_unit::path_free_item_tree(db, file);
+            compact_unit::name_implicit_class(&mut tree, file.path(db));
             crate::counters::ITEM_TREES.incr();
             crate::counters::TOP_LEVEL_ITEMS.add(tree.items.len() as u64);
             crate::counters::IMPORTS.add(tree.imports.len() as u64);
@@ -128,48 +123,6 @@ pub fn file_header(db: &dyn Db, file: SourceFile) -> Arc<FileHeader> {
     })
 }
 
-/// JLS 7.3, 8.1.8: a compact compilation unit declares one implicitly
-/// declared final top-level class, named after its file, holding its
-/// top-level methods and fields. The parser shapes it as a `CLASS_DECL` with
-/// no `class` keyword and no name; the file's path supplies the name, which
-/// the collector, reading the tree alone, can't.
-fn name_implicit_class(tree: &mut crate::ItemTree, root: &vlie_parser::SyntaxNode, path: &str) {
-    let implicit = root.children().any(|c| {
-        c.kind() == vlie_common::SyntaxKind::CLASS_DECL
-            && !c
-                .children_with_tokens()
-                .any(|t| t.kind() == vlie_common::SyntaxKind::CLASS_KW)
-    });
-    if !implicit {
-        return;
-    }
-    let stem = path
-        .rsplit('/')
-        .next()
-        .and_then(|file| file.strip_suffix(".java"))
-        .unwrap_or("Main");
-    let items = std::mem::take(&mut tree.items).into_vec();
-    let mut updated: Vec<crate::Item> = items
-        .into_iter()
-        .map(|item| match item {
-            crate::Item::Class(mut class)
-                if class.name.is_none() && class.kind == crate::ClassKind::Class =>
-            {
-                let named = Arc::make_mut(&mut class);
-                named.name = Some(crate::Name::new(stem));
-                named.modifiers |= crate::Modifiers::FINAL | crate::Modifiers::IMPLICIT;
-                crate::Item::Class(class)
-            }
-            other => other,
-        })
-        .collect();
-    // Re-run implicit permits now that the implicit enclosing class carries its
-    // file-stem name, so sealed member types without a `permits` clause record
-    // qualified `TypeRef::named(&[stem], subtype)` entries (JLS 7.3, 8.1.6).
-    crate::collector::java::fill_implicit_permits(&mut updated);
-    tree.items = updated.into_boxed_slice();
-}
-
 /// Ergonomic trait extending [`ParseDb`] with name-resolution queries.
 ///
 /// Automatically implemented for any type implementing [`ParseDb`].
@@ -189,6 +142,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::extract_item_tree;
     use salsa::Setter;
     use std::sync::Arc;
     use vlie_common::ContentHash;

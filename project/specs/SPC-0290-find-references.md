@@ -253,9 +253,13 @@ current archive or a fresh semantic query.
   Other metadata-only members use their unique erased signature; only
   ambiguous overloads retain archive-specific slot identity. Library
   type usage keys match across copies by binary name. `UsageIndex`
-  stores the list in LMDB `Table::Usage` (format version 17), including
+  stores the lists in LMDB `Table::Usage` (format version 18), including
   Kotlin operator, convention and constructor uses and annotation names,
-  with separate keys for compilation views of a shared source.
+  with separate keys for compilation views of a shared source. The value
+  under a key is a `StoredUsages`: one `FileUsages` per declaration
+  state, each with the checkouts that claim it (`SPC-0175`). A reader
+  takes the list whose `stamp` equals the current fingerprint, whichever
+  checkout stored it, and treats the value as stale when there is none.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
   not survive restarts; locals are excluded from `Table::Usage` because

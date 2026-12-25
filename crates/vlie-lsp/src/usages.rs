@@ -17,9 +17,9 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::{Database, Setter};
-use vlie_common::FileId;
+use vlie_common::{ContentHash, FileId};
+use vlie_def::persist::{CheckoutStore, StoreEntry};
 use vlie_salsa::{CompletionStats, UsageCounts, VlieDatabase};
-use vlie_store::Store;
 use vlie_vfs::{DiskRead, DiskReader, Vfs};
 
 use crate::guard::Update;
@@ -40,8 +40,29 @@ pub struct Collector {
 #[derive(Clone)]
 struct WorkspaceStore {
     root: PathBuf,
-    store: Arc<Store>,
+    store: Arc<CheckoutStore>,
     files: Vec<FileId>,
+}
+
+impl WorkspaceStore {
+    /// What each file of the folder holds on disk, where `unsaved` gives the
+    /// saved content of the files whose buffer differs from it.
+    fn saved(
+        &self,
+        db: &VlieDatabase,
+        unsaved: &FxHashMap<FileId, Option<ContentHash>>,
+    ) -> Vec<StoreEntry> {
+        self.files
+            .iter()
+            .filter_map(|id| {
+                let mut entry = StoreEntry::of(db, db.lookup_file(*id)?);
+                if let Some(saved) = unsaved.get(id) {
+                    entry.content_hash = (*saved)?;
+                }
+                Some(entry)
+            })
+            .collect()
+    }
 }
 
 /// Coordinate collectors by physical workspace folder. Taking gates in
@@ -77,7 +98,7 @@ fn usage_lock_paths(roots: &[PathBuf], cache: &Path) -> Vec<PathBuf> {
         .iter()
         .map(|root| {
             let root = Vfs::canonical_path(root);
-            let key = vlie_common::ContentHash::of_bytes(root.as_os_str().as_encoded_bytes());
+            let key = ContentHash::of_bytes(root.as_os_str().as_encoded_bytes());
             cache.join("usage-collection").join(format!("{key}.lock"))
         })
         .collect();
@@ -148,8 +169,12 @@ impl IndexWrite {
             .collect()
     }
 
+    /// Record the saved files each folder holds, write the indexes the store
+    /// lacks for them, and run the store's daily maintenance.
     pub(crate) fn persist(&self, db: &VlieDatabase) {
-        let mut unsaved = FxHashSet::default();
+        // The saved content of each view of an unsaved buffer, or `None`
+        // where the disk holds none.
+        let mut unsaved: FxHashMap<FileId, Option<ContentHash>> = FxHashMap::default();
         // Whether every unsaved buffer declares what its saved text does, so
         // the workspace declaration fingerprint is the one the saved files
         // alone give, which the next start computes.
@@ -169,7 +194,7 @@ impl IndexWrite {
                 {
                     continue;
                 }
-                unsaved.insert(id);
+                unsaved.insert(id, saved.as_ref().map(|(hash, _)| *hash));
                 declarations_saved &= saved.as_ref().is_some_and(|(_, text)| {
                     vlie_service::declarations::declaration_hash_of_text(
                         file.path(db),
@@ -183,10 +208,13 @@ impl IndexWrite {
         let open = self.open_views();
         let usage = [vlie_def::persist::erased::<vlie_service::usages::UsageIndex>()];
         for folder in &self.stores {
+            // The database holds no input for a file that left the workspace,
+            // so what it held is given up here, while the session runs.
+            folder.store.hold(&folder.saved(db, &unsaved));
             let files: Vec<_> = folder
                 .files
                 .iter()
-                .filter(|id| !unsaved.contains(*id))
+                .filter(|id| !unsaved.contains_key(*id))
                 .filter_map(|&id| db.lookup_file(id))
                 .collect();
             let result = vlie_def::persist::persist(db, &folder.store, &files, &indexes).and_then(
@@ -206,6 +234,7 @@ impl IndexWrite {
                 Ok(written) => tracing::debug!(written, "workspace indexes flushed"),
                 Err(error) => tracing::warn!(%error, "workspace index flush failed"),
             }
+            folder.store.reclaim_if_due();
         }
     }
 }
@@ -257,7 +286,7 @@ impl Collector {
     pub(crate) fn add_store(
         &mut self,
         root: &std::path::Path,
-        store: Arc<Store>,
+        store: Arc<CheckoutStore>,
         files: Vec<FileId>,
     ) {
         self.stores.push(WorkspaceStore {
@@ -284,7 +313,7 @@ struct UsageCollected(Arc<UsageCounts>, Vec<Refreshed>);
 
 /// The probe of one folder's store after a collection wrote to it.
 struct Refreshed {
-    store: Arc<Store>,
+    store: Arc<CheckoutStore>,
     files: Vec<FileId>,
     presence: vlie_def::persist::Presence,
 }
@@ -574,6 +603,90 @@ mod tests {
             before
         );
         assert_eq!(state.workspace.usages.collection, Collection::Idle);
+    }
+
+    /// A state with the workspace at `root` indexed and its store in `cache`,
+    /// as an index installs them.
+    fn indexed(root: &std::path::Path, cache: &std::path::Path) -> ServerState {
+        let mut state = ServerState::for_test();
+        let report = vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            root,
+        );
+        state
+            .workspace
+            .db
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let indexes = vlie_service::workspace_indexes();
+        let store = vlie_def::persist::open_workspace_store_in(root, cache, &indexes).unwrap();
+        state
+            .workspace
+            .usages
+            .add_store(root, store, report.files_indexed);
+        state
+    }
+
+    /// REQ-6223: a file deleted while the session runs gives up its entries
+    /// at the next collection, and a file with an unsaved buffer keeps those
+    /// of its saved text.
+    #[tokio::test]
+    async fn a_live_deletion_releases_the_files_entries() {
+        use crate::server::OpenDocument;
+
+        let dir = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let names = ["Gone.java", "Open.java", "Kept.java"];
+        let paths = names.map(|name| root.join(name));
+        for path in &paths {
+            let class = path.file_stem().unwrap().to_str().unwrap();
+            std::fs::write(path, format!("class {class} {{}}")).unwrap();
+        }
+        let mut state = indexed(&root, cache.path());
+        let ids = paths
+            .each_ref()
+            .map(|path| state.workspace.vfs.lookup(path).unwrap());
+        let entries = ids.map(|id| {
+            StoreEntry::of(
+                &state.workspace.db,
+                state.workspace.db.lookup_file(id).unwrap(),
+            )
+        });
+        let store = state.workspace.usages.stores[0].store.clone();
+        let stored = || {
+            let indexes = vlie_service::content_indexes();
+            let masks = vlie_def::persist::present_masks(&store, &entries, &indexes);
+            masks.iter().map(|&mask| mask != 0).collect::<Vec<_>>()
+        };
+        IndexWrite::new(&state)
+            .collect(&state.workspace.db)
+            .unwrap();
+        assert_eq!(stored(), [true; 3]);
+
+        let edited = "class Open { int unsaved; }";
+        let source = state.workspace.db.lookup_file(ids[1]).unwrap();
+        source
+            .set_content(&mut state.workspace.db)
+            .to(Arc::from(edited));
+        source
+            .set_content_hash(&mut state.workspace.db)
+            .to(ContentHash::of(edited));
+        state.workspace.vfs.set_overlay(ids[1], edited);
+        let open = OpenDocument {
+            file: ids[1],
+            version: 1,
+        };
+        state.open.insert(paths[1].clone(), open);
+        std::fs::remove_file(&paths[0]).unwrap();
+        crate::workspace::sync_source(&mut state, &paths[0], vlie_vfs::ChangeKind::Deleted);
+        assert!(state.workspace.db.lookup_file(ids[0]).is_none());
+
+        IndexWrite::new(&state)
+            .collect(&state.workspace.db)
+            .unwrap();
+        store.reclaim(std::time::Duration::ZERO).unwrap();
+        assert_eq!(stored(), [false, true, true]);
     }
 
     /// Only User is a collection target. Its omitted-return dependency can

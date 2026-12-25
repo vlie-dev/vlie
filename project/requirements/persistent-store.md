@@ -57,7 +57,7 @@ invalidate the reparsed tree's downstream queries.
 - status: approved
 - revised: 2026-12-20
 - verification: static
-- tests: [crates/vlie-def/src/persist.rs]
+- tests: [crates/vlie-def/src/persist/tests.rs]
 
 The warm-start VFS snapshot MUST NOT store Salsa query results; it
 stores file identity and content hashes, and source text is re-read and
@@ -70,7 +70,7 @@ verified by hash.
 - revised: 2026-12-20
 - verification: behavioural
 - elaborates: SPC-0175
-- tests: [crates/vlie-store/src/lib.rs,
+- tests: [crates/vlie-store/src/tests.rs,
   crates/vlie-stubs/src/queries.rs]
 
 When two Vlie builds whose value formats differ open the same store,
@@ -149,7 +149,7 @@ Linux.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-store/src/lib.rs,
+- tests: [crates/vlie-store/src/tests.rs,
   crates/vlie-store/src/rkyv_with.rs,
   crates/vlie-store/tests/processes.rs]
 
@@ -218,7 +218,7 @@ lock MUST be treated as stale.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
-- tests: [crates/vlie-def/src/persist.rs,
+- tests: [crates/vlie-def/src/persist/tests.rs,
   crates/vlie-resolve/src/import_map.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs]
@@ -237,7 +237,7 @@ a hot start has to pay it only for the files that changed.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-def/src/persist.rs]
+  crates/vlie-def/src/persist/tests.rs]
 
 The item tree, the declaration index, the word index and the workspace
 type index of every workspace file MUST persist across restarts.
@@ -253,7 +253,8 @@ path identify the same files.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [crates/vlie-lsp/src/idle.rs, crates/vlied/src/lib.rs,
-  crates/vlie-def/src/decl_queries.rs, crates/vlie-def/src/persist.rs,
+  crates/vlie-def/src/decl_queries.rs,
+  crates/vlie-def/src/persist/tests.rs,
   crates/vlie-infer/src/supertypes.rs]
 
 The memory the server holds for files that aren't open MUST stay within
@@ -305,7 +306,7 @@ correct results and leave the state readable.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-def/src/persist.rs]
+  crates/vlie-def/src/persist/tests.rs]
 
 When a workspace file changes, the process MUST rewrite only the
 persisted entries derived from the changed file, before it exits.

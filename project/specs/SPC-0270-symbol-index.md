@@ -2,7 +2,7 @@
 id: SPC-0270
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1315,
@@ -28,10 +28,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                           |
-| Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,subtype_edges,dependencies,word_filter,text_search,symbol,usages}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,portable,subtype_edges,dependencies,word_filter,text_search,symbol,usages}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
 `workspace/symbol`), per-file persistence in `vlie-store`, declaration
@@ -468,6 +468,14 @@ start from.
   overrides) with the extension configuration files.
 - **`workspace_declaration_fingerprint`**: Joins every `SymbolUnit`'s
   declaration hash with `environment_fingerprint`.
+- **Workspace roots** (`portable.rs`): Each of these fingerprints hashes
+  its paths, module names and compiler arguments with every workspace
+  root in them replaced by a marker of the root's place, the longest
+  root first. `Portable` rewrites the fields of a compilation, a module
+  assignment and an extension configuration file before anything formats
+  them, so an escaped separator hides no path, and it accepts each
+  spelling of a Windows directory (`SPC-0160`). Sibling worktrees with
+  equal declarations have equal fingerprints.
 
 ### Subtype edges (`crates/vlie-service/src/subtype_edges.rs`)
 
@@ -705,19 +713,21 @@ name in the archive's class index before it counts toward the limit.
 
 `vlie_service::content_indexes` and `workspace_indexes` register
 per-file indexes with the shared LMDB workspace store (`SPC-0175`),
-using build-scoped format versions and keys derived from file path and
-content hash. Usage keys also distinguish compilations of the same file.
+using build-scoped format versions. Item trees, declaration hashes, word
+filters and trigram sets are keyed by content hash and language. The
+other indexes are keyed by content hash with the file's compilation and
+its path in the worktree.
 
-| Index type             | LMDB table               | Stored payload                              | Invalidation condition                                                     |
-| ---------------------- | ------------------------ | ------------------------------------------- | -------------------------------------------------------------------------- |
-| `ItemTreeIndex`        | `Table::ItemTree`        | Declaration tree                            | File content hash or format version change                                 |
-| `TypeIndexPersist`     | `Table::TypeIndex`       | Package, classes and facade                 | File content hash or format version change                                 |
-| `OutlineIndex`         | `Table::Symbols`         | `FileSymbols` (file IDs adopted on load)    | File content hash or format version change                                 |
-| `DeclarationHashIndex` | `Table::DeclarationHash` | `DeclarationHash(u64)`                      | File content hash or format version change                                 |
-| `WordFilterIndex`      | `Table::WordIndex`       | `WordFilter` (Bloom bitset)                 | File content hash or format version change                                 |
-| `TrigramIndex`         | `Table::Trigrams`        | `TrigramSet` (sorted `u32`s)                | File content hash or format version change                                 |
-| `SubtypeEdgesIndex`    | `Table::SubtypeEdges`    | `SubtypeEdges` (edges + sorted name hashes) | File content hash or format version change                                 |
-| `UsageIndex`           | `Table::Usage`           | `FileUsages` (`stamp` + resolved uses)      | File content hash change, or a change to the fingerprint its `Stamp` names |
+| Index type             | LMDB table               | Stored payload                                                                    | Invalidation condition                                                     |
+| ---------------------- | ------------------------ | --------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| `ItemTreeIndex`        | `Table::ItemTree`        | Declaration tree                                                                  | File content hash or format version change                                 |
+| `TypeIndexPersist`     | `Table::TypeIndex`       | Package, classes and facade                                                       | File content hash or format version change                                 |
+| `OutlineIndex`         | `Table::Symbols`         | `FileSymbols` (file IDs adopted on load)                                          | File content hash or format version change                                 |
+| `DeclarationHashIndex` | `Table::DeclarationHash` | `DeclarationHash(u64)`                                                            | File content hash or format version change                                 |
+| `WordFilterIndex`      | `Table::WordIndex`       | `WordFilter` (Bloom bitset)                                                       | File content hash or format version change                                 |
+| `TrigramIndex`         | `Table::Trigrams`        | `TrigramSet` (sorted `u32`s)                                                      | File content hash or format version change                                 |
+| `SubtypeEdgesIndex`    | `Table::SubtypeEdges`    | `SubtypeEdges` (edges + sorted name hashes)                                       | File content hash or format version change                                 |
+| `UsageIndex`           | `Table::Usage`           | `StoredUsages` (one `FileUsages`, `stamp` + resolved uses, per declaration state) | File content hash change, or a change to the fingerprint its `Stamp` names |
 
 The shared library store keeps each archive's `LibrarySymbolIndex` in
 `Table::DeclIndex` beside its `JarClassIndex` and its `ClassReferences`;

@@ -348,11 +348,11 @@ changes before it, per LSP 3.17.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session/diagnostics.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-vfs/src/vfs.rs,
-  crates/vlie-salsa/src/vfs_bridge.rs,
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/disk_sync.rs,
+  crates/vlie-vfs/src/vfs.rs, crates/vlie-salsa/src/vfs_bridge.rs,
   crates/vlie-lsp/src/document/tests.rs,
   crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/lifecycle/document_sync.rs]
@@ -2123,7 +2123,7 @@ definition MUST follow that name.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-service/src/references.rs,
-  crates/vlie-service/src/usages.rs,
+  crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/hierarchy.rs]
 
 Every language feature and code action the LSP server offers for Java

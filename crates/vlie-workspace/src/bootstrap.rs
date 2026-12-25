@@ -286,29 +286,28 @@ impl WorkspaceScan {
         self.model_fingerprint
     }
 
-    /// The store path, compilation and content hash of every file and
-    /// compilation view the scan read, as applying the scan gives them to
-    /// the inputs, so the workspace store can be probed for them before the
-    /// scan is applied.
-    pub fn store_entries(
-        &self,
-    ) -> Vec<(
-        smol_str::SmolStr,
-        Option<vlie_salsa::CompilationId>,
-        ContentHash,
-    )> {
-        let read: FxHashMap<&Path, ContentHash> = self
+    /// Every file and compilation view the scan read, as applying the scan
+    /// gives them to the inputs, so the workspace store can be probed for
+    /// them before the scan is applied.
+    pub fn read_files(&self) -> Vec<ReadFile> {
+        let read: FxHashMap<&Path, (vlie_salsa::Language, ContentHash)> = self
             .discovered
             .iter()
-            .filter_map(|(path, _, read)| match read {
-                Ok(vlie_vfs::DiskRead::Loaded { hash, .. }) => Some((path.as_path(), *hash)),
+            .filter_map(|(path, language, read)| match read {
+                Ok(vlie_vfs::DiskRead::Loaded { hash, .. }) => {
+                    Some((path.as_path(), (map_language(*language), *hash)))
+                }
                 _ => None,
             })
             .collect();
         let entry = |path: &Path, compilation: Option<vlie_salsa::CompilationId>| {
-            let hash = *read.get(path)?;
-            let logical = vlie_common::logical_path(&Vfs::canonical_path(path));
-            Some((logical, compilation, hash))
+            let (language, content_hash) = *read.get(path)?;
+            Some(ReadFile {
+                path: vlie_common::logical_path(&Vfs::canonical_path(path)),
+                compilation,
+                language,
+                content_hash,
+            })
         };
         let primaries = self
             .discovered
@@ -320,6 +319,20 @@ impl WorkspaceScan {
             .filter_map(|view| entry(&view.path, Some(view.compilation.clone())));
         primaries.chain(views).collect()
     }
+}
+
+/// One file, or one compilation's view of it, as a scan read it and as its
+/// input holds it once the scan is applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadFile {
+    /// The file's logical path.
+    pub path: smol_str::SmolStr,
+    /// The compilation that compiles it, if any.
+    pub compilation: Option<vlie_salsa::CompilationId>,
+    /// The language it is read as.
+    pub language: vlie_salsa::Language,
+    /// The hash of its content.
+    pub content_hash: ContentHash,
 }
 
 /// Detect the project at `workspace_root`, walk its source roots and read

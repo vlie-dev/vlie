@@ -17,6 +17,7 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | A folder needs a first sync exactly while it holds a Maven or Gradle descriptor and no model | configuration, project-model or command-line parsing | REQ-9953 | `sync::first::tests::a_descriptor_without_a_model_needs_a_first_sync` |
+//! | Checkouts of one project that differ only in their directory have one model fingerprint | configuration, project-model or command-line parsing | REQ-6223 | `cache_identity::tests::the_fingerprint_does_not_depend_on_where_the_checkout_is` |
 //! | The user configuration is optional, and a key it doesn't know is an error | configuration, project-model or command-line parsing | REQ-0763 | `user_config::tests::the_file_is_optional_and_a_misspelled_key_is_an_error` |
 
 mod cache_identity;
@@ -45,7 +46,9 @@ pub use format::{
     FormatConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings,
     editorconfig_overrides, normalize_path,
 };
-pub use repo_group::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};
+pub use repo_group::{
+    RepoGroupId, WorktreeLocation, discover_common_dir, discover_repo_group, repo_group_id,
+};
 pub use resolve::{
     ResolveError, ResolvedClasspath, ResolvedJar, UnresolvedArchive, compute_jar_hash,
     resolve_classpath,

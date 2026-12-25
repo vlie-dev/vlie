@@ -652,6 +652,56 @@ mod tests {
         assert_eq!(members(&state).len(), members(&fresh).len());
     }
 
+    /// REQ-8799, REQ-8266: a file the disk can't give back when its editor
+    /// closes it stays, though no discovery can select it: a member stays
+    /// listed, and one an earlier deletion took off the list waits, whether
+    /// the deletion's discovery ends while the file is open or after the
+    /// close. A deletion the watcher reports then takes it out.
+    #[tokio::test]
+    async fn a_closed_file_that_cant_be_read_outlives_a_discovery() {
+        for (deleted_before, ends_while_open) in [(false, false), (true, true), (true, false)] {
+            let case = format!("deleted {deleted_before}, ends while open {ends_while_open}");
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path().canonicalize().unwrap();
+            let path = root.join("Dep.java");
+            std::fs::write(&path, "class Dep {}").unwrap();
+            let mut state = state_over(&root);
+            let file = state.workspace.vfs.lookup(&path).unwrap();
+            if deleted_before {
+                std::fs::remove_file(&path).unwrap();
+                sync(&mut state, &path, ChangeKind::Deleted);
+                assert!(state.workspace.db.lookup_file(file).is_none(), "{case}");
+            }
+
+            open(&mut state, &path, "class Dep { int edited; }");
+            if ends_while_open {
+                reconcile_now(&mut state);
+            }
+            if !deleted_before {
+                std::fs::remove_file(&path).unwrap();
+            }
+            std::fs::create_dir(&path).unwrap();
+            close(&mut state, &path);
+            reconcile_now(&mut state);
+            let sf = state.workspace.db.lookup_file(file).expect(&case);
+            let text = sf.content(&state.workspace.db);
+            assert_eq!(text.as_ref(), "class Dep { int edited; }", "{case}");
+            assert_eq!(members(&state).contains(&file), !deleted_before, "{case}");
+            assert_eq!(
+                state.workspace.membership.waits_for(file),
+                deleted_before,
+                "{case}"
+            );
+
+            std::fs::remove_dir(&path).unwrap();
+            sync(&mut state, &path, ChangeKind::Deleted);
+            reconcile_now(&mut state);
+            assert!(state.workspace.db.lookup_file(file).is_none(), "{case}");
+            assert!(!members(&state).contains(&file), "{case}");
+            assert!(!state.workspace.membership.waits_for(file), "{case}");
+        }
+    }
+
     /// REQ-9857, REQ-9927: a discovery that ends after the client's
     /// refresh went out, and only moves a new file ahead of an open one
     /// that declares the same class, asks for a refresh again, because the

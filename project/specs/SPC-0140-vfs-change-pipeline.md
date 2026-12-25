@@ -456,28 +456,30 @@ excluded files do not leak into Salsa as false diagnostics:
   reason other than the directory's absence, and a file under one is
   never retired or rejected, because an unreadable directory is no
   evidence that its files are gone: a member there stays, and an arrival
-  there waits in `ChangeSummary::arrived`. Every file discovery selects
-  that isn't a member, and no overlay holds, is read from disk if the
-  VFS holds no current text for it, before it is interned, so one over
-  the size limit gets no `FileId`, and placed as a fresh bootstrap
-  places it: discovery gives its module, compilation, language versions,
-  module placement, build membership and source-path membership, and a
-  view is created, or a spare view of the file reused, for each further
-  compilation that compiles it, so a file restored after a deletion, or
-  a copy brought back once the file that displaced it left, gets its
-  views back. An arrival discovery leaves out, such as a file under a
-  resources directory or a copy that decodes to the same text that an
-  indexed file displaces, is marked deleted in the VFS, loses any input
-  of its own, and is listed in `ChangeSummary::rejected`. A
-  reconciliation writes the placement inputs only when a placement
-  changed one, records the files discovery kept a copy out for in
-  `Workspace::copy_keepers`, and sets `ChangeSummary::rearranged` when
-  it changed the order of the file list or a file's metadata, which
-  changes results though no file joined or left;
-  `ChangeSummary::changed_membership` is true for an addition, a removal
-  or a rearrangement. `apply_validated_changes(db, vfs, roots, changes)`
-  runs both steps in one call for a caller with no main loop to keep
-  responsive.
+  there waits in `ChangeSummary::arrived`. The same holds for a file
+  whose own reload failed when its editor closed it (`Vfs::is_unread`),
+  until a later disk change reads or deletes it (`REQ-8799`). Every file
+  discovery selects that isn't a member, and no overlay holds, is read
+  from disk if the VFS holds no current text for it, before it is
+  interned, so one over the size limit gets no `FileId`, and placed as a
+  fresh bootstrap places it: discovery gives its module, compilation,
+  language versions, module placement, build membership and source-path
+  membership, and a view is created, or a spare view of the file reused,
+  for each further compilation that compiles it, so a file restored
+  after a deletion, or a copy brought back once the file that displaced
+  it left, gets its views back. An arrival discovery leaves out, such as
+  a file under a resources directory or a copy that decodes to the same
+  text that an indexed file displaces, is marked deleted in the VFS,
+  loses any input of its own, and is listed in
+  `ChangeSummary::rejected`. A reconciliation writes the placement
+  inputs only when a placement changed one, records the files discovery
+  kept a copy out for in `Workspace::copy_keepers`, and sets
+  `ChangeSummary::rearranged` when it changed the order of the file list
+  or a file's metadata, which changes results though no file joined or
+  left; `ChangeSummary::changed_membership` is true for an addition, a
+  removal or a rearrangement.
+  `apply_validated_changes(db, vfs, roots, changes)` runs both steps in
+  one call for a caller with no main loop to keep responsive.
 - **Placement ahead of discovery (`place_arrivals(db, vfs, arrived)`,
   `crates/vlie-workspace/src/placement.rs`)**: For a caller that
   discovers off its main loop but must reflect a new file in every

@@ -2,7 +2,7 @@
 id: SPC-0710
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1371,
@@ -61,7 +61,9 @@ pub struct ItemTree {
 - **Query lifecycle:** `item_tree(db, file)` first checks the workspace
   LMDB store via `vlie_def::persist::stored::<ItemTreeIndex>(db, file)`
   and returns a cached tree directly without parsing when the file's
-  content hash matches. On a cache miss, it extracts from
+  content hash matches. The stored tree is the same for every file with
+  that text, so the class of a compact compilation unit is named after
+  the file when the tree is read. On a cache miss, it extracts from
   `vlie_parser::queries::expanded_cst(db, file)` (which delegates to
   `diet_cst(db, file)`).
 - **Firewall invariant and consumer boundary:** `ItemTree` holds no

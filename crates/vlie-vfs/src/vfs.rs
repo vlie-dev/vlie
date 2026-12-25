@@ -213,6 +213,19 @@ impl Vfs {
             .is_some_and(|e| e.content == FileContent::Deleted)
     }
 
+    /// Whether `file` is live and the VFS holds no text for it, as after a
+    /// reload from disk that failed for another reason than its absence
+    /// ([`Self::remove_overlay`]), so nothing tells whether it is still there.
+    pub fn is_unread(&self, file: FileId) -> bool {
+        let file = self.file_of(file);
+        !self.overlays.contains_key(&file)
+            && self
+                .entries
+                .get(file.index() as usize)
+                .and_then(|e| e.as_ref())
+                .is_some_and(|e| e.content == FileContent::Lazy)
+    }
+
     pub fn source(&self, file: FileId) -> FileSource {
         let file = self.file_of(file);
         if self.overlays.contains_key(&file) {
@@ -655,6 +668,7 @@ mod tests {
         assert_ne!(err.kind(), std::io::ErrorKind::NotFound);
         assert!(!vfs.has_overlay(id));
         assert!(!vfs.is_deleted(id));
+        assert!(vfs.is_unread(id));
         assert_eq!(vfs.file_count(), 1);
     }
 

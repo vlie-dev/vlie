@@ -5,10 +5,15 @@
 //! caches across restarts (ADR-0434).
 //!
 //! The store holds inputs to the in-memory Salsa graph and never the graph
-//! itself (REQ-1041): item trees and index entries keyed by a file's identity
-//! and content hash, and library stubs and indexes keyed by archive content
-//! hash. A caller uses a value only when the key's content hash matches, so a
-//! result never depends on whether the store was warm (REQ-8304).
+//! itself (REQ-1041): item trees and index entries keyed by a file's content
+//! hash, some with its path in the worktree, and library stubs and indexes
+//! keyed by archive content hash. A caller uses a value only when the key's
+//! content hash matches, so a result never depends on whether the store was
+//! warm (REQ-8304).
+//!
+//! The worktrees of one repository share one store (REQ-6223). No key names
+//! the worktree that wrote an entry, each checkout records the content its
+//! files hold, and [`Store::reclaim`] removes what none of them needs.
 //!
 //! LMDB gives the crash and concurrency behavior directly. A write
 //! transaction commits atomically, so a killed writer leaves the last
@@ -34,9 +39,13 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Online compaction keeps recent entries and prunes obsolete versions. | pure data structure or algorithm | REQ-1162 | `tests::compaction_prunes_obsolete_versions_without_discarding_current_entries` |
+//! | Reclaim removes only entries no checkout references that are older than the limit. | pure data structure or algorithm | REQ-6223 | `reclaim::tests::reclaim_removes_only_old_entries_no_checkout_references` |
 
 mod format_version;
 mod lock;
+mod open;
+mod reclaim;
+mod references;
 mod retention;
 pub mod rkyv_with;
 mod sys;
@@ -44,21 +53,23 @@ mod table;
 mod writer;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use self::lock::{LockError, WRITE_LOCK_TIMEOUT, WriteLocks, WriterLock};
 
 use heed::types::Bytes;
-use heed::{CommitOrAbort, Database, Env, EnvOpenOptions};
+use heed::{Database, Env};
 use parking_lot::{Mutex, RwLock};
 use rkyv::api::high::{HighDeserializer, HighValidator};
 use rkyv::rancor::Error;
 use rkyv::{Archive, Archived, Deserialize};
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
-pub use self::table::{Table, archive_key, file_key, file_key_prefix};
+pub use self::reclaim::{RetireClaims, UNREFERENCED_RETENTION};
+pub use self::references::{Checkout, CheckoutId, FileReference};
+pub use self::table::{Keying, Table, archive_key, content_key, path_identity, path_key};
 pub use self::writer::Writer;
 
 /// One database per [`Table`], indexed by the table.
@@ -71,21 +82,9 @@ pub use format_version::STORE_FORMAT_VERSION;
 /// holds at most this many builds' entries (ADR-9996).
 const RETAINED_VERSIONS: usize = 4;
 
-/// The map size an environment opens with.
-///
-/// The map is address space, not memory: LMDB grows the file as data arrives,
-/// and the operating system pages it in on demand. A write that fills the map
-/// doubles it. Unit tests start at 1 MiB, so growth is tested without
-/// writing a gigabyte.
-const INITIAL_MAP_SIZE: usize = if cfg!(test) { 1 << 20 } else { 1 << 30 };
-
 /// Bytes of checksum in front of every value.
 const CHECKSUM_LEN: usize = 8;
 
-/// The meta key naming the store's format.
-const META_FORMAT: &[u8] = b"format";
-/// The meta key naming the Vlie version that last opened the store.
-const META_WRITER: &[u8] = b"writer";
 /// The meta key prefix recording when each version of a table was last
 /// declared: `used:<table>:` then the version's four big-endian bytes.
 const META_USED: &str = "used:";
@@ -144,6 +143,8 @@ pub struct Store {
     /// The value format version this process declared for each table; every
     /// key of the table is read and written under it.
     versions: [AtomicU32; Table::ALL.len()],
+    /// How the reclaim pass drops claims from each table that records them.
+    retire: [OnceLock<RetireClaims>; Table::ALL.len()],
     path: PathBuf,
 }
 
@@ -158,276 +159,6 @@ static OPEN_STORES: Mutex<FxHashMap<PathBuf, Arc<Store>>> =
     Mutex::new(FxHashMap::with_hasher(FxBuildHasher));
 
 impl Store {
-    /// The store at `dir`, opened once per process and shared after that.
-    ///
-    /// LMDB allows one open environment per path in a process, so every
-    /// caller naming the same directory gets the same store.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Err` when the directory can't be created or LMDB refuses to
-    /// open it.
-    pub fn shared(dir: &Path) -> Result<Arc<Store>, StoreError> {
-        Store::shared_with_map_size(dir, INITIAL_MAP_SIZE)
-    }
-
-    /// [`Store::shared`] with a chosen starting map size, so a test opens a
-    /// small map and grows it without writing a gigabyte.
-    ///
-    /// # Errors
-    ///
-    /// Returns `Err` when the directory can't be created or LMDB refuses to
-    /// open it.
-    #[doc(hidden)]
-    pub fn shared_with_map_size_for_test(
-        dir: &Path,
-        map_size: usize,
-    ) -> Result<Arc<Store>, StoreError> {
-        Store::shared_with_map_size(dir, map_size)
-    }
-
-    fn shared_with_map_size(dir: &Path, map_size: usize) -> Result<Arc<Store>, StoreError> {
-        // The registry holds only fully opened stores, so a thread that
-        // unwinds while opening one leaves every entry valid.
-        let dir = dir.join(format!("format-{STORE_FORMAT_VERSION}"));
-        std::fs::create_dir_all(&dir)?;
-        let key = dir.canonicalize()?;
-        let mut open = OPEN_STORES.lock();
-        if let Some(store) = open.get(&key) {
-            return Ok(store.clone());
-        }
-        let store = Arc::new(Store::open_new(&key, map_size)?);
-        open.insert(key, store.clone());
-        Ok(store)
-    }
-
-    /// Open the environment at `dir`, clearing it when a previous run found
-    /// it corrupt.
-    fn open_new(dir: &Path, map_size: usize) -> Result<Store, StoreError> {
-        let lease = std::fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .read(true)
-            .write(true)
-            .open(dir.join("recovery.lock"))?;
-        let marker = dir.join("corrupt");
-        lease.try_lock_shared().map_err(std::io::Error::from)?;
-        if marker.try_exists()? {
-            lease.unlock()?;
-            lease.try_lock().map_err(std::io::Error::from)?;
-            if marker.try_exists()? {
-                for name in ["data.mdb", "lock.mdb", "corrupt"] {
-                    match std::fs::remove_file(dir.join(name)) {
-                        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
-                        _ => {}
-                    }
-                }
-            }
-            lease.unlock()?;
-            lease.try_lock_shared().map_err(std::io::Error::from)?;
-        }
-        let mut options = EnvOpenOptions::new();
-        // Every table and the meta table.
-        options
-            .map_size(map_size)
-            .max_dbs(Table::ALL.len() as u32 + 1);
-        // SAFETY: only LMDB writes the mapped file, under its own locking.
-        // The shared lease prevents recovery from replacing it during use.
-        let env = match unsafe { options.open(dir) } {
-            Ok(env) => env,
-            Err(error @ heed::Error::Mdb(heed::MdbError::Invalid | heed::MdbError::Corrupted)) => {
-                std::fs::write(marker, b"1")?;
-                return Err(error.into());
-            }
-            Err(error) => return Err(error.into()),
-        };
-        // A process killed while it read leaves its slot in the reader table,
-        // which keeps LMDB from reusing the pages that reader saw.
-        let stale_readers = match env.clear_stale_readers() {
-            Ok(cleared) => {
-                if cleared > 0 {
-                    tracing::debug!(cleared, "cleared the readers of dead processes");
-                }
-                cleared
-            }
-            Err(error) => {
-                tracing::warn!(%error, "could not clear stale readers");
-                0
-            }
-        };
-        let write_lock = WriteLocks::open(dir)?;
-        let guard = sys::Guard::new(dir, &env)?;
-        let mapping = guard.mapping(&env);
-        if !sys::guarded(mapping, || guard.extent_intact(&env)).unwrap_or(false) {
-            std::fs::write(marker, b"1")?;
-            return Err(StoreError::Corrupt { table: "data.mdb" });
-        }
-        // The tables borrow the environment for the process lifetime. A
-        // rejected mapping must drop first so the same path can reopen.
-        let env: &'static Env = Box::leak(Box::new(env));
-        let (tables, meta) = match sys::guarded(mapping, || Store::open_tables(env, &write_lock)) {
-            Ok(created) => created?,
-            Err(sys::Faulted) => {
-                std::fs::write(marker, b"1")?;
-                return Err(StoreError::Corrupt { table: "data.mdb" });
-            }
-        };
-
-        let store = Store {
-            env,
-            tables,
-            meta,
-            gate: RwLock::new(guard.mapping(env)),
-            corrupt: AtomicBool::new(false),
-            guard,
-            _lease: lease,
-            write_lock,
-            read_only: AtomicBool::new(false),
-            stale_readers,
-            versions: std::array::from_fn(|_| AtomicU32::new(0)),
-            path: dir.to_path_buf(),
-        };
-        store.validate_format()?;
-        Ok(store)
-    }
-
-    /// Open the tables and the meta table, creating the missing ones under
-    /// the write lock, which a peer that holds it for the whole wait leaves
-    /// this open to fail on, with [`StoreError::ReadOnly`] (REQ-8634). A store
-    /// whose tables exist opens from a read transaction, so a peer's
-    /// transaction never delays it.
-    fn open_tables(env: &'static Env, locks: &WriteLocks) -> Result<(Tables, Db), StoreError> {
-        loop {
-            match Store::existing_tables(env) {
-                Ok(Some(tables)) => return Ok(tables),
-                Ok(None) => break,
-                Err(heed::Error::Mdb(heed::MdbError::MapResized)) => {
-                    // SAFETY: the failed attempt consumed its transaction, the
-                    // store isn't shared yet, and no other code opens one on
-                    // this environment. A size of zero adopts the persisted
-                    // size.
-                    unsafe { env.resize(0)? };
-                }
-                Err(error) => return Err(error.into()),
-            }
-        }
-        let _writer = match locks.acquire(WRITE_LOCK_TIMEOUT) {
-            Ok(held) => held,
-            Err(LockError::Contended) => {
-                return Err(StoreError::ReadOnly {
-                    holder: locks.holder(),
-                });
-            }
-            Err(LockError::Io(error)) => return Err(error.into()),
-        };
-        Store::create_tables(env)
-    }
-
-    /// The tables and the meta table when all of them exist.
-    fn existing_tables(env: &'static Env) -> Result<Option<(Tables, Db)>, heed::Error> {
-        let opened = env.open_databases_and_commit(
-            env.read_txn()?,
-            |opener, rtxn| -> Result<_, heed::Error> {
-                let open = |name: &str| opener.open_database::<Bytes, Bytes>(rtxn, Some(name));
-                let tables = Table::ALL
-                    .iter()
-                    .map(|table| open(table.name()))
-                    .collect::<Result<Vec<_>, _>>()?;
-                let (Some(meta), Some(tables)) = (
-                    open("meta")?,
-                    tables.into_iter().collect::<Option<Vec<_>>>(),
-                ) else {
-                    return Ok(CommitOrAbort::Abort(()));
-                };
-                let Ok(tables) = Tables::try_from(tables) else {
-                    return Ok(CommitOrAbort::Abort(()));
-                };
-                Ok(CommitOrAbort::Commit((tables, meta)))
-            },
-        )?;
-        Ok(match opened {
-            CommitOrAbort::Commit(found) => Some(found),
-            CommitOrAbort::Abort(()) => None,
-        })
-    }
-
-    /// Create the tables and the meta table, or open them when they exist.
-    ///
-    /// Another process may grow the map while this one opens, which the
-    /// transaction reports as a stale or a full map. No transaction of this
-    /// process outlives each attempt, so the map is resized here directly.
-    fn create_tables(env: &'static Env) -> Result<(Tables, Db), StoreError> {
-        loop {
-            let attempt = env.write_txn().and_then(|wtxn| {
-                env.create_databases_and_commit(wtxn, |opener, wtxn| -> Result<_, heed::Error> {
-                    let mut create = |name: &str| {
-                        opener
-                            .database_options()
-                            .types::<Bytes, Bytes>()
-                            .name(name)
-                            .create(wtxn)
-                    };
-                    let tables = Table::ALL
-                        .iter()
-                        .map(|table| create(table.name()))
-                        .collect::<Result<Vec<_>, _>>()?;
-                    let Ok(tables) = Tables::try_from(tables) else {
-                        return Ok(CommitOrAbort::Abort(()));
-                    };
-                    let meta = create("meta")?;
-                    Ok(CommitOrAbort::<_, ()>::Commit((tables, meta)))
-                })
-            });
-            match attempt {
-                Ok(committed) => return Ok(committed.unwrap_commit()),
-                Err(heed::Error::Mdb(heed::MdbError::MapResized)) => {
-                    // SAFETY: the failed attempt consumed its transaction, the
-                    // store isn't shared yet, and no other code opens one on
-                    // this environment. A size of zero adopts the persisted
-                    // size.
-                    unsafe { env.resize(0)? };
-                }
-                Err(heed::Error::Mdb(heed::MdbError::MapFull)) => {
-                    let size = env.info().map_size * 2;
-                    // SAFETY: as above.
-                    unsafe { env.resize(size)? };
-                }
-                Err(e) => return Err(e.into()),
-            }
-        }
-    }
-
-    /// Initialize an unrecognized format and record the current writer.
-    /// Recovery from corruption happens before opening the environment.
-    fn validate_format(&self) -> Result<(), StoreError> {
-        let current = STORE_FORMAT_VERSION.to_le_bytes();
-        let writer = env!("CARGO_PKG_VERSION").as_bytes();
-        let written = self.write(|w| {
-            let format = self.meta.get(w.txn, META_FORMAT)?;
-            if format != Some(&current[..]) {
-                for table in Table::ALL {
-                    self.tables[table.index()].clear(w.txn)?;
-                }
-                self.meta.clear(w.txn)?;
-                self.meta.put(w.txn, META_FORMAT, &current)?;
-            }
-            self.meta.put(w.txn, META_WRITER, writer)?;
-            Ok(())
-        });
-        match written {
-            // A peer holds the write lock; a store already in this format
-            // opens read-only, and one that needs the write can't open.
-            Err(StoreError::ReadOnly { .. })
-                if self
-                    .read(|txn| Ok(self.meta.get(txn, META_FORMAT)? == Some(&current[..])))
-                    .unwrap_or(false) =>
-            {
-                Ok(())
-            }
-            other => other,
-        }
-    }
-
     /// The directory the environment lives in.
     pub fn path(&self) -> &Path {
         &self.path
@@ -486,9 +217,9 @@ impl Store {
         }
     }
 
-    /// Reclaim obsolete version records in each opened store and release
-    /// dead reader slots so LMDB can reuse their pages. The live mapping
-    /// retains its identity for other processes.
+    /// Reclaim obsolete version records and long unreferenced entries in each
+    /// opened store and release dead reader slots so LMDB can reuse their
+    /// pages. The live mapping retains its identity for other processes.
     ///
     /// Returns every maintenance failure after attempting all open stores.
     pub fn compact_open_stores() -> Vec<StoreError> {
@@ -508,6 +239,7 @@ impl Store {
             }
             Ok(())
         })?;
+        self.reclaim(UNREFERENCED_RETENTION)?;
         let _gate = self.gate.read();
         self.env.force_sync()?;
         Ok(())
@@ -670,10 +402,6 @@ impl Store {
         });
         match result {
             Ok(()) => {}
-            Err(StoreError::Corrupt { table }) => {
-                self.mark_corrupt(table);
-                found.iter_mut().for_each(|slot| *slot = None);
-            }
             Err(e) => {
                 tracing::debug!("store read failed: {e}");
                 found.iter_mut().for_each(|slot| *slot = None);
@@ -700,10 +428,6 @@ impl Store {
         });
         match result {
             Ok(value) => value,
-            Err(StoreError::Corrupt { table }) => {
-                self.mark_corrupt(table);
-                None
-            }
             Err(e) => {
                 tracing::debug!("store read failed: {e}");
                 None
@@ -869,13 +593,19 @@ impl Store {
     }
 
     /// Run `f` inside a fault-absorbing region; a fault anywhere in it marks
-    /// the store corrupt and discards what `f` returned (REQ-8632).
+    /// the store corrupt and discards what `f` returned (REQ-8632), and so
+    /// does a value `f` finds invalid.
     fn guarded<R>(
         &self,
         mapping: sys::Mapping,
         f: impl FnOnce() -> Result<R, StoreError>,
     ) -> Result<R, StoreError> {
-        sys::guarded(mapping, f).unwrap_or_else(|sys::Faulted| Err(self.corrupt_map()))
+        let result =
+            sys::guarded(mapping, f).unwrap_or_else(|sys::Faulted| Err(self.corrupt_map()));
+        if let Err(StoreError::Corrupt { table }) = &result {
+            self.mark_corrupt(table);
+        }
+        result
     }
 
     /// Check, inside a guarded region, that the data file still holds the
@@ -921,269 +651,4 @@ fn unframe(framed: &[u8]) -> Option<&[u8]> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn store() -> (tempfile::TempDir, Arc<Store>) {
-        let dir = tempfile::tempdir().unwrap();
-        let store = Store::shared(dir.path()).unwrap();
-        (dir, store)
-    }
-
-    #[test]
-    fn invalid_archive_with_valid_checksum_quarantines_store() {
-        let (_dir, store) = store();
-        store
-            .write(|w| w.put_raw(Table::Stubs, b"bad", &[2]))
-            .unwrap();
-        assert_eq!(store.get::<bool>(Table::Stubs, b"bad"), None);
-        assert!(store.is_corrupt());
-    }
-
-    #[test]
-    fn archived_lookup_reads_a_field_without_deserializing_the_record() {
-        #[derive(rkyv::Archive, rkyv::Serialize)]
-        struct Record {
-            name: String,
-            count: u64,
-        }
-        let (_dir, store) = store();
-        let record = Record {
-            name: "a long name stored out of line".into(),
-            count: 8,
-        };
-        for key in [b"k".as_slice(), b"kk", b"key", b"keys"] {
-            store
-                .write(|w| w.put(Table::DeclIndex, key, &record))
-                .unwrap();
-            let count = store.access::<Record, _>(Table::DeclIndex, key, |v| {
-                assert_eq!(v.name.as_str(), record.name);
-                v.count.to_native()
-            });
-            assert_eq!(count, Some(8));
-        }
-    }
-
-    /// REQ-8634 limits the wait for a peer instance. A thread of this
-    /// process waits for another without a limit, and never turns the store
-    /// read-only.
-    #[test]
-    fn a_thread_waits_for_another_thread_past_the_peer_bound() {
-        let (_dir, store) = store();
-        let holder = {
-            let store = store.clone();
-            std::thread::spawn(move || {
-                store
-                    .write(|_| {
-                        std::thread::sleep(WRITE_LOCK_TIMEOUT + Duration::from_millis(300));
-                        Ok(())
-                    })
-                    .unwrap();
-            })
-        };
-        std::thread::sleep(Duration::from_millis(100));
-        store
-            .write(|w| w.put(Table::ItemTree, b"k", &1_u32))
-            .unwrap();
-        assert!(!store.is_read_only());
-        holder.join().unwrap();
-    }
-
-    /// The cost table is a table of its own: its raw values come back under
-    /// the version declared for it, and no other table sees them.
-    #[test]
-    fn body_costs_round_trip_in_their_own_table_and_version() {
-        let (_dir, store) = store();
-        store.use_table_version(Table::BodyCost, 3).unwrap();
-        store
-            .write(|w| w.put_raw(Table::BodyCost, b"body", &42u64.to_le_bytes()))
-            .unwrap();
-
-        let read = |table| store.get_with(table, b"body", |bytes| bytes.to_vec());
-        assert_eq!(read(Table::BodyCost), Some(42u64.to_le_bytes().to_vec()));
-        assert_eq!(read(Table::Usage), None);
-        assert_eq!(Table::from_name("body_cost"), Some(Table::BodyCost));
-
-        let each = store.get_each_with(Table::BodyCost, &[&b"body"[..], b"absent"], <[u8]>::len);
-        assert_eq!(each, [Some(8), None], "one transaction answers every key");
-
-        store.use_table_version(Table::BodyCost, 4).unwrap();
-        assert_eq!(read(Table::BodyCost), None, "another version is invisible");
-    }
-
-    #[test]
-    fn a_value_round_trips_through_one_write() {
-        let (_dir, store) = store();
-        let key = file_key("src/A.java", &[7; 16]);
-        store
-            .write(|w| w.put(Table::ItemTree, &key, &vec![1u32, 2, 3]))
-            .unwrap();
-
-        assert_eq!(
-            store.get::<Vec<u32>>(Table::ItemTree, &key),
-            Some(vec![1, 2, 3])
-        );
-        assert_eq!(store.get::<Vec<u32>>(Table::Stubs, &key), None);
-    }
-
-    #[test]
-    fn the_same_directory_opens_one_store() {
-        let (dir, store) = store();
-        let again = Store::shared(dir.path()).unwrap();
-        assert!(Arc::ptr_eq(&store, &again));
-    }
-
-    #[test]
-    fn delete_prefix_removes_every_entry_of_one_file() {
-        let (_dir, store) = store();
-        let old = file_key("A.java", &[1; 16]);
-        let new = file_key("A.java", &[2; 16]);
-        let other = file_key("AB.java", &[1; 16]);
-        store
-            .write(|w| {
-                w.put(Table::ItemTree, &old, &1u8)?;
-                w.put(Table::ItemTree, &new, &2u8)?;
-                w.put(Table::ItemTree, &other, &3u8)
-            })
-            .unwrap();
-        store
-            .write(|w| w.delete_prefix(Table::ItemTree, &file_key_prefix("A.java")))
-            .unwrap();
-
-        assert_eq!(store.get::<u8>(Table::ItemTree, &old), None);
-        assert_eq!(store.get::<u8>(Table::ItemTree, &new), None);
-        assert_eq!(store.get::<u8>(Table::ItemTree, &other), Some(3));
-    }
-
-    /// REQ-8628: a value that fails its checksum is a miss and marks the
-    /// store corrupt, and every later read in the process misses.
-    #[test]
-    fn a_value_failing_its_checksum_marks_the_store_corrupt() {
-        let (_dir, store) = store();
-        store
-            .write(|w| {
-                w.put(Table::Stubs, b"good", &5u8)?;
-                w.put_unframed_for_test(Table::Stubs, b"bad", b"0123456789")
-            })
-            .unwrap();
-
-        assert_eq!(store.get::<u8>(Table::Stubs, b"good"), Some(5));
-        assert_eq!(store.get::<u8>(Table::Stubs, b"bad"), None);
-        assert!(store.is_corrupt());
-        assert_eq!(store.get::<u8>(Table::Stubs, b"good"), None);
-    }
-
-    /// REQ-1162: two versions of one table keep their own entries under the
-    /// same key, and declaring one doesn't clear the other.
-    #[test]
-    fn versions_of_a_table_keep_their_own_entries() {
-        let (_dir, store) = store();
-        store.use_table_version(Table::Stubs, 1).unwrap();
-        store
-            .write(|w| {
-                w.put(Table::Stubs, b"k", &1u8)?;
-                w.put(Table::ItemTree, b"k", &2u8)
-            })
-            .unwrap();
-
-        store.use_table_version(Table::Stubs, 2).unwrap();
-        assert_eq!(store.get::<u8>(Table::Stubs, b"k"), None);
-        store.write(|w| w.put(Table::Stubs, b"k", &3u8)).unwrap();
-        assert_eq!(store.get::<u8>(Table::Stubs, b"k"), Some(3));
-
-        store.use_table_version(Table::Stubs, 1).unwrap();
-        assert_eq!(store.get::<u8>(Table::Stubs, b"k"), Some(1));
-        assert_eq!(store.get::<u8>(Table::ItemTree, b"k"), Some(2));
-    }
-
-    /// ADR-9996: a store keeps the four versions of a table declared most
-    /// recently and removes the entries of the older ones.
-    #[test]
-    fn a_table_keeps_its_four_latest_versions() {
-        let (_dir, store) = store();
-        for version in 1..=5u32 {
-            store.use_table_version(Table::Stubs, version).unwrap();
-            store
-                .write(|w| w.put(Table::Stubs, b"k", &(version as u8)))
-                .unwrap();
-        }
-        store.use_table_version(Table::Stubs, 1).unwrap();
-        assert_eq!(store.get::<u8>(Table::Stubs, b"k"), None);
-        store.use_table_version(Table::Stubs, 5).unwrap();
-        assert_eq!(store.get::<u8>(Table::Stubs, b"k"), Some(5));
-    }
-
-    #[test]
-    fn compaction_prunes_obsolete_versions_without_discarding_current_entries() {
-        let (_dir, store) = store();
-        // Simulate records left by declarations that could not run maintenance.
-        for version in 1..=5u32 {
-            store.versions[Table::Stubs.index()].store(version, Ordering::Relaxed);
-            let mut used = format!("{META_USED}{}:", Table::Stubs.name()).into_bytes();
-            used.extend_from_slice(&version.to_be_bytes());
-            store
-                .write(|writer| {
-                    store
-                        .meta
-                        .put(writer.txn, &used, &u64::from(version).to_le_bytes())?;
-                    writer.put(Table::Stubs, b"k", &version)
-                })
-                .unwrap();
-        }
-        store.compact().unwrap();
-        assert_eq!(store.get::<u32>(Table::Stubs, b"k"), Some(5));
-        store.versions[Table::Stubs.index()].store(1, Ordering::Relaxed);
-        assert_eq!(store.get::<u32>(Table::Stubs, b"k"), None);
-        store.versions[Table::Stubs.index()].store(2, Ordering::Relaxed);
-        assert_eq!(store.get::<u32>(Table::Stubs, b"k"), Some(2));
-    }
-
-    /// `clear` and `retain` reach this process's version alone.
-    #[test]
-    fn clearing_one_version_leaves_the_others() {
-        let (_dir, store) = store();
-        store.use_table_version(Table::Stubs, 1).unwrap();
-        store.write(|w| w.put(Table::Stubs, b"a", &1u8)).unwrap();
-        store.use_table_version(Table::Stubs, 2).unwrap();
-        store
-            .write(|w| {
-                w.put(Table::Stubs, b"a", &2u8)?;
-                w.put(Table::Stubs, b"b", &2u8)
-            })
-            .unwrap();
-        store
-            .write(|w| w.retain(Table::Stubs, |key| key == b"b"))
-            .unwrap();
-        assert_eq!(store.get::<u8>(Table::Stubs, b"a"), None);
-        assert_eq!(store.get::<u8>(Table::Stubs, b"b"), Some(2));
-        store.write(|w| w.clear(Table::Stubs)).unwrap();
-        assert_eq!(store.get::<u8>(Table::Stubs, b"b"), None);
-
-        store.use_table_version(Table::Stubs, 1).unwrap();
-        assert_eq!(store.get::<u8>(Table::Stubs, b"a"), Some(1));
-    }
-
-    #[test]
-    fn releasing_idle_pages_keeps_the_committed_value_readable() {
-        let (_dir, store) = store();
-        store.write(|w| w.put(Table::Stubs, b"key", &9u32)).unwrap();
-        store.release_pages();
-        assert_eq!(store.get::<u32>(Table::Stubs, b"key"), Some(9));
-    }
-
-    #[test]
-    fn a_write_larger_than_the_map_grows_it() {
-        let (_dir, store) = store();
-        let chunk = vec![0xA5u8; 512 * 1024];
-        for i in 0u32..8 {
-            store
-                .write(|w| w.put_raw(Table::Stubs, &i.to_le_bytes(), &chunk))
-                .unwrap();
-        }
-        assert!(store.env.info().map_size > INITIAL_MAP_SIZE);
-        assert_eq!(
-            store.get_with(Table::Stubs, &7u32.to_le_bytes(), |b| b.len()),
-            Some(chunk.len())
-        );
-    }
-}
+mod tests;

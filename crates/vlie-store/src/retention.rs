@@ -1,20 +1,30 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Retention for toolchain-salted workspace environments.
+//! Retention for the salted workspace stores of a repository group.
 
 use std::fs::{self, File, OpenOptions};
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
+
+use rustc_hash::{FxHashMap, FxHashSet};
 
 use crate::lock::{LockError, WRITE_LOCK_TIMEOUT, lock_until};
-use crate::{Store, StoreError};
+use crate::{Checkout, Store, StoreError};
 
-/// Keep four recent toolchains, with excess live environments retained until
-/// a later open can remove them.
+/// How many recently opened stores each checkout keeps, one per toolchain
+/// and project model. A store beyond them that a peer has open stays until a
+/// later open can remove it.
 const RETAINED_STORES: usize = 4;
+
+/// The file of a group whose lock serializes opening and pruning its stores.
+const RETENTION_LOCK: &str = "retention.lock";
+
+/// The prefix of the file recording when a checkout last opened a store,
+/// which the checkout's id completes.
+const OPENED: &str = "opened-";
 
 fn lock_file(path: &Path) -> io::Result<File> {
     OpenOptions::new()
@@ -25,41 +35,109 @@ fn lock_file(path: &Path) -> io::Result<File> {
         .open(path)
 }
 
-fn is_digest(value: &str) -> bool {
-    value.len() == 16 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+fn is_digest(value: &str, digits: usize) -> bool {
+    value.len() == digits && value.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn opening_order(dir: &Path) -> u64 {
-    fs::read_to_string(dir.join("opened"))
-        .ok()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or_default()
+/// Whether `name` is a record of an opening: a checkout's, or the one a
+/// store keyed by its project alone holds.
+fn is_opening(name: &str) -> bool {
+    name == "opened"
+        || name
+            .strip_prefix(OPENED)
+            .is_some_and(|checkout| is_digest(checkout, 32))
+}
+
+/// One checkout's last opening of a store.
+struct Opening {
+    /// Its place in the order of all openings of the group's stores.
+    order: u64,
+    /// The name of the record, which names the checkout.
+    checkout: String,
+    /// Whether the checkout's directory still exists.
+    live: bool,
+}
+
+/// The openings recorded in the store directory `dir`. A record is the
+/// opening's order, a newline and the checkout's directory.
+fn openings(dir: &Path) -> Vec<Opening> {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter_map(|entry| {
+            let checkout = entry.file_name().into_string().ok()?;
+            if !checkout.starts_with(OPENED) || !is_opening(&checkout) {
+                return None;
+            }
+            let record = fs::read(entry.path()).ok()?;
+            let split = record.iter().position(|&byte| byte == b'\n')?;
+            let root = vlie_common::path_from_bytes(&record[split + 1..]);
+            Some(Opening {
+                order: std::str::from_utf8(&record[..split]).ok()?.parse().ok()?,
+                checkout,
+                live: root.try_exists().unwrap_or(true),
+            })
+        })
+        .collect()
+}
+
+/// The stores of `stores` that some live checkout opened among its latest
+/// [`RETAINED_STORES`]. What a deleted checkout opened keeps no store.
+fn retained(stores: &[(PathBuf, Vec<Opening>)]) -> FxHashSet<PathBuf> {
+    let mut latest: FxHashMap<&str, Vec<(u64, &Path)>> = FxHashMap::default();
+    for (dir, openings) in stores {
+        for opening in openings.iter().filter(|opening| opening.live) {
+            latest
+                .entry(&opening.checkout)
+                .or_default()
+                .push((opening.order, dir));
+        }
+    }
+    let mut retained = FxHashSet::default();
+    for mut opened in latest.into_values() {
+        opened.sort_unstable_by(|a, b| b.cmp(a));
+        opened.truncate(RETAINED_STORES);
+        retained.extend(opened.into_iter().map(|(_, dir)| dir.to_path_buf()));
+    }
+    retained
 }
 
 impl Store {
-    /// Open a salted workspace directory and prune unused siblings of the same project.
+    /// Open the salted store at `dir`, `<group>/<salt>`, for `checkout`, and
+    /// prune the unused stores of the group that no live checkout opened
+    /// recently.
+    ///
+    /// Each live checkout keeps the four stores it opened last, this one
+    /// included, so worktrees on different project models never evict each
+    /// other's, and what a deleted one opened counts for nothing.
     ///
     /// # Errors
-    /// Returns an error if the directory or project lock cannot be opened, or
+    /// Returns an error if the directory or group lock cannot be opened, or
     /// the store itself cannot be opened.
-    pub fn shared_retained(dir: &Path) -> Result<Arc<Self>, StoreError> {
-        let parent = dir
+    pub fn shared_retained(dir: &Path, checkout: &Checkout) -> Result<Arc<Self>, StoreError> {
+        let group = dir
             .parent()
             .ok_or_else(|| io::Error::other("missing cache parent"))?;
-        let name = dir
+        let salt = dir
             .file_name()
             .and_then(|name| name.to_str())
-            .ok_or_else(|| io::Error::other("invalid salted store name"))?;
-        let (project, _salt) = name
-            .split_once('-')
-            .filter(|(project, salt)| is_digest(project) && is_digest(salt))
-            .ok_or_else(|| io::Error::other("invalid project key or store salt"))?;
-        fs::create_dir_all(parent)?;
-        let parent = parent.canonicalize()?;
-        let dir = parent.join(name);
+            .filter(|salt| is_digest(salt, 16))
+            .ok_or_else(|| io::Error::other("invalid store salt"))?;
+        if !group
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| is_digest(name, 64))
+        {
+            return Err(io::Error::other("invalid repository group").into());
+        }
+        fs::create_dir_all(group)?;
+        let group = group.canonicalize()?;
+        let dir = group.join(salt);
         // Serialize opens and pruning so a peer cannot enter a candidate
         // between checking its recovery leases and removing it.
-        let gate = lock_file(&parent.join(format!("{project}.lock")))?;
+        let gate = lock_file(&group.join(RETENTION_LOCK))?;
         lock_until(&gate, Instant::now() + WRITE_LOCK_TIMEOUT).map_err(|error| match error {
             LockError::Contended => {
                 io::Error::new(io::ErrorKind::TimedOut, "workspace retention lock is busy")
@@ -67,38 +145,96 @@ impl Store {
             LockError::Io(error) => error,
         })?;
         let store = Self::shared(&dir)?;
-        let mut latest = opening_order(&dir);
-        let mut siblings = Vec::new();
-        for entry in fs::read_dir(&parent)?.flatten() {
-            let path = entry.path();
-            if !entry.file_type().is_ok_and(|kind| kind.is_dir()) || path == dir {
-                continue;
+        let mut stores = Vec::new();
+        for entry in fs::read_dir(&group)?.flatten() {
+            let salted = entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| is_digest(name, 16));
+            if salted && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                let path = entry.path();
+                let openings = openings(&path);
+                stores.push((path, openings));
             }
-            let sibling = entry.file_name();
-            let Some((key, salt)) = sibling.to_str().and_then(|name| name.split_once('-')) else {
-                continue;
-            };
-            if key != project || !is_digest(salt) {
-                continue;
-            }
-            let opened = opening_order(&path);
-            latest = latest.max(opened);
-            siblings.push((opened, path));
         }
-        // A sequence under the project gate orders even opens in the same
+        // A sequence under the group gate orders even opens in the same
         // filesystem clock tick and survives wall-clock corrections.
-        fs::write(dir.join("opened"), latest.saturating_add(1).to_string())?;
-        siblings.sort();
-        let mut excess = (siblings.len() + 1).saturating_sub(RETAINED_STORES);
-        for (_, path) in siblings {
-            if excess == 0 {
+        let latest = stores
+            .iter()
+            .flat_map(|(_, openings)| openings)
+            .map(|opening| opening.order)
+            .max()
+            .unwrap_or_default();
+        let opening = Opening {
+            order: latest.saturating_add(1),
+            checkout: format!("{OPENED}{:032x}", u128::from_be_bytes(checkout.id())),
+            live: true,
+        };
+        let mut record = format!("{}\n", opening.order).into_bytes();
+        record.extend_from_slice(checkout.root().as_os_str().as_encoded_bytes());
+        fs::write(dir.join(&opening.checkout), record)?;
+        for (path, openings) in &mut stores {
+            if *path == dir {
+                openings.retain(|earlier| earlier.checkout != opening.checkout);
+                openings.push(opening);
                 break;
             }
-            if remove_unused(&path, true) {
-                excess -= 1;
+        }
+
+        let retained = retained(&stores);
+        for (path, _) in &stores {
+            // This one is open, whatever the listing found.
+            if *path != dir && !retained.contains(path) {
+                remove_unused(path, true);
             }
         }
         Ok(store)
+    }
+
+    /// Discard the unused stores under `cache` that are keyed by the
+    /// directory `project_root` alone, which no build of this format opens,
+    /// once nothing has opened or written one for `idle`: a build of an
+    /// earlier format may run beside this one and keeps its store
+    /// (REQ-0772). Refuse redirected paths and preserve files that do not
+    /// belong to a store.
+    pub fn remove_project_keyed_stores(cache: &Path, project_root: &Path, idle: Duration) {
+        let (Ok(cache), Ok(root)) = (cache.canonicalize(), project_root.canonicalize()) else {
+            return;
+        };
+        let index = cache.join("index");
+        if !real_directory(&index) {
+            return;
+        }
+        let key = xxhash_rust::xxh3::xxh3_64(root.as_os_str().as_encoded_bytes());
+        let key = format!("{key:016x}");
+        let gate_path = index.join(format!("{key}.lock"));
+        let Ok(gate) = OpenOptions::new().read(true).write(true).open(&gate_path) else {
+            return;
+        };
+        // A peer that holds the gate is opening one of these stores.
+        if gate.try_lock().is_err() {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(&index) else {
+            return;
+        };
+        let mut emptied = true;
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let salted = name
+                .to_str()
+                .and_then(|name| name.split_once('-'))
+                .is_some_and(|(project, salt)| project == key && is_digest(salt, 16));
+            if salted {
+                let store = entry.path();
+                emptied &= is_idle(&store, idle) && remove_unused(&store, true);
+            }
+        }
+        if emptied {
+            let _ = fs::remove_file(gate_path);
+            // Fails while another project still has a store here.
+            let _ = fs::remove_dir(index);
+        }
     }
 
     /// Discard recognized, unused project-local workspace formats. Refuse
@@ -123,6 +259,28 @@ impl Store {
 fn real_directory(dir: &Path) -> bool {
     fs::symlink_metadata(dir).is_ok_and(|metadata| metadata.is_dir())
         && dir.canonicalize().is_ok_and(|canonical| canonical == dir)
+}
+
+/// Whether nothing has changed a file of the store directory `dir` for
+/// `limit`. Opening a store writes its record and a commit its data, so the
+/// files tell when a build last used it. A time that can't be read, or that
+/// lies ahead of the clock, counts as now.
+fn is_idle(dir: &Path, limit: Duration) -> bool {
+    let within = |dir: &Path| {
+        fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|entry| entry.path())
+    };
+    within(dir)
+        .flat_map(|path| within(&path).chain([path.clone()]).collect::<Vec<_>>())
+        .filter(|path| regular_file(path))
+        .all(|path| {
+            let modified = fs::metadata(path).and_then(|metadata| metadata.modified());
+            let age = modified.ok().and_then(|time| time.elapsed().ok());
+            age.unwrap_or_default() >= limit
+        })
 }
 
 /// Files in an LMDB format. A directory with extra entries is left alone,
@@ -215,19 +373,23 @@ fn remove_unused(dir: &Path, salted: bool) -> bool {
     if !real_directory(dir) {
         return false;
     }
-    // Keep the opening order if an active or unrecognized format remains.
-    let marker = dir.join("opened");
-    if salted
-        && fs::read_dir(dir).is_ok_and(|mut entries| {
-            entries.all(|entry| {
-                entry.is_ok_and(|entry| {
-                    entry.path() == marker && entry.file_type().is_ok_and(|kind| kind.is_file())
-                })
-            })
-        })
-        && regular_file(&marker)
-    {
-        let _ = fs::remove_file(marker);
+    if salted {
+        // Keep the opening order if an active or unrecognized format remains.
+        let Ok(entries) = fs::read_dir(dir) else {
+            return false;
+        };
+        let mut records = Vec::new();
+        for entry in entries.flatten() {
+            let recognized = entry.file_name().to_str().is_some_and(is_opening)
+                && entry.file_type().is_ok_and(|kind| kind.is_file());
+            if !recognized {
+                return false;
+            }
+            records.push(entry.path());
+        }
+        for record in records {
+            let _ = fs::remove_file(record);
+        }
     }
     fs::remove_dir(dir).is_ok()
 }

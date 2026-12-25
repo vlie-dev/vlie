@@ -7,6 +7,8 @@
 use std::path::Path;
 use std::process::{Command, Output};
 
+use vlie_store::STORE_FORMAT_VERSION;
+
 /// A package of one binary that prints the `build_id` the script embeds.
 fn scratch_package() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -82,9 +84,14 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
+/// The identity a debug build of the scratch package has at `commit`.
+fn debug_id(commit: &str) -> String {
+    format!("1.2.3+{commit}.debug.store{STORE_FORMAT_VERSION}")
+}
+
 fn assert_names_head(dir: &Path) {
     let head = git(dir, &["rev-parse", "HEAD"]);
-    assert_eq!(built_id(dir, None), format!("1.2.3+{head}.debug.store1"));
+    assert_eq!(built_id(dir, None), debug_id(&head));
 }
 
 /// With reflogs off, a commit moves only the branch's ref, loose or packed.
@@ -127,7 +134,7 @@ fn a_source_tree_without_git_states_its_revision() {
     assert!(stderr.contains("set VLIE_BUILD_COMMIT"), "{stderr}");
 
     let one = built_id(dir.path(), Some("one"));
-    assert_eq!(one, "1.2.3+one.debug.store1");
+    assert_eq!(one, debug_id("one"));
     assert_ne!(built_id(dir.path(), Some("two")), one);
 }
 
@@ -144,7 +151,7 @@ fn a_test_upgrade_build_has_a_different_store_format() {
     )
     .unwrap();
     let ordinary = built_id(dir.path(), Some("revision"));
-    assert_eq!(ordinary, "1.2.3+revision.debug.store1 false");
+    assert_eq!(ordinary, format!("{} false", debug_id("revision")));
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let upgraded = isolated(&cargo, dir.path())
         .args(["run", "--quiet", "--offline", "--target-dir"])
