@@ -7,6 +7,7 @@ import importlib.util
 import json
 import shutil
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -14,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[3]
 SPEC = importlib.util.spec_from_file_location("check_zed", ROOT / "tools" / "check-zed.py")
 check_zed = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(check_zed)
+VERSION = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]["version"]
 
 FILES = [
     "Cargo.toml",
@@ -70,8 +72,8 @@ class CheckZed(unittest.TestCase):
 
     def test_a_version_skew_fails(self):
         scratch = self.copy()
-        self.edit(scratch, "editors/zed/extension.toml", 'version = "0.0.1"', 'version = "0.0.2"')
-        self.edit(scratch, "editors/zed/Cargo.toml", 'version = "0.0.1"', 'version = "0.0.3"')
+        self.edit(scratch, "editors/zed/extension.toml", f'version = "{VERSION}"', 'version = "9.9.8"')
+        self.edit(scratch, "editors/zed/Cargo.toml", f'version = "{VERSION}"', 'version = "9.9.9"')
         found = check_zed.problems(scratch)
         self.assertEqual(len(found), 2)
 
@@ -80,7 +82,7 @@ class CheckZed(unittest.TestCase):
         self.edit(
             scratch,
             "editors/zed/Cargo.lock",
-            'name = "vlie-zed"\nversion = "0.0.1"',
+            f'name = "vlie-zed"\nversion = "{VERSION}"',
             'name = "vlie-zed"\nversion = "0.0.0"',
         )
         found = check_zed.problems(scratch)
