@@ -24,6 +24,9 @@
 //! | The one edit a notification's changes reduce to gives the text they give one by one. | a pure data structure or algorithm | REQ-8019 | `document::tests::a_batch_of_changes_reduces_to_one_edit` |
 //! | That edit runs from the first changed byte to the last. | a pure data structure or algorithm | REQ-8019 | `document::tests::the_coalesced_edit_spans_only_changed_bytes` |
 //! | An unchanged or empty change batch writes no input. | incremental recomputation | REQ-8796 | `document::tests::an_unchanged_or_empty_batch_writes_nothing` |
+//! | The end of a session cancels the queries it left running. | concurrency or cancellation | REQ-9959 | `server::tests::the_end_of_a_session_cancels_its_queries` |
+//! | An event reaches only the session whose thread raised it. | concurrency or cancellation | REQ-9956 | `logging::tests::an_event_reaches_only_the_session_of_its_thread` |
+//! | A warning of an analysis worker reaches the session its pool works for. | concurrency or cancellation | REQ-9956 | `logging::tests::a_warning_of_an_analysis_worker_is_its_sessions` |
 //! | An incomplete report prevents import removal on offer and resolve. | an error path that no source file can reach | REQ-9931 | `actions::tests::partial_reports_refuse_import_removal_at_offer_and_resolve` |
 //! | Cancelled and failed scans preserve workspace folder configuration order. | configuration, project-model or command-line parsing | REQ-9944 | `server::tests::an_interrupted_first_scan_preserves_workspace_config_order` |
 //! | A symlinked workspace reads configuration from its client path. | configuration, project-model or command-line parsing | REQ-9950 | `workspace::tests::a_symlinked_workspace_uses_the_clients_config_ancestors` |
@@ -87,6 +90,7 @@ use async_lsp::client_monitor::ClientProcessMonitorLayer;
 use async_lsp::panic::CatchUnwindLayer;
 use async_lsp::tracing::TracingLayer;
 use futures::{AsyncBufRead, AsyncWrite};
+use tokio_util::compat::{TokioAsyncReadCompatExt as _, TokioAsyncWriteCompatExt as _};
 use tower::ServiceBuilder;
 
 use crate::bridge::Client;
@@ -240,15 +244,7 @@ pub async fn serve_with_trust_config_dir(
 ///
 /// Returns `Err` when the runtime can't start or the transport fails.
 pub fn serve_stdio() -> Result<i32, ServerError> {
-    // Requests and jobs run analysis on these threads, so they get the
-    // analysis stack the depth budget is sized against (REQ-9889), not
-    // tokio's 2 MiB.
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .thread_name("vlie-lsp")
-        .thread_stack_size(vlie_common::depth::stack_size())
-        .build()?;
-    let served = runtime.block_on(async {
+    run_session(session_runtime().build()?, async {
         #[cfg(unix)]
         let (input, output) = (
             async_lsp::stdio::PipeStdin::lock_tokio()?,
@@ -256,11 +252,64 @@ pub fn serve_stdio() -> Result<i32, ServerError> {
         );
         #[cfg(not(unix))]
         let (input, output) = (
-            tokio_util::compat::TokioAsyncReadCompatExt::compat(tokio::io::stdin()),
-            tokio_util::compat::TokioAsyncWriteCompatExt::compat_write(tokio::io::stdout()),
+            tokio::io::stdin().compat(),
+            tokio::io::stdout().compat_write(),
         );
-        main_loop_buffered(input, output).await
+        serve(futures::io::BufReader::new(input), output).await
+    })
+}
+
+/// Serve one of a process's sessions over `input` and `output` on the calling
+/// thread and a runtime of its own, whose threads work in `scope`.
+///
+/// Returns `None` when `stopped` completes first, which drops the session
+/// where it stands, as an interrupt ends a server that owns its process. The
+/// calling thread needs [`vlie_common::depth::stack_size`]'s stack, as for
+/// [`serve`].
+///
+/// # Errors
+///
+/// Returns `Err` when the runtime can't start or the transport fails.
+pub fn serve_scoped(
+    input: impl tokio::io::AsyncRead + Unpin,
+    output: impl tokio::io::AsyncWrite + Unpin,
+    scope: &logging::Scope,
+    stopped: impl Future<Output = ()>,
+) -> Result<Option<i32>, ServerError> {
+    let _entered = scope.context().enter();
+    let context = scope.context();
+    let runtime = session_runtime()
+        // The threads end with the runtime, so they never leave the scope.
+        .on_thread_start(move || vlie_common::context::adopt(Some(context.clone())))
+        .build()?;
+    let served = run_session(runtime, async {
+        let input = futures::io::BufReader::new(input.compat());
+        tokio::select! {
+            served = serve(input, output.compat_write()) => served.map(Some),
+            () = stopped => Ok(None),
+        }
     });
+    // The process goes on without the session's memory.
+    vlie_common::memory::purge();
+    served
+}
+
+/// A runtime for one session's transport, timers and requests to the client.
+fn session_runtime() -> tokio::runtime::Builder {
+    let mut runtime = tokio::runtime::Builder::new_multi_thread();
+    // Requests and jobs run analysis on these threads, so they get the
+    // analysis stack the depth budget is sized against (REQ-9889), not
+    // tokio's 2 MiB.
+    runtime
+        .enable_all()
+        .thread_name("vlie-lsp")
+        .thread_stack_size(vlie_common::depth::stack_size());
+    runtime
+}
+
+/// Run `session` to its end on `runtime`.
+fn run_session<T>(runtime: tokio::runtime::Runtime, session: impl Future<Output = T>) -> T {
+    let served = runtime.block_on(session);
     // This runtime holds the transport, the timers and the requests to the
     // client; indexing, syncs and requests' analysis run on the executor's
     // own runtime. The session is over, so whatever still waits here is
@@ -269,11 +318,4 @@ pub fn serve_stdio() -> Result<i32, ServerError> {
     // The next session starts from the stubs this one parsed (REQ-3114).
     vlie_stubs::flush_stub_cache();
     served
-}
-
-async fn main_loop_buffered(
-    input: impl futures::AsyncRead + Unpin,
-    output: impl AsyncWrite + Unpin,
-) -> Result<i32, ServerError> {
-    serve(futures::io::BufReader::new(input), output).await
 }

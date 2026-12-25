@@ -1,0 +1,53 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The end of a session: what `shutdown` still writes, and what the session's
+//! end stops.
+
+use gen_lsp_types::ShutdownRequest;
+use salsa::Database as _;
+use vlie_salsa::VlieDatabase;
+
+use super::ServerState;
+use crate::guard::Update;
+
+/// Ends the session's work with the session, because the process may go on to
+/// serve others: syncs and scans stop at their next check, and queries at
+/// their next cancellation point.
+impl Drop for ServerState {
+    fn drop(&mut self) {
+        self.window.cancel_progress();
+        if self.db.outstanding_snapshots() == 0 {
+            return;
+        }
+        self.before_db_mutation(Update::Reload);
+        let mut db = std::mem::replace(&mut self.db, VlieDatabase::new());
+        // Cancelling waits for the last snapshot to drop, which must not hold
+        // up the session's end. A thread that can't start leaves the queries
+        // to finish.
+        let cancelling = std::thread::Builder::new()
+            .name("vlie-lsp-cancel".to_owned())
+            .spawn(move || db.trigger_cancellation());
+        if let Err(e) = cancelling {
+            tracing::debug!("the session's queries weren't cancelled: {e}");
+        }
+    }
+}
+
+impl ServerState {
+    pub(super) fn flush_workspace_stores(
+        &mut self,
+    ) -> impl Future<Output = Result<(), async_lsp::ResponseError>> + Send + 'static + use<> {
+        self.shutting_down = true;
+        self.classpath_prefetch.cancel();
+        crate::executor::run_on_snapshot::<ShutdownRequest, _, _, _>(
+            self,
+            |state| {
+                let write = crate::usages::IndexWrite::new(state);
+                move |db: &VlieDatabase| write.persist(db)
+            },
+            crate::executor::Reruns::AFTER_MEMBERSHIP,
+            None,
+        )
+    }
+}

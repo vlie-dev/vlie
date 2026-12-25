@@ -197,9 +197,9 @@ parses nothing.
   type-name index can serve a warm workspace without loading item trees.
 - **Explicit sweep (`gc_sweep`)**: Both `vlie check`
   (`crates/vlied/src/lib.rs`, after shared workspace warmup) and
-  `vlie-lsp` (`crates/vlie-lsp/src/server.rs`, after installing the
-  classpath) call `db.gc_sweep` (`trigger_lru_eviction`) so closed files
-  keep their `ItemTree` and release transient diet/expanded CSTs
+  `vlie-lsp` (`crates/vlie-lsp/src/server/indexing.rs`, after installing
+  the classpath) call `db.gc_sweep` (`trigger_lru_eviction`) so closed
+  files keep their `ItemTree` and release transient diet/expanded CSTs
   (`REQ-9897`).
 - **Global queries and memory budget**: Global declaration and index
   queries are never evicted (`REQ-1061`) because evicting them would

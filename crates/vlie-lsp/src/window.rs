@@ -125,6 +125,13 @@ pub struct TelemetryEvent {
 }
 
 impl Window {
+    /// Cancel the work of every progress, as the client could.
+    pub(crate) fn cancel_progress(&self) {
+        for cancelled in self.progress.values() {
+            cancelled.store(true, Ordering::SeqCst);
+        }
+    }
+
     /// The trace level, telemetry choice and progress support the client
     /// gave at `initialize`.
     pub fn configure(

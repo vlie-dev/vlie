@@ -662,7 +662,7 @@ fn check_fix_work(root: &Path, format: &str) -> (String, usize) {
     let stdlib = platform.path().join("kotlin-stdlib.jar");
     write_jar(&jdk.join("lib/rt.jar"), 1);
     write_jar(&stdlib, 1);
-    let output = Command::new(crate::vlie_bin())
+    let output = crate::vlie_command()
         .args([
             "check",
             "--no-sync",

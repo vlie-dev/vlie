@@ -4,7 +4,7 @@ name: Corpus (Java)
 # projects + 5 OpenJDK LTS trees) via the shared reusable corpus workflow:
 # nightly on `main` when new commits have landed since the previous nightly
 # run, plus manual `workflow_dispatch`. A run of the whole corpus also tests
-# local IPC on Linux, macOS, and Windows.
+# local IPC on Linux, macOS, and Windows, and the daemon on Windows.
 on:
   schedule:
     - cron: "0 3 * * *"
@@ -75,6 +75,26 @@ jobs:
       - run: cargo test --locked -p vlie-ipc
         env:
           RUSTFLAGS: "-D warnings"
+
+  # The test shards of `ci.yml` run these on Linux.
+  windows-daemon:
+    name: Daemon (windows-2025)
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true' && (inputs.projects || 'all') == 'all'
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # `vlie` runs the `vlied` beside it.
+      - run: cargo build --locked -p vlie -p vlied
+      - run: cargo test --locked -p vlied --test it
+      - run: |
+          cargo test --locked -p vlie --test it -- daemon:: engine:: lsp_process:: windows_engine::
 
   corpus:
     needs: [gate]

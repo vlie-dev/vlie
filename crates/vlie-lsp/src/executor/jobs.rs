@@ -157,7 +157,7 @@ pub(crate) fn spawn_disk_job<E, W, F>(
         }
     };
     let client = state.client.clone();
-    runtime.spawn_blocking(move || {
+    runtime.spawn_blocking(vlie_common::context::carry(move || {
         let value = match run_job(work) {
             Run::Done(value) => value,
             Run::Panicked(message) => {
@@ -178,7 +178,7 @@ pub(crate) fn spawn_disk_job<E, W, F>(
             generation,
             value,
         });
-    });
+    }));
 }
 
 /// Run a disk job's `work`, catching its cancellation and its panic.

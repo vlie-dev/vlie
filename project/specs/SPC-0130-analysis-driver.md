@@ -325,9 +325,10 @@ between forcing and collection:
   is a task (a body, or a body-less file), so a single file can still
   use multiple workers to force its bodies. Larger parallel passes build
   an owned Rayon pool of `min(jobs.threads(), items.len())` workers
-  named `vlie-analysis-{i}` with the analysis stack size (`REQ-7385`,
-  `REQ-7396`, `REQ-3208`). If pool construction fails the driver logs a
-  warning and runs serially.
+  named `vlie-analysis-{i}` with the analysis stack size and the
+  caller's context (`vlie_common::context`), which decides whose log
+  their events go to (`REQ-7385`, `REQ-7396`, `REQ-3208`). If pool
+  construction fails the driver logs a warning and runs serially.
 - **Handle cloning**: The parent thread clones `threads` database
   handles before entering `pool.in_place_scope` and moves one owned
   handle into each worker, avoiding any `&D: Send` (`D: Sync`)
@@ -355,11 +356,11 @@ between forcing and collection:
   `REQ-3121`)**: Classpath archive prefetch
   (`vlie_stubs::prefetch_archives` in `crates/vlied/src/lib.rs` for
   `vlie check`, and `Prefetch::replace` in
-  `crates/vlie-lsp/src/server.rs` for the language server) runs on its
-  own bounded I/O pool (`vlie-prefetch-{i}`, at most `min(4, jobs)`
-  threads) rather than inside the CPU analysis pool so blocking disk and
-  archive I/O never stalls CPU workers. Together, a `vlie check` run
-  creates at most `jobs` CPU-bound analysis threads
+  `crates/vlie-lsp/src/server/indexing.rs` for the language server) runs
+  on its own bounded I/O pool (`vlie-prefetch-{i}`, at most
+  `min(4, jobs)` threads) rather than inside the CPU analysis pool so
+  blocking disk and archive I/O never stalls CPU workers. Together, a
+  `vlie check` run creates at most `jobs` CPU-bound analysis threads
   (`vlie-analysis-{i}`) plus at most `min(4, jobs)` separate I/O
   prefetch threads (`SPC-0740`). A new archive list is handed to the
   workers already alive, so reloads never add threads beyond the cap.

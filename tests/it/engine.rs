@@ -41,13 +41,28 @@ fn build_id() -> String {
     stdout_of(engine)
 }
 
+/// Copies the executable `from` to `to`, ready to run.
+///
+/// On Unix another process writes the copy. A process that another test's
+/// thread starts holds this one's open files until it runs its program, and an
+/// executable that is still open for writing can't run (`ETXTBSY`).
+fn copy_executable(from: &Path, to: &Path) {
+    #[cfg(unix)]
+    {
+        let copied = Command::new("cp").arg(from).arg(to).output().unwrap();
+        assert!(copied.status.success(), "{copied:?}");
+    }
+    #[cfg(windows)]
+    std::fs::copy(from, to).unwrap();
+}
+
 /// A copy of `vlie` alone in a directory of its own.
 fn lone_client() -> (tempfile::TempDir, PathBuf) {
     let dir = tempfile::tempdir().unwrap();
     let client = dir
         .path()
         .join(format!("vlie{}", std::env::consts::EXE_SUFFIX));
-    std::fs::copy(crate::vlie_bin(), &client).unwrap();
+    copy_executable(crate::vlie_bin().as_ref(), &client);
     (dir, client)
 }
 
@@ -61,6 +76,11 @@ fn searched(client: &Path) -> PathBuf {
 
 /// Builds [`FAKE_ENGINE`] beside `client`, answering `--build-id` with
 /// `answer`.
+///
+/// `rustc` runs in the client's directory. In the repository, `rustup` would
+/// read `rust-toolchain.toml` and install the toolchain it names where only
+/// another one is present, as on a CI test shard, and tests that install it at
+/// the same time break each other's download.
 fn fake_engine(client: &Path, answer: &str) -> PathBuf {
     let dir = client.parent().unwrap();
     let source = dir.join("fake.rs");
@@ -72,6 +92,7 @@ fn fake_engine(client: &Path, answer: &str) -> PathBuf {
         .args(["--edition", "2024", "-o"])
         .arg(&engine)
         .arg(&source)
+        .current_dir(dir)
         .output()
         .expect("rustc runs");
     assert!(built.status.success(), "{built:?}");
@@ -94,7 +115,7 @@ fn assert_broken(output: &Output, reason: &str) {
 fn the_pair_shares_a_build_id_and_version_reports_it() {
     let build_id = build_id();
 
-    let mut version = Command::new(crate::vlie_bin());
+    let mut version = crate::vlie_command();
     version.args(["version", "--json"]);
     let version: serde_json::Value = serde_json::from_str(&stdout_of(version)).unwrap();
 
@@ -105,7 +126,7 @@ fn the_pair_shares_a_build_id_and_version_reports_it() {
 fn a_lone_client_reports_the_path_it_searched_and_still_answers_for_itself() {
     let (dir, client) = lone_client();
 
-    let output = Command::new(&client)
+    let output = crate::without_daemon(&client)
         .arg("check")
         .arg(dir.path())
         .output()
@@ -117,7 +138,7 @@ fn a_lone_client_reports_the_path_it_searched_and_still_answers_for_itself() {
     );
 
     for args in [&["version"][..], &["--help"]] {
-        let output = Command::new(&client).args(args).output().unwrap();
+        let output = crate::without_daemon(&client).args(args).output().unwrap();
         assert!(output.status.success(), "{args:?}: {output:?}");
     }
 }
@@ -127,7 +148,7 @@ fn a_sibling_of_another_build_is_never_run() {
     let (dir, client) = lone_client();
     fake_engine(&client, "0.0.0+other.debug.store1");
 
-    let output = Command::new(&client)
+    let output = crate::without_daemon(&client)
         .arg("check")
         .current_dir(dir.path())
         .output()
@@ -150,9 +171,9 @@ fn a_sibling_of_another_build_is_never_run() {
 fn an_engine_replaced_after_the_probe_is_told_the_clients_build() {
     let (dir, client) = lone_client();
     let engine = fake_engine(&client, &build_id());
-    std::fs::copy(&engine, dir.path().join("replacement")).unwrap();
+    copy_executable(&engine, &dir.path().join("replacement"));
 
-    let output = Command::new(&client)
+    let output = crate::without_daemon(&client)
         .arg("check")
         .current_dir(dir.path())
         .output()
@@ -166,4 +187,43 @@ fn an_engine_replaced_after_the_probe_is_told_the_clients_build() {
     let stated = format!("--client-build-id={}", build_id());
     assert!(args.contains(&stated.as_str()), "{ran}");
     assert_eq!(args.last(), Some(&"check"), "{ran}");
+}
+
+/// REQ-0768: a daemon that already runs vouches for its own engine only. The
+/// engine beside the client is still checked before any call, and one of the
+/// right build is the one the daemon runs for that client.
+#[test]
+fn a_running_daemon_runs_the_engine_beside_its_client_and_only_of_its_build() {
+    let home = crate::daemon::Home::new();
+    let workspace = tempfile::tempdir().unwrap();
+    let check = |client: &Path| {
+        home.configured(client)
+            .arg("check")
+            .current_dir(workspace.path())
+            .output()
+            .unwrap()
+    };
+    assert!(check(Path::new(&crate::vlie_bin())).status.success());
+    assert_eq!(home.answered(), 1, "{}", home.log());
+
+    let (dir, client) = lone_client();
+    fake_engine(&client, "0.0.0+other.debug.store1");
+    assert_broken(
+        &check(&client),
+        &format!(
+            "the engine at {} is build 0.0.0+other.debug.store1, and vlie is build {}",
+            searched(&client).display(),
+            build_id()
+        ),
+    );
+    assert!(!dir.path().join("ran").exists());
+    assert_eq!(home.answered(), 1, "{}", home.log());
+
+    std::fs::write(dir.path().join("answer"), build_id()).unwrap();
+    let output = check(&client);
+    assert!(output.status.success(), "{output:?}");
+    let ran = std::fs::read_to_string(dir.path().join("ran")).unwrap();
+    assert!(ran.starts_with("--oneshot\n"), "{ran}");
+    assert_eq!(home.answered(), 2, "{}", home.log());
+    home.only_daemon();
 }

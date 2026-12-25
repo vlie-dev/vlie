@@ -2,13 +2,16 @@
 //! `REQ-0757`, `REQ-0758`, `REQ-0669`) and pre-answer build-file staleness
 //! auto-sync (`REQ-0678`).
 
+#[cfg(unix)]
 use std::fs;
 use std::path::Path;
 use std::process::Command;
 
+#[cfg(unix)]
 const GRADLE_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Gradle build won't run; \
                               run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
 
+#[cfg(unix)]
 const MAVEN_REFUSAL: &str = "vlie: this workspace isn't trusted, so its Maven build won't run; \
                              run 'vlie sync --trust' to trust it, or pass '--no-sync' to use the last synced model";
 

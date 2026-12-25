@@ -16,10 +16,11 @@ entry = "target/dist/vlie"
 
 # The decoded library stubs and the extracted library sources go under the
 # run's state, not the user's cache, which other Vlie processes on the machine
-# share (REQ-3986); both are read from `$XDG_CACHE_HOME/vlie`.
+# share (REQ-3986); both are read from `$XDG_CACHE_HOME/vlie`. The server runs
+# in the measured process, not in a daemon.
 [launch]
 args = ["{entry}", "lsp"]
-env = { XDG_CACHE_HOME = "{state}/cache" }
+env = { XDG_CACHE_HOME = "{state}/cache", VLIE_NO_DAEMON = "1" }
 
 [transport]
 kind = "stdio"
@@ -40,7 +41,7 @@ paths = ["{state}/cache", "{project}/.vlie/cache"]
 
 [import]
 kind = "model"
-command = ["{install}/target/dist/vlie", "sync", "--project-dir", "{project}"]
+command = ["{install}/target/dist/vlie", "--no-daemon", "sync", "--project-dir", "{project}"]
 
 # Indexing is the work-done progress `crates/vlie-lsp/src/server.rs` starts
 # after `initialized`, titled `Indexing` and ended with `Indexed <n> files`.

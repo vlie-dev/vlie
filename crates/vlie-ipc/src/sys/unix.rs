@@ -17,25 +17,45 @@ pub(crate) type Stream = UnixStream;
 #[derive(Debug)]
 pub(crate) struct Address {
     path: PathBuf,
+    run_dir: PathBuf,
     uid: u32,
 }
 
 impl LocalAddress for Address {
-    fn new(build: &str) -> io::Result<Self> {
-        let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-        Self::with_directories(build, runtime.as_deref(), &std::env::temp_dir())
+    fn new(name: &str) -> io::Result<Self> {
+        let uid = geteuid().as_raw();
+        let (parent, directory) = platform_directory(uid);
+        Self::in_run_dir(name, &parent, &directory, uid)
     }
 
-    fn bind(&self) -> io::Result<Listener> {
-        let directory = self.directory()?;
-        match DirBuilder::new().mode(0o700).create(directory) {
-            Ok(()) => fs::set_permissions(directory, fs::Permissions::from_mode(0o700))?,
+    fn in_directory(name: &str, parent: &Path) -> io::Result<Self> {
+        Self::in_run_dir(name, parent, "vlie", geteuid().as_raw())
+    }
+
+    fn run_dir(&self) -> &Path {
+        &self.run_dir
+    }
+
+    fn create_run_dir(&self) -> io::Result<()> {
+        match DirBuilder::new().mode(0o700).create(&self.run_dir) {
+            Ok(()) => fs::set_permissions(&self.run_dir, fs::Permissions::from_mode(0o700))?,
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
-        self.validate_directory()?;
+        self.validate_directory()
+    }
+
+    fn file(&self, extension: &str) -> PathBuf {
+        self.path.with_extension(extension)
+    }
+
+    fn bind(&self) -> io::Result<Listener> {
+        self.create_run_dir()?;
+        let socket = UnixListener::bind(&self.path)?;
         Ok(Listener {
-            socket: UnixListener::bind(&self.path)?,
+            socket,
+            identity: identity(&self.path)?,
+            path: self.path.clone(),
             uid: self.uid,
         })
     }
@@ -88,48 +108,29 @@ impl Address {
         UnixStream::connect(&self.path).await
     }
 
-    fn with_directories(build: &str, runtime: Option<&Path>, temp: &Path) -> io::Result<Self> {
-        let uid = geteuid().as_raw();
-        let fallback = format!("vlie-{uid}");
-        let candidates = runtime.into_iter().map(|parent| (parent, "vlie")).chain([
-            (temp, fallback.as_str()),
-            (Path::new("/tmp"), fallback.as_str()),
-        ]);
-        for (parent, directory) in candidates {
-            if !parent.is_absolute() {
-                continue;
-            }
-            let parent = match parent.canonicalize() {
-                Ok(parent) => parent,
-                Err(error) if error.kind() == ErrorKind::NotFound => continue,
-                Err(error) => return Err(error),
-            };
-            let path = parent.join(directory).join(format!("vlied-{build}.sock"));
-            // Reserve the trailing NUL in sockaddr_un::sun_path on both systems.
-            let capacity = if cfg!(target_os = "macos") { 104 } else { 108 };
-            if path.as_os_str().len() < capacity {
-                validate_ancestors(&parent, uid)?;
-                return Ok(Self { path, uid });
-            }
+    /// The address whose run directory is `directory` in `parent`.
+    fn in_run_dir(build: &str, parent: &Path, directory: &str, uid: u32) -> io::Result<Self> {
+        let parent = parent.canonicalize()?;
+        let run_dir = parent.join(directory);
+        let path = run_dir.join(format!("vlied-{build}.sock"));
+        // Reserve the trailing NUL in sockaddr_un::sun_path on both systems.
+        let capacity = if cfg!(target_os = "macos") { 104 } else { 108 };
+        if path.as_os_str().len() >= capacity {
+            return Err(io::Error::new(
+                ErrorKind::InvalidInput,
+                format!("{} is too long for a socket", path.display()),
+            ));
         }
-        Err(io::Error::new(
-            ErrorKind::InvalidInput,
-            "no short IPC runtime path",
-        ))
+        validate_ancestors(&parent, uid)?;
+        Ok(Self { path, run_dir, uid })
     }
 
     pub(crate) fn path(&self) -> &Path {
         &self.path
     }
 
-    fn directory(&self) -> io::Result<&Path> {
-        self.path
-            .parent()
-            .ok_or_else(|| io::Error::new(ErrorKind::InvalidInput, "missing IPC directory"))
-    }
-
     fn validate_directory(&self) -> io::Result<()> {
-        let metadata = fs::symlink_metadata(self.directory()?)?;
+        let metadata = fs::symlink_metadata(&self.run_dir)?;
         if metadata.is_dir() && metadata.uid() == self.uid && metadata.mode() & 0o7777 == 0o700 {
             return Ok(());
         }
@@ -138,6 +139,21 @@ impl Address {
             "IPC directory must be user-owned with mode 0700",
         ))
     }
+}
+
+/// Where the user's run directory is, and its name there. Environment variables such as
+/// `XDG_RUNTIME_DIR` and `TMPDIR` play no part, because a service, a remote shell and a terminal
+/// of one user often differ in them and must still find one daemon.
+fn platform_directory(uid: u32) -> (PathBuf, String) {
+    // What `XDG_RUNTIME_DIR` names in a login session, where the system keeps one.
+    #[cfg(target_os = "linux")]
+    {
+        let login = PathBuf::from(format!("/run/user/{uid}"));
+        if fs::symlink_metadata(&login).is_ok_and(|found| found.is_dir() && found.uid() == uid) {
+            return (login, "vlie".to_owned());
+        }
+    }
+    (PathBuf::from("/tmp"), format!("vlie-{uid}"))
 }
 
 fn validate_ancestors(parent: &Path, uid: u32) -> io::Result<()> {
@@ -156,8 +172,17 @@ fn validate_ancestors(parent: &Path, uid: u32) -> io::Result<()> {
     Ok(())
 }
 
+/// The device and inode of the socket at `path`.
+fn identity(path: &Path) -> io::Result<(u64, u64)> {
+    let metadata = fs::symlink_metadata(path)?;
+    Ok((metadata.dev(), metadata.ino()))
+}
+
 pub(crate) struct Listener {
     socket: UnixListener,
+    path: PathBuf,
+    /// Which file the listener created at `path`.
+    identity: (u64, u64),
     uid: u32,
 }
 
@@ -166,6 +191,15 @@ impl LocalListener for Listener {
         let (stream, _) = self.socket.accept().await?;
         verify_uid(&stream, self.uid).map_err(Error::Peer)?;
         Ok(stream)
+    }
+
+    fn close(self) -> io::Result<()> {
+        // The path goes first, so a client finds either this listener or none.
+        match identity(&self.path) {
+            Ok(found) if found == self.identity => fs::remove_file(&self.path),
+            Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+            _ => Ok(()),
+        }
     }
 }
 
@@ -197,7 +231,7 @@ mod tests {
     #[tokio::test]
     async fn rejected_peer_gets_no_answer() {
         let temp = runtime_parent();
-        let address = Address::with_directories("reject", None, temp.path()).unwrap();
+        let address = Address::in_directory("reject", temp.path()).unwrap();
         let mut listener = address.bind().unwrap();
         listener.uid ^= 1;
         let mut client = UnixStream::connect(address.path()).await.unwrap();
@@ -213,9 +247,8 @@ mod tests {
         let temp = runtime_parent();
         #[cfg(target_os = "linux")]
         fs::set_permissions(temp.path(), fs::Permissions::from_mode(0o2700)).unwrap();
-        let address =
-            Address::with_directories("private", Some(temp.path()), Path::new("/tmp")).unwrap();
-        let directory = address.directory().unwrap();
+        let address = Address::in_directory("private", temp.path()).unwrap();
+        let directory = address.run_dir();
         assert_eq!(directory.file_name().unwrap(), "vlie");
         let listener = address.bind().unwrap();
         assert_eq!(fs::metadata(directory).unwrap().mode() & 0o7777, 0o700);
@@ -241,7 +274,7 @@ mod tests {
         fs::create_dir_all(&runtime).unwrap();
         fs::set_permissions(&runtime, fs::Permissions::from_mode(0o700)).unwrap();
         fs::set_permissions(&writable, fs::Permissions::from_mode(0o777)).unwrap();
-        let error = Address::with_directories("reject", Some(&runtime), temp.path()).unwrap_err();
+        let error = Address::in_directory("reject", &runtime).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::PermissionDenied);
     }
 
@@ -249,7 +282,7 @@ mod tests {
     #[tokio::test]
     async fn full_backlog_is_live_and_connect_retries() {
         let temp = runtime_parent();
-        let address = Address::with_directories("backlog", None, temp.path()).unwrap();
+        let address = Address::in_directory("backlog", temp.path()).unwrap();
         let listener = address.bind().unwrap();
         // On Linux a backlog of zero leaves one pending connection slot.
         rustix::net::listen(&listener.socket, 0).unwrap();
@@ -269,18 +302,11 @@ mod tests {
     }
 
     #[test]
-    fn oversized_runtime_paths_fall_back_to_short_socket_path() {
+    fn a_directory_too_long_for_a_socket_is_refused() {
         let temp = runtime_parent();
         let long = temp.path().join("a".repeat(110));
         fs::create_dir(&long).unwrap();
-        let address = Address::with_directories("short", Some(&long), &long).unwrap();
-        assert_eq!(
-            address.path(),
-            Path::new("/tmp")
-                .canonicalize()
-                .unwrap()
-                .join(format!("vlie-{}", geteuid().as_raw()))
-                .join("vlied-short.sock")
-        );
+        let error = Address::in_directory("short", &long).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::InvalidInput);
     }
 }

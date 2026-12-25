@@ -490,10 +490,12 @@ Three manual `workflow_dispatch` workflows — `check-corpus.yml`
    `fixed errors`, `clean`, linking added/fixed entries directly to
    GitHub blob lines at the pinned commit.
 
-`check-corpus.yml` also has a `local-ipc` job, which runs
-`cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows when the
-run covers `all` projects. It is not in `ci.yml`, whose jobs run on
-Linux only.
+`check-corpus.yml` also has two jobs that run when the run covers `all`
+projects. `local-ipc` runs `cargo test --locked -p vlie-ipc` on Linux,
+macOS, and Windows. `windows-daemon` builds `vlie` and `vlied` on
+Windows and runs the integration tests of `vlied` and the daemon,
+engine, and language server process tests of `vlie`. They are not in
+`ci.yml`, whose jobs run on Linux only.
 
 ### Closed disagreements
 

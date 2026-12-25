@@ -35,6 +35,11 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 - Completion offers override stubs in Java and Kotlin class bodies, and
   named arguments in Kotlin calls.
+- `vlie check`, `fmt`, `sync`, `trust` and `lsp` run in a background
+  `vlied`, started on first use and gone after ten minutes without a
+  client. Set `[daemon] idle_timeout_secs` in
+  `~/.config/vlie/config.toml` to change the time, or pass `--no-daemon`
+  (`VLIE_NO_DAEMON=1`) to do without it.
 - Vim integration: the `coc-vlie` extension for coc.nvim, published to
   npm with each release, and ALE linters for `vlie check` and
   `vlie lsp`.

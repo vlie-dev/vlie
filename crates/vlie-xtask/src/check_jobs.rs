@@ -181,6 +181,7 @@ fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<Run> {
         .arg("--jobs")
         .arg(jobs)
         .arg(project)
+        .env("VLIE_NO_DAEMON", "1")
         .output()
         .with_context(|| format!("running {} on {}", binary.display(), project.display()))?;
 

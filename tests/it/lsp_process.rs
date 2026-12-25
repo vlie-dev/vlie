@@ -1,11 +1,14 @@
-//! `vlie lsp` as an editor starts it: the real binary over pipes.
+//! `vlie lsp` as an editor starts it: the real binary over pipes, serving in
+//! its own engine process and in the daemon (`SPC-0755`).
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+
+use crate::daemon::{Home, LOG_FILTER};
 
 /// The `file:` URI of absolute `path`, with every byte a URI path can't
 /// carry percent-escaped. A Unix path is escaped byte for byte; on Windows the
@@ -52,6 +55,15 @@ const EXIT_BOUND: Duration = Duration::from_secs(5);
 /// machine, the start and its `initialize` included.
 const SESSION_BOUND: Duration = Duration::from_secs(60);
 
+/// Runs `test` with a `vlie` that serves without a daemon, and with one that
+/// serves in a daemon.
+fn with_and_without_daemon(test: impl Fn(&dyn Fn() -> Command)) {
+    test(&crate::vlie_command);
+    let home = Home::new();
+    test(&|| home.vlie());
+    assert!(home.answered() > 0, "{}", home.log());
+}
+
 /// A started `vlie lsp`, with the messages it writes read on a thread.
 struct Server {
     child: Child,
@@ -60,15 +72,9 @@ struct Server {
 }
 
 impl Server {
-    fn start() -> Server {
-        Server::start_with(&[])
-    }
-
-    /// [`Server::start`] with `env` set for the server's process.
-    fn start_with(env: &[(&str, &str)]) -> Server {
-        let mut child = crate::vlie_command()
+    fn start(vlie: &dyn Fn() -> Command) -> Server {
+        let mut child = vlie()
             .arg("lsp")
-            .envs(env.iter().copied())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -121,7 +127,7 @@ impl Server {
         self.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
     }
 
-    fn receive_until(&self, matches: impl Fn(&Value) -> bool) -> Value {
+    fn receive_until(&self, mut matches: impl FnMut(&Value) -> bool) -> Value {
         let deadline = Instant::now() + SESSION_BOUND;
         loop {
             let message = self
@@ -216,57 +222,59 @@ fn workspace() -> tempfile::TempDir {
 /// carries only framed protocol messages.
 #[test]
 fn the_log_goes_to_stderr_and_never_to_stdout() {
-    let workspace = workspace();
-    let root = file_uri(workspace.path());
-    let initialize = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "initialize",
-        "params": {"processId": null, "rootUri": root, "capabilities": {}}
-    })
-    .to_string();
-    let exit = json!({"jsonrpc": "2.0", "method": "exit"}).to_string();
-    let mut child = crate::vlie_command()
-        .arg("lsp")
-        .env("VLIE_LOG", "trace")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("vlie lsp starts");
-    let mut stdin = child.stdin.take().unwrap();
-    for body in [initialize, exit] {
-        write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-    }
-    stdin.flush().unwrap();
-    // Both pipes drain on threads, so a full one never stalls the server.
-    let drain = |mut pipe: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            pipe.read_to_end(&mut bytes).unwrap();
-            bytes
+    with_and_without_daemon(|vlie| {
+        let workspace = workspace();
+        let root = file_uri(workspace.path());
+        let initialize = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "initialize",
+            "params": {"processId": null, "rootUri": root, "capabilities": {}}
         })
-    };
-    let stdout = drain(Box::new(child.stdout.take().unwrap()));
-    let stderr = drain(Box::new(child.stderr.take().unwrap()));
-    wait_within(
-        &mut child,
-        SESSION_BOUND,
-        "the server still runs after exit,",
-    );
-    let stdout = stdout.join().unwrap();
-    let stderr = stderr.join().unwrap();
-    let stderr = String::from_utf8_lossy(&stderr);
-    // The transport logs each message it reads at `trace`.
-    assert!(stderr.contains("TRACE"), "the log is on stderr: {stderr}");
-    let mut stdout = BufReader::new(stdout.as_slice());
-    let mut messages = 0;
-    // Frames up to the end of stdout, so no stray byte sits between them.
-    while let Some(message) = read_message(&mut stdout)
-        .unwrap_or_else(|e| panic!("stdout holds more than framed messages: {e}"))
-    {
-        assert_eq!(message["jsonrpc"], "2.0", "{message}");
-        messages += 1;
-    }
-    assert!(messages > 0, "the initialize result is on stdout");
+        .to_string();
+        let exit = json!({"jsonrpc": "2.0", "method": "exit"}).to_string();
+        let mut child = vlie()
+            .arg("lsp")
+            .env("VLIE_LOG", "trace")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("vlie lsp starts");
+        let mut stdin = child.stdin.take().unwrap();
+        for body in [initialize, exit] {
+            write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+        }
+        stdin.flush().unwrap();
+        // Both pipes drain on threads, so a full one never stalls the server.
+        let drain = |mut pipe: Box<dyn Read + Send>| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                pipe.read_to_end(&mut bytes).unwrap();
+                bytes
+            })
+        };
+        let stdout = drain(Box::new(child.stdout.take().unwrap()));
+        let stderr = drain(Box::new(child.stderr.take().unwrap()));
+        wait_within(
+            &mut child,
+            SESSION_BOUND,
+            "the server still runs after exit,",
+        );
+        let stdout = stdout.join().unwrap();
+        let stderr = stderr.join().unwrap();
+        let stderr = String::from_utf8_lossy(&stderr);
+        // The transport logs each message it reads at `trace`.
+        assert!(stderr.contains("TRACE"), "the log is on stderr: {stderr}");
+        let mut stdout = BufReader::new(stdout.as_slice());
+        let mut messages = 0;
+        // Frames up to the end of stdout, so no stray byte sits between them.
+        while let Some(message) = read_message(&mut stdout)
+            .unwrap_or_else(|e| panic!("stdout holds more than framed messages: {e}"))
+        {
+            assert_eq!(message["jsonrpc"], "2.0", "{message}");
+            messages += 1;
+        }
+        assert!(messages > 0, "the initialize result is on stdout");
+    });
 }
 
 /// REQ-0932: with the trace off, a routine warning reaches the client once,
@@ -274,74 +282,77 @@ fn the_log_goes_to_stderr_and_never_to_stdout() {
 /// where the client would label it an error.
 #[test]
 fn a_routine_warning_is_sent_typed_and_kept_off_stderr() {
-    let workspace = workspace();
-    let root = file_uri(workspace.path());
-    let frames = [
-        json!({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"processId": null, "rootUri": root, "capabilities": {}}
-        }),
-        json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
-        json!({"jsonrpc": "2.0", "method": "vlie/unknownNotification", "params": {}}),
-        json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}),
-        json!({"jsonrpc": "2.0", "method": "exit"}),
-    ];
-    let mut child = crate::vlie_command()
-        .arg("lsp")
-        .env_remove("VLIE_LOG")
-        .env_remove("RUST_LOG")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("vlie lsp starts");
-    let mut stdin = child.stdin.take().unwrap();
-    for frame in frames {
-        let body = frame.to_string();
-        write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-    }
-    stdin.flush().unwrap();
-    let drain = |mut pipe: Box<dyn Read + Send>| {
-        std::thread::spawn(move || {
-            let mut bytes = Vec::new();
-            pipe.read_to_end(&mut bytes).unwrap();
-            bytes
-        })
-    };
-    let stdout = drain(Box::new(child.stdout.take().unwrap()));
-    let stderr = drain(Box::new(child.stderr.take().unwrap()));
-    wait_within(
-        &mut child,
-        SESSION_BOUND,
-        "the server still runs after exit,",
-    );
-    let stderr = String::from_utf8_lossy(&stderr.join().unwrap()).into_owned();
-    let stdout = stdout.join().unwrap();
-    let mut stdout = BufReader::new(stdout.as_slice());
-    let mut typed = Vec::new();
-    while let Some(message) = read_message(&mut stdout).unwrap() {
-        assert_ne!(message["method"], "$/logTrace", "{message}");
-        if message["method"] == "window/logMessage" {
-            typed.push(message);
+    with_and_without_daemon(|vlie| {
+        let workspace = workspace();
+        let root = file_uri(workspace.path());
+        let frames = [
+            json!({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"processId": null, "rootUri": root, "capabilities": {}}
+            }),
+            json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}),
+            json!({"jsonrpc": "2.0", "method": "vlie/unknownNotification", "params": {}}),
+            json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}),
+            json!({"jsonrpc": "2.0", "method": "exit"}),
+        ];
+        let mut child = vlie()
+            .arg("lsp")
+            .env("VLIE_LOG", LOG_FILTER)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("vlie lsp starts");
+        let mut stdin = child.stdin.take().unwrap();
+        for frame in frames {
+            let body = frame.to_string();
+            write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
         }
-    }
-    assert_eq!(typed.len(), 1, "{typed:?}");
-    assert_eq!(typed[0]["params"]["type"], 2, "{:?}", typed[0]);
-    assert!(
-        !stderr.contains("WARN"),
-        "a typed warning stays off stderr: {stderr}"
-    );
+        stdin.flush().unwrap();
+        let drain = |mut pipe: Box<dyn Read + Send>| {
+            std::thread::spawn(move || {
+                let mut bytes = Vec::new();
+                pipe.read_to_end(&mut bytes).unwrap();
+                bytes
+            })
+        };
+        let stdout = drain(Box::new(child.stdout.take().unwrap()));
+        let stderr = drain(Box::new(child.stderr.take().unwrap()));
+        wait_within(
+            &mut child,
+            SESSION_BOUND,
+            "the server still runs after exit,",
+        );
+        let stderr = String::from_utf8_lossy(&stderr.join().unwrap()).into_owned();
+        let stdout = stdout.join().unwrap();
+        let mut stdout = BufReader::new(stdout.as_slice());
+        let mut typed = Vec::new();
+        while let Some(message) = read_message(&mut stdout).unwrap() {
+            assert_ne!(message["method"], "$/logTrace", "{message}");
+            if message["method"] == "window/logMessage" {
+                typed.push(message);
+            }
+        }
+        assert_eq!(typed.len(), 1, "{typed:?}");
+        assert_eq!(typed[0]["params"]["type"], 2, "{:?}", typed[0]);
+        assert!(
+            !stderr.contains("WARN"),
+            "a typed warning stays off stderr: {stderr}"
+        );
+    });
 }
 
 /// REQ-8794, REQ-9959: the server exits with code 1 when its input closes
 /// without `exit`, as it does when the editor crashes.
 #[test]
 fn the_server_exits_when_its_input_closes() {
-    let workspace = workspace();
-    let mut server = Server::start();
-    server.initialize(workspace.path(), &Value::Null);
-    drop(server.stdin.take());
-    assert_eq!(server.exit_code(), 1);
+    with_and_without_daemon(|vlie| {
+        let workspace = workspace();
+        let mut server = Server::start(vlie);
+        server.initialize(workspace.path(), &Value::Null);
+        drop(server.stdin.take());
+        assert_eq!(server.exit_code(), 1);
+    });
 }
 
 /// REQ-8794, REQ-9959: the server exits with code 1 when the process
@@ -350,16 +361,18 @@ fn the_server_exits_when_its_input_closes() {
 #[cfg(unix)]
 #[test]
 fn the_server_exits_when_its_client_process_dies() {
-    let workspace = workspace();
-    let mut client = std::process::Command::new("sleep")
-        .arg("60")
-        .spawn()
-        .expect("a stand-in client process starts");
-    let mut server = Server::start();
-    server.initialize(workspace.path(), &json!(client.id()));
-    client.kill().unwrap();
-    client.wait().unwrap();
-    assert_eq!(server.exit_code(), 1);
+    with_and_without_daemon(|vlie| {
+        let workspace = workspace();
+        let mut client = Command::new("sleep")
+            .arg("60")
+            .spawn()
+            .expect("a stand-in client process starts");
+        let mut server = Server::start(vlie);
+        server.initialize(workspace.path(), &json!(client.id()));
+        client.kill().unwrap();
+        client.wait().unwrap();
+        assert_eq!(server.exit_code(), 1);
+    });
 }
 
 /// REQ-8385: under the filter `bench lsp` sets, the server traces what a
@@ -367,7 +380,11 @@ fn the_server_exits_when_its_client_process_dies() {
 #[test]
 fn a_full_token_answer_has_its_computation_time_traced() {
     let workspace = workspace();
-    let mut server = Server::start_with(&[("VLIE_LOG", "warn,vlie_lsp::semantic=debug")]);
+    let mut server = Server::start(&|| {
+        let mut vlie = crate::vlie_command();
+        vlie.env("VLIE_LOG", "warn,vlie_lsp::semantic=debug");
+        vlie
+    });
     server.initialize(workspace.path(), &Value::Null);
     let file = workspace.path().canonicalize().unwrap().join("A.java");
     let uri = file_uri(&file);
@@ -407,55 +424,298 @@ fn a_full_token_answer_has_its_computation_time_traced() {
 /// REQ-9899: the editor and batch checker share an environment.
 #[test]
 fn checking_during_an_editor_session_preserves_both_results() {
-    let dir = workspace();
-    let root = dir.path().canonicalize().unwrap();
-    std::fs::write(root.join("B.java"), "class B {").unwrap();
-    let check = || {
-        crate::vlie_command()
-            .arg("check")
-            .arg(&root)
-            .args(["--format", "json"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap()
-    };
-    let session = |concurrent: bool| {
-        let mut server = Server::start();
-        server.initialize(&root, &Value::Null);
-        server.receive_until(|message| {
-            message["method"] == "$/logTrace"
-                && message["params"]["message"]
-                    .as_str()
-                    .is_some_and(|text| text.starts_with("indexed"))
-        });
-        let batch = concurrent.then(check);
-        // Let the checker overlap the server's store writes. Request symbols
-        // after the usage counts land, since that input change can cancel a
-        // query in flight with ContentModified (REQ-9817).
+    with_and_without_daemon(|vlie| {
+        let dir = workspace();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("B.java"), "class B {").unwrap();
+        let check = || {
+            vlie()
+                .arg("check")
+                .arg(&root)
+                .args(["--format", "json"])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap()
+        };
+        let session = |concurrent: bool| {
+            let mut server = Server::start(vlie);
+            server.initialize(&root, &Value::Null);
+            server.receive_until(|message| {
+                message["method"] == "$/logTrace"
+                    && message["params"]["message"]
+                        .as_str()
+                        .is_some_and(|text| text.starts_with("indexed"))
+            });
+            let batch = concurrent.then(check);
+            // Let the checker overlap the server's store writes. Request symbols
+            // after the usage counts land, since that input change can cancel a
+            // query in flight with ContentModified (REQ-9817).
+            server.receive_until(|message| {
+                message["method"] == "$/logTrace"
+                    && message["params"]["message"] == "usage collection finished"
+            });
+            server.send(&json!({
+                "jsonrpc": "2.0", "id": 2, "method": "workspace/symbol", "params": {"query": "A"}
+            }));
+            let response = server.receive_until(|message| message["id"] == 2);
+            let symbols = response["result"].clone();
+            let report = batch.map(|child| child.wait_with_output().unwrap());
+            server.send(&json!({"jsonrpc":"2.0", "id":3, "method":"shutdown", "params":null}));
+            let shutdown = server.receive_until(|message| message["id"] == 3);
+            assert!(shutdown.get("error").is_none(), "{shutdown}");
+            server.send(&json!({"jsonrpc":"2.0", "method":"exit"}));
+            assert_eq!(server.exit_code(), 0);
+            assert_eq!(symbols[0]["name"], "A", "{response}");
+            (symbols, report)
+        };
+        let (symbols, report) = session(true);
+        let alone = check().wait_with_output().unwrap();
+        let report = report.unwrap();
+        assert_eq!(alone.status.code(), Some(1));
+        assert!(!alone.stdout.is_empty());
+        assert_eq!(report.status, alone.status);
+        assert_eq!(report.stdout, alone.stdout);
+        assert_eq!(symbols, session(false).0);
+    });
+}
+
+/// REQ-0761: two editors share the daemon's process and nothing of each
+/// other's session, whose end leaves the other's alone.
+#[test]
+fn two_sessions_of_one_daemon_are_apart() {
+    let home = Home::new();
+    let (one, other) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    std::fs::write(one.path().join("One.java"), "class One {}\n").unwrap();
+    std::fs::write(other.path().join("Other.java"), "class Other {}\n").unwrap();
+    let start = |workspace: &std::path::Path| {
+        let mut server = Server::start(&|| home.vlie());
+        server.initialize(workspace, &Value::Null);
         server.receive_until(|message| {
             message["method"] == "$/logTrace"
                 && message["params"]["message"] == "usage collection finished"
         });
-        server.send(&json!({
-            "jsonrpc": "2.0", "id": 2, "method": "workspace/symbol", "params": {"query": "A"}
-        }));
-        let response = server.receive_until(|message| message["id"] == 2);
-        let symbols = response["result"].clone();
-        let report = batch.map(|child| child.wait_with_output().unwrap());
-        server.send(&json!({"jsonrpc":"2.0", "id":3, "method":"shutdown", "params":null}));
-        let shutdown = server.receive_until(|message| message["id"] == 3);
-        assert!(shutdown.get("error").is_none(), "{shutdown}");
-        server.send(&json!({"jsonrpc":"2.0", "method":"exit"}));
-        assert_eq!(server.exit_code(), 0);
-        assert_eq!(symbols[0]["name"], "A", "{response}");
-        (symbols, report)
+        server
     };
-    let (symbols, report) = session(true);
-    let alone = check().wait_with_output().unwrap();
-    let report = report.unwrap();
-    assert_eq!(alone.status.code(), Some(1));
-    assert!(!alone.stdout.is_empty());
-    assert_eq!(report.status, alone.status);
-    assert_eq!(report.stdout, alone.stdout);
-    assert_eq!(symbols, session(false).0);
+    let names = |server: &mut Server, id: u32| {
+        server.send(&json!({
+            "jsonrpc": "2.0", "id": id, "method": "workspace/symbol", "params": {"query": "O"}
+        }));
+        let response = server.receive_until(|message| message["id"] == id);
+        let symbols = response["result"].as_array().unwrap();
+        let names = symbols
+            .iter()
+            .map(|symbol| symbol["name"].as_str().unwrap().to_owned());
+        names.collect::<Vec<_>>()
+    };
+    let (mut first, mut second) = (start(one.path()), start(other.path()));
+    assert_eq!(names(&mut first, 2), ["One"]);
+    assert_eq!(names(&mut second, 2), ["Other"]);
+    let workers = crate::daemon::process::children(home.only_daemon());
+    assert!(workers.is_empty(), "the daemon itself serves both");
+    drop(first.stdin.take());
+    assert_eq!(first.exit_code(), 1);
+    assert_eq!(names(&mut second, 3), ["Other"]);
+}
+
+/// How `home`'s daemon runs its sessions: in its own process, and in others.
+fn sessions(home: &Home) -> (usize, usize) {
+    let log = home.log();
+    let count = |by: &str| log.matches(&format!("{by} runs a lsp call")).count();
+    (count("this process"), count("a worker"))
+}
+
+/// REQ-0768: a session that would run otherwise in the daemon's process gets
+/// one that is started as its client asks: with another variable, whichever it
+/// is, with a path that is relative to the client's directory, or with another
+/// copy of the engine.
+#[test]
+fn a_session_the_daemon_cannot_stand_in_for_gets_its_own_process() {
+    let serve = |mut vlie: Command| {
+        let output = vlie.arg("lsp").stdin(Stdio::null()).output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+    };
+    let home = Home::new();
+    serve(home.vlie());
+    assert_eq!(sessions(&home), (1, 0), "{}", home.log());
+    for (variable, value) in [("SHLVL", "17"), ("VLIE_TEST_IMPORTED", "1")] {
+        let mut other = home.vlie();
+        other.env(variable, value);
+        serve(other);
+    }
+    assert_eq!(sessions(&home), (1, 2), "{}", home.log());
+
+    // The same build at another place, which can differ all the same.
+    let copy = tempfile::tempdir().unwrap();
+    let client = crate::vlie_bin();
+    for binary in [client.clone().into(), crate::vlied_beside(&client)] {
+        std::fs::copy(&binary, copy.path().join(binary.file_name().unwrap())).unwrap();
+    }
+    let name = std::path::Path::new(&client).file_name().unwrap();
+    serve(home.configured(copy.path().join(name)));
+    assert_eq!(sessions(&home), (1, 3), "{}", home.log());
+    home.only_daemon();
+
+    // Here the daemon has the variable too, but not the directory.
+    let home = Home::new();
+    for sessions_so_far in 1..=2 {
+        let mut relative = home.vlie();
+        relative.env("JAVA_HOME", "jdk");
+        serve(relative);
+        assert_eq!(sessions(&home), (0, sessions_so_far), "{}", home.log());
+    }
+}
+
+/// REQ-9954: an invalid log filter is reported to the client that set it, by
+/// the session that starts the daemon, by the next one in the same process,
+/// and by one in a process of its own.
+#[test]
+fn an_invalid_log_filter_is_reported_to_every_client_that_sets_it() {
+    let invalid = |home: &Home, in_the_daemon: bool| {
+        let mut child = home
+            .vlie()
+            .arg("lsp")
+            .env("VLIE_LOG", "[")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut stderr = BufReader::new(child.stderr.take().unwrap());
+        let mut said = String::new();
+        stderr.read_line(&mut said).unwrap();
+        let workers = crate::daemon::process::children(home.only_daemon());
+        assert_eq!(workers.is_empty(), in_the_daemon, "{workers:?}");
+        drop(child.stdin.take());
+        stderr.read_to_string(&mut said).unwrap();
+        child.wait().unwrap();
+        assert_eq!(said.matches("Ignoring the log filter").count(), 1, "{said}");
+    };
+    let home = Home::new();
+    invalid(&home, true);
+    invalid(&home, true);
+
+    let home = Home::new();
+    let mut plain = Server::start(&|| home.vlie());
+    plain.initialize(workspace().path(), &Value::Null);
+    invalid(&home, false);
+}
+
+/// A workspace that threads of its session warn of: it has a dependency that
+/// is no archive, and an extension that doesn't load once the workspace is
+/// trusted.
+fn faulty_workspace() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("broken.jar"), "no archive").unwrap();
+    let model = json!({
+        "version": 2, "build_system": "gradle",
+        "modules": [{
+            "id": ":app", "path": ".",
+            "source_roots": [{"path": "src", "kind": "source", "language": "java"}],
+            "dependencies": [{
+                "id": "g:broken:1", "group": "g", "artifact": "broken", "version": "1",
+                "path": root.join("broken.jar"), "scope": "compile"
+            }]
+        }]
+    });
+    let extension = root.join(".vlie/extensions/faulty");
+    std::fs::create_dir_all(&extension).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    std::fs::write(
+        extension.join("vlie-extension.toml"),
+        "[extension]\nid = \"faulty\"\nversion = \"0.1.0\"\napi = \">=1.0, <2.0\"\n\
+         kinds = [\"plugin\"]\n[plugin]\nentry = \"faulty.star\"\n[enable]\nalways = true\n",
+    )
+    .unwrap();
+    std::fs::write(extension.join("faulty.star"), "def (").unwrap();
+    std::fs::create_dir(root.join("src")).unwrap();
+    for name in ["A", "B", "C", "D"] {
+        let source = format!("import lib.Thing;\nclass {name} {{ Thing thing; }}\n");
+        std::fs::write(root.join(format!("src/{name}.java")), source).unwrap();
+    }
+    dir
+}
+
+/// REQ-9956: a warning raised by a thread that works for one of two editors
+/// reaches that editor alone, and each hears of a fault that both have, though
+/// the process reads the broken archive once for both.
+#[test]
+fn a_warning_of_a_worker_thread_reaches_its_own_editor_only() {
+    let home = Home::new();
+    let workspaces = [faulty_workspace(), faulty_workspace()];
+    let roots = workspaces
+        .each_ref()
+        .map(|dir| dir.path().canonicalize().unwrap());
+    // An untrusted workspace's extension is skipped, so it raises nothing.
+    for root in &roots {
+        let granted = home.vlie().args(["trust", "--grant"]).arg(root).output();
+        let granted = granted.unwrap();
+        assert!(granted.status.success(), "{granted:?}");
+    }
+    let mut servers = roots.each_ref().map(|root| {
+        let mut server = Server::start(&|| home.vlie());
+        server.initialize(root, &Value::Null);
+        server
+    });
+    assert_eq!(sessions(&home), (2, 0), "{}", home.log());
+    for (server, root) in servers.iter_mut().zip(&roots) {
+        let mut warnings = Vec::new();
+        let mut read_to = |server: &Server, end: &dyn Fn(&Value) -> bool| {
+            server.receive_until(|message| {
+                if message["method"] == "window/logMessage" {
+                    let text = message["params"]["message"].as_str().unwrap();
+                    warnings.push(text.to_owned());
+                }
+                end(message)
+            })
+        };
+        // A pull before the workspace is indexed is answered empty, and the
+        // usage counts are the last input change that can cancel one.
+        read_to(server, &|message| {
+            message["method"] == "$/logTrace"
+                && message["params"]["message"] == "usage collection finished"
+        });
+        // Analyzes every file, on several threads where there are any. What
+        // these raise is sent before the answer to the shutdown.
+        server.send(&json!({
+            "jsonrpc": "2.0", "id": 2, "method": "workspace/diagnostic",
+            "params": {"previousResultIds": []}
+        }));
+        let pulled = read_to(server, &|message| message["id"] == 2);
+        for name in ["A", "B", "C", "D"] {
+            let uri = file_uri(&root.join(format!("src/{name}.java")));
+            let items = pulled["result"]["items"].as_array().unwrap();
+            assert!(items.iter().any(|item| item["uri"] == uri), "{pulled}");
+        }
+        server.send(&json!({"jsonrpc": "2.0", "id": 3, "method": "shutdown"}));
+        read_to(server, &|message| message["id"] == 3);
+        // The workspace scan refuses the extension too, in other words.
+        warnings.retain(|warning| !warning.starts_with("extension refused"));
+        for start in ["failed to index ", "extension "] {
+            let raised: Vec<_> = warnings.iter().filter(|w| w.starts_with(start)).collect();
+            assert_eq!(raised.len(), 1, "{start}: {warnings:#?}");
+            let own = root.file_name().unwrap().to_str().unwrap();
+            assert!(raised[0].contains(own), "{warnings:#?}");
+        }
+    }
+    let log = home.log();
+    assert!(!log.contains("failed to index"), "{log}");
+}
+
+/// REQ-9954: a mistake in the environment is reported to the client that made
+/// it, whichever process serves it.
+#[test]
+fn an_invalid_stack_size_is_reported_to_the_client() {
+    with_and_without_daemon(|vlie| {
+        for _ in 0..2 {
+            let output = vlie()
+                .arg("lsp")
+                .env("VLIE_STACK_SIZE", "bogus")
+                .stdin(Stdio::null())
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(stderr.matches("VLIE_STACK_SIZE").count(), 1, "{stderr}");
+        }
+    });
 }

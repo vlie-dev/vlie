@@ -7,6 +7,7 @@
 
 mod build_id;
 mod check_cli;
+mod daemon;
 mod doctor_cli;
 mod engine;
 mod exit_codes;
@@ -47,9 +48,17 @@ thread_local! {
     static CACHE: tempfile::TempDir = tempfile::tempdir().expect("CLI test cache");
 }
 
-/// Launch the CLI with a cache scoped to the current test thread.
+/// Launch the CLI with a cache scoped to the current test thread and without
+/// a daemon, so a test neither shares one with the others nor leaves one
+/// behind. `daemon.rs` covers the runs through one.
 pub(crate) fn vlie_command() -> std::process::Command {
-    let mut command = std::process::Command::new(vlie_bin());
+    without_daemon(vlie_bin())
+}
+
+/// [`vlie_command`] for the client at `path`.
+pub(crate) fn without_daemon(path: impl AsRef<std::ffi::OsStr>) -> std::process::Command {
+    let mut command = std::process::Command::new(path);
+    command.env("VLIE_NO_DAEMON", "1");
     CACHE.with(|cache| {
         command.env("XDG_CACHE_HOME", cache.path());
     });

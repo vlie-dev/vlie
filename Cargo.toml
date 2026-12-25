@@ -146,10 +146,22 @@ path = "src/main.rs"
 workspace = true
 
 # The thin client depends on no engine crate (`REQ-6222`); the engine is
-# `crates/vlied`.
+# `crates/vlied`. `vlie-ipc` is the channel between the two.
 [dependencies]
 clap = { version = "4", features = ["derive"] }
+# The advisory file lock that lets one client at a time start a daemon.
+fd-lock = "4"
+postcard = { version = "1.2", default-features = false, features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
+tokio = { version = "1.54", features = ["macros", "net", "rt", "signal", "sync", "time"] }
+vlie-ipc = { path = "crates/vlie-ipc" }
+
+[target.'cfg(unix)'.dependencies]
+# The umask a call carries.
+rustix = { version = "1", features = ["fs", "process"] }
+# Ends the client by the signal that ended its call, without `unsafe`.
+signal-hook = { version = "0.4", default-features = false }
 
 [dev-dependencies]
 # The doctor test trusts a fixture workspace in a trust list of its own.
@@ -168,12 +180,14 @@ zip = { workspace = true }
 [target.'cfg(unix)'.dev-dependencies]
 libc = "0.2"
 
-# The watch smoke test sends the console's Ctrl+Break to the child.
+# The daemon and watch tests press Ctrl+C on a child's console, and look at the
+# processes a daemon runs.
 [target.'cfg(windows)'.dev-dependencies]
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_System_Console",
+    "Win32_System_Diagnostics_ToolHelp",
     "Win32_System_Threading",
 ] }
 

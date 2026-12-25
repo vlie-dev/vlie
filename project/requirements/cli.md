@@ -180,6 +180,8 @@ detailed flag documentation to each subcommand's `--help` output.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/daemon/parity.rs, tests/it/daemon/ends.rs,
+  tests/it/lsp_process.rs, src/client/relay.rs]
 
 For identical input file texts, a command MUST produce the same output
 and exit code whether answered by the `vlied` daemon or executed

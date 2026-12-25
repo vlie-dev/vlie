@@ -1671,7 +1671,7 @@ comments or literals unhighlighted.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/driver/unit.rs,
   crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/main.rs]
+  crates/vlie-lsp/src/delivery.rs, crates/vlied/src/logs.rs]
 
 When the analysis of one unit panics, the driver MUST report an
 internal-error diagnostic for the unit that panicked and keep every

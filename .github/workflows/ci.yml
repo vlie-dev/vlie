@@ -46,7 +46,7 @@ env:
 # fuzzing nightly and mise, which installs tools from `mise.toml`. Every job runs
 # on Ubuntu 24.04: a merge group that gets no macOS runner drops its PR and
 # restarts every group behind it. `check-corpus.yml` tests local IPC on Linux,
-# macOS, and Windows each night.
+# macOS, and Windows, and the daemon on Windows, each night.
 # Only `main` saves the Rust cache, so manual runs on feature branches cannot
 # evict the shared `main` cache entries.
 #

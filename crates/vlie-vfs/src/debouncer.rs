@@ -218,7 +218,7 @@ pub fn spawn_disk_batcher(
 ) -> io::Result<std::thread::JoinHandle<()>> {
     std::thread::Builder::new()
         .name("vlie-disk-batcher".to_owned())
-        .spawn(move || {
+        .spawn(vlie_common::context::carry(move || {
             let mut batch = debouncer.batch();
             loop {
                 let item = match batch.deadline() {
@@ -236,7 +236,7 @@ pub fn spawn_disk_batcher(
                     return;
                 }
             }
-        })
+        }))
 }
 
 #[cfg(test)]

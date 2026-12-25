@@ -22,6 +22,7 @@ serde_json = { workspace = true }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
+tokio-util = { version = "0.7", features = ["compat"] }
 tower = { version = "0.5", features = ["util"] }
 tracing = { workspace = true }
 vlie-analysis = { path = "../vlie-analysis" }
@@ -39,12 +40,8 @@ vlie-workspace = { path = "../vlie-workspace" }
 salsa = "0.28"
 tracing-subscriber = { workspace = true }
 
-[target.'cfg(not(unix))'.dependencies]
-tokio-util = { version = "0.7", features = ["compat"] }
-
 [dev-dependencies]
 smol_str = { workspace = true }
-tokio-util = { version = "0.7", features = ["compat"] }
 vlie-hir = { path = "../vlie-hir" }
 zip = { workspace = true }
 

@@ -91,7 +91,9 @@ fn server(binary: &Path) -> Result<()> {
         .arg("lsp")
         .current_dir(root)
         .env("XDG_CACHE_HOME", runtime.path())
-        .env("VLIE_JOBS", ANALYSIS_JOBS);
+        .env("VLIE_JOBS", ANALYSIS_JOBS)
+        // The budget is this process's, not a daemon's.
+        .env("VLIE_NO_DAEMON", "1");
     let mut client = Client::spawn(command, Some(&log), Box::new(lsp::reply_to))?;
     let measured = measure_server(&mut client, root).and_then(|within_budget| {
         // Shutdown can persist indexes across the whole workspace.

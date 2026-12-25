@@ -69,7 +69,7 @@ fn build_id_names_the_version_commit_profile_and_store_format() {
 }
 
 #[test]
-fn only_the_two_invocation_forms_run() {
+fn only_the_invocation_forms_run() {
     for args in [
         &[][..],
         &["check"],
@@ -77,6 +77,7 @@ fn only_the_two_invocation_forms_run() {
         &["--oneshot"],
         &["--oneshot", "--verbose"],
         &["--oneshot", "--client-build-id=x"],
+        &["--serve", "check"],
     ] {
         let output = vlied(args);
 
@@ -84,7 +85,7 @@ fn only_the_two_invocation_forms_run() {
         assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            "usage: vlied --oneshot <command> ... | vlied --build-id\n",
+            "usage: vlied --oneshot <command> ... | vlied --background | vlied --build-id\n",
             "{args:?}"
         );
     }
@@ -119,6 +120,62 @@ fn a_client_of_another_build_runs_nothing() {
     let output = init(&build_id());
     assert!(output.status.success(), "{output:?}");
     assert!(config.exists());
+}
+
+/// REQ-0768: a daemon of another build would listen where its client doesn't
+/// look, so none is started.
+#[test]
+fn a_client_of_another_build_starts_no_daemon() {
+    let run_dir = tempfile::tempdir().unwrap();
+    let output = Command::new(vlied_path())
+        .args(["--background", "--client-build-id=0.0.0+other.debug.store1"])
+        .env("VLIE_DAEMON_DIR", run_dir.path())
+        .output()
+        .expect("vlied runs");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("vlie is build 0.0.0+other.debug.store1"),
+        "{stderr}"
+    );
+    assert!(!run_dir.path().join("vlie").exists());
+}
+
+/// REQ-0761: a start of the daemon that asks for anything else is a usage
+/// error, and starts none.
+#[test]
+fn a_malformed_daemon_start_is_refused() {
+    let run_dir = tempfile::tempdir().unwrap();
+    let identity = format!("--client-build-id={}", build_id());
+    for extra in [
+        &["--bogus"][..],
+        &["check"],
+        &["--serve"],
+        &[&identity, "check"],
+        &["--stdout-terminal=true"],
+        &["--umask=nonsense"],
+    ] {
+        for form in ["--background", "--serve"] {
+            let output = Command::new(vlied_path())
+                .arg(form)
+                .args(extra)
+                .env("VLIE_DAEMON_DIR", run_dir.path())
+                .output()
+                .expect("vlied runs");
+            assert_eq!(
+                output.status.code(),
+                Some(2),
+                "{form} {extra:?}: {output:?}"
+            );
+            assert!(output.stdout.is_empty(), "{form} {extra:?}: {output:?}");
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(
+                stderr.contains("vlied --background"),
+                "{form} {extra:?}: {stderr}"
+            );
+        }
+    }
+    assert!(!run_dir.path().join("vlie").exists());
 }
 
 #[test]

@@ -50,8 +50,8 @@ reads. The required check is **CI**, and all of its jobs run on Linux.
 CodeQL code scanning is off: its analyses held the runners the merge
 queue needs. Scheduled corpus and compiler-oracle runs cover a broader
 set of source projects. The nightly Java corpus workflow also tests
-local IPC on Linux, macOS, and Windows. Use `workflow_dispatch` for a
-full main verification run before tagging.
+local IPC on Linux, macOS, and Windows, and the daemon on Windows. Use
+`workflow_dispatch` for a full main verification run before tagging.
 
 The nightly CI run and the manual run before a release also run the
 reference workspace memory gate in the release build profile and fuzz
