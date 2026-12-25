@@ -2,7 +2,6 @@
 //! `REQ-0757`, `REQ-0758`, `REQ-0669`) and pre-answer build-file staleness
 //! auto-sync (`REQ-0678`).
 
-#[cfg(unix)]
 use std::fs;
 use std::path::Path;
 use std::process::Command;
