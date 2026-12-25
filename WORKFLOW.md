@@ -48,11 +48,11 @@ changes theirs. Merge Queue runs the gate on the synthetic merge commit,
 including applicable dependency, grammar, and editor checks. It skips
 the Rust jobs for a change that no Rust test reads. The required check
 is **CI**, and all of its jobs run on Linux. `ci.yml` selects what a
-change can affect and calls one workflow per area: `repository.yml`,
-`build-and-test.yml`, `dependencies.yml`, `grammars.yml`, and
-`editors.yml`. CodeQL code scanning is off: its analyses held the
-runners the merge queue needs. Use `workflow_dispatch` of `ci.yml` for a
-full main verification run before tagging.
+change can affect and calls one workflow per area: `policies.yml`,
+`build-and-test.yml`, `grammars.yml`, and `editors.yml`. CodeQL code
+scanning is off: its analyses held the runners the merge queue needs.
+Use `workflow_dispatch` of `ci.yml` for a full main verification run
+before tagging.
 
 `nightly.yml` is the only scheduled workflow. When `main` has moved, it
 runs the full CI and everything the merge queue doesn't: the editors on
@@ -65,15 +65,15 @@ result.
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
 
-| Workflow           | What it checks                                     |
-| ------------------ | -------------------------------------------------- |
-| `corpus.yml`       | `vlie check` on the Java, Kotlin, or mixed corpus  |
-| `dependencies.yml` | Dependency policy and third-party notices          |
-| `editors.yml`      | Every editor integration, or the ones you name     |
-| `grammars.yml`     | The grammars and editing rules                     |
-| `lsp-budgets.yml`  | Language server latency and editing memory         |
-| `oracle.yml`       | Agreement with the compilers' own diagnostic tests |
-| `platforms.yml`    | Local IPC and the daemon on each operating system  |
+| Workflow          | What it checks                                     |
+| ----------------- | -------------------------------------------------- |
+| `corpus.yml`      | `vlie check` on the Java, Kotlin, or mixed corpus  |
+| `policies.yml`    | Contribution, static checks, and dependencies      |
+| `editors.yml`     | Every editor integration, or the ones you name     |
+| `grammars.yml`    | The grammars and editing rules                     |
+| `lsp-budgets.yml` | Language server latency and editing memory         |
+| `oracle.yml`      | Agreement with the compilers' own diagnostic tests |
+| `platforms.yml`   | Local IPC and the daemon on each operating system  |
 
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own.

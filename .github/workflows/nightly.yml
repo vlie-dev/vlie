@@ -45,9 +45,12 @@ jobs:
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
   # New advisories appear without new commits, so this part always runs.
-  dependencies:
-    name: Dependency policy
-    uses: ./.github/workflows/dependencies.yml
+  policies:
+    name: Policies
+    uses: ./.github/workflows/policies.yml
+    with:
+      repository: false
+      dependencies: true
 
   ci:
     name: CI
@@ -120,7 +123,7 @@ jobs:
     name: Summary
     needs:
       - gate
-      - dependencies
+      - policies
       - ci
       - editors
       - grammars

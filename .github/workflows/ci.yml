@@ -141,7 +141,7 @@ jobs:
                 if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then memory=false; fi
               fi
               if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
-              if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|dependencies)\.yml)$' <<< "$paths"; then deny=true; fi
+              if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|policies)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
               if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors|editor-vscode|release)\.yml)$' <<< "$paths"; then vscode=true; fi
               if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors|editor-(neovim|emacs|helix|sublime))\.yml)$' <<< "$paths"; then clients=true; fi
@@ -164,11 +164,14 @@ jobs:
           printf 'quick=%s\nrust=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\neditors=%s\n' \
             "$quick" "$rust" "$fuzz" "$memory" "$deny" "$grammars" "${editors# }" >> "$GITHUB_OUTPUT"
 
-  repository:
-    name: Repository
+  policies:
+    name: Policies
     needs: changes
     if: needs.changes.outputs.quick == 'true'
-    uses: ./.github/workflows/repository.yml
+    uses: ./.github/workflows/policies.yml
+    with:
+      repository: true
+      dependencies: ${{ needs.changes.outputs.deny == 'true' }}
 
   build-and-test:
     name: Build and test
@@ -178,12 +181,6 @@ jobs:
     with:
       memory: ${{ needs.changes.outputs.memory == 'true' }}
       fuzz: ${{ needs.changes.outputs.fuzz == 'true' }}
-
-  dependencies:
-    name: Dependency policy
-    needs: changes
-    if: needs.changes.outputs.deny == 'true'
-    uses: ./.github/workflows/dependencies.yml
 
   grammars:
     name: Grammars
@@ -206,9 +203,8 @@ jobs:
     name: CI
     needs:
       - changes
-      - repository
+      - policies
       - build-and-test
-      - dependencies
       - grammars
       - editors
     if: always()
@@ -220,14 +216,12 @@ jobs:
           NEEDS_JSON: ${{ toJSON(needs) }}
           QUICK: ${{ needs.changes.outputs.quick }}
           RUST: ${{ needs.changes.outputs.rust }}
-          DENY: ${{ needs.changes.outputs.deny }}
           GRAMMARS: ${{ needs.changes.outputs.grammars }}
           EDITORS: ${{ needs.changes.outputs.editors }}
         run: |
           expected=(changes)
-          if [ "$QUICK" = true ]; then expected+=(repository); fi
+          if [ "$QUICK" = true ]; then expected+=(policies); fi
           if [ "$RUST" = true ]; then expected+=(build-and-test); fi
-          if [ "$DENY" = true ]; then expected+=(dependencies); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
           if [ -n "$EDITORS" ]; then expected+=(editors); fi
           required=$(printf '%s\n' "${expected[@]}" | jq -R . | jq -s .)

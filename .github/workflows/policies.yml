@@ -1,9 +1,30 @@
-# Checks the repository itself: the pull request's title, body and commits, and
-# everything that needs no build of an analysis crate. `ci.yml` calls it.
-name: Repository
+# Checks what a change must respect besides the tests: the contribution rules,
+# the static checks of the repository, and the dependency policy. `ci.yml` calls
+# it, and `nightly.yml` calls it for the dependencies, whose advisories appear
+# without new commits.
+name: Policies
 
 on:
   workflow_call:
+    inputs:
+      repository:
+        description: "Check the contribution and the repository"
+        required: true
+        type: boolean
+      dependencies:
+        description: "Check the dependencies"
+        required: true
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: "Check the repository"
+        type: boolean
+        default: true
+      dependencies:
+        description: "Check the dependencies"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -16,8 +37,8 @@ env:
 
 jobs:
   contribution:
-    name: Contribution policy
-    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+    name: Contribution
+    if: inputs.repository && github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -32,6 +53,7 @@ jobs:
   # generator builds in seconds, so the job keeps no cache.
   static:
     name: Static checks
+    if: inputs.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The job installs only the tools it runs; without this, `mise run` would
@@ -77,3 +99,37 @@ jobs:
       - name: Check Markdown formatting
         if: ${{ !cancelled() && steps.markdown-tools.outcome == 'success' }}
         run: mise run fmt-md-check
+
+  # Runs `cargo deny`, as `mise run deny` does, and generates the third-party
+  # notices of every release target.
+  dependencies:
+    name: Dependencies
+    if: inputs.dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The job installs only cargo-deny and cargo-about; without this, `mise run` would first
+    # install every tool `mise.toml` lists.
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+      MISE_ACTIVATE_AGGRESSIVE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # cargo-deny reads the dependency graph through `cargo metadata`.
+      - run: rustup toolchain install
+      # The same task a contributor runs, with the cargo-deny `mise.toml` pins.
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install github:EmbarkStudios/cargo-deny github:EmbarkStudios/cargo-about
+      - run: mise run deny
+      - name: Generate third-party notices for each release target
+        run: |
+          set -euo pipefail
+          mise exec github:EmbarkStudios/cargo-about -- python3 tools/server-notices.py \
+            --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu \
+            --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl \
+            --target x86_64-apple-darwin --target aarch64-apple-darwin \
+            --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc > /dev/null
