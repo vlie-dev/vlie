@@ -496,8 +496,9 @@ before another call can use the database (`SPC-0755`).
   source (`Reruns`). Server-cancellable requests
   (`textDocument/diagnostic`, `workspace/diagnostic`, and
   `semanticTokens/*` when the client declares `serverCancelSupport`) use
-  `Reruns::NEVER` and answer `-32802 ServerCancelled` on any revision
-  cancellation (edit or internal change). Ordinary document requests use
+  `Reruns::NEVER` and answer `-32802 ServerCancelled`, with the retrigger
+  data of `SPC-0262`, on any revision cancellation (edit or internal
+  change). Ordinary document requests use
   `Reruns::AFTER_EDITS`: document edits rerun them on the new revision
   so an edit never fails them (`REQ-9818`, `REQ-9922`), while internal
   changes (project reload, configuration change, disk change, usage

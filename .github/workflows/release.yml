@@ -80,6 +80,10 @@ jobs:
               exit 1
             }
           done
+          grep -qx "return '$version'" editors/neovim/lua/vlie/version.lua || {
+            echo "::error::editors/neovim/lua/vlie/version.lua does not carry workspace version $version"
+            exit 1
+          }
           publish=false
           build_version=dev
           if [ "$EVENT" = "push" ]; then
@@ -119,7 +123,6 @@ jobs:
       version: ${{ needs.meta.outputs.version }}
       build_id: ${{ needs.meta.outputs.build_id }}
       measure: ${{ inputs.measure == true }}
-    secrets: inherit
 
   # The attestations name this file as their signer, and the installers and
   # `tools/verify-release.sh` accept no other, so these two jobs stay here. They
@@ -209,3 +212,4 @@ jobs:
       version: ${{ needs.meta.outputs.version }}
       artifact: ${{ needs.build.outputs.artifact }}
       verification: ${{ needs.verify.result }}
+    secrets: inherit

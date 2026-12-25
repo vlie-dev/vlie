@@ -175,12 +175,6 @@ jobs:
           MISE_GITHUB_TOKEN: ${{ github.token }}
       - run: mise exec node -- npm ci
         working-directory: editors/vscode
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: neovim/nvim-lspconfig
-          ref: cb33dea610b7eff240985be9f6fe219920e630ef
-          path: nvim-lspconfig
-          persist-credentials: false
       - name: Run acceptance scenario
         env:
           GH_TOKEN: ${{ github.token }}
@@ -192,5 +186,4 @@ jobs:
             gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/milestones?state=all&per_page=100" > "$RUNNER_TEMP/milestones.json"
             args+=(--milestones "$RUNNER_TEMP/milestones.json")
           fi
-          export VLIE_NVIM_LSPCONFIG="$GITHUB_WORKSPACE/nvim-lspconfig"
           mise exec java maven gradle node python neovim@0.11.5 -- python tools/acceptance/run.py dist "$VERSION" "${args[@]}"

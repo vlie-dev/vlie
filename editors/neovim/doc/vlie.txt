@@ -1,0 +1,68 @@
+*vlie.txt*  Java and Kotlin language support from Vlie.  Neovim 0.11+
+
+==============================================================================
+QUICK START                                                             *vlie*
+>lua
+    vim.lsp.enable('vlie')
+<
+The server is the first `vlie` with a sibling `vlied` among: `server.path`,
+`PATH`, and, with `server.download = true`, the release of the plugin's
+version, which must answer exactly that version. No nvim-lspconfig is needed. The plugin's README says how to install
+both from a release.
+
+==============================================================================
+OPTIONS                                                         *vlie-options*
+>lua
+    require('vlie').setup({
+      server = { path = nil, env = {}, download = false },
+      trusted = nil,
+      inlay_hints = true,
+      semantic_tokens = true,
+      code_lens = true,
+      treesitter = true,
+    })
+<
+Server settings go under `settings.vlie` of `vim.lsp.config('vlie', ...)`.
+
+==============================================================================
+COMMANDS                                                               *:Vlie*
+
+`:Vlie [info|sync|restart|trust|log|settings|syntax-tree|item-tree|metrics]`
+
+The tree and metrics views are offered when the server advertises them.
+A command acts on the server of the current buffer's workspace; a buffer
+without a file takes the only running server.
+
+==============================================================================
+TRUST                                                             *vlie-trust*
+
+A project sync runs the project's build. It is refused until the folder is
+trusted: `:Vlie trust`, `vlie trust --grant <dir>` or the `trusted` option.
+
+==============================================================================
+HEALTH                                                           *vlie-health*
+
+`:checkhealth vlie`
+
+==============================================================================
+HIGHLIGHTS                                                   *vlie-highlights*
+
+What the server's semantic tokens have beyond the LSP's is linked to standard
+groups. A color scheme or your own `:highlight` overrides the links.
+
+  @lsp.type.label        @label        a statement or Kotlin label
+  @lsp.mod.smartCast     Special       a use that a smart cast narrows
+  @lsp.mod.mutable       Underlined    a use of a `var` local
+
+Each also has its `@lsp.typemod.<type>.<modifier>` group.
+
+==============================================================================
+TREE-SITTER                                                  *vlie-treesitter*
+
+The pinned grammars are the languages `vlie_java` and `vlie_kotlin`. With
+nvim-treesitter: `:TSInstall vlie_java vlie_kotlin`, then restart Neovim.
+Java and Kotlin buffers are highlighted as soon as their parser is installed.
+With nvim-treesitter they are also indented by the plugin's queries.
+`treesitter = false` turns both off.
+
+ vim:tw=78:ts=8:ft=help:norl:

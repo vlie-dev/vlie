@@ -52,7 +52,11 @@ pub fn cancellation_error(method: &str, filter: &CapabilityFilter) -> ResponseEr
         _ => false,
     };
     if server_cancellable {
-        ResponseError::new(SERVER_CANCELLED, "a newer revision cancelled the request")
+        ResponseError::new_with_data(
+            SERVER_CANCELLED,
+            "a newer revision cancelled the request",
+            serde_json::json!({"retriggerRequest": true}),
+        )
     } else {
         ResponseError::new(
             ErrorCode::CONTENT_MODIFIED,
@@ -270,6 +274,15 @@ mod tests {
             cancellation_error("textDocument/hover", &filter).code,
             ErrorCode::CONTENT_MODIFIED
         );
+    }
+
+    /// REQ-9816: a server cancellation says to ask again. A client reads
+    /// `data.retriggerRequest`, and a `null` in place of `data` breaks
+    /// Neovim's diagnostic handler.
+    #[test]
+    fn a_server_cancellation_carries_its_retrigger_data() {
+        let error = cancellation_error("textDocument/diagnostic", &CapabilityFilter::new());
+        assert_eq!(error.data, Some(json!({"retriggerRequest": true})));
     }
 
     /// REQ-9816: semantic tokens are server-cancelled only for a client

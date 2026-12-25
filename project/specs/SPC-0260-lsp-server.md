@@ -688,7 +688,8 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
 - Server-cancellable requests (`textDocument/diagnostic`,
   `workspace/diagnostic`, and `semanticTokens/*` when the client
   declares `serverCancelSupport`) use `Reruns::NEVER` and answer
-  `-32802 ServerCancelled` on revision cancellation.
+  `-32802 ServerCancelled` on revision cancellation, with `data`
+  `{"retriggerRequest": true}` (`SPC-0262`).
 - All other document requests use `Reruns::AFTER_EDITS`: when a document
   edit cancels them (`internal_changes` unchanged), the executor
   requests a fresh snapshot from the main loop (`SnapshotWanted`) and

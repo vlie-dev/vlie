@@ -125,6 +125,7 @@ class Versions(unittest.TestCase):
             "editors/zed/Cargo.toml": '[package]\nname = "vlie-zed"\nversion = "0.0.1"\n',
             "editors/zed/Cargo.lock": '[[package]]\nname = "vlie-zed"\nversion = "0.0.1"\n',
             "editors/zed/extension.toml": 'version = "0.0.1"\n',
+            "editors/neovim/lua/vlie/version.lua": "return '0.0.1'\n",
         })
         full = "0.0.2-pre-alpha"
         with self.release_repo(["v0.0.1"], files) as root:
@@ -143,6 +144,8 @@ class Versions(unittest.TestCase):
             for name in ("Cargo.toml", "Cargo.lock", "editors/zed/Cargo.toml",
                          "editors/zed/Cargo.lock", "editors/zed/extension.toml"):
                 self.assertIn(f'version = "{full}"', (root / name).read_text(), name)
+            self.assertIn(f"return '{full}'",
+                          (root / "editors/neovim/lua/vlie/version.lua").read_text())
             self.assertIn(f"## [{full}]", (root / "CHANGELOG.md").read_text())
 
     def test_release_workflow_tag_check_allows_reruns_but_rejects_reuse(self):

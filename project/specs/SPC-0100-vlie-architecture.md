@@ -631,8 +631,9 @@ depends on (`gh`, `cargo-watch`, `flamegraph`, `cargo-machete`) track
 `checks` jobs of `.github/workflows/editor-vscode.yml` and
 `editor-vim.yml`, and the `plugins` job of the latter, repeat root
 `mise.toml`'s `node-version` (`26.14.0`) because those jobs run without
-`mise`; `editor-neovim.yml` pins Neovim 0.11.5 and nvim-lspconfig at
-commit `cb33dea610b7eff240985be9f6fe219920e630ef`; and
+`mise`; `editor-neovim.yml` pins Neovim 0.11.5 (its `checks` job also
+runs the `stable` and `nightly` releases, which move) plus the commits
+of nvim-cmp, cmp-nvim-lsp, blink.cmp and nvim-treesitter; and
 `.github/workflows/build-and-test.yml` downloads
 `kotlin-stdlib-2.4.20.jar` and its sources jar (each verified by SHA-256
 checksum) and pins `java@temurin-27.0.1.1+4` for the JDK 27 `jimage` 1.1

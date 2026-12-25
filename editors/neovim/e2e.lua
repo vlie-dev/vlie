@@ -2,25 +2,29 @@
 -- SPDX-License-Identifier: Apache-2.0
 
 local function run()
-  vim.opt.runtimepath:append(assert(vim.env.VLIE_NVIM_LSPCONFIG))
-  vim.opt.runtimepath:append(assert(vim.env.VLIE_NVIM_CLIENT))
+  local client_dir = assert(vim.env.VLIE_NVIM_CLIENT)
+  vim.opt.runtimepath:prepend(client_dir)
+  vim.opt.runtimepath:append(client_dir .. '/after')
   vim.cmd('runtime plugin/vlie.lua')
   vim.cmd('filetype on')
+  -- The test syncs itself; the offered first sync is declined.
+  vim.fn.confirm = function() return 2 end
   local sync_result
   local sync_tokens = {}
-  local function progress(err, value, context)
-    if value.value.kind == 'begin' and value.value.title:match('^Syncing ') then
-      sync_tokens[value.token] = true
-    elseif value.value.kind == 'end' and sync_tokens[value.token] then
-      sync_result = value.value.message
-    end
-    vim.lsp.handlers['$/progress'](err, value, context)
-  end
-  require('lspconfig').vlie.setup({
-    init_options = { trusted = true },
-    settings = { vlie = { captureBuildDiagnostics = false } },
-    handlers = { ['$/progress'] = progress },
+  vim.api.nvim_create_autocmd('LspProgress', {
+    callback = function(event)
+      local params = event.data.params
+      local value = params.value
+      if value.kind == 'begin' and value.title:match('^Syncing ') then
+        sync_tokens[params.token] = true
+      elseif value.kind == 'end' and sync_tokens[params.token] then
+        sync_result = value.message
+      end
+    end,
   })
+  require('vlie').setup({ trusted = true })
+  vim.lsp.config('vlie', { settings = { vlie = { captureBuildDiagnostics = false } } })
+  vim.lsp.enable('vlie')
   vim.cmd.edit(vim.fn.fnameescape(vim.env.VLIE_E2E_PROJECT .. '/src/main/java/example/App.java'))
   local buffer = vim.api.nvim_get_current_buf()
   assert(vim.wait(60000, function()
@@ -28,15 +32,20 @@ local function run()
     return #clients == 1 and clients[1].initialized
   end, 100), 'Vlie did not attach')
   local client = vim.lsp.get_clients({ bufnr = buffer, name = 'vlie' })[1]
-  local executable = vim.fn.fnamemodify(client.config.cmd[1], ':t'):lower()
-  assert((executable == 'vlie' or executable == 'vlie.exe') and client.config.cmd[2] == 'lsp', vim.inspect(client.config.cmd))
   if vim.env.VLIE_E2E_BINARY then
-    assert(vim.fn.exepath(client.config.cmd[1]) == vim.env.VLIE_E2E_BINARY, 'Unexpected release CLI')
+    local found = require('vlie.server').current
+    assert(vim.uv.fs_realpath(found.path) == vim.uv.fs_realpath(vim.env.VLIE_E2E_BINARY),
+      'Unexpected release CLI: ' .. found.path)
   end
   assert(vim.fn.filereadable(vim.env.VLIE_E2E_PROJECT .. '/.vlie/project.json') == 0)
-  client:request('workspace/executeCommand', { command = 'vlie.sync', arguments = {} }, function(err)
-    assert(not err, vim.inspect(err))
-  end, buffer)
+  -- `:Vlie sync` shows what a sync runs first, and the server gets the settings.
+  local explained
+  vim.fn.confirm = function(message)
+    explained = message
+    return 1
+  end
+  vim.cmd('Vlie sync')
+  assert(explained and explained:find('Maven or Gradle build', 1, true), tostring(explained))
   assert(vim.wait(180000, function() return sync_result ~= nil end, 100), 'Project sync did not finish')
   assert(sync_result == 'Synced', 'Project sync ended with: ' .. sync_result)
   print('Vlie project sync completed')
