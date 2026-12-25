@@ -393,7 +393,7 @@ A diagnostic of `vlie check`; see `file.fixes`.
 
 ## `global`
 
-The functions with no object: `api` and `rename_preview`.
+The global functions: `api`, `skills` and `rename_preview`.
 
 ### `global.rename_preview`
 
@@ -417,6 +417,25 @@ Limits: At most `limit` edits and `limit` moves, with their totals.
 rename_preview(workspace.find("p.Shape#area").items[0], "surface")
 ```
 
+### `global.skills`
+
+`skills(name: str = ..., /, *, search: str = ...) -> dict | list | str`
+(stable)
+
+Lists, reads or searches the Agent Skills embedded in the binary.
+
+- `name`: A skill, reference path or section returned by skills.
+- `search`: English keywords or a prompt; search in English even when
+  the user writes in another language.
+- Fails when unknown name.
+- Fails when both name and search given.
+
+Limits: At most five search matches; weak matches retain their scores.
+
+```python
+skills()
+```
+
 ### `global.api`
 
 `api(name: any = ..., /, *, search: str = ...) -> dict` (stable)
@@ -426,7 +445,7 @@ of them.
 
 - `name`: A name such as `ws.find`, or any other value to describe its
   type; `api("str")` describes strings.
-- `search`: A word to find in names and descriptions.
+- `search`: English words or a prompt to rank names and descriptions.
 - Fails when `name` names nothing.
 - Fails when both `name` and `search` are given.
 

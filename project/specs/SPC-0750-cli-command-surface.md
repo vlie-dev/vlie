@@ -780,8 +780,9 @@ and resource-read results carry `ttlMs: 0` and `cacheScope: "private"`.
 Modern ordinary results carry `resultType: "complete"`.
 
 `tools/list` yields just `vlie_eval`, with `destructiveHint: true` and
-`readOnlyHint: false`. Its description names `api()` as the first call
-to make. It evaluates inline text and packaged scripts (`REQ-0779`):
+`readOnlyHint: false`. Its description names
+`skills(search = "English prompt")` for workflows and `api()` for API
+discovery. It evaluates inline text and packaged scripts (`REQ-0779`):
 
 | Input              | Type    | Behavior                                                                                     |
 | ------------------ | ------- | -------------------------------------------------------------------------------------------- |
@@ -976,10 +977,16 @@ and the Markdown files directly under each skill's `references/`
 directory (REQ-6226). Each `SKILL.md` begins with a YAML mapping between
 `---` delimiters. The `name` matches the enclosing directory, the
 `description` is a nonempty string with fewer than 60
-whitespace-separated words, and `vlie-skill-version` has a value. The
-body after the closing delimiter contains at most 250 lines, including
-blank lines. Reference files have their own Markdown bodies and can hold
-longer examples.
+whitespace-separated words, `keywords` is a nonempty list of strings,
+and `vlie-skill-version` has a value. The body after the closing
+delimiter contains at most 120 lines, including blank lines. Reference
+files have their own Markdown bodies and can hold longer examples.
+
+In both locations, the checker rejects signature, type and flag
+inventories (REQ-6232). It examines Markdown headings, list items, table
+cells, standalone signatures and literal code-block entries. Ordinary
+workflow mentions and runnable shell examples, including comments, are
+allowed.
 
 In both locations, the client crate's test suite scans fenced `sh` and
 `console` blocks. Each line starting with `vlie` after indentation, or
@@ -1011,6 +1018,25 @@ diagnostics. It explains how to narrow truncated results and recover
 from script errors. Its body is at most 120 lines. Users install it by
 copying the `skills/vlie-mcp` directory into their agent's skills
 directory.
+
+The running binary embeds its own skill documents. The global script
+function `skills()` lists names, descriptions and read calls.
+`skills("vlie-cli")` returns the body and section navigation, including
+reference file paths and headings. A path with a heading reads that
+section, an empty fragment reads a preface, and a reference path reads
+the whole reference. `skills(search = "find usages")` ranks at most five
+sections, returning the skill, heading, extract, score, read call and
+referenced API calls. The ranker uses BM25 over English words, weighting
+names, descriptions, keywords and headings above body text. It splits
+identifiers at underscores and case changes, drops common words, returns
+no matches for a query with no matching terms, and breaks ties by path.
+Scores express lexical relevance. The ranker normalizes shared skill
+metadata separately from section text and multiplies the BM25 score by
+the cube of the fraction of distinct query terms present in the section
+or its metadata. Extracts omit headings, tables and code fences and
+contain at most 160 characters. Search in English even when the user
+writes in another language. Workspace skill files cannot enter the
+catalog.
 
 A skill teaches when to use Vlie and how to find details. It repeats no
 signature, type definition or flag list that the binary can report

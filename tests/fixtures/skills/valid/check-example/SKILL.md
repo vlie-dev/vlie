@@ -3,6 +3,7 @@ name: check-example
 description: >-
   Check a Java source file and inspect the resulting diagnostics.
 vlie-skill-version: 1
+keywords: [example]
 ---
 
 # Check examples

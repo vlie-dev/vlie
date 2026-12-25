@@ -1,0 +1,40 @@
+vlie-cli	Diagnostics	How do I check a Java project for compiler errors?
+vlie-cli	Diagnostics	show compact diagnostics for one file
+vlie-cli	Diagnostics	What does the J01004 error mean?
+vlie-cli	Diagnostics	Read JSON diagnostics from the command line
+vlie-cli	Diagnostics	How to interpret line and column numbers in check output
+vlie-cli	Diagnostics	Why did a check of a missing file succeed?
+vlie-cli	Formatting	format changed Kotlin files
+vlie-cli	Formatting	How can I format a single source file?
+vlie-cli	Formatting	What does fmt rewrite by default?
+vlie-cli	Exit codes	What does exit status 3 mean?
+vlie-cli	Exit codes	check exited 1 what should I do
+vlie-cli	Exit codes	Why did sync succeed with unresolved dependencies?
+vlie-cli	Exit codes	fmt --check returned code 1
+vlie-cli	Setup	How do I sync a Gradle workspace?
+vlie-cli	Setup	grant trust to a workspace
+vlie-cli	Setup	How can I revoke project trust?
+vlie-cli	Setup	create a vlie.toml configuration
+vlie-cli	Setup	doctor report workspace health
+vlie-cli	Setup	How do I build the project model?
+vlie-cli	Setup	Should I ask before running a build?
+vlie-mcp	Explore first	How do I discover the vlie_eval API?
+vlie-mcp	Explore first	What arguments does a script function accept?
+vlie-mcp	Explore first	Explore live API descriptions
+vlie-mcp	Explore first	How do I inspect available bindings?
+vlie-mcp	Batch the question	Combine multiple semantic queries in one MCP request
+vlie-mcp	Batch the question	How do I disambiguate overloaded methods?
+vlie-mcp	Batch the question	Find a qualified Kotlin top-level function target
+vlie-mcp	Batch the question	Use comprehensions to filter semantic query answers
+vlie-mcp	Find callers of a declaration	find usages of a Java method
+vlie-mcp	Find callers of a declaration	Find callers of this declaration
+vlie-mcp	Find callers of a declaration	Who calls p.Shape#area?
+vlie-mcp	Find callers of a declaration	rename a Java method used from Kotlin
+vlie-mcp	Get diagnostics of a file	Get file diagnostics through MCP
+vlie-mcp	Get diagnostics of a file	filter errors in src/q/Use.kt
+vlie-mcp	Get diagnostics of a file	workspace.file diagnostics severity
+vlie-mcp	Recover from incomplete answers	How do I handle a truncated result?
+vlie-mcp	Recover from incomplete answers	What if vlie_eval returns isError?
+vlie-mcp	Recover from incomplete answers	How to retry an ambiguous target query
+vlie-mcp	Recover from incomplete answers	Correct an unknown script binding
+vlie-mcp	Recover from incomplete answers	Narrow nested truncated results

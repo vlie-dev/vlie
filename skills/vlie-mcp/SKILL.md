@@ -4,6 +4,20 @@ description: >-
   Query Java and Kotlin workspaces through the vlie_eval MCP tool. Use
   for declaration lookup, callers, references, types, and diagnostics,
   or when exploring the Vlie script API.
+keywords:
+  [
+    semantic query,
+    find usages,
+    references,
+    rename,
+    callers,
+    vlie_eval,
+    Starlark,
+    binding,
+    API discovery,
+    target,
+    declarations,
+  ]
 vlie-skill-version: 1
 ---
 
@@ -14,10 +28,12 @@ workspace. In this release, `vlie_eval` does not write source files.
 
 ## Explore first
 
+Inspect available bindings and their live descriptions before querying.
+
 Start with `api()` in a `vlie_eval` call. Read its returned navigation
 hints, then call `api("...")` one level deeper only for the functions or
-values needed for the task. Use the live descriptions for arguments,
-fields and return values.
+values needed for the task. To learn which arguments a script function
+accepts, read its live description, including fields and return values.
 
 ## Batch the question
 
@@ -28,11 +44,15 @@ task needs. Use the result of the last expression as the answer.
 
 Name declarations by their qualified target, such as `p.Shape#area` for
 a Java method or `q.use` for a Kotlin top-level function. Use a
-parameter list (`p.Shape#area(int)`) for overloads, or a source position
-(`path:line:column`) to disambiguate declarations. Copy the canonical
-target returned by a previous query when available.
+parameter list (`p.Shape#area(int)`) to disambiguate overloaded methods,
+or a source position (`path:line:column`) to disambiguate declarations.
+Copy the canonical target returned by a previous query when available.
 
 ### Find callers of a declaration
+
+Find usages of a Java method or Kotlin declaration, including callers
+across languages, before planning a rename. Read
+`api("Declaration.callers")` for the live call description.
 
 Replace the target with the declaration of interest. Keep the matches
 and their callers together so an ambiguous target remains visible.

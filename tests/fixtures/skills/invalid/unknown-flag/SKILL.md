@@ -2,6 +2,7 @@
 name: unknown-flag
 description: Reject a misspelled flag.
 vlie-skill-version: 1
+keywords: [example]
 ---
 
 # Invalid command
