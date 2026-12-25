@@ -66,8 +66,7 @@ instead of analyzing against a stale project model.
   crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-starlark/src/tests.rs, tests/it/trust_cli.rs,
-  tests/it/smoke.rs,
-  editors/neovim/test/spec/trust.lua]
+  tests/it/smoke.rs, editors/neovim/test/spec/trust.lua]
 
 Vlie MUST NOT run a workspace's build scripts from the CLI, the MCP
 server, the daemon, or the language server until the user has trusted

@@ -1,8 +1,8 @@
 # Vlie for Neovim
 
-Java and Kotlin language support from [Vlie](https://github.com/vlie-dev/vlie)
-on Neovim's built-in LSP client. It needs Neovim 0.11 or later, and no
-nvim-lspconfig.
+Java and Kotlin language support from
+[Vlie](https://github.com/vlie-dev/vlie) on Neovim's built-in LSP
+client. It needs Neovim 0.11 or later, and no nvim-lspconfig.
 
 ## Install
 
@@ -11,9 +11,9 @@ Install the plugin and the server by hand, both from the same
 must be one whose source holds this plugin, with `lsp/vlie.lua` in
 `editors/neovim/`.
 
-On Linux and macOS, set the version and your platform (`linux-x64-glibc`,
-`linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64` or
-`darwin-arm64`):
+On Linux and macOS, set the version and your platform
+(`linux-x64-glibc`, `linux-arm64-glibc`, `linux-x64-musl`,
+`linux-arm64-musl`, `darwin-x64` or `darwin-arm64`):
 
 ```sh
 version=0.0.0        # the release, without the `v`
@@ -37,8 +37,8 @@ cp -R vlie-$version/editors/neovim "$plugin"
 ```
 
 On Windows, take `vlie-<version>-win32-x64.zip` (or `-arm64`) and the
-release's **Source code (zip)**. Unpack `vlie.exe` and `vlied.exe` into one
-directory on `PATH`, and copy `editors\neovim` to
+release's **Source code (zip)**. Unpack `vlie.exe` and `vlied.exe` into
+one directory on `PATH`, and copy `editors\neovim` to
 `%LOCALAPPDATA%\nvim-data\site\pack\vlie\start\vlie.nvim`.
 
 Then enable the server in `init.lua`, and check the result with
@@ -51,12 +51,12 @@ vim.lsp.enable('vlie')
 `:helptags ALL` makes `:help vlie` available.
 
 To upgrade, run the same steps for the new version, which replaces the
-binaries and the plugin directory, and restart Neovim. Keep the two on one
-version; the plugin warns when their major or minor versions differ.
+binaries and the plugin directory, and restart Neovim. Keep the two on
+one version; the plugin warns when their major or minor versions differ.
 
 From a checkout of the repository, build with
-`cargo build --release -p vlie -p vlied`, put `target/release` on `PATH`,
-and point your plugin manager at `editors/neovim/`, for example
+`cargo build --release -p vlie -p vlied`, put `target/release` on
+`PATH`, and point your plugin manager at `editors/neovim/`, for example
 `{ dir = '/path/to/vlie/editors/neovim', lazy = false }` with lazy.nvim.
 
 ## The server
@@ -84,8 +84,9 @@ vim.lsp.config('vlie', {
 })
 ```
 
-`settings.vlie` takes the server's settings (`:Vlie settings` lists them)
-and `java.enabled`, `kotlin.enabled`, `server.path` and `server.env`.
+`settings.vlie` takes the server's settings (`:Vlie settings` lists
+them) and `java.enabled`, `kotlin.enabled`, `server.path` and
+`server.env`.
 
 ## Commands
 
@@ -110,21 +111,20 @@ trusted (`:Vlie trust`, `vlie trust --grant` or the `trusted` option).
 For a statusline, `require('vlie').statusline()` returns the indexing or
 sync state, and the `User VlieStatus` autocommand says when it changes.
 With several projects open, `:Vlie` acts on the one the current buffer
-belongs to.
-Library classes open as read-only `vlie-lib:` buffers. Reference code
-lenses open the quickfix list. Completion adds imports with Neovim's
-completion, nvim-cmp and blink.cmp. blink.cmp waits 100 ms for an import
-when you accept an item it has not resolved yet; raise
+belongs to. Library classes open as read-only `vlie-lib:` buffers.
+Reference code lenses open the quickfix list. Completion adds imports
+with Neovim's completion, nvim-cmp and blink.cmp. blink.cmp waits 100 ms
+for an import when you accept an item it has not resolved yet; raise
 `completion.accept.resolve_timeout_ms` if imports go missing.
 
 ## Tree-sitter
 
 Until the server's semantic tokens arrive, the pinned grammars highlight
-as the languages `vlie_java` and `vlie_kotlin`, apart from any other Java
-or Kotlin parser. With nvim-treesitter, run
+as the languages `vlie_java` and `vlie_kotlin`, apart from any other
+Java or Kotlin parser. With nvim-treesitter, run
 `:TSInstall vlie_java vlie_kotlin` and restart Neovim. Java and Kotlin
-buffers are highlighted when their parser is installed, and indented when
-nvim-treesitter is too.
+buffers are highlighted when their parser is installed, and indented
+when nvim-treesitter is too.
 
 ## Tests
 
@@ -136,5 +136,5 @@ VLIE_TEST_PARSERS=/tmp/vlie-parsers python3 editors/neovim/test/test_client.py
 
 `VLIE_TEST_NVIM` picks the Neovim. `VLIE_TEST_PLUGINS` names a directory
 holding `nvim-cmp`, `cmp-nvim-lsp`, `blink.cmp` and `nvim-treesitter`
-for the completion and indentation tests. `run-e2e.py` opens the Maven and Gradle projects with a release
-build.
+for the completion and indentation tests. `run-e2e.py` opens the Maven
+and Gradle projects with a release build.
