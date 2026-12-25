@@ -4372,6 +4372,14 @@ impl TypeDecl {
         })
     }
 
+    /// What the class file of a compiled declaration says.
+    pub(crate) fn class_stub(&self) -> Option<&vlie_stubs::ClassStub> {
+        match &self.kind {
+            TypeDeclKind::Bytecode(decl) => Some(&decl.stub),
+            _ => None,
+        }
+    }
+
     /// Class-level Kotlin metadata for a compiled declaration.
     pub fn kotlin_class_info(&self) -> Option<&vlie_stubs::KotlinClassInfo> {
         let TypeDeclKind::Bytecode(decl) = &self.kind else {

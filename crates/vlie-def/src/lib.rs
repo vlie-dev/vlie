@@ -19,6 +19,8 @@
 //! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
 
 mod actuals;
+mod api_declarations;
+mod api_model;
 mod ast_ids;
 mod canonical;
 mod collector;
@@ -42,6 +44,7 @@ pub mod queries;
 mod source_callables;
 mod type_aliases;
 
+pub use api_declarations::{class_declaration, declared_member_declaration};
 pub use ast_ids::{DeclarationNodeTable, declaration_node, declaration_nodes};
 pub(crate) use canonical::source_refs_depend_on_reader;
 pub use canonical::{canonical_in_view, has_reader_dependent_sources};
@@ -86,11 +89,11 @@ pub use decl_queries::{
 pub use expanded_type::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 pub use import_spans::{ImportSpan, LazyImportSpans};
 pub use item_tree::{
-    Annotation, AnnotationArgument, CONSTRUCTOR_NAME, ClassItem, ClassKind, ConstructorItem,
-    EnumConstantItem, FieldItem, FileAstId, FileHeader, FunctionItem, ImportItem, InitializerItem,
-    Item, ItemTree, MemberItem, Modifiers, ModuleExports, ModuleItem, ModuleOpens, ModuleProvides,
-    ModuleRequires, Name, PackageName, ParamItem, PrimitiveType, PropertyItem, TypeAliasItem,
-    TypeParam, TypeRef, Variance, Visibility, WildcardBound,
+    Annotation, AnnotationArgument, CONSTRUCTOR_NAME, ClassItem, ClassKind, ClassParameterRole,
+    ConstructorItem, EnumConstantItem, FieldItem, FileAstId, FileHeader, FunctionItem, ImportItem,
+    InitializerItem, Item, ItemTree, MemberItem, Modifiers, ModuleExports, ModuleItem, ModuleOpens,
+    ModuleProvides, ModuleRequires, Name, PackageName, ParamItem, PrimitiveType, PropertyItem,
+    TypeAliasItem, TypeParam, TypeRef, Variance, Visibility, WildcardBound,
 };
 /// Kotlin call-argument-to-parameter mapping.
 pub use kotlin_args::{LastArgument, map_kotlin_call_args};

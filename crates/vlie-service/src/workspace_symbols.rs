@@ -420,13 +420,15 @@ impl From<LibrarySymbolKind> for SymbolKind {
     }
 }
 
-/// Equal names favor workspace declarations in source order, then library
-/// declarations in container, then kind order. Index positions point to declaration
-/// data read from the archive or the current file outline.
+/// Equal names favor workspace declarations by path and offset, then library
+/// declarations in container, then kind order. A file's id depends on the
+/// order the files were found in, so it never decides (REQ-0787). Index
+/// positions point to declaration data read from the archive or the current
+/// file outline.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Candidate<'a> {
     Workspace {
-        file: FileId,
+        path: &'a str,
         start: rowan::TextSize,
         unit: usize,
         position: usize,
@@ -447,16 +449,20 @@ struct Ranked<'a> {
 /// top is the worst kept, which a better candidate replaces.
 struct Best<'a> {
     heap: BinaryHeap<Ranked<'a>>,
+    /// How many were seen, the kept ones included.
+    offered: usize,
 }
 
 impl<'a> Best<'a> {
     fn new() -> Self {
         Best {
             heap: BinaryHeap::with_capacity(LIMIT),
+            offered: 0,
         }
     }
 
     fn offer(&mut self, name: &str, score: u32, candidate: Candidate<'a>) {
+        self.offered += 1;
         let rank = (Reverse(score), name.len(), name, candidate);
         let into_ranked = || Ranked {
             score: rank.0,
@@ -514,8 +520,22 @@ fn symbol_at_slot(db: &dyn Db, (file, slot): (FileId, usize)) -> Option<FileSymb
 /// protected member, which [`SearchScope::WorkspaceAndDeps`] adds, matches
 /// as a subsequence or better.
 pub fn workspace_symbols(db: &dyn Db, query: &str, scope: &SearchScope) -> Vec<FoundSymbol> {
+    symbol_matches(db, query, scope).symbols
+}
+
+/// A symbol search's answer and how much of it was left out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct SymbolMatches {
+    /// The matches [`workspace_symbols`] returns.
+    pub symbols: Vec<FoundSymbol>,
+    /// How many declarations matched, the ones over the bound included.
+    pub total: usize,
+}
+
+/// [`workspace_symbols`] with the number of matches its bound left out.
+pub fn symbol_matches(db: &dyn Db, query: &str, scope: &SearchScope) -> SymbolMatches {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
-        return Vec::new();
+        return SymbolMatches::default();
     }
     let search = SymbolSearch::new(db, SmolStr::new(query), scope.clone());
     ranked_symbols(db, search)
@@ -536,7 +556,7 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 /// Keep recent bounded answers while their module and classpath indexes
 /// are unchanged. Availability is a request gate outside the memo.
 #[salsa::tracked(lru = 32, returns(clone))]
-fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> Vec<FoundSymbol> {
+fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> SymbolMatches {
     let query = search.query(db).as_str();
     let scope = search.scope(db);
     let lowered = query.to_lowercase();
@@ -600,7 +620,7 @@ fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> Vec<FoundS
                         name,
                         score(name, query, &lowered),
                         Candidate::Workspace {
-                            file,
+                            path: source.path(db),
                             start,
                             unit,
                             position,
@@ -635,7 +655,10 @@ fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> Vec<FoundS
             }
         }
     }
-    best.into_found(db, &indexes)
+    SymbolMatches {
+        total: best.offered,
+        symbols: best.into_found(db, &indexes),
+    }
 }
 
 fn collect<A: Automaton>(map: &Map<Vec<u8>>, automaton: A, runs: &mut Vec<u64>) {

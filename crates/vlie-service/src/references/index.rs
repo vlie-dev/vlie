@@ -15,7 +15,8 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
 use crate::navigation::{
-    enclosing_class_path, is_qualified_name, is_type_arguments, name_segments, qualified_symbol,
+    annotation_name, enclosing_class_path, in_annotation, is_qualified_name, is_type_arguments,
+    name_of, name_segments, qualified_symbol,
 };
 use crate::spelling::{
     Spellings, UseToken, convention_resolutions, naming_expr, operator_resolutions, operator_use,
@@ -154,6 +155,7 @@ fn index_file<'db>(
     let mut index = FileReferences::default();
     body_references(db, file, &root, &mut found, &mut index, contexts);
     qualified_references(db, file, &root, &mut found);
+    annotation_references(db, file, &root, &mut found);
     for (symbol, range, kind) in found {
         index.refs.entry(symbol).or_default().push((range, kind));
     }
@@ -472,6 +474,34 @@ fn qualified_references<'db>(
     }
 }
 
+/// The packages and types the names of annotations mention, segment by
+/// segment, and the elements a Java one names. The element values are among
+/// the [`body_references`].
+fn annotation_references<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    root: &SyntaxNode,
+    found: &mut FxHashSet<(DefKind<'db>, TextRange, ReferenceKind)>,
+) {
+    for node in root.descendants() {
+        let (names, kind) = match node.kind() {
+            SyntaxKind::ANNOTATION | SyntaxKind::KT_ANNOTATION_ENTRY => {
+                (annotation_name(&node), ReferenceKind::TypeRef)
+            }
+            SyntaxKind::ANNOTATION_ELEM => {
+                let key = node.first_child().and_then(|key| name_of(&key));
+                (key.into_iter().collect(), ReferenceKind::Read)
+            }
+            _ => continue,
+        };
+        for name in names {
+            if let Some(symbol) = in_annotation(db, file, &name) {
+                found.insert((symbol, name.text_range(), kind));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use rowan::TextSize;
@@ -481,6 +511,41 @@ pub(crate) mod tests {
     use crate::references::find_references;
     use crate::references::tests::{at, refs};
     use crate::symbol_at;
+
+    /// REQ-1334: an annotation refers to its type in both languages, so a
+    /// rename reaches each use, and a Java one to each element it names.
+    #[test]
+    fn annotations_refer_to_their_types_and_elements() {
+        let java = "package p;\n@interface Ann { int n() default 0; }\n\
+                    @Ann class A { @p.Ann(n = 2) void f() {} }\n";
+        let kotlin = "package p\n@Ann class K { @get:Ann val a = 1 }\n@[Ann] fun g() {}\n";
+        let mut db = TestDb::new();
+        let file = db
+            .add_file_at("p/A.java", java, vlie_salsa::Language::Java)
+            .0;
+        let other = db
+            .add_file_at("p/k.kt", kotlin, vlie_salsa::Language::Kotlin)
+            .1;
+        db.seal_workspace();
+        let id = file.file_id(db.db());
+        let uses = |needle: &str| -> Vec<(vlie_common::FileId, TextSize)> {
+            refs(&db, file, java, needle, 0, false)
+                .into_iter()
+                .map(|(file, start, _)| (file, start))
+                .collect()
+        };
+        assert_eq!(
+            uses("Ann {"),
+            [
+                (id, at(java, "Ann class", 0)),
+                (id, at(java, "Ann(n", 0)),
+                (other, at(kotlin, "Ann class", 0)),
+                (other, at(kotlin, "Ann val", 0)),
+                (other, at(kotlin, "Ann]", 0)),
+            ]
+        );
+        assert_eq!(uses("n()"), [(id, at(java, "n = 2", 0))]);
+    }
 
     /// REQ-1334, ADR-0766: a class literal, a qualified constant and enum
     /// constants in annotation element values are references.

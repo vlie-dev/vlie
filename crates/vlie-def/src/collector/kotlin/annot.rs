@@ -29,7 +29,7 @@ pub(super) fn is_file_target(annotation: &SyntaxNode) -> bool {
 
 /// The use-site target of a `KT_ANNOTATION`: the identifier written before
 /// its colon, such as `get` in `@get:JvmName("title")`.
-fn use_site_target(annotation: &SyntaxNode) -> Option<Name> {
+pub(crate) fn use_site_target(annotation: &SyntaxNode) -> Option<Name> {
     let mut target = None;
     for child in annotation.children_with_tokens() {
         match child {

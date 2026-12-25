@@ -29,7 +29,7 @@ pub use host::{
     ActiveExtensions, CallError, ExtensionHost, ExtensionInfo, NoExtensions, PluginFailure,
     qualified_name_candidates,
 };
-pub use version::{API_VERSION, ApiVersion};
+pub use version::{API_VERSION, ApiVersion, SCRIPT_API_VERSION};
 
 /// What kind of type a class declaration is.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -303,6 +303,57 @@ pub struct MethodDecl {
     pub annotations: Vec<AnnotationDecl>,
     pub type_params: Vec<TypeParamDecl>,
     pub throws: Vec<Type>,
+}
+
+/// A top-level Kotlin function.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct FunctionDecl {
+    /// The file's package, dotted, or empty.
+    pub package: SmolStr,
+    pub name: SmolStr,
+    pub params: Vec<ParamDecl>,
+    /// Written return type, or `None` when the source leaves it inferred.
+    pub returns: Option<Type>,
+    pub receiver: Option<Type>,
+    pub access: Access,
+    pub modifiers: Vec<SmolStr>,
+    pub annotations: Vec<AnnotationDecl>,
+    pub type_params: Vec<TypeParamDecl>,
+}
+
+/// A constant of an enum.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct EnumConstantDecl {
+    pub slot: u32,
+    pub name: SmolStr,
+    pub annotations: Vec<AnnotationDecl>,
+}
+
+/// A Kotlin type alias.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct TypeAliasDecl {
+    /// The file's package, dotted, or empty.
+    pub package: SmolStr,
+    pub name: SmolStr,
+    pub access: Access,
+    pub modifiers: Vec<SmolStr>,
+    pub annotations: Vec<AnnotationDecl>,
+    pub type_params: Vec<TypeParamDecl>,
+    /// The type it stands for, as written.
+    pub aliased: Type,
+}
+
+/// Any one declaration, as a script reads it.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Declaration {
+    Class(Box<ClassDecl>),
+    Method(Box<MethodDecl>),
+    Constructor(Box<ConstructorDecl>),
+    Field(Box<FieldDecl>),
+    Property(Box<PropertyDecl>),
+    Function(Box<FunctionDecl>),
+    EnumConstant(Box<EnumConstantDecl>),
+    TypeAlias(Box<TypeAliasDecl>),
 }
 
 /// A Kotlin property declared in source.

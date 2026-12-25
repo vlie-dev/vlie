@@ -1,11 +1,12 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::borrow::Cow;
 use std::path::Path;
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
-use crate::{EvalOptions, EvalOutcome};
+use crate::{Code, EvalHost, EvalOptions, EvalOutcome};
 
 pub(crate) const MODERN: &str = "2026-07-28";
 const LEGACY: &str = "2025-11-25";
@@ -13,17 +14,37 @@ const PROTOCOL_VERSION: &str = "io.modelcontextprotocol/protocolVersion";
 const CLIENT_CAPABILITIES: &str = "io.modelcontextprotocol/clientCapabilities";
 const TOOL: &str = "vlie_eval";
 const API_URI: &str = "vlie://api";
+/// What a script's resource URI starts with, before its name.
+const SCRIPT_URI: &str = "vlie://scripts/";
+/// The media type of a script's resource, its argument schema.
+const SCHEMA_TYPE: &str = "application/schema+json";
+const LOG_LEVEL: &str = "io.modelcontextprotocol/logLevel";
+/// The severities of a log message, the least severe first.
+const LOG_LEVELS: [&str; 8] = [
+    "debug",
+    "info",
+    "notice",
+    "warning",
+    "error",
+    "critical",
+    "alert",
+    "emergency",
+];
+/// The severity of what a script prints.
+pub(crate) const PRINT_LEVEL: &str = "info";
 /// Leaves room for the modern result shell, maximum-width omission counts,
 /// and at least one escaped character in a partial text block. Shrinking it
 /// can make a correctable error unreadable.
 pub(crate) const MIN_OUTPUT_BYTES: usize = 256;
-/// Maximum and default tool-result size. Raising it allows larger payloads
-/// into the client's transport and model context.
-pub(crate) const MAX_OUTPUT_BYTES: usize = 65_536;
+/// Maximum and default tool-result size. A script's result has at most
+/// 60,000 characters of up to four bytes each, escapes included, so the
+/// largest one the host gives still fits whole. Raising it allows larger
+/// payloads into the client's transport and model context.
+pub(crate) const MAX_OUTPUT_BYTES: usize = 262_144;
 
 pub(crate) struct RpcError {
     code: i32,
-    message: &'static str,
+    message: Cow<'static, str>,
     data: Option<Value>,
 }
 
@@ -31,7 +52,16 @@ impl RpcError {
     pub(crate) const fn new(code: i32, message: &'static str) -> Self {
         Self {
             code,
-            message,
+            message: Cow::Borrowed(message),
+            data: None,
+        }
+    }
+
+    /// The refusal of a call the user's trust would allow.
+    pub(crate) fn untrusted(message: String) -> Self {
+        Self {
+            code: -32010,
+            message: Cow::Owned(message),
             data: None,
         }
     }
@@ -65,9 +95,16 @@ pub(crate) fn is_id(value: &Value) -> bool {
 pub(crate) enum Action {
     Reply(Value),
     Eval {
-        script: String,
+        code: Code,
         options: EvalOptions,
         progress_token: Option<Value>,
+        /// Whether the client wants what the script prints.
+        log: bool,
+    },
+    /// Keep the request open and tell its sender of changes.
+    Listen {
+        /// Whether the client asked for changes of the resource list.
+        resources: bool,
     },
     ToolError(EvalOutcome, usize),
 }
@@ -83,13 +120,32 @@ enum LegacyState {
 #[derive(Default)]
 pub(crate) struct Protocol {
     legacy: LegacyState,
+    /// The level a `2025-11-25` client set, all of whose requests share it.
+    legacy_log: Option<usize>,
 }
 
 impl Protocol {
-    pub(crate) fn initialized(&mut self) {
-        if self.legacy == LegacyState::AwaitingInitialized {
+    /// Completes the `2025-11-25` handshake. Returns whether it was open.
+    pub(crate) fn initialized(&mut self) -> bool {
+        let awaited = self.legacy == LegacyState::AwaitingInitialized;
+        if awaited {
             self.legacy = LegacyState::Ready;
         }
+        awaited
+    }
+
+    /// Whether a call with `params` wants what its script prints. A modern
+    /// request says so itself; a legacy client that set no level gets it.
+    fn wants_print(&self, params: &Value, modern: bool) -> Result<bool, RpcError> {
+        let threshold = if modern {
+            match params["_meta"].get(LOG_LEVEL) {
+                Some(level) => log_level(level)?,
+                None => return Ok(false),
+            }
+        } else {
+            self.legacy_log.unwrap_or_default()
+        };
+        Ok(log_level(&PRINT_LEVEL.into())? >= threshold)
     }
 
     pub(crate) fn modern_request(&self, method: &str, params: &Value) -> Result<bool, RpcError> {
@@ -129,9 +185,9 @@ impl Protocol {
         modern: bool,
         root: &Path,
         version: &str,
-        api: impl FnOnce() -> String,
+        host: &dyn EvalHost,
     ) -> Result<Action, RpcError> {
-        let capabilities = || json!({"tools":{},"resources":{}});
+        let capabilities = || json!({"tools":{},"resources":{"listChanged":true},"logging":{}});
         let info = || json!({"name":"vlie","version":version});
         let response = match method {
             "server/discover" if modern => cacheable(json!({
@@ -153,29 +209,64 @@ impl Protocol {
                 }))
             }
             "ping" if !modern => json!({}),
+            "logging/setLevel" if !modern => {
+                self.legacy_log = Some(log_level(&params["level"])?);
+                json!({})
+            }
+            "subscriptions/listen" if modern => {
+                let wanted = params["notifications"]
+                    .as_object()
+                    .ok_or_else(invalid_params)?;
+                let resources = match wanted.get("resourcesListChanged") {
+                    Some(wanted) => wanted.as_bool().ok_or_else(invalid_params)?,
+                    None => false,
+                };
+                return Ok(Action::Listen { resources });
+            }
             "tools/list" => {
                 validate_cursor(params)?;
                 cacheable(tool_list())
             }
             "resources/list" => {
                 validate_cursor(params)?;
-                cacheable(json!({"resources":[{
+                let mut resources = vec![json!({
                     "uri":API_URI,"name":"Vlie API","mimeType":"text/plain"
-                }]}))
+                })];
+                resources.extend(host.scripts(root).into_iter().map(|script| {
+                    json!({
+                        "uri":format!("{SCRIPT_URI}{}", script.name),
+                        "name":script.name,
+                        "description":script.description,
+                        "mimeType":SCHEMA_TYPE
+                    })
+                }));
+                cacheable(json!({"resources":resources}))
             }
             "resources/templates/list" => {
                 validate_cursor(params)?;
                 cacheable(json!({"resourceTemplates":[]}))
             }
             "resources/read" => {
-                if params["uri"] != API_URI {
-                    return Err(invalid_params());
-                }
-                cacheable(json!({"contents":[{
-                    "uri":API_URI,"mimeType":"text/plain","text":api()
-                }]}))
+                let uri = params["uri"].as_str().ok_or_else(invalid_params)?;
+                let (kind, text) = if uri == API_URI {
+                    ("text/plain", host.api_reference().to_owned())
+                } else {
+                    let script = uri.strip_prefix(SCRIPT_URI).and_then(|name| {
+                        let mut scripts = host.scripts(root).into_iter();
+                        scripts.find(|script| script.name == name)
+                    });
+                    let Some(script) = script else {
+                        return Err(RpcError::new(-32602, "Resource not found")
+                            .with_data(json!({"uri":uri})));
+                    };
+                    (SCHEMA_TYPE, format!("{:#}", script.arguments))
+                };
+                cacheable(json!({"contents":[{"uri":uri,"mimeType":kind,"text":text}]}))
             }
-            "tools/call" => return tool_call(params, root),
+            "tools/call" => {
+                let log = self.wants_print(params, modern)?;
+                return tool_call(params, root, log);
+            }
             _ => return Err(RpcError::new(-32601, "Method not found")),
         };
         Ok(Action::Reply(complete(response, modern)))
@@ -184,6 +275,14 @@ impl Protocol {
 
 fn invalid_params() -> RpcError {
     RpcError::new(-32602, "Invalid params")
+}
+
+/// The rank of a log severity.
+fn log_level(level: &Value) -> Result<usize, RpcError> {
+    LOG_LEVELS
+        .iter()
+        .position(|known| level == known)
+        .ok_or_else(invalid_params)
 }
 
 fn validate_cursor(params: &Value) -> Result<(), RpcError> {
@@ -210,13 +309,18 @@ fn cacheable(mut result: Value) -> Value {
 fn tool_list() -> Value {
     json!({"tools":[{
         "name":TOOL,
-        "description":"Evaluate a read-only Starlark script against the workspace.",
+        "description":"Evaluate a read-only Starlark script against the workspace and return its result as JSON. Give either `script`, the text, or `name`, a packaged script. The resource vlie://api lists what a script can call, and vlie://scripts/<name> the arguments of a packaged one.",
         "inputSchema":{
             "type":"object",
-            "required":["script"],
             "additionalProperties":false,
             "properties":{
-                "script":{"type":"string"},
+                "script":{"type":"string","description":"Starlark text to evaluate."},
+                "name":{"type":"string","description":"A packaged script to run instead."},
+                "args":{"type":"object","description":"The script's arguments by name."},
+                "no_sync":{
+                    "type":"boolean","default":false,
+                    "description":"Answer from the last synced project model."
+                },
                 "mode":{"type":"string","enum":["read_only"],"default":"read_only"},
                 "verify":{"type":"boolean","default":false},
                 "max_output_bytes":{
@@ -230,7 +334,7 @@ fn tool_list() -> Value {
     }]})
 }
 
-fn tool_call(params: &Value, root: &Path) -> Result<Action, RpcError> {
+fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError> {
     if params["name"] != TOOL {
         return Err(invalid_params());
     }
@@ -256,13 +360,33 @@ fn tool_call(params: &Value, root: &Path) -> Result<Action, RpcError> {
     if arguments.keys().any(|key| {
         !matches!(
             key.as_str(),
-            "script" | "mode" | "verify" | "max_output_bytes" | "max_steps"
+            "script"
+                | "name"
+                | "args"
+                | "no_sync"
+                | "mode"
+                | "verify"
+                | "max_output_bytes"
+                | "max_steps"
         )
     }) {
         return invalid_argument("Unknown vlie_eval argument");
     }
-    let Some(script) = arguments.get("script").and_then(Value::as_str) else {
-        return invalid_argument("script must be a string");
+    let text = |key: &str| match arguments.get(key) {
+        Some(value) => value.as_str().map(|text| Some(text.to_owned())),
+        None => Some(None),
+    };
+    let code = match (text("script"), text("name")) {
+        (Some(Some(script)), Some(None)) => Code::Inline(script),
+        (Some(None), Some(Some(name))) => Code::Packaged(name),
+        (None, _) => return invalid_argument("script must be a string"),
+        (_, None) => return invalid_argument("name must be a string"),
+        _ => return invalid_argument("Give exactly one of script and name"),
+    };
+    let args = match arguments.get("args") {
+        Some(Value::Object(args)) => args.clone(),
+        Some(_) => return invalid_argument("args must be an object"),
+        None => Map::new(),
     };
     if arguments
         .get("mode")
@@ -270,14 +394,15 @@ fn tool_call(params: &Value, root: &Path) -> Result<Action, RpcError> {
     {
         return invalid_argument("mode must be read_only");
     }
-    let verify = match arguments.get("verify") {
-        Some(value) => {
-            let Some(verify) = value.as_bool() else {
-                return invalid_argument("verify must be a boolean");
-            };
-            verify
-        }
-        None => false,
+    let flag = |key: &str| match arguments.get(key) {
+        Some(value) => value.as_bool(),
+        None => Some(false),
+    };
+    let Some(verify) = flag("verify") else {
+        return invalid_argument("verify must be a boolean");
+    };
+    let Some(no_sync) = flag("no_sync") else {
+        return invalid_argument("no_sync must be a boolean");
     };
     let max_steps = if let Some(value) = arguments.get("max_steps") {
         let Some(steps) = value.as_u64().filter(|steps| *steps > 0) else {
@@ -288,9 +413,12 @@ fn tool_call(params: &Value, root: &Path) -> Result<Action, RpcError> {
         None
     };
     Ok(Action::Eval {
-        script: script.to_owned(),
+        code,
+        log,
         options: EvalOptions {
             root: root.to_owned(),
+            args,
+            no_sync,
             verify,
             max_output_bytes: limit,
             max_steps,

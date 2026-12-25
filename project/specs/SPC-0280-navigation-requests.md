@@ -100,26 +100,26 @@ one symbol and read `symbol_at`, its first:
 - **Resolution order**: Header parameters (record components and Kotlin
   primary-constructor `val`/`var` properties), declarations
   (`declared_here`, mapping Kotlin top-level functions and properties to
-  their file's facade class), local variables and parameters, Java
-  annotation names and `key = value` element keys (`in_annotation`),
-  expressions inside `file_bodies` (methods, constructors, Java
-  initializer blocks, Java field and enum-constant initializers,
-  annotation element values, Kotlin property initializers, `init`
-  blocks, default values and property accessors, and anonymous/local
-  class bodies — `REQ-1332`, `REQ-1334`), class-level type parameters,
-  header/import type references (`in_header`), and imported members
-  (`imported_member`): the member a Java static import or a Kotlin
-  import names in a class, or else the top-level function or property a
-  Kotlin import names in a package, in the workspace or a library
-  (`kotlin_callables`, `SPC-0270`). The first overload stands for all of
-  them there. Go to definition on an import's last name returns every
-  declaration the import brings in (`imported_declarations`,
-  `REQ-8606`): the class, each overload of a class's member, and in
-  Kotlin the typealias and each visible top-level function and property.
-  A typealias import goes to the alias, not to the class it names. A
-  Kotlin `init` block has no body of its own: the `ClassInit` body
-  lowers it with the primary constructor's parameters, typed, and the
-  class's properties in scope.
+  their file's facade class), local variables and parameters, each
+  segment of a Java or Kotlin annotation's name and a Java annotation's
+  `key = value` element keys (`in_annotation`), expressions inside
+  `file_bodies` (methods, constructors, Java initializer blocks, Java
+  field and enum-constant initializers, annotation element values,
+  Kotlin property initializers, `init` blocks, default values and
+  property accessors, and anonymous/local class bodies — `REQ-1332`,
+  `REQ-1334`), class-level type parameters, header/import type
+  references (`in_header`), and imported members (`imported_member`):
+  the member a Java static import or a Kotlin import names in a class,
+  or else the top-level function or property a Kotlin import names in a
+  package, in the workspace or a library (`kotlin_callables`,
+  `SPC-0270`). The first overload stands for all of them there. Go to
+  definition on an import's last name returns every declaration the
+  import brings in (`imported_declarations`, `REQ-8606`): the class,
+  each overload of a class's member, and in Kotlin the typealias and
+  each visible top-level function and property. A typealias import goes
+  to the alias, not to the class it names. A Kotlin `init` block has no
+  body of its own: the `ClassInit` body lowers it with the primary
+  constructor's parameters, typed, and the class's properties in scope.
 - **Operators**: `navigation::use_at` takes the identifier or the Kotlin
   operator that starts at the cursor, and otherwise the one that holds
   or ends at it. So the start of every range find references reports

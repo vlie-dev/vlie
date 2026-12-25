@@ -1,10 +1,10 @@
 ---
 name: vlie-cli
 description:
-  Check and format Java and Kotlin projects with the vlie command line.
-  Use after editing .java, .kt or .kts files instead of a full build,
-  when setting up vlie in a Gradle or Maven project, or when a vlie
-  command fails.
+  Check, query and format Java and Kotlin projects with the vlie command
+  line. Use to find callers, references or types, after editing .java,
+  .kt or .kts files instead of a full build, when setting up vlie in a
+  Gradle or Maven project, or when a vlie command fails.
 vlie-skill-version: 1
 ---
 
@@ -54,17 +54,8 @@ diagnostics about generated members unreliable.
 **`vlie init`** writes a commented `.vlie.toml`. Use it only to change a
 default when no such file exists. `check` and `fmt` work without it.
 
-```sh
-vlie init
-```
-
-**`vlie doctor`** reports the workspace's setup and model health. Run it
-when a setup problem isn't clear from the error message. It exits `0`
-even when a section reports a problem, so read the report.
-
-```sh
-vlie doctor
-```
+**`vlie doctor`** reports the workspace's setup and model health. It
+exits `0` even when a section reports a problem, so read the report.
 
 ## Diagnostics
 
@@ -96,6 +87,17 @@ Open the file at that line and column and fix the reported cause. Codes
 start with `J` for Java and `K` for Kotlin. Fix the first syntax error
 before subsequent errors, then run `check` again.
 
+## Questions about the code
+
+`vlie eval` evaluates Starlark over the workspace and prints the value
+as JSON: declarations, references, callers, types and diagnostics.
+`vlie run` does so for a packaged script or a `.star` file.
+
+```sh
+vlie eval "workspace.find('p.Shape#area').items[0].callers()"
+vlie run deprecated-callers --arg "files=src/**"
+```
+
 ## Formatting
 
 Name the files you changed. Without a path, `fmt` covers every Java and
@@ -113,7 +115,7 @@ vlie fmt "<changed file>"
 | `0`  | The command succeeded; `check` found nothing at or above `--fail-on` (default `error`).                      | Continue.                                                                                                  |
 | `1`  | `check` found a diagnostic at or above `--fail-on`, or `fmt --check` found a file to reformat.               | Fix the source, or run `fmt` on the file, then run the command again.                                      |
 | `2`  | The run failed: usage, configuration, untrusted workspace or internal error. It says nothing about the code. | Read standard error. Fix the command or the setup; for trust, ask the user. Don't edit source to clear it. |
-| `3`  | A target matched no declaration, or several. Reserved: no command returns it yet.                            | If nothing matched, revise the target. If several matched, pick one of the listed candidates.              |
+| `3`  | A target matched no declaration, or several.                                                                 | If nothing matched, revise the target. If several matched, pick one of the listed candidates.              |
 
 `sync` can exit `0` and still report failed builds or unresolved
 dependencies. Then the model is incomplete: fix the failures and run the
@@ -121,6 +123,4 @@ sync again with `--resync`.
 
 ## Limits
 
-The commands are `sync`, `init`, `trust`, `doctor`, `check`, `fmt`,
-`lsp` and `version`. There is no command to search, navigate, fix or
-refactor: use your other tools for those.
+No command fixes or refactors code: use your other tools for that.

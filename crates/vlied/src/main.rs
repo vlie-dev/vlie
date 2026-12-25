@@ -9,6 +9,7 @@ mod invocation;
 mod logs;
 mod mcp;
 mod project_cli;
+mod script_cli;
 mod streams;
 mod timings;
 
@@ -431,7 +432,8 @@ fn run_command(
                 ));
             }
             let sync_outcome =
-                match project_cli::ensure_model_current(&project_dir, no_sync, quiet, format) {
+                match project_cli::ensure_model_current(&project_dir, no_sync, quiet, format, None)
+                {
                     Ok(outcome) => outcome,
                     Err(e) => return project_cli::report_sync_failure(&e),
                 };
@@ -622,6 +624,26 @@ fn run_command(
             } else {
                 0
             }
+        }
+        Some(Commands::Run {
+            script,
+            args,
+            workspace,
+        }) => {
+            let options = script_cli::Options {
+                config: config.as_deref(),
+                quiet,
+                format,
+            };
+            script_cli::run(&script, &args, workspace, options)
+        }
+        Some(Commands::Eval { code, workspace }) => {
+            let options = script_cli::Options {
+                config: config.as_deref(),
+                quiet,
+                format,
+            };
+            script_cli::eval(&code, workspace, options)
         }
         Some(Commands::Fmt {
             paths,

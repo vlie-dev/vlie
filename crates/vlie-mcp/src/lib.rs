@@ -9,16 +9,20 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Both protocol revisions expose exactly one tool and one resource. | configuration, project-model or command-line parsing | REQ-0742 | `tests/it/conformance.rs::discovery_and_one_tool_in_both_revisions` |
 //! | Cancelling an evaluation stops its work and suppresses its result. | concurrency or cancellation | REQ-0749 | `tests/it/conformance.rs::cancellation_reaches_the_host_and_suppresses_its_reply` |
+//! | A change of the script set reaches a client of either revision once, and only one that asked for it in the modern one. | concurrency or cancellation | REQ-0663 | `tests/it/scripts.rs::a_changed_script_set_is_announced_to_the_clients_that_listen` |
+//! | A printed line reaches the log a client asked for and never the result. | configuration, project-model or command-line parsing | REQ-0790 | `tests/it/scripts.rs::printed_text_goes_to_the_log_the_client_asked_for` |
 //! | UTF-8 output bounds preserve complete diagnostic pairs and count omissions. | a pure data structure or algorithm | REQ-0751 | `tests/it/conformance.rs::bounded_results_keep_diagnostic_objects_and_text_in_sync` |
 
+mod notify;
 mod protocol;
 mod result;
 mod session;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub use session::serve;
 
@@ -26,6 +30,12 @@ pub use session::serve;
 pub trait EvalHost: Sync {
     /// Returns the reference text for the bindings this host exposes.
     fn api_reference(&self) -> &str;
+
+    /// Returns the scripts a caller may run by name, in name order.
+    ///
+    /// The session asks on every listing and at a fixed interval while a
+    /// client waits for changes, so the host reads only what lists them.
+    fn scripts(&self, root: &Path) -> Vec<PackagedScript>;
 
     /// Evaluates a script in read-only mode with fresh per-call state.
     ///
@@ -35,14 +45,53 @@ pub trait EvalHost: Sync {
     /// tool outcomes. An unwind escaping the evaluator terminates the worker
     /// and abandons its pending evaluations. Hosts using query-level
     /// cancellation must handle it at their own evaluation boundary.
-    fn eval(&self, script: &str, options: &EvalOptions, context: &EvalContext<'_>) -> EvalOutcome;
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Untrusted`] when the call needs the user's trust in the
+    /// workspace, which the session answers with a JSON-RPC error.
+    fn eval(
+        &self,
+        code: &Code,
+        options: &EvalOptions,
+        context: &EvalContext<'_>,
+    ) -> Result<EvalOutcome, Untrusted>;
 }
+
+/// What a call evaluates.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Code {
+    /// The script text itself.
+    Inline(String),
+    /// The name of a script the host lists.
+    Packaged(String),
+}
+
+/// One script a caller may run by name, listed as `vlie://scripts/<name>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackagedScript {
+    /// Its name, of characters a URI path holds unescaped.
+    pub name: String,
+    /// What it does, in one line.
+    pub description: String,
+    /// The JSON Schema of its arguments, the resource's content.
+    pub arguments: Value,
+}
+
+/// A refusal for lack of the user's trust in the workspace, with a message
+/// that names the command that grants it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Untrusted(pub String);
 
 /// Read-only evaluation options validated by the session.
 #[derive(Debug)]
 pub struct EvalOptions {
     /// Workspace selected by the embedding application.
     pub root: PathBuf,
+    /// Values for the script's declared arguments, by name.
+    pub args: Map<String, Value>,
+    /// Whether to skip bringing the project model up to date first.
+    pub no_sync: bool,
     /// Whether to verify the result.
     pub verify: bool,
     /// Maximum serialized tool-result bytes, including truncation metadata.
@@ -53,7 +102,7 @@ pub struct EvalOptions {
 
 /// Request-scoped cancellation and progress supplied to the evaluator.
 pub struct EvalContext<'a> {
-    cancelled: &'a AtomicBool,
+    cancelled: &'a Arc<AtomicBool>,
     progress: &'a dyn Fn(u64, Option<u64>),
 }
 
@@ -61,6 +110,11 @@ impl EvalContext<'_> {
     /// Returns whether the client cancelled this evaluation.
     pub fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::Acquire)
+    }
+
+    /// The flag [`Self::is_cancelled`] reads, for a host that hands it on.
+    pub fn cancelled(&self) -> &Arc<AtomicBool> {
+        self.cancelled
     }
 
     /// Reports completed work and an optional total to a subscribed caller.
@@ -71,6 +125,9 @@ impl EvalContext<'_> {
 
 /// One result item, in the order supplied by the evaluator.
 pub enum EvalItem {
+    /// A script's result, given whole or, when it doesn't fit the output
+    /// bound, replaced by an error: a cut value would still look like one.
+    Result(String),
     /// Plain script output or a user-facing error message.
     Text(String),
     /// A diagnostic rendered by the host using the CLI's diagnostic formats.
@@ -86,6 +143,7 @@ pub enum EvalItem {
 pub struct EvalOutcome {
     items: Vec<EvalItem>,
     is_error: bool,
+    log: String,
 }
 
 impl EvalOutcome {
@@ -94,6 +152,7 @@ impl EvalOutcome {
         Self {
             items,
             is_error: false,
+            log: String::new(),
         }
     }
 
@@ -102,6 +161,15 @@ impl EvalOutcome {
         Self {
             items: vec![EvalItem::Text(message.into())],
             is_error: true,
+            log: String::new(),
         }
+    }
+
+    /// Adds what the script printed, which goes to the client's log and
+    /// never into the result (REQ-0790).
+    #[must_use]
+    pub fn with_log(mut self, log: String) -> Self {
+        self.log = log;
+        self
     }
 }

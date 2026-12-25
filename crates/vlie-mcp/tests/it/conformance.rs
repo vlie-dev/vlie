@@ -7,7 +7,12 @@ use std::sync::mpsc::{self, Receiver, Sender, SyncSender};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use vlie_mcp::{EvalContext, EvalHost, EvalItem, EvalOptions, EvalOutcome, serve};
+use vlie_mcp::{
+    Code, EvalContext, EvalHost, EvalItem, EvalOptions, EvalOutcome, PackagedScript, Untrusted,
+    serve,
+};
+
+mod scripts;
 
 const MODERN: &str = "2026-07-28";
 const LEGACY: &str = "2025-11-25";
@@ -16,6 +21,7 @@ const LEGACY: &str = "2025-11-25";
 struct Fixture {
     started: Option<SyncSender<()>>,
     stopped: Option<Sender<()>>,
+    scripts: parking_lot::Mutex<Vec<PackagedScript>>,
 }
 
 impl EvalHost for Fixture {
@@ -23,8 +29,33 @@ impl EvalHost for Fixture {
         "fixture API\nsecond line"
     }
 
-    fn eval(&self, script: &str, options: &EvalOptions, context: &EvalContext<'_>) -> EvalOutcome {
-        match script {
+    fn scripts(&self, _: &Path) -> Vec<PackagedScript> {
+        self.scripts.lock().clone()
+    }
+
+    fn eval(
+        &self,
+        code: &Code,
+        options: &EvalOptions,
+        context: &EvalContext<'_>,
+    ) -> Result<EvalOutcome, Untrusted> {
+        let script = match code {
+            Code::Inline(script) => script.as_str(),
+            Code::Packaged(name) if name == "untrusted" => {
+                return Err(Untrusted("run 'vlie sync --trust'".into()));
+            }
+            Code::Packaged(name) => {
+                return Ok(EvalOutcome::success(vec![EvalItem::Result(format!(
+                    "{name}|{}|{}",
+                    json!(options.args),
+                    options.no_sync
+                ))]));
+            }
+        };
+        Ok(match script {
+            "printing" => EvalOutcome::success(vec![EvalItem::Result("7".into())])
+                .with_log("one\ntwo\n".into()),
+            "large-result" => EvalOutcome::success(vec![EvalItem::Result(large_text(false))]),
             "cancel" | "write-fails" => {
                 self.started
                     .as_ref()
@@ -76,7 +107,7 @@ impl EvalHost for Fixture {
                     options.max_steps
                 ))])
             }
-        }
+        })
     }
 }
 
@@ -84,7 +115,7 @@ fn large_text(is_error: bool) -> String {
     if is_error {
         format!("invalid Starlark: {}", "😀\"\n\u{1}\\é".repeat(40))
     } else {
-        "😀\"\n\u{1}\\é".repeat(8_000)
+        "😀\"\n\u{1}\\é".repeat(20_000)
     }
 }
 
@@ -249,7 +280,10 @@ fn discovery_and_one_tool_in_both_revisions() {
         ]);
         let output = exchange(&Fixture::default(), frames(&input), 6);
         let hello = &reply(&output, 1)["result"];
-        assert_eq!(hello["capabilities"], json!({"tools":{},"resources":{}}));
+        assert_eq!(
+            hello["capabilities"],
+            json!({"tools":{},"resources":{"listChanged":true},"logging":{}})
+        );
         if version == MODERN {
             assert_eq!(hello["supportedVersions"], json!([MODERN, LEGACY]));
             assert_eq!(
@@ -278,7 +312,7 @@ fn discovery_and_one_tool_in_both_revisions() {
         );
         assert_eq!(
             tool["inputSchema"]["properties"]["max_output_bytes"]["default"],
-            65_536
+            262_144
         );
         assert_eq!(
             tool["inputSchema"]["properties"]["mode"]["default"],
@@ -397,13 +431,32 @@ fn validation_distinguishes_protocol_errors_from_correctable_calls() {
                 "params":{"_meta":{"io.modelcontextprotocol/protocolVersion":MODERN}}
             }),
             json!({"jsonrpc":"2.0","id":14.5,"method":"tools/list"}),
+            request(
+                15,
+                "tools/call",
+                params(json!({"script":"x","name":"y"})),
+                version,
+            ),
+            request(16, "tools/call", params(json!({})), version),
+            request(
+                17,
+                "tools/call",
+                params(json!({"name":"y","args":[]})),
+                version,
+            ),
+            request(
+                18,
+                "tools/call",
+                params(json!({"name":"y","no_sync":1})),
+                version,
+            ),
         ]);
         let output = exchange(
             &Fixture::default(),
             [frames(&input), b"{bad json\n[]\n".to_vec()].concat(),
-            17,
+            21,
         );
-        for id in [2, 3, 4, 10, 11] {
+        for id in [2, 3, 4, 10, 11, 15, 16, 17, 18] {
             assert_eq!(reply(&output, id)["result"]["isError"], true, "{id}");
         }
         assert_eq!(
@@ -598,7 +651,7 @@ fn oversized_text_and_errors_keep_the_longest_fitting_prefix() {
         [receive(&replies), receive(&replies)]
     });
     result.unwrap();
-    for (id, budget, is_error) in [(1, 65_536, false), (2, 256, true)] {
+    for (id, budget, is_error) in [(1, 262_144, false), (2, 256, true)] {
         let result = &reply(&output, id)["result"];
         assert_eq!(result["isError"], is_error);
         assert_eq!(result["truncated"], true);
@@ -627,6 +680,7 @@ fn eof_cancels_running_and_queued_calls() {
     let host = Fixture {
         started: Some(started),
         stopped: Some(stopped),
+        ..Fixture::default()
     };
     let (replies, result) = session(&host, |send, replies| {
         send.send(frames(&[request(
@@ -658,6 +712,7 @@ fn output_failure_cancels_evaluation_while_input_is_open() {
     let host = Fixture {
         started: Some(started),
         stopped: Some(stopped),
+        ..Fixture::default()
     };
     let ((), result) = session(&host, |send, replies| {
         let mut call = request(

@@ -87,6 +87,7 @@ mod tests {
     use vlie_common::{JavaVersion, KotlinVersion};
     use vlie_project::config::{
         self, AnalysisSection, Config, ExtensionsSection, LintSection, ProjectSection,
+        StarlarkSection,
     };
     use vlie_project::{FormatOverrides, FormatSection, FormatSettings};
 
@@ -160,6 +161,12 @@ mod tests {
                     memory_limit,
                 },
             extensions: ExtensionsSection { enable, disable },
+            starlark:
+                StarlarkSection {
+                    script_ticks,
+                    script_heap_mb,
+                    script_deadline_seconds,
+                },
             format:
                 FormatSection {
                     use_editorconfig,
@@ -181,6 +188,12 @@ mod tests {
         assert_eq!(diet_trees, Some(defaults::DIET_TREES));
         assert_eq!(memory_limit, Some(defaults::MEMORY_LIMIT_MIB));
         assert!(enable.is_empty() && disable.is_empty());
+        assert_eq!(script_ticks, Some(defaults::SCRIPT_TICKS));
+        assert_eq!(script_heap_mb, Some(defaults::SCRIPT_HEAP_MIB));
+        assert_eq!(
+            script_deadline_seconds,
+            Some(defaults::SCRIPT_DEADLINE_SECONDS)
+        );
         assert_eq!(use_editorconfig, Some(true));
         assert_eq!(shared, layout_defaults(true, true));
         assert_eq!(java, layout_defaults(true, false));

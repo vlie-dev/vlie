@@ -34,6 +34,7 @@
 //! | A slow parse during planning prevents body forcing and caps collection. | pure data structure or algorithm | REQ-8742 | `tests::slow_parse_in_planning_stays_capped_in_collection` |
 //! | A capped first file cannot suppress a later source-path miss. | property over generated input | REQ-5624 | `tests::a_capped_first_file_does_not_hide_a_source_path_miss` |
 //! | Successful diagnostic stages survive a stage panic. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_stage_panic_keeps_other_stages` |
+//! | Cancelling the caller's handle stops every worker of a batch. | concurrency or cancellation | REQ-0788 | `driver::tests::cancelling_the_callers_handle_stops_every_worker` |
 //! | Cancellation in a diagnostic stage aborts the unit. | concurrency or cancellation | REQ-1228 | `driver::unit::tests::diagnostic_stage_cancellation_abandons_the_unit` |
 //! | A preparatory panic permits diagnostic collection and marks the report partial. | an error path that no source file can reach | REQ-1228 | `driver::longest_first::tests::a_one_time_panic_is_reported_even_when_a_retry_would_succeed` |
 //! | Collected findings survive a panic in diagnostic post-processing. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_post_processing_panic_keeps_collected_findings` |

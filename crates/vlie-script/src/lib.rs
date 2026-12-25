@@ -1,0 +1,70 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The host that runs a Starlark script over the IDE services.
+//!
+//! A script is an extension kind, or a single file or inline text. The host
+//! evaluates it once per call, on one snapshot, one thread and one evaluator
+//! (REQ-0666), in the sandbox `vlie-starlark` gives a plugin (REQ-0780). A
+//! script reads the workspace through the queries behind the command line
+//! and the language server, so all of them give one answer (REQ-0782), and
+//! every value it holds is owned data that names a declaration or a place,
+//! never a semantic or database value (REQ-0783).
+//!
+//! The crate opens no workspace and reads no file: its caller passes the
+//! script's text, a [`Snapshot`] and an [`Analysis`].
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Every call a script can make is in the table with its stability. | configuration, project-model or command-line parsing | REQ-0795 | `tests/it/api.rs::the_table_holds_every_call_a_script_can_make` |
+//! | A target one run gives selects the same declaration in the next. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_target_from_one_run_selects_the_same_declaration_in_the_next` |
+//! | Each part of a header has an identity, a place and the calls of a declaration. | a pure data structure or algorithm | REQ-0781 | `tests/it/parts.rs::a_parts_target_selects_it_again` |
+//! | A diagnostic of another file isn't taken for one of this file's. | an error path that no source file can reach | REQ-0782 | `tests/it/answers.rs::a_diagnostic_of_another_file_is_refused` |
+//! | Equal symbol matches come by path and offset, whatever order the files came in. | a pure data structure or algorithm | REQ-0787 | `tests/it/answers.rs::equal_symbol_matches_come_by_path_and_offset` |
+//! | A result keeps its order and its bytes, whatever order the files came in. | a pure data structure or algorithm | REQ-0787 | `tests/it/answers.rs::a_result_keeps_its_order_and_its_bytes` |
+//! | A cut read reports how many matches there are. | a pure data structure or algorithm | REQ-0786 | `tests/it/answers.rs::a_limited_read_reports_the_full_count` |
+//! | A cut rename preview and cut call sites report how many there are. | a pure data structure or algorithm | REQ-0786 | `tests/it/answers.rs::a_cut_preview_and_cut_call_sites_report_the_full_count` |
+//! | A refused invocation runs none of the script. | configuration, project-model or command-line parsing | REQ-0789 | `tests/it/arguments.rs::a_refused_invocation_runs_none_of_the_top_level` |
+//! | A second `ARGS` is refused before the script runs. | configuration, project-model or command-line parsing | REQ-0789 | `tests/it/arguments.rs::a_second_declaration_is_refused_before_the_script_runs` |
+//! | An invocation that doesn't match the declaration never runs the script. | configuration, project-model or command-line parsing | REQ-0789 | `tests/it/arguments.rs::a_mismatched_invocation_never_runs_the_script` |
+//! | An empty loop, a comprehension and host calls all spend the tick budget. | an error path that no source file can reach | REQ-0784 | `tests/it/limits.rs::a_runaway_loop_stops_at_the_tick_budget` |
+//! | Ticks after the last host call count against the budget. | an error path that no source file can reach | REQ-0784 | `tests/it/limits.rs::a_run_whose_ticks_pass_the_budget_after_the_last_call_fails` |
+//! | A log keeps nothing after its cut. | an error path that no source file can reach | REQ-0790 | `tests/it/limits.rs::a_log_past_its_bound_keeps_nothing_after_the_cut` |
+//! | An oversized result fails with its whole size and the bound. | an error path that no source file can reach | REQ-0785 | `tests/it/limits.rs::an_oversized_result_fails_with_its_size_and_the_bound` |
+//! | The deadline ends a host call that never returns. | concurrency or cancellation | REQ-0788 | `tests/it/limits.rs::the_deadline_ends_a_host_call_that_never_returns` |
+//! | The deadline unwinds the threads an analysis started. | concurrency or cancellation | REQ-0784 | `tests/it/cancellation.rs::the_deadline_unwinds_the_workers_of_an_analysis` |
+//! | A request that arrives inside a query of `refs` unwinds it there. | concurrency or cancellation | REQ-0788 | `tests/it/cancellation.rs::a_cancelled_run_unwinds_the_query_refs_is_in` |
+//! | A cancelled run releases its snapshot and the next one succeeds. | concurrency or cancellation | REQ-0788 | `tests/it/limits.rs::a_run_cancelled_during_refs_releases_its_snapshot` |
+//! | One edit restarts the run on the new state alone. | incremental recomputation | REQ-0665 | `tests/it/limits.rs::a_run_restarts_once_on_the_newer_snapshot` |
+//! | A second edit ends the run. | incremental recomputation | REQ-0788 | `tests/it/limits.rs::a_second_edit_during_the_run_ends_it` |
+//! | Runs at the same time answer as each does alone. | concurrency or cancellation | REQ-0666 | `tests/it/limits.rs::concurrent_runs_answer_as_they_do_alone` |
+
+mod api;
+mod arguments;
+mod declaration;
+mod diagnostic;
+mod error;
+mod file;
+mod json;
+mod key;
+mod limits;
+mod paged;
+mod place;
+mod render;
+mod run;
+mod script;
+mod snapshot;
+mod syntax;
+mod top_level;
+mod watch;
+mod workspace;
+
+pub use api::{HOST_CALLS, HostCall, reference};
+pub use arguments::Arguments;
+pub use error::ScriptError;
+pub use limits::{Limits, MAX_RESULT_CHARS};
+pub use script::{Attached, Invocation, RunOutput, RunResult, Script, run};
+pub use snapshot::{Analysis, Fixes, Snapshot};
+pub use watch::cancellable;

@@ -35,7 +35,7 @@ states:
 
 | Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                   |
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins; no other extension kind executes                                                                                                                                                                                                                                                                  |
+| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins; scripts, the other extension kind, add none                                                                                                                                                                                                                                                       |
 | Owning crates / modules | `vlie-ext-abi` (data model and `API_VERSION`), `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `convert.rs`), `vlie-workspace::extensions`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlie::Session::enable_all_diagnostics`, `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
@@ -75,9 +75,10 @@ implementation (`REQ-1419`, `REQ-7140`):
 | The `vlie` binary | Language and JDK/stdlib compiler-parity checks, built-in advisory checks, and core semantic analyses (`REQ-1423`) | Rust     | Compiler parity and seventeen built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`, `J54001`–`J54006`, `K46001`, `K50001`) |
 | Processor plugins | The members a Java annotation processor generates, and the diagnostics it reports                                 | Starlark | The bundled `extensions/lombok/` and project plugins in `.vlie/extensions/`                                                     |
 
-`Manifest::parse` accepts `kinds = ["plugin"]` only, so an extension of
-any other kind is refused. Project configuration under `[lint.rules]` is
-keyed by Vlie diagnostic code.
+`Manifest::parse` accepts the kinds `plugin` and `script` and refuses
+any other. A script runs on demand and adds no diagnostic (`SPC-0330`).
+Project configuration under `[lint.rules]` is keyed by Vlie diagnostic
+code.
 
 Running on source needs no compiled classes, so a diagnostic is
 available while a file is edited. It relies on Vlie's own symbol
@@ -104,9 +105,9 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   analysis crates.
 - **Bundled and project Starlark processor plugins**:
 - `crates/vlie-starlark` parses and validates `vlie-extension.toml`
-  manifests (API versions `2.0.0` and `1.5.0`, `kinds = ["plugin"]`,
-  rejecting unknown fields and unsupported kinds) and evaluates
-  `members(cls)` under deterministic tick and heap budgets (`Budget`).
+  manifests (API versions `2.0.0` and `1.5.0`, rejecting unknown fields
+  and unsupported kinds) and evaluates `members(cls)` under
+  deterministic tick and heap budgets (`Budget`).
 - `extensions/lombok/` (`vlie-extension.toml` and `lombok.star`) is
   compiled into the binary and models Lombok 1.18 synthetic members,
   modifier and annotation changes, `val`/`var`, `@SneakyThrows`,

@@ -246,7 +246,7 @@ fn change_sources<W, S>(
 /// The native watcher over every root of `source_roots`, or why it didn't
 /// start: it fails to create, or it watches none of the roots. A root it
 /// can't watch is named on stderr.
-fn start_watcher(
+pub(crate) fn start_watcher(
     source_roots: &[PathBuf],
     disk: DiskSender,
     reader: DiskReader,

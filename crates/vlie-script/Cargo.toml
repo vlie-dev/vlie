@@ -1,0 +1,40 @@
+[package]
+name = "vlie-script"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+description = "The host that runs Starlark scripts over the IDE services of the Vlie platform"
+
+[lints]
+workspace = true
+
+[dependencies]
+# `starlark`'s derive for a host value names this crate, which `starlark`
+# already builds.
+allocative = "0.3"
+globset = "0.4"
+parking_lot = { workspace = true }
+rowan = "0.17"
+rustc-hash = { workspace = true }
+salsa = "0.28"
+serde_json = { workspace = true }
+smol_str = { workspace = true }
+starlark = { workspace = true }
+thiserror = "2"
+vlie-common = { path = "../vlie-common" }
+vlie-def = { path = "../vlie-def" }
+vlie-ext-abi = { path = "../vlie-ext-abi" }
+vlie-hir = { path = "../vlie-hir" }
+vlie-parser = { path = "../vlie-parser" }
+vlie-salsa = { path = "../vlie-salsa" }
+vlie-service = { path = "../vlie-service" }
+vlie-starlark = { path = "../vlie-starlark" }
+
+[dev-dependencies]
+vlie-stubs = { path = "../vlie-stubs" }
+
+[[test]]
+name = "it"
+path = "tests/it/main.rs"
