@@ -1,5 +1,5 @@
-# Checks and tests the Rust workspace. `ci.yml` calls it and turns the memory
-# budgets and the fuzzing on or off.
+# Builds, checks and tests `vlie`, `vlied` and the rest of the Rust workspace.
+# `ci.yml` calls it and turns the memory budgets and the fuzzing on or off.
 #
 # Stable Rust comes from `rust-toolchain.toml`. This workflow pins the additional
 # fuzzing nightly and mise, which installs tools from `mise.toml`. Only `main`
@@ -9,7 +9,7 @@
 # `build` compiles the workspace test binaries, `vlie`, `layers`, `diagnostics`,
 # and `xtask` once and shares them via artifacts so `test`, `gold`, and
 # `jobs-invariance` run with zero workspace compilation.
-name: Rust
+name: Build and test
 
 on:
   workflow_call:

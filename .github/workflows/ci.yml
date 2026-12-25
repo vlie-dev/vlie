@@ -136,9 +136,9 @@ jobs:
               if [ "$EVENT" = merge_group ]; then
                 # No Rust test reads these paths. The record under `project/`
                 # is not among them: the `meta` tests parse it.
-                if [ -n "$paths" ] && ! grep -Evq '^(editors/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(py|sh|ps1)$)' <<< "$paths" && ! grep -Eq '^\.github/workflows/(ci|rust)\.yml$' <<< "$paths"; then rust=false; fi
-                if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/(ci|rust)\.yml$)' <<< "$paths"; then fuzz=false; fi
-                if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|rust)\.yml$)' <<< "$paths"; then memory=false; fi
+                if [ -n "$paths" ] && ! grep -Evq '^(editors/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(py|sh|ps1)$)' <<< "$paths" && ! grep -Eq '^\.github/workflows/(ci|build-and-test)\.yml$' <<< "$paths"; then rust=false; fi
+                if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then fuzz=false; fi
+                if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then memory=false; fi
               fi
               if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
               if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|dependencies)\.yml)$' <<< "$paths"; then deny=true; fi
@@ -170,11 +170,11 @@ jobs:
     if: needs.changes.outputs.quick == 'true'
     uses: ./.github/workflows/repository.yml
 
-  rust:
-    name: Rust
+  build-and-test:
+    name: Build and test
     needs: changes
     if: needs.changes.outputs.rust == 'true'
-    uses: ./.github/workflows/rust.yml
+    uses: ./.github/workflows/build-and-test.yml
     with:
       memory: ${{ needs.changes.outputs.memory == 'true' }}
       fuzz: ${{ needs.changes.outputs.fuzz == 'true' }}
@@ -207,7 +207,7 @@ jobs:
     needs:
       - changes
       - repository
-      - rust
+      - build-and-test
       - dependencies
       - grammars
       - editors
@@ -226,7 +226,7 @@ jobs:
         run: |
           expected=(changes)
           if [ "$QUICK" = true ]; then expected+=(repository); fi
-          if [ "$RUST" = true ]; then expected+=(rust); fi
+          if [ "$RUST" = true ]; then expected+=(build-and-test); fi
           if [ "$DENY" = true ]; then expected+=(dependencies); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
           if [ -n "$EDITORS" ]; then expected+=(editors); fi
