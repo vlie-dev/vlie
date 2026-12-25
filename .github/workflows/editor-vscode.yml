@@ -1,90 +1,37 @@
-# Runs the Visual Studio Code extension's five stages nightly on `main` (when
-# new commits touched the extension, the grammars it copies, or the contract it
-# relies on) and on manual `workflow_dispatch` (REQ-9988). It calls the npm
-# scripts `mise.toml`'s tasks wrap; the installed-client job uses mise.
-name: VS Code extension
+# Checks the VS Code extension (editors/vscode). `editors.yml` calls it.
+name: VS Code
 
 on:
-  schedule:
-    - cron: "25 2 * * *"
-  workflow_dispatch:
-    inputs:
-      runner:
-        description: Runner for the installed-client checks
-        type: choice
-        default: ubuntu-24.04
-        options: [ubuntu-24.04, macos-15, windows-2025]
   workflow_call:
+    inputs:
+      systems:
+        description: "System for the end-to-end jobs: Linux, macOS, Windows, or all"
+        required: true
+        type: string
 
 permissions:
   contents: read
-  actions: read
 
-concurrency:
-  group: vscode-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
-
-defaults:
-  run:
-    working-directory: editors/vscode
+# mise reads GitHub's release API to install some tools. `mise-action` keeps its
+# token to its own step, and unauthenticated calls from a shared runner get 403.
+env:
+  MISE_GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
-  gate:
-    name: Check for VS Code changes
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    outputs:
-      run: ${{ steps.check.outputs.run }}
-    steps:
-      - id: check
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          RUN_ID: ${{ github.run_id }}
-          CURRENT_SHA: ${{ github.sha }}
-        run: |
-          if [ "$EVENT" != "schedule" ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          last_sha=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/vscode.yml/runs?branch=main&event=schedule&status=completed&per_page=10" \
-            --jq "[.workflow_runs[] | select(.id != ${RUN_ID} and .conclusion == \"success\")][0].head_sha // \"\"" 2>/dev/null || true)
-
-          if [ -n "$last_sha" ] && [ "$last_sha" = "$CURRENT_SHA" ]; then
-            echo "No new commits on main since last nightly run (${last_sha}); skipping." | tee -a "$GITHUB_STEP_SUMMARY"
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [ -n "$last_sha" ]; then
-            changed=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${last_sha}...${CURRENT_SHA}" --jq '.files[].filename' 2>/dev/null) || {
-              echo "run=true" >> "$GITHUB_OUTPUT"
-              exit 0
-            }
-            count=$(printf '%s\n' "$changed" | sed '/^$/d' | wc -l)
-            if [ "$count" -lt 300 ] && ! grep -Eq '^(editors/vscode/|grammars/|project/specs/SPC-0880-editor-integrations\.md$|\.github/workflows/(vscode|release)\.yml$)' <<< "$changed"; then
-              echo "New commits on main (${last_sha} -> ${CURRENT_SHA}) did not touch editors/vscode/ or grammars/; skipping." | tee -a "$GITHUB_STEP_SUMMARY"
-              echo "run=false" >> "$GITHUB_OUTPUT"
-              exit 0
-            fi
-          fi
-
-          echo "run=true" >> "$GITHUB_OUTPUT"
-
-  stages:
-    needs: [gate]
-    if: needs.gate.outputs.run == 'true'
+  checks:
+    name: VS Code checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: editors/vscode
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          # The stages job runs without mise and repeats its Node.js pin.
+          # This job runs without mise and repeats its Node.js pin.
           node-version: 26.14.0
           cache: npm
           cache-dependency-path: editors/vscode/package-lock.json
@@ -98,6 +45,7 @@ jobs:
       - name: test
         run: |
           npm exec -- vitest run
+          python3 test/e2e/test_prepare.py
           xvfb-run -a npm run -s test:integration
       - name: build
         run: |
@@ -106,18 +54,19 @@ jobs:
           npm run -s settings -- --check
           npm run -s assets -- --check
 
-  client-e2e:
-    name: Real server (${{ matrix.os }})
+  end-to-end:
+    name: VS Code end-to-end (${{ matrix.project }}, ${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-24.04","macos-15","windows-2025"]' || format('["{0}"]', inputs.runner || 'ubuntu-24.04')) }}
-    runs-on: ${{ matrix.os }}
+        # A project type that is written joins this list.
+        project: [Java]
+        system: ${{ fromJSON(inputs.systems == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.systems)) }}
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
     timeout-minutes: 30
     defaults:
       run:
         shell: bash
-        working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -166,3 +115,21 @@ jobs:
           else
             mise exec node java maven gradle -- node scripts/e2e.ts "$vsix"
           fi
+
+  # Not written yet: #2248.
+  kotlin:
+    name: VS Code end-to-end (Kotlin)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2248.
+  mixed:
+    name: VS Code end-to-end (Mixed)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1

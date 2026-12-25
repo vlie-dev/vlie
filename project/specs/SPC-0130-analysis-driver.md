@@ -463,8 +463,8 @@ The driver supports cancellation of in-flight batches in two modes
   with a status other than `0` or `1`, because such a run analyzed
   nothing.
 - On merge groups, manual verification, and eligible nightly runs,
-  `.github/workflows/ci.yml` runs `jobs-invariance` with the downloaded
-  `xtask` and `vlie` binaries. It invokes
+  `.github/workflows/build-and-test.yml` runs `jobs-invariance` with the
+  downloaded `xtask` and `vlie` binaries. It invokes
   `xtask check-jobs --project hikaricp --binary "$RUNNER_TEMP/ci-bins/vlie"`
   (`REQ-7402`). When no cached copy of the prepared project matches, the
   job first runs

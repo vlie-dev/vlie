@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Implemented** (core VS Code client, language assets, trust gating, debug views, and CI tests)                          |
-| Owning paths         | `editors/vscode/` (`package.json`, `src/*.ts`, `scripts/*.ts`, `test/*.ts`), `grammars/`, `.github/workflows/vscode.yml` |
+| Field                | Value                                                                                                                           |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** (core VS Code client, language assets, trust gating, debug views, and CI tests)                                 |
+| Owning paths         | `editors/vscode/` (`package.json`, `src/*.ts`, `scripts/*.ts`, `test/*.ts`), `grammars/`, `.github/workflows/editor-vscode.yml` |
 
 ## Scope
 
@@ -332,9 +332,10 @@ actionable per-candidate diagnostics (REQ-0902, REQ-0927).
 
 ### Installed package checks
 
-The VS Code `client-e2e` job uses the local bundled package and
-`@vscode/test-electron` to exercise the editor contract with the real
-release server on Maven and Gradle fixtures, as specified by SPC-0880.
+The `end-to-end` job of `editor-vscode.yml` uses the local bundled
+package and `@vscode/test-electron` to exercise the editor contract with
+the real release server on Maven and Gradle fixtures, as specified by
+SPC-0880.
 
 ### Security
 

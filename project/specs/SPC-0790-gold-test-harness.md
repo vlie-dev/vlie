@@ -171,24 +171,24 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   platform indexes across its fixtures. Nextest starts one process per
   test and sets
   `slow-timeout = { period = "60s", terminate-after = 5 }`. In
-  `.github/workflows/ci.yml`, four workspace test shards and two gold
-  shards run independently from prebuilt artifacts so a workspace test
-  failure cannot hide the gold verdict (`REQ-9446`). The Gradle model
-  tests in `vlie-project` run offline on Gradle 5.5.1 with JDK 11 and on
-  the current Gradle toolchain. The Maven sync test in `vlie-project`
-  syncs offline. When the local Maven repository lacks the build's
-  plugins, the test first runs syncs that may download them, with a
-  limit on each Maven run. The test shards restore that repository from
-  a cache saved on `main`. The second gold shard runs `layers` once.
-  Both run `diagnostics` with `VLIE_GOLD_SHARD=i/2`. The `build` job
-  restores `kotlin-stdlib-2.4.20.jar` and the pinned kotlinx jars from a
-  cache saved on `main`, or downloads them from Maven Central with its
-  Google-hosted mirror as fallback, verifies each SHA-256 checksum, and
-  uploads them for both suites, which export `KOTLIN_STDLIB`
-  (`REQ-7908`). The same job provisions `kotlin-stdlib-sources.jar`
-  beside the standard library jar, where the `vlie-analysis` test of the
-  standard library function table reads each declared `@SinceKotlin`
-  version.
+  `.github/workflows/build-and-test.yml`, four workspace test shards and
+  two gold shards run independently from prebuilt artifacts so a
+  workspace test failure cannot hide the gold verdict (`REQ-9446`). The
+  Gradle model tests in `vlie-project` run offline on Gradle 5.5.1 with
+  JDK 11 and on the current Gradle toolchain. The Maven sync test in
+  `vlie-project` syncs offline. When the local Maven repository lacks
+  the build's plugins, the test first runs syncs that may download them,
+  with a limit on each Maven run. The test shards restore that
+  repository from a cache saved on `main`. The second gold shard runs
+  `layers` once. Both run `diagnostics` with `VLIE_GOLD_SHARD=i/2`. The
+  `build` job restores `kotlin-stdlib-2.4.20.jar` and the pinned kotlinx
+  jars from a cache saved on `main`, or downloads them from Maven
+  Central with its Google-hosted mirror as fallback, verifies each
+  SHA-256 checksum, and uploads them for both suites, which export
+  `KOTLIN_STDLIB` (`REQ-7908`). The same job provisions
+  `kotlin-stdlib-sources.jar` beside the standard library jar, where the
+  `vlie-analysis` test of the standard library function table reads each
+  declared `@SinceKotlin` version.
 - **Integration test binary layout:** Crates with multiple
   standard-harness integration tests combine them into one
   `tests/it/main.rs` binary (`[[test]] name = "it"`) to bound link-time
@@ -539,7 +539,8 @@ The edit sequence covers:
   bundled Lombok manifest as a seed, each night, in the manual run
   before a release, and in the merge queue for changes to
   `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
-  `fuzz/` and `ci.yml`. Mutated inputs go in a separate writable corpus.
+  `fuzz/`, `ci.yml` and `build-and-test.yml`. Mutated inputs go in a
+  separate writable corpus.
 
 ## Failure paths
 

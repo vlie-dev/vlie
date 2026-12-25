@@ -1,20 +1,17 @@
-name: LSP budgets
+# Measures the language server's latency and editing memory on two pinned corpus
+# projects and fails on a breached budget (SPC-0830).
+name: Language server budgets
 
 on:
-  schedule:
-    - cron: "15 1 * * *"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   bench:
-    name: ${{ matrix.project }} (release)
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     env:
       VLIE_BENCH_RUNNER_CLASS: github-hosted-ubuntu-24.04
@@ -22,7 +19,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        project: [hikaricp, kittinunf-result]
+        include:
+          - name: HikariCP (Java)
+            project: hikaricp
+          - name: Kittinunf Result (Kotlin)
+            project: kittinunf-result
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

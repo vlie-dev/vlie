@@ -1,0 +1,79 @@
+# Checks the editor integrations under editors/ (REQ-9988). Every editor has its
+# own workflow, `editor-<name>.yml`, with the same jobs:
+#
+# - Checks: format, lint, types, unit tests and package, as far as the editor
+#   has them.
+# - Java, Kotlin and Mixed end-to-end: open Maven and Gradle projects of that
+#   type in the editor, against a server built from the same commit.
+#
+# Vim also has Plugin tests, which run ALE and coc.nvim in headless Vim. A job
+# that isn't written yet is skipped and names its issue. The jobs run the
+# commands that the `mise run ci:*` tasks wrap.
+name: Editor integrations
+
+on:
+  workflow_call:
+    inputs:
+      editors:
+        description: "`all`, or the editors to check, separated by spaces: vscode, neovim, vim, emacs, helix, sublime, zed"
+        default: all
+        type: string
+      systems:
+        description: "System for the end-to-end jobs of VS Code and Neovim: Linux, macOS, Windows, or all"
+        default: Linux
+        type: string
+  workflow_dispatch:
+    inputs:
+      editors:
+        description: "Editor to check"
+        type: choice
+        default: all
+        options: [all, vscode, neovim, vim, emacs, helix, sublime, zed]
+      systems:
+        description: "System for the end-to-end jobs of VS Code and Neovim"
+        type: choice
+        default: Linux
+        options: [Linux, macOS, Windows, all]
+
+permissions:
+  contents: read
+
+jobs:
+  vscode:
+    name: VS Code
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vscode ')
+    uses: ./.github/workflows/editor-vscode.yml
+    with:
+      systems: ${{ inputs.systems }}
+
+  neovim:
+    name: Neovim
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' neovim ')
+    uses: ./.github/workflows/editor-neovim.yml
+    with:
+      systems: ${{ inputs.systems }}
+
+  vim:
+    name: Vim
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vim ')
+    uses: ./.github/workflows/editor-vim.yml
+
+  emacs:
+    name: Emacs
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' emacs ')
+    uses: ./.github/workflows/editor-emacs.yml
+
+  helix:
+    name: Helix
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' helix ')
+    uses: ./.github/workflows/editor-helix.yml
+
+  sublime:
+    name: Sublime Text
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' sublime ')
+    uses: ./.github/workflows/editor-sublime.yml
+
+  zed:
+    name: Zed
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' zed ')
+    uses: ./.github/workflows/editor-zed.yml

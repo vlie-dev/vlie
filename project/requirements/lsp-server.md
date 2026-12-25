@@ -1585,7 +1585,7 @@ keystroke, so an edit's cost has to stay with the documents it affects.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 Document symbol, folding range, selection range, document link, linked
 editing range and on-type formatting requests MUST each answer within 20
@@ -1603,7 +1603,7 @@ default I chose.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 Once the server is at full semantic availability, definition, type
 definition, declaration, implementation, document highlight, inlay hint,
@@ -1622,7 +1622,7 @@ that goal on its own.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 After a one-character edit inside a method or function body of an open
 5,000-line document, the edited document's syntax tree MUST be current
@@ -1734,7 +1734,7 @@ time it runs.
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-bench/src/bench/lsp.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 Within one second of `initialized`, the LSP server MUST answer the
 syntax-only requests for every open document, whatever the size of the

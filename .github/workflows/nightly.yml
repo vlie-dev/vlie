@@ -1,0 +1,129 @@
+# The one scheduled workflow. It runs the full CI and everything the
+# merge queue doesn't: the editors on three systems, the corpora, the compiler
+# oracle and the latency budgets. Each part is its own workflow, which can be started by hand.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Detect new commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      # A commit whose nightly run finished, green or red, isn't run again.
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            last_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&event=schedule&status=completed&per_page=10" \
+              --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion != \"cancelled\")][0].head_sha // \"\"" 2>/dev/null || true)
+            if [ "$last_sha" = "$CURRENT_SHA" ]; then
+              run=false
+              echo "No new commits since the last nightly run ($last_sha)." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # New advisories appear without new commits, so this part always runs.
+  # Advisories appear without new commits, so the dependencies are checked every
+  # night.
+  policies:
+    name: Policies
+    needs: [gate]
+    uses: ./.github/workflows/policies.yml
+    with:
+      repository: ${{ needs.gate.outputs.run == 'true' }}
+      dependencies: true
+
+  build-and-test:
+    name: Build and test
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/build-and-test.yml
+    with:
+      memory: true
+      fuzz: true
+
+  editors:
+    name: Editor integrations
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/editors.yml
+    with:
+      editors: all
+      systems: all
+
+  grammars:
+    name: Grammars
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/grammars.yml
+
+  platforms:
+    name: Platform tests
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/platforms.yml
+
+  lsp-budgets:
+    name: Language server budgets
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/lsp-budgets.yml
+
+  # The long parts run one after another, so they leave runners for the merge
+  # queue.
+  corpora:
+    name: Corpus checks
+    needs: [gate, build-and-test]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/corpora.yml
+
+  oracle:
+    name: Compiler oracle
+    needs: [gate, corpora]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/oracle.yml
+
+  report:
+    name: Summary
+    needs:
+      - gate
+      - policies
+      - build-and-test
+      - editors
+      - grammars
+      - platforms
+      - lsp-budgets
+      - corpora
+      - oracle
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          jq -r '"| Part | Result |", "| --- | --- |", (to_entries[] | select(.key != "gate") | "| \(.key) | \(.value.result) |")' \
+            <<< "$NEEDS_JSON" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS_JSON"

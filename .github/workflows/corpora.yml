@@ -1,0 +1,33 @@
+# Runs every corpus, one language after another, so the runs leave runners for
+# the merge queue. `corpus.yml` checks one language or a few of its projects.
+name: Corpus checks
+
+on:
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    name: Java
+    uses: ./.github/workflows/corpus.yml
+    with:
+      language: java
+
+  kotlin:
+    name: Kotlin
+    needs: java
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/corpus.yml
+    with:
+      language: kotlin
+
+  mixed:
+    name: Mixed
+    needs: kotlin
+    if: ${{ !cancelled() }}
+    uses: ./.github/workflows/corpus.yml
+    with:
+      language: mixed

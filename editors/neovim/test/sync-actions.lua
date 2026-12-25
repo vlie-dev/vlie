@@ -4,7 +4,7 @@
 local configs = {}
 package.loaded['lspconfig.configs'] = configs
 package.loaded['lspconfig.util'] = { root_pattern = function() end }
-dofile('neovim/lua/vlie/init.lua').register()
+dofile('lua/vlie/init.lua').register()
 
 local handler = configs.vlie.default_config.handlers['window/showMessageRequest']
 local params = {

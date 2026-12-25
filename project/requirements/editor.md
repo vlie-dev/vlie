@@ -59,7 +59,8 @@ without replacing the IDE's own analysis.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/test_clients.py, editors/neovim/test/sync-actions.lua]
+- tests: [editors/neovim/test/test_client.py,
+  editors/neovim/test/sync-actions.lua]
 
 Neovim users SHOULD be able to enable Vlie with
 `require("lspconfig").vlie.setup({})`, rooted at Gradle, Maven,
@@ -73,7 +74,7 @@ commands.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/test_clients.py]
+- tests: [editors/emacs/test/test_client.py]
 
 Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot
 for Java and Kotlin buffers, with `M-x vlie-sync` running `vlie sync`
@@ -85,7 +86,7 @@ and restarting the server.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/test_clients.py]
+- tests: [editors/helix/test/test_client.py]
 
 A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp`
 for Java files, with diagnostics, completion, definition, hover, and
@@ -123,7 +124,7 @@ use it through ALE with a documented configuration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/test_clients.py]
+- tests: [editors/sublime/test/test_client.py]
 
 Installing `LSP` and an `LSP-vlie` package in Sublime Text SHOULD start
 the server for Java files with diagnostics, completion, definition, and
@@ -451,7 +452,7 @@ documentation and the server contract.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: static
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts]
@@ -460,9 +461,9 @@ A pull request MUST run an editor plugin's checks or the grammars'
 checks only when the change modifies that component, or a specification,
 grammar, tool pin, or workflow that component relies on. As an
 exception, every pull request modifying `editors/` or `crates/vlie-lsp/`
-MUST run the VS Code and thin-client workflows, including their
-installed-client end-to-end jobs. A change to either of those workflow
-files also runs both workflows.
+MUST run the VS Code and thin-client checks, including their
+installed-client end-to-end jobs. A change to the editors workflow file
+also runs both.
 
 Scoping checks by affected path prevents unrelated server-only changes
 from paying the build and verification cost of every editor's toolchain.

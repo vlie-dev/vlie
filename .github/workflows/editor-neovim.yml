@@ -1,15 +1,13 @@
-name: Thin editor clients
+# Checks the Neovim client (editors/neovim). `editors.yml` calls it.
+name: Neovim
+
 on:
-  schedule:
-    - cron: "40 2 * * *"
   workflow_call:
-  workflow_dispatch:
     inputs:
-      runner:
-        description: Runner for the installed-client checks
-        type: choice
-        default: ubuntu-24.04
-        options: [ubuntu-24.04, macos-15, windows-2025]
+      systems:
+        description: "System for the end-to-end jobs: Linux, macOS, Windows, or all"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,26 +18,36 @@ env:
   MISE_GITHUB_TOKEN: ${{ github.token }}
 
 jobs:
-  clients:
+  checks:
+    name: Neovim checks
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 editors/test_clients.py
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install neovim@0.11.5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: mise exec neovim@0.11.5 -- python3 editors/neovim/test/test_client.py
 
-  client-e2e:
-    name: Real server (${{ matrix.os }})
+  end-to-end:
+    name: Neovim end-to-end (${{ matrix.project }}, ${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(github.event_name == 'schedule' && '["ubuntu-24.04","macos-15","windows-2025"]' || format('["{0}"]', inputs.runner || 'ubuntu-24.04')) }}
-    runs-on: ${{ matrix.os }}
+        # A project type that is written joins this list.
+        project: [Java]
+        system: ${{ fromJSON(inputs.systems == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.systems)) }}
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
     timeout-minutes: 30
     defaults:
       run:
         shell: bash
-        working-directory: .
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,3 +89,21 @@ jobs:
         run: |
           export VLIE_NVIM_LSPCONFIG="$GITHUB_WORKSPACE/nvim-lspconfig"
           mise exec java maven gradle python neovim@0.11.5 -- python editors/neovim/run-e2e.py
+
+  # Not written yet: #2248.
+  kotlin:
+    name: Neovim end-to-end (Kotlin)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2248.
+  mixed:
+    name: Neovim end-to-end (Mixed)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1

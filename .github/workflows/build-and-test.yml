@@ -1,0 +1,427 @@
+# Builds, checks and tests `vlie`, `vlied` and the rest of the Rust workspace.
+# `ci.yml` and `nightly.yml` call it. `ci.yml` turns the memory budgets and the fuzzing on or off.
+#
+# Stable Rust comes from `rust-toolchain.toml`. This workflow pins the additional
+# fuzzing nightly and mise, which installs tools from `mise.toml`. Only `main`
+# saves the Rust cache, so manual runs on feature branches cannot evict the
+# shared `main` cache entries.
+#
+# `build` compiles the workspace test binaries, `vlie`, `layers`, `diagnostics`,
+# and `xtask` once and shares them via artifacts so `test`, `gold`, and
+# `jobs-invariance` run with zero workspace compilation.
+name: Build and test
+
+on:
+  workflow_call:
+    inputs:
+      memory:
+        description: "Check the memory budgets"
+        required: true
+        type: boolean
+      fuzz:
+        description: "Fuzz the extension manifest parser"
+        required: true
+        type: boolean
+  workflow_dispatch:
+    inputs:
+      memory:
+        description: "Check the memory budgets"
+        type: boolean
+        default: true
+      fuzz:
+        description: "Fuzz the extension manifest parser"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+  KOTLIN_STDLIB_VERSION: "2.4.20"
+  KOTLIN_STDLIB_SHA256: "2226de463d309d4a5500a481320b3dea515a6981dcae1def531fbc158884e25f"
+  KOTLIN_STDLIB_SOURCES_SHA256: "9a2ce1266925b3cb0ff361392b91c3e288d3e78ca0961bb39e33e27aa6d1749a"
+  # The real Kotlin libraries the class-stub tests parse (REQ-8939).
+  KOTLINX_COROUTINES_VERSION: "1.10.2"
+  KOTLINX_COROUTINES_SHA256: "5ca175b38df331fd64155b35cd8cae1251fa9ee369709b36d42e0a288ccce3fd"
+  KOTLINX_SERIALIZATION_VERSION: "1.9.0"
+  KOTLINX_SERIALIZATION_SHA256: "1f0afa172110e45a7231ef1b44ae8fd84c1ebaff96f3fc3ad68ef8c48120b59c"
+
+jobs:
+  clippy:
+    name: Clippy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - &toolchain
+        run: rustup toolchain install
+      - &cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Every other job leaves the `alloc-stats` feature off.
+      - name: Check the alloc-stats feature
+        if: ${{ !cancelled() }}
+        run: cargo check -p vlied --all-targets --features alloc-stats
+
+  docs:
+    name: API documentation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *toolchain
+      - *cache
+      - run: cargo doc --workspace --no-deps
+        env:
+          RUSTDOCFLAGS: "-D warnings"
+      # Nextest doesn't run doctests, so a doc example that stops compiling
+      # would otherwise go unnoticed. They run here, beside rustdoc's own
+      # build, which keeps the Build job focused on tests and binaries.
+      - run: cargo test --workspace --doc
+
+  # Compiles the workspace binary, every workspace test binary (archived for
+  # `test`), the combined `layers` and `diagnostics` gold runners, and
+  # `xtask` once on one runner.
+  build:
+    name: Build test binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - *checkout
+      - *toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - &mise
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - name: Restore the Kotlin libraries
+        id: kotlin-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kotlin
+          key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLIN_STDLIB_SOURCES_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
+      # All test and gold shards use one verified copy of the compiler-pinned
+      # JARs. Maven Central rate-limits shared runner addresses, so a failed
+      # download is retried on its Google-hosted mirror; the checksum holds
+      # both to the same bytes.
+      - name: Download and verify the Kotlin libraries
+        run: |
+          mkdir -p "$RUNNER_TEMP/kotlin"
+          fetch() {
+            jar="$RUNNER_TEMP/kotlin/$1"
+            if ! sha256sum -c <(printf '%s  %s\n' "$3" "$jar") >/dev/null 2>&1; then
+              for repo in https://repo.maven.apache.org/maven2 \
+                  https://maven-central.storage-download.googleapis.com/maven2; do
+                curl --fail --silent --show-error --location --retry 5 --retry-connrefused \
+                  --max-time 30 --retry-max-time 120 --output "$jar" "$repo/$2" && break
+              done
+            fi
+            sha256sum -c <(printf '%s  %s\n' "$3" "$jar")
+          }
+          kotlin=org/jetbrains/kotlin/kotlin-stdlib/$KOTLIN_STDLIB_VERSION
+          fetch kotlin-stdlib.jar "$kotlin/kotlin-stdlib-$KOTLIN_STDLIB_VERSION.jar" "$KOTLIN_STDLIB_SHA256"
+          fetch kotlin-stdlib-sources.jar "$kotlin/kotlin-stdlib-$KOTLIN_STDLIB_VERSION-sources.jar" \
+            "$KOTLIN_STDLIB_SOURCES_SHA256"
+          fetch_kotlinx() {
+            fetch "$1.jar" "org/jetbrains/kotlinx/$1/$2/$1-$2.jar" "$3"
+          }
+          fetch_kotlinx kotlinx-coroutines-core-jvm "$KOTLINX_COROUTINES_VERSION" "$KOTLINX_COROUTINES_SHA256"
+          fetch_kotlinx kotlinx-serialization-core-jvm "$KOTLINX_SERIALIZATION_VERSION" "$KOTLINX_SERIALIZATION_SHA256"
+      - name: Save the Kotlin libraries
+        if: github.ref == 'refs/heads/main' && steps.kotlin-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/kotlin
+          key: kotlin-libs-${{ env.KOTLIN_STDLIB_SHA256 }}-${{ env.KOTLIN_STDLIB_SOURCES_SHA256 }}-${{ env.KOTLINX_COROUTINES_SHA256 }}-${{ env.KOTLINX_SERIALIZATION_SHA256 }}
+      - name: Upload the Kotlin standard library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kotlin-stdlib
+          path: |
+            ${{ runner.temp }}/kotlin/kotlin-stdlib.jar
+            ${{ runner.temp }}/kotlin/kotlin-stdlib-sources.jar
+            ${{ runner.temp }}/kotlin/kotlinx-coroutines-core-jvm.jar
+            ${{ runner.temp }}/kotlin/kotlinx-serialization-core-jvm.jar
+          if-no-files-found: error
+          retention-days: 1
+      - name: Install nextest
+        run: mise install github:nextest-rs/nextest
+      - name: Build and archive workspace tests
+        run: cargo nextest archive --workspace --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst"
+      - name: Stage vlie, corpus, gold, and xtask binaries
+        run: |
+          mkdir -p "$RUNNER_TEMP/ci-bins"
+          while IFS=$'\t' read -r name exe; do
+            cp "$exe" "$RUNNER_TEMP/ci-bins/$name"
+          done < <(cargo build --workspace --bin vlie --bin vlied --bin vlie-corpus --message-format=json \
+            | jq -r 'select(.reason=="compiler-artifact" and (.target.kind | index("bin")) and .executable != null and (.target.name=="vlie" or .target.name=="vlied" or .target.name=="vlie-corpus")) | "\(.target.name)\t\(.executable)"')
+          test -f "$RUNNER_TEMP/ci-bins/vlie"
+          test -f "$RUNNER_TEMP/ci-bins/vlied"
+          test -f "$RUNNER_TEMP/ci-bins/vlie-corpus"
+
+          xtask_bin=$(cargo build -p vlie-xtask --message-format=json \
+            | jq -r 'select(.reason=="compiler-artifact" and .target.name=="xtask" and (.target.kind | index("bin")) and .executable != null) | .executable' \
+            | tail -n 1)
+          test -n "$xtask_bin"
+          cp "$xtask_bin" "$RUNNER_TEMP/ci-bins/xtask"
+
+          while IFS=$'\t' read -r name exe; do
+            cp "$exe" "$RUNNER_TEMP/ci-bins/$name"
+          done < <(cargo test --workspace --test layers --test diagnostics --no-run --message-format=json \
+            | jq -r 'select(.reason=="compiler-artifact" and .executable != null and (.target.name=="layers" or .target.name=="diagnostics")) | "\(.target.name)\t\(.executable)"')
+          test -f "$RUNNER_TEMP/ci-bins/layers"
+          test -f "$RUNNER_TEMP/ci-bins/diagnostics"
+          chmod +x "$RUNNER_TEMP/ci-bins/"*
+      - name: Upload nextest archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}/nextest-archive.tar.zst
+          compression-level: 0
+          retention-days: 1
+      - name: Upload vlie, gold, and xtask binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-bins
+          path: ${{ runner.temp }}/ci-bins/
+          retention-days: 1
+
+  # Runs the prebuilt nextest archive across 4 lightweight shards with zero
+  # Rust compilation and zero `rust-cache` overhead.
+  test:
+    name: Tests (${{ matrix.shard }}/4)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - *checkout
+      - name: Download nextest archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}
+      - *mise
+      # The gold harness, and the crate tests built on it, read the JDK
+      # `JAVA_HOME` names, and every fixture's verdict was recorded with the
+      # javac of the JDK `mise.toml` pins, so the runner reads that JDK and a
+      # result doesn't change with the runner's default one.
+      - &jdk
+        name: Install the JDK
+        run: |
+          mise install java
+          echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+      # The jimage reader's test reads a real JDK 27 runtime image, in format
+      # 1.1, which no other JDK writes (REQ-9470); the test fails where
+      # `VLIE_TEST_JDK_27` names no JDK 27 home on CI.
+      - name: Install JDK 27 for the jimage test
+        run: |
+          mise install java@temurin-27.0.1.1+4
+          echo "VLIE_TEST_JDK_27=$(mise where java@temurin-27.0.1.1+4)" >> "$GITHUB_ENV"
+      - &download-kotlin-stdlib
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kotlin-stdlib
+          path: ${{ runner.temp }}/kotlin
+      - &set-kotlin-stdlib
+        name: Set the Kotlin standard library path
+        run: |
+          echo "KOTLIN_STDLIB=$RUNNER_TEMP/kotlin/kotlin-stdlib.jar" >> "$GITHUB_ENV"
+          echo "KOTLINX_COROUTINES_JAR=$RUNNER_TEMP/kotlin/kotlinx-coroutines-core-jvm.jar" >> "$GITHUB_ENV"
+          echo "KOTLINX_SERIALIZATION_JAR=$RUNNER_TEMP/kotlin/kotlinx-serialization-core-jvm.jar" >> "$GITHUB_ENV"
+      # The sync tests run real Gradle and Maven builds and fail when either is
+      # missing.
+      - name: Install Gradle, Maven and nextest
+        run: mise install gradle maven github:nextest-rs/nextest
+      # Gradle 5 needs an older JVM to compile the bundled model init script.
+      - name: Install the Gradle 5 sync test toolchain
+        run: |
+          mise install gradle@5.5.1 java@temurin-11.0.33.1+1
+          echo "VLIE_TEST_GRADLE_5=$(mise exec gradle@5.5.1 -- which gradle)" >> "$GITHUB_ENV"
+          echo "VLIE_TEST_JDK_11=$(mise where java@temurin-11.0.33.1+1)" >> "$GITHUB_ENV"
+      # The Maven sync test runs its build offline and downloads the plugins
+      # only when they are missing, so a run with this cache doesn't depend on
+      # Maven Central. An older cache still holds most of them.
+      - name: Restore the Maven repository of the sync tests
+        id: maven-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: maven-sync-tests-v1-${{ hashFiles('crates/vlie-project/src/sync/maven/compilation_tests.rs', 'mise.toml') }}
+          restore-keys: maven-sync-tests-v1-
+      # The `ci` profile runs every test, so one failure doesn't hide the rest
+      # of the full run (AGENTS.md, the gate).
+      - run: >-
+          cargo-nextest nextest run
+          --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst"
+          --workspace-remap .
+          --profile ci
+          --partition hash:${{ matrix.shard }}/4
+      # One shard runs the test and has a repository to save.
+      - name: Find the downloaded Maven repository
+        id: maven-repository
+        if: github.ref == 'refs/heads/main' && steps.maven-cache.outputs.cache-hit != 'true'
+        run: |
+          if [ -d ~/.m2/repository/org/apache/maven/plugins/maven-compiler-plugin ]; then
+            echo "filled=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save the Maven repository of the sync tests
+        if: steps.maven-repository.outputs.filled == 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
+
+  # Runs the prebuilt `layers` and `diagnostics` gold binaries across 2
+  # lightweight shards with zero Rust compilation, finishing alongside
+  # `test` while halving gold runner usage and keeping the gold verdict
+  # independent of nextest.
+  gold:
+    name: Diagnostic gold tests (${{ matrix.shard }}/2)
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - *checkout
+      - name: Download gold binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-bins
+          path: ${{ runner.temp }}/ci-bins
+      - *mise
+      - *jdk
+      - *download-kotlin-stdlib
+      - *set-kotlin-stdlib
+      - name: Run layer gold tree
+        # The second diagnostics shard is the shorter one.
+        if: matrix.shard == 2
+        run: |
+          chmod +x "$RUNNER_TEMP/ci-bins/layers"
+          "$RUNNER_TEMP/ci-bins/layers"
+      - name: Run diagnostics gold shard
+        run: |
+          chmod +x "$RUNNER_TEMP/ci-bins/diagnostics"
+          "$RUNNER_TEMP/ci-bins/diagnostics"
+        env:
+          VLIE_GOLD_SHARD: ${{ matrix.shard }}/2
+
+  # REQ-7402: one real project, checked at one, two and every worker, must
+  # give identical output. Reuses the prebuilt `vlie`, `vlie-corpus`, and
+  # `xtask` binaries from `build` and caches the prepared `hikaricp` corpus so
+  # the job finishes in under a minute with zero Rust compilation.
+  jobs-invariance:
+    name: Parallel determinism
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - *checkout
+      - name: Download vlie, corpus, and xtask binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ci-bins
+          path: ${{ runner.temp }}/ci-bins
+      - *mise
+      - *jdk
+      - name: Restore HikariCP corpus cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            tests/.cache/check-corpus/hikaricp
+            ~/.m2/repository
+          key: hikaricp-corpus-v1-${{ hashFiles('crates/vlie-corpus/src/check_corpus/projects/java.rs', 'mise.toml') }}
+      - name: Prepare HikariCP corpus on cache miss
+        run: |
+          chmod +x "$RUNNER_TEMP/ci-bins/vlie-corpus"
+          if [ ! -f tests/.cache/check-corpus/hikaricp/.vlie/project.json ]; then
+            # Central can rate-limit shared runner addresses. Retry against
+            # the same Central mirror used for the Kotlin libraries so the
+            # retries don't all depend on the failing endpoint.
+            settings="$RUNNER_TEMP/hikaricp-maven-settings.xml"
+            cat > "$settings" <<'EOF'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>central-google</id>
+                <mirrorOf>central</mirrorOf>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
+            for attempt in 1 2 3; do
+              if [ "$attempt" = 2 ]; then
+                export MAVEN_ARGS="--settings \"$settings\""
+              fi
+              if mise install maven &&
+                "$RUNNER_TEMP/ci-bins/vlie-corpus" check-corpus --project hikaricp --prepare; then
+                break
+              fi
+              if [ "$attempt" = 3 ]; then exit 1; fi
+              sleep "$((attempt * 15))"
+            done
+          fi
+      - name: Check jobs invariance
+        run: |
+          chmod +x "$RUNNER_TEMP/ci-bins/vlie" "$RUNNER_TEMP/ci-bins/vlied" "$RUNNER_TEMP/ci-bins/xtask"
+          "$RUNNER_TEMP/ci-bins/xtask" check-jobs --project hikaricp --binary "$RUNNER_TEMP/ci-bins/vlie"
+
+  memory:
+    name: Memory budgets
+    needs: build
+    if: inputs.memory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-memory-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - *mise
+      - *jdk
+      - *download-kotlin-stdlib
+      - *set-kotlin-stdlib
+      - name: Build release binaries
+        run: cargo build --locked --release -p vlie -p vlied -p vlie-bench
+      - name: Check server and batch RSS
+        shell: bash
+        run: |
+          target/release/vlie-bench bench memory --binary target/release/vlie \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+  fuzz-extension-manifest:
+    name: Extension manifest fuzzing
+    if: inputs.fuzz
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - *checkout
+      - *mise
+      - run: rustup toolchain install nightly-2026-12-23 --profile minimal
+      - run: mise install rust cargo:cargo-fuzz
+      - name: Fuzz manifest parser for 30 seconds
+        run: |
+          mkdir -p fuzz/corpus/extension_manifest
+          mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
+            extension_manifest --no-default-features \
+            fuzz/corpus/extension_manifest fuzz/seeds/extension_manifest -- -max_total_time=30

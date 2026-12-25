@@ -1,18 +1,15 @@
-# Checks the Zed extension (editors/zed): its formatting, lint and unit tests,
-# its grammar pins and version against `grammars/tree-sitter/pins.toml` and the
-# server's version, and its WebAssembly build. It runs the commands
-# `editors/zed/mise.toml`'s tasks wrap, so the runner needs no mise trust.
-name: Zed extension
+# Checks the Zed extension (editors/zed). `editors.yml` calls it.
+name: Zed
 
 on:
   workflow_call:
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
-  zed:
+  checks:
+    name: Zed checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -39,3 +36,30 @@ jobs:
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo build --release --target wasm32-wasip2
+
+  # Not written yet: #2247.
+  java:
+    name: Zed end-to-end (Java)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2247.
+  kotlin:
+    name: Zed end-to-end (Kotlin)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2247.
+  mixed:
+    name: Zed end-to-end (Mixed)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1

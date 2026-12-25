@@ -111,7 +111,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `cargo xtask bench servers`                            | `vlie-bench/src/bench/servers/`                                                 | Cross-server Java LSP comparison (delegated to `SPC-0831`)                                                                                                                                                                             |
 | `tests/counting/counts.txt`                            | `crates/vlie-testsuite/tests/counts.rs`                                         | Exact CI expectation for phase work counters and check executions on `tests/counting/`                                                                                                                                                 |
 | `disabled_checks` test                                 | `crates/vlie-testsuite/tests/disabled_checks.rs`                                | Exact CI gate proving every configurable diagnostic executes zero times when turned off                                                                                                                                                |
-| `release` and `dist` profiles                          | `Cargo.toml`, `.github/workflows/release.yml`                                   | Thin LTO for development (`release`), fat LTO + single codegen unit for shipped binaries and quoted benchmarks (`dist`)                                                                                                                |
+| `release` and `dist` profiles                          | `Cargo.toml`, `.github/workflows/release-build.yml`                             | Thin LTO for development (`release`), fat LTO + single codegen unit for shipped binaries and quoted benchmarks (`dist`)                                                                                                                |
 
 ### Targets, budgets, and reporting rules
 
@@ -148,16 +148,16 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Reference workspace memory gate
 
-The `memory` job of `.github/workflows/ci.yml` runs
+The `memory` job of `.github/workflows/build-and-test.yml` runs
 `vlie-bench bench memory` on Ubuntu 24.04 with the `release` profile. It
 runs each night, in the manual run before a release, and in the merge
 queue for changes to `crates/vlie-bench/`, `Cargo.toml`,
-`rust-toolchain.toml` and `ci.yml`. The driver generates 500 packages of
-50 pairs of Java and Kotlin sources. Every file has a method body, and
-each Kotlin file calls the Java method in its pair. The server and batch
-check each get a fresh directory, workspace store, and user cache. The
-server's background analysis is capped at two workers, and batch
-analysis uses two workers.
+`rust-toolchain.toml`, `ci.yml` and `build-and-test.yml`. The driver
+generates 500 packages of 50 pairs of Java and Kotlin sources. Every
+file has a method body, and each Kotlin file calls the Java method in
+its pair. The server and batch check each get a fresh directory,
+workspace store, and user cache. The server's background analysis is
+capped at two workers, and batch analysis uses two workers.
 
 The driver starts `vlie` without the daemon (`VLIE_NO_DAEMON=1`), so
 `vlie` runs the `vlied` beside it in the same process and each reading
@@ -900,7 +900,7 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
 
 ### Nightly LSP budget gate
 
-`.github/workflows/bench-lsp.yml` runs nightly and on manual dispatch.
+`.github/workflows/lsp-budgets.yml` runs nightly and on manual dispatch.
 Two independent jobs on the fixed `ubuntu-24.04` runner class prepare
 the pinned Java `hikaricp` and Kotlin `kittinunf-result` corpus projects
 and measure the release binary with
@@ -954,11 +954,11 @@ All profiles keep `panic = "unwind"` because Salsa signals cancellation
 via `salsa::Cancelled` unwinds. `target-cpu=native` may only be measured
 for local or self-hosted CI binaries and must never be enabled on
 distributed release builds (`REQ-7426`), so neither `Cargo.toml` nor
-`.github/workflows/release.yml` sets it. Profile-guided optimization and
-BOLT (`REQ-7427`, `REQ-8973`) belong exclusively in the release
-pipeline: no `Cargo.toml` profile, `mise.toml` task, or developer build
-enables either pass, so `release`, `dist`, and every local build stay
-plain.
+`.github/workflows/release-build.yml` sets it. Profile-guided
+optimization and BOLT (`REQ-7427`, `REQ-8973`) belong exclusively in the
+release pipeline: no `Cargo.toml` profile, `mise.toml` task, or
+developer build enables either pass, so `release`, `dist`, and every
+local build stay plain.
 
 `vlie check` schedules analysis from persisted measured per-body cost:
 it records each body's and file's inference wall time, measured after
@@ -967,8 +967,8 @@ run's bodies and files by it, falling back to HIR expression count and
 file size for content no run measured (`REQ-7418`, `REQ-8973`,
 `SPC-0130`, `SPC-0175`).
 
-`.github/workflows/release.yml` builds `--profile dist` with the passes
-below across eight release targets (`linux-x64-glibc`,
+`.github/workflows/release-build.yml` builds `--profile dist` with the
+passes below across eight release targets (`linux-x64-glibc`,
 `linux-arm64-glibc`, `linux-x64-musl`, `linux-arm64-musl`, `darwin-x64`,
 `darwin-arm64`, `win32-x64`, `win32-arm64`), verifies `vlie version` /
 `vlie --version`, signs macOS and Windows binaries when secrets are

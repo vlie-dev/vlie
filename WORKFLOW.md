@@ -43,24 +43,55 @@ local build tree to copy.
 
 Pull requests get formatting, codegen, Markdown, SPDX header, and
 contribution checks. A pull request that changes an editor package also
-runs the VS Code and Neovim checks. Merge Queue runs the gate on the
-synthetic merge commit, including applicable dependency, grammar, and
-editor checks. It skips the Rust jobs for a change that no Rust test
-reads. The required check is **CI**, and all of its jobs run on Linux.
-CodeQL code scanning is off: its analyses held the runners the merge
-queue needs. Scheduled corpus and compiler-oracle runs cover a broader
-set of source projects. The nightly Java corpus workflow also tests
-local IPC on Linux, macOS, and Windows, and the daemon on Windows. Use
-`workflow_dispatch` for a full main verification run before tagging.
+runs the VS Code and thin-client checks, and the Vim or Zed checks if it
+changes theirs. Merge Queue runs the gate on the synthetic merge commit,
+including applicable dependency, grammar, and editor checks. It skips
+the Rust jobs for a change that no Rust test reads. The required check
+is **CI**, and all of its jobs run on Linux. `ci.yml` selects what a
+change can affect and calls one workflow per area: `policies.yml`,
+`build-and-test.yml`, `grammars.yml`, and `editors.yml`. CodeQL code
+scanning is off: its analyses held the runners the merge queue needs.
+Use `workflow_dispatch` of `ci.yml` for a full main verification run
+before tagging.
+
+`nightly.yml` is the only scheduled workflow. When `main` has moved, it
+runs the full CI and everything the merge queue doesn't: the editors on
+Linux, macOS, and Windows, the grammars, local IPC and the daemon on the
+other systems, the latency budgets, the corpora, and the compiler
+oracle. The dependency policy runs every night, because advisories
+appear without new commits. The **Summary** job lists each part's
+result.
+
+Each part is a workflow of its own, which CI and the nightly run call
+and you can start by hand:
+
+| Workflow             | What it checks                                     |
+| -------------------- | -------------------------------------------------- |
+| `build-and-test.yml` | Clippy, the tests, memory budgets, and fuzzing     |
+| `corpora.yml`        | Every corpus, one language after another           |
+| `corpus.yml`         | `vlie check` on the Java, Kotlin, or mixed corpus  |
+| `policies.yml`       | Contribution, static checks, and dependencies      |
+| `editors.yml`        | Every editor integration, or the ones you name     |
+| `grammars.yml`       | The grammars and editing rules                     |
+| `lsp-budgets.yml`    | Language server latency and editing memory         |
+| `oracle.yml`         | Agreement with the compilers' own diagnostic tests |
+| `platforms.yml`      | Local IPC and the daemon on each operating system  |
+
+Add a check that needs a schedule to `nightly.yml`, as a workflow with
+`workflow_call` and `workflow_dispatch` and no schedule of its own.
+`editors.yml` calls one workflow per editor, `editor-<name>.yml`. Each
+has a **Checks** job, and an end-to-end job for Java, Kotlin, and mixed
+projects. A job that isn't written yet is a skipped placeholder that
+names its issue.
 
 The nightly CI run and the manual run before a release also run the
 reference workspace memory gate in the release build profile and fuzz
 the extension manifest parser for 30 seconds. Merge Queue runs the
 memory gate for changes to `crates/vlie-bench/`, `Cargo.toml` and
 `rust-toolchain.toml`, and the fuzz run for changes to the extension
-engine and `fuzz/`. A change to `ci.yml` runs both. The job summary
-records the three server RSS checkpoints and the batch peak RSS against
-the budgets in SPC-0830.
+engine and `fuzz/`. A change to `ci.yml` or `build-and-test.yml` runs
+both. The job summary records the three server RSS checkpoints and the
+batch peak RSS against the budgets in SPC-0830.
 
 A push to `main` links to a successful merge group CI run for the exact
 commit when available. CI runs the full gate when the commit needs

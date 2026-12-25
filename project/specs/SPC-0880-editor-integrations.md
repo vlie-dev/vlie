@@ -35,10 +35,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                                                                                                |
-| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `crates/vlied/src/main.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/vscode.yml`, `.github/workflows/clients.yml`, `.github/workflows/zed.yml`, and `.github/workflows/grammars.yml`. |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Partially implemented** — the `vlie lsp` client contract, shared `grammars/` assets, Visual Studio Code extension (`editors/vscode/`, `SPC-0882`), Vim integration (`editors/vim/`, `SPC-0886`), Zed extension (`editors/zed/`, `SPC-0888`), and thin clients are implemented.                                                                                                                                                     |
+| Owning modules       | `crates/vlie-lsp/src/` (`server.rs`, `document.rs`, `workspace.rs`, `workspace/settings.rs`, `workspace/file_ops.rs`, `commands.rs`, `debug.rs`, `library.rs`, `window.rs`, `formatting.rs`, `priority.rs`, `lifecycle.rs`), `crates/vlied/src/main.rs`, `grammars/`, `editors/vscode/`, `editors/neovim/`, `editors/zed/`, `.github/workflows/editors.yml`, `.github/workflows/editor-*.yml`, and `.github/workflows/grammars.yml`. |
 
 ## Scope
 
@@ -334,11 +334,11 @@ starts `vlie lsp` from PATH and delegates analysis to the server.
   and Kotlin syntax scopes. The package supplies a restart command in
   the command palette and shares the workspace version.
 
-`mise run ci:clients` runs each part's contract test. The `clients` job
-in `.github/workflows/clients.yml` runs the thin-client contract tests
-whenever CI selects that workflow, including selections for the shared
-installed-client checks below. It also runs on the nightly schedule and
-manual dispatch.
+`mise run ci:clients` runs each part's contract test. Each has its own
+`checks` job in `.github/workflows/editor-<name>.yml`, which runs the
+test under `editors/<editor>/test/` whenever CI selects these editors,
+including selections for the shared installed-client checks below, in
+the nightly run and on manual dispatch.
 
 ### Versioning and monorepo CI
 
@@ -382,35 +382,46 @@ manual dispatch.
   receives the job's read-only `GITHUB_TOKEN`, so its GitHub API
   requests don't draw on the anonymous rate limit. They install the Rust
   toolchain with rustup to build the server.
-  `.github/workflows/vscode.yml` runs its five static and stub-server
-  stages without `mise` and repeats root `mise.toml`'s pinned Node.js
-  version. Its installed-client job uses mise.
-- `.github/workflows/ci.yml` selects both the VS Code and thin-client
-  workflows, with their ordinary and installed-client checks, on merge
-  groups for changes under `editors/` or `crates/vlie-lsp/`. On pull
-  requests it selects both for changes under `editors/` other than
-  Markdown and for changes to either workflow file. On merge groups and
-  Dependabot pull requests, their component-specific filters also select
-  the workflows for shared grammar, specification, tool-pin, and
-  relevant workflow changes. The grammar workflow is selected on merge
-  groups and Dependabot pull requests for changes to `grammars/`,
+  `.github/workflows/editors.yml` calls one workflow per editor,
+  `editor-<name>.yml`, and all have the same jobs. A `checks` job covers
+  an editor's format, lint, types, unit tests, and package. The Java,
+  Kotlin, and Mixed end-to-end jobs open Maven and Gradle projects of
+  that type in the editor against a real server. A job that isn't
+  written yet is a skipped placeholder. VS Code and Neovim have the Java
+  job, and #2248 covers their other two and all three of Vim, whose
+  `plugins` job runs ALE and coc.nvim on a project without a build. The
+  jobs of Emacs (#2244), Helix (#2245), Sublime Text (#2246), and Zed
+  (#2247) are placeholders. The `checks` job of VS Code runs its five
+  static and stub-server stages without `mise` and repeats root
+  `mise.toml`'s pinned Node.js version. Its `end-to-end` job uses mise.
+- `.github/workflows/ci.yml` names the editors to check when it calls
+  `editors.yml`. It selects both VS Code and the thin clients, with
+  their ordinary and installed-client checks, on merge groups for
+  changes under `editors/` or `crates/vlie-lsp/`. On pull requests it
+  selects both for changes under `editors/` other than Markdown and for
+  changes to `editors.yml` or an `editor-<name>.yml`, and Vim or Zed for
+  changes to their own directory, their own workflow, or `editors.yml`.
+  On merge groups and Dependabot pull requests, their component-specific
+  filters also select them for shared grammar, specification, tool-pin,
+  and relevant workflow changes. The grammar workflow is selected on
+  merge groups and Dependabot pull requests for changes to `grammars/`,
   `mise.toml`, or its own or the CI workflow file (`REQ-9988`). The Zed
   check runs for changes to `editors/zed/`, `grammars/tree-sitter/`,
   `tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and
   `rust-toolchain.toml`, this specification, `SPC-0888`, and
-  `.github/workflows/{ci,zed,release}.yml`.
+  `.github/workflows/{ci,editors,editor-zed,release}.yml`.
 
 ### Installed-client end-to-end checks
 
-The `client-e2e` jobs in `.github/workflows/vscode.yml` and
-`.github/workflows/clients.yml` build the release-profile `vlie` and
-`vlied` and run on Linux through the required CI workflow for pull
-requests and merge groups touching `editors/` or `crates/vlie-lsp/`, and
-on Linux, macOS, and Windows nightly. Manual dispatch selects a single
-runner, defaulting to Linux. Both open fresh copies of the Maven and
-Gradle projects in `editors/vscode/test/e2e/`. Each has a pinned Commons
-Lang dependency and one deliberate Java type mismatch. Maven and Gradle
-use the mise pins and the prepared local Maven repository. The Maven
+The `end-to-end` jobs of `.github/workflows/editor-vscode.yml` and
+`editor-neovim.yml` build the release-profile `vlie` and `vlied` and run
+on Linux through the required CI workflow for pull requests and merge
+groups touching `editors/` or `crates/vlie-lsp/`, and on Linux, macOS,
+and Windows nightly. Manual dispatch selects one runner, Linux by
+default, or all three. Both open fresh copies of the Maven and Gradle
+projects in `editors/vscode/test/e2e/`. Each has a pinned Commons Lang
+dependency and one deliberate Java type mismatch. Maven and Gradle use
+the mise pins and the prepared local Maven repository. The Maven
 invocation is offline during the editor scenarios, and Gradle resolves
 offline from Maven Local.
 

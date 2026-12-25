@@ -1,3 +1,3 @@
 [tasks.ci]
 description = "Check the Vlie helix client"
-run = "mise exec -- python3 ../test_clients.py Clients.test_helix"
+run = "mise exec -- python3 test/test_client.py"

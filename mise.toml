@@ -26,7 +26,7 @@ helix = "editors/helix"
 sublime = "editors/sublime"
 
 # The stable Rust release and components come from `rust-toolchain.toml`.
-# The manifest fuzz job pins its additional nightly in ci.yml.
+# The manifest fuzz job pins its additional nightly in build-and-test.yml.
 [settings]
 idiomatic_version_file_enable_tools = ["rust"]
 

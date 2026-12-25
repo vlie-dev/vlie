@@ -259,7 +259,7 @@ otherwise crowd it out of a capped result list.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 A completion request MUST return within 50 ms wall clock at p95,
 including on large codebases.
@@ -413,7 +413,7 @@ of the values the user expects to inspect.
 - tests: [crates/vlie-bench/src/bench/lsp.rs,
   crates/vlie-bench/src/bench/lsp/report.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 Hover MUST respond within 100 ms.
 
@@ -425,7 +425,7 @@ Hover MUST respond within 100 ms.
 - verification: evaluation
 - tests: [crates/vlie-service/tests/sweep.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 Signature help MUST respond within 50 ms, because it fires on every
 keystroke inside an argument list.
@@ -510,7 +510,7 @@ Kotlin style in a `.kt` file and Java style in a `.java` file.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/tokens.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 A cold full-semantic token request for a 1,000-line file MUST complete
 within 30 ms at p95.
@@ -524,7 +524,7 @@ within 30 ms at p95.
 - tests: [crates/vlie-service/tests/sweep.rs,
   crates/vlie-bench/src/bench/lsp/tokens.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 A cached semantic-token delta request MUST complete within 5 ms at p95.
 

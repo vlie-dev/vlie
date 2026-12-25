@@ -1058,14 +1058,16 @@ validates the page's `vlie` invocations.
 ### Release archives
 
 Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which
-publishes signed archives and checksums as a GitHub release. Before
-building, the workflow checks the shared manifest version, the signed
-tag, the reviewed changelog section, and a successful full CI run on the
-tagged `main` commit. A `workflow_dispatch` trigger executes the same
-build, signing, and checksum steps and uploads workflow artifacts
-without creating a GitHub release. Its `measure` input also builds the
-plain `dist` binary for `linux-x64-glibc` and reports the wall-time
-ratio of the two on the training projects in the job summary.
+calls `release-build.yml`, `release-verify.yml` and
+`release-publish.yml` in turn and publishes signed archives and
+checksums as a GitHub release. Before building, the workflow checks the
+shared manifest version, the signed tag, the reviewed changelog section,
+and a successful full CI run on the tagged `main` commit. A
+`workflow_dispatch` trigger executes the same build, signing, and
+checksum steps and uploads workflow artifacts without creating a GitHub
+release. Its `measure` input also builds the plain `dist` binary for
+`linux-x64-glibc` and reports the wall-time ratio of the two on the
+training projects in the job summary.
 
 All eight targets build both executables on runners of their own
 operating system. Each target builds `vlie` with the locked `dist`

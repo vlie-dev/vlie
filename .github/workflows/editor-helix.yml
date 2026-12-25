@@ -1,0 +1,46 @@
+# Checks the Helix configuration (editors/helix). `editors.yml` calls it.
+name: Helix
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    name: Helix checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 editors/helix/test/test_client.py
+
+  # Not written yet: #2245.
+  java:
+    name: Helix end-to-end (Java)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2245.
+  kotlin:
+    name: Helix end-to-end (Kotlin)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  # Not written yet: #2245.
+  mixed:
+    name: Helix end-to-end (Mixed)
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
