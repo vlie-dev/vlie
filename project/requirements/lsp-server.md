@@ -195,7 +195,8 @@ when applied by the client.
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/lifecycle.rs,
   crates/vlie-lsp/tests/it/conformance.rs,
-  crates/vlie-lsp/src/disk_sync/rescan.rs]
+  crates/vlie-lsp/src/disk_sync/rescan.rs,
+  crates/vlie-lsp/src/usages/tests/contention.rs]
 
 While the server performs background indexing, workspace
 synchronization, or usage collection, it MUST continue accepting client

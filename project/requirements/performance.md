@@ -1185,7 +1185,8 @@ the cache during what the record calls a cold run.
 - imposed: the owner's instruction of 2026-12-06 to fix every failed
   comparison scenario
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/usages.rs]
+  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/usages/tests.rs,
+  crates/vlie-lsp/src/usages/tests/contention.rs]
 
 When an edit cancels background collection of the workspace's symbol
 usages, the server MUST resume and complete usage collection once edits

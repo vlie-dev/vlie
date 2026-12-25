@@ -362,16 +362,18 @@ differs, the command uses the command-only disk session and reports disk
 provenance for divergent editor buffers. A stale bootstrap is reloaded
 before a shared revision becomes available. The analysis worker releases
 the writer between turns and checks snapshots in waves. The writer
-sweeps between waves after outstanding snapshots finish. A changed
-revision causes the command to retry. Disk or severity overrides use an
-independent revision and restore editor inputs before the next turn. A
-check that needs a build invocation, a watch, a CST dump, a process-wide
-instrumentation run, and the remaining commands, `run` and `eval` among
-them, run in worker processes. Such a script loads the workspace itself.
-MCP sessions use workers with their protocol input and output relayed by
-the daemon. A launch mismatch also uses a worker with the client's
-engine, environment, directory and umask (`REQ-0768`). Resource limits
-and scheduling priority are the daemon's.
+sweeps between waves after outstanding snapshots finish. That sweep
+changes no input and keeps the revision, so a background usage
+collection that holds no snapshot meanwhile goes on (`SPC-0260`). A
+changed revision causes the command to retry. Disk or severity overrides
+use an independent revision and restore editor inputs before the next
+turn. A check that needs a build invocation, a watch, a CST dump, a
+process-wide instrumentation run, and the remaining commands, `run` and
+`eval` among them, run in worker processes. Such a script loads the
+workspace itself. MCP sessions use workers with their protocol input and
+output relayed by the daemon. A launch mismatch also uses a worker with
+the client's engine, environment, directory and umask (`REQ-0768`).
+Resource limits and scheduling priority are the daemon's.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor

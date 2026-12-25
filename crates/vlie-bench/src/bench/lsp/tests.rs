@@ -16,7 +16,7 @@ fn a_measured_file_skips_only_the_projects_own_build_directory() {
     std::fs::write(project.join("src/A.java"), "class A {}\n").unwrap();
     std::fs::write(project.join("build/B.java"), "class B {}\nclass C {}\n").unwrap();
 
-    let found = measured_file(&project, "java");
+    let found = measured_file(&project, "java").unwrap();
     std::fs::remove_dir_all(&tmp).unwrap();
 
     assert_eq!(found, Some(project.join("src/A.java")));
@@ -164,6 +164,7 @@ fn a_tokens_file_is_the_one_nearest_a_thousand_lines() {
                 std::fs::write(project.join(format!("{name}.{language}")), text).unwrap();
             }
             tokens::tokens_file(&project, language)
+                .unwrap()
                 .map(|file| file.file_stem().unwrap().to_string_lossy().into_owned())
         };
 
@@ -231,9 +232,42 @@ fn short_document_selection_enforces_the_thousand_line_limit() {
         std::fs::write(dir.join(name), "// line\n".repeat(lines)).unwrap();
     }
     assert_eq!(
-        measured_file_up_to(dir, "java", SHORT_DOCUMENT_LINES),
+        measured_file_up_to(dir, "java", SHORT_DOCUMENT_LINES).unwrap(),
         Some(dir.join("target.java"))
     );
+}
+
+/// A source or a directory that can't be read fails the selection, which
+/// would otherwise measure another file or report that none is eligible. A
+/// file that isn't UTF-8 is none a session could open.
+#[test]
+fn a_selection_that_misses_a_source_fails() {
+    use std::io::{Error, ErrorKind};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path();
+    for language in ["java", "kt"] {
+        for name in ["A", "B"] {
+            std::fs::write(dir.join(format!("{name}.{language}")), "// line\n").unwrap();
+        }
+        let failing = |kind: ErrorKind| {
+            sources::source_files_with(dir, language, |path| {
+                if path.file_stem().is_some_and(|name| name == "B") {
+                    Err(Error::from(kind))
+                } else {
+                    std::fs::read_to_string(path)
+                }
+            })
+        };
+        let error = failing(ErrorKind::PermissionDenied).unwrap_err();
+        assert!(format!("{error:#}").contains(&format!("B.{language}")));
+        assert_eq!(
+            failing(ErrorKind::InvalidData).unwrap(),
+            [(1, dir.join(format!("A.{language}")))]
+        );
+        assert!(measured_file(&dir.join("missing"), language).is_err());
+        assert_eq!(tokens::tokens_file(dir, language).unwrap(), None);
+    }
 }
 
 /// Both readiness pulls must survive a revision cancellation.
@@ -280,7 +314,7 @@ fn readiness_fails_on_persistent_cancellation_or_other_errors() {
             let (mut client, mut server) = connected();
             let thread = std::thread::spawn(move || {
                 server
-                    .set_read_timeout(Some(Duration::from_secs(1)))
+                    .set_read_timeout(Some(Duration::from_secs(5)))
                     .unwrap();
                 let mut reader = BufReader::new(server.try_clone().unwrap());
                 while let Some(request) = read_frame(&mut reader) {
@@ -294,7 +328,9 @@ fn readiness_fails_on_persistent_cancellation_or_other_errors() {
                     }
                 }
             });
-            let timeout = Duration::from_millis(100);
+            // The cancellations last the whole wait, in which a busy machine
+            // still answers once. Any other error ends it at once.
+            let timeout = Duration::from_secs(if code == -32802 { 1 } else { 30 });
             let start = Instant::now();
             let error = readiness(&mut client, uri, timeout).unwrap_err();
             assert!(start.elapsed() < Duration::from_secs(5));

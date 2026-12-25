@@ -183,6 +183,9 @@ pub fn usage_counts_for(
         .map(|w| w.files(db).to_vec())
         .unwrap_or_default();
     for file in files {
+        // A stored list is read without a query, so an edit would wait for
+        // the whole workspace's.
+        db.unwind_if_revision_cancelled();
         let Some(source) = db.lookup_file(file) else {
             continue;
         };

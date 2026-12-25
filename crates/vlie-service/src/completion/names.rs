@@ -19,8 +19,9 @@ use vlie_types::Type;
 use crate::navigation::def_target;
 
 use super::{
-    CompletionItem, CompletionKind, Locality, Site, collect_members, drop_named,
-    enclosing_member_types, expected, implicit, members, name_score, simple_item, top_level, types,
+    CompletionItem, CompletionKind, Locality, Site, Wanted, collect_members,
+    enclosing_member_types, expected, implicit, members, name_score, names_of, simple_item,
+    top_level, types,
 };
 
 /// What [`names`] found.
@@ -98,11 +99,16 @@ pub(super) fn names<'db>(
             out.push(Locality::Member.place(item));
         }
     }
-    let mut found = types(db, file, kotlin, |_| true);
     let in_scope = enclosing_member_types(&site.access);
-    drop_named(&mut found, &in_scope);
+    let lowered = prefix.to_lowercase();
+    // A plain name's ranking gives no type a bonus for the expected one.
+    let wanted = Wanted {
+        score: &|name| name_score(name, prefix, &lowered),
+        expected: None,
+        named: &names_of(&in_scope),
+    };
     out.extend(
-        found
+        types(db, file, kotlin, &wanted, |_| true)
             .into_iter()
             .map(|item| Locality::of_type(&item).place(item)),
     );
@@ -111,7 +117,6 @@ pub(super) fn names<'db>(
             .into_iter()
             .map(|item| Locality::Member.place(item)),
     );
-    let lowered = prefix.to_lowercase();
     let types: Vec<Type<'db>> = lambdas.in_force.iter().map(|r| r.ty).collect();
     let (top_levels, pending) = top_level::candidates(
         site,

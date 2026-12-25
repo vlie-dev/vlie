@@ -18,7 +18,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
 
-use super::{REQUEST_TIMEOUT, file_uri, source_files};
+use super::sources::source_files;
+use super::{REQUEST_TIMEOUT, file_uri};
 use crate::bench::budgets::Budget as Threshold;
 use crate::lsp_client::Client;
 
@@ -72,14 +73,14 @@ pub(super) type Samples = Vec<(&'static str, f64)>;
 
 /// The source file of `language` under `dir` nearest [`LINES`] lines, within
 /// [`TOLERANCE`] of it, ties broken by path, so two runs measure the same
-/// file.
-pub(super) fn tokens_file(dir: &Path, language: &str) -> Option<PathBuf> {
-    source_files(dir, language)
+/// file. `Ok(None)` when every source was read and none has the size.
+pub(super) fn tokens_file(dir: &Path, language: &str) -> Result<Option<PathBuf>> {
+    Ok(source_files(dir, language)?
         .into_iter()
         .map(|(lines, path)| (lines.abs_diff(LINES), path))
         .filter(|(off, _)| *off <= TOLERANCE)
         .min()
-        .map(|(_, path)| path)
+        .map(|(_, path)| path))
 }
 
 /// Time `rounds` rounds of full, delta and range requests on `file`, which

@@ -301,7 +301,7 @@ binary's cache and corrupt concurrent writes from a running process.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/usages.rs, tests/it/lsp_process.rs,
+- tests: [crates/vlie-lsp/src/usages/tests.rs, tests/it/lsp_process.rs,
   tests/it/daemon/upgrade.rs]
 
 One workspace MUST NOT run two background usage collections at the same

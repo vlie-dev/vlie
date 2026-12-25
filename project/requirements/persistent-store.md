@@ -306,6 +306,7 @@ correct results and leave the state readable.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/usages/tests/contention.rs,
   crates/vlie-def/src/persist/tests.rs]
 
 When a workspace file changes, the process MUST rewrite only the

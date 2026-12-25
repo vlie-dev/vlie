@@ -64,10 +64,10 @@ pub(crate) use self::jobs::{
 };
 pub use self::reruns::register;
 pub(crate) use self::reruns::{
-    Rebuilds, Reruns, indexed, indexing_failed, resume_waiting, workspace_turn,
+    Rebuilds, Reruns, SnapshotVersion, indexed, indexing_failed, resume_waiting, workspace_turn,
 };
-pub(crate) use self::resuming::Snapshots;
-use self::resuming::{Resume, Resuming};
+use self::resuming::Resume;
+pub(crate) use self::resuming::{Resuming, Snapshots};
 pub(crate) use self::superseding::{CancelHandle, Superseding, Ticket};
 use crate::cancellation::{
     SERVER_CANCELLED, cancellation_error, is_cancellation, is_propagated, revision_cancelled,
