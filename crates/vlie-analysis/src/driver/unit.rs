@@ -30,6 +30,9 @@ pub(super) fn catch_unit<T>(db: &dyn Db, work: impl FnOnce() -> T) -> Result<T, 
     // Salsa releases query state on unwind. Stage output is accepted only
     // on return, and post-processing owns its buffer, which remains valid
     // if a pass stops midway.
+    if db.call_cancelled() {
+        return Err(Unwound::Cancelled(salsa::Cancelled::Local));
+    }
     vlie_common::isolation::catch(std::panic::AssertUnwindSafe(work)).map_err(|payload| {
         match payload.downcast::<salsa::Cancelled>() {
             Ok(cancelled) if matches!(*cancelled, salsa::Cancelled::PropagatedPanic) => {

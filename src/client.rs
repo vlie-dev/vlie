@@ -58,6 +58,9 @@ impl Forwarding {
         };
         match command {
             Commands::Check { watch, .. } => forwarding(Method::Command, false, *watch),
+            Commands::Bench {
+                scenario: vlie::cli::BenchScenario::Query { .. },
+            } => forwarding(Method::Command, false, false),
             Commands::Fmt { stdin, .. } => forwarding(Method::Command, *stdin, false),
             Commands::Sync { .. } | Commands::Trust { .. } => {
                 forwarding(Method::Command, false, false)

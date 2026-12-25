@@ -316,20 +316,8 @@ impl BackgroundScanner {
             if stopped.load(Ordering::SeqCst) {
                 return false;
             }
-            if known.open {
-                continue;
-            }
-            let kind = match std::fs::metadata(&known.path) {
-                Ok(meta) if meta.modified().ok() != known.mtime => Some(ChangeKind::Modified),
-                Ok(_) => content_changed(&snapshot.reader, known).then_some(ChangeKind::Modified),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => Some(ChangeKind::Deleted),
-                Err(_) => None,
-            };
-            if let Some(kind) = kind {
-                self.disk.send(RawFileEvent {
-                    path: known.path.clone(),
-                    kind,
-                });
+            if let Some(event) = known_change(&snapshot.reader, known) {
+                self.disk.send(event);
             }
         }
         true
@@ -340,11 +328,10 @@ impl BackgroundScanner {
     fn walk(&mut self, snapshot: &ScanSnapshot, stopped: &AtomicBool) -> bool {
         let known: FxHashSet<&std::path::Path> =
             snapshot.files.iter().map(|f| f.path.as_path()).collect();
-        for path in (self.discover)() {
+        for canonical in scan_source_names((self.discover)()) {
             if stopped.load(Ordering::SeqCst) {
                 return false;
             }
-            let canonical = Vfs::canonical_path(&path);
             if !known.contains(canonical.as_path()) {
                 self.disk.send(RawFileEvent {
                     path: canonical,
@@ -354,6 +341,40 @@ impl BackgroundScanner {
         }
         true
     }
+}
+
+/// Normalize the source names found by a scanner's discovery walk.
+pub fn scan_source_names(
+    paths: impl IntoIterator<Item = PathBuf>,
+) -> impl Iterator<Item = PathBuf> {
+    paths.into_iter().map(|path| Vfs::canonical_path(&path))
+}
+
+/// Verify known files synchronously before answering a request. The same
+/// comparison drives the background scanner, including same-stamp edits.
+pub fn scan_known_files(snapshot: &ScanSnapshot) -> Vec<RawFileEvent> {
+    snapshot
+        .files
+        .iter()
+        .filter_map(|known| known_change(&snapshot.reader, known))
+        .collect()
+}
+
+fn known_change(reader: &DiskReader, known: &KnownFile) -> Option<RawFileEvent> {
+    vlie_common::cancellation::checkpoint();
+    if known.open {
+        return None;
+    }
+    let kind = match std::fs::metadata(&known.path) {
+        Ok(meta) if meta.modified().ok() != known.mtime => ChangeKind::Modified,
+        Ok(_) if content_changed(reader, known) => ChangeKind::Modified,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => ChangeKind::Deleted,
+        _ => return None,
+    };
+    Some(RawFileEvent {
+        path: known.path.clone(),
+        kind,
+    })
 }
 
 /// Whether `known`'s text on disk differs from the text the VFS read, an

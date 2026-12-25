@@ -387,10 +387,12 @@ The driver supports cancellation of in-flight batches in two modes
 
 - **Batch and streaming modes**. A revision or local cancellation stops
   workers from claiming further work and returns
-  `Err(DriverError::Cancelled)` (`REQ-7392`). A streaming caller can
-  already have received a prefix of that revision. The LSP propagates
-  cancellation to its snapshot executor, which handles retries and
-  protocol errors (`SPC-0260`).
+  `Err(DriverError::Cancelled)` (`REQ-7392`). For a finite daemon call,
+  workers check the call’s stop flag at each unit boundary, and their
+  cloned Salsa handles register tokens with that call (`SPC-0110`,
+  `SPC-0755`). A streaming caller can already have received a prefix of
+  that revision. The LSP propagates cancellation to its snapshot
+  executor, which handles retries and protocol errors (`SPC-0260`).
 - **Server mode (`diagnostics_resuming`)**: Each round takes a snapshot
   from `snapshot` (returning `Err(DriverError::Cancelled)` if `None`)
   and runs every unit at `level`, without aborting siblings on a
@@ -467,7 +469,10 @@ The driver supports cancellation of in-flight batches in two modes
   job first runs
   `vlie-corpus check-corpus --project hikaricp --prepare`, up to three
   times, because Maven downloads the project's plugins and dependencies
-  there.
+  there. The first attempt uses Maven Central directly. The remaining
+  attempts use the Google-hosted Central mirror so a failure of the
+  primary endpoint does not prevent dependency resolution. The job fails
+  if all three attempts fail.
 - **Full-pipeline fuzzing (`REQ-9892`)**:
   `fuzz/fuzz_targets/full_pipeline.rs` (`fuzz/Cargo.toml`) exercises the
   complete pipeline from parse to semantic diagnostics under

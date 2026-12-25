@@ -3,6 +3,7 @@
 
 //! The engine's writes to its standard streams, each of which may fail.
 
+use std::cell::RefCell;
 use std::fmt;
 use std::io::{self, Write as _};
 
@@ -10,7 +11,7 @@ use std::io::{self, Write as _};
 /// stderr leaves nothing to report that to, and must not turn the run's exit
 /// code into a panic's (`REQ-3227`).
 pub(crate) fn report(line: fmt::Arguments<'_>) {
-    let _ = writeln!(io::stderr(), "{line}");
+    let _ = writeln!(vlie_lsp::logging::Stderr, "{line}");
 }
 
 /// Writes `output`, the command's result, to stdout and flushes it.
@@ -18,12 +19,26 @@ pub(crate) fn report(line: fmt::Arguments<'_>) {
 /// Returns the exit code of a failed run, `2`, once a failed write has been
 /// reported.
 pub(crate) fn emit(output: fmt::Arguments<'_>) -> Result<(), i32> {
-    let mut stdout = io::stdout().lock();
-    stdout
-        .write_fmt(output)
-        .and_then(|()| stdout.flush())
+    STDOUT
+        .with_borrow_mut(|writer| {
+            if let Some(writer) = writer {
+                writer.write_fmt(output).and_then(|()| writer.flush())
+            } else {
+                let mut stdout = io::stdout().lock();
+                stdout.write_fmt(output).and_then(|()| stdout.flush())
+            }
+        })
         .map_err(|e| {
             report(format_args!("Error: could not write to stdout: {e}"));
             2
         })
+}
+
+thread_local! {
+    static STDOUT: RefCell<Option<io::PipeWriter>> = const { RefCell::new(None) };
+}
+
+/// Redirect stdout for the lifetime of the daemon's dedicated call thread.
+pub(crate) fn set_stdout(writer: io::PipeWriter) {
+    STDOUT.with_borrow_mut(|slot| *slot = Some(writer));
 }

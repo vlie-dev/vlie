@@ -271,7 +271,7 @@ pub struct WorkspaceScan {
     captured: Option<vlie_project::sync::capture::CapturedModel>,
     /// What reading the synced model warned of.
     model_warning: Option<String>,
-    layout: SourceLayout,
+    pub(crate) layout: SourceLayout,
     /// The kept files a copy that decodes alike was left out for (REQ-7029): a
     /// change to one may bring its copy back.
     pub(crate) copy_keepers: FxHashSet<PathBuf>,
@@ -376,6 +376,25 @@ pub fn discover_workspace(
     workspace_root: &Path,
     reader: &vlie_vfs::DiskReader,
 ) -> DiscoveredWorkspace {
+    discover_workspace_with_snapshot(workspace_root, reader, None)
+}
+
+/// Use validated VFS content identities for files the scanner has read.
+pub(crate) fn discover_workspace_with_snapshot(
+    workspace_root: &Path,
+    reader: &vlie_vfs::DiskReader,
+    snapshot: Option<&vlie_vfs::ScanSnapshot>,
+) -> DiscoveredWorkspace {
+    let known: FxHashMap<_, _> = snapshot
+        .into_iter()
+        .flat_map(|snapshot| &snapshot.files)
+        .filter_map(|file| {
+            Some((
+                file.path.as_path(),
+                crate::layout::SourceFingerprint::from_known(file)?,
+            ))
+        })
+        .collect();
     let mut resolved = resolve_modules(workspace_root);
     let modules = &resolved.modules;
     // A root several compilations share is listed once.
@@ -457,6 +476,7 @@ pub fn discover_workspace(
     let mut dedup_reader = reader.clone();
     dedup_reader.set_source_encodings(encodings.iter().cloned());
     let mut copy_keepers: FxHashSet<PathBuf> = FxHashSet::default();
+    let mut candidates = BTreeMap::new();
     let mut unread: Vec<PathBuf> = Vec::new();
     // The compilation edge beside each module edge a lost copy adds, so the
     // compilation that lost the file still sees the one that kept it.
@@ -507,6 +527,7 @@ pub fn discover_workspace(
     let mut source_path_files: FxHashSet<PathBuf> = FxHashSet::default();
     let mut order = crate::layout::SourceOrder::default();
     for (idx, module) in modules.iter().enumerate() {
+        vlie_common::cancellation::checkpoint();
         // The source path is walked after every module's compiled roots, so
         // a compiled file keeps its path and wins a name it shares with a
         // source path file, and before the catch-all, which would compile
@@ -520,7 +541,13 @@ pub fn discover_workspace(
                 for entry in entries {
                     let canonical = std::fs::canonicalize(entry).unwrap_or_else(|_| entry.clone());
                     logical.push(vlie_common::logical_path(&canonical));
-                    order.push_root(canonical.clone(), true, true, SourceFilter::default());
+                    order.push_root(
+                        entry.clone(),
+                        canonical.clone(),
+                        true,
+                        true,
+                        SourceFilter::default(),
+                    );
                     for (path, language) in walk_source_files(&canonical, &mut unread) {
                         if language != FileLanguage::Java || !seen.insert(path.clone()) {
                             continue;
@@ -535,6 +562,11 @@ pub fn discover_workspace(
                         path_modules.insert(path.clone(), id.clone());
                         trusted.insert(path.clone());
                         source_path_files.insert(path.clone());
+                        candidates.entry(path.clone()).or_insert_with(|| {
+                            known.get(path.as_path()).cloned().unwrap_or_else(|| {
+                                crate::layout::SourceFingerprint::read(&dedup_reader, &path)
+                            })
+                        });
                         discovered.push((path, language));
                     }
                 }
@@ -547,6 +579,7 @@ pub fn discover_workspace(
                 .canonicalize()
                 .unwrap_or_else(|_| root.path.clone());
             order.push_root(
+                root.path.clone(),
                 canonical.clone(),
                 idx < resolved.synced_root_count,
                 false,
@@ -633,8 +666,13 @@ pub fn discover_workspace(
                 // compilation that only shares a test-only edge or exposes the
                 // type to dependents that cannot reach the keeper keeps its
                 // copy.
+                let fingerprint = candidates.entry(path.clone()).or_insert_with(|| {
+                    known.get(path.as_path()).cloned().unwrap_or_else(|| {
+                        crate::layout::SourceFingerprint::read(&dedup_reader, &path)
+                    })
+                });
                 if let Some(keeper) = earlier_copy_owner(
-                    &dedup_reader,
+                    fingerprint,
                     &path,
                     patched.as_ref(),
                     &mut by_content,
@@ -712,6 +750,7 @@ pub fn discover_workspace(
             synced_root_count: resolved.synced_root_count,
         },
         order,
+        candidates,
     );
     // Reading is the scan's costliest part, so it reads only what indexing
     // keeps: a path the build names as source, or one no exclusion covers,
@@ -892,6 +931,7 @@ pub fn apply_workspace_scan<D: Db>(
     vfs.set_trusted_roots(trusted_roots);
     let mut file_ids: Vec<FileId> = Vec::with_capacity(discovered.len());
     for (path, language, read) in discovered {
+        vlie_common::cancellation::checkpoint();
         let read = match read {
             // REQ-1089: a file that grew past the size limit since the walk
             // is never interned.
@@ -920,6 +960,7 @@ pub fn apply_workspace_scan<D: Db>(
     let mut view_versions: Vec<(FileId, Option<TargetVersions>)> = Vec::new();
     let mut view_placements: Vec<(FileId, Option<vlie_salsa::ModulePlacement>)> = Vec::new();
     for file_view in views {
+        vlie_common::cancellation::checkpoint();
         let Some(file) = vfs
             .lookup(&file_view.path)
             .filter(|file| interned.contains(file))
@@ -1383,6 +1424,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
     let mut releases: FxHashMap<PathBuf, BTreeSet<u16>> = FxHashMap::default();
     let mut patches = Vec::new();
     for (root, config) in &configs {
+        vlie_common::cancellation::checkpoint();
         for module in &config.modules {
             let module_dir = root.join(module.path.as_deref().unwrap_or(""));
             let module_archives = module.module_archives(config);
@@ -1499,6 +1541,7 @@ pub fn scan_classpath(workspace_roots: &[PathBuf]) -> ClasspathScan {
         add_archive(path, hash, None);
     }
     for (_, config) in &configs {
+        vlie_common::cancellation::checkpoint();
         let resolved = vlie_project::resolve_classpath(config);
         for unresolved in resolved.unresolved {
             if !seen_unresolved.contains(&unresolved) {
@@ -1939,7 +1982,7 @@ struct CopyKeeper {
 /// when `path` is the first file with its content, which `compilation` now
 /// keeps.
 fn earlier_copy_owner(
-    reader: &vlie_vfs::DiskReader,
+    fingerprint: &crate::layout::SourceFingerprint,
     path: &Path,
     placement: Option<&vlie_project::JavaModulePlacement>,
     seen: &mut FxHashMap<u64, CopyKeeper>,
@@ -1947,10 +1990,7 @@ fn earlier_copy_owner(
 ) -> Option<CopyKeeper> {
     use std::collections::hash_map::Entry;
     use std::hash::{Hash, Hasher};
-    let Ok(vlie_vfs::DiskRead::Loaded {
-        hash, undecodable, ..
-    }) = reader.read(path)
-    else {
+    let crate::layout::SourceFingerprint::Loaded { hash, undecodable } = fingerprint else {
         return None;
     };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
@@ -2865,12 +2905,16 @@ fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
 /// A directory the walk can't read, for a reason other than its absence,
 /// is added to `unread`: the files under it are unknown, not gone, so a
 /// reconciliation keeps the members it holds (REQ-8266).
-fn walk_source_files(root: &Path, unread: &mut Vec<PathBuf>) -> Vec<(PathBuf, FileLanguage)> {
+pub(crate) fn walk_source_files(
+    root: &Path,
+    unread: &mut Vec<PathBuf>,
+) -> Vec<(PathBuf, FileLanguage)> {
     WalkDir::new(root)
         .follow_links(false)
         .sort_by_file_name()
         .into_iter()
         .filter_entry(|entry| {
+            vlie_common::cancellation::checkpoint();
             // Only a `src/main` or `src/test` the walk reaches below its
             // own root counts: the root is a directory the build or the
             // convention named as sources, and a synced module can itself
@@ -3216,8 +3260,24 @@ mod tests {
         };
         let owner = |reader: &vlie_vfs::DiskReader, first: &Path, second: &Path| {
             let mut seen = FxHashMap::default();
-            assert!(earlier_copy_owner(reader, first, None, &mut seen, &None).is_none());
-            earlier_copy_owner(reader, second, None, &mut seen, &None).is_some()
+            assert!(
+                earlier_copy_owner(
+                    &crate::layout::SourceFingerprint::read(reader, first),
+                    first,
+                    None,
+                    &mut seen,
+                    &None
+                )
+                .is_none()
+            );
+            earlier_copy_owner(
+                &crate::layout::SourceFingerprint::read(reader, second),
+                second,
+                None,
+                &mut seen,
+                &None,
+            )
+            .is_some()
         };
 
         let latin = tmp.path().join("latin");

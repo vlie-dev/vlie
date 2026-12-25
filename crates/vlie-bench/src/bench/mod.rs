@@ -17,6 +17,7 @@
 mod budgets;
 mod check;
 mod compare;
+mod daemon;
 mod edit;
 mod flow;
 mod format;
@@ -43,6 +44,8 @@ pub(crate) struct BenchArgs {
 enum BenchCommand {
     /// Time whole `vlie check` runs on the probe set, with the memory split.
     Check(check::CheckArgs),
+    /// Compare warm daemon and cold process latency on the five probe projects.
+    Daemon(daemon::DaemonArgs),
     /// Time opening a file and editing it in a loaded probe project.
     Edit(edit::EditArgs),
     /// Measure parser throughput on the test corpus.
@@ -74,6 +77,7 @@ enum BenchCommand {
 pub(crate) fn run(args: BenchArgs) -> Result<()> {
     match args.command {
         BenchCommand::Check(args) => check::run(&args),
+        BenchCommand::Daemon(args) => daemon::run(&args),
         BenchCommand::Edit(args) => edit::run(args),
         BenchCommand::Parse(args) => parse::run(args),
         BenchCommand::Flow(args) => flow::run(args),

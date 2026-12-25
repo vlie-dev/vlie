@@ -279,7 +279,8 @@ round trips to every query.
 - tests: [crates/vlie-workspace/src/extensions.rs,
   crates/vlie-lsp/src/watch.rs,
   crates/vlie-lsp/tests/it/lifecycle/extension_trust.rs,
-  tests/it/trust_cli.rs]
+  tests/it/trust_cli.rs, crates/vlied/src/workspace_session.rs,
+  tests/it/daemon.rs]
 
 A script or extension supplied by a workspace, including processor
 extensions and repository-local rules, MUST NOT execute from that

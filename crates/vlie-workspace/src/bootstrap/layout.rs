@@ -25,6 +25,7 @@ use super::{ModuleRoot, ModuleRoots, file_placement, root_target_versions};
 pub struct SourceLayout {
     claims: Vec<RootClaim>,
     order: crate::layout::SourceOrder,
+    candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
 }
 
 /// One root's claim on the files under it.
@@ -96,6 +97,39 @@ pub(super) struct ScanContext<'a> {
 }
 
 impl SourceLayout {
+    /// Whether every named source root still resolves to its bootstrapped
+    /// location, including a symlink target changed on disk.
+    pub fn roots_match(&self) -> bool {
+        self.order.roots_match()
+    }
+
+    /// Whether a scanner pass found a change that can affect discovery.
+    /// Indexed files have already been checked by the VFS scanner. Check
+    /// omitted copies separately, since they have no VFS entry.
+    pub fn discovery_changed(&self, snapshot: &vlie_vfs::ScanSnapshot) -> bool {
+        let paths = self.order.candidate_paths();
+        if paths.len() != self.candidates.len() || !paths.iter().eq(self.candidates.keys()) {
+            return true;
+        }
+        let known: BTreeMap<_, _> = snapshot
+            .files
+            .iter()
+            .filter_map(|file| {
+                Some((
+                    file.path.as_path(),
+                    crate::layout::SourceFingerprint::from_known(file)?,
+                ))
+            })
+            .collect();
+        self.candidates.iter().any(|(path, fingerprint)| {
+            if let Some(known) = known.get(path.as_path()) {
+                known != fingerprint
+            } else {
+                &crate::layout::SourceFingerprint::read(&snapshot.reader, path) != fingerprint
+            }
+        })
+    }
+
     /// The claims of `modules`, the last of which is the catch-all, in the
     /// order discovery walks them: every module's compiled roots, then each
     /// module's source path, then the catch-all's roots.
@@ -103,6 +137,7 @@ impl SourceLayout {
         modules: &[ModuleRoots],
         scan: &ScanContext<'_>,
         order: crate::layout::SourceOrder,
+        candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
     ) -> Self {
         let catch_all_index = modules.len().saturating_sub(1);
         let synced_scan = scan.synced_root_count > 0;
@@ -143,7 +178,11 @@ impl SourceLayout {
                 ));
             }
         }
-        SourceLayout { claims, order }
+        SourceLayout {
+            claims,
+            order,
+            candidates,
+        }
     }
 
     /// Add `other`'s claims after this layout's, as a later workspace
@@ -151,6 +190,7 @@ impl SourceLayout {
     pub fn extend(&mut self, other: SourceLayout) {
         self.claims.extend(other.claims);
         self.order.append(other.order);
+        self.candidates.extend(other.candidates);
     }
 
     /// Whether a disk file would be admitted by the same scan.

@@ -6,6 +6,7 @@
 //! These types are shared across all Vlie crates (VFS, def, base-db, cache).
 
 use std::fmt;
+use std::time::SystemTime;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -81,7 +82,105 @@ fn central_directory(tail: &[u8], len: u64) -> Option<(u64, u64)> {
     Some((start, u64::from(size)))
 }
 
+/// Size and modification time alone can be preserved across a replacement
+/// (`touch -r`, an archive extractor, a build cache restoring timestamps).
+/// On Unix the inode and the status-change time also take part: the kernel
+/// sets the change time on every write, rename or timestamp update, and no
+/// unprivileged call can set it back, so a file whose content differs never
+/// shows the same stamp. Elsewhere no stamp is trusted and the
+/// content is hashed on every lookup.
+///
+/// File systems record the change time from a coarse clock, so two writes
+/// within one tick can share it. A stamp is therefore trusted only when the
+/// file last changed at least one second before its hashing began; a file changed more
+/// recently is hashed again on every lookup until it settles.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileStamp {
+    size: u64,
+    modified: SystemTime,
+    device: u64,
+    inode: u64,
+    changed: (i64, i64),
+}
+
+impl FileStamp {
+    /// The coarsest supported filesystem change-time granularity.
+    pub const SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
+
+    /// Return a file status stamp on platforms with a reliable change time.
+    #[cfg(unix)]
+    pub fn of(meta: &std::fs::Metadata) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        Some(Self {
+            size: meta.len(),
+            modified: meta.modified().ok()?,
+            device: meta.dev(),
+            inode: meta.ino(),
+            changed: (meta.ctime(), meta.ctime_nsec()),
+        })
+    }
+
+    /// No reliable status-change time is available on this platform.
+    #[cfg(not(unix))]
+    pub fn of(_: &std::fs::Metadata) -> Option<Self> {
+        None
+    }
+
+    /// Whether the file last changed long enough before `instant` that any
+    /// later change gets a different change time.
+    pub fn settled_before(&self, instant: SystemTime) -> bool {
+        let (secs, nanos) = self.changed;
+        let (Ok(secs), Ok(nanos)) = (u64::try_from(secs), u32::try_from(nanos)) else {
+            return false;
+        };
+        let changed = SystemTime::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
+        changed + Self::SETTLE < instant
+    }
+}
+
 impl ContentHash {
+    /// Hash a classpath entry, reusing a file fingerprint only when its
+    /// status-change stamp was settled before the original read. Class
+    /// directories always hash their classes.
+    ///
+    /// # Errors
+    /// Returns an error reading the entry.
+    pub fn of_classpath_entry_cached(path: &std::path::Path) -> std::io::Result<Self> {
+        crate::cancellation::checkpoint();
+        use parking_lot::Mutex;
+        use std::{
+            collections::BTreeMap,
+            path::PathBuf,
+            sync::{Arc, OnceLock},
+            time::SystemTime,
+        };
+        type Slot = Arc<Mutex<Option<(FileStamp, ContentHash)>>>;
+        static HASHES: OnceLock<Mutex<BTreeMap<PathBuf, Slot>>> = OnceLock::new();
+        let metadata = path.metadata()?;
+        if !metadata.is_file() {
+            return Self::of_classpath_entry(path);
+        }
+        let slot = HASHES
+            .get_or_init(Mutex::default)
+            .lock()
+            .entry(path.to_path_buf())
+            .or_default()
+            .clone();
+        let mut cached = slot.lock();
+        let stamp = FileStamp::of(&metadata);
+        if let Some((previous, hash)) = cached.as_ref()
+            && Some(previous) == stamp.as_ref()
+        {
+            return Ok(*hash);
+        }
+        let started = SystemTime::now();
+        let hash = Self::of_archive(path)?;
+        *cached = stamp
+            .filter(|stamp| stamp.settled_before(started))
+            .map(|stamp| (stamp, hash));
+        Ok(hash)
+    }
+
     pub const UNKNOWN: Self = Self([0; 16]);
 
     #[inline]
@@ -121,6 +220,7 @@ impl ContentHash {
     /// # Errors
     /// Returns the error opening or reading the file or a class file.
     pub fn of_classpath_entry(path: &std::path::Path) -> std::io::Result<Self> {
+        crate::cancellation::checkpoint();
         // A file is the common case, so it is read first with no `stat`: a
         // directory fails to open (Windows) or to read (`EISDIR`), and only
         // that failure asks the path whether it is a directory.
@@ -171,10 +271,12 @@ impl ContentHash {
         let mut entries = Vec::new();
         let mut stack = vec![(path.to_path_buf(), String::new())];
         while let Some((dir, prefix)) = stack.pop() {
+            crate::cancellation::checkpoint();
             let Ok(read) = std::fs::read_dir(&dir) else {
                 continue;
             };
             for entry in read.flatten() {
+                crate::cancellation::checkpoint();
                 let Ok(meta) = entry.metadata() else { continue };
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let rel = if prefix.is_empty() {

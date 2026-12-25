@@ -101,12 +101,13 @@ files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`,
 
 The `vlie` command line (`src/cli.rs`) exposes `sync`, `init`, `trust`,
 `doctor`, `check`, `fmt`, `lsp` (including `--settings-schema`),
-`version`, and the hidden `mcp` and `bench workspace` commands. `vlie`
-answers help and `version` itself. It sends `check`, `fmt`, `sync`,
-`trust`, and `lsp` to a background `vlied`, one per user and build,
-which it starts on demand and which exits when idle
-([SPC-0755](SPC-0755-daemon.md)). Every other command, and any command
-the caller keeps from the daemon, runs as `vlied --oneshot`.
+`version`, and the hidden `mcp`, `bench workspace` and `bench query`
+commands. `vlie` answers help and `version` itself. It sends `check`,
+`fmt`, `sync`, `trust`, `lsp`, and `bench query` to a background
+`vlied`, one per user and build, which it starts on demand and which
+exits when idle ([SPC-0755](SPC-0755-daemon.md)). Every other command,
+and any command the caller keeps from the daemon, runs as
+`vlied --oneshot`.
 
 Vlie is not an IDE, a build system, an AI agent, an editor replacement,
 or a compiler: it does not generate bytecode (`REQ-1480`), does not
@@ -646,7 +647,10 @@ line, measured from the newer of its merge bases with `main` and
 `origin/main` (`crates/vlie-xtask/src/verify/changes.rs`), so work
 merged into `origin/main` after the local `main` was last updated never
 counts as the branch's change; `--base <rev>` measures from `rev`
-instead, and without git or a main line every check runs.
+instead, and without git or a main line every check runs. The verifier’s
+changed-path tests construct temporary Git repositories with their own
+identity, excluding inherited system, global, and command-scoped Git
+configuration when building the fixture history.
 
 Changes under `skills/` and `tests/fixtures/skills/` select the root
 `vlie` package in the fast and commit verification tiers, as do edits

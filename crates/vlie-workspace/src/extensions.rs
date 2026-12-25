@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use salsa::Setter;
 use smol_str::SmolStr;
 use std::io::Read as _;
 use vlie_project::Config;
@@ -247,8 +248,20 @@ pub fn apply_extensions(
     db.set_extension_host(Arc::new(host), enable, disable);
     let config_names = ConfigNames::of_db(db);
     let config = read_extension_config(project_root, &config_names);
-    let input = ExtensionConfigFiles::new(db, config.root, config.files, config.imported);
-    db.set_extension_config_files(input);
+    if let Some(input) = db.extension_config_files() {
+        if input.root(db) != &config.root {
+            input.set_root(db).to(config.root);
+        }
+        if input.files(db) != &config.files {
+            input.set_files(db).to(config.files);
+        }
+        if input.imported(db) != &config.imported {
+            input.set_imported(db).to(config.imported);
+        }
+    } else {
+        let input = ExtensionConfigFiles::new(db, config.root, config.files, config.imported);
+        db.set_extension_config_files(input);
+    }
     ExtensionReport { refused, skipped }
 }
 

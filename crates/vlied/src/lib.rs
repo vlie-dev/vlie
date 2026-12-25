@@ -30,6 +30,8 @@ pub mod cst_dump;
 pub mod fmt;
 pub mod init;
 pub mod output;
+mod workspace_session;
+pub use workspace_session::{CallCancellation, QueryError, QueryResult, WorkspaceSession};
 mod watch;
 
 pub use watch::{WatchError, run_check_watch};
@@ -233,6 +235,30 @@ struct CheckConfiguration {
     skipped_extensions: Vec<PathBuf>,
 }
 
+/// Report extension discovery results consistently for cold and warm checks.
+fn record_extension_report(
+    report: vlie_workspace::ExtensionReport,
+    warnings: &mut Vec<String>,
+    on_warning: &mut dyn FnMut(&str),
+) -> Vec<PathBuf> {
+    let vlie_workspace::ExtensionReport { refused, skipped } = report;
+    if !skipped.is_empty() {
+        let message = vlie_workspace::skipped_extensions_notice(
+            &skipped,
+            vlie_project::TrustPolicy::UserList,
+        );
+        on_warning(&message);
+        warnings.push(message);
+    }
+    for refused in refused {
+        let message = refused.to_string();
+        tracing::warn!("{message}");
+        on_warning(&message);
+        warnings.push(message);
+    }
+    skipped
+}
+
 /// Loads `.vlie.toml` — from `config_path` if given (`--config`), otherwise
 /// searching upward from `project_dir`; fully permissive if none is found —
 /// overrides `db`'s [`vlie_salsa::LanguageVersions`] default from its
@@ -262,26 +288,13 @@ fn load_diagnostics_config(
     vlie_workspace::apply_language_versions(db, &config);
     // Apply the shared extension loading rules under per-user trust,
     // recording refusals for the check's output (REQ-1457, REQ-1459).
-    let vlie_workspace::ExtensionReport { refused, skipped } = vlie_workspace::apply_extensions(
+    let report = vlie_workspace::apply_extensions(
         db,
         &config,
         project_dir,
         vlie_project::is_workspace_trusted(project_dir).into(),
     );
-    if !skipped.is_empty() {
-        let message = vlie_workspace::skipped_extensions_notice(
-            &skipped,
-            vlie_project::TrustPolicy::UserList,
-        );
-        on_warning(&message);
-        warnings.push(message);
-    }
-    for refused in refused {
-        let message = refused.to_string();
-        tracing::warn!("{message}");
-        on_warning(&message);
-        warnings.push(message);
-    }
+    let skipped_extensions = record_extension_report(report, warnings, on_warning);
     // The `[analysis]` keys ride along rather than getting their own read of the
     // same file: one parse, one set of errors to report.
     let analysis = AnalysisSettings {
@@ -295,7 +308,7 @@ fn load_diagnostics_config(
     Ok(CheckConfiguration {
         diagnostics,
         analysis,
-        skipped_extensions: skipped,
+        skipped_extensions,
     })
 }
 
@@ -320,6 +333,8 @@ pub enum CheckError {
 /// `.vlie/project.json` model on disk. The sum of the phases is the whole
 /// cold-start analysis cost of the command.
 pub struct CheckTimings {
+    /// Whether this check reused an already loaded workspace.
+    pub warm: bool,
     /// Reading `.vlie/project.json`, resolving modules and source roots,
     /// walking those roots, and interning every discovered file.
     pub workspace_bootstrap: std::time::Duration,
@@ -549,6 +564,8 @@ struct Loaded {
     vfs: Vfs,
     project_root: PathBuf,
     source_roots: Vec<PathBuf>,
+    layout: vlie_workspace::SourceLayout,
+    missing_archives: Vec<PathBuf>,
     files_indexed: Vec<FileId>,
     config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
@@ -641,6 +658,7 @@ fn size_memos(db: &mut VlieDatabase, budget: vlie_common::MemoBudget, diet_trees
 }
 
 /// How long each step of [`load`] took.
+#[derive(Default)]
 struct LoadTimings {
     workspace_bootstrap: std::time::Duration,
     classpath_bootstrap: std::time::Duration,
@@ -687,6 +705,16 @@ fn load(
     let scanned = vlie_workspace::bootstrap_classpath(&mut db, &project_root);
     let classpath_bootstrap = started.elapsed();
     record_classpath_warnings(&scanned, &mut warnings, on_warning);
+    let missing_archives = scanned
+        .iter()
+        .filter_map(|warning| match warning {
+            vlie_workspace::ClasspathWarning::UnresolvedArchive(
+                vlie_project::UnresolvedArchive::NotFound { path }
+                | vlie_project::UnresolvedArchive::Unreadable { path, .. },
+            ) => Some(path.clone()),
+            _ => None,
+        })
+        .collect();
 
     let CheckConfiguration {
         diagnostics: config,
@@ -757,6 +785,7 @@ fn load(
     let (full_waves, _) = report.files_indexed.as_chunks::<{ Waves::CHECK_SIZE }>();
     for wave in full_waves {
         for &id in wave {
+            vlie_common::cancellation::checkpoint();
             if let Some(file) = db.lookup_file(id) {
                 vlie_def::queries::item_tree(&db, file);
             }
@@ -772,6 +801,8 @@ fn load(
             vfs,
             project_root,
             source_roots: report.source_roots,
+            layout: report.layout,
+            missing_archives,
             files_indexed: report.files_indexed,
             config,
             jobs,
@@ -800,6 +831,7 @@ fn sweep_wave(db: &mut VlieDatabase) {
 /// Force the workspace-wide queries every file's analysis reads, then drop
 /// the syntax trees extracting the item trees left behind (REQ-9897).
 fn warm_shared_queries(db: &mut VlieDatabase) {
+    vlie_common::cancellation::checkpoint();
     vlie_analysis::warm_shared_queries(db);
     db.gc_sweep();
 }
@@ -917,6 +949,23 @@ pub struct CheckReporting {
     pub format: OutputFormat,
 }
 
+/// Inputs of a check issued against a retained or throwaway workspace.
+#[derive(Copy, Clone, Debug)]
+pub struct CheckRequest<'a> {
+    /// Workspace root named by the caller.
+    pub project_dir: &'a Path,
+    /// Explicit configuration path, when supplied.
+    pub config_path: Option<&'a Path>,
+    /// Explicit worker count, when supplied.
+    pub jobs_flag: Option<usize>,
+    /// File to check, or the whole working set.
+    pub only: Option<&'a Path>,
+    /// Least severe diagnostic to report.
+    pub min_severity: Option<Severity>,
+    /// Measurements and output format requested by the caller.
+    pub reporting: CheckReporting,
+}
+
 /// Runs a scoped check, resolving code actions only for JSON consumers.
 ///
 /// # Errors
@@ -928,160 +977,212 @@ pub fn run_check_for_output(
     only: Option<&Path>,
     min_severity: Option<vlie_common::Severity>,
     reporting: CheckReporting,
-    mut on_warning: impl FnMut(&str),
+    on_warning: impl FnMut(&str),
 ) -> Result<CheckOutcome, CheckError> {
-    let CheckReporting { measure, format } = reporting;
-    // Counted over the whole run, bootstrap included: the warm-up forces item
-    // trees and parses that analysis would otherwise force itself.
-    let work_before = vlie_analysis::counters::work_counts();
-    let checks_before = check_snapshot();
-    let (loaded, load_timings) = load(
-        project_dir,
-        config_path,
-        jobs_flag,
-        min_severity,
-        &mut on_warning,
-    )?;
-    let Loaded {
-        mut db,
-        vfs,
-        project_root,
-        files_indexed,
-        source_roots: _,
-        config,
-        jobs,
-        jobs_source,
-        store,
-        warnings,
-        skipped_extensions,
-        memo_budget,
-        diet_trees,
-        prefetch,
-    } = loaded;
+    WorkspaceSession::default().check(
+        CheckRequest {
+            project_dir,
+            config_path,
+            jobs_flag,
+            only,
+            min_severity,
+            reporting,
+        },
+        on_warning,
+    )
+}
 
-    // Read the decode counter across the analysis phase rather than from
-    // process start: the classpath bootstrap may already have decoded (jar
-    // hashing, JDK detection), and that time belongs to its own phase.
-    let decode_before = vlie_stubs::stub_decode_elapsed();
-    let started = std::time::Instant::now();
-    // Scoping happens here rather than at indexing: the whole workspace must be
-    // interned for the opened file's imports to resolve at all.
-    let analyzed: Vec<FileId> = match only {
-        None => {
-            let mut set = in_working_set(&db, project_dir, &files_indexed);
-            // REQ-9760 strips every default-Error diagnostic on unbuilt
-            // catch-all files. Under `--min-severity error` with no rule
-            // promoted to Error, an unbuilt file can never emit a reported
-            // diagnostic or trigger `-Werror`, so skipping it avoids lowering
-            // and inferring platform-excluded trees (e.g. OpenJDK).
-            if config.min_severity(&db) == Some(Severity::Error)
-                && !promotes_non_error_to_error(&db, config)
-                && let Some(build) = db.default_build()
-            {
-                set.retain(|&id| build.builds(&db, id));
+impl WorkspaceSession {
+    /// Check a workspace using the analysis already held by this session.
+    ///
+    /// # Errors
+    /// Returns a configuration or analysis error as [`run_check_for_output`] does.
+    pub fn check(
+        &mut self,
+        request: CheckRequest<'_>,
+        mut on_warning: impl FnMut(&str),
+    ) -> Result<CheckOutcome, CheckError> {
+        let CheckRequest {
+            project_dir,
+            config_path,
+            jobs_flag,
+            only,
+            min_severity,
+            reporting,
+        } = request;
+        let CheckReporting { measure, format } = reporting;
+        let work_before = vlie_analysis::counters::work_counts();
+        let checks_before = check_snapshot();
+        let cancellation = self.cancellation.clone();
+        let probe = self.probe.take();
+        let workspace_session::Prepared {
+            loaded,
+            timings: load_timings,
+            warm,
+        } = self.prepare(
+            project_dir,
+            config_path,
+            jobs_flag,
+            min_severity,
+            &mut on_warning,
+        )?;
+        match probe {
+            Some(vlie::cli::SessionProbe::Panic) => panic!("injected workspace check panic"),
+            Some(vlie::cli::SessionProbe::Wait) => {
+                on_warning("session probe entered");
+                loop {
+                    vlie_common::cancellation::checkpoint();
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
             }
-            set
+            None => {}
         }
-        // A named file is analyzed whatever the working set, as an open file
-        // is in the server (REQ-9907).
-        Some(wanted) => {
-            let wanted = wanted.canonicalize();
-            files_indexed
-                .iter()
-                .copied()
-                .filter(|&id| {
-                    let path = vfs.file_path(id);
-                    match &wanted {
-                        Ok(w) => path.canonicalize().map(|p| p == *w).unwrap_or(false),
-                        Err(_) => false,
-                    }
-                })
-                .collect()
-        }
-    };
-    let costs = store.as_ref().and_then(|store| {
-        vlie_analysis::StoreCosts::new(store.clone())
-            .inspect_err(|e| tracing::warn!("measured costs unavailable: {e}"))
-            .ok()
-    });
-    let selecting = started.elapsed();
-    // Decide what to wait for now that the files to analyze are known. The
-    // prefetch's decode work belongs to the classpath, so waiting keeps it out
-    // of the analysis phase, but a small source tree over a fat classpath, or a
-    // single file, would only block on archives analysis never asks for.
-    // Sizing the sources and the wait are outside the analysis time.
-    let stats = source_stats(&db, &analyzed);
-    let policy = PrefetchPolicy::decide(only.is_some(), stats.bytes as u64, stats.jar_bytes);
-    let waves = Waves {
-        fixes: format == OutputFormat::Json,
-        size: Waves::CHECK_SIZE,
-        store: store.as_ref(),
-        costs: costs.as_ref(),
-        files: &files_indexed,
-        memo_budget,
-        diet_trees,
-        ceiling: RebuildCeiling::CHECK,
-    };
-    let (analyzed_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
-        let started = std::time::Instant::now();
-        collect_with_timings_sweeping(
-            &mut db,
-            &vfs,
-            &project_root,
-            &analyzed,
+        let Loaded {
+            db,
+            vfs,
+            project_root,
+            files_indexed,
             config,
             jobs,
-            &waves,
-        )
-        .map(|(diagnostics, file_timings)| (diagnostics, file_timings, started.elapsed()))
-    });
-    let (diagnostics, file_timings, analyzing) = analyzed_run?;
-    let analysis = selecting + analyzing;
-    let stub_decode = vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before);
-    let declaration_indexes = [
-        vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
-        vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
-    ];
-    if let Some(store) = &store
-        && let Err(e) = vlie_def::persist::persist(
-            &db,
+            jobs_source,
             store,
-            &sources(&db, &files_indexed),
-            &declaration_indexes,
-        )
-    {
-        tracing::warn!("could not persist the file indexes: {e}");
+            warnings,
+            skipped_extensions,
+            memo_budget,
+            diet_trees,
+            prefetch,
+            ..
+        } = loaded;
+        let (config, jobs, jobs_source, memo_budget, diet_trees) =
+            (*config, *jobs, *jobs_source, *memo_budget, *diet_trees);
+        let prefetch = prefetch.take();
+
+        // Read the decode counter across the analysis phase rather than from
+        // process start: the classpath bootstrap may already have decoded (jar
+        // hashing, JDK detection), and that time belongs to its own phase.
+        let decode_before = vlie_stubs::stub_decode_elapsed();
+        let started = std::time::Instant::now();
+        // Scoping happens here rather than at indexing: the whole workspace must be
+        // interned for the opened file's imports to resolve at all.
+        let analyzed: Vec<FileId> = match only {
+            None => {
+                let mut set = in_working_set(db, project_dir, files_indexed);
+                // REQ-9760 strips every default-Error diagnostic on unbuilt
+                // catch-all files. Under `--min-severity error` with no rule
+                // promoted to Error, an unbuilt file can never emit a reported
+                // diagnostic or trigger `-Werror`, so skipping it avoids lowering
+                // and inferring platform-excluded trees (e.g. OpenJDK).
+                if config.min_severity(db) == Some(Severity::Error)
+                    && !promotes_non_error_to_error(db, config)
+                    && let Some(build) = db.default_build()
+                {
+                    set.retain(|&id| build.builds(db, id));
+                }
+                set
+            }
+            // A named file is analyzed whatever the working set, as an open file
+            // is in the server (REQ-9907).
+            Some(wanted) => {
+                let wanted = wanted.canonicalize();
+                files_indexed
+                    .iter()
+                    .copied()
+                    .filter(|&id| {
+                        let path = vfs.file_path(id);
+                        match &wanted {
+                            Ok(w) => path.canonicalize().map(|p| p == *w).unwrap_or(false),
+                            Err(_) => false,
+                        }
+                    })
+                    .collect()
+            }
+        };
+        let costs = store.as_ref().and_then(|store| {
+            vlie_analysis::StoreCosts::new(store.clone())
+                .inspect_err(|e| tracing::warn!("measured costs unavailable: {e}"))
+                .ok()
+        });
+        let selecting = started.elapsed();
+        // Decide what to wait for now that the files to analyze are known. The
+        // prefetch's decode work belongs to the classpath, so waiting keeps it out
+        // of the analysis phase, but a small source tree over a fat classpath, or a
+        // single file, would only block on archives analysis never asks for.
+        // Sizing the sources and the wait are outside the analysis time.
+        let stats = source_stats(db, &analyzed);
+        let policy = PrefetchPolicy::decide(only.is_some(), stats.bytes as u64, stats.jar_bytes);
+        let waves = Waves {
+            fixes: format == OutputFormat::Json,
+            size: Waves::CHECK_SIZE,
+            store: store.as_ref(),
+            costs: costs.as_ref(),
+            files: files_indexed,
+            memo_budget,
+            diet_trees,
+            ceiling: RebuildCeiling::CHECK,
+        };
+        let (analyzed_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
+            let started = std::time::Instant::now();
+            collect_with_timings_sweeping(db, vfs, project_root, &analyzed, config, jobs, &waves)
+                .map(|(diagnostics, file_timings)| (diagnostics, file_timings, started.elapsed()))
+        });
+        // A check wave can rebuild Salsa, replacing its input handles.
+        loaded.config = db.diagnostics_config().unwrap_or(config);
+        if cancellation
+            .as_ref()
+            .is_some_and(|cancellation| cancellation.is_cancelled())
+        {
+            return Err(vlie_analysis::DriverError::Cancelled.into());
+        }
+        let (diagnostics, file_timings, analyzing) = analyzed_run?;
+        let analysis = selecting + analyzing;
+        let stub_decode = vlie_stubs::stub_decode_elapsed().saturating_sub(decode_before);
+        let declaration_indexes = [
+            vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
+            vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
+        ];
+        if let Some(store) = store.as_ref()
+            && let Err(e) = vlie_def::persist::persist(
+                db,
+                store,
+                &sources(db, files_indexed),
+                &declaration_indexes,
+            )
+        {
+            tracing::warn!("could not persist the file indexes: {e}");
+        }
+        // The next check reads the stubs this one parsed (REQ-3114).
+        vlie_stubs::flush_stub_cache();
+
+        let work =
+            vlie_common::counters::delta(&work_before, &vlie_analysis::counters::work_counts());
+        let checks = checks_since(&checks_before);
+        let memos = measure.memos.then(|| vlie_salsa::memo_usage(db));
+
+        Ok(CheckOutcome {
+            files_indexed: files_indexed.len(),
+            diagnostics,
+            timings: CheckTimings {
+                warm,
+                workspace_bootstrap: load_timings.workspace_bootstrap,
+                classpath_bootstrap: load_timings.classpath_bootstrap,
+                analysis,
+                stub_decode,
+                shared_warmup: load_timings.shared_warmup,
+                classpath_prefetch: waited.unwrap_or_default(),
+                classpath_prefetch_joined: waited.is_some(),
+                jobs: jobs.threads(),
+            },
+            jobs,
+            jobs_source,
+            stats,
+            file_timings,
+            work,
+            checks,
+            memos,
+            warnings: warnings.clone(),
+            skipped_extensions: skipped_extensions.clone(),
+        })
     }
-    // The next check reads the stubs this one parsed (REQ-3114).
-    vlie_stubs::flush_stub_cache();
-
-    let work = vlie_common::counters::delta(&work_before, &vlie_analysis::counters::work_counts());
-    let checks = checks_since(&checks_before);
-    let memos = measure.memos.then(|| vlie_salsa::memo_usage(&mut db));
-
-    Ok(CheckOutcome {
-        files_indexed: files_indexed.len(),
-        diagnostics,
-        timings: CheckTimings {
-            workspace_bootstrap: load_timings.workspace_bootstrap,
-            classpath_bootstrap: load_timings.classpath_bootstrap,
-            analysis,
-            stub_decode,
-            shared_warmup: load_timings.shared_warmup,
-            classpath_prefetch: waited.unwrap_or_default(),
-            classpath_prefetch_joined: waited.is_some(),
-            jobs: jobs.threads(),
-        },
-        jobs,
-        jobs_source,
-        stats,
-        file_timings,
-        work,
-        checks,
-        memos,
-        warnings,
-        skipped_extensions,
-    })
 }
 
 /// A project loaded and analyzed once and kept in memory, the way an editor
@@ -1580,6 +1681,7 @@ fn collect_with_timings_sweeping(
     let wave_count = batch.len().div_ceil(waves.size);
 
     for (number, wave) in order.chunks(waves.size).enumerate() {
+        vlie_common::cancellation::checkpoint();
         let wave: Vec<(usize, FileId, vlie_salsa::SourceFile)> = wave
             .iter()
             .filter_map(|&at| db.lookup_file(batch[at]).map(|unit| (at, batch[at], unit)))

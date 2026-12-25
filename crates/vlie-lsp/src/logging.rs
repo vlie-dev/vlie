@@ -63,13 +63,32 @@ impl Session {
 #[derive(Clone)]
 pub struct Scope(Arc<ScopedStderr>);
 
-type ScopedStderr = Mutex<Box<dyn io::Write + Send>>;
+struct ScopedStderr {
+    writer: Mutex<Box<dyn io::Write + Send>>,
+    command: bool,
+}
 
 impl Scope {
     /// A new session's scope, whose log lines go to `stderr` in place of the
     /// process's.
     pub fn new(stderr: impl io::Write + Send + 'static) -> Self {
-        Self(Arc::new(Mutex::new(Box::new(stderr))))
+        Self(Arc::new(ScopedStderr {
+            writer: Mutex::new(Box::new(stderr)),
+            command: false,
+        }))
+    }
+
+    /// A finite CLI call uses its own stderr and the CLI's reporting filter.
+    pub fn for_command(stderr: impl io::Write + Send + 'static) -> Self {
+        Self(Arc::new(ScopedStderr {
+            writer: Mutex::new(Box::new(stderr)),
+            command: true,
+        }))
+    }
+
+    /// Whether this thread works for a finite CLI command.
+    pub fn is_command() -> bool {
+        Self::current().is_some_and(|scope| scope.0.command)
     }
 
     /// The scope of the calling thread.
@@ -97,14 +116,14 @@ pub struct Stderr;
 impl io::Write for Stderr {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
         match Scope::current() {
-            Some(scope) => scope.0.lock().write(bytes),
+            Some(scope) => scope.0.writer.lock().write(bytes),
             None => io::stderr().write(bytes),
         }
     }
 
     fn flush(&mut self) -> io::Result<()> {
         match Scope::current() {
-            Some(scope) => scope.0.lock().flush(),
+            Some(scope) => scope.0.writer.lock().flush(),
             None => io::stderr().flush(),
         }
     }

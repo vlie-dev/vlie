@@ -152,6 +152,7 @@ fn run(
     ] {
         std::fs::write(root.join("src").join(name), text).unwrap();
     }
+    std::fs::write(root.join("config.toml"), "[lint]\nenabled = false\n").unwrap();
     build.write(&root);
     let answers = steps
         .iter()
@@ -330,4 +331,55 @@ fn a_call_writes_files_under_its_clients_umask() {
     let report = project.path().join("report.txt").metadata().unwrap();
     assert_eq!(report.permissions().mode() & 0o777, 0o600);
     assert_eq!(home.answered(), 2, "{}", home.log());
+}
+
+/// REQ-0722: the matching launch path answers in the daemon's process,
+/// with each call's relative paths and output options.
+#[test]
+fn retained_checks_match_standalone_options() {
+    let home = Home::new();
+    let first = home
+        .vlie()
+        .env("VLIE_STORE", "0")
+        .args(["check", "--quiet"])
+        .arg(project().path())
+        .output()
+        .unwrap();
+    assert_eq!(first.status.code(), Some(1));
+    let runs: &[&[&str]] = &[
+        &["check", "--quiet"],
+        &["check", "--quiet", "--format", "json", "src/.."],
+        &["check", "--quiet", "--color", "always"],
+        &["check", "--quiet", "--output", "report.txt"],
+        &[
+            "check",
+            "--quiet",
+            "--config",
+            "config.toml",
+            "--file",
+            "src/B.java",
+        ],
+    ];
+    let forwarded = run(&home, Build::None, runs, &|| home.vlie());
+    let standalone = run(&home, Build::None, runs, &|| {
+        let mut command = home.vlie();
+        command.arg("--no-daemon");
+        command
+    });
+    assert_eq!(forwarded, standalone);
+    assert!(
+        forwarded
+            .0
+            .iter()
+            .all(|answer| answer.status.code() == Some(1))
+    );
+    assert_eq!(
+        home.log()
+            .matches("this process runs a command call")
+            .count(),
+        1 + runs.len(),
+        "{}",
+        home.log()
+    );
+    home.only_daemon();
 }

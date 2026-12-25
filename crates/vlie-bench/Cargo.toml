@@ -26,6 +26,7 @@ vlie-lsp = { path = "../vlie-lsp" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-project = { path = "../vlie-project" }
 vlie-salsa = { path = "../vlie-salsa" }
+vlie-service = { path = "../vlie-service" }
 vlie-stubs = { path = "../vlie-stubs" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

@@ -4,10 +4,8 @@
 //! A call in a process of its own: the engine beside the client, run as
 //! `--oneshot` with everything the client's process would have given it.
 //!
-//! A command reads its environment, its working directory and its signals from
-//! its process, and leaves caches in memory, so a process per call is what
-//! makes a call the same as a run without the daemon, however many run at
-//! once.
+//! Calls that need their own process read the client’s environment, working
+//! directory and signals there, including calls that invoke build tools.
 
 use std::io;
 use std::path::Path;

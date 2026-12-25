@@ -798,6 +798,36 @@ mod tests {
         }
     }
 
+    /// Interrupting the finite call cancels the cloned database a driver
+    /// uses while it is forcing a body, and stops the entire batch.
+    #[test]
+    fn an_interrupted_call_cancels_the_workers() {
+        use salsa::Database as _;
+        let (mut db, units) = files(&[
+            "class A { int a() { return 1; } }",
+            "class B { int b() { return 2; } }",
+        ]);
+        let call = Arc::new(vlie_salsa::CallCancellation::default());
+        db.db_mut().set_call(Some(call.clone()));
+        let plan = plan_of(&db, &units);
+        let result = run(
+            db.db(),
+            &plan,
+            &Meter::new(&plan),
+            Jobs::pool(2),
+            |worker, _, _| {
+                call.cancel();
+                assert!(worker.call_cancelled());
+                assert!(worker.cancellation_token().is_cancelled());
+                worker.unwind_if_revision_cancelled();
+            },
+            run_unit,
+            |_, _| {},
+        );
+        assert!(matches!(result, Err(DriverError::Cancelled)));
+        assert!(call.finish());
+    }
+
     /// A cancellation while collecting a file abandons the batch, serially
     /// and on a pool, and delivers nothing past it.
     #[test]

@@ -208,6 +208,12 @@ impl Prefetch {
     /// Wait for the prefetch to finish every archive it was given, unless
     /// it was cancelled first.
     pub fn join(mut self) {
+        while vlie_common::cancellation::is_scoped()
+            && self.workers.iter().any(|worker| !worker.is_finished())
+        {
+            vlie_common::cancellation::checkpoint();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         for worker in std::mem::take(&mut self.workers) {
             let _ = worker.join();
         }

@@ -6,6 +6,7 @@
 //! connected for a while.
 
 mod call;
+mod check;
 mod host;
 mod launch;
 mod pipes;
@@ -22,7 +23,7 @@ use vlie_ipc::{Endpoint, Incoming, Listener};
 use vlie_lsp::logging::DAEMON_TARGET;
 use vlie_project::user_config::UserConfig;
 
-use self::host::Host;
+use self::host::DaemonHost;
 pub(crate) use self::launch::{SERVE_ARG, launch};
 
 /// Overrides the user configuration's `[daemon] idle_timeout_secs`.
@@ -67,7 +68,7 @@ fn serve_until_idle(log_notice: Option<String>) -> std::io::Result<()> {
     if let Some(warning) = warning {
         tracing::warn!(target: DAEMON_TARGET, "{warning}");
     }
-    let host = Arc::new(Host::of_this_process(log_notice));
+    let host = Arc::new(DaemonHost::of_this_process(log_notice));
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(TRANSPORT_THREADS)
         .thread_name("vlied")
@@ -136,7 +137,12 @@ fn idle_time(
 }
 
 /// Serves every client that connects, until none has been for `idle`.
-async fn accept_calls(endpoint: &Endpoint, listener: Listener, idle: Duration, host: &Arc<Host>) {
+async fn accept_calls(
+    endpoint: &Endpoint,
+    listener: Listener,
+    idle: Duration,
+    host: &Arc<DaemonHost>,
+) {
     let mut listener = listener;
     let mut clients = JoinSet::new();
     let mut idle_since = Instant::now();
@@ -249,7 +255,7 @@ enum Served {
     Nothing,
 }
 
-async fn answer(incoming: Incoming, host: Arc<Host>) -> Served {
+async fn answer(incoming: Incoming, host: Arc<DaemonHost>) -> Served {
     match incoming.handshake().await {
         Ok(channel) => {
             call::answer(channel, &host).await;
