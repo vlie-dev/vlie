@@ -3,6 +3,7 @@
 
 """Populate the pinned Maven cache before running either editor offline."""
 
+import argparse
 import os
 from pathlib import Path
 import shutil
@@ -11,6 +12,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parent
 
+MODEL_GOALS = ("help:effective-pom", "process-test-sources", "-Dmaven.main.skip=true",
+               "dependency:tree", "dependency:list")
 GOALS = ("help:effective-pom", "dependency:tree", "dependency:list", "install")
 
 # Maven Central rate-limits shared runner addresses. The mirror keeps Central's
@@ -34,17 +37,28 @@ def run_maven(project, *args):
     subprocess.run([executable, "-B", *args], cwd=project, check=True)
 
 
-def warm_cache(project):
+def warm_cache(project, goals=GOALS):
     try:
-        run_maven(project, *GOALS)
+        run_maven(project, *goals)
     except subprocess.CalledProcessError:
         settings = project.parent / "mirror-settings.xml"
         settings.write_text(MIRROR_SETTINGS, encoding="utf-8")
         # -U retries the downloads whose failure Maven has cached.
-        run_maven(project, "-s", str(settings), "-U", *GOALS)
+        run_maven(project, "-s", str(settings), "-U", *goals)
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model-project", type=Path,
+                        help="Warm only the sync goals for this mixed-language fixture")
+    args = parser.parse_args()
+    if args.model_project is not None:
+        with tempfile.TemporaryDirectory(prefix="vlie-e2e-cache-") as directory:
+            project = Path(directory) / "maven"
+            shutil.copytree(args.model_project, project)
+            warm_cache(project, MODEL_GOALS)
+            run_maven(project, "-o", *MODEL_GOALS)
+        return
     with tempfile.TemporaryDirectory(prefix="vlie-e2e-cache-") as directory:
         project = Path(directory) / "maven"
         shutil.copytree(ROOT / "maven", project)

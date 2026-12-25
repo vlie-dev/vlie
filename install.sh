@@ -7,6 +7,7 @@ repo=vlie-dev/vlie
 dir=${HOME}/.local/bin
 version=
 pinned=false
+assets=
 
 fail() { echo "install: $*" >&2; exit 1; }
 valid_version() {
@@ -18,7 +19,9 @@ while [ "$#" -gt 0 ]; do
             version=$2; pinned=true; shift 2 ;;
         --dir) [ "$#" -ge 2 ] && [ -n "$2" ] || fail "missing directory"
             dir=$2; shift 2 ;;
-        --help) echo "Usage: install.sh [--version VERSION] [--dir DIRECTORY]"; exit 0 ;;
+        --assets) [ "$#" -ge 2 ] && [ -d "$2" ] || fail "missing asset directory"
+            assets=$2; shift 2 ;;
+        --help) echo "Usage: install.sh [--version VERSION] [--dir DIRECTORY] [--assets DIRECTORY]"; exit 0 ;;
         *) fail "unknown argument: $1" ;;
     esac
 done
@@ -37,6 +40,7 @@ case "$(uname -s)" in
     *) fail "unsupported operating system" ;;
 esac
 
+if [ -n "$assets" ] && ! $pinned; then fail "--assets requires --version"; fi
 if ! $pinned; then
     # The first published release includes prereleases, unlike /releases/latest.
     releases=$(curl -fsSL "https://api.github.com/repos/$repo/releases?per_page=1")
@@ -70,7 +74,9 @@ trap 'rm -rf "$stage"; if [ -n "$transaction" ]; then rm -rf "$transaction"; fi'
 trap 'exit 1' HUP INT TERM
 archive=vlie-$version-$platform.tar.gz
 download() {
-    if [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] && command -v gh >/dev/null 2>&1; then
+    if [ -n "$assets" ]; then
+        cp "$assets/$1" "$stage/$1"
+    elif [ -n "${GH_TOKEN:-${GITHUB_TOKEN:-}}" ] && command -v gh >/dev/null 2>&1; then
         gh release download "v$version" --repo "$repo" --pattern "$1" --dir "$stage"
     else
         curl -fsSL "https://github.com/$repo/releases/download/v$version/$1" -o "$stage/$1"
@@ -86,7 +92,9 @@ else
     actual=$(shasum -a 256 "$stage/$archive")
 fi
 [ "${actual%% *}" = "$(printf '%s' "$expected" | tr A-F a-f)" ] || fail "$archive does not match SHA256SUMS"
-if ! command -v gh >/dev/null 2>&1; then
+if [ -n "$assets" ]; then
+    echo "Local release assets: verified checksum; verify provenance separately." >&2
+elif ! command -v gh >/dev/null 2>&1; then
     echo "GitHub CLI unavailable; verified checksum only." >&2
 elif ! gh --version | awk '$1 == "gh" && $2 == "version" {
     split($3, version, ".")

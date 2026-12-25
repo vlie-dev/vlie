@@ -36,7 +36,9 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
   });
 
   it("attaches the assembled packages to the GitHub release", () => {
-    expect(job("draft")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
+    expect(job("draft")).toContain(
+      "needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]",
+    );
     expect(job("draft")).toContain("name: ${{ needs.bundle.outputs.artifact }}");
     expect(job("draft")).toContain('gh release create "$TAG" dist/*');
   });
@@ -134,7 +136,9 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
     expect(verify).toContain("'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe,vlied.exe'");
     expect(verify).toContain("tools/verify-server-pair.sh");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
-    expect(job("draft")).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
+    expect(job("draft")).toContain(
+      "needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]",
+    );
   });
 
   it("links the run and the verification result from the release notes", () => {
@@ -276,7 +280,9 @@ describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
   it("verifies the draft before it is made public and the download after", () => {
     const release = job("release");
     const draft = job("draft");
-    expect(draft).toContain("needs: [meta, bundle, verify, verify-macos, verify-windows]");
+    expect(draft).toContain(
+      "needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]",
+    );
     expect(job("verify-installers")).toContain("needs: [meta, draft]");
     expect(release).toContain("needs: [meta, draft, verify-installers]");
     const gate = draft.indexOf('tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/draft"');

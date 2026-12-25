@@ -9,7 +9,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-FIXTURES = ROOT.parent / "vscode/test/e2e"
+FIXTURES = Path(os.environ.get("VLIE_E2E_FIXTURES", ROOT.parent / "vscode/test/e2e"))
 
 
 def main():
@@ -21,7 +21,8 @@ def main():
                 os.environ,
                 VLIE_NVIM_CLIENT=str(ROOT),
                 VLIE_E2E_PROJECT=str(workspace),
-                PATH=str(ROOT.parent.parent / "target/release") + os.pathsep + os.environ["PATH"],
+                PATH=str(Path(os.environ["VLIE_E2E_BINARY"]).parent if "VLIE_E2E_BINARY" in os.environ
+                         else ROOT.parent.parent / "target/release") + os.pathsep + os.environ["PATH"],
             )
             subprocess.run(
                 ["nvim", "--headless", "-u", "NONE", "-i", "NONE", "-l", str(ROOT / "e2e.lua")],

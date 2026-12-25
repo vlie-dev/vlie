@@ -427,7 +427,9 @@ exactly the deliberate diagnostic through the editor's diagnostic API.
 this check and for the stub-server integration tests. It makes up to
 three attempts, because `@vscode/test-electron` doesn't retry its
 version lookup. The installed-package scenario supplies pre-publication
-evidence for REQ-0961.
+evidence for REQ-0961. The Linux release acceptance job uses the same
+harness with its mixed Java and Kotlin fixtures, the assembled platform
+VSIX and the CLI installed from the assembled archive.
 
 ## Failure paths
 
