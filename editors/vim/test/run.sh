@@ -28,7 +28,10 @@ vim=${VLIE_VIM_BIN:-vim}
 
 # fetch <directory> <repository> <tag> <commit>
 fetch() {
-  if [ ! -d "$cache/$1" ]; then
+  # CI's Rust cache restores this folder without its nested files, so a copy
+  # with no history of its own is fetched again.
+  if [ ! -e "$cache/$1/.git" ]; then
+    rm -rf "${cache:?}/$1"
     git clone -q --depth 1 --branch "$3" "https://github.com/$2" "$cache/$1"
   fi
   if [ "$(git -C "$cache/$1" rev-parse HEAD)" != "$4" ]; then
