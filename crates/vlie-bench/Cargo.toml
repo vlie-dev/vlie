@@ -28,6 +28,7 @@ vlie-project = { path = "../vlie-project" }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-service = { path = "../vlie-service" }
 vlie-stubs = { path = "../vlie-stubs" }
+vlie-workspace = { path = "../vlie-workspace" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 rowan = "0.17"

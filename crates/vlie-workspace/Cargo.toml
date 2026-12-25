@@ -17,6 +17,10 @@ vlie-salsa = { path = "../vlie-salsa" }
 vlie-starlark = { path = "../vlie-starlark" }
 vlie-stubs = { path = "../vlie-stubs" }
 vlie-vfs = { path = "../vlie-vfs" }
+filetime = "0.2"
+gix-index = { version = "0.59", default-features = false, features = ["sha1"] }
+ignore = "0.4"
+parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 salsa = "0.28"
 smol_str = { workspace = true }
@@ -26,7 +30,6 @@ walkdir = "2"
 [dev-dependencies]
 vlie-def = { path = "../vlie-def" }
 vlie-types = { path = "../vlie-types" }
-parking_lot = { workspace = true }
 vlie-analysis = { path = "../vlie-analysis" }
 vlie-store = { path = "../vlie-store" }
 serde_json = { workspace = true }

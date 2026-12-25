@@ -45,7 +45,7 @@ pub use config::{
 pub use first::needs_first_sync;
 pub use freshness::{Freshness, check_model, model_freshness, stale_anchors};
 pub use gradle::{InitScript, bundled_gradle_init_script};
-pub use hashes::collect_build_file_hashes;
+pub use hashes::{collect_build_file_hashes, is_build_input, referenced_build_inputs};
 pub use inspection::{
     Launcher, LauncherInspection, ModelInspection, inspect_launcher, inspect_model,
 };

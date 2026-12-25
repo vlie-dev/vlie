@@ -299,9 +299,12 @@ that holds a `settings.gradle` or `settings.gradle.kts` or is named
 resolve against that build's root, so an included build's
 `apply(from = "$rootDir/gradle/conventions.gradle")` names the included
 build's own script, whether the included build was found by the outer
-walk or from the synced model after a reload. An applied script is read
-in the context of the build that applies it, and a script two builds
-apply is scanned once per build and hashed once.
+walk or from the synced model after a reload. The worktree delta
+(`SPC-0140`) uses the same discovery through `is_build_input`, for the
+inputs known by place and name, and `referenced_build_inputs`, for those
+that the scripts and POMs of a tree name, without walking a directory.
+An applied script is read in the context of the build that applies it,
+and a script two builds apply is scanned once per build and hashed once.
 
 `sync`, `sync_gradle`, `sync_maven`, and `ensure_model_current` hold an
 exclusive OS lock (`std::fs::File::lock`) on `.vlie/sync.lock` from

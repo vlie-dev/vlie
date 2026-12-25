@@ -226,13 +226,7 @@ impl DiskReader {
     /// wait on without end.
     pub fn read(&self, path: &Path) -> std::io::Result<DiskRead> {
         vlie_common::cancellation::checkpoint();
-        let metadata = std::fs::metadata(path)?;
-        if !metadata.is_file() {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "not a regular file",
-            ));
-        }
+        let metadata = regular_file(path)?;
         if metadata.len() > self.max_file_size {
             return Ok(DiskRead::TooLarge);
         }
@@ -244,6 +238,34 @@ impl DiskReader {
             mtime: metadata.modified().ok(),
             undecodable: decoded.undecodable,
         })
+    }
+}
+
+/// The bytes of the regular file at `path`, undecoded and without a
+/// [`DiskReader`]'s limits, for a caller that compares files or reads a
+/// tool's settings.
+///
+/// # Errors
+///
+/// Returns the operating system's error when the file can't be read, and
+/// [`std::io::ErrorKind::InvalidInput`] for a path that names no regular
+/// file, such as a directory or a pipe, which a read could wait on without
+/// end.
+pub fn read_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
+    regular_file(path)?;
+    std::fs::read(path)
+}
+
+/// The metadata of `path`, which must name a regular file.
+fn regular_file(path: &Path) -> std::io::Result<std::fs::Metadata> {
+    let metadata = std::fs::metadata(path)?;
+    if metadata.is_file() {
+        Ok(metadata)
+    } else {
+        Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "not a regular file",
+        ))
     }
 }
 
@@ -358,5 +380,17 @@ mod tests {
         assert!(reader.fits(&tmp.path().join("Missing.java")));
         let error = reader.read(tmp.path()).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+    }
+
+    #[test]
+    fn raw_bytes_come_from_regular_files_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("index");
+        std::fs::write(&file, [0xff, b'\r', b'\n']).unwrap();
+        assert_eq!(read_bytes(&file).unwrap(), [0xff, b'\r', b'\n']);
+        assert_eq!(
+            read_bytes(dir.path()).unwrap_err().kind(),
+            std::io::ErrorKind::InvalidInput
+        );
     }
 }

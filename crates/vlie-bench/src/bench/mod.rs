@@ -11,13 +11,15 @@
 //! turns a base and a change into the table a pull request carries. `lsp`
 //! times each request class of the language server against its budget,
 //! `keystroke` times one keystroke's incremental reparse in process, and
-//! `format` times formatting one file in process, and `flow` times each flow
+//! `format` times formatting one file in process, `delta` times finding what
+//! differs between two worktrees, and `flow` times each flow
 //! pass on every function body.
 
 mod budgets;
 mod check;
 mod compare;
 mod daemon;
+mod delta;
 mod edit;
 mod flow;
 mod format;
@@ -46,6 +48,9 @@ enum BenchCommand {
     Check(check::CheckArgs),
     /// Compare warm daemon and cold process latency on the five probe projects.
     Daemon(daemon::DaemonArgs),
+    /// Time the worktree delta of a generated 10,000-file pair with 10
+    /// changes against its 20 ms budget, in process.
+    Delta(delta::DeltaArgs),
     /// Time opening a file and editing it in a loaded probe project.
     Edit(edit::EditArgs),
     /// Measure parser throughput on the test corpus.
@@ -78,6 +83,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<()> {
     match args.command {
         BenchCommand::Check(args) => check::run(&args),
         BenchCommand::Daemon(args) => daemon::run(&args),
+        BenchCommand::Delta(args) => delta::run(args),
         BenchCommand::Edit(args) => edit::run(args),
         BenchCommand::Parse(args) => parse::run(args),
         BenchCommand::Flow(args) => flow::run(args),

@@ -66,10 +66,10 @@ impl WorktreeLocation {
     /// The location of the workspace `root`. A root outside any repository is
     /// a group of its own, named by its canonical path.
     pub fn of(root: &Path) -> WorktreeLocation {
-        match repository_from(root, device) {
-            Some(repository) => WorktreeLocation {
-                group: RepoGroupId::of_common_dir(&repository.common_dir),
-                directory: repository.worktree,
+        match discover_git_dirs(root) {
+            Some(dirs) => WorktreeLocation {
+                group: RepoGroupId::of_common_dir(&dirs.common_dir),
+                directory: dirs.top,
             },
             None => {
                 let directory = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
@@ -82,11 +82,15 @@ impl WorktreeLocation {
     }
 }
 
-/// The repository a walk found: its common directory, and the directory
-/// whose `.git` entry named it.
-struct Repository {
-    common_dir: PathBuf,
-    worktree: PathBuf,
+/// Where a worktree's Git state lives.
+pub struct GitDirs {
+    /// The canonical top directory of the worktree, whose `.git` entry names
+    /// the repository.
+    pub top: PathBuf,
+    /// The canonical Git directory of this worktree, which holds its index.
+    pub git_dir: PathBuf,
+    /// The canonical common directory the repository's worktrees share.
+    pub common_dir: PathBuf,
 }
 
 /// The canonical Git common directory of the repository holding `root`, or
@@ -98,12 +102,17 @@ struct Repository {
 /// The walk stops at a filesystem boundary where the platform reports one
 /// (Unix); elsewhere it runs to the filesystem root.
 pub fn discover_common_dir(root: &Path) -> Option<PathBuf> {
-    repository_from(root, device).map(|repository| repository.common_dir)
+    discover_git_dirs(root).map(|dirs| dirs.common_dir)
 }
 
-/// The repository [`discover_common_dir`] walks to, with `device` naming the
-/// filesystem holding a path.
-fn repository_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<Repository> {
+/// The Git directories of the worktree holding `root`, found as
+/// [`discover_common_dir`] finds the common one.
+pub fn discover_git_dirs(root: &Path) -> Option<GitDirs> {
+    git_dirs_from(root, device)
+}
+
+/// [`discover_git_dirs`] with `device` naming the filesystem holding a path.
+fn git_dirs_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<GitDirs> {
     let start = root.canonicalize().ok()?;
     let start_device = device(&start);
     for dir in start.ancestors() {
@@ -114,16 +123,17 @@ fn repository_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option
         let Ok(meta) = fs::metadata(&dot_git) else {
             continue;
         };
-        let common_dir = if !meta.is_dir() {
-            common_dir_of_gitfile(dir, &dot_git)?
+        let (git_dir, common_dir) = if !meta.is_dir() {
+            dirs_of_gitfile(dir, &dot_git)?
         } else if is_git_dir(&dot_git) {
-            dot_git
+            (dot_git.clone(), dot_git)
         } else {
             continue;
         };
-        return Some(Repository {
+        return Some(GitDirs {
+            top: dir.to_path_buf(),
+            git_dir: git_dir.canonicalize().ok()?,
             common_dir: common_dir.canonicalize().ok()?,
-            worktree: dir.to_path_buf(),
         });
     }
     None
@@ -135,11 +145,11 @@ pub fn repo_group_id(root: &Path) -> RepoGroupId {
     WorktreeLocation::of(root).group
 }
 
-/// The Git common directory for the `.git` file at `dot_git` in `worktree`:
-/// the directory its `gitdir:` line names, or the directory that directory's
-/// `commondir` file names. `None` when the file is malformed or the result is
-/// not a Git directory.
-fn common_dir_of_gitfile(worktree: &Path, dot_git: &Path) -> Option<PathBuf> {
+/// The Git and common directories for the `.git` file at `dot_git` in
+/// `worktree`: the directory its `gitdir:` line names, and that directory or
+/// the one its `commondir` file names. `None` when the file is malformed or
+/// the common directory is not a Git directory.
+fn dirs_of_gitfile(worktree: &Path, dot_git: &Path) -> Option<(PathBuf, PathBuf)> {
     let text = fs::read(dot_git).ok()?;
     let line = text.split(|&b| b == b'\n').next()?;
     let target = line.strip_prefix(b"gitdir:")?.trim_ascii();
@@ -158,7 +168,7 @@ fn common_dir_of_gitfile(worktree: &Path, dot_git: &Path) -> Option<PathBuf> {
         Err(err) if err.kind() == ErrorKind::NotFound => gitdir.clone(),
         Err(_) => return None,
     };
-    (fs::metadata(gitdir.join("HEAD")).is_ok() && is_git_dir(&common)).then_some(common)
+    (fs::metadata(gitdir.join("HEAD")).is_ok() && is_git_dir(&common)).then_some((gitdir, common))
 }
 
 /// Whether `dir` looks like a Git directory the way `git` checks: it holds a
@@ -199,10 +209,10 @@ mod tests {
         fs::create_dir_all(&nested).expect("nested");
         make_git_dir(&repo.join(".git"));
         let same = |_: &Path| Some(1);
-        assert!(repository_from(&nested, same).is_some());
+        assert!(git_dirs_from(&nested, same).is_some());
         let mount = repo.join("mount");
         let split = |path: &Path| Some(u64::from(path.starts_with(&mount)));
-        assert!(repository_from(&nested, split).is_none());
+        assert!(git_dirs_from(&nested, split).is_none());
     }
 
     #[test]

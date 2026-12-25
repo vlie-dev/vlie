@@ -534,12 +534,11 @@ fn kotlin_and_android_modules_report_what_they_lack() {
     );
 }
 
-/// `buildSrc` reports under its own path, a dependency on an included build
-/// that isn't built is named as that, and a build that fails on deprecation
-/// warnings, as Elasticsearch's does, is not recorded as failed for what
-/// Vlie's own tasks do.
+/// A dependency on an included build that isn't built is named as that, and
+/// a build that fails on deprecation warnings, as Elasticsearch's does, is not
+/// recorded as failed for what Vlie's own tasks do.
 #[test]
-fn build_src_and_an_included_build_report_what_they_lack() {
+fn an_unbuilt_included_build_is_named() {
     let Some((_tmp, _root, config)) = sync_build(&[
         (
             "settings.gradle",
@@ -560,6 +559,25 @@ fn build_src_and_an_included_build_report_what_they_lack() {
             "lib/src/main/java/q/B.java",
             "package q; public class B {}\n",
         ),
+    ]) else {
+        return;
+    };
+    let report = report(&config, ".");
+    assert!(
+        report.contains("unbuilt output of included build lib: "),
+        "{report}"
+    );
+}
+
+/// `buildSrc` reports under its own path, also when the build fails on
+/// deprecation warnings.
+#[test]
+fn build_src_reports_what_it_lacks() {
+    let Some((_tmp, _root, config)) = sync_build(&[
+        ("settings.gradle", "rootProject.name = 'p'\n"),
+        ("gradle.properties", "org.gradle.warning.mode=fail\n"),
+        ("build.gradle", "plugins { id 'java' }\n"),
+        ("src/main/java/p/A.java", SOURCE),
         (
             "buildSrc/build.gradle",
             "plugins { id 'java' }\n\
@@ -571,28 +589,8 @@ fn build_src_and_an_included_build_report_what_they_lack() {
     ]) else {
         return;
     };
-    assert!(
-        config.failed_builds.iter().all(|f| f.unresolved_only),
-        "{:?}",
-        config.failed_builds
-    );
-    let of = |path: &str| {
-        let failed = config.failed_builds.iter().find(|f| f.path == path);
-        &failed
-            .unwrap_or_else(|| panic!("{:?}", config.failed_builds))
-            .error
-    };
-    assert_eq!(config.failed_builds.len(), 2, "{:?}", config.failed_builds);
-    assert!(
-        of(".").contains("unbuilt output of included build lib: "),
-        "{}",
-        of(".")
-    );
-    assert!(
-        of("buildSrc").contains("org.missing:lib:1.0 (test"),
-        "{}",
-        of("buildSrc")
-    );
+    let report = report(&config, "buildSrc");
+    assert!(report.contains("org.missing:lib:1.0 (test"), "{report}");
 }
 
 fn assert_gradle_writes_model(mut gradle: Command) {
