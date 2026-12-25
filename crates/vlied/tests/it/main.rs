@@ -85,7 +85,7 @@ fn only_the_invocation_forms_run() {
         assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
-            "usage: vlied --oneshot <command> ... | vlied --background | vlied --build-id\n",
+            "usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id\n",
             "{args:?}"
         );
     }
@@ -127,17 +127,19 @@ fn a_client_of_another_build_runs_nothing() {
 #[test]
 fn a_client_of_another_build_starts_no_daemon() {
     let run_dir = tempfile::tempdir().unwrap();
-    let output = Command::new(vlied_path())
-        .args(["--background", "--client-build-id=0.0.0+other.debug.store1"])
-        .env("VLIE_DAEMON_DIR", run_dir.path())
-        .output()
-        .expect("vlied runs");
-    assert_eq!(output.status.code(), Some(2), "{output:?}");
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains("vlie is build 0.0.0+other.debug.store1"),
-        "{stderr}"
-    );
+    for form in ["--background", "--foreground"] {
+        let output = Command::new(vlied_path())
+            .args([form, "--client-build-id=0.0.0+other.debug.store1"])
+            .env("VLIE_DAEMON_DIR", run_dir.path())
+            .output()
+            .expect("vlied runs");
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("vlie is build 0.0.0+other.debug.store1"),
+            "{stderr}"
+        );
+    }
     assert!(!run_dir.path().join("vlie").exists());
 }
 
@@ -155,7 +157,7 @@ fn a_malformed_daemon_start_is_refused() {
         &["--stdout-terminal=true"],
         &["--umask=nonsense"],
     ] {
-        for form in ["--background", "--serve"] {
+        for form in ["--background", "--foreground", "--serve"] {
             let output = Command::new(vlied_path())
                 .arg(form)
                 .args(extra)

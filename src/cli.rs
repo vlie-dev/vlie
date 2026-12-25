@@ -52,7 +52,13 @@ pub struct Cli {
 /// The `vlie` subcommands.
 #[derive(Subcommand)]
 pub enum Commands {
-    /// Extract Gradle or Maven project model into .vlie/project.json.
+    /// Manage the daemon.
+    Daemon {
+        /// Lifecycle or inspection operation.
+        #[command(subcommand)]
+        command: DaemonCommand,
+    },
+    /// Sync the Gradle or Maven project model.
     Sync {
         /// Project root (default: current directory).
         #[arg(long, default_value = ".")]
@@ -88,7 +94,7 @@ pub enum Commands {
         #[arg(long)]
         trust: bool,
     },
-    /// Write a commented default .vlie.toml in the current directory.
+    /// Write a default .vlie.toml.
     Init {
         /// Record the build system in the file: gradle | maven.
         #[arg(long, value_parser = parse_build_system)]
@@ -118,7 +124,7 @@ pub enum Commands {
         #[arg(long, default_value = ".", value_name = "DIR")]
         project: PathBuf,
     },
-    /// Analyze a project's source files and report diagnostics.
+    /// Analyze source files and report diagnostics.
     Check {
         /// Project root (default: current directory).
         #[arg(default_value = ".")]
@@ -242,6 +248,30 @@ pub enum Commands {
     },
 }
 
+/// Operations on the local daemon.
+#[derive(Subcommand)]
+pub enum DaemonCommand {
+    /// Start the daemon if absent.
+    Start {
+        /// Keep the daemon attached to this terminal.
+        #[arg(long)]
+        foreground: bool,
+    },
+    /// Report daemon resources and clients.
+    Status,
+    /// List retained workspace sessions.
+    List,
+    /// Release a workspace session.
+    Evict {
+        /// Workspace root.
+        path: PathBuf,
+    },
+    /// Drain running calls and stop the daemon.
+    Stop,
+    /// Reclaim cached memory.
+    Gc,
+}
+
 /// Hidden probes used by the daemon integration tests.
 #[derive(Copy, Clone, Debug, clap::ValueEnum)]
 pub enum SessionProbe {
@@ -249,6 +279,8 @@ pub enum SessionProbe {
     Panic,
     /// Wait at the prepared check boundary until the caller interrupts.
     Wait,
+    /// Wait for a release file before finishing normally.
+    Drain,
 }
 
 /// The `vlie bench` scenarios.
@@ -434,6 +466,11 @@ fn validate(cli: &Cli) -> Result<(), &'static str> {
         && !matches!(cli.format, OutputFormat::Text | OutputFormat::Json)
     {
         return Err("doctor supports only --format text or json");
+    }
+    if matches!(cli.command, Some(Commands::Daemon { .. }))
+        && !matches!(cli.format, OutputFormat::Text | OutputFormat::Json)
+    {
+        return Err("daemon supports only --format text or json");
     }
     Ok(())
 }

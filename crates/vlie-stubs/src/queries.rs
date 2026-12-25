@@ -188,11 +188,45 @@ impl StubMemo {
             .lock()
             .insert_with_cap(jar_hash, path_str, stub, STUB_MEMO_SHARD_CAP);
     }
+
+    fn size(&self) -> usize {
+        self.shards
+            .iter()
+            .map(|shard| {
+                let shard = shard.lock();
+                shard.current_len
+                    + shard
+                        .previous
+                        .values()
+                        .map(|entries| entries.len())
+                        .sum::<usize>()
+            })
+            .sum()
+    }
+
+    fn clear(&self) {
+        for shard in &self.shards {
+            let mut shard = shard.lock();
+            shard.current = FxHashMap::default();
+            shard.previous = FxHashMap::default();
+            shard.current_len = 0;
+        }
+    }
 }
 
 fn stub_memo() -> &'static StubMemo {
     static MEMO: OnceLock<StubMemo> = OnceLock::new();
     MEMO.get_or_init(StubMemo::new)
+}
+
+/// Number of entries in the process-wide decoded stub memo.
+pub fn stub_memo_size() -> usize {
+    stub_memo().size()
+}
+
+/// Release decoded stub cache entries while preserving in-flight decodes.
+pub fn clear_stub_memo() {
+    stub_memo().clear();
 }
 
 /// Load a `ClassStub` from the in-memory memo or shared disk cache, else read
@@ -2881,5 +2915,25 @@ mod class_directory {
             "c survives in previous"
         );
         assert!(shard.get(jar, "d.class").is_some(), "d present in current");
+    }
+
+    #[test]
+    fn stub_memo_compaction_preserves_flights_and_clears_both_generations() {
+        let memo = StubMemo::new();
+        let jar = [7; 16];
+        let path = "A.class";
+        let index = StubMemo::shard_index(&jar, path);
+        let flight = memo.flight(jar, path);
+        {
+            let mut shard = memo.shards[index].lock();
+            for name in ["A.class", "B.class", "C.class"] {
+                shard.insert_with_cap(jar, name, Arc::new(ClassStub::new(SmolStr::new(name))), 2);
+            }
+        }
+        assert_eq!(memo.size(), 3);
+        memo.clear();
+        assert_eq!(memo.size(), 0);
+        assert!(memo.get(jar, path).is_none());
+        assert!(Arc::ptr_eq(&flight, &memo.flight(jar, path)));
     }
 }

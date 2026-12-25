@@ -4,17 +4,18 @@
 //! What the daemon's own process is, and so which calls it can answer itself:
 //! those that would run the same in a process of their own (`REQ-0768`).
 
-use parking_lot::Mutex;
-use rustc_hash::FxHashMap;
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::panic::AssertUnwindSafe;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::time::SystemTime;
-use vlied::WorkspaceSession;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Weak};
+use std::time::{Instant, SystemTime};
 
-use vlie::daemon::Call;
+use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
+use vlie::daemon::{Call, Control, ControlReply, SessionInfo, SessionKind, Status};
+use vlied::WorkspaceSession;
 
 /// The variables a session takes a path from as it stands, so a relative one
 /// means a place under the client's working directory. `PATH` holds several.
@@ -48,9 +49,16 @@ impl CanonicalRoot {
     }
 }
 
+/// A language server's root snapshot, owned by its server state.
+pub(super) type LspRoots = Arc<Mutex<Vec<PathBuf>>>;
+
 /// What the daemon's process was started as.
 pub(super) struct DaemonHost {
+    pub(super) stopping: tokio::sync::watch::Sender<bool>,
+    clients: AtomicUsize,
+    started: Instant,
     workspaces: Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>,
+    lsp: Mutex<Vec<Weak<Mutex<Vec<PathBuf>>>>>,
     launch: Launch,
     /// What the log had to say about the environment's filter. A session here
     /// has the same environment, and its client is to hear of it too.
@@ -62,7 +70,11 @@ impl DaemonHost {
     /// as [`vlie::daemon::umask`] asks.
     pub(super) fn of_this_process(log_notice: Option<String>) -> Self {
         Self {
+            stopping: tokio::sync::watch::channel(false).0,
+            clients: AtomicUsize::new(0),
+            started: Instant::now(),
             workspaces: Mutex::default(),
+            lsp: Mutex::default(),
             launch: Launch {
                 engine: std::env::current_exe()
                     .ok()
@@ -90,17 +102,174 @@ impl DaemonHost {
         self.workspaces.lock().entry(root).or_default().clone()
     }
 
+    /// Count a connection until its handler exits.
+    pub(super) fn connected(&self) -> Connected<'_> {
+        self.clients.fetch_add(1, Ordering::Relaxed);
+        Connected(self)
+    }
+
+    /// Register a live editor session's root snapshot.
+    pub(super) fn lsp_roots(&self) -> LspRoots {
+        let roots = LspRoots::default();
+        let mut sessions = self.lsp.lock();
+        sessions.retain(|session| session.strong_count() > 0);
+        sessions.push(Arc::downgrade(&roots));
+        roots
+    }
+
+    fn sessions(&self) -> Vec<SessionInfo> {
+        let slots: Vec<_> = self
+            .workspaces
+            .lock()
+            .iter()
+            .map(|(root, slot)| (root.path().to_path_buf(), Arc::clone(slot)))
+            .collect();
+        let mut sessions: Vec<_> = slots
+            .into_iter()
+            .filter_map(|(root, slot)| {
+                let (busy, files, memory_bytes, present) =
+                    if let Some(mut session) = slot.0.try_lock() {
+                        let files = session.is_loaded().then(|| session.file_count());
+                        let memory_bytes = session.is_loaded().then(|| session.memo_bytes());
+                        *slot.1.lock() = SessionMetrics {
+                            files,
+                            memory_bytes,
+                        };
+                        (false, files, memory_bytes, session.is_loaded())
+                    } else {
+                        let SessionMetrics {
+                            files,
+                            memory_bytes,
+                        } = *slot.1.lock();
+                        (true, files, memory_bytes, true)
+                    };
+                present.then_some(SessionInfo {
+                    root: root.to_string_lossy().into_owned(),
+                    kind: SessionKind::Check,
+                    busy,
+                    files,
+                    memory_bytes,
+                })
+            })
+            .collect();
+        let mut lsp = self.lsp.lock();
+        lsp.retain(|session| {
+            let Some(roots) = session.upgrade() else {
+                return false;
+            };
+            sessions.extend(roots.lock().iter().map(|root| SessionInfo {
+                root: root.to_string_lossy().into_owned(),
+                kind: SessionKind::Lsp,
+                busy: true,
+                files: None,
+                memory_bytes: None,
+            }));
+            true
+        });
+        sessions.sort_by(|a, b| a.root.cmp(&b.root));
+        sessions
+    }
+
+    /// Execute an authenticated local administration request.
+    pub(super) fn control(&self, request: Control) -> ControlReply {
+        match request {
+            Control::Status => ControlReply::Status(Status {
+                pid: std::process::id(),
+                uptime_secs: self.started.elapsed().as_secs(),
+                rss_bytes: vlie_common::memory::current_rss(),
+                stub_memo_size: vlie_stubs::stub_memo_size(),
+                sessions: self.sessions(),
+                connected_clients: self.clients.load(Ordering::Relaxed),
+            }),
+            Control::List => ControlReply::List(self.sessions()),
+            Control::Evict(path) => {
+                let path = PathBuf::from(path);
+                if !path.is_absolute() {
+                    return ControlReply::Error("workspace root must be absolute".into());
+                }
+                let root = match CanonicalRoot::new(&path) {
+                    Ok(root) => root,
+                    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                        CanonicalRoot(path)
+                    }
+                    Err(error) => return ControlReply::Error(error.to_string()),
+                };
+                let slot = self.workspaces.lock().get(&root).cloned();
+                if let Some(slot) = slot {
+                    let mut session = slot.0.lock();
+                    *session = WorkspaceSession::retained();
+                    *slot.1.lock() = SessionMetrics::default();
+                    let mut workspaces = self.workspaces.lock();
+                    if Arc::strong_count(&slot) == 2
+                        && workspaces
+                            .get(&root)
+                            .is_some_and(|current| Arc::ptr_eq(current, &slot))
+                    {
+                        workspaces.remove(&root);
+                    }
+                }
+                vlie_common::memory::purge();
+                ControlReply::Done
+            }
+            Control::Stop => {
+                self.stopping.send_replace(true);
+                ControlReply::Done
+            }
+            Control::Gc => {
+                let slots: Vec<_> = self.workspaces.lock().values().cloned().collect();
+                for slot in slots {
+                    let mut session = slot.0.lock();
+                    session.compact();
+                    *slot.1.lock() = SessionMetrics {
+                        files: session.is_loaded().then(|| session.file_count()),
+                        memory_bytes: session.is_loaded().then(|| session.memo_bytes()),
+                    };
+                }
+                vlie_stubs::drain_stub_cache();
+                vlie_stubs::clear_stub_memo();
+                let errors = vlie_store::Store::compact_open_stores();
+                vlie_common::memory::purge();
+                if errors.is_empty() {
+                    ControlReply::Done
+                } else {
+                    ControlReply::Error(
+                        errors
+                            .into_iter()
+                            .map(|error| error.to_string())
+                            .collect::<Vec<_>>()
+                            .join("\n"),
+                    )
+                }
+            }
+        }
+    }
+
     pub(super) fn log_notice(&self) -> Option<&str> {
         self.log_notice.as_deref()
     }
 }
 
+/// Counts one connection while it is alive.
+pub(super) struct Connected<'a>(&'a DaemonHost);
+
+impl Drop for Connected<'_> {
+    fn drop(&mut self) {
+        self.0.clients.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 /// A serialized workspace, including the recovery boundary for every call.
-pub(super) struct WorkspaceSlot(Mutex<WorkspaceSession>);
+pub(super) struct WorkspaceSlot(Mutex<WorkspaceSession>, Mutex<SessionMetrics>);
+
+#[derive(Copy, Clone, Default)]
+struct SessionMetrics {
+    files: Option<usize>,
+    memory_bytes: Option<usize>,
+}
 
 impl Default for WorkspaceSlot {
     fn default() -> Self {
-        Self(Mutex::new(WorkspaceSession::retained()))
+        Self(Mutex::new(WorkspaceSession::retained()), Mutex::default())
     }
 }
 
@@ -123,6 +292,11 @@ impl WorkspaceSlot {
         let answer = vlie_common::isolation::catch(AssertUnwindSafe(|| work(&mut workspace)));
         if answer.is_err() {
             *workspace = WorkspaceSession::retained();
+        }
+        let mut metrics = self.1.lock();
+        metrics.files = workspace.is_loaded().then(|| workspace.file_count());
+        if !workspace.is_loaded() {
+            metrics.memory_bytes = None;
         }
         answer.map(Some)
     }

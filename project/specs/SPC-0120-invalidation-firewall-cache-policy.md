@@ -200,7 +200,8 @@ parses nothing.
   `vlie-lsp` (`crates/vlie-lsp/src/server/indexing.rs`, after installing
   the classpath) call `db.gc_sweep` (`trigger_lru_eviction`) so closed
   files keep their `ItemTree` and release transient diet/expanded CSTs
-  (`REQ-9897`).
+  (`REQ-9897`). Explicit daemon GC also calls the sweep on each retained
+  workspace under its session lock.
 - **Global queries and memory budget**: Global declaration and index
   queries are never evicted (`REQ-1061`) because evicting them would
   force full-workspace re-traversal. Bounding CST and body memos keeps

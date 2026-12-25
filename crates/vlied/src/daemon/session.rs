@@ -34,7 +34,10 @@ pub(super) enum Stop {
 impl Session {
     /// Starts a session. `log_notice` is what the process's log had to say
     /// about the environment's filter, which is the client's environment too.
-    pub(super) fn start(log_notice: Option<&str>) -> io::Result<Running> {
+    pub(super) fn start(
+        log_notice: Option<&str>,
+        roots: super::host::LspRoots,
+    ) -> io::Result<Running> {
         let (input, session_input) = tokio::io::duplex(CHUNK);
         let (session_output, output) = tokio::io::duplex(CHUNK);
         // Any thread may log, and a log line must not wait for a runtime, so
@@ -55,6 +58,7 @@ impl Session {
                     &scope,
                     log_notice.as_deref(),
                     stopped,
+                    roots,
                 );
                 // The connection may be gone, and the session with it.
                 drop(ended.send(outcome));
@@ -94,6 +98,7 @@ fn run(
     scope: &Scope,
     log_notice: Option<&str>,
     stopped: oneshot::Receiver<()>,
+    roots: super::host::LspRoots,
 ) -> Outcome {
     let entered = scope.context().enter();
     let mut stderr = vlie_lsp::logging::Stderr;
@@ -106,9 +111,15 @@ fn run(
     // Nothing the session owns outlives the panic, and what sessions share is
     // consistent between queries, as within one session (REQ-9888).
     let served = vlie_common::isolation::catch(AssertUnwindSafe(|| {
-        vlie_lsp::serve_scoped(input, output, scope, async {
-            drop(stopped.await);
-        })
+        vlie_lsp::serve_scoped(
+            input,
+            output,
+            scope,
+            async {
+                drop(stopped.await);
+            },
+            |state| state.report_roots(roots),
+        )
     }));
     let outcome = match served {
         Ok(Ok(Some(code))) => Outcome::Exited(code),

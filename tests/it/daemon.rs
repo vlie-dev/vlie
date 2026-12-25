@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use self::process::{is_running, kill};
 
 mod ends;
+mod management;
 mod parity;
 pub(crate) mod process;
 

@@ -355,3 +355,21 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
         7
     );
 }
+
+#[test]
+fn daemon_management_stops_open_watch() {
+    let home = Home::new();
+    let project = super::project();
+    let mut watched = watch(&home, project.path());
+    let pid = home.only_daemon();
+    assert!(
+        home.vlie()
+            .args(["daemon", "stop"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    super::eventually("watch ends", || watched.try_wait().unwrap().is_some());
+    assert!(watched.wait().unwrap().success());
+    super::eventually("watch daemon ends", || !is_running(pid));
+}

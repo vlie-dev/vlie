@@ -95,26 +95,56 @@ impl Body {
 
 /// Runs the one call of the client on `channel`.
 pub(super) async fn answer(channel: Channel, host: &DaemonHost) {
-    let (sender, mut receiver) = channel.split();
+    let (mut sender, mut receiver) = channel.split();
+    // A handshaken client gets a reply even during shutdown. Give a client
+    // that has not sent a request the handshake's existing patience to do so.
+    let mut stopping = host.stopping.subscribe();
+    let request = tokio::select! {
+        request = receiver.receive() => request,
+        () = async { drop(stopping.wait_for(|stopping| *stopping).await); } => {
+            match tokio::time::timeout(END_PATIENCE, receiver.receive()).await {
+                Ok(request) => request,
+                Err(_) => return,
+            }
+        }
+    };
     let Ok(Some(Message::Request {
         id,
         method,
         payload,
-    })) = receiver.receive().await
+    })) = request
     else {
         return;
     };
+    if method == vlie::daemon::CONTROL_METHOD {
+        let reply = match vlie::daemon::from_payload(&payload) {
+            Ok(request) => tokio::task::block_in_place(|| host.control(request)),
+            Err(error) => vlie::daemon::ControlReply::Error(error.to_string()),
+        };
+        if let Ok(payload) = vlie::daemon::to_payload(&reply) {
+            drop(sender.send(&Message::Response { id, payload }).await);
+        }
+        return;
+    }
+    if *host.stopping.borrow() {
+        let outcome = Outcome::Unstarted("the daemon is stopping".into());
+        if let Ok(payload) = vlie::daemon::to_payload(&outcome) {
+            drop(sender.send(&Message::Response { id, payload }).await);
+        }
+        return;
+    }
     let (messages, outbox) = mpsc::channel(OUTBOX);
     let writer = tokio::spawn(send_all(sender, outbox));
     let outcome = match start(&method, &payload, host) {
-        Ok(running) => {
+        Ok((running, open_ended)) => {
             running.body.log_start(&method);
             // The client reads its input from here on, so nothing after this
             // may answer that the call never started.
             if let Ok(credit) = input_credit(INPUT_WINDOW) {
                 drop(messages.send(credit).await);
             }
-            conduct(running, receiver, id, &messages).await
+            let stop = open_ended.then(|| host.stopping.subscribe());
+            conduct(running, receiver, id, &messages, stop).await
         }
         Err(reason) => {
             tracing::warn!(target: DAEMON_TARGET, "a {method} call didn't start: {reason}");
@@ -140,11 +170,22 @@ enum StartError {
     Io(#[from] std::io::Error),
 }
 
-fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<Running, StartError> {
+fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bool), StartError> {
     let method = Method::from_name(method).ok_or(StartError::UnknownMethod)?;
     let call: Call = vlie::daemon::from_payload(payload)?;
-    Ok(match method {
-        Method::Lsp if host.matches(&call) => Session::start(host.log_notice())?,
+    let open_ended = method == Method::Lsp || {
+        use clap::Parser as _;
+        let args =
+            std::iter::once(std::ffi::OsString::from("vlie")).chain(call.args.iter().cloned());
+        vlie::cli::Cli::try_parse_from(args).is_ok_and(|cli| {
+            matches!(
+                cli.command,
+                Some(vlie::cli::Commands::Check { watch: true, .. })
+            )
+        })
+    };
+    let running = match method {
+        Method::Lsp if host.matches(&call) => Session::start(host.log_notice(), host.lsp_roots())?,
         Method::Command if host.matches(&call) => {
             match tokio::task::block_in_place(|| super::check::start(&call, host))? {
                 Some(running) => running,
@@ -152,7 +193,8 @@ fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<Running, Sta
             }
         }
         Method::Lsp | Method::Command => Worker::start(&call)?,
-    })
+    };
+    Ok((running, open_ended))
 }
 
 /// Carries `running`'s streams until it ends.
@@ -161,6 +203,7 @@ async fn conduct(
     mut client: Receiver,
     id: u64,
     messages: &mpsc::Sender<Message>,
+    mut stop: Option<watch::Receiver<bool>>,
 ) -> Outcome {
     let Running {
         mut body,
@@ -201,6 +244,11 @@ async fn conduct(
                     }
                 }
             }
+            () = wait_for_stop(&mut stop), if stop.is_some() => {
+                stop = None;
+                body.interrupt();
+                kill_at = Some(Instant::now() + END_PATIENCE);
+            }
             outcome = body.wait() => break outcome,
             () = until(kill_at), if kill_at.is_some() => {
                 kill_at = None;
@@ -212,6 +260,12 @@ async fn conduct(
     ended.send_replace(true);
     while pumps.join_next().await.is_some() {}
     outcome
+}
+
+async fn wait_for_stop(stop: &mut Option<watch::Receiver<bool>>) {
+    if let Some(stop) = stop {
+        drop(stop.wait_for(|stopping| *stopping).await);
+    }
 }
 
 async fn until(deadline: Option<Instant>) {

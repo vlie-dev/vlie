@@ -74,13 +74,19 @@ async fn exchange(
         Err(e) => return Ok(End::Unstarted(e.to_string())),
     };
     let (mut to_daemon, from_daemon) = channel.split();
-    to_daemon
+    if let Err(error) = to_daemon
         .send(&Message::Request {
             id: CALL_ID,
             method: forwarding.method.name().to_owned(),
             payload: daemon::to_payload(call)?,
         })
-        .await?;
+        .await
+    {
+        if error.is_unserved() {
+            return Ok(End::Unstarted(error.to_string()));
+        }
+        return Err(error);
+    }
     converse(to_daemon, from_daemon, forwarding, interrupts).await
 }
 
@@ -112,7 +118,13 @@ async fn converse(
     loop {
         tokio::select! {
             message = from_daemon.receive(), if waiting.is_none() && outcome.is_none() => {
-                match message?.ok_or(vlie_ipc::Error::Closed)? {
+                let message = match message {
+                    Ok(Some(message)) => message,
+                    Ok(None) if !started => return Ok(unstarted("the daemon closed before starting the call".into(), false, interrupted)),
+                    Err(error) if !started && error.is_unserved() => return Ok(unstarted(error.to_string(), false, interrupted)),
+                    other => other?.ok_or(vlie_ipc::Error::Closed)?,
+                };
+                match message {
                     Message::Stream { kind, bytes, .. } => waiting = Some((kind, bytes)),
                     Message::StreamEnd { .. } => {}
                     // The call runs, or took an input chunk.
@@ -425,5 +437,52 @@ mod tests {
         let interrupts = interrupts::Interrupts::listen().unwrap();
         let end = converse(to_daemon, from_daemon, forwarding, interrupts).await;
         assert!(matches!(end, Ok(End::Exited(7))), "{:?}", end.err());
+    }
+
+    #[tokio::test]
+    async fn a_closed_connection_is_unstarted_only_before_progress() {
+        for started in [false, true] {
+            let directory = tempfile::tempdir().unwrap();
+            #[cfg(unix)]
+            std::fs::set_permissions(
+                directory.path(),
+                std::os::unix::fs::PermissionsExt::from_mode(0o700),
+            )
+            .unwrap();
+            let endpoint =
+                vlie_ipc::Endpoint::in_directory("relay-close", directory.path()).unwrap();
+            endpoint.create_run_dir().unwrap();
+            let listener = endpoint.bind().unwrap();
+            let serve = async {
+                let (mut to_client, _from_client) = listener
+                    .accept()
+                    .await
+                    .unwrap()
+                    .handshake()
+                    .await
+                    .unwrap()
+                    .split();
+                if started {
+                    to_client
+                        .send(&daemon::input_credit(INPUT_WINDOW).unwrap())
+                        .await
+                        .unwrap();
+                }
+            };
+            let (channel, ()) = tokio::join!(endpoint.connect(), serve);
+            let (to_daemon, from_daemon) = channel.unwrap().split();
+            let forwarding = Forwarding {
+                method: Method::Command,
+                reads_input: false,
+                ends_on_interrupt: false,
+            };
+            let interrupts = interrupts::Interrupts::listen().unwrap();
+            let end = converse(to_daemon, from_daemon, forwarding, interrupts).await;
+            if started {
+                assert!(end.is_err());
+            } else {
+                assert!(matches!(end, Ok(End::Unstarted(_))));
+            }
+        }
     }
 }
