@@ -60,7 +60,7 @@ env:
 # aggregates every check.
 jobs:
   changes:
-    name: Changes
+    name: Select checks
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -160,7 +160,7 @@ jobs:
               if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|dependencies)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
               if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors|release)\.yml)$' <<< "$paths"; then vscode=true; fi
-              if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|editors/test_clients\.py|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors)\.yml)$' <<< "$paths"; then clients=true; fi
+              if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors)\.yml)$' <<< "$paths"; then clients=true; fi
               if grep -Eq '^(grammars/tree-sitter/|editors/zed/|tools/check-zed\.py)|^(mise\.toml|Cargo\.toml|rust-toolchain\.toml|project/specs/SPC-08(80-editor-integrations|88-zed-extension)\.md|\.github/workflows/(ci|editors|release)\.yml)$' <<< "$paths"; then zed=true; fi
               if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|editors|release)\.yml)$' <<< "$paths"; then vim=true; fi
             else
@@ -175,7 +175,7 @@ jobs:
           if [ "$rust" = false ]; then memory=false; fi
           editors=
           if [ "$vscode" = true ]; then editors+=" vscode"; fi
-          if [ "$clients" = true ]; then editors+=" clients"; fi
+          if [ "$clients" = true ]; then editors+=" neovim emacs helix sublime"; fi
           if [ "$vim" = true ]; then editors+=" vim"; fi
           if [ "$zed" = true ]; then editors+=" zed"; fi
           printf 'quick=%s\nrust=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\neditors=%s\n' \
@@ -194,7 +194,7 @@ jobs:
       - run: python3 tools/check-contribution.py
 
   dependencies:
-    name: Dependencies
+    name: Dependency policy
     needs: changes
     if: needs.changes.outputs.deny == 'true'
     uses: ./.github/workflows/dependencies.yml
@@ -206,7 +206,7 @@ jobs:
     uses: ./.github/workflows/grammars.yml
 
   editors:
-    name: Editors
+    name: Editor integrations
     needs: changes
     if: needs.changes.outputs.editors != ''
     uses: ./.github/workflows/editors.yml
@@ -269,7 +269,7 @@ jobs:
         run: mise run fmt-md-check
 
   fuzz-extension-manifest:
-    name: Fuzz extension manifest
+    name: Extension manifest fuzzing
     needs: changes
     if: needs.changes.outputs.fuzz == 'true'
     runs-on: ubuntu-24.04
@@ -313,7 +313,7 @@ jobs:
   # `test`), the combined `layers` and `diagnostics` gold runners, and
   # `xtask` once on one runner.
   build:
-    name: Build
+    name: Build test binaries
     needs: [changes]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -421,7 +421,7 @@ jobs:
   # Runs the prebuilt nextest archive across 4 lightweight shards with zero
   # Rust compilation and zero `rust-cache` overhead.
   test:
-    name: Test (${{ matrix.shard }}/4)
+    name: Tests (${{ matrix.shard }}/4)
     needs: [changes, build]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -513,7 +513,7 @@ jobs:
   # `test` while halving gold runner usage and keeping the gold verdict
   # independent of nextest.
   gold:
-    name: Gold (${{ matrix.shard }}/2)
+    name: Diagnostic gold tests (${{ matrix.shard }}/2)
     needs: [changes, build]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -551,7 +551,7 @@ jobs:
   # `xtask` binaries from `build` and caches the prepared `hikaricp` corpus so
   # the job finishes in under a minute with zero Rust compilation.
   jobs-invariance:
-    name: Jobs invariance
+    name: Parallel determinism
     needs: [changes, build]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
@@ -609,7 +609,7 @@ jobs:
           "$RUNNER_TEMP/ci-bins/xtask" check-jobs --project hikaricp --binary "$RUNNER_TEMP/ci-bins/vlie"
 
   docs:
-    name: Docs
+    name: API documentation
     needs: [changes]
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04

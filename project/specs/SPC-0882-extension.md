@@ -332,7 +332,7 @@ actionable per-candidate diagnostics (REQ-0902, REQ-0927).
 
 ### Installed package checks
 
-The `vscode-server` job uses the local bundled package and
+The `vscode-e2e` job uses the local bundled package and
 `@vscode/test-electron` to exercise the editor contract with the real
 release server on Maven and Gradle fixtures, as specified by SPC-0880.
 

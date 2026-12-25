@@ -25,7 +25,7 @@ env:
 
 jobs:
   meta:
-    name: Version
+    name: Resolve version
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -108,7 +108,7 @@ jobs:
             "$version" "$publish" "$build_version+$date.g$sha" >> "$GITHUB_OUTPUT"
 
   build:
-    name: Build ${{ matrix.platform }}
+    name: Build (${{ matrix.platform }})
     needs: meta
     runs-on: ${{ matrix.runner }}
     # The Intel Mac builds the engine twice in 85 minutes.
@@ -458,7 +458,7 @@ jobs:
   # token. The `release-signing` environment gives the federated credential a
   # stable subject (`repo:<owner>/<repo>:environment:release-signing`).
   sign-windows:
-    name: Sign Windows
+    name: Sign Windows binaries
     needs: [meta, build]
     runs-on: windows-2025
     timeout-minutes: 20
@@ -553,7 +553,7 @@ jobs:
   # Both signed executables must start on their own architecture (REQ-9962).
   # Linux packages the same bytes after these checks.
   check-windows:
-    name: Check ${{ matrix.platform }}
+    name: Check signed binaries (${{ matrix.platform }})
     needs: [meta, sign-windows]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -587,7 +587,7 @@ jobs:
   # Archives and inventories need no native host, so every platform's archive is
   # built here from the pair its native jobs produced and checked.
   package:
-    name: Package ${{ matrix.platform }}
+    name: Package archive (${{ matrix.platform }})
     needs: [meta, build, sign-windows, check-windows]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -653,7 +653,7 @@ jobs:
           if-no-files-found: error
 
   checksums:
-    name: Checksums
+    name: Generate checksums
     needs: [meta, package]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -685,7 +685,7 @@ jobs:
           if-no-files-found: error
 
   vscode:
-    name: Package VS Code
+    name: Package VS Code extension
     needs: [meta, checksums]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -821,7 +821,7 @@ jobs:
           subject-checksums: dist/SHA256SUMS
 
   sbom:
-    name: Attest SBOM ${{ matrix.target }}
+    name: Attest SBOM (${{ matrix.target }})
     needs: [meta, bundle]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -885,7 +885,7 @@ jobs:
   # and checks what a recipient's Mac checks (REQ-9961), so nothing publishes
   # until both architectures accept the bytes that would ship.
   verify-macos:
-    name: Verify macOS (${{ matrix.platform }})
+    name: Verify macOS archive (${{ matrix.platform }})
     needs: [meta, bundle]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -987,7 +987,7 @@ jobs:
         run: ./tools/release-smoke.ps1 -Binary (Join-Path $env:RUNNER_TEMP 'extracted/vlie.exe')
 
   acceptance:
-    name: Release acceptance
+    name: Acceptance tests
     needs: [meta, bundle, verify]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -1032,7 +1032,7 @@ jobs:
           mise exec java maven gradle node python neovim@0.11.5 -- python tools/acceptance/run.py dist "$VERSION" "${args[@]}"
 
   draft:
-    name: Create verified draft
+    name: Create draft release
     needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]
     if: needs.meta.outputs.publish == 'true'
     runs-on: ubuntu-24.04
@@ -1096,7 +1096,7 @@ jobs:
           tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/draft" "$GITHUB_REPOSITORY"
 
   verify-installers:
-    name: Verify installer
+    name: Verify installer (${{ matrix.runner }})
     needs: [meta, draft]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
@@ -1134,7 +1134,7 @@ jobs:
             sh -ec 'apk add --no-cache github-cli curl; python3 /smoke/installer-smoke.py "$VERSION"'
 
   release:
-    name: Publish
+    name: Publish release
     needs: [meta, draft, verify-installers]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -1163,7 +1163,7 @@ jobs:
   # checks what the registry serves (`tools/publish-coc-vlie.sh`). It is off
   # until the repository variable PUBLISH_NPM is `true`.
   npm-coc-vlie:
-    name: Publish coc-vlie
+    name: Publish coc-vlie to npm
     needs: [meta, release]
     if: needs.meta.outputs.publish == 'true' && vars.PUBLISH_NPM == 'true'
     runs-on: ubuntu-24.04

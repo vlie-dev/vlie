@@ -56,7 +56,8 @@ runs the full CI and everything the merge queue doesn't: the editors on
 Linux, macOS, and Windows, the grammars, local IPC and the daemon on the
 other systems, the latency budgets, the corpora, and the compiler
 oracle. The dependency policy runs every night, because advisories
-appear without new commits. The **Report** job lists each part's result.
+appear without new commits. The **Summary** job lists each part's
+result.
 
 Each part is a workflow of its own, which CI and the nightly run call
 and you can start by hand:
@@ -73,8 +74,9 @@ and you can start by hand:
 
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own. In
-`editors.yml`, an editor has a `checks` job, and a `real server` job if
-it can run without a display.
+`editors.yml`, every editor has a `checks` job and an `end-to-end` job.
+One that isn't written yet is a skipped placeholder that names its
+issue.
 
 The nightly CI run and the manual run before a release also run the
 reference workspace memory gate in the release build profile and fuzz

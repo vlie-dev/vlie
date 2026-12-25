@@ -334,10 +334,10 @@ starts `vlie lsp` from PATH and delegates analysis to the server.
   and Kotlin syntax scopes. The package supplies a restart command in
   the command palette and shares the workspace version.
 
-`mise run ci:clients` runs each part's contract test. The
-`clients-checks` job in `.github/workflows/editors.yml` runs the
-thin-client contract tests whenever CI selects these editors, including
-selections for the shared installed-client checks below. It also runs in
+`mise run ci:clients` runs each part's contract test. Each has its own
+`checks` job in `.github/workflows/editors.yml`, which runs the test
+under `editors/<editor>/test/` whenever CI selects these editors,
+including selections for the shared installed-client checks below, in
 the nightly run and on manual dispatch.
 
 ### Versioning and monorepo CI
@@ -384,11 +384,13 @@ the nightly run and on manual dispatch.
   toolchain with rustup to build the server.
   `.github/workflows/editors.yml` holds the jobs of every editor. A
   `checks` job covers an editor's format, lint, types, unit tests, and
-  package. A `real server` job opens projects in an editor that can run
-  without a display. The `vscode-checks` job runs its five static and
-  stub-server stages without `mise` and repeats root `mise.toml`'s
-  pinned Node.js version. The installed-client job, `vscode-server`,
-  uses mise.
+  package. An `end-to-end` job opens projects in the editor against a
+  real server. VS Code, Neovim, and Vim have one. The jobs of Emacs
+  (#2244), Helix (#2245), Sublime Text (#2246), and Zed (#2247) are
+  skipped placeholders until they are written. The `vscode-checks` job
+  runs its five static and stub-server stages without `mise` and repeats
+  root `mise.toml`'s pinned Node.js version. The installed-client job,
+  `vscode-e2e`, uses mise.
 - `.github/workflows/ci.yml` names the editors to check when it calls
   `editors.yml`. It selects both VS Code and the thin clients, with
   their ordinary and installed-client checks, on merge groups for
@@ -407,7 +409,7 @@ the nightly run and on manual dispatch.
 
 ### Installed-client end-to-end checks
 
-The `vscode-server` and `neovim-server` jobs in
+The `vscode-e2e` and `neovim-e2e` jobs in
 `.github/workflows/editors.yml` build the release-profile `vlie` and
 `vlied` and run on Linux through the required CI workflow for pull
 requests and merge groups touching `editors/` or `crates/vlie-lsp/`, and

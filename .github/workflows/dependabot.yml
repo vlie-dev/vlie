@@ -1,4 +1,4 @@
-name: Dependabot metadata
+name: Dependabot pull requests
 
 on:
   workflow_run:
@@ -15,7 +15,7 @@ permissions: {}
 
 jobs:
   normalize:
-    name: Prepare squash text
+    name: Prepare squash message
     if: >-
       (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
       (github.event.workflow_run.event == 'pull_request' &&

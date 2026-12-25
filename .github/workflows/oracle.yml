@@ -1,7 +1,7 @@
 # Runs `vlie-oracle` against the upstream compiler diagnostic tests, downloaded on
 # demand: OpenJDK's `javac` examples, and Kotlin's
 # `compiler/testData/diagnostics`, pure Kotlin and mixed with Java (REQ-9713).
-name: Oracle
+name: Compiler oracle
 
 on:
   workflow_call:
@@ -44,7 +44,7 @@ env:
 
 jobs:
   build:
-    name: Build
+    name: Build binaries
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -97,7 +97,7 @@ jobs:
           echo "include=[${entries%,}]" >> "$GITHUB_OUTPUT"
 
   oracle:
-    name: ${{ matrix.suite }} ${{ matrix.shard }}
+    name: ${{ matrix.suite }} (${{ matrix.shard }})
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 120

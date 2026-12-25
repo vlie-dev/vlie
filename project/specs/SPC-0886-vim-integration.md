@@ -114,13 +114,12 @@ or Maven build file or `.git`, else the file's directory.
   `editors/vim/test/run.sh`: ALE in both modes and the packed extension
   in coc.nvim, in headless Vim against a server built from the checkout,
   with pinned ALE and coc.nvim releases.
-- The `vim-checks` and `vim-server` jobs of
-  `.github/workflows/editors.yml` run the same stages and also fail when
-  the recorded settings schema differs from the built server's. `ci.yml`
-  selects them on merge groups and Dependabot pull requests for changes
-  to `editors/vim/`, this specification, `SPC-0880`, `mise.toml`,
-  `ci.yml`, `editors.yml` or `release.yml`, on the full runs and
-  nightly.
+- The `vim-checks` and `vim-e2e` jobs of `.github/workflows/editors.yml`
+  run the same stages and also fail when the recorded settings schema
+  differs from the built server's. `ci.yml` selects them on merge groups
+  and Dependabot pull requests for changes to `editors/vim/`, this
+  specification, `SPC-0880`, `mise.toml`, `ci.yml`, `editors.yml` or
+  `release.yml`, on the full runs and nightly.
 - Publishing to npm is off until the repository variable `PUBLISH_NPM`
   is `true`. Until then users build the extension from a checkout and
   add its folder to Vim's `runtimepath`.

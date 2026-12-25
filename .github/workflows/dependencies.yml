@@ -1,6 +1,6 @@
 # Checks the dependency policy with `cargo deny`, as `mise run deny` does, and
 # generates the third-party notices of every release target.
-name: Dependencies
+name: Dependency policy
 
 on:
   workflow_call:
@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   deny:
-    name: Policy and notices
+    name: Advisories and licenses
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     # The job installs only cargo-deny and cargo-about; without this, `mise run` would first

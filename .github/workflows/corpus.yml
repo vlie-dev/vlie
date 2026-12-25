@@ -1,7 +1,7 @@
 # Runs `vlie check` on the corpus projects of one language (REQ-7079). One job
 # builds the binaries, each project runs in its own job, and the last job merges
 # every project's artifact into one report.
-name: Corpus
+name: Corpus checks
 
 on:
   workflow_call:
@@ -44,7 +44,7 @@ env:
 
 jobs:
   build:
-    name: Build
+    name: Build binaries
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -163,7 +163,7 @@ jobs:
         run: exit "${STATUS:-2}"
 
   report:
-    name: Report
+    name: Corpus report
     needs: [build, check]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04

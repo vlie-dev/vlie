@@ -25,7 +25,7 @@ run = "npm exec -- tsc --noEmit"
 [tasks."test:unit"]
 description = "Run the unit tests"
 depends = ["install"]
-run = "npm exec -- vitest run"
+run = ["npm exec -- vitest run", "python3 test/e2e/test_prepare.py"]
 
 [tasks."test:integration"]
 description = "Run the integration tests in VS Code 1.91.0 against the stub server"
@@ -37,6 +37,7 @@ description = "Run the unit tests, then the integration tests"
 depends = ["install"]
 run = [
   "npm exec -- vitest run",
+  "python3 test/e2e/test_prepare.py",
   'if [ "$(uname -s)" = "Linux" ] && [ -z "${DISPLAY:-}" ] && command -v xvfb-run >/dev/null 2>&1; then xvfb-run -a -s "-screen 0 1280x1024x24" npm run -s test:integration; else npm run -s test:integration; fi',
 ]
 

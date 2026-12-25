@@ -18,20 +18,27 @@ env:
 
 jobs:
   check:
-    name: ${{ matrix.task }}
+    name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        task:
-          - check:textmate
-          - check:derive
-          - check:scopes
-          - check:editing-rules
-          - check:corpus-compiles
-          - check:corpus
-          - check:tree-sitter
+        include:
+          - name: TextMate grammars
+            task: check:textmate
+          - name: Grammar generation
+            task: check:derive
+          - name: TextMate scopes
+            task: check:scopes
+          - name: Editing rules
+            task: check:editing-rules
+          - name: Corpus compilation
+            task: check:corpus-compiles
+          - name: Corpus highlighting
+            task: check:corpus
+          - name: Tree-sitter grammars
+            task: check:tree-sitter
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

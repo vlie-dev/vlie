@@ -1,33 +1,34 @@
-# Checks every editor integration under editors/ (REQ-9988). Each editor has a
-# `checks` job for its format, lint, types, unit tests and package. An editor
-# that runs headless also has a `real server` job, which opens projects in it
-# against a server built from the same commit. The jobs run the commands that
-# the `mise run ci:*` tasks wrap.
-name: Editors
+# Checks every editor integration under editors/ (REQ-9988). Each editor has two
+# jobs. `checks` covers its files: format, lint, types, unit tests and package,
+# as far as the editor has them. `end-to-end` opens projects in the editor
+# against a server built from the same commit. An `end-to-end` job that isn't
+# written yet is skipped and names its issue. The jobs run the commands that the
+# `mise run ci:*` tasks wrap.
+name: Editor integrations
 
 on:
   workflow_call:
     inputs:
       editors:
-        description: "`all`, or the editors to check, separated by spaces: vscode, clients, vim, zed"
+        description: "`all`, or the editors to check, separated by spaces: vscode, neovim, vim, emacs, helix, sublime, zed"
         default: all
         type: string
       systems:
-        description: "Runner for the VS Code and Neovim `real server` jobs, or `all` for the three systems"
-        default: ubuntu-24.04
+        description: "System for the VS Code and Neovim end-to-end jobs: Linux, macOS, Windows, or all"
+        default: Linux
         type: string
   workflow_dispatch:
     inputs:
       editors:
-        description: "Editors to check (`clients` is Neovim, Emacs, Helix and Sublime Text)"
+        description: "Editor to check"
         type: choice
         default: all
-        options: [all, vscode, clients, vim, zed]
+        options: [all, vscode, neovim, vim, emacs, helix, sublime, zed]
       systems:
-        description: "Runner for the VS Code and Neovim `real server` jobs"
+        description: "System for the VS Code and Neovim end-to-end jobs"
         type: choice
-        default: ubuntu-24.04
-        options: [ubuntu-24.04, macos-15, windows-2025, all]
+        default: Linux
+        options: [Linux, macOS, Windows, all]
 
 permissions:
   contents: read
@@ -66,6 +67,7 @@ jobs:
       - name: test
         run: |
           npm exec -- vitest run
+          python3 test/e2e/test_prepare.py
           xvfb-run -a npm run -s test:integration
       - name: build
         run: |
@@ -74,14 +76,14 @@ jobs:
           npm run -s settings -- --check
           npm run -s assets -- --check
 
-  vscode-server:
-    name: VS Code real server (${{ matrix.os }})
+  vscode-e2e:
+    name: VS Code end-to-end (${{ matrix.system }})
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vscode ')
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.systems == 'all' && '["ubuntu-24.04","macos-15","windows-2025"]' || format('["{0}"]', inputs.systems)) }}
-    runs-on: ${{ matrix.os }}
+        system: ${{ fromJSON(inputs.systems == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.systems)) }}
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
     timeout-minutes: 30
     defaults:
       run:
@@ -135,25 +137,32 @@ jobs:
             mise exec node java maven gradle -- node scripts/e2e.ts "$vsix"
           fi
 
-  clients-checks:
-    name: Neovim, Emacs, Helix and Sublime Text checks
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' clients ')
+  neovim-checks:
+    name: Neovim checks
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' neovim ')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 editors/test_clients.py
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - run: mise install neovim@0.11.5
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - run: mise exec neovim@0.11.5 -- python3 editors/neovim/test/test_client.py
 
-  neovim-server:
-    name: Neovim real server (${{ matrix.os }})
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' clients ')
+  neovim-e2e:
+    name: Neovim end-to-end (${{ matrix.system }})
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' neovim ')
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.systems == 'all' && '["ubuntu-24.04","macos-15","windows-2025"]' || format('["{0}"]', inputs.systems)) }}
-    runs-on: ${{ matrix.os }}
+        system: ${{ fromJSON(inputs.systems == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.systems)) }}
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
     timeout-minutes: 30
     defaults:
       run:
@@ -227,8 +236,8 @@ jobs:
           npm run -s check-package
           npm run -s settings -- --check
 
-  vim-server:
-    name: Vim real server
+  vim-e2e:
+    name: Vim end-to-end
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vim ')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -261,6 +270,66 @@ jobs:
           command -v vim >/dev/null || { sudo apt-get update && sudo apt-get install -y vim-nox; }
           editors/vim/test/run.sh target/debug/vlie
 
+  emacs-checks:
+    name: Emacs checks
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' emacs ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 editors/emacs/test/test_client.py
+
+  # Not written yet: #2244.
+  emacs-e2e:
+    name: Emacs end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  helix-checks:
+    name: Helix checks
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' helix ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 editors/helix/test/test_client.py
+
+  # Not written yet: #2245.
+  helix-e2e:
+    name: Helix end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
+  sublime-checks:
+    name: Sublime Text checks
+    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' sublime ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 editors/sublime/test/test_client.py
+
+  # Not written yet: #2246.
+  sublime-e2e:
+    name: Sublime Text end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1
+
   zed-checks:
     name: Zed checks
     if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' zed ')
@@ -290,3 +359,12 @@ jobs:
         env:
           RUSTFLAGS: "-D warnings"
         run: cargo build --release --target wasm32-wasip2
+
+  # Not written yet: #2247.
+  zed-e2e:
+    name: Zed end-to-end
+    if: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - run: exit 1

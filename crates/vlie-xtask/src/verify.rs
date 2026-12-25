@@ -352,8 +352,7 @@ impl ChangeScope {
                 .any(|prefix| path.starts_with(prefix))
                 || matches!(
                     path.as_str(),
-                    "editors/test_clients.py"
-                        | "mise.toml"
+                    "mise.toml"
                         | ".github/workflows/editors.yml"
                         | "project/specs/SPC-0880-editor-integrations.md"
                 )

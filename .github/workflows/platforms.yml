@@ -1,6 +1,6 @@
 # Tests what depends on the operating system: local IPC on Linux, macOS and
 # Windows, and the daemon on Windows. The required CI runs on Linux only.
-name: Platforms
+name: Platform tests
 
 on:
   workflow_call:
@@ -11,13 +11,19 @@ permissions:
 
 jobs:
   local-ipc:
-    name: Local IPC (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    name: Local IPC (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-2025]
+        include:
+          - system: Linux
+            runner: ubuntu-24.04
+          - system: macOS
+            runner: macos-15
+          - system: Windows
+            runner: windows-2025
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -29,7 +35,7 @@ jobs:
 
   # The test shards of `ci.yml` run these on Linux.
   windows-daemon:
-    name: Daemon (windows-2025)
+    name: Daemon (Windows)
     runs-on: windows-2025
     timeout-minutes: 45
     env:

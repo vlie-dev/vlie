@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   gate:
-    name: Check for new commits
+    name: Detect new commits
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
@@ -46,7 +46,7 @@ jobs:
 
   # New advisories appear without new commits, so this part always runs.
   dependencies:
-    name: Dependencies
+    name: Dependency policy
     uses: ./.github/workflows/dependencies.yml
 
   ci:
@@ -58,7 +58,7 @@ jobs:
       nightly: true
 
   editors:
-    name: Editors
+    name: Editor integrations
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/editors.yml
@@ -73,13 +73,13 @@ jobs:
     uses: ./.github/workflows/grammars.yml
 
   platforms:
-    name: Platforms
+    name: Platform tests
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/platforms.yml
 
   lsp-budgets:
-    name: LSP budgets
+    name: Language server budgets
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
     uses: ./.github/workflows/lsp-budgets.yml
@@ -111,13 +111,13 @@ jobs:
       language: mixed
 
   oracle:
-    name: Oracle
+    name: Compiler oracle
     needs: [gate, corpus-mixed]
     if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/oracle.yml
 
   report:
-    name: Report
+    name: Summary
     needs:
       - gate
       - dependencies
