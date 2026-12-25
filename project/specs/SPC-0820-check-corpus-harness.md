@@ -462,10 +462,10 @@ overwritten.
 ### CI workflows and merged reporting
 
 `.github/workflows/corpus.yml` checks the corpus of one language,
-`java`, `kotlin`, or `mixed`. `nightly.yml` calls it for each language
-in turn, and a manual dispatch names the language and the projects
-(`REQ-7079`). Pull-request `ci.yml` never runs corpus downloads or
-checks (`REQ-9401`).
+`java`, `kotlin`, or `mixed`. `corpora.yml`, which `nightly.yml` calls,
+runs it for each language in turn, and a manual dispatch names the
+language and the projects (`REQ-7079`). Pull-request `ci.yml` never runs
+corpus downloads or checks (`REQ-9401`).
 
 1. **`build` job:** builds `vlie` and `vlie-corpus` once in `--release`,
    uploads them, and computes the project matrix from

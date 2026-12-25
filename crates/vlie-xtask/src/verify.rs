@@ -340,6 +340,9 @@ impl ChangeScope {
                         | ".github/workflows/editors.yml"
                         | ".github/workflows/editor-vscode.yml"
                         | ".github/workflows/release.yml"
+                        | ".github/workflows/release-build.yml"
+                        | ".github/workflows/release-verify.yml"
+                        | ".github/workflows/release-publish.yml"
                 )
             {
                 run_vscode = true;
@@ -373,6 +376,9 @@ impl ChangeScope {
                         | ".github/workflows/editors.yml"
                         | ".github/workflows/editor-vim.yml"
                         | ".github/workflows/release.yml"
+                        | ".github/workflows/release-build.yml"
+                        | ".github/workflows/release-verify.yml"
+                        | ".github/workflows/release-publish.yml"
                         | "project/specs/SPC-0880-editor-integrations.md"
                         | "project/specs/SPC-0886-vim-integration.md"
                 )
@@ -1413,6 +1419,12 @@ mod tests {
             true,
         );
         assert!(release_scope.run_vscode);
+        let release_part = ChangeScope::classify(
+            &graph,
+            vec![".github/workflows/release-build.yml".to_owned()],
+            true,
+        );
+        assert!(release_part.run_vscode);
     }
 
     #[test]
@@ -1426,6 +1438,7 @@ mod tests {
             ".github/workflows/editors.yml",
             ".github/workflows/editor-vim.yml",
             ".github/workflows/release.yml",
+            ".github/workflows/release-publish.yml",
         ] {
             assert!(classify(path).run_vim, "{path}");
         }

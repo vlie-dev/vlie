@@ -9,16 +9,23 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { PLATFORMS, archiveName, archivePlatform } from "../scripts/release-assets.ts";
 
-const workflow = readFileSync(
-  join(import.meta.dirname, "../../../.github/workflows/release.yml"),
-  "utf8",
-).replaceAll("\r\n", "\n");
+function read(name: string): string {
+  return readFileSync(
+    join(import.meta.dirname, `../../../.github/workflows/${name}.yml`),
+    "utf8",
+  ).replaceAll("\r\n", "\n");
+}
+
+const top = read("release");
+/** The workflows that `release.yml` calls, then `release.yml` itself. */
+const files = [read("release-build"), read("release-verify"), read("release-publish"), top];
+const workflow = files.join("\n");
 
 /** The text of one job, up to the next job's key. */
-function job(name: string): string {
-  const body = workflow.split(`\n  ${name}:\n`)[1];
+function job(name: string, from = files): string {
+  const body = from.map((file) => file.split(`\n  ${name}:\n`)[1]).find((text) => text);
   if (body === undefined) {
-    throw new Error(`release.yml has no job ${name}`);
+    throw new Error(`the release workflows have no job ${name}`);
   }
   return body.split(/\n {2}\S/)[0] ?? "";
 }
@@ -36,19 +43,19 @@ describe("the path from a release tag to the packages (REQ-0954)", () => {
   });
 
   it("attaches the assembled packages to the GitHub release", () => {
-    expect(job("draft")).toContain(
-      "needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]",
+    expect(job("publish", [top])).toContain(
+      "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
     );
-    expect(job("draft")).toContain("name: ${{ needs.bundle.outputs.artifact }}");
+    expect(job("draft")).toContain("name: ${{ inputs.artifact }}");
     expect(job("draft")).toContain('gh release create "$TAG" dist/*');
   });
 
   it("publishes only after each macOS architecture verifies the download (REQ-9961)", () => {
     const verify = job("verify-macos");
-    expect(verify).toContain("needs: [meta, bundle]");
+    expect(job("verify", [top])).toContain("uses: ./.github/workflows/release-verify.yml");
     expect(verify).toContain("runner: macos-15-intel");
     expect(verify).toContain("runner: macos-15\n");
-    expect(verify).toContain("name: ${{ needs.bundle.outputs.artifact }}");
+    expect(verify).toContain("name: ${{ inputs.artifact }}");
     expect(verify).toContain("tools/verify-macos-release.sh");
     expect(job("draft")).toContain("pattern: verification-*");
     expect(job("draft")).toContain("macOS verification after download");
@@ -111,14 +118,14 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
   it("checks each Windows binary on its own architecture after signing", () => {
     const check = job("check-windows");
     expect(check).toContain("runner: windows-11-arm");
-    expect(check).toContain("needs: [meta, sign-windows]");
+    expect(check).toContain("needs: [sign-windows]");
     expect(check.indexOf("actions/checkout@")).toBeLessThan(
       check.indexOf("actions/download-artifact@"),
     );
     expect(check).toContain("windows/unsigned-$PLATFORM/vlie.exe");
     expect(check).not.toContain("zip");
-    expect(job("package")).toContain("needs: [meta, build, sign-windows, check-windows]");
-    expect(job("checksums")).toContain("needs: [meta, package]");
+    expect(job("package")).toContain("needs: [build, sign-windows, check-windows]");
+    expect(job("checksums")).toContain("needs: [package]");
   });
 
   it("builds unsigned with a warning when no signing setting exists", () => {
@@ -130,20 +137,20 @@ describe("Windows Authenticode signing and verification (REQ-9961, REQ-9964)", (
 
   it("opens each win32 archive on its own architecture before the release is published", () => {
     const verify = job("verify-windows");
-    expect(verify).toContain("needs: [meta, bundle]");
+    expect(job("verify", [top])).toContain("uses: ./.github/workflows/release-verify.yml");
     expect(verify).toContain("runner: windows-11-arm");
     expect(verify).toContain("Expand-Archive");
     expect(verify).toContain("'LICENSE,THIRD-PARTY-NOTICES.txt,vlie.exe,vlied.exe'");
     expect(verify).toContain("tools/verify-server-pair.sh");
     expect(verify).toContain("./tools/verify-windows-release.ps1 -Archive $archive -Subject");
-    expect(job("draft")).toContain(
-      "needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]",
+    expect(job("publish", [top])).toContain(
+      "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
     );
   });
 
   it("links the run and the verification result from the release notes", () => {
     expect(job("draft")).toContain("actions/runs/$GITHUB_RUN_ID");
-    expect(job("draft")).toContain("needs.verify-windows.result");
+    expect(job("draft")).toContain("inputs.verification");
   });
 });
 
@@ -244,12 +251,16 @@ describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
       expect(job(name)).not.toContain("if: needs.meta.outputs.publish");
       expect(job(name)).toContain("id-token: write");
       expect(job(name)).toContain("attestations: write");
+      // The recipients' checks accept only `release.yml` as the signer.
+      expect(top).toContain(`\n  ${name}:\n`);
     }
     expect(job("provenance")).toContain("subject-checksums: dist/SHA256SUMS");
     expect(job("sbom")).toContain("actions/attest@");
-    expect(job("verify")).toContain("needs: [meta, bundle, provenance, sbom]");
+    expect(job("verify", [top])).toContain("needs: [meta, build, provenance, sbom]");
     expect(job("verify")).toContain('tools/verify-release.sh "$GITHUB_REF" dist');
-    expect(job("draft")).toContain("if: needs.meta.outputs.publish == 'true'");
+    expect(job("publish", [top])).toContain(
+      "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
+    );
   });
 
   it("attests each target's VSIX and the archive it bundles", () => {
@@ -280,11 +291,11 @@ describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
   it("verifies the draft before it is made public and the download after", () => {
     const release = job("release");
     const draft = job("draft");
-    expect(draft).toContain(
-      "needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]",
+    expect(job("publish", [top])).toContain(
+      "needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n",
     );
-    expect(job("verify-installers")).toContain("needs: [meta, draft]");
-    expect(release).toContain("needs: [meta, draft, verify-installers]");
+    expect(job("verify-installers")).toContain("needs: [draft]");
+    expect(release).toContain("needs: [draft, verify-installers]");
     const gate = draft.indexOf('tools/verify-release.sh "refs/tags/$TAG" "$RUNNER_TEMP/draft"');
     const publish = release.indexOf("--draft=false");
     expect(gate).toBeGreaterThan(-1);

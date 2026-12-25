@@ -10,10 +10,10 @@ states: [REQ-8830, REQ-9967]
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Implemented**                                                                                                                                                                                                          |
-| Owning paths         | `editors/vim/` (`coc-vlie/`, `ale/`, `test/`, `mise.toml`), `.github/workflows/editor-vim.yml`, the `npm-coc-vlie` job of `.github/workflows/release.yml`, and the `run_vim` scope of `crates/vlie-xtask/src/verify.rs`. |
+| Field                | Value                                                                                                                                                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                  |
+| Owning paths         | `editors/vim/` (`coc-vlie/`, `ale/`, `test/`, `mise.toml`), `.github/workflows/editor-vim.yml`, the `npm-coc-vlie` job of `.github/workflows/release-publish.yml`, and the `run_vim` scope of `crates/vlie-xtask/src/verify.rs`. |
 
 ## Scope
 
@@ -119,16 +119,16 @@ or Maven build file or `.git`, else the file's directory.
   differs from the built server's. `ci.yml` selects them on merge groups
   and Dependabot pull requests for changes to `editors/vim/`, this
   specification, `SPC-0880`, `mise.toml`, `ci.yml`, `editors.yml`,
-  `editor-vim.yml` or `release.yml`, on the full runs and nightly.
+  `editor-vim.yml` or a release workflow, on the full runs and nightly.
 - Publishing to npm is off until the repository variable `PUBLISH_NPM`
   is `true`. Until then users build the extension from a checkout and
   add its folder to Vim's `runtimepath`.
 - When it is on, on a signed `v<version>` tag, the `npm-coc-vlie` job of
-  `release.yml` runs after the GitHub release is public. It checks the
-  release archives, packs them into `coc-vlie`, and drives the packed
-  extension in headless Vim using its bundled Linux x64 pair, and
-  publishes that same file with `tools/publish-coc-vlie.sh`. Manual runs
-  and pull requests publish nothing.
+  `release-publish.yml` runs after the GitHub release is public. It
+  checks the release archives, packs them into `coc-vlie`, and drives
+  the packed extension in headless Vim using its bundled Linux x64 pair,
+  and publishes that same file with `tools/publish-coc-vlie.sh`. Manual
+  runs and pull requests publish nothing.
 - A stable version publishes under npm's `latest` dist-tag, which
   `:CocInstall coc-vlie` installs. A suffixed version publishes under
   `next` (`REQ-6064`, `REQ-0957`) and is installed by naming its full

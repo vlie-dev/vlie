@@ -31,6 +31,15 @@ SBOM = runpy.run_path(TOOLS / "release-sbom.py")
 ACCEPTANCE = runpy.run_path(TOOLS / "acceptance/run.py")
 
 
+def release_workflows():
+    """The release workflow, then the build, verify and publish workflows it calls.
+
+    A called workflow comes later, so its `build` job is the one a test finds."""
+    directory = TOOLS.parent / ".github/workflows"
+    names = ("release", "release-build", "release-verify", "release-publish")
+    return "\n".join((directory / f"{name}.yml").read_text() for name in names)
+
+
 class Versions(unittest.TestCase):
     def test_release_metadata(self):
         for text, stage in (
@@ -372,7 +381,7 @@ sys.exit(3 if mode == "lsp-exit" else 0)
                 self.assertIn(str(code), result.stderr)
 
     def test_build_and_download_verification_gate_publication(self):
-        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        workflow = release_workflows()
         sections = re.split(r"^  ([a-z-]+):\n", workflow, flags=re.MULTILINE)
         jobs = dict(zip(sections[1::2], sections[2::2]))
         build = jobs["build"]
@@ -398,9 +407,10 @@ sys.exit(3 if mode == "lsp-exit" else 0)
         self.assertLess(build.index("tools/release-smoke.sh"), build.index("Keep the final binaries"))
         self.assertIn('tools/verify-macos-release.sh "$download"', jobs["verify-macos"])
         self.assertIn("./tools/release-smoke.ps1 -Binary", jobs["verify-windows"])
-        self.assertIn("needs: [meta, build, sign-windows, check-windows]", jobs["package"])
-        self.assertIn("needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]", jobs["draft"])
-        self.assertIn("needs: [meta, draft, verify-installers]", jobs["release"])
+        self.assertIn("needs: [build, sign-windows, check-windows]", jobs["package"])
+        self.assertIn("uses: ./.github/workflows/release-publish.yml", jobs["publish"])
+        self.assertIn("needs: [meta, build, verify]\n    if: needs.meta.outputs.publish == 'true'\n", jobs["publish"])
+        self.assertIn("needs: [draft, verify-installers]", jobs["release"])
         self.assertIn("tools/installer-smoke.py", jobs["verify-installers"])
         self.assertIn("cp install.sh install.ps1 dist/", jobs["bundle"])
 
@@ -499,17 +509,17 @@ class ReleaseAcceptance(unittest.TestCase):
                     check_mcp(binary, project, os.environ)
 
     def test_assembled_artifacts_and_acceptance_gate_publication(self):
-        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        workflow = release_workflows()
         sections = re.split(r"^  ([a-z-]+):\n", workflow, flags=re.MULTILINE)
         jobs = dict(zip(sections[1::2], sections[2::2]))
         acceptance = jobs["acceptance"]
-        self.assertIn("needs: [meta, bundle, verify]", acceptance)
-        self.assertIn("needs.bundle.outputs.artifact", acceptance)
+        self.assertIn("needs: [verify]", acceptance)
+        self.assertIn("inputs.artifact", acceptance)
         self.assertIn("tools/acceptance/run.py", acceptance)
         self.assertIn("milestones?state=all", acceptance)
         self.assertNotIn("cargo build", acceptance)
-        self.assertIn("verify-windows, acceptance]", jobs["draft"])
-        self.assertIn("needs: [meta, draft, verify-installers]", jobs["release"])
+        self.assertIn("needs: [meta, build, verify]", jobs["publish"])
+        self.assertIn("needs: [draft, verify-installers]", jobs["release"])
         self.assertIn("release acceptance run", jobs["draft"])
 
 
@@ -849,7 +859,7 @@ esac
         self.assertEqual(entries["vlied.exe"], b"vlied")
 
     def test_packages_the_complete_eight_target_matrix(self):
-        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        workflow = release_workflows()
         job = workflow.split("\n  package:\n")[1].split("\n  checksums:\n")[0]
         platforms = re.findall(r"platform: ([\w-]+),", job)
         self.assertEqual(len(set(platforms)), 8)
@@ -1084,14 +1094,14 @@ class CocVlieJob(unittest.TestCase):
     """The release job that publishes coc-vlie."""
 
     def job(self):
-        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        workflow = release_workflows()
         body = workflow.split("\n  npm-coc-vlie:\n")[1]
         return re.split(r"\n  \S", body)[0]
 
     def test_publishes_only_a_release_tag_once_npm_is_turned_on(self):
         job = self.job()
-        self.assertIn("needs: [meta, release]", job)
-        self.assertIn("if: needs.meta.outputs.publish == 'true' && vars.PUBLISH_NPM == 'true'\n", job)
+        self.assertIn("needs: [release]", job)
+        self.assertIn("if: vars.PUBLISH_NPM == 'true'\n", job)
 
     def test_authenticates_without_a_stored_token(self):
         job = self.job()
@@ -1450,7 +1460,7 @@ chmod +x "$out" """)
         self.assertIn("Optimized / baseline wall time:", result.stdout)
 
     def workflow(self):
-        return (self.ROOT / ".github/workflows/release.yml").read_text()
+        return release_workflows()
 
     def test_release_builds_with_a_collected_profile_and_bolt_on_linux_only(self):
         text = self.workflow()
