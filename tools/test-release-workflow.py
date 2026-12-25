@@ -1088,10 +1088,10 @@ class CocVlieJob(unittest.TestCase):
         body = workflow.split("\n  npm-coc-vlie:\n")[1]
         return re.split(r"\n  \S", body)[0]
 
-    def test_publishes_only_a_release_tag_after_the_release(self):
+    def test_publishes_only_a_release_tag_once_npm_is_turned_on(self):
         job = self.job()
         self.assertIn("needs: [meta, release]", job)
-        self.assertIn("if: needs.meta.outputs.publish == 'true'", job)
+        self.assertIn("if: needs.meta.outputs.publish == 'true' && vars.PUBLISH_NPM == 'true'\n", job)
 
     def test_authenticates_without_a_stored_token(self):
         job = self.job()

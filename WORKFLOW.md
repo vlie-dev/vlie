@@ -173,15 +173,15 @@ Rerun the same command with `--apply` on a clean release branch. Review
 the manifests, lockfiles, and changelog in the release PR. After the PR
 merges and a full manual CI run is green on that exact commit, sign and
 push `v<version>`. During pre-alpha, GitHub Releases distributes the
-server and VSIX files, and npm carries the `coc-vlie` extension. The
-release workflow publishes a `coc-vlie` pre-release under the `next` tag
-and a stable version under `latest`. A manual release workflow run
-produces development artifacts for inspection. Every release engine
-(`vlied`) is built with profile-guided optimization, and the Linux
-engines, except x64 musl, also with BOLT (`tools/pgo.sh`); developer
-builds use neither. Start a manual run with `measure` set to time the
-optimized binary against the plain `dist` binary on the training
-projects.
+server and VSIX files. Publishing the `coc-vlie` extension to npm is off
+until the repository variable `PUBLISH_NPM` is `true`. Then the release
+workflow publishes a `coc-vlie` pre-release under the `next` tag and a
+stable version under `latest`. A manual release workflow run produces
+development artifacts for inspection. Every release engine (`vlied`) is
+built with profile-guided optimization, and the Linux engines, except
+x64 musl, also with BOLT (`tools/pgo.sh`); developer builds use neither.
+Start a manual run with `measure` set to time the optimized binary
+against the plain `dist` binary on the training projects.
 
 npm authenticates the publishing job by trusted publishing, with no
 stored token. An owner of the `coc-vlie` npm package sets this up once,
@@ -191,8 +191,8 @@ npm offers those settings only for a package that exists, so the
 package's first version is published by hand from an owner's interactive
 `npm login`. npm also gives a package's first version the `latest` tag,
 whatever tag it was published with, so the owner decides which version
-that is (REQ-6064). Until this is done, the `npm-coc-vlie` job fails
-after the GitHub release is public; rerun it afterward.
+that is (REQ-6064). Do this before you turn publishing on, or the
+`npm-coc-vlie` job fails after the GitHub release is public.
 
 Each release asset has a CycloneDX SBOM and signed attestations. After
 downloading a release into one directory with `SHA256SUMS`, run

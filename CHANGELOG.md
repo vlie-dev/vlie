@@ -99,7 +99,8 @@ Kotlin.
 
 #### Editors
 
-- Vim: the `coc-vlie` extension for coc.nvim, on npm, and ALE linters.
+- Vim: the `coc-vlie` extension for coc.nvim, built from a checkout, and
+  ALE linters.
 - Zed: an extension, installed from a checkout as a dev extension.
 - Kotlin completion offers extensions, top-level functions and
   properties, members of lambda receivers, named arguments, and postfix

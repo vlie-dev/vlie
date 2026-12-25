@@ -1160,11 +1160,12 @@ jobs:
   # Publishes coc-vlie after its matching GitHub release is public. It
   # bundles the release archives and drives the tarball in headless Vim against
   # the released server, publishes the same file by npm trusted publishing and
-  # checks what the registry serves (`tools/publish-coc-vlie.sh`).
+  # checks what the registry serves (`tools/publish-coc-vlie.sh`). It is off
+  # until the repository variable PUBLISH_NPM is `true`.
   npm-coc-vlie:
     name: Publish coc-vlie
     needs: [meta, release]
-    if: needs.meta.outputs.publish == 'true'
+    if: needs.meta.outputs.publish == 'true' && vars.PUBLISH_NPM == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:

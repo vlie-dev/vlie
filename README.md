@@ -377,8 +377,8 @@ affected folders until they publish a model or leave the workspace.
   the matching `vlie` and `vlied` pair. Install the VSIX for the
   workspace host's platform.
 - [Vim](editors/vim/README.md) has the `coc-vlie` extension for coc.nvim
-  (`:CocInstall coc-vlie`, naming the version for a pre-release), with
-  the matching pair bundled for each release platform, and ALE linters.
+  built from a checkout, and ALE linters. The extension downloads the
+  matching pair.
 - [Zed](editors/zed/README.md) has a WebAssembly extension that starts
   `vlie lsp` from a setting, the matching release, or `PATH`.
 - [Neovim](editors/neovim/README.md), [Emacs](editors/emacs/README.md),
