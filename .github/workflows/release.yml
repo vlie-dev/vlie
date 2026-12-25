@@ -111,7 +111,8 @@ jobs:
     name: Build ${{ matrix.platform }}
     needs: meta
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    # The Intel Mac builds the engine twice in 85 minutes.
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
