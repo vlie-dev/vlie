@@ -930,6 +930,20 @@ class Inventories(unittest.TestCase):
         self.assertEqual(deps["pkg:generic/vlie@0.0.7"], ["pkg:cargo/vlie@1.0.0", "pkg:cargo/vlied@1.0.0"])
         self.assertEqual(deps["pkg:cargo/vlied@1.0.0"], ["pkg:cargo/serde@1.0.1", "pkg:cargo/vlie@1.0.0"])
 
+    def test_every_inventory_has_the_fields_the_attest_action_requires(self):
+        metadata, resolve = self.metadata()
+        server = SBOM["server"](metadata, resolve, "0.0.7")
+        lock = '[[package]]\nname = "serde"\nversion = "1.0.1"\nchecksum = "' + "ab" * 32 + '"\n'
+        locked = SBOM["with_lock_checksums"](SBOM["server"](metadata, resolve, "0.0.7"), lock)
+        vsix = SBOM["vsix"](locked, {"packages": {}}, "0.0.7", "linux-x64")
+        serials = set()
+        for bom in (server, locked, vsix):
+            self.assertTrue(bom["bomFormat"] and bom["specVersion"])
+            self.assertRegex(bom["serialNumber"], r"^urn:uuid:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
+            serials.add(bom["serialNumber"])
+        self.assertEqual(len(serials), 3)
+        self.assertEqual(SBOM["server"](metadata, resolve, "0.0.7"), server)
+
     def test_lock_checksums_attach_to_registry_crates(self):
         metadata, resolve = self.metadata()
         bom = SBOM["server"](metadata, resolve, "0.0.7")

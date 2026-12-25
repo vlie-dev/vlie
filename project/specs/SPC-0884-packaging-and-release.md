@@ -352,7 +352,9 @@ each crate's license expression and `pkg:cargo` identifier from
 from `Cargo.lock`. It decodes both tools' output as UTF-8. The `vsix`
 command combines that server inventory with the packages in
 `editors/vscode/package-lock.json` that are neither dev, `devOptional`,
-nor optional, each with its `integrity` digest.
+nor optional, each with its `integrity` digest. Each inventory has a
+`serialNumber` derived from its content, which the attest action
+requires; equal content gets an equal number.
 
 Each `package` job writes `vlie-<version>-<archive-platform>.cdx.json`
 beside its archive (no archive extension) from the locked dependency

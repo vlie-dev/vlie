@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+import uuid
 from pathlib import Path
 from urllib.parse import quote
 
@@ -47,7 +48,7 @@ def component(kind, name, version, license_expression):
 
 def document(subject, version, components, dependencies):
     unique = {entry["bom-ref"]: entry for entry in components}
-    return {
+    bom = {
         "bomFormat": "CycloneDX",
         "specVersion": SPEC_VERSION,
         "version": 1,
@@ -63,6 +64,17 @@ def document(subject, version, components, dependencies):
         "components": [unique[ref] for ref in sorted(unique)],
         "dependencies": sorted(dependencies, key=lambda entry: entry["ref"]),
     }
+    return with_serial(bom)
+
+
+def with_serial(bom):
+    """Number the inventory from its content, so equal builds write equal files.
+
+    `actions/attest` rejects an inventory with no serial number.
+    """
+    content = {key: value for key, value in bom.items() if key != "serialNumber"}
+    digest = uuid.uuid5(uuid.NAMESPACE_URL, json.dumps(content, sort_keys=True))
+    return {**content, "serialNumber": f"urn:uuid:{digest}"}
 
 
 def server(metadata, target_resolve, version, linked=None):
@@ -125,7 +137,7 @@ def with_lock_checksums(bom, lock_text):
         for entry in bom["components"]:
             if entry["bom-ref"] == ref:
                 entry["hashes"] = [{"alg": "SHA-256", "content": fields["checksum"]}]
-    return bom
+    return with_serial(bom)
 
 
 def npm_components(lock):
