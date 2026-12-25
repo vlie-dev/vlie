@@ -2214,6 +2214,41 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
         "benchmark did not populate its workspace-local library cache"
     );
 
+    let json_out = bench_command()
+        .args(["--log-format", "json", "-v"])
+        .env("VLIE_LOG", "info")
+        .env_remove("VLIE_STACK_SIZE")
+        .env_remove("VLIE_STORE")
+        .output()
+        .unwrap();
+    assert!(json_out.status.success(), "{json_out:?}");
+    assert_eq!(json_out.stdout, bench_out.stdout);
+    let json_stderr = String::from_utf8(json_out.stderr).unwrap();
+    let startup: Vec<serde_json::Value> = json_stderr
+        .lines()
+        .filter(|line| line.contains("running command"))
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}")))
+        .collect();
+    assert_eq!(startup.len(), 3, "{json_stderr}");
+    assert!(
+        startup
+            .iter()
+            .all(|record| record["level"] == "INFO"
+                && record["fields"]["message"] == "running command"),
+        "{json_stderr}"
+    );
+    assert!(json_stderr.contains(&expected), "{json_stderr}");
+    for prefix in ["Workspace of ", "Cache state: ", "Retained "] {
+        let human_line = bench_stderr
+            .lines()
+            .find(|line| line.starts_with(prefix))
+            .unwrap();
+        assert!(
+            json_stderr.lines().any(|line| line == human_line),
+            "{json_stderr}"
+        );
+    }
+
     // Now break `.vlie.toml` and confirm neither `check` nor `check --watch`
     // drops the already-discovered missing-archive warning before exiting 2.
     std::fs::write(tmp.path().join(".vlie.toml"), "invalid toml [[[").unwrap();

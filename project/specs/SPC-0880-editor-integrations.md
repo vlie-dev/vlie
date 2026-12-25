@@ -350,16 +350,18 @@ file-watcher support invoke `vlie.restart`.
   documents. `vlie/itemTree` also returns `null` before `FullyParsed`.
   `vlie/metrics` returns
   `{ availability, files, openDocuments, semanticTokenDocuments, libraryDocuments, workCounts, phaseTimesMs }`.
-- **Logging**: Plain-text logs go to stderr filtered by `VLIE_LOG` /
-  `RUST_LOG` / `warn`, and kept events are mirrored as `$/logTrace` when
-  the client sets trace to `messages` or `verbose`. Every warning and
-  error event, and every notice shown through `window/showMessage`, goes
-  to an attached client as a `window/logMessage` at its own severity and
-  is left out of stderr and `$/logTrace`, so the client shows it once
-  (`REQ-0932`); stderr carries it when no session is attached or the
-  send fails, and carries panics, events below warning, and the
-  transport's own events always. Plugins should display stderr in an
-  output channel to surface startup failures.
+- **Logging**: Logs go to stderr in human-readable format by default, or
+  as line-delimited JSON with `--log-format json`, filtered by
+  `VLIE_LOG` / `RUST_LOG` / `warn`, and kept events are mirrored as
+  `$/logTrace` when the client sets trace to `messages` or `verbose`.
+  Every warning and error event, and every notice shown through
+  `window/showMessage`, goes to an attached client as a
+  `window/logMessage` at its own severity and is left out of stderr and
+  `$/logTrace`, so the client shows it once (`REQ-0932`); stderr carries
+  it when no session is attached or the send fails, and carries panics,
+  events below warning, and the transport's own events always. Plugins
+  should display stderr in an output channel to surface startup
+  failures.
 
 ### Thin clients
 

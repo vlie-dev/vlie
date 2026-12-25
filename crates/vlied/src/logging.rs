@@ -14,6 +14,7 @@ use tracing_subscriber::filter::{FilterExt as _, dynamic_filter_fn, filter_fn};
 use tracing_subscriber::fmt::format::FmtSpan;
 use tracing_subscriber::fmt::writer::BoxMakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
+use vlie::cli::LogFormat;
 use vlie_lsp::logging::RECORD_TARGET;
 
 use crate::daemon::RotatingLog;
@@ -39,10 +40,19 @@ pub(crate) fn stack_warning() {
 /// Installs the daemon's subscriber and the hook that records its panics.
 pub(crate) fn init_daemon(
     verbose: bool,
+    format: LogFormat,
     level: Option<vlie_project::config::LogLevel>,
 ) -> Option<String> {
     let records = BoxMakeWriter::new(|| vlie_lsp::logging::ProcessLog);
-    let notice = init(LogMode::Daemon, verbose, level, Some(records));
+    let notice = init(
+        LogSettings {
+            mode: LogMode::Daemon,
+            verbose,
+            format,
+            level,
+        },
+        Some(records),
+    );
     vlie_lsp::logging::log_panics();
     vlie_lsp::logging::record_panics();
     notice
@@ -55,7 +65,15 @@ pub(crate) fn init_command(mode: LogMode, cli: &vlie::cli::Cli, daemon_log: Opti
         let records = Records::open(path);
         BoxMakeWriter::new(move || records.clone())
     });
-    init(mode, cli.verbose, None, records);
+    init(
+        LogSettings {
+            mode,
+            verbose: cli.verbose,
+            format: cli.log_format,
+            level: None,
+        },
+        records,
+    );
     if daemon_log.is_none() {
         return;
     }
@@ -126,17 +144,30 @@ fn stage_span(metadata: &Metadata<'_>) -> bool {
         && metadata.fields().field("stage").is_some()
 }
 
+/// Configuration shared by the process's stderr log layers.
+#[derive(Copy, Clone)]
+struct LogSettings {
+    mode: LogMode,
+    verbose: bool,
+    format: LogFormat,
+    level: Option<vlie_project::config::LogLevel>,
+}
+
 /// Installs one subscriber before any engine work. Returns a filter notice
 /// for the daemon to repeat to clients sharing its environment.
 ///
 /// `records` is the daemon's log, for a daemon and its workers. It takes the
 /// records that no filter drops, such as a session's panic.
-pub(crate) fn init(
-    mode: LogMode,
-    verbose: bool,
-    level: Option<vlie_project::config::LogLevel>,
-    records: Option<BoxMakeWriter>,
-) -> Option<String> {
+fn init(settings: LogSettings, records: Option<BoxMakeWriter>) -> Option<String> {
+    let LogSettings {
+        mode,
+        verbose,
+        format,
+        level,
+    } = settings;
+    if format == LogFormat::Json {
+        vlie_lsp::logging::enable_json_fallback();
+    }
     let (filter, notice) = if mode == LogMode::Daemon {
         vlie::logging::daemon_filter(level, verbose)
     } else {
@@ -148,38 +179,46 @@ pub(crate) fn init(
         LogMode::Lsp => false,
         LogMode::Daemon => vlie_lsp::logging::Scope::is_command(),
     };
+    let human = format == LogFormat::Human || mode == LogMode::Daemon;
+    let human_scope = move || format == LogFormat::Human || !vlie_lsp::logging::is_unscoped();
+    let json_scope = move || mode != LogMode::Daemon || vlie_lsp::logging::is_unscoped();
+    let protects_source = move |metadata: &Metadata<'_>| {
+        mode == LogMode::Daemon && may_quote_source(metadata, phases)
+    };
     // Keep the environment filter outermost so its level hint lets tracing
     // skip disabled call sites without consulting the session scope.
-    let stderr = tracing_subscriber::fmt::layer()
-        .with_writer(|| vlie_lsp::logging::Stderr)
-        .with_ansi(false)
-        .with_target(false)
-        .without_time()
-        .with_filter(dynamic_filter_fn(move |metadata, _| {
-            finite()
-                && !stage_span(metadata)
-                && metadata.target() != RECORD_TARGET
-                && metadata.target() != vlie_analysis::PHASE_TARGET
-                && !required(metadata, phases)
-        }))
-        .with_filter(
-            filter
-                .clone()
-                .or(filter_fn(|metadata| metadata.target() == STACK_TARGET)
-                    .with_max_level_hint(LevelFilter::WARN)),
-        );
-    // LSP and daemon records retain their timestamp and target. Finite calls
-    // in the daemon still use the same plain format as standalone commands.
-    let server = (mode != LogMode::Cli).then(|| {
+    let stderr = human.then(|| {
+        tracing_subscriber::fmt::layer()
+            .with_writer(|| vlie_lsp::logging::Stderr)
+            .with_ansi(false)
+            .with_target(false)
+            .without_time()
+            .with_filter(dynamic_filter_fn(move |metadata, _| {
+                finite()
+                    && !stage_span(metadata)
+                    && metadata.target() != RECORD_TARGET
+                    && metadata.target() != vlie_analysis::PHASE_TARGET
+                    && !required(metadata, phases)
+            }))
+            .with_filter(
+                filter
+                    .clone()
+                    .or(filter_fn(|metadata| metadata.target() == STACK_TARGET)
+                        .with_max_level_hint(LevelFilter::WARN)),
+            )
+    });
+    // LSP and daemon records retain their timestamp and target. Shared
+    // client sessions retain their human format in a JSON foreground daemon.
+    let server = (mode != LogMode::Cli && human).then(|| {
         tracing_subscriber::fmt::layer()
             .with_writer(|| vlie_lsp::logging::Stderr)
             .with_ansi(false)
             .with_filter(dynamic_filter_fn(move |metadata, _| {
                 !finite()
+                    && human_scope()
                     && !stage_span(metadata)
                     && metadata.target() != RECORD_TARGET
-                    // A panic's message may quote source text.
-                    && !(mode == LogMode::Daemon && may_quote_source(metadata, phases))
+                    && !protects_source(metadata)
                     && (metadata.target() == STACK_TARGET
                         || !vlie_lsp::logging::sent_typed(metadata))
             }))
@@ -193,33 +232,74 @@ pub(crate) fn init(
     // Stage spans have their own close formatters, so ordinary spans (such
     // as LSP requests) keep their existing event-only logging. Disable
     // timestamps on the finite event formatter alone to retain span timings.
-    let command_stages = tracing_subscriber::fmt::layer()
-        .event_format(
-            tracing_subscriber::fmt::format()
-                .without_time()
-                .with_target(false),
-        )
-        .with_writer(|| vlie_lsp::logging::Stderr)
-        .with_ansi(false)
-        .with_span_events(FmtSpan::CLOSE)
-        .with_filter(dynamic_filter_fn(move |metadata, _| {
-            finite() && stage_span(metadata)
-        }))
-        .with_filter(filter.clone());
-    let server_stages = (mode != LogMode::Cli).then(|| {
+    let command_stages = human.then(|| {
+        tracing_subscriber::fmt::layer()
+            .event_format(
+                tracing_subscriber::fmt::format()
+                    .without_time()
+                    .with_target(false),
+            )
+            .with_writer(|| vlie_lsp::logging::Stderr)
+            .with_ansi(false)
+            .with_span_events(FmtSpan::CLOSE)
+            .with_filter(dynamic_filter_fn(move |metadata, _| {
+                finite() && stage_span(metadata)
+            }))
+            .with_filter(filter.clone())
+    });
+    let server_stages = (mode != LogMode::Cli && human).then(|| {
         tracing_subscriber::fmt::layer()
             .with_writer(|| vlie_lsp::logging::Stderr)
             .with_ansi(false)
             .with_span_events(FmtSpan::CLOSE)
             .with_filter(dynamic_filter_fn(move |metadata, _| {
-                !finite()
-                    && stage_span(metadata)
-                    && !(mode == LogMode::Daemon && may_quote_source(metadata, phases))
+                !finite() && human_scope() && stage_span(metadata) && !protects_source(metadata)
             }))
             .with_filter(filter.clone())
     });
-    // Preserve the plain driver records even when the environment turns
-    // logging off. Exclude these from the ordinary layer to emit them once.
+    let json = (format == LogFormat::Json).then(|| {
+        tracing_subscriber::fmt::layer()
+            .json()
+            .with_current_span(true)
+            .with_span_list(true)
+            .with_writer(|| vlie_lsp::logging::Stderr)
+            .with_ansi(false)
+            .with_filter(dynamic_filter_fn(move |metadata, _| {
+                json_scope()
+                    && metadata.target() != RECORD_TARGET
+                    && if finite() {
+                        metadata.target() != vlie_analysis::PHASE_TARGET
+                    } else {
+                        !protects_source(metadata)
+                            && (metadata.target() == STACK_TARGET
+                                || !vlie_lsp::logging::sent_typed(metadata))
+                    }
+            }))
+            .with_filter(
+                filter.clone().or(filter_fn(move |metadata| {
+                    metadata.target() == STACK_TARGET
+                        || (mode == LogMode::Cli && required(metadata, false))
+                })
+                .with_max_level_hint(LevelFilter::WARN)),
+            )
+    });
+    // The ordinary JSON layer also admits stage spans for event context.
+    // Only the stage formatter emits their close records.
+    let json_stages = (format == LogFormat::Json).then(|| {
+        tracing_subscriber::fmt::layer()
+            .json()
+            .with_current_span(true)
+            .with_span_list(true)
+            .with_writer(|| vlie_lsp::logging::Stderr)
+            .with_ansi(false)
+            .with_span_events(FmtSpan::CLOSE)
+            .with_filter(dynamic_filter_fn(move |metadata, _| {
+                json_scope() && stage_span(metadata) && !protects_source(metadata)
+            }))
+            .with_filter(filter.clone())
+    });
+    // Phase reports are always plain, as are mandatory driver records in
+    // human mode. Each is emitted once, independently of the filter.
     let command = tracing_subscriber::fmt::layer()
         .with_writer(|| vlie_lsp::logging::Stderr)
         .with_ansi(false)
@@ -227,12 +307,18 @@ pub(crate) fn init(
         .without_time()
         .with_level(false)
         .with_filter(
-            dynamic_filter_fn(move |metadata, _| finite() && required(metadata, phases))
-                .with_max_level_hint(if phases {
-                    LevelFilter::INFO
-                } else {
-                    LevelFilter::ERROR
-                }),
+            dynamic_filter_fn(move |metadata, _| {
+                finite()
+                    && required(metadata, phases)
+                    && (format == LogFormat::Human
+                        || mode == LogMode::Daemon
+                        || metadata.target() == vlie_analysis::PHASE_TARGET)
+            })
+            .with_max_level_hint(if phases {
+                LevelFilter::INFO
+            } else {
+                LevelFilter::ERROR
+            }),
         );
     let client = (mode != LogMode::Cli).then(|| {
         vlie_lsp::logging::ClientLog
@@ -242,22 +328,42 @@ pub(crate) fn init(
             .with_filter(filter)
     });
     let records = records.map(|writer| {
-        tracing_subscriber::fmt::layer()
+        let layer = tracing_subscriber::fmt::layer()
             .with_writer(writer)
-            .with_ansi(false)
-            .with_filter(
-                filter_fn(|metadata| metadata.target() == RECORD_TARGET)
-                    .with_max_level_hint(LevelFilter::INFO),
-            )
+            .with_ansi(false);
+        // A foreground daemon writes its own records to stderr. A worker
+        // still writes records to the background daemon's human log.
+        let layer = if mode == LogMode::Daemon && format == LogFormat::Json {
+            layer
+                .json()
+                .with_current_span(false)
+                .with_span_list(false)
+                .boxed()
+        } else {
+            layer.boxed()
+        };
+        layer.with_filter(
+            filter_fn(|metadata| metadata.target() == RECORD_TARGET)
+                .with_max_level_hint(LevelFilter::INFO),
+        )
     });
-    let subscriber = tracing_subscriber::registry()
-        .with(stderr)
-        .with(server)
-        .with(command_stages.boxed())
-        .with(server_stages.boxed())
-        .with(command)
-        .with(client)
-        .with(records);
+    // Build the selected filtered layers on the same registry. This keeps
+    // the subscriber's type independent of the number of formatters.
+    let layers = [
+        stderr.map(|layer| layer.boxed()),
+        server.map(|layer| layer.boxed()),
+        command_stages.map(|layer| layer.boxed()),
+        server_stages.map(|layer| layer.boxed()),
+        json.map(|layer| layer.boxed()),
+        json_stages.map(|layer| layer.boxed()),
+        Some(command.boxed()),
+        client.map(|layer| layer.boxed()),
+        records.map(|layer| layer.boxed()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
+    let subscriber = tracing_subscriber::registry().with(layers);
     if let Err(e) = tracing::subscriber::set_global_default(subscriber) {
         report(format_args!("The log isn't installed: {e}"));
     }
@@ -274,6 +380,46 @@ mod tests {
     use super::*;
 
     #[test]
+    fn json_records_carry_span_context() {
+        const CHILD: &str = "VLIE_TEST_JSON_LOG";
+        if std::env::var_os(CHILD).is_some() {
+            let _notice = init(
+                LogSettings {
+                    mode: LogMode::Cli,
+                    verbose: false,
+                    format: LogFormat::Json,
+                    level: None,
+                },
+                None,
+            );
+            let file = tracing::info_span!("file", path = "A.java");
+            let _file = file.enter();
+            let body = tracing::debug_span!("body", function = "method");
+            let _body = body.enter();
+            tracing::debug!(work = 2, "analyzed");
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "logging::tests::json_records_carry_span_context",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .env("VLIE_LOG", "debug")
+            .env_remove("VLIE_PHASES")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let record: serde_json::Value = serde_json::from_slice(&output.stderr).unwrap();
+        assert_eq!(record["level"], "DEBUG");
+        assert_eq!(record["fields"]["work"], 2);
+        assert_eq!(record["span"]["name"], "body");
+        assert_eq!(record["spans"][0]["path"], "A.java");
+        assert_eq!(record["spans"][1]["name"], "body");
+    }
+
+    #[test]
     fn disabled_events_respect_process_log_level() {
         const CHILD: &str = "VLIE_TEST_LOG_LEVEL";
         if let Ok(mode) = std::env::var(CHILD) {
@@ -283,7 +429,15 @@ mod tests {
                 "daemon" => LogMode::Daemon,
                 _ => panic!("unknown log mode {mode}"),
             };
-            let _notice = init(mode, false, None, None);
+            let _notice = init(
+                LogSettings {
+                    mode,
+                    verbose: false,
+                    format: LogFormat::Human,
+                    level: None,
+                },
+                None,
+            );
             assert_eq!(LevelFilter::current(), LevelFilter::WARN);
             return;
         }
@@ -312,8 +466,21 @@ mod tests {
         // A fresh process exercises the global subscriber used by pool workers
         // and lets us assert on stderr without changing other tests' logging.
         const CHILD: &str = "VLIE_TEST_CHECK_LOG";
-        if std::env::var_os(CHILD).is_some() {
-            let _notice = init(LogMode::Cli, false, None, None);
+        if let Ok(format) = std::env::var(CHILD) {
+            let format = if format == "json" {
+                LogFormat::Json
+            } else {
+                LogFormat::Human
+            };
+            let _notice = init(
+                LogSettings {
+                    mode: LogMode::Cli,
+                    verbose: false,
+                    format,
+                    level: None,
+                },
+                None,
+            );
             let stage = "forcing";
             let message = "body failed";
             tracing::error!(target: "vlie_analysis::driver::unit", file = "C.kt", stage, message, "analysis panicked");
@@ -331,38 +498,64 @@ mod tests {
             ("info", true, true),
         ] {
             for phases in [false, true] {
-                let mut child = std::process::Command::new(std::env::current_exe().unwrap());
-                child
-                    .args([
-                        "--exact",
-                        "logging::tests::check_logs_panics_with_and_without_phases",
-                        "--nocapture",
-                    ])
-                    .env(CHILD, "1")
-                    .env_remove("VLIE_PHASES")
-                    .env("VLIE_LOG", filter);
-                if phases {
-                    child.env("VLIE_PHASES", "1");
+                for format in ["human", "json"] {
+                    let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+                    child
+                        .args([
+                            "--exact",
+                            "logging::tests::check_logs_panics_with_and_without_phases",
+                            "--nocapture",
+                        ])
+                        .env(CHILD, format)
+                        .env_remove("VLIE_PHASES")
+                        .env("VLIE_LOG", filter);
+                    if phases {
+                        child.env("VLIE_PHASES", "1");
+                    }
+                    let output = child.output().unwrap();
+                    let stderr = String::from_utf8(output.stderr).unwrap();
+                    assert!(output.status.success(), "{stderr}");
+                    for detail in ["analysis panicked", "C.kt", "forcing", "body failed"] {
+                        assert_eq!(stderr.matches(detail).count(), 1, "{stderr}");
+                    }
+                    assert_eq!(
+                        stderr.matches("[phase] estimate").count(),
+                        usize::from(phases),
+                        "{stderr}"
+                    );
+                    assert_eq!(stderr.contains("ordinary warning"), warn, "{stderr}");
+                    assert_eq!(stderr.contains("ordinary info"), info, "{stderr}");
+                    assert!(!stderr.contains("ordinary_span"), "{stderr}");
+                    if format == "json" {
+                        let stage_closed = stderr
+                            .lines()
+                            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+                            .any(|record| {
+                                record["span"]["name"] == "startup_stage"
+                                    && record["span"]["stage"] == "test"
+                                    && record["fields"]["message"] == "close"
+                                    && record["fields"]["time.busy"].is_string()
+                                    && record["fields"]["time.idle"].is_string()
+                            });
+                        assert_eq!(stage_closed, info, "{stderr}");
+                        let driver = stderr
+                            .lines()
+                            .find(|line| line.contains("analysis panicked"))
+                            .unwrap();
+                        let driver: serde_json::Value = serde_json::from_str(driver).unwrap();
+                        assert_eq!(driver["level"], "ERROR");
+                        assert_eq!(driver["fields"]["file"], "C.kt");
+                        if phases {
+                            assert!(stderr.lines().any(|line| line == "[phase] estimate"));
+                        }
+                    } else {
+                        assert_eq!(
+                            stderr.contains("startup_stage{stage=\"test\"}: close"),
+                            info,
+                            "{stderr}"
+                        );
+                    }
                 }
-                let output = child.output().unwrap();
-                let stderr = String::from_utf8(output.stderr).unwrap();
-                assert!(output.status.success(), "{stderr}");
-                for detail in ["analysis panicked", "C.kt", "forcing", "body failed"] {
-                    assert_eq!(stderr.matches(detail).count(), 1, "{stderr}");
-                }
-                assert_eq!(
-                    stderr.matches("[phase] estimate").count(),
-                    usize::from(phases),
-                    "{stderr}"
-                );
-                assert_eq!(stderr.contains("ordinary warning"), warn, "{stderr}");
-                assert_eq!(stderr.contains("ordinary info"), info, "{stderr}");
-                assert_eq!(
-                    stderr.contains("startup_stage{stage=\"test\"}: close"),
-                    info,
-                    "{stderr}"
-                );
-                assert!(!stderr.contains("ordinary_span"), "{stderr}");
             }
         }
     }
@@ -372,8 +565,13 @@ mod tests {
     #[test]
     fn records_pass_every_filter_without_a_panic_message() {
         const CHILD: &str = "VLIE_TEST_RECORDS";
-        if std::env::var_os(CHILD).is_some() {
-            let _notice = init_daemon(false, None);
+        if let Ok(format) = std::env::var(CHILD) {
+            let format = if format == "json" {
+                LogFormat::Json
+            } else {
+                LogFormat::Human
+            };
+            let _notice = init_daemon(false, format, None);
             let panics = || {
                 let _ = vlie_common::isolation::catch(|| panic!("class SecretSource"));
                 tracing::error!(
@@ -393,32 +591,54 @@ mod tests {
             crate::daemon::record_stop("the system reports memory pressure", "/work/space");
             return;
         }
-        for filter in ["off", "trace"] {
-            let output = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--exact",
-                    "logging::tests::records_pass_every_filter_without_a_panic_message",
-                    "--nocapture",
-                ])
-                .env(CHILD, "1")
-                .env("VLIE_LOG", filter)
-                .env_remove("VLIE_PHASES")
-                .output()
-                .unwrap();
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            assert!(output.status.success(), "{stderr}");
-            assert_eq!(stderr.matches("a panic").count(), 3, "{filter}: {stderr}");
-            let stop = stderr
-                .lines()
-                .find(|line| line.contains("stopped, as the system reports memory pressure"))
-                .expect("the stop is recorded");
-            for part in ["workspace=/work/space", "request=\"none\""] {
-                assert!(stop.contains(part), "{part}: {stop}");
+        for format in ["human", "json"] {
+            for filter in ["off", "trace"] {
+                let output = std::process::Command::new(std::env::current_exe().unwrap())
+                    .args([
+                        "--exact",
+                        "logging::tests::records_pass_every_filter_without_a_panic_message",
+                        "--nocapture",
+                    ])
+                    .env(CHILD, format)
+                    .env("VLIE_LOG", filter)
+                    .env_remove("VLIE_PHASES")
+                    .output()
+                    .unwrap();
+                let stderr = String::from_utf8_lossy(&output.stderr);
+                assert!(output.status.success(), "{stderr}");
+                assert_eq!(stderr.matches("a panic").count(), 3, "{filter}: {stderr}");
+                let stop = stderr
+                    .lines()
+                    .find(|line| line.contains("stopped, as the system reports memory pressure"))
+                    .expect("the stop is recorded");
+                if format == "json" {
+                    let records: Vec<serde_json::Value> = stderr
+                        .lines()
+                        .map(|line| {
+                            serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"))
+                        })
+                        .collect();
+                    let stop: serde_json::Value = serde_json::from_str(stop).unwrap();
+                    assert_eq!(stop["fields"]["workspace"], "/work/space");
+                    assert_eq!(stop["fields"]["request"], "none");
+                    assert!(
+                        records
+                            .iter()
+                            .filter(|record| record["target"] == RECORD_TARGET)
+                            .all(|record| record.get("span").is_none()
+                                && record.get("spans").is_none()),
+                        "{stderr}"
+                    );
+                } else {
+                    for part in ["workspace=/work/space", "request=\"none\""] {
+                        assert!(stop.contains(part), "{part}: {stop}");
+                    }
+                }
+                for part in ["/work/space", "check", "lsp", "logging.rs:"] {
+                    assert!(stderr.contains(part), "{part}: {stderr}");
+                }
+                assert!(!stderr.contains("SecretSource"), "{filter}: {stderr}");
             }
-            for part in ["/work/space", "check", "lsp", "logging.rs:"] {
-                assert!(stderr.contains(part), "{part}: {stderr}");
-            }
-            assert!(!stderr.contains("SecretSource"), "{filter}: {stderr}");
         }
     }
 

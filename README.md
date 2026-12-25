@@ -203,7 +203,9 @@ raises the default to at least `info` while preserving target
 directives. For example, `VLIE_LOG=warn,vlie_analysis=debug vlie check`
 shows analysis logs. `VLIE_LOG=debug vlie --no-daemon check` includes
 startup span durations, workspace roots, and file counts for project
-detection, workspace bootstrap, and VFS scans.
+detection, workspace bootstrap, and VFS scans. Use `--log-format json`
+for line-delimited structured stderr log records with span context. The
+default is `human`.
 
 `VLIE_LOG=vlie_analysis::stage=debug vlie check` reports per-file query
 spans and completion timings (`elapsed_ns`), including body identities

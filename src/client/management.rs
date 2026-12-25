@@ -6,7 +6,7 @@
 use std::io::{self, Write as _};
 use std::path::Path;
 
-use vlie::cli::{DaemonCommand, OutputFormat};
+use vlie::cli::{DaemonCommand, LogFormat, OutputFormat};
 use vlie::daemon::{self, Control, ControlReply};
 use vlie_ipc::{Channel, Message};
 
@@ -22,6 +22,7 @@ pub(crate) fn manage(
     elsewhere: bool,
     token_file: Option<&Path>,
     verbose: bool,
+    log_format: LogFormat,
 ) -> i32 {
     let foreground = matches!(
         command,
@@ -31,7 +32,7 @@ pub(crate) fn manage(
         }
     );
     if !foreground {
-        crate::init_local_log(verbose);
+        crate::init_local_log(verbose, log_format);
     }
     let result = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -45,15 +46,15 @@ pub(crate) fn manage(
                 DaemonCommand::Start {
                     foreground,
                     listen: Some(listen),
-                } => listen_at(&listen, foreground, token_file, verbose),
-                command => runtime.block_on(run(command, format, verbose)),
+                } => listen_at(&listen, foreground, token_file, verbose, log_format),
+                command => runtime.block_on(run(command, format, verbose, log_format)),
             }
         });
     match result {
         Ok(code) => code,
         Err(error) => {
             if foreground {
-                crate::init_local_log(verbose);
+                crate::init_local_log(verbose, log_format);
             }
             super::report(&error);
             2
@@ -69,6 +70,7 @@ fn listen_at(
     foreground: bool,
     token_file: Option<&Path>,
     verbose: bool,
+    log_format: LogFormat,
 ) -> Result<i32, String> {
     let engine = engine::sibling().map_err(|e| e.to_string())?;
     engine::check_build(&engine).map_err(|e| e.to_string())?;
@@ -81,6 +83,9 @@ fn listen_at(
     if foreground && verbose {
         command.arg("--verbose");
     }
+    if foreground && log_format == LogFormat::Json {
+        command.args(["--log-format", "json"]);
+    }
     command.arg("--listen").arg(listen);
     if let Some(token_file) = token_file {
         command.arg("--token-file").arg(token_file);
@@ -89,7 +94,12 @@ fn listen_at(
     Ok(status.code().unwrap_or(2))
 }
 
-async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Result<i32, String> {
+async fn run(
+    command: DaemonCommand,
+    format: OutputFormat,
+    verbose: bool,
+    log_format: LogFormat,
+) -> Result<i32, String> {
     let endpoint = daemon::endpoint().map_err(|e| e.to_string())?;
     if let DaemonCommand::Logs { follow, lines, .. } = command {
         return logs::print(&endpoint, follow, lines).await;
@@ -111,6 +121,9 @@ async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Res
                 if verbose {
                     command.arg("--verbose");
                 }
+                if log_format == LogFormat::Json {
+                    command.args(["--log-format", "json"]);
+                }
                 #[cfg(unix)]
                 {
                     use std::os::unix::process::CommandExt as _;
@@ -127,7 +140,7 @@ async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Res
             connect::connect(&engine).await.map_err(|e| e.0)?;
         } else if foreground {
             // No engine handoff occurs when the daemon is already running.
-            crate::init_local_log(verbose);
+            crate::init_local_log(verbose, log_format);
         }
         return Ok(0);
     }

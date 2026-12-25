@@ -86,16 +86,27 @@ fn child_write() {
     let store = Store::shared(Path::new(&dir)).unwrap();
     let mut next = first;
     let mut written = 0;
+    let mut reported_refusal = false;
     loop {
-        store
-            .write(|w| {
-                for i in 0..BATCH {
-                    let key = (next + i) % KEYS;
-                    w.put(Table::ItemTree, &key.to_be_bytes(), &value_for(key))?;
-                }
-                Ok(())
-            })
-            .unwrap();
+        let result = store.write(|w| {
+            for i in 0..BATCH {
+                let key = (next + i) % KEYS;
+                w.put(Table::ItemTree, &key.to_be_bytes(), &value_for(key))?;
+            }
+            Ok(())
+        });
+        // A finite workload must resume the same batch after a peer holds
+        // the lock for the full wait (REQ-8634). The store's refusal is
+        // temporary, and no keys have been committed by this attempt.
+        if mode == "once" && matches!(&result, Err(vlie_store::StoreError::ReadOnly { .. })) {
+            if !reported_refusal {
+                report("read-only");
+                reported_refusal = true;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+            continue;
+        }
+        result.unwrap();
         next = (next + BATCH) % KEYS;
         written += BATCH;
         // Two writers starting half the key space apart cover all of it.
@@ -160,12 +171,32 @@ fn two_writers_at_once_both_commit() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
-    let mut a = child("once", dir.path(), 0).spawn().unwrap();
-    let mut b = child("once", dir.path(), KEYS / 2).spawn().unwrap();
+    let store = Store::shared(dir.path()).unwrap();
+    // Hold a real write transaction until both peers report the documented
+    // read-only refusal. Releasing it lets the two finite writers compete
+    // for the lock and finish without depending on the machine's scheduling.
+    let (mut a, mut b) = store
+        .write(|_| {
+            let spawn = |first| {
+                child("once", dir.path(), first)
+                    .stdout(Stdio::piped())
+                    .stderr(Stdio::inherit())
+                    .spawn()
+                    .unwrap()
+            };
+            let (mut a, mut b) = (spawn(0), spawn(KEYS / 2));
+            for writer in [&mut a, &mut b] {
+                let mut lines = BufReader::new(writer.stdout.as_mut().unwrap())
+                    .lines()
+                    .map_while(Result::ok);
+                assert_eq!(reported(&mut lines), "read-only");
+            }
+            Ok((a, b))
+        })
+        .unwrap();
     assert!(a.wait().unwrap().success());
     assert!(b.wait().unwrap().success());
 
-    let store = Store::shared(dir.path()).unwrap();
     for key in 0..KEYS {
         assert_eq!(
             store.get::<(u32, u64)>(Table::ItemTree, &key.to_be_bytes()),
@@ -173,6 +204,14 @@ fn two_writers_at_once_both_commit() {
             "key {key} is missing"
         );
     }
+    // A fresh process can also open and verify the committed store.
+    assert!(
+        child("verify", dir.path(), 0)
+            .stderr(Stdio::inherit())
+            .status()
+            .unwrap()
+            .success()
+    );
 }
 
 /// Bytes of one large value, so a handful of them outgrow a small map.

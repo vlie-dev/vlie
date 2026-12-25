@@ -1273,7 +1273,10 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-common/src/stage_spans.rs, tests/it/logging.rs,
-  crates/vlie-testsuite/tests/counts.rs]
+  crates/vlie-testsuite/tests/counts.rs, tests/it/lsp_process.rs,
+  crates/vlied/src/logging.rs, crates/vlie-lsp/src/logging.rs,
+  tests/it/daemon/management.rs, tests/it/daemon/address.rs,
+  tests/it/smoke.rs]
 
 Logging SHOULD offer a human-readable default and a JSON format
 (`--log-format json`), with timing events for expensive queries, with

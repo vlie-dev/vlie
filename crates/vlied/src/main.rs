@@ -33,12 +33,17 @@ use crate::streams::{emit, report};
 static EXIT_ON_PANIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Serves as the daemon, and returns the process's exit code.
-fn be_daemon(foreground: bool, verbose: bool, listen: Option<&daemon::Listen>) -> i32 {
+fn be_daemon(
+    foreground: bool,
+    verbose: bool,
+    log_format: vlie::cli::LogFormat,
+    listen: Option<&daemon::Listen>,
+) -> i32 {
     vlie_common::memory::set_purge(allocator::purge);
     let config = vlie_project::config::DaemonConfig::effective(|warning| {
         report(format_args!("{warning}"));
     });
-    let log_notice = logging::init_daemon(verbose, config.log_level);
+    let log_notice = logging::init_daemon(verbose, log_format, config.log_level);
     if std::env::var_os("VLIE_PHASES").is_some() {
         vlie_common::phase_spans::enable();
     }
@@ -59,12 +64,17 @@ fn main() {
         Ok(Invocation::Background(handoff, listen)) => {
             std::process::exit(daemon::launch(&handoff, listen.as_ref()))
         }
-        Ok(Invocation::Serve(listen)) => {
-            std::process::exit(be_daemon(false, false, listen.as_ref()))
-        }
-        Ok(Invocation::Foreground { verbose, listen }) => {
-            std::process::exit(be_daemon(true, verbose, listen.as_ref()))
-        }
+        Ok(Invocation::Serve(listen)) => std::process::exit(be_daemon(
+            false,
+            false,
+            vlie::cli::LogFormat::Human,
+            listen.as_ref(),
+        )),
+        Ok(Invocation::Foreground {
+            verbose,
+            log_format,
+            listen,
+        }) => std::process::exit(be_daemon(true, verbose, log_format, listen.as_ref())),
         Ok(Invocation::LogRelay(path)) => std::process::exit(daemon::relay(&path)),
         Ok(Invocation::Oneshot(args, handoff)) => (args, handoff),
         Err(code) => std::process::exit(code),
@@ -831,7 +841,7 @@ fn run_command(
         }) => {
             let result = match child.as_deref() {
                 Some(mode) => bench::run_child(&project_dir, mode, sample),
-                None => bench::run_workspace(&project_dir, runs, sample, verbose),
+                None => bench::run_workspace(&project_dir, runs, sample, verbose, cli.log_format),
             };
             if let Err(e) = result {
                 report(format_args!("Error: {e}"));

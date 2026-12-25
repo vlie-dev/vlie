@@ -442,12 +442,22 @@ fn a_client_at_the_address_holds_off_the_idle_exit() {
 /// A daemon attached to the terminal listens too.
 #[test]
 fn a_foreground_daemon_serves_its_address() {
+    foreground_daemon_serves_its_address("human");
+}
+
+#[test]
+fn a_json_foreground_daemon_serves_its_address() {
+    foreground_daemon_serves_its_address("json");
+}
+
+fn foreground_daemon_serves_its_address(format: &str) {
     let host = Home::new();
     let address = unused_address();
     let mut foreground = host
         .vlie()
         .env("VLIE_DAEMON_TOKEN", TOKEN)
         .args(["daemon", "start", "--foreground", "--listen", &address])
+        .args(["--log-format", format])
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -458,6 +468,11 @@ fn a_foreground_daemon_serves_its_address() {
         line.clear();
         let read = log.read_line(&mut line).expect("a log line");
         assert_ne!(read, 0, "the daemon ended early");
+    }
+    if format == "json" {
+        let record: serde_json::Value = serde_json::from_str(&line).expect("a JSON log record");
+        assert!(record["level"].is_string(), "{line}");
+        assert!(record["fields"].is_object(), "{line}");
     }
     assert_checked_at(&address);
     let stopped = host

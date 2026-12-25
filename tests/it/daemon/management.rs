@@ -276,6 +276,78 @@ fn daemon_management_foreground_uses_verbose_and_reports_invalid_filter_once() {
     }
 }
 
+/// Foreground process logging and retained session logging are independent.
+#[test]
+fn daemon_management_foreground_json_keeps_shared_check_human() {
+    let home = Home::new();
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("A.java"), "class A {}").unwrap();
+    let client = || {
+        let mut command = home.vlie();
+        command
+            .env("VLIE_LOG", "info,vlied::daemon=debug")
+            .env_remove("VLIE_PHASES")
+            .env_remove("VLIE_ALLOC_STATS")
+            .env_remove("VLIE_TIMINGS")
+            .env_remove("VLIE_MEMORY")
+            .env_remove("VLIE_STACK_SIZE");
+        command
+    };
+    let mut foreground = client()
+        .args(["daemon", "start", "--foreground", "--log-format", "json"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    eventually("foreground daemon accepts administration calls", || {
+        assert!(foreground.try_wait().unwrap().is_none());
+        let status = client()
+            .args(["daemon", "status", "--format", "json"])
+            .output()
+            .unwrap();
+        status.status.success()
+            && serde_json::from_slice::<serde_json::Value>(&status.stdout)
+                .is_ok_and(|status| status["pid"].is_number())
+    });
+    let checked = client()
+        .args(["check", "--quiet", "--no-sync"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(
+        client()
+            .args(["daemon", "stop"])
+            .status()
+            .unwrap()
+            .success()
+    );
+    let output = foreground.wait_with_output().unwrap();
+    assert!(checked.status.success(), "{checked:?}");
+    assert!(
+        String::from_utf8_lossy(&checked.stderr).contains("INFO running command"),
+        "{checked:?}"
+    );
+    assert!(output.status.success(), "{output:?}");
+    assert!(output.stdout.is_empty());
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    let records: Vec<serde_json::Value> = stderr
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}")))
+        .collect();
+    assert!(
+        records
+            .iter()
+            .any(|record| record["fields"]["message"] == "this process runs a command call"),
+        "{stderr}"
+    );
+    assert!(
+        records
+            .iter()
+            .all(|record| record["level"].is_string() && record["target"].is_string()),
+        "{stderr}"
+    );
+}
+
 #[test]
 fn daemon_management_rejects_unsupported_options() {
     let home = Home::new();

@@ -16,7 +16,8 @@ use crate::streams::{emit, report};
 const USAGE: &str = concat!(
     "usage: vlied --oneshot <command> ... | ",
     "vlied --background [--listen <addr> [--token-file <path>]] | ",
-    "vlied --foreground [--verbose] [--listen <addr> [--token-file <path>]] | ",
+    "vlied --foreground [--verbose] [--log-format json] ",
+    "[--listen <addr> [--token-file <path>]] | ",
     "vlied --build-id | vlied --editor-protocol"
 );
 
@@ -59,6 +60,7 @@ pub(crate) enum Invocation {
     /// Serve attached to the terminal.
     Foreground {
         verbose: bool,
+        log_format: vlie::cli::LogFormat,
         listen: Option<Listen>,
     },
 }
@@ -100,9 +102,13 @@ impl Invocation {
                     return Err(refuse());
                 }
                 refuse_other_build(&handoff)?;
-                let (listen, verbose) = options(&mut args, form == "--foreground")?;
+                let (listen, verbose, log_format) = options(&mut args, form == "--foreground")?;
                 if form == "--foreground" {
-                    Ok(Self::Foreground { verbose, listen })
+                    Ok(Self::Foreground {
+                        verbose,
+                        log_format,
+                        listen,
+                    })
                 } else {
                     Ok(Self::Background(handoff, listen))
                 }
@@ -113,9 +119,14 @@ impl Invocation {
 }
 
 /// What the arguments of a daemon ask of it: `--listen` and `--token-file`,
-/// and `--verbose` of one in the foreground.
-fn options(args: &mut Vec<OsString>, foreground: bool) -> Result<(Option<Listen>, bool), i32> {
+/// and `--verbose` and `--log-format` of one in the foreground.
+fn options(
+    args: &mut Vec<OsString>,
+    foreground: bool,
+) -> Result<(Option<Listen>, bool, vlie::cli::LogFormat), i32> {
+    use vlie::cli::LogFormat;
     let mut verbose = false;
+    let mut log_format = LogFormat::Human;
     let mut address = None;
     let mut token_file = None;
     let mut args = args.drain(..);
@@ -123,6 +134,13 @@ fn options(args: &mut Vec<OsString>, foreground: bool) -> Result<(Option<Listen>
         let slot = match flag.to_str() {
             Some("--verbose") if foreground && !verbose => {
                 verbose = true;
+                continue;
+            }
+            Some("--log-format") if foreground && log_format == LogFormat::Human => {
+                if args.next().is_none_or(|value| value != "json") {
+                    return Err(refuse());
+                }
+                log_format = LogFormat::Json;
                 continue;
             }
             Some("--listen") => &mut address,
@@ -136,13 +154,13 @@ fn options(args: &mut Vec<OsString>, foreground: bool) -> Result<(Option<Listen>
     }
     let Some(address) = address else {
         return if token_file.is_none() {
-            Ok((None, verbose))
+            Ok((None, verbose, log_format))
         } else {
             Err(refuse())
         };
     };
     Listen::new(&address, token_file.as_deref())
-        .map(|listen| (Some(listen), verbose))
+        .map(|listen| (Some(listen), verbose, log_format))
         .map_err(|reason| {
             report(format_args!("vlied: the daemon didn't start: {reason}"));
             1

@@ -346,57 +346,66 @@ fn lsp_logs_bootstrap_stages() {
 #[test]
 fn the_log_goes_to_stderr_and_never_to_stdout() {
     with_and_without_daemon(|vlie| {
-        let workspace = workspace();
-        let root = file_uri(workspace.path());
-        let initialize = json!({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"processId": null, "rootUri": root, "capabilities": {}}
-        })
-        .to_string();
-        let exit = json!({"jsonrpc": "2.0", "method": "exit"}).to_string();
-        let mut child = vlie()
-            .arg("lsp")
-            .env("VLIE_LOG", "trace")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .expect("vlie lsp starts");
-        let mut stdin = child.stdin.take().unwrap();
-        for body in [initialize, exit] {
-            write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-        }
-        stdin.flush().unwrap();
-        // Both pipes drain on threads, so a full one never stalls the server.
-        let drain = |mut pipe: Box<dyn Read + Send>| {
-            std::thread::spawn(move || {
-                let mut bytes = Vec::new();
-                pipe.read_to_end(&mut bytes).unwrap();
-                bytes
+        for format in ["human", "json"] {
+            let workspace = workspace();
+            let root = file_uri(workspace.path());
+            let initialize = json!({
+                "jsonrpc": "2.0", "id": 1, "method": "initialize",
+                "params": {"processId": null, "rootUri": root, "capabilities": {}}
             })
-        };
-        let stdout = drain(Box::new(child.stdout.take().unwrap()));
-        let stderr = drain(Box::new(child.stderr.take().unwrap()));
-        wait_within(
-            &mut child,
-            SESSION_BOUND,
-            "the server still runs after exit,",
-        );
-        let stdout = stdout.join().unwrap();
-        let stderr = stderr.join().unwrap();
-        let stderr = String::from_utf8_lossy(&stderr);
-        // The transport logs each message it reads at `trace`.
-        assert!(stderr.contains("TRACE"), "the log is on stderr: {stderr}");
-        let mut stdout = BufReader::new(stdout.as_slice());
-        let mut messages = 0;
-        // Frames up to the end of stdout, so no stray byte sits between them.
-        while let Some(message) = read_message(&mut stdout)
-            .unwrap_or_else(|e| panic!("stdout holds more than framed messages: {e}"))
-        {
-            assert_eq!(message["jsonrpc"], "2.0", "{message}");
-            messages += 1;
+            .to_string();
+            let exit = json!({"jsonrpc": "2.0", "method": "exit"}).to_string();
+            let mut child = vlie()
+                .args(["lsp", "--log-format", format])
+                .env("VLIE_LOG", "trace")
+                .stdin(Stdio::piped())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped())
+                .spawn()
+                .expect("vlie lsp starts");
+            let mut stdin = child.stdin.take().unwrap();
+            for body in [initialize, exit] {
+                write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
+            }
+            stdin.flush().unwrap();
+            // Both pipes drain on threads, so a full one never stalls the server.
+            let drain = |mut pipe: Box<dyn Read + Send>| {
+                std::thread::spawn(move || {
+                    let mut bytes = Vec::new();
+                    pipe.read_to_end(&mut bytes).unwrap();
+                    bytes
+                })
+            };
+            let stdout = drain(Box::new(child.stdout.take().unwrap()));
+            let stderr = drain(Box::new(child.stderr.take().unwrap()));
+            wait_within(
+                &mut child,
+                SESSION_BOUND,
+                "the server still runs after exit,",
+            );
+            let stdout = stdout.join().unwrap();
+            let stderr = stderr.join().unwrap();
+            let stderr = String::from_utf8_lossy(&stderr);
+            // The transport logs each message it reads at `trace`.
+            assert!(stderr.contains("TRACE"), "the log is on stderr: {stderr}");
+            if format == "json" {
+                for line in stderr.lines() {
+                    let event: Value =
+                        serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}"));
+                    assert!(event["fields"].is_object(), "{event}");
+                }
+            }
+            let mut stdout = BufReader::new(stdout.as_slice());
+            let mut messages = 0;
+            // Frames up to the end of stdout, so no stray byte sits between them.
+            while let Some(message) = read_message(&mut stdout)
+                .unwrap_or_else(|e| panic!("stdout holds more than framed messages: {e}"))
+            {
+                assert_eq!(message["jsonrpc"], "2.0", "{message}");
+                messages += 1;
+            }
+            assert!(messages > 0, "the initialize result is on stdout");
         }
-        assert!(messages > 0, "the initialize result is on stdout");
     });
 }
 
@@ -502,46 +511,49 @@ fn the_server_exits_when_its_client_process_dies() {
 /// full semantic-tokens answer took to compute, named by its result id.
 #[test]
 fn a_full_token_answer_has_its_computation_time_traced() {
-    let workspace = workspace();
-    let mut server = Server::start(&|| {
-        let mut vlie = crate::vlie_command();
-        vlie.env("VLIE_LOG", "warn,vlie_lsp::semantic=debug");
-        vlie
-    });
-    server.initialize(workspace.path(), &Value::Null);
-    let file = workspace.path().canonicalize().unwrap().join("A.java");
-    let uri = file_uri(&file);
-    server.send(&json!({
+    for format in ["human", "json"] {
+        let workspace = workspace();
+        let mut server = Server::start(&|| {
+            let mut vlie = crate::vlie_command();
+            vlie.args(["--log-format", format])
+                .env("VLIE_LOG", "warn,vlie_lsp::semantic=debug");
+            vlie
+        });
+        server.initialize(workspace.path(), &Value::Null);
+        let file = workspace.path().canonicalize().unwrap().join("A.java");
+        let uri = file_uri(&file);
+        server.send(&json!({
         "jsonrpc": "2.0", "method": "textDocument/didOpen",
         "params": {"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": "class A {}\n"}}
     }));
-    server.send(&json!({
-        "jsonrpc": "2.0", "id": 2, "method": "textDocument/semanticTokens/full",
-        "params": {"textDocument": {"uri": uri}}
-    }));
-    // The line and the answer travel separately, so either may come first.
-    let (mut id, mut traced) = (None, Vec::<String>::new());
-    let deadline = Instant::now() + SESSION_BOUND;
-    let took = loop {
-        let message = server
-            .messages
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .unwrap_or_else(|e| panic!("{e}: id {id:?}, traced {traced:?}"));
-        if message["method"] == "$/logTrace" {
-            traced.extend(message["params"]["message"].as_str().map(str::to_owned));
-        } else if message["id"] == 2 {
-            id = message["result"]["resultId"].as_str().map(str::to_owned);
-            assert!(id.is_some(), "{message}");
-        }
-        if let Some(id) = &id {
-            let line = format!("DEBUG semantic tokens {id} computed in ");
-            if let Some(took) = traced.iter().find_map(|m| m.strip_prefix(&line)) {
-                break took.to_owned();
+        server.send(&json!({
+            "jsonrpc": "2.0", "id": 2, "method": "textDocument/semanticTokens/full",
+            "params": {"textDocument": {"uri": uri}}
+        }));
+        // The line and the answer travel separately, so either may come first.
+        let (mut id, mut traced) = (None, Vec::<String>::new());
+        let deadline = Instant::now() + SESSION_BOUND;
+        let took = loop {
+            let message = server
+                .messages
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .unwrap_or_else(|e| panic!("{e}: id {id:?}, traced {traced:?}"));
+            if message["method"] == "$/logTrace" {
+                traced.extend(message["params"]["message"].as_str().map(str::to_owned));
+            } else if message["id"] == 2 {
+                id = message["result"]["resultId"].as_str().map(str::to_owned);
+                assert!(id.is_some(), "{message}");
             }
-        }
-    };
-    let micros = took.strip_suffix(" us").expect("microseconds");
-    assert!(micros.parse::<u64>().is_ok(), "{took}");
+            if let Some(id) = &id {
+                let line = format!("DEBUG semantic tokens {id} computed in ");
+                if let Some(took) = traced.iter().find_map(|m| m.strip_prefix(&line)) {
+                    break took.to_owned();
+                }
+            }
+        };
+        let micros = took.strip_suffix(" us").expect("microseconds");
+        assert!(micros.parse::<u64>().is_ok(), "{took}");
+    }
 }
 
 /// REQ-9899: the editor and batch checker share an environment.

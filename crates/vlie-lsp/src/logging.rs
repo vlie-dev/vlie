@@ -30,6 +30,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Once;
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gen_lsp_types::{
     LogMessageNotification, LogMessageParams, LogTraceNotification, LogTraceParams, MessageType,
@@ -335,11 +336,45 @@ pub fn sent_typed(metadata: &tracing::Metadata<'_>) -> bool {
         && SESSIONS.lock().iter().any(Session::hears_this_thread)
 }
 
-/// Write one line to the session's stderr, for an event no client can take.
-pub(crate) fn write_stderr(line: &str) {
+// The engine chooses its process format once, before installing its subscriber.
+// Scoped client sessions in a foreground daemon keep their own human format.
+static JSON_FALLBACK: AtomicBool = AtomicBool::new(false);
+
+/// Select JSON for failed client deliveries in the unscoped process log.
+pub fn enable_json_fallback() {
+    JSON_FALLBACK.store(true, Ordering::Relaxed);
+}
+
+/// The original details and human rendering of a failed client delivery.
+pub(crate) struct FallbackRecord<'a> {
+    pub level: tracing::Level,
+    pub target: &'a str,
+    pub message: &'a str,
+    pub human: std::fmt::Arguments<'a>,
+}
+
+/// Write a failed client delivery to stderr, even while inside the subscriber.
+/// A nested tracing event would reenter the subscriber or be suppressed.
+pub(crate) fn write_stderr(record: &FallbackRecord<'_>) {
+    let FallbackRecord {
+        level,
+        target,
+        message,
+        human,
+    } = record;
     use std::io::Write as _;
+    let line = if JSON_FALLBACK.load(Ordering::Relaxed) && is_unscoped() {
+        let record = serde_json::json!({
+            "level": level.as_str(),
+            "target": target,
+            "fields": { "message": message },
+        });
+        format!("{record}\n")
+    } else {
+        format!("{human}\n")
+    };
     // One write per line, so lines of two threads don't mix.
-    drop(Stderr.write_all(format!("{line}\n").as_bytes()));
+    drop(Stderr.write_all(line.as_bytes()));
 }
 
 /// The `tracing` layer that sends each event to the trace of its session.
@@ -383,7 +418,12 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for ClientLog {
                         .is_ok()
             });
             if !sessions.iter().any(Session::hears_this_thread) {
-                write_stderr(&format!("{} {message}", metadata.level()));
+                write_stderr(&FallbackRecord {
+                    level: *metadata.level(),
+                    target: metadata.target(),
+                    message: &message,
+                    human: format_args!("{} {message}", metadata.level()),
+                });
             }
             return;
         }
@@ -570,6 +610,58 @@ mod tests {
             drop(guard);
             assert_eq!(emit(), ["window", "routine", "failure", "panic", "note"]);
         });
+    }
+
+    #[test]
+    fn failed_client_deliveries_use_json_stderr() {
+        const CHILD: &str = "VLIE_TEST_JSON_FALLBACK";
+        if std::env::var_os(CHILD).is_some() {
+            use tracing_subscriber::layer::SubscriberExt;
+            enable_json_fallback();
+            let client = Client::new(
+                async_lsp::ClientSocket::new_closed(),
+                Arc::new(CapabilityFilter::new()),
+            );
+            let _guard = attach(client.clone(), SharedTrace::default());
+            let subscriber = tracing_subscriber::registry().with(ClientLog);
+            tracing::subscriber::with_default(subscriber, || {
+                tracing::warn!(target: "test::delivery", "routine warning");
+                crate::window::send_log(&client, MessageType::Error, "window failure");
+                let sink = Sink::default();
+                let _entered = Scope::new(sink.clone()).context().enter();
+                let _guard = attach(client.clone(), SharedTrace::default());
+                tracing::warn!("scoped warning");
+                assert_eq!(*sink.0.lock(), b"WARN scoped warning\n");
+            });
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "logging::tests::failed_client_deliveries_use_json_stderr",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let stderr = String::from_utf8(output.stderr).unwrap();
+        let records: Vec<serde_json::Value> = stderr
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap_or_else(|e| panic!("{e}: {line}")))
+            .collect();
+        assert_eq!(records.len(), 2, "{stderr}");
+        assert_eq!(records[0]["level"], "WARN");
+        assert_eq!(records[0]["target"], "test::delivery");
+        assert_eq!(records[0]["fields"]["message"], "routine warning");
+        assert_eq!(records[1]["level"], "ERROR");
+        assert_eq!(records[1]["target"], crate::window::CLIENT_LOG_TARGET);
+        assert!(
+            records[1]["fields"]["message"]
+                .as_str()
+                .unwrap()
+                .contains("window failure")
+        );
     }
 
     /// A session's stderr that keeps what it is sent.
