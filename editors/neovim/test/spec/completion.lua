@@ -37,7 +37,10 @@ local SETUP = {
     })
   ]],
   blink = [[
+    -- An item accepted before its resolve answers loses its import after
+    -- blink's 100 ms, which a loaded machine exceeds (see the README).
     require('blink.cmp').setup({ fuzzy = { implementation = 'lua' },
+      completion = { accept = { resolve_timeout_ms = 30000 } },
       keymap = { preset = 'default' }, sources = { default = { 'lsp' } } })
   ]],
 }
@@ -80,11 +83,7 @@ local RECORD = [[
   end
 ]]
 
-local function accept(engine)
-  -- `-n`: each child is stopped with the file modified, and the next one would
-  -- wait at the prompt about the swap file it left.
-  local child = vim.fn.jobstart({ vim.v.progpath, '--embed', '--headless', '-n', '-u', 'NONE',
-    '-i', 'NONE' }, { rpc = true })
+local function drive(engine, child)
   local function lua(code, ...)
     return vim.rpcrequest(child, 'nvim_exec_lua', code, { ... })
   end
@@ -212,7 +211,23 @@ local function accept(engine)
   lua([[vim.api.nvim_win_set_cursor(0, { vim.fn.search('void run') + 1, 0 })]])
   wait('the new ranking', 'if not (function() ' .. OFFERED .. ' end)() then return false end '
     .. [[return _G.order[1] == 'AbBeta']], 60)
+end
+
+local function accept(engine)
+  -- `-n`: each child is stopped with the file modified, and the next one would
+  -- wait at the prompt about the swap file it left.
+  local child = vim.fn.jobstart({ vim.v.progpath, '--embed', '--headless', '-n', '-u', 'NONE',
+    '-i', 'NONE' }, { rpc = true })
+  local passed, failure = xpcall(drive, debug.traceback, engine, child)
+  -- A child that waits at a prompt answers no request.
+  local stopped, leftover = true, nil
+  if not vim.rpcrequest(child, 'nvim_get_mode').blocking then
+    stopped, leftover = pcall(vim.rpcrequest, child, 'nvim_exec_lua',
+      'dofile(...).stop_servers()', { H.root .. '/test/helper.lua' })
+  end
   vim.fn.jobstop(child)
+  assert(passed, failure)
+  assert(stopped, leftover)
 end
 
 H.case('built-in completion adds the import and runs the command', function() accept('builtin') end)

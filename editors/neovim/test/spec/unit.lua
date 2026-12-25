@@ -274,6 +274,38 @@ H.case('two Neovims downloading at once both end with the pair', function()
   H.eq(vim.fn.glob(server.download_dir() .. '.download-*', true, true), {}, 'staging left')
 end)
 
+H.case('a download published meanwhile by another Neovim stays in place', function()
+  if vim.fn.executable('sha256sum') == 0 then return end
+  local server = require('vlie.server')
+  local version = require('vlie.version')
+  local base = H.work .. '/rival'
+  local directory, archive, digest = release(base, version)
+  H.write(directory .. '/SHA256SUMS', digest .. '  ' .. archive .. '\n')
+  local destination = server.download_dir()
+  vim.fn.delete(destination, 'rf')
+  -- The other one publishes right before the first rename that touches the
+  -- destination.
+  local rename = vim.uv.fs_rename
+  local published, moved = false, false
+  vim.uv.fs_rename = function(from, to)
+    if not published and (from == destination or to == destination) then
+      published = true
+      pair(destination, version)
+    end
+    local ok, failure = rename(from, to)
+    moved = moved or (ok and from == destination) or false
+    return ok, failure
+  end
+  local passed, failure = pcall(without_vlie, function()
+    H.eq(download('file://' .. base), nil)
+    H.eq(server.locate(nil).version, version)
+  end)
+  vim.uv.fs_rename = rename
+  assert(passed, failure)
+  H.eq({ published, moved }, { true, false }, 'published, moved aside')
+  H.eq(vim.fn.glob(destination .. '.download-*', true, true), {}, 'staging left')
+end)
+
 H.case(':checkhealth vlie reports a bad install, model and parser', function()
   local server = require('vlie.server')
   local repo = H.project('health', { ['.vlie/project.json'] = 'not json', ['A.java'] = 'class A {}' })

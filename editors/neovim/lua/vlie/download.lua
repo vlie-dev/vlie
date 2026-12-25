@@ -49,16 +49,22 @@ local function holds_release(directory)
 end
 
 --- Put the checked pair at `destination`. Another Neovim can do the same at
---- the same time: a usable install is never removed, and one that is moved
---- aside comes back when the new one can't take its place.
+--- the same time, so the rename comes first: only what stands in its way and
+--- isn't this release is moved aside, and a usable install is never removed.
 local function publish(unpacked, destination, staging)
-  if holds_release(destination) then return end
-  local aside = vim.fs.joinpath(staging, 'replaced')
-  local moved = vim.uv.fs_rename(destination, aside)
-  local ok, failure = vim.uv.fs_rename(unpacked, destination)
-  if ok or holds_release(destination) then return end
-  if moved then vim.uv.fs_rename(aside, destination) end
-  error(failure, 0)
+  local failure
+  -- Each further attempt means another Neovim changed `destination` meanwhile.
+  for attempt = 1, 3 do
+    local ok, reason = vim.uv.fs_rename(unpacked, destination)
+    if ok or holds_release(destination) then return end
+    failure = reason
+    local aside = vim.fs.joinpath(staging, 'replaced-' .. attempt)
+    -- What was moved can be a release published after the check: put it back.
+    if vim.uv.fs_rename(destination, aside) and holds_release(aside) then
+      vim.uv.fs_rename(aside, destination)
+    end
+  end
+  if not holds_release(destination) then error(failure, 0) end
 end
 
 local function install(staging)

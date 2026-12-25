@@ -75,8 +75,10 @@ class Specs(unittest.TestCase):
                  str(ROOT / "test/spec" / f"{name}.lua")],
                 cwd=work, env=env, text=True, capture_output=True, timeout=600, check=False,
             )
-        if result.returncode != 0 or "SPEC-DONE" not in result.stdout + result.stderr:
-            self.fail(f"{name}.lua exited {result.returncode}\n{result.stdout}\n{result.stderr}")
+            # Checked inside the block, so a failure to remove `work` can't
+            # hide the spec's own.
+            if result.returncode != 0 or "SPEC-DONE" not in result.stdout + result.stderr:
+                self.fail(f"{name}.lua exited {result.returncode}\n{result.stdout}\n{result.stderr}")
 
     def test_units(self):
         self.spec("unit", needs_server=False)

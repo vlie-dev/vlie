@@ -15,6 +15,19 @@ function H.case(name, run)
   cases[#cases + 1] = { name = name, run = run }
 end
 
+--- Stop every server and wait for its process to end. A server that outlives
+--- its spec writes its cache into the work directory while that is removed.
+function H.stop_servers()
+  local function clients() return vim.lsp.get_clients({ _uninitialized = true }) end
+  local function stopped()
+    return vim.wait(10000, function() return #clients() == 0 end, 20)
+  end
+  for _, client in ipairs(clients()) do client:stop() end
+  if stopped() then return end
+  for _, client in ipairs(clients()) do client:stop(true) end
+  assert(stopped(), 'a server is still running')
+end
+
 function H.run()
   local failed = 0
   for _, case in ipairs(cases) do
@@ -26,7 +39,7 @@ function H.run()
       for _, note in ipairs(H.notes) do print('  notified: ' .. note.message) end
     end
   end
-  for _, client in ipairs(vim.lsp.get_clients()) do client:stop(true) end
+  H.stop_servers()
   if failed > 0 then vim.cmd('cquit 1') end
   -- A prompt that reads the end of input quits with status 0; this says that
   -- every case ran.
