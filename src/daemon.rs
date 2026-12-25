@@ -14,7 +14,7 @@
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -134,6 +134,9 @@ pub struct Status {
     pub sessions: Vec<SessionInfo>,
     /// Number of connected clients, including this request.
     pub connected_clients: usize,
+    /// The daemon's log file, or `None` for a foreground daemon, which logs
+    /// to its standard error.
+    pub log: Option<OsString>,
 }
 
 /// The daemon's reply to an administration request.
@@ -233,6 +236,128 @@ pub fn endpoint() -> io::Result<Endpoint> {
     }
 }
 
+/// The log file of this build's daemon: `vlie/vlied-<build_id>.log` in the
+/// user's state directory, which is `$XDG_STATE_HOME` or `~/.local/state` on
+/// Linux, `~/Library/Logs` on macOS and `%LOCALAPPDATA%` on Windows. A daemon
+/// of its own, named by [`DIRECTORY_VAR`], logs in that directory. Without
+/// any of these the log stays in `endpoint`'s run directory.
+#[must_use]
+pub fn log_path(endpoint: &Endpoint) -> PathBuf {
+    let name = log_name(crate::BUILD_ID);
+    match log_directory(Platform::current(), |key| std::env::var_os(key)) {
+        Some(directory) => directory.join("vlie").join(name),
+        None => endpoint.run_dir().join(name),
+    }
+}
+
+/// The log's file name. A character that can't be in a file name everywhere
+/// is replaced, so a build ID never leaves the log directory.
+fn log_name(build_id: &str) -> String {
+    let id: String = build_id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '+' | '-' | '_') {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!("vlied-{id}.log")
+}
+
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+enum Platform {
+    Linux,
+    MacOs,
+    Windows,
+}
+
+impl Platform {
+    fn current() -> Self {
+        if cfg!(windows) {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::MacOs
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+/// The directory that holds Vlie's `vlie` log directory. Relative and empty
+/// values name none, because the client and the daemon run in different
+/// directories.
+fn log_directory(platform: Platform, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let set = |key: &str| {
+        var(key)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    set(DIRECTORY_VAR).or_else(|| match platform {
+        Platform::Linux => {
+            set("XDG_STATE_HOME").or_else(|| set("HOME").map(|home| home.join(".local/state")))
+        }
+        Platform::MacOs => set("HOME").map(|home| home.join("Library/Logs")),
+        Platform::Windows => set("LOCALAPPDATA")
+            .or_else(|| set("USERPROFILE").map(|home| home.join("AppData/Local"))),
+    })
+}
+
+/// The log files kept, the one being written included.
+pub const LOG_KEPT: usize = 3;
+
+/// The `generation`th newest file of the log at `path`: `path` itself, then
+/// `.1` and `.2`.
+#[must_use]
+pub fn log_generation(path: &Path, generation: usize) -> PathBuf {
+    if generation == 0 {
+        return path.to_path_buf();
+    }
+    let mut name = OsString::from(path);
+    name.push(format!(".{generation}"));
+    name.into()
+}
+
+/// Locks the log at `path` against every other writer, to add to it or
+/// rotate it. The lock ends when the returned file drops.
+///
+/// # Errors
+///
+/// Fails when the lock file beside the log can't be opened or locked.
+pub fn lock_log(path: &Path) -> io::Result<File> {
+    let lock = open_log_lock(path)?;
+    lock.lock()?;
+    Ok(lock)
+}
+
+/// Locks the log at `path` against rotation, to read its files as one.
+/// Returns `None` when there is no directory yet, and so no log.
+///
+/// # Errors
+///
+/// Fails when the lock file beside the log can't be opened or locked.
+pub fn share_log(path: &Path) -> io::Result<Option<File>> {
+    match open_log_lock(path) {
+        Ok(lock) => {
+            lock.lock_shared()?;
+            Ok(Some(lock))
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn open_log_lock(path: &Path) -> io::Result<File> {
+    let mut name = OsString::from(path);
+    name.push(".writers");
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    options.open(name)
+}
+
 /// Runs `action` while holding `endpoint`'s startup lock, or returns `None`
 /// when another process still holds it after `patience`.
 ///
@@ -326,6 +451,78 @@ mod tests {
         };
         let payload = to_payload(&call).unwrap();
         assert_eq!(from_payload::<Call>(&payload).unwrap(), call);
+    }
+
+    #[test]
+    fn the_log_is_in_the_platform_state_directory() {
+        let root = if cfg!(windows) { r"C:\" } else { "/" };
+        let at = |path: &str| PathBuf::from(format!("{root}{path}"));
+        let find = |platform, set: &[(&str, &str)]| {
+            log_directory(platform, |key| {
+                set.iter()
+                    .find(|(name, _)| *name == key)
+                    .map(|(_, value)| match *value {
+                        "" | "relative" => OsString::from(*value),
+                        path => at(path).into_os_string(),
+                    })
+            })
+        };
+        let home = [("HOME", "h")];
+        assert_eq!(
+            find(Platform::Linux, &home),
+            Some(at("h").join(".local/state"))
+        );
+        assert_eq!(
+            find(Platform::MacOs, &home),
+            Some(at("h").join("Library/Logs"))
+        );
+        let state = [("HOME", "h"), ("XDG_STATE_HOME", "state")];
+        assert_eq!(find(Platform::Linux, &state), Some(at("state")));
+        let relative = [("HOME", "h"), ("XDG_STATE_HOME", "relative")];
+        assert_eq!(
+            find(Platform::Linux, &relative),
+            Some(at("h").join(".local/state"))
+        );
+        let local = [("LOCALAPPDATA", "local"), ("USERPROFILE", "u")];
+        assert_eq!(find(Platform::Windows, &local), Some(at("local")));
+        assert_eq!(
+            find(Platform::Windows, &local[1..]),
+            Some(at("u").join("AppData/Local"))
+        );
+        let own = [("HOME", "h"), (DIRECTORY_VAR, "own")];
+        assert_eq!(find(Platform::Linux, &own), Some(at("own")));
+        assert_eq!(find(Platform::Linux, &[("HOME", "")]), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_status_keeps_a_log_path_that_is_not_unicode() {
+        use std::os::unix::ffi::OsStringExt as _;
+
+        let log = OsString::from_vec(vec![b'/', 0xff, b'l']);
+        let status = ControlReply::Status(Status {
+            pid: 1,
+            uptime_secs: 0,
+            rss_bytes: None,
+            stub_memo_size: 0,
+            sessions: Vec::new(),
+            connected_clients: 0,
+            log: Some(log.clone()),
+        });
+        let payload = to_payload(&status).unwrap();
+        let ControlReply::Status(read) = from_payload(&payload).unwrap() else {
+            panic!("another reply");
+        };
+        assert_eq!(read.log, Some(log));
+    }
+
+    #[test]
+    fn a_build_id_names_one_file() {
+        assert_eq!(
+            log_name("1.0+a-b.dist.store2"),
+            "vlied-1.0+a-b.dist.store2.log"
+        );
+        assert_eq!(log_name("../a\\b"), "vlied-.._a_b.log");
     }
 
     #[test]

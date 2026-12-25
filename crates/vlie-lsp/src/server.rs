@@ -585,10 +585,15 @@ impl ServerState {
         }
     }
 
-    /// Publish the workspace folders to the daemon session map.
+    /// Publishes this connection's workspace folders to the session's records
+    /// and to the daemon session map. A shared workspace's `roots` also hold
+    /// other editors' folders.
     pub(crate) fn publish_roots(&self) {
+        let local = self.connection_roots.as_deref().unwrap_or(&self.roots);
+        let canonical: Vec<_> = local.iter().map(|root| Vfs::canonical_path(root)).collect();
+        crate::logging::report_workspaces(&canonical);
         if let Some(endpoint) = &self.session_endpoint {
-            endpoint.set_roots(self.connection_roots.as_deref().unwrap_or(&self.roots));
+            endpoint.set_roots(local);
         }
     }
 

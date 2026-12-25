@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use vlie::handoff::Handoff;
 
 use crate::BUILD_ID;
-use crate::daemon::SERVE_ARG;
+use crate::daemon::{RELAY_ARG, SERVE_ARG};
 use crate::streams::{emit, report};
 
 /// The engine's own line when it is started without a command to run.
@@ -51,6 +51,9 @@ pub(crate) enum Invocation {
     /// Be the daemon. Only [`Background`](Self::Background) starts this form,
     /// so the usage line leaves it out.
     Serve,
+    /// Copy standard input into the daemon's log. Only the daemon starts this
+    /// form.
+    LogRelay(PathBuf),
     /// Serve attached to the terminal.
     Foreground { verbose: bool },
 }
@@ -69,6 +72,7 @@ impl Invocation {
             Some("--build-id") if args.is_empty() => Ok(Self::BuildId),
             Some("--editor-protocol") if args.is_empty() => Ok(Self::EditorProtocol),
             Some(SERVE_ARG) if args.is_empty() => Ok(Self::Serve),
+            Some(RELAY_ARG) if args.len() == 1 => Ok(Self::LogRelay(args.remove(0).into())),
             Some("--oneshot") => {
                 let handoff = Handoff::take(&mut args);
                 if args.is_empty() {

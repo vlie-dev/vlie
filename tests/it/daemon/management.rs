@@ -5,7 +5,7 @@
 
 use std::process::Stdio;
 
-use super::{Home, check, eventually, is_running};
+use super::{Home, PATIENCE, check, eventually, is_running};
 
 #[test]
 fn version_reports_daemon_state_without_starting_one() {
@@ -60,10 +60,12 @@ fn daemon_management_lifecycle() {
             assert!(output.contains("No daemon running"));
         }
     }
-    assert_eq!(
-        serde_json::from_str::<serde_json::Value>(&command(&["status", "--format", "json"]))
-            .unwrap(),
-        serde_json::json!({"running": false})
+    let stopped: serde_json::Value =
+        serde_json::from_str(&command(&["status", "--format", "json"])).unwrap();
+    assert_eq!(stopped["running"], false);
+    assert!(
+        stopped["log"].as_str().unwrap().ends_with(".log"),
+        "{stopped}"
     );
     assert!(home.daemons().is_empty());
     command(&["start"]);
@@ -354,4 +356,212 @@ fn daemon_management_foreground_interrupt_drains() {
     let output = home.vlie().args(["daemon", "status"]).output().unwrap();
     assert!(output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("No daemon running"));
+}
+
+/// A directory the daemon accepts as its run directory too.
+fn create_private(directory: &std::path::Path) {
+    let mut builder = std::fs::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.create(directory).unwrap();
+}
+
+/// The status names the log, `logs` prints its end, a full log rotates, and a
+/// session's panic is recorded whatever the filter says, without its message.
+#[test]
+fn the_daemon_log_is_shown_rotated_and_keeps_panics() {
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("A.java"), "class A {}").unwrap();
+    let vlie = |args: &[&str]| {
+        let output = home
+            .vlie()
+            .env("VLIE_LOG", "off")
+            .args(args)
+            .output()
+            .unwrap();
+        // A check that panics exits 2.
+        assert!(
+            matches!(output.status.code(), Some(0 | 2)),
+            "{args:?}: {output:?}"
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let status: serde_json::Value =
+        serde_json::from_str(&vlie(&["daemon", "status", "--format", "json"])).unwrap();
+    let log = std::path::PathBuf::from(status["log"].as_str().unwrap());
+    assert!(log.starts_with(home.dir.path()), "{status}");
+    create_private(log.parent().unwrap());
+    std::fs::write(&log, "old record\n".repeat(1024 * 1024)).unwrap();
+
+    vlie(&["daemon", "start"]);
+    let text = vlie(&["daemon", "status"]);
+    assert!(text.contains(&format!("Log: {}", log.display())), "{text}");
+    let project_dir = project.path().to_str().unwrap();
+    // In the daemon's own process, then in a worker.
+    for verbose in [&[][..], &["--verbose"]] {
+        let mut args = vec![
+            "check",
+            "--no-sync",
+            "--session-probe",
+            "panic",
+            project_dir,
+        ];
+        args.extend(verbose);
+        vlie(&args);
+    }
+    vlie(&["daemon", "stop"]);
+    eventually("the daemon records its stop", || {
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .contains("stopped, as")
+    });
+
+    let mut rotated = log.clone().into_os_string();
+    rotated.push(".1");
+    assert!(std::fs::metadata(rotated).unwrap().len() > 10 * 1024 * 1024);
+    assert!(std::fs::metadata(&log).unwrap().len() < 10 * 1024 * 1024);
+    let records = std::fs::read_to_string(&log).unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let panics: Vec<_> = records
+        .lines()
+        .filter(|line| line.contains("a panic"))
+        .collect();
+    assert_eq!(panics.len(), 2, "{records}");
+    for panic in panics {
+        assert!(panic.contains("request=\"check\""), "{panic}");
+        let name = root.file_name().unwrap().to_str().unwrap();
+        assert!(panic.contains(name), "{panic}");
+    }
+    assert!(!records.contains("injected workspace"), "{records}");
+    let last = vlie(&["daemon", "logs", "--lines", "2"]);
+    let tail: Vec<_> = records.lines().rev().take(2).collect();
+    assert_eq!(last.lines().rev().collect::<Vec<_>>(), tail, "{last}");
+}
+
+/// `logs --lines 5` prints the last five records, across a rotation.
+#[test]
+fn logs_prints_the_last_five_records() {
+    let home = Home::new();
+    let log = stopped_log(&home);
+    create_private(log.parent().unwrap());
+    let mut rotated = log.clone().into_os_string();
+    rotated.push(".1");
+    std::fs::write(rotated, "1\n2\n3\n4\n").unwrap();
+    std::fs::write(&log, "5\n6\n7\n").unwrap();
+    let output = home
+        .vlie()
+        .args(["daemon", "logs", "--lines", "5"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "3\n4\n5\n6\n7\n");
+}
+
+/// The log a daemon of `home` would write, while none runs.
+fn stopped_log(home: &Home) -> std::path::PathBuf {
+    let status = home
+        .vlie()
+        .args(["daemon", "status", "--format", "json"])
+        .output()
+        .unwrap();
+    let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    status["log"].as_str().unwrap().into()
+}
+
+/// A child that ends with the test, however the test ends.
+struct Killed(std::process::Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        // It fails only for a child that has ended.
+        drop(self.0.kill());
+        drop(self.0.wait());
+    }
+}
+
+/// `logs --follow` prints what is added, across a rotation.
+#[test]
+fn a_follower_stays_with_the_log_as_it_rotates() {
+    use std::io::{BufRead as _, BufReader, Write as _};
+
+    let home = Home::new();
+    let log = stopped_log(&home);
+    create_private(log.parent().unwrap());
+    std::fs::write(&log, "first\nsecond\n").unwrap();
+    let mut follower = Killed(
+        home.vlie()
+            .args(["daemon", "logs", "--follow", "--lines", "1"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let stdout = BufReader::new(follower.0.stdout.take().unwrap());
+    let (sender, lines) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        for line in stdout.lines() {
+            if sender.send(line.unwrap()).is_err() {
+                return;
+            }
+        }
+    });
+    let next = || lines.recv_timeout(PATIENCE).expect("a followed line");
+    assert_eq!(next(), "second");
+    let append = |text: &str| {
+        let mut file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .unwrap();
+        file.write_all(text.as_bytes()).unwrap();
+    };
+    append("third\n");
+    assert_eq!(next(), "third");
+    let mut rotated = log.clone().into_os_string();
+    rotated.push(".1");
+    std::fs::rename(&log, rotated).unwrap();
+    append("new\n");
+    assert_eq!(next(), "new");
+}
+
+/// Workers that write at once share the daemon's rotation.
+#[test]
+fn concurrent_panicking_workers_keep_the_log_bounded() {
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("A.java"), "class A {}").unwrap();
+    let log = stopped_log(&home);
+    create_private(log.parent().unwrap());
+    let limit = 10 * 1024 * 1024;
+    std::fs::write(&log, vec![b'\n'; limit - 100]).unwrap();
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| {
+                let output = home
+                    .vlie()
+                    .args([
+                        "check",
+                        "--verbose",
+                        "--no-sync",
+                        "--session-probe",
+                        "panic",
+                    ])
+                    .arg(project.path())
+                    .output()
+                    .unwrap();
+                assert_eq!(output.status.code(), Some(2), "{output:?}");
+            });
+        }
+    });
+    let mut records = String::new();
+    for generation in [".2", ".1", ""] {
+        let mut path = log.clone().into_os_string();
+        path.push(generation);
+        if let Ok(text) = std::fs::read_to_string(path) {
+            assert!(text.len() <= limit, "{generation}: {}", text.len());
+            records.push_str(&text);
+        }
+    }
+    assert_eq!(records.matches("a panic").count(), 4);
 }

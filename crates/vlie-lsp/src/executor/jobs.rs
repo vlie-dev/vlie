@@ -105,6 +105,7 @@ pub(crate) fn spawn_prepared<E, P, W>(
                 });
             }
             Err(Run::Panicked(message)) => {
+                crate::logging::record_panic(Some(kind), None);
                 crate::window::log_error(&client, format!("the {kind} job panicked: {message}"));
             }
             Err(Run::Propagated) => {
@@ -161,6 +162,7 @@ pub(crate) fn spawn_disk_job<E, W, F>(
         let value = match run_job(work) {
             Run::Done(value) => value,
             Run::Panicked(message) => {
+                crate::logging::record_panic(Some(kind), None);
                 crate::window::log_error(&client, format!("the {kind} job panicked: {message}"));
                 failed(message)
             }

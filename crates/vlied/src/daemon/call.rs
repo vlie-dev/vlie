@@ -198,10 +198,10 @@ fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bo
         Method::Command if host.matches(&call) => {
             match tokio::task::block_in_place(|| super::check::start(&call, host))? {
                 Some(running) => running,
-                None => Worker::start(&call)?,
+                None => Worker::start(&call, host.log.as_deref())?,
             }
         }
-        Method::Lsp | Method::Command => Worker::start(&call)?,
+        Method::Lsp | Method::Command => Worker::start(&call, host.log.as_deref())?,
     };
     Ok((running, open_ended))
 }

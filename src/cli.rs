@@ -303,6 +303,25 @@ pub enum DaemonCommand {
     Stop,
     /// Reclaim cached memory.
     Gc,
+    /// Print the daemon's log.
+    Logs {
+        /// Takes the place of the global `--format`, without its short, so
+        /// that `-f` follows. The log's lines have one format.
+        #[arg(
+            id = "format",
+            long = "format",
+            value_enum,
+            default_value = "text",
+            hide = true
+        )]
+        format: OutputFormat,
+        /// Keep printing records as the daemon writes them.
+        #[arg(short, long)]
+        follow: bool,
+        /// Print only the last N lines.
+        #[arg(long, value_name = "N")]
+        lines: Option<usize>,
+    },
 }
 
 /// Hidden probes used by the daemon integration tests.
@@ -554,6 +573,26 @@ pub fn print_version(json: bool, editor_features: Option<&serde_json::Value>, da
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `-f` follows the log, and is still `--format` elsewhere.
+    #[test]
+    fn the_log_takes_f_for_follow() {
+        let cli = Cli::try_parse_from(["vlie", "daemon", "logs", "-f", "--lines", "3"])
+            .expect("the flags parse");
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Daemon {
+                command: DaemonCommand::Logs {
+                    follow: true,
+                    lines: Some(3),
+                    ..
+                }
+            })
+        ));
+        let cli = Cli::try_parse_from(["vlie", "daemon", "status", "-f", "json"])
+            .expect("the format parses");
+        assert!(cli.format == OutputFormat::Json);
+    }
 
     /// SPC-0750, REQ-0731: `--quiet` and `--verbose` conflict even when split
     /// across a subcommand boundary in either order.

@@ -47,7 +47,7 @@ fn main() {
         Ok(mode @ (Invocation::Serve | Invocation::Foreground { .. })) => {
             vlie_common::memory::set_purge(allocator::purge);
             let verbose = matches!(mode, Invocation::Foreground { verbose: true });
-            let log_notice = logging::init(logging::LogMode::Daemon, verbose);
+            let log_notice = logging::init_daemon(verbose);
             if std::env::var_os("VLIE_PHASES").is_some() {
                 vlie_common::phase_spans::enable();
             }
@@ -56,6 +56,7 @@ fn main() {
                 matches!(mode, Invocation::Foreground { .. }),
             ));
         }
+        Ok(Invocation::LogRelay(path)) => std::process::exit(daemon::relay(&path)),
         Ok(Invocation::Oneshot(args, handoff)) => (args, handoff),
         Err(code) => std::process::exit(code),
     };
@@ -90,7 +91,7 @@ fn main() {
     } else {
         logging::LogMode::Cli
     };
-    let _notice = logging::init(mode, invocation.cli.verbose);
+    logging::init_command(mode, &invocation.cli, handoff.daemon_log.as_deref());
     // The work runs on a thread with the analysis stack, which the depth
     // budget is sized against and `VLIE_STACK_SIZE` sets (REQ-9954).
     let stack = vlie_common::depth::stack_size();
@@ -481,7 +482,7 @@ fn run_command(
             let measure = vlied::Measure {
                 memos: std::env::var("VLIE_MEMORY").as_deref() == Ok("1"),
             };
-            if daemon_call {
+            if daemon_call || handoff.daemon_process.is_some() {
                 session.set_probe(session_probe);
             }
             session.set_text_source(if disk {

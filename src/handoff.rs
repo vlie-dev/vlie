@@ -16,7 +16,7 @@
 
 use std::ffi::OsString;
 use std::fmt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[cfg(windows)]
 pub mod console;
@@ -25,6 +25,7 @@ const BUILD_ID_ARG: &str = "--client-build-id=";
 const PROCESS_ARG: &str = "--client-process=";
 const EVENT_ARG: &str = "--interrupt-event=";
 const DAEMON_ARG: &str = "--daemon-process=";
+const LOG_ARG: &str = "--daemon-log=";
 const UMASK_ARG: &str = "--client-umask=";
 const TERMINAL_ARG: &str = "--client-terminal=";
 
@@ -42,6 +43,9 @@ pub struct Handoff {
     /// that process does, and passes an interrupt on to the build tools it
     /// runs.
     pub daemon_process: Option<u32>,
+    /// The log file of the daemon a worker belongs to, which the worker adds
+    /// its session panics to. A foreground daemon has none.
+    pub daemon_log: Option<PathBuf>,
     /// The file mode creation mask of the client a worker runs for, on Unix.
     pub umask: Option<u32>,
     /// Whether the client a worker runs for writes its standard output to a
@@ -56,7 +60,8 @@ impl Handoff {
         let id = self.client_build_id.as_ref();
         let process = self.client_process;
         let event = self.interrupt_event;
-        id.map(|id| format!("{BUILD_ID_ARG}{id}"))
+        let mut args: Vec<OsString> = id
+            .map(|id| format!("{BUILD_ID_ARG}{id}"))
             .into_iter()
             .chain(process.map(|process| format!("{PROCESS_ARG}{process}")))
             .chain(event.map(|event| format!("{EVENT_ARG}{event}")))
@@ -67,7 +72,14 @@ impl Handoff {
                     .map(|terminal| format!("{TERMINAL_ARG}{terminal}")),
             )
             .map(OsString::from)
-            .collect()
+            .collect();
+        if let Some(log) = &self.daemon_log {
+            // A path needn't be Unicode.
+            let mut arg = OsString::from(LOG_ARG);
+            arg.push(log);
+            args.push(arg);
+        }
+        args
     }
 
     /// Removes the handoff arguments from the front of `args` and returns
@@ -77,6 +89,11 @@ impl Handoff {
         let mut handoff = Self::default();
         let mut taken = 0;
         for arg in args.iter() {
+            if let Some(log) = arg.as_encoded_bytes().strip_prefix(LOG_ARG.as_bytes()) {
+                handoff.daemon_log = Some(path_from_encoded(arg, log.len()));
+                taken += 1;
+                continue;
+            }
             let Some(arg) = arg.to_str() else { break };
             if let Some(id) = arg.strip_prefix(BUILD_ID_ARG) {
                 handoff.client_build_id = Some(id.to_owned());
@@ -100,6 +117,24 @@ impl Handoff {
         }
         args.drain(..taken);
         handoff
+    }
+}
+
+/// The last `length` encoded bytes of `arg`, which follow an ASCII prefix.
+fn path_from_encoded(arg: &OsString, length: usize) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt as _;
+        let bytes = arg.as_bytes();
+        PathBuf::from(std::ffi::OsStr::from_bytes(&bytes[bytes.len() - length..]))
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::{OsStrExt as _, OsStringExt as _};
+        // The prefix is ASCII, one UTF-16 unit for each of its bytes.
+        let skip = arg.as_encoded_bytes().len() - length;
+        let wide: Vec<u16> = arg.encode_wide().skip(skip).collect();
+        PathBuf::from(OsString::from_wide(&wide))
     }
 }
 
@@ -189,6 +224,7 @@ mod tests {
             client_process: Some(7),
             interrupt_event: Some(92),
             daemon_process: Some(4),
+            daemon_log: Some(PathBuf::from("/state/vlie/a b.log")),
             umask: Some(0o027),
             stdout_terminal: Some(true),
         };

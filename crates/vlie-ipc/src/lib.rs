@@ -108,7 +108,7 @@ impl Endpoint {
         self.address.create_run_dir()
     }
 
-    /// The private run directory that holds this build's lock and log files.
+    /// The private run directory that holds this build's lock file.
     pub fn run_dir(&self) -> &Path {
         self.address.run_dir()
     }
@@ -116,11 +116,6 @@ impl Endpoint {
     /// The file whose lock serializes starting and retiring this build's daemon.
     pub fn lock_path(&self) -> PathBuf {
         self.address.file("lock")
-    }
-
-    /// The log file of this build's daemon.
-    pub fn log_path(&self) -> PathBuf {
-        self.address.file("log")
     }
 
     /// Remove a socket no daemon listens on. The caller holds the lock on

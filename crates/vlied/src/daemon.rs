@@ -9,6 +9,7 @@ mod call;
 mod check;
 mod host;
 mod launch;
+mod log;
 mod pipes;
 mod pressure;
 mod reclaim;
@@ -16,17 +17,54 @@ mod session;
 mod worker;
 
 use std::ffi::OsStr;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::task::JoinSet;
 use tokio::time::Instant;
+use vlie::cli::{BenchScenario, Cli, Commands};
 use vlie_ipc::{Endpoint, Incoming, Listener};
-use vlie_lsp::logging::DAEMON_TARGET;
+use vlie_lsp::logging::{DAEMON_TARGET, RECORD_TARGET};
 use vlie_project::user_config::UserConfig;
 
 use self::host::DaemonHost;
 pub(crate) use self::launch::{SERVE_ARG, launch};
+pub(crate) use self::log::{RELAY_ARG, RotatingLog, relay};
+
+/// The name a record gives the call that runs `cli`, and the workspace it
+/// names, as the caller wrote it.
+pub(crate) fn request_of(cli: &Cli) -> (&'static str, PathBuf) {
+    let here = || PathBuf::from(".");
+    match &cli.command {
+        Some(Commands::Check { project_dir, .. }) => ("check", project_dir.clone()),
+        Some(Commands::Bench {
+            scenario: BenchScenario::Query { project_dir, .. },
+        }) => ("bench query", project_dir.clone()),
+        Some(Commands::Sync { project_dir, .. }) => ("sync", project_dir.clone()),
+        Some(Commands::Run { workspace, .. }) => ("run", workspace.root.clone()),
+        Some(Commands::Eval { workspace, .. }) => ("eval", workspace.root.clone()),
+        Some(Commands::Trust { grant, revoke }) => (
+            "trust",
+            grant.clone().or(revoke.clone()).unwrap_or_else(here),
+        ),
+        Some(Commands::Fmt { paths, .. }) => ("fmt", paths.first().cloned().unwrap_or_else(here)),
+        Some(Commands::Lsp { .. }) => ("lsp", here()),
+        Some(Commands::Mcp { root }) => ("mcp", root.clone()),
+        _ => ("command", here()),
+    }
+}
+
+/// Records the daemon's stop whatever the filter says, with the workspaces it
+/// held. A daemon stops only once no request is in flight.
+pub(crate) fn record_stop(reason: &str, workspaces: &str) {
+    tracing::info!(
+        target: RECORD_TARGET,
+        workspace = %workspaces,
+        request = "none",
+        "stopped, as {reason}"
+    );
+}
 
 /// Overrides the user configuration's `[daemon] idle_timeout_secs`.
 const IDLE_VAR: &str = "VLIE_DAEMON_IDLE_SECS";
@@ -68,6 +106,11 @@ pub(crate) fn serve(log_notice: Option<String>, foreground: bool) -> i32 {
 
 fn serve_until_idle(log_notice: Option<String>, foreground: bool) -> std::io::Result<()> {
     let endpoint = vlie::daemon::endpoint()?;
+    // A foreground daemon logs to its terminal.
+    let log_path = (!foreground).then(|| vlie::daemon::log_path(&endpoint));
+    if let Some(path) = &log_path {
+        vlie_lsp::logging::set_process_log(RotatingLog::open(path)?);
+    }
     let mut config = vlie_project::user_config::load().unwrap_or_else(|e| {
         tracing::warn!(target: DAEMON_TARGET, "ignoring the user configuration: {e}");
         UserConfig::default()
@@ -86,7 +129,9 @@ fn serve_until_idle(log_notice: Option<String>, foreground: bool) -> std::io::Re
     for warning in warning.into_iter().chain(memory_warning) {
         tracing::warn!(target: DAEMON_TARGET, "{warning}");
     }
-    let host = Arc::new(DaemonHost::of_this_process(log_notice));
+    let mut host = DaemonHost::of_this_process(log_notice);
+    host.log = log_path;
+    let host = Arc::new(host);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(TRANSPORT_THREADS)
         .thread_name("vlied")
@@ -126,7 +171,7 @@ fn serve_until_idle(log_notice: Option<String>, foreground: bool) -> std::io::Re
         pressure::watch(host.pressed.clone());
         tokio::spawn(reclaim::run(Arc::clone(&host), budget, RECLAIM));
         let reason = accept_calls(&endpoint, listener, idle, &host, signal).await;
-        tracing::info!(target: DAEMON_TARGET, "stopped, as {reason}");
+        record_stop(reason, &host.held_workspaces());
         Ok(())
     });
     // A read of a stream nothing writes to anymore must not hold up the exit.
@@ -400,6 +445,31 @@ mod tests {
             accept_calls(&endpoint, listener, idle, &host, signal).await
         });
         assert_eq!(why, "the system reports memory pressure");
+    }
+
+    /// A record names the workspace the command was pointed at.
+    #[test]
+    fn a_request_names_the_workspace_of_its_command() {
+        use clap::Parser as _;
+
+        for (args, request, workspace) in [
+            (&["check", "a"][..], "check", "a"),
+            (&["sync", "--project-dir", "a"], "sync", "a"),
+            (&["run", "--root", "a", "x"], "run", "a"),
+            (&["eval", "--root", "a", "1"], "eval", "a"),
+            (&["trust", "--grant", "a"], "trust", "a"),
+            (&["trust", "--revoke", "a"], "trust", "a"),
+            (&["fmt", "a"], "fmt", "a"),
+            (&["lsp"], "lsp", "."),
+            (&["mcp", "--root", "a"], "mcp", "a"),
+        ] {
+            let cli = Cli::try_parse_from(["vlie"].iter().chain(args)).expect("parses");
+            assert_eq!(
+                request_of(&cli),
+                (request, PathBuf::from(workspace)),
+                "{args:?}"
+            );
+        }
     }
 
     /// The environment outranks the user configuration, and a value that is

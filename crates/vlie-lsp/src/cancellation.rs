@@ -143,6 +143,7 @@ pub struct SalsaCancellation<S> {
 /// Log a handler panic the server recovers from (REQ-9822), and pass it on
 /// to the catch-unwind layer, which answers it with `-32603`.
 fn log_and_resume(client: &Client, method: &str, payload: Box<dyn std::any::Any + Send>) -> ! {
+    crate::logging::record_panic(Some(method), None);
     crate::window::log_error(
         client,
         format!(
@@ -169,6 +170,7 @@ fn isolated(
         Ok(flow) => flow,
         Err(payload) if is_cancellation(&*payload) => ControlFlow::Continue(()),
         Err(payload) => {
+            crate::logging::record_panic(Some(name), None);
             crate::window::show_error(
                 client,
                 format!(
@@ -420,5 +422,105 @@ mod tests {
             "sync handler panic is logged via window/logMessage: {:?}",
             wire.seen()
         );
+    }
+
+    /// A handler's panic is recorded with its method and the folders the
+    /// client has open now.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_handler_panic_is_recorded_with_method_and_current_folders() {
+        const CHILD: &str = "VLIE_TEST_LSP_RECORDS";
+        if std::env::var_os(CHILD).is_none() {
+            // The hook and the subscriber belong to a process.
+            let name =
+                "cancellation::tests::a_handler_panic_is_recorded_with_method_and_current_folders";
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            return;
+        }
+        use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
+        use serde_json::Value;
+        use tracing_subscriber::layer::SubscriberExt;
+
+        #[derive(Clone, Default)]
+        struct Records(std::sync::Arc<parking_lot::Mutex<Vec<String>>>);
+        impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Records {
+            fn on_event(
+                &self,
+                event: &tracing::Event<'_>,
+                _: tracing_subscriber::layer::Context<'_, S>,
+            ) {
+                if event.metadata().target() != crate::logging::RECORD_TARGET {
+                    return;
+                }
+                let mut text = String::new();
+                event.record(
+                    &mut |field: &tracing::field::Field, value: &dyn std::fmt::Debug| {
+                        text.push_str(&format!("{field}={value:?};"));
+                    },
+                );
+                self.0.lock().push(text);
+            }
+        }
+        let records = Records::default();
+        tracing::subscriber::set_global_default(
+            tracing_subscriber::registry().with(records.clone()),
+        )
+        .unwrap();
+        crate::logging::log_panics();
+        crate::logging::record_panics();
+        crate::logging::set_process_origin("lsp", "/start".into());
+
+        enum Panics {}
+        impl Request for Panics {
+            type Params = Value;
+            type Result = Value;
+            const METHOD: LspRequestMethod<'static> = LspRequestMethod::Custom("test/panics");
+            const MESSAGE_DIRECTION: MessageDirection = MessageDirection::ClientToServer;
+        }
+        let mut wire = crate::guard::tests::Wire::serve(|router| {
+            router.request::<Panics, _>(
+                |_, _| -> std::future::Ready<Result<Value, ResponseError>> {
+                    panic!("SecretSource");
+                },
+            );
+        });
+        let dirs = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+        let folder = |at: usize| {
+            let path = dirs[at].path().canonicalize().unwrap();
+            json!({"uri": format!("file://{}", path.display()), "name": "f"})
+        };
+        wire.initialize_full(json!({})).await;
+        for (id, added, removed) in [
+            (1, vec![folder(0), folder(1)], vec![]),
+            (2, vec![], vec![folder(0)]),
+        ] {
+            wire.notify(
+                "workspace/didChangeWorkspaceFolders",
+                json!({"event": {"added": added, "removed": removed}}),
+            )
+            .await;
+            wire.send_request(id, "test/panics", json!(null)).await;
+            wire.response(id).await;
+        }
+        let records = records.0.lock();
+        let by_method: Vec<_> = records
+            .iter()
+            .filter(|record| record.contains("test/panics"))
+            .collect();
+        assert_eq!(by_method.len(), 2, "{records:?}");
+        let name = |at: usize| dirs[at].path().file_name().unwrap().to_str().unwrap();
+        assert!(
+            by_method[0].contains(name(0)) && by_method[0].contains(name(1)),
+            "{records:?}"
+        );
+        assert!(
+            !by_method[1].contains(name(0)) && by_method[1].contains(name(1)),
+            "{records:?}"
+        );
+        assert!(!records.iter().any(|record| record.contains("SecretSource")));
     }
 }

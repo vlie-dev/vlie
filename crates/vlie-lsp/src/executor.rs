@@ -520,10 +520,13 @@ fn answer<T>(
 ) -> Result<T, ResponseError> {
     match ended {
         Ok(value) => Ok(value),
-        Err(Run::Panicked(message)) => Err(ResponseError::new(
-            ErrorCode::INTERNAL_ERROR,
-            format_args!("{method} panicked: {message}"),
-        )),
+        Err(Run::Panicked(message)) => {
+            crate::logging::record_panic(Some(method), None);
+            Err(ResponseError::new(
+                ErrorCode::INTERNAL_ERROR,
+                format_args!("{method} panicked: {message}"),
+            ))
+        }
         Err(Run::Propagated) => Err(ResponseError::new(
             ErrorCode::INTERNAL_ERROR,
             format_args!("{method} {PROPAGATED}"),

@@ -4,7 +4,6 @@
 //! `vlied --background`: starting the daemon in a process of its own and
 //! waiting until it serves.
 
-use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
@@ -23,9 +22,6 @@ const START_PATIENCE: Duration = Duration::from_secs(20);
 
 /// How often to look whether the daemon listens yet.
 const START_POLL: Duration = Duration::from_millis(5);
-
-/// The log's size past which a starting daemon empties it.
-const LOG_LIMIT: u64 = 1024 * 1024;
 
 /// Starts the daemon unless one serves already, and returns the exit code
 /// once it takes connections: `0`, or `1` with the reason on stderr.
@@ -85,7 +81,7 @@ async fn start_locked(endpoint: &Endpoint) -> io::Result<()> {
         };
         return Err(io::Error::other(format!(
             "{failure}; its log is {}",
-            endpoint.log_path().display()
+            vlie::daemon::log_path(endpoint).display()
         )));
     }
     Ok(())
@@ -93,6 +89,9 @@ async fn start_locked(endpoint: &Endpoint) -> io::Result<()> {
 
 /// Starts the process that serves, with no stream or directory of this one.
 fn spawn(endpoint: &Endpoint) -> io::Result<Child> {
+    // The relay must not inherit this process's streams either.
+    #[cfg(windows)]
+    vlie::handoff::console::withhold_streams();
     let mut command = Command::new(std::env::current_exe()?);
     command
         .arg(SERVE_ARG)
@@ -101,7 +100,7 @@ fn spawn(endpoint: &Endpoint) -> io::Result<Child> {
         .current_dir(endpoint.run_dir())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
-        .stderr(open_log(endpoint)?);
+        .stderr(super::log::stderr(&vlie::daemon::log_path(endpoint))?);
     // On Unix the process leaves the session itself, once it runs.
     #[cfg(windows)]
     {
@@ -109,20 +108,7 @@ fn spawn(endpoint: &Endpoint) -> io::Result<Child> {
 
         use windows_sys::Win32::System::Threading::{CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS};
 
-        vlie::handoff::console::withhold_streams();
         command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
     }
     command.spawn()
-}
-
-fn open_log(endpoint: &Endpoint) -> io::Result<File> {
-    let mut options = OpenOptions::new();
-    options.create(true).append(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let log = options.open(endpoint.log_path())?;
-    if log.metadata()?.len() > LOG_LIMIT {
-        log.set_len(0)?;
-    }
-    Ok(log)
 }
