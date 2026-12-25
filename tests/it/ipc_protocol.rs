@@ -1,0 +1,121 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Peers of different builds talk at a version of the IPC protocol, so a change
+//! of a message type needs a new one (`SPC-0755`, `REQ-6222`). This reads the
+//! types out of the sources and compares them with what each version had.
+
+use std::path::Path;
+
+use quote::ToTokens as _;
+use syn::{Attribute, Item};
+
+/// Every wire version and the digest of its message types, oldest first. A
+/// change of the types appends a row at a new `IPC_PROTOCOL_VERSION`; a row
+/// that is here stays.
+const HISTORY: &[(u32, u64)] = &[(2, 0x34aa_4c8f_3e54_f1b1)];
+
+/// The sources that declare what travels between a client and a daemon.
+const SOURCES: &[&str] = &[
+    "crates/vlie-ipc/src/wire.rs",
+    "src/daemon.rs",
+    "src/daemon/os_text.rs",
+];
+
+/// Types that travel by name rather than through serde.
+const NAMED: &[&str] = &["Method"];
+
+#[test]
+fn a_change_of_the_message_types_takes_a_new_protocol_version() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut types = Vec::new();
+    for source in SOURCES {
+        let text = std::fs::read_to_string(root.join(source)).expect(source);
+        collect(syn::parse_file(&text).expect(source).items, &mut types);
+    }
+    types.sort();
+    let digest = xxhash_rust::xxh3::xxh3_64(types.join("\n").as_bytes());
+
+    assert!(
+        HISTORY.windows(2).all(|rows| rows[0].0 < rows[1].0),
+        "the versions rise"
+    );
+    let &(version, recorded) = HISTORY.last().expect("a version");
+    assert_eq!(
+        version,
+        vlie_ipc::IPC_PROTOCOL_VERSION,
+        "the newest row is this build's version"
+    );
+    assert_eq!(
+        digest, recorded,
+        "the IPC message types changed: raise IPC_PROTOCOL_VERSION in vlie-ipc \
+         and append ({version} + 1, {digest:#x}) to HISTORY"
+    );
+}
+
+/// The declarations among `items` that travel, without their documentation.
+fn collect(items: Vec<Item>, types: &mut Vec<String>) {
+    for item in items {
+        match item {
+            Item::Struct(mut declared) if travels(&declared.ident, &declared.attrs) => {
+                undocumented(&mut declared.attrs);
+                for field in &mut declared.fields {
+                    undocumented(&mut field.attrs);
+                }
+                types.push(declared.into_token_stream().to_string());
+            }
+            Item::Enum(mut declared) if travels(&declared.ident, &declared.attrs) => {
+                undocumented(&mut declared.attrs);
+                for variant in &mut declared.variants {
+                    undocumented(&mut variant.attrs);
+                    for field in &mut variant.fields {
+                        undocumented(&mut field.attrs);
+                    }
+                }
+                types.push(declared.into_token_stream().to_string());
+            }
+            Item::Mod(module) => {
+                if let Some((_, items)) = module.content
+                    && module.ident != "tests"
+                {
+                    collect(items, types);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn travels(name: &syn::Ident, attributes: &[Attribute]) -> bool {
+    NAMED.iter().any(|named| name == named)
+        || attributes.iter().any(|attribute| {
+            attribute.path().is_ident("derive") && {
+                let derived = attribute.meta.to_token_stream().to_string();
+                derived.contains("Serialize") || derived.contains("Deserialize")
+            }
+        })
+}
+
+fn undocumented(attributes: &mut Vec<Attribute>) {
+    attributes.retain(|attribute| attribute.path().is_ident("serde"));
+}
+
+#[test]
+fn documentation_does_not_count_and_a_field_does() {
+    let read = |source: &str| {
+        let mut types = Vec::new();
+        collect(syn::parse_file(source).expect("Rust").items, &mut types);
+        types
+    };
+    let before = read("#[derive(Serialize)] struct A { b: u32 }");
+    assert_eq!(before.len(), 1);
+    assert_eq!(
+        read("/// Docs.\n#[derive(Serialize)] struct A { /// More.\n b: u32 }"),
+        before
+    );
+    assert_ne!(read("#[derive(Serialize)] struct A { b: u64 }"), before);
+    assert_ne!(
+        read("#[derive(Serialize)] struct A { b: u32, c: u8 }"),
+        before
+    );
+}

@@ -76,8 +76,10 @@ fn only_the_invocation_forms_run() {
         assert_eq!(
             String::from_utf8_lossy(&output.stderr),
             concat!(
-                "usage: vlied --oneshot <command> ... | vlied --background | ",
-                "vlied --foreground [--verbose] | vlied --build-id | vlied --editor-protocol\n"
+                "usage: vlied --oneshot <command> ... | ",
+                "vlied --background [--listen <addr> [--token-file <path>]] | ",
+                "vlied --foreground [--verbose] [--listen <addr> [--token-file <path>]] | ",
+                "vlied --build-id | vlied --editor-protocol\n"
             ),
             "{args:?}"
         );

@@ -9,13 +9,15 @@ use std::path::PathBuf;
 use vlie::handoff::Handoff;
 
 use crate::BUILD_ID;
-use crate::daemon::{RELAY_ARG, SERVE_ARG};
+use crate::daemon::{Listen, RELAY_ARG, SERVE_ARG};
 use crate::streams::{emit, report};
 
 /// The engine's own line when it is started without a command to run.
 const USAGE: &str = concat!(
-    "usage: vlied --oneshot <command> ... | vlied --background | ",
-    "vlied --foreground [--verbose] | vlied --build-id | vlied --editor-protocol"
+    "usage: vlied --oneshot <command> ... | ",
+    "vlied --background [--listen <addr> [--token-file <path>]] | ",
+    "vlied --foreground [--verbose] [--listen <addr> [--token-file <path>]] | ",
+    "vlied --build-id | vlied --editor-protocol"
 );
 
 /// Reports [`USAGE`] and returns the exit code of a usage error.
@@ -47,15 +49,18 @@ pub(crate) enum Invocation {
     /// the client states about itself.
     Oneshot(Vec<OsString>, Handoff),
     /// Start the daemon.
-    Background(Handoff),
+    Background(Handoff, Option<Listen>),
     /// Be the daemon. Only [`Background`](Self::Background) starts this form,
     /// so the usage line leaves it out.
-    Serve,
+    Serve(Option<Listen>),
     /// Copy standard input into the daemon's log. Only the daemon starts this
     /// form.
     LogRelay(PathBuf),
     /// Serve attached to the terminal.
-    Foreground { verbose: bool },
+    Foreground {
+        verbose: bool,
+        listen: Option<Listen>,
+    },
 }
 
 impl Invocation {
@@ -71,7 +76,7 @@ impl Invocation {
         match form.to_str() {
             Some("--build-id") if args.is_empty() => Ok(Self::BuildId),
             Some("--editor-protocol") if args.is_empty() => Ok(Self::EditorProtocol),
-            Some(SERVE_ARG) if args.is_empty() => Ok(Self::Serve),
+            Some(SERVE_ARG) => Ok(Self::Serve(options(&mut args, false)?.0)),
             Some(RELAY_ARG) if args.len() == 1 => Ok(Self::LogRelay(args.remove(0).into())),
             Some("--oneshot") => {
                 let handoff = Handoff::take(&mut args);
@@ -91,21 +96,57 @@ impl Invocation {
                     client_build_id: handoff.client_build_id.clone(),
                     ..Handoff::default()
                 };
-                let verbose = form == "--foreground"
-                    && matches!(args.as_slice(), [flag] if flag == "--verbose");
-                if (!args.is_empty() && !verbose) || handoff != identity {
+                if handoff != identity {
                     return Err(refuse());
                 }
                 refuse_other_build(&handoff)?;
+                let (listen, verbose) = options(&mut args, form == "--foreground")?;
                 if form == "--foreground" {
-                    Ok(Self::Foreground { verbose })
+                    Ok(Self::Foreground { verbose, listen })
                 } else {
-                    Ok(Self::Background(handoff))
+                    Ok(Self::Background(handoff, listen))
                 }
             }
             _ => Err(refuse()),
         }
     }
+}
+
+/// What the arguments of a daemon ask of it: `--listen` and `--token-file`,
+/// and `--verbose` of one in the foreground.
+fn options(args: &mut Vec<OsString>, foreground: bool) -> Result<(Option<Listen>, bool), i32> {
+    let mut verbose = false;
+    let mut address = None;
+    let mut token_file = None;
+    let mut args = args.drain(..);
+    while let Some(flag) = args.next() {
+        let slot = match flag.to_str() {
+            Some("--verbose") if foreground && !verbose => {
+                verbose = true;
+                continue;
+            }
+            Some("--listen") => &mut address,
+            Some("--token-file") => &mut token_file,
+            _ => return Err(refuse()),
+        };
+        if slot.is_some() {
+            return Err(refuse());
+        }
+        *slot = Some(args.next().ok_or_else(refuse)?);
+    }
+    let Some(address) = address else {
+        return if token_file.is_none() {
+            Ok((None, verbose))
+        } else {
+            Err(refuse())
+        };
+    };
+    Listen::new(&address, token_file.as_deref())
+        .map(|listen| (Some(listen), verbose))
+        .map_err(|reason| {
+            report(format_args!("vlied: the daemon didn't start: {reason}"));
+            1
+        })
 }
 
 /// Refuses to run for a client of another build, with the exit code of a

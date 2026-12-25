@@ -25,15 +25,15 @@ pub struct Cli {
     #[arg(long, short = 'f', value_enum, default_value = "text", global = true)]
     pub format: OutputFormat,
 
-    /// .vlie.toml path (default: search upward).
+    /// .vlie.toml path.
     #[arg(long, value_name = "PATH", global = true)]
     pub config: Option<PathBuf>,
 
-    /// Color output; a non-empty NO_COLOR turns auto off.
+    /// Color output.
     #[arg(long, value_enum, default_value = "auto", global = true)]
     pub color: ColorChoice,
 
-    /// Suppress non-error output on stderr.
+    /// Only errors on stderr.
     #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 
@@ -44,6 +44,14 @@ pub struct Cli {
     /// Run without the daemon.
     #[arg(long, global = true)]
     pub no_daemon: bool,
+
+    /// Daemon to use; start none.
+    #[arg(long, value_name = "ADDR", global = true)]
+    pub daemon_addr: Option<String>,
+
+    /// Token of a tcp:// daemon.
+    #[arg(long, value_name = "PATH", global = true)]
+    pub token_file: Option<PathBuf>,
 
     #[command(subcommand)]
     pub command: Option<Commands>,
@@ -58,7 +66,7 @@ pub enum Commands {
         #[command(subcommand)]
         command: DaemonCommand,
     },
-    /// Sync the Gradle or Maven project model.
+    /// Sync the build model.
     Sync {
         /// Project root (default: current directory).
         #[arg(long, default_value = ".")]
@@ -246,7 +254,7 @@ pub enum Commands {
         #[arg(long, value_name = "PATH")]
         stdin_filepath: Option<PathBuf>,
     },
-    /// Serve the Language Server Protocol over stdio.
+    /// Serve LSP over stdio.
     Lsp {
         /// Print the editor settings the server reads as a JSON Schema
         /// document, and exit.
@@ -289,6 +297,10 @@ pub enum DaemonCommand {
         /// Keep the daemon attached to this terminal.
         #[arg(long)]
         foreground: bool,
+        /// Also listen at this address, for clients of other builds and
+        /// containers; a tcp:// address needs a token.
+        #[arg(long, value_name = "ADDR")]
+        listen: Option<String>,
     },
     /// Report daemon resources and clients.
     Status,
@@ -537,6 +549,9 @@ fn command(color: bool) -> clap::Command {
 fn validate(cli: &Cli) -> Result<(), &'static str> {
     if cli.quiet && cli.verbose {
         return Err("the argument '--quiet' cannot be used with '--verbose'");
+    }
+    if cli.no_daemon && cli.daemon_addr.is_some() {
+        return Err("the argument '--daemon-addr' cannot be used with '--no-daemon'");
     }
     if matches!(cli.command, Some(Commands::Doctor { .. }))
         && !matches!(cli.format, OutputFormat::Text | OutputFormat::Json)

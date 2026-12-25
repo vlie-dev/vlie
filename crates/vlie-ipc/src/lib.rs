@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Per-user local IPC for Vlie processes.
+//! IPC between Vlie processes: per-user local endpoints, and addresses a daemon listens on for
+//! clients of other builds and containers.
 //!
 //! # Testing
 //!
@@ -12,6 +13,11 @@
 //! | The Windows descriptor grants access to the named SID only. | error path that no source file can reach | REQ-0770 | `sys::windows::tests::pipe_dacl_has_only_the_owner_ace` |
 //! | Leaving a Unix socket behind does not make it live. | error path that no source file can reach | REQ-0771 | `tests/local.rs::dead_unix_listener_leaves_a_stale_endpoint` |
 //! | A build mismatch ends the connection after an explicit refusal. | error path that no source file can reach | REQ-0768 | `tests::mismatched_build_receives_only_a_refusal` |
+//! | Overlapping version ranges meet at the highest common one; disjoint ones are refused with both. | a pure data structure or algorithm | REQ-6222 | `tests::overlapping_version_ranges_meet_at_the_highest_common_version` |
+//! | A version the client didn't offer is rejected. | error path that no source file can reach | REQ-6222 | `tests::a_version_that_was_not_offered_is_rejected` |
+//! | A TCP connection without the token, or with a wrong one, gets no answer. | error path that no source file can reach | REQ-6222 | `tests/remote.rs::a_connection_without_the_token_gets_no_answer` |
+//! | No TCP address is bound without a token. | error path that no source file can reach | REQ-6222 | `tests/remote.rs::tcp_is_never_bound_without_a_token` |
+//! | An addressed socket admits a client of another build. | error path that no source file can reach | REQ-6222 | `tests/remote.rs::an_address_admits_a_client_of_another_build` |
 //! | The frame prefix is a four-byte network-order payload length. | a pure data structure or algorithm | — | `wire::tests::cancellation_has_a_big_endian_length_prefix` |
 //! | Oversized, truncated, and trailing data fail decoding. | error path that no source file can reach | — | `wire::tests::rejects_oversized_truncated_and_trailing_frames` |
 //! | Build IDs cannot change path components. | error path that no source file can reach | REQ-0769 | `tests::build_id_cannot_change_endpoint_components` |
@@ -32,17 +38,36 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::net::TcpListener;
 use tokio::time::{Instant, timeout, timeout_at};
 
+mod address;
+mod remote;
 mod sys;
 mod wire;
 
 use sys::{LocalAddress as _, LocalListener as _};
 
-pub use wire::{Channel, Message, Receiver, Refusal, Sender, StreamKind};
+pub use address::{Address, InvalidAddress, Token};
+pub use remote::connect_at;
+pub use wire::{Channel, Message, Receiver, Refusal, Sender, StreamKind, VersionRange};
 
-/// The wire version advertised in the opening handshake.
-pub const IPC_PROTOCOL_VERSION: u32 = 1;
+/// The newest wire version this build speaks. Raise it with every change of a message type.
+pub const IPC_PROTOCOL_VERSION: u32 = 2;
+
+/// The oldest wire version this build speaks.
+pub const MIN_IPC_PROTOCOL_VERSION: u32 = 2;
+
+/// The range this build offers in its handshake.
+const SUPPORTED_VERSIONS: VersionRange = VersionRange {
+    min: MIN_IPC_PROTOCOL_VERSION,
+    max: IPC_PROTOCOL_VERSION,
+};
+
+/// The bytes a channel runs over.
+trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
 
 /// Leave time for a local exchange while bounding resources held by silent peers.
 const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -139,8 +164,9 @@ impl Endpoint {
     /// Returns an error if the endpoint is occupied, unsafe, or cannot be bound.
     pub fn bind(&self) -> io::Result<Listener> {
         Ok(Listener {
-            inner: self.address.bind()?,
-            build_id: Arc::from(self.build_id.as_str()),
+            socket: Socket::Local(Box::new(self.address.bind()?)),
+            build_id: Some(Arc::from(self.build_id.as_str())),
+            token: None,
         })
     }
 
@@ -162,14 +188,8 @@ impl Endpoint {
     pub async fn connect(&self) -> Result<Channel, Error> {
         timeout(HANDSHAKE_TIMEOUT, async {
             let stream = self.address.connect().await?;
-            Channel::connect(
-                stream,
-                &wire::Hello {
-                    build_id: &self.build_id,
-                    ipc_protocol_version: IPC_PROTOCOL_VERSION,
-                },
-            )
-            .await
+            let hello = wire::Hello::new(&self.build_id, SUPPORTED_VERSIONS, "");
+            Channel::connect(Box::new(stream), &hello).await
         })
         .await
         .map_err(|_| Error::Timeout)?
@@ -192,11 +212,20 @@ pub enum EndpointState {
     Live,
 }
 
-/// A local listener for one user and build. Dropping it leaves a Unix socket behind;
-/// [`close`](Self::close) removes it.
+/// A listener: the local endpoint of one user and build, or an [`Address`]. Dropping it leaves a
+/// Unix socket behind; [`close`](Self::close) removes it.
 pub struct Listener {
-    inner: sys::Listener,
-    build_id: Arc<str>,
+    socket: Socket,
+    /// The build ID a client must name, on a local endpoint.
+    build_id: Option<Arc<str>>,
+    /// The token a client must send, on a TCP address.
+    token: Option<Token>,
+}
+
+enum Socket {
+    /// Boxed, as a pipe listener is several times a TCP one.
+    Local(Box<sys::Listener>),
+    Tcp(TcpListener),
 }
 
 impl Listener {
@@ -207,10 +236,18 @@ impl Listener {
     /// Returns [`Error::Peer`] for a rejected connection or [`Error::Io`] when the listener fails.
     /// The caller can continue accepting after a peer rejection.
     pub async fn accept(&self) -> Result<Incoming, Error> {
-        let stream = self.inner.accept().await?;
+        let stream: Box<dyn Stream> = match &self.socket {
+            Socket::Local(socket) => Box::new(socket.accept().await?),
+            Socket::Tcp(socket) => {
+                let (stream, _) = socket.accept().await?;
+                stream.set_nodelay(true)?;
+                Box::new(stream)
+            }
+        };
         Ok(Incoming {
             stream,
-            build_id: Arc::clone(&self.build_id),
+            build_id: self.build_id.clone(),
+            token: self.token.clone(),
             deadline: Instant::now() + HANDSHAKE_TIMEOUT,
         })
     }
@@ -221,14 +258,18 @@ impl Listener {
     ///
     /// Returns an error if the socket cannot be removed.
     pub fn close(self) -> io::Result<()> {
-        self.inner.close()
+        match self.socket {
+            Socket::Local(socket) => (*socket).close(),
+            Socket::Tcp(_) => Ok(()),
+        }
     }
 }
 
-/// A peer-verified connection awaiting a build and protocol handshake.
+/// A connection awaiting its handshake.
 pub struct Incoming {
-    stream: sys::Stream,
-    build_id: Arc<str>,
+    stream: Box<dyn Stream>,
+    build_id: Option<Arc<str>>,
+    token: Option<Token>,
     deadline: Instant,
 }
 
@@ -238,9 +279,15 @@ impl Incoming {
     /// # Errors
     ///
     /// Returns an error if the peer disconnects, sends an invalid or incompatible handshake,
-    /// or fails to complete it before the deadline.
+    /// or fails to complete it before the deadline. A peer without the listener's token gets no
+    /// answer and [`Error::Unauthenticated`].
     pub async fn handshake(self) -> Result<Channel, Error> {
-        timeout_at(self.deadline, Channel::accept(self.stream, &self.build_id))
+        let expected = wire::Expected {
+            build_id: self.build_id.as_deref(),
+            token: self.token.as_ref(),
+            versions: SUPPORTED_VERSIONS,
+        };
+        timeout_at(self.deadline, Channel::accept(self.stream, &expected))
             .await
             .map_err(|_| Error::Timeout)?
     }
@@ -279,9 +326,33 @@ pub enum Error {
     /// The peer closed the connection before the handshake finished.
     #[error("local IPC peer closed the connection during the handshake")]
     Closed,
-    /// The build or protocol version did not match.
+    /// The daemon takes no client of this build.
     #[error("local IPC handshake refused: {0:?}")]
     Refused(Refusal),
+    /// No protocol version is common to both sides.
+    #[error(
+        "the IPC protocol versions don't overlap: the client speaks {client}, the daemon {daemon}"
+    )]
+    Incompatible {
+        /// The client's range.
+        client: VersionRange,
+        /// The daemon's range.
+        daemon: VersionRange,
+    },
+    /// The daemon accepted a protocol version the client didn't offer.
+    #[error("the daemon chose IPC protocol version {accepted}, outside the offered {offered}")]
+    Unoffered {
+        /// The version the daemon chose.
+        accepted: u32,
+        /// The client's range.
+        offered: VersionRange,
+    },
+    /// A TCP peer offered no valid token.
+    #[error("IPC peer offered no valid token")]
+    Unauthenticated,
+    /// A TCP address was given without a token.
+    #[error("a tcp:// address needs a token")]
+    NoToken,
 }
 
 impl Error {
@@ -333,15 +404,9 @@ mod tests {
         let client = async {
             // Connect directly to the real listener's address with a conflicting Hello.
             let mut socket = framed(endpoint.0.address.connect().await.unwrap());
-            send(
-                &mut socket,
-                &Hello {
-                    build_id: "other",
-                    ipc_protocol_version: IPC_PROTOCOL_VERSION,
-                },
-            )
-            .await
-            .unwrap();
+            send(&mut socket, &Hello::new("other", SUPPORTED_VERSIONS, ""))
+                .await
+                .unwrap();
             assert_eq!(
                 receive(&mut socket).await.unwrap(),
                 Some(Handshake::Refuse(Refusal::Build))
@@ -356,26 +421,74 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn protocol_refusal_reaches_both_peers() {
-        let endpoint = TestEndpoint::new("test-version");
+    async fn overlapping_version_ranges_meet_at_the_highest_common_version() {
+        let endpoint = TestEndpoint::new("test-overlap");
         let listener = endpoint.0.bind().unwrap();
+        let newer = VersionRange {
+            min: MIN_IPC_PROTOCOL_VERSION,
+            max: IPC_PROTOCOL_VERSION + 3,
+        };
         let client = async {
             let stream = endpoint.0.address.connect().await.unwrap();
-            Channel::connect(
-                stream,
-                &Hello {
-                    build_id: &endpoint.0.build_id,
-                    ipc_protocol_version: IPC_PROTOCOL_VERSION + 1,
-                },
-            )
-            .await
+            let hello = Hello::new(&endpoint.0.build_id, newer, "");
+            Channel::connect(Box::new(stream), &hello).await
         };
         let (server, client) = tokio::join!(
             async { listener.accept().await.unwrap().handshake().await },
             client,
         );
-        assert!(matches!(server, Err(Error::Refused(Refusal::Protocol))));
-        assert!(matches!(client, Err(Error::Refused(Refusal::Protocol))));
+        assert_eq!(server.unwrap().version(), IPC_PROTOCOL_VERSION);
+        assert_eq!(client.unwrap().version(), IPC_PROTOCOL_VERSION);
+    }
+
+    #[tokio::test]
+    async fn a_version_that_was_not_offered_is_rejected() {
+        for accepted in [MIN_IPC_PROTOCOL_VERSION - 1, IPC_PROTOCOL_VERSION + 1] {
+            let (client, daemon) = tokio::io::duplex(1024);
+            let hello = Hello::new("build", SUPPORTED_VERSIONS, "");
+            let daemon = async {
+                let mut frames = framed(daemon);
+                assert!(frames.next().await.unwrap().is_ok());
+                send(&mut frames, &Handshake::Accept(accepted))
+                    .await
+                    .unwrap();
+                frames
+            };
+            let (client, _open) = tokio::join!(Channel::connect(Box::new(client), &hello), daemon);
+            let error = client.err().unwrap();
+            assert!(
+                matches!(error, Error::Unoffered { accepted: found, .. } if found == accepted),
+                "{error}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn protocol_refusal_reaches_both_peers() {
+        let endpoint = TestEndpoint::new("test-version");
+        let listener = endpoint.0.bind().unwrap();
+        let client = async {
+            let stream = endpoint.0.address.connect().await.unwrap();
+            let newer = VersionRange {
+                min: IPC_PROTOCOL_VERSION + 1,
+                max: IPC_PROTOCOL_VERSION + 2,
+            };
+            let hello = Hello::new(&endpoint.0.build_id, newer, "");
+            Channel::connect(Box::new(stream), &hello).await
+        };
+        let (server, client) = tokio::join!(
+            async { listener.accept().await.unwrap().handshake().await },
+            client,
+        );
+        for side in [server.err().unwrap(), client.err().unwrap()] {
+            let message = side.to_string();
+            let ranges = format!(
+                "the client speaks {}..{}, the daemon {MIN_IPC_PROTOCOL_VERSION}..{IPC_PROTOCOL_VERSION}",
+                IPC_PROTOCOL_VERSION + 1,
+                IPC_PROTOCOL_VERSION + 2,
+            );
+            assert!(message.contains(&ranges), "{message}");
+        }
     }
 
     #[tokio::test]
@@ -405,7 +518,10 @@ mod tests {
         let endpoint = TestEndpoint::new("test-silent-server");
         let listener = endpoint.0.bind().unwrap();
         let silent = async {
-            let mut socket = framed(listener.inner.accept().await.unwrap());
+            let Socket::Local(local) = &listener.socket else {
+                unreachable!("an endpoint listens locally")
+            };
+            let mut socket = framed(local.accept().await.unwrap());
             assert!(socket.next().await.unwrap().is_ok());
             tokio::time::pause();
             tokio::time::advance(HANDSHAKE_TIMEOUT).await;
@@ -452,11 +568,11 @@ mod tests {
         let queued = endpoint.0.address.connect().await.unwrap();
         listener.close().unwrap();
 
-        let hello = Hello {
-            build_id: &endpoint.0.build_id,
-            ipc_protocol_version: IPC_PROTOCOL_VERSION,
-        };
-        let queued = Channel::connect(queued, &hello).await.err().unwrap();
+        let hello = Hello::new(&endpoint.0.build_id, SUPPORTED_VERSIONS, "");
+        let queued = Channel::connect(Box::new(queued), &hello)
+            .await
+            .err()
+            .unwrap();
         assert!(queued.is_unserved(), "{queued}");
         assert_eq!(endpoint.0.probe().await.unwrap(), EndpointState::Absent);
         let absent = endpoint.0.connect().await.err().unwrap();

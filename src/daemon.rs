@@ -11,6 +11,8 @@
 //! standard input the call took. It sends the call's output as stream chunks,
 //! and one response, an [`Outcome`].
 
+mod os_text;
+
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind};
@@ -18,7 +20,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use vlie_ipc::{Endpoint, Message};
+use vlie_ipc::{Endpoint, Message, Token};
 
 /// The most bytes one stream message carries: what a pipe commonly holds, so a
 /// chunk is one read, and far below the transport's frame limit.
@@ -32,6 +34,9 @@ pub const INPUT_WINDOW: usize = 8;
 /// Names the directory that holds the run directory, in place of the
 /// platform's. Callers that set it have a daemon of their own.
 pub const DIRECTORY_VAR: &str = "VLIE_DAEMON_DIR";
+
+/// Holds the bearer token of a `tcp://` address.
+pub const TOKEN_VAR: &str = "VLIE_DAEMON_TOKEN";
 
 /// The ID of the one request on a connection.
 pub const CALL_ID: u64 = 1;
@@ -99,6 +104,8 @@ pub enum Control {
     Stop,
     /// Reclaim cached memory.
     Gc,
+    /// Say whether this daemon listens at an address besides its endpoint.
+    Serves(String),
 }
 
 /// The kind of workspace session reported by the daemon.
@@ -161,6 +168,8 @@ pub enum ControlReply {
     BufferPaths(Vec<OsString>),
     /// Successful operation.
     Done,
+    /// Whether the daemon listens at the address asked about.
+    Serves(bool),
     /// Failed operation.
     Error(String),
 }
@@ -168,14 +177,20 @@ pub enum ControlReply {
 /// Everything about the calling process that decides what a command does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Call {
-    /// The absolute path of the `vlied` beside the client.
+    /// The absolute path of the `vlied` beside the client. A daemon reached
+    /// at an address runs its own, and the client sends none.
+    #[serde(with = "os_text::one")]
     pub engine: OsString,
     /// The command line after the program name.
+    #[serde(with = "os_text::list")]
     pub args: Vec<OsString>,
     /// The client's working directory.
+    #[serde(with = "os_text::one")]
     pub directory: OsString,
-    /// The client's whole environment, because build tools and extensions read
-    /// variables Vlie can't list.
+    /// The client's environment, because build tools and extensions read
+    /// variables Vlie can't list, without [`TOKEN_VAR`]. Empty for a daemon
+    /// reached at an address, which runs the call in its own.
+    #[serde(with = "os_text::pairs")]
     pub environment: Vec<(OsString, OsString)>,
     /// The client's file mode creation mask, on Unix.
     pub umask: Option<u32>,
@@ -234,6 +249,20 @@ pub fn input_credit(chunks: usize) -> Result<Message, vlie_ipc::Error> {
         id: CALL_ID,
         payload: to_payload(&chunks)?,
     })
+}
+
+/// The token of a `tcp://` address: what `file` holds, or else [`TOKEN_VAR`].
+///
+/// # Errors
+///
+/// Fails when the file can't be read or holds no token.
+pub fn token(file: Option<&Path>) -> io::Result<Option<Token>> {
+    match file {
+        Some(file) => Token::from_file(file).map(Some),
+        None => {
+            Ok(std::env::var_os(TOKEN_VAR).and_then(|value| value.to_str().and_then(Token::new)))
+        }
+    }
 }
 
 /// The address of this user's daemon of this build.

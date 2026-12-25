@@ -9,6 +9,7 @@ mod call;
 mod check;
 mod host;
 mod launch;
+mod listen;
 mod log;
 mod pipes;
 mod pressure;
@@ -24,7 +25,7 @@ use std::time::Duration;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 use vlie::cli::{BenchScenario, Cli, Commands};
-use vlie_ipc::{Endpoint, Incoming, Listener};
+use vlie_ipc::{Endpoint, Incoming};
 use vlie_lsp::logging::{DAEMON_TARGET, RECORD_TARGET};
 use vlie_project::config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig};
 
@@ -65,6 +66,8 @@ pub(crate) fn record_stop(reason: &str, workspaces: &str) {
         "stopped, as {reason}"
     );
 }
+pub(crate) use self::listen::Listen;
+use self::listen::{Listeners, Origin};
 
 /// How long an idle daemon waits to see a connection that has already been
 /// made. The runtime reports one within a turn or two of its loop.
@@ -84,11 +87,16 @@ const TRANSPORT_THREADS: usize = 2;
 /// time, and returns the process's exit code. [`launch`] starts the process
 /// this runs in. `log_notice` is what its log had to say about the
 /// environment's filter.
-pub(crate) fn serve(config: &DaemonConfig, log_notice: Option<String>, foreground: bool) -> i32 {
+pub(crate) fn serve(
+    config: &DaemonConfig,
+    log_notice: Option<String>,
+    foreground: bool,
+    listen: Option<&Listen>,
+) -> i32 {
     if !foreground {
         detach();
     }
-    match serve_until_idle(config, log_notice, foreground) {
+    match serve_until_idle(config, log_notice, foreground, listen) {
         Ok(()) => 0,
         Err(e) => {
             tracing::error!(target: DAEMON_TARGET, "the daemon can't serve: {e}");
@@ -101,6 +109,7 @@ fn serve_until_idle(
     config: &DaemonConfig,
     log_notice: Option<String>,
     foreground: bool,
+    listen: Option<&Listen>,
 ) -> std::io::Result<()> {
     let endpoint = vlie::daemon::endpoint()?;
     // A foreground daemon logs to its terminal.
@@ -116,6 +125,7 @@ fn serve_until_idle(
     let budget = reclaim::budget(config.max_memory_mb, vlie_common::memory::physical_memory());
     let mut host = DaemonHost::of_this_process(log_notice)?;
     host.log = log_path;
+    host.listens_at = listen.map(|listen| listen.address().to_string());
     let host = Arc::new(host);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(TRANSPORT_THREADS)
@@ -129,23 +139,28 @@ fn serve_until_idle(
         } else {
             None
         };
-        let listener = if foreground {
+        let listeners = if foreground {
             let bound =
                 vlie::daemon::while_locked(&endpoint, Duration::from_secs(30), async || {
                     if endpoint.probe().await? == vlie_ipc::EndpointState::Live {
-                        return Ok::<_, std::io::Error>(None);
+                        return match listen {
+                            Some(listen) if !listen.is_served_by(&endpoint).await => {
+                                Err(listen.taken())
+                            }
+                            _ => Ok(None),
+                        };
                     }
                     endpoint.remove_stale().await?;
-                    endpoint.bind().map(Some)
+                    bind(&endpoint, listen).await.map(Some)
                 })
                 .await?
                 .ok_or_else(|| std::io::Error::other("startup lock is busy"))??;
-            let Some(listener) = bound else {
+            let Some(listeners) = bound else {
                 return Ok(());
             };
-            listener
+            listeners
         } else {
-            endpoint.bind()?
+            bind(&endpoint, listen).await?
         };
         tracing::info!(
             target: DAEMON_TARGET,
@@ -156,13 +171,29 @@ fn serve_until_idle(
         );
         pressure::watch(host.pressed.clone());
         tokio::spawn(reclaim::run(Arc::clone(&host), budget, RECLAIM));
-        let reason = accept_calls(&endpoint, listener, idle, &host, signal).await;
+        if let Some(listen) = listen {
+            tracing::info!(target: DAEMON_TARGET, "listening at {}", listen.address());
+        }
+        let reason = accept_calls(&endpoint, listeners, idle, &host, signal).await;
         record_stop(reason, &host.held_workspaces());
         Ok(())
     });
     // A read of a stream nothing writes to anymore must not hold up the exit.
     runtime.shutdown_background();
     served
+}
+
+/// Binds the address first, so that a daemon whose local endpoint answers
+/// serves it too.
+async fn bind(endpoint: &Endpoint, listen: Option<&Listen>) -> std::io::Result<Listeners> {
+    let address = match listen {
+        Some(listen) => Some(listen.bind().await?),
+        None => None,
+    };
+    Ok(Listeners {
+        local: endpoint.bind()?,
+        address,
+    })
 }
 
 /// Register terminal signals before serving foreground clients.
@@ -206,12 +237,12 @@ fn detach() {
 /// none is at all once the system warns of memory pressure.
 async fn accept_calls(
     endpoint: &Endpoint,
-    listener: Listener,
+    listeners: Listeners,
     idle: Duration,
     host: &Arc<DaemonHost>,
     signal: Option<impl Future<Output = ()>>,
 ) -> &'static str {
-    let mut listener = listener;
+    let mut listeners = listeners;
     let mut clients = JoinSet::new();
     let signal = async {
         if let Some(signal) = signal {
@@ -250,9 +281,9 @@ async fn accept_calls(
                 flushing = None;
                 flushed = true;
             },
-            incoming = listener.accept() => match incoming {
+            (incoming, origin) = listeners.accept() => match incoming {
                 Ok(incoming) => {
-                    clients.spawn(answer(incoming, Arc::clone(host)));
+                    clients.spawn(answer(incoming, origin, Arc::clone(host)));
                 }
                 Err(vlie_ipc::Error::Peer(e)) => {
                     tracing::warn!(target: DAEMON_TARGET, "a connection was refused: {e}");
@@ -271,7 +302,7 @@ async fn accept_calls(
                 retry = Duration::ZERO;
             }
             () = tokio::time::sleep(left), if clients.is_empty() && (!stopping || flushed) => {
-                match retire(endpoint, listener, stopping).await {
+                match retire(endpoint, listeners, stopping).await {
                     Retired::Yes => return if stopping {
                         "shutdown was requested"
                     } else if pressed {
@@ -279,12 +310,12 @@ async fn accept_calls(
                     } else {
                         "no client is connected"
                     },
-                    Retired::Client(kept, incoming) => {
-                        listener = kept;
-                        clients.spawn(answer(*incoming, Arc::clone(host)));
+                    Retired::Client(kept, incoming, origin) => {
+                        listeners = kept;
+                        clients.spawn(answer(*incoming, origin, Arc::clone(host)));
                     }
                     Retired::Later(kept) => {
-                        listener = kept;
+                        listeners = kept;
                         retry = RETRY;
                     }
                 }
@@ -298,10 +329,10 @@ enum Retired {
     /// It listens no longer.
     Yes,
     /// A client connected in between.
-    Client(Listener, Box<Incoming>),
+    Client(Listeners, Box<Incoming>, Origin),
     /// Another process holds the startup lock, so a client may be about to
     /// connect.
-    Later(Listener),
+    Later(Listeners),
 }
 
 /// Stops listening, under the startup lock, unless a client connected in
@@ -310,8 +341,8 @@ enum Retired {
 /// A client that connects after the last look finds its connection closed
 /// before the handshake, which it takes for no daemon, and waits for the lock
 /// to start one.
-async fn retire(endpoint: &Endpoint, listener: Listener, stopping: bool) -> Retired {
-    let mut listening = Some(listener);
+async fn retire(endpoint: &Endpoint, listeners: Listeners, stopping: bool) -> Retired {
+    let mut listening = Some(listeners);
     let client = vlie::daemon::while_locked(endpoint, Duration::ZERO, async || {
         let listener = listening.as_ref()?;
         if let Some(incoming) = pending(listener).await {
@@ -328,7 +359,7 @@ async fn retire(endpoint: &Endpoint, listener: Listener, stopping: bool) -> Reti
         if let Some(incoming) = pending(listener).await {
             return Some(incoming);
         }
-        if let Some(Err(e)) = listening.take().map(Listener::close) {
+        if let Some(Err(e)) = listening.take().map(Listeners::close) {
             tracing::warn!(target: DAEMON_TARGET, "the socket stays behind: {e}");
         }
         None
@@ -336,7 +367,9 @@ async fn retire(endpoint: &Endpoint, listener: Listener, stopping: bool) -> Reti
     .await;
     match (listening, client) {
         (None, _) => Retired::Yes,
-        (Some(listener), Ok(Some(Some(incoming)))) => Retired::Client(listener, Box::new(incoming)),
+        (Some(listener), Ok(Some(Some((incoming, origin))))) => {
+            Retired::Client(listener, Box::new(incoming), origin)
+        }
         (Some(listener), Ok(_)) => Retired::Later(listener),
         // The run directory is gone, and the socket with it, so no client
         // can reach this daemon again.
@@ -348,11 +381,11 @@ async fn retire(endpoint: &Endpoint, listener: Listener, stopping: bool) -> Reti
 }
 
 /// A connection that waits in the listener's queue.
-async fn pending(listener: &Listener) -> Option<Incoming> {
-    tokio::time::timeout(PENDING_CONNECTION, listener.accept())
+async fn pending(listeners: &Listeners) -> Option<(Incoming, Origin)> {
+    let (incoming, origin) = tokio::time::timeout(PENDING_CONNECTION, listeners.accept())
         .await
-        .ok()?
-        .ok()
+        .ok()?;
+    Some((incoming.ok()?, origin))
 }
 
 /// What a connection was for.
@@ -363,11 +396,11 @@ enum Served {
     Nothing,
 }
 
-async fn answer(incoming: Incoming, host: Arc<DaemonHost>) -> Served {
+async fn answer(incoming: Incoming, origin: Origin, host: Arc<DaemonHost>) -> Served {
     let _connected = host.connected();
     match incoming.handshake().await {
         Ok(channel) => {
-            call::answer(channel, &host).await;
+            call::answer(channel, origin, &host).await;
             Served::Call
         }
         Err(vlie_ipc::Error::Closed) => Served::Nothing,
@@ -406,11 +439,14 @@ mod tests {
             .build()
             .unwrap();
         let why = runtime.block_on(async {
-            let listener = endpoint.bind().unwrap();
+            let listeners = Listeners {
+                local: endpoint.bind().unwrap(),
+                address: None,
+            };
             host.pressed.send_replace(true);
             let idle = Duration::from_secs(3600);
             let signal = None::<std::future::Ready<()>>;
-            accept_calls(&endpoint, listener, idle, &host, signal).await
+            accept_calls(&endpoint, listeners, idle, &host, signal).await
         });
         assert_eq!(why, "the system reports memory pressure");
     }

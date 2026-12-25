@@ -195,6 +195,7 @@ fn call(
     let mut command = Command::new(binary);
     command
         .env_remove("VLIE_NO_DAEMON")
+        .env_remove("VLIE_DAEMON_ADDRESS")
         .env_remove("VLIE_DAEMON_ADDR")
         .env_remove("VLIE_PHASES")
         .env_remove("VLIE_MEMORY")

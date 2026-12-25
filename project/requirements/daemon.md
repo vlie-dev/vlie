@@ -209,11 +209,15 @@ text version produced the answer.
   tests/it/lsp_process.rs, crates/vlied/src/daemon/host.rs,
   tests/it/engine.rs, tests/it/build_id.rs,
   crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs,
+  crates/vlie-ipc/tests/remote.rs, tests/it/daemon/address.rs,
   tests/it/daemon/upgrade.rs]
 
 A client whose binary version, store format, or launch options differ
 from a running daemon's MUST get its answer from a process that matches
-it, never from that daemon.
+it, never from that daemon. A daemon the user names by an address is the
+exception: the two MUST agree on an IPC protocol version instead of a
+build, and the call runs with the daemon's own engine and launch
+options.
 
 An editor's bundled binary and the `vlie` executable on `PATH` are
 installed separately and can differ in version, build, or launch flags,
@@ -247,13 +251,16 @@ named pipes on Windows.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-ipc/src/sys/unix.rs,
-  crates/vlie-ipc/src/sys/windows.rs, tests/it/daemon/ends.rs]
+  crates/vlie-ipc/src/sys/windows.rs, tests/it/daemon/ends.rs,
+  crates/vlie-ipc/tests/remote.rs, tests/it/daemon/address.rs]
 
 A daemon MUST accept calls only from processes running as the user who
-started it.
+started it. At a `tcp://` address it listens on by request, where the
+peer's user can't be checked, it MUST instead accept only callers that
+hold its token.
 
 A daemon reads the user's source code and can write files and execute
 scripts, so its IPC channel must enforce per-user ownership and peer

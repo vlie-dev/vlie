@@ -50,6 +50,8 @@ pub(crate) struct Address {
 }
 
 impl LocalAddress for Address {
+    type Stream = Stream;
+
     fn new(name: &str) -> io::Result<Self> {
         let sid = own_sid()?;
         Ok(Self {
@@ -155,6 +157,34 @@ impl Address {
         }
         verify_peer(pid, &self.sid)
     }
+}
+
+/// The address of a pipe a user named. It holds no run directory.
+fn named(pipe: &str) -> io::Result<Address> {
+    Ok(Address {
+        path: pipe.to_owned(),
+        name: String::new(),
+        run_dir: PathBuf::new(),
+        sid: own_sid()?,
+    })
+}
+
+/// Listen on a pipe a user named, for the same user only.
+pub(crate) fn listen_at_pipe(pipe: &str) -> io::Result<Listener> {
+    named(pipe)?.bind()
+}
+
+/// Connect to a pipe a user named, and check that this user serves it.
+pub(crate) async fn connect_to_pipe(pipe: &str) -> Result<Stream, Error> {
+    named(pipe)?.connect().await
+}
+
+pub(crate) async fn listen_at_path(_path: &Path) -> io::Result<Listener> {
+    Err(super::foreign("unix://"))
+}
+
+pub(crate) async fn connect_to_path(_path: &Path) -> Result<Stream, Error> {
+    Err(super::foreign("unix://").into())
 }
 
 fn pipe_busy(error: &io::Error) -> bool {
@@ -301,6 +331,8 @@ pub(crate) struct Listener {
 }
 
 impl LocalListener for Listener {
+    type Stream = Stream;
+
     async fn accept(&self) -> Result<Stream, Error> {
         let pipe = self.pipe.accept().await?;
         pipe.client_process_id()

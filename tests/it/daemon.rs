@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use self::process::{is_running, kill};
 
+mod address;
 mod ends;
 mod management;
 mod mcp;
@@ -70,6 +71,7 @@ impl Home {
             .env_remove("VLIE_DAEMON_ADDRESS")
             .env_remove("VLIE_DAEMON_LOG_LEVEL")
             .env_remove("VLIE_DAEMON_ADDR")
+            .env_remove("VLIE_DAEMON_TOKEN")
             .env_remove("VLIE_DAEMON_IDLE_SECS")
             .env_remove("VLIE_DAEMON_MAX_MEMORY_MB")
             // A loaded machine's own memory pressure must not end a test's
@@ -268,8 +270,7 @@ fn a_killed_daemon_is_replaced() {
 }
 
 /// REQ-0762: each way to do without the daemon starts none, and neither does
-/// a command that has no use for one. An address says that the daemon is
-/// elsewhere, whatever it holds.
+/// a command that has no use for one.
 #[test]
 fn a_run_without_the_daemon_starts_none() {
     let (home, project) = (Home::new(), project());
@@ -280,12 +281,7 @@ fn a_run_without_the_daemon_starts_none() {
     };
     let mut flag = home.vlie();
     flag.arg("--no-daemon");
-    for vlie in [
-        flag,
-        with("VLIE_NO_DAEMON", "1"),
-        with("VLIE_DAEMON_ADDR", "elsewhere:1"),
-        with("VLIE_DAEMON_ADDR", ""),
-    ] {
+    for vlie in [flag, with("VLIE_NO_DAEMON", "1")] {
         assert_checked(&check(vlie, project.path()));
     }
     let version = home.vlie().arg("version").output().unwrap();
