@@ -69,7 +69,7 @@ states:
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Implementation state | **Partially implemented** — 300-project harness, OpenJDK models, sync fingerprinting, and CI workflows are implemented                                 |
 | Owning crate         | `vlie-corpus` (`crates/vlie-corpus/src/check_corpus/*`, `crates/vlie-corpus/src/corpus/toolchains.rs`, `crates/vlie-corpus/src/rusage.rs`, `build.rs`) |
-| CI workflows         | `.github/workflows/{check-corpus,check-corpus-kotlin,check-corpus-mixed,_check-corpus}.yml` (manual `workflow_dispatch` only; never in `ci.yml`)       |
+| CI workflows         | `.github/workflows/corpus.yml` (nightly and manual `workflow_dispatch`; never in `ci.yml`), `platforms.yml`                                            |
 
 ## Scope
 

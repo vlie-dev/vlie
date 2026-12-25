@@ -1,0 +1,79 @@
+# Checks the repository itself: the pull request's title, body and commits, and
+# everything that needs no build of an analysis crate. `ci.yml` calls it.
+name: Repository
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  contribution:
+    name: Contribution policy
+    if: github.event_name == 'pull_request' && github.event.pull_request.user.login != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: python3 tools/check-contribution.py
+
+  # The checks that need no build of an analysis crate, in one job because each
+  # takes seconds. A failed step doesn't hide the ones after it. The code
+  # generator builds in seconds, so the job keeps no cache.
+  static:
+    name: Static checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # The job installs only the tools it runs; without this, `mise run` would
+    # first install every tool `mise.toml` lists.
+    env:
+      MISE_TASK_RUN_AUTO_INSTALL: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - name: Test repository scripts
+        run: python3 tools/test-release-workflow.py
+      - name: Test installers
+        if: ${{ !cancelled() }}
+        run: python3 tools/test-installers.py
+      - name: Check SPDX headers
+        if: ${{ !cancelled() }}
+        run: python3 tools/license-headers.py
+      - name: Check Rust formatting
+        if: ${{ !cancelled() }}
+        run: cargo fmt --all -- --check
+      # Fails when a committed generated file differs from a fresh run, so a
+      # grammar edit can't land without its regeneration (REQ-9462).
+      - name: Check generated code
+        if: ${{ !cancelled() }}
+        run: cargo xtask codegen --check
+      # The same `mise` tasks a contributor runs, at the versions `mise.toml`
+      # pins, so the two can't disagree.
+      - name: Install mise
+        if: ${{ !cancelled() }}
+        uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        with:
+          version: 2026.12.5
+          install: false
+      - name: Install the Markdown tools
+        if: ${{ !cancelled() }}
+        id: markdown-tools
+        run: mise install node npm:markdownlint-cli2 npm:prettier
+      - name: Lint Markdown
+        if: ${{ !cancelled() && steps.markdown-tools.outcome == 'success' }}
+        run: mise run lint-md
+      - name: Check Markdown formatting
+        if: ${{ !cancelled() && steps.markdown-tools.outcome == 'success' }}
+        run: mise run fmt-md-check

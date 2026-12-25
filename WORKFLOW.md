@@ -43,10 +43,13 @@ local build tree to copy.
 
 Pull requests get formatting, codegen, Markdown, SPDX header, and
 contribution checks. A pull request that changes an editor package also
-runs the VS Code and Neovim checks. Merge Queue runs the gate on the
-synthetic merge commit, including applicable dependency, grammar, and
-editor checks. It skips the Rust jobs for a change that no Rust test
-reads. The required check is **CI**, and all of its jobs run on Linux.
+runs the VS Code and thin-client checks, and the Vim or Zed checks if it
+changes theirs. Merge Queue runs the gate on the synthetic merge commit,
+including applicable dependency, grammar, and editor checks. It skips
+the Rust jobs for a change that no Rust test reads. The required check
+is **CI**, and all of its jobs run on Linux. `ci.yml` selects what a
+change can affect and calls one workflow per area: `repository.yml`,
+`rust.yml`, `dependencies.yml`, `grammars.yml`, and `editors.yml`.
 CodeQL code scanning is off: its analyses held the runners the merge
 queue needs. Use `workflow_dispatch` of `ci.yml` for a full main
 verification run before tagging.
@@ -84,9 +87,9 @@ reference workspace memory gate in the release build profile and fuzz
 the extension manifest parser for 30 seconds. Merge Queue runs the
 memory gate for changes to `crates/vlie-bench/`, `Cargo.toml` and
 `rust-toolchain.toml`, and the fuzz run for changes to the extension
-engine and `fuzz/`. A change to `ci.yml` runs both. The job summary
-records the three server RSS checkpoints and the batch peak RSS against
-the budgets in SPC-0830.
+engine and `fuzz/`. A change to `ci.yml` or `rust.yml` runs both. The
+job summary records the three server RSS checkpoints and the batch peak
+RSS against the budgets in SPC-0830.
 
 A push to `main` links to a successful merge group CI run for the exact
 commit when available. CI runs the full gate when the commit needs

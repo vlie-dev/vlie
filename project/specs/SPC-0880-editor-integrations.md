@@ -399,13 +399,14 @@ the nightly run and on manual dispatch.
   their ordinary and installed-client checks, on merge groups for
   changes under `editors/` or `crates/vlie-lsp/`. On pull requests it
   selects both for changes under `editors/` other than Markdown and for
-  changes to `editors.yml` or an `editor-<name>.yml`. On merge groups
-  and Dependabot pull requests, their component-specific filters also
-  select them for shared grammar, specification, tool-pin, and relevant
-  workflow changes. The grammar workflow is selected on merge groups and
-  Dependabot pull requests for changes to `grammars/`, `mise.toml`, or
-  its own or the CI workflow file (`REQ-9988`). The Zed check runs for
-  changes to `editors/zed/`, `grammars/tree-sitter/`,
+  changes to `editors.yml` or an `editor-<name>.yml`, and Vim or Zed for
+  changes to their own directory, their own workflow, or `editors.yml`.
+  On merge groups and Dependabot pull requests, their component-specific
+  filters also select them for shared grammar, specification, tool-pin,
+  and relevant workflow changes. The grammar workflow is selected on
+  merge groups and Dependabot pull requests for changes to `grammars/`,
+  `mise.toml`, or its own or the CI workflow file (`REQ-9988`). The Zed
+  check runs for changes to `editors/zed/`, `grammars/tree-sitter/`,
   `tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and
   `rust-toolchain.toml`, this specification, `SPC-0888`, and
   `.github/workflows/{ci,editors,editor-zed,release}.yml`.

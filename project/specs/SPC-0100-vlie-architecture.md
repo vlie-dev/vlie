@@ -630,8 +630,8 @@ depends on (`gh`, `cargo-watch`, `flamegraph`, `cargo-machete`) track
 `mise.toml`'s `node-version` (`26.14.0`) because those jobs run without
 `mise`; `editor-neovim.yml` pins Neovim 0.11.5 and nvim-lspconfig at
 commit `cb33dea610b7eff240985be9f6fe219920e630ef`; and
-`.github/workflows/ci.yml` downloads `kotlin-stdlib-2.4.20.jar` and its
-sources jar (each verified by SHA-256 checksum) and pins
+`.github/workflows/rust.yml` downloads `kotlin-stdlib-2.4.20.jar` and
+its sources jar (each verified by SHA-256 checksum) and pins
 `java@temurin-27.0.1.1+4` for the JDK 27 `jimage` 1.1 test
 (`REQ-6036, REQ-6037`) and Gradle 5.5.1 with `java@temurin-11.0.33.1+1`
 for the legacy Gradle model test (REQ-8721). Every GitHub Action in
@@ -642,7 +642,7 @@ moves in a dedicated commit alongside any fixes required by the new
 release (or immediately if a pinned release becomes unavailable
 upstream).
 
-The manifest fuzz job in `ci.yml` pins `nightly-2026-12-23` for
+The manifest fuzz job in `rust.yml` pins `nightly-2026-12-23` for
 sanitizer instrumentation alongside the stable toolchain and installs
 `cargo-fuzz` from `mise.toml`.
 

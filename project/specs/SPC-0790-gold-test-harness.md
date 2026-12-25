@@ -171,7 +171,7 @@ its workspace-relative path with `/` separators (`REQ-0518`).
   platform indexes across its fixtures. Nextest starts one process per
   test and sets
   `slow-timeout = { period = "60s", terminate-after = 5 }`. In
-  `.github/workflows/ci.yml`, four workspace test shards and two gold
+  `.github/workflows/rust.yml`, four workspace test shards and two gold
   shards run independently from prebuilt artifacts so a workspace test
   failure cannot hide the gold verdict (`REQ-9446`). The Gradle model
   tests in `vlie-project` run offline on Gradle 5.5.1 with JDK 11 and on
@@ -539,7 +539,8 @@ The edit sequence covers:
   bundled Lombok manifest as a seed, each night, in the manual run
   before a release, and in the merge queue for changes to
   `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
-  `fuzz/` and `ci.yml`. Mutated inputs go in a separate writable corpus.
+  `fuzz/`, `ci.yml` and `rust.yml`. Mutated inputs go in a separate
+  writable corpus.
 
 ## Failure paths
 
