@@ -421,18 +421,18 @@ share one build-then-publish path (`run_sync`):
   with the recorded error while the build files still match the snapshot
   the failed run began with), and otherwise runs a fresh sync returning
   `Synced` or `SyncFailed`. A model template (below) is looked up before
-  the recorded failure and the build. `SyncFailed` and `FailedSyncCached` carry
-  the build files that differ from the model read under the lock, the
-  one a failure leaves in use, none for a first sync. With
-  `SyncCheckMode::AutoSyncIncludingFirst` (used by `vlie check`), a
-  missing model at a Maven or Gradle build descriptor triggers the same
-  lock, model recheck, and failure reuse. A first successful publish
-  returns `FirstSynced`. If the workspace is untrusted, this mode
-  returns `UntrustedUnsynced` with the detected build tool before
-  locking or invoking the tool. `SyncFailed` carries the sync's error
-  text, including the record-write reason of a `FailureUnrecorded` or
-  `RunUnrecorded` failure, so a check that can't cache a failure says
-  why the build runs again.
+  the recorded failure and the build. `SyncFailed` and
+  `FailedSyncCached` carry the build files that differ from the model
+  read under the lock, the one a failure leaves in use, none for a first
+  sync. With `SyncCheckMode::AutoSyncIncludingFirst` (used by
+  `vlie check`), a missing model at a Maven or Gradle build descriptor
+  triggers the same lock, model recheck, and failure reuse. A first
+  successful publish returns `FirstSynced`. If the workspace is
+  untrusted, this mode returns `UntrustedUnsynced` with the detected
+  build tool before locking or invoking the tool. `SyncFailed` carries
+  the sync's error text, including the record-write reason of a
+  `FailureUnrecorded` or `RunUnrecorded` failure, so a check that can't
+  cache a failure says why the build runs again.
 
 ### Model templates shared by sibling worktrees (`sync/fingerprint.rs`, `sync/template.rs`)
 
