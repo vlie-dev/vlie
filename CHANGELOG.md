@@ -210,6 +210,8 @@ Kotlin.
 - On Windows, the installer can't replace `vlied.exe` while the daemon
   runs. Close your editors and run `vlie daemon stop` before you
   upgrade.
+- On Windows, Ctrl+C may not end a command that reads its input from a
+  pipe, such as `vlie fmt --stdin`. End it in Task Manager.
 - Zed downloads the server without checking its checksum, and its sync
   task needs `vlie` on `PATH` and a language server restart afterwards.
 
