@@ -554,6 +554,9 @@ VSIX and the CLI installed from the assembled archive.
 
 - Missing binary: the plugin refuses to start, reports the searched
   locations, and points to the matching `v<version>` release assets.
+- Daemon loss: an established `vlie lsp` bridge restores its editor
+  session and requests supported refreshes. It exits with an error after
+  three failed reconnects within a minute (SPC-0755).
 - Unexpected server exit: `vlie lsp` exits with code `1` within 5
   seconds on stdin EOF or client PID death (`REQ-8794`, `REQ-9959`);
   plugins surface the exit and offer a restart action.

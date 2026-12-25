@@ -81,6 +81,10 @@ any memory-triggered rebuild finish (`SPC-0260`).
 
 ### Logging and client trace pipeline
 
+The LSP bridge logs reconnects to its own stderr and ends work-done
+progress from a lost daemon connection before replaying the editor state
+(SPC-0755).
+
 - **Sessions of one process (`logging.rs::Scope`)**: The daemon serves
   several sessions in one process (`SPC-0755`). Each session has a
   `Scope`, which carries the session's stderr and is the context

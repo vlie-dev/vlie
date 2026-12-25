@@ -147,6 +147,9 @@ underlying protocol-agnostic service API (`SPC-0220`).
   policy (`REQ-9811`): when the LSP specification publishes a newer
   release beyond 3.18.0, record an adoption or deferral decision within
   the next Vlie minor release.
+- **Daemon recovery:** The daemon bridge mirrors the editor session and
+  restores it on daemon loss, including unsaved document text and
+  negotiated position encoding (SPC-0755).
 - **Java and Kotlin parity policy (`REQ-9930`)**: Every LSP feature and
   code action ships with Java and Kotlin behavior and session tests
   unless a language lacks the construct; a missing Kotlin core mechanism

@@ -75,10 +75,11 @@ When the daemon can't be reached or started, or can't start the call,
 `vlie: running without the daemon, which is unavailable: <reason>` on
 stderr and runs the command as `vlied --oneshot`. `--quiet` drops the
 line. It does this only while nothing of the call has run and none of
-its input has been read. A client whose daemon ends during a call
-reports that, names the daemon's log, and exits `2`, or `1` for `lsp`.
-It doesn't repeat the call, because the command may have done part of
-its work.
+its input has been read. A client carrying a non-editor call whose
+daemon ends reports that, names the daemon's log, and exits `2`. It does
+not repeat the call, because the command may have done part of its work.
+An established editor session recovers as described under Language
+server sessions.
 
 ## Upgrade coexistence
 
@@ -296,18 +297,20 @@ served.
 ## Calls
 
 One connection carries one call. The client sends a request whose method
-is `command` or `lsp` and whose payload (`vlie::daemon::Call`) holds the
-path of the engine beside the client, the arguments after the program
-name, the working directory, the whole environment, the umask on Unix,
-whether standard output is a terminal, and whether standard output and
-standard error are the same file. Arguments, paths, and variables
-needn't be Unicode.
+is `command`, `lsp`, or `lsp-reconnect` and whose payload
+(`vlie::daemon::Call`) holds the path of the engine beside the client,
+the arguments after the program name, the working directory, the whole
+environment, the umask on Unix, whether standard output is a terminal,
+and whether standard output and standard error are the same file.
+Arguments, paths, and variables needn't be Unicode.
 
 - **Output.** The daemon sends standard output and standard error as
   stream chunks of at most 64 KiB and the client writes each as it
-  arrives. When the client's two streams are one file, as after `2>&1`,
-  the call writes both into one stream, so its lines keep their order. A
-  client that stops reading stops the call, as a full pipe does.
+  arrives. The LSP bridge buffers complete stdout messages before
+  writing them to its editor. When the client's two streams are one
+  file, as after `2>&1`, the call writes both into one stream, so its
+  lines keep their order. A client that stops reading stops the call, as
+  a full pipe does.
 - **Input.** The client reads its standard input only for `fmt --stdin`,
   `mcp`, and `lsp`, so input that belongs to a surrounding script stays
   there. For any other command it sends the end of the stream at once.
@@ -318,12 +321,13 @@ needn't be Unicode.
   the daemon, and the daemon always reads the connection, so an
   interrupt or a lost client reaches it while the call reads nothing.
 - **End.** The response (`vlie::daemon::Outcome`) is the call's exit
-  code, the signal that ended it, or the reason it never started. Every
-  step of a start that can fail comes before the call's process or
-  thread exists, so the last of these means that nothing ran. The client
-  exits with that code, or ends itself by that signal. The daemon sends
-  the response once the call's output has ended, or has been silent for
-  a second after the call ended, because a process the call left behind
+  code, the signal that ended it, the reason it never started, or a
+  request to reconnect an editor during a daemon drain. Every step of a
+  start that can fail comes before the call's process or thread exists,
+  so an unstarted outcome means that nothing ran. The client exits with
+  that code, or ends itself by that signal. The daemon sends the
+  response once the call's output has ended, or has been silent for a
+  second after the call ended, because a process the call left behind
   can hold the stream open.
 - **Interrupts.** Ctrl+C in the client sends a cancellation, which
   interrupts the call. Its end then reaches the client as any other:
@@ -422,7 +426,42 @@ the same Ctrl+C.
 
 ### Language server sessions
 
-`vlie lsp` copies its standard input and output to the call's streams.
+`vlie lsp` relays complete LSP messages through the call's streams. The
+bridge reads only the JSON-RPC envelope of messages it does not mirror
+and preserves their payload bytes even when nested deeply. It rewrites
+connection-local server request IDs and their responses. The bridge owns
+the editor connection and mirrors the initialize parameters, initialized
+notification, latest trace level, workspace folder changes in editor
+order, latest configuration notification and configuration response, and
+open Java and Kotlin documents with their latest text, language and
+version. Incremental changes use the negotiated position encoding,
+applying each change to the result of the preceding one. Closing a
+document removes its mirror.
+
+When the daemon connection ends after initialization, the bridge answers
+outstanding editor requests with `ContentModified` and discards late
+responses from the old daemon. It cancels outstanding server requests,
+retires dynamic registrations and ends work-done progress from the lost
+connection. It finds or starts a matching daemon under the normal
+startup lock, waiting for a draining daemon to finish its admitted
+finite calls. It replays `initialize` and consumes its response, then
+replays `initialized`, workspace folder changes, configuration, and one
+`didOpen` per open document. Configuration requests for the same items
+can use the mirrored configuration response until the configuration or
+folders change. The bridge holds editor traffic during replay and sends
+diagnostic, semantic token and inlay hint refresh requests for the
+capabilities the editor declares after the replacement processes the
+replay. A normal editor shutdown or exit ends the bridge. Lost editor
+input or the exit of the process named by `initialize.processId` ends
+the bridge with code `1` within five seconds, including while
+connecting, draining or replaying. The bridge logs once when waiting for
+a drain and logs actual reconnect attempts to stderr. It exits `1` after
+three failed reconnects within a rolling minute. A reconnect fails if
+replay fails or the replacement connection is lost within one minute of
+completing replay. A replacement that stays live for a full minute ends
+the recovery. Exhaustion reports the daemon's log path. The replacement
+daemon counts admitted reconnect calls in its status and logs them.
+
 The daemon serves the session itself with `vlie_lsp::serve_scoped`: a
 connection-local protocol state on its transport runtime. Attached
 connections on a canonical root submit handler turns to one workspace
@@ -473,6 +512,7 @@ operating system. Other sessions go on.
 The authenticated local channel accepts a `daemon` request with a typed
 control payload and a single response. The host reports process ID,
 uptime, RSS, decoded stub memo entry count, connected client count,
+admitted editor reconnect count since startup (`reconnects` in JSON),
 workspace sessions, and the path of its log. Each retained command
 session reports its canonical root, kind, whether the session lock is
 held or the session is hibernated, and its last measured file count and
@@ -491,17 +531,20 @@ state. GC sweeps the retained command databases under their session
 locks, flushes pending stub cache writes, clears the process-wide
 decoded stub memo, compacts open stores according to SPC-0175 and purges
 free allocator pages. A stop request ends open-ended LSP, MCP, and watch
-calls and lets admitted finite calls finish. During the drain the
-listener continues accepting, answering administration requests and
-refusing new analysis calls with an unstarted outcome. If a connection
-closes before the first progress message, the client treats the call as
-unstarted and uses the standalone path. After calls drain, the daemon
-flushes the stub cache while continuing to accept clients and closes the
-listener under the startup lock when no calls remain. Foreground start
-binds under the startup lock and keeps the engine attached with
-diagnostic logs on stderr. Terminal interrupts request the same graceful
-shutdown. GC attempts every open store, purges free memory, and reports
-any maintenance failures.
+calls and lets admitted finite calls finish. An established LSP bridge
+receives a reconnect outcome from the drain and recovers its editor
+session. During the drain the listener continues accepting, answering
+administration requests and refusing new analysis calls with an
+unstarted outcome. It asks a reconnecting editor to wait for the drain
+using a reconnect outcome. If a connection closes before the first
+progress message, the client treats the call as unstarted and uses the
+standalone path. After calls drain, the daemon flushes the stub cache
+while continuing to accept clients and closes the listener under the
+startup lock when no calls remain. Foreground start binds under the
+startup lock and keeps the engine attached with diagnostic logs on
+stderr. Terminal interrupts request the same graceful shutdown. GC
+attempts every open store, purges free memory, and reports any
+maintenance failures.
 
 `vlie daemon logs` reads the log itself and starts no daemon. It takes
 the path from a running daemon, as the operating system spells it, and

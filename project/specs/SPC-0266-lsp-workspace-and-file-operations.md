@@ -57,6 +57,9 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Workspace folders (`REQ-9862`)
 
+The daemon bridge restores folder changes in editor order and mirrors
+configuration across a daemon restart (SPC-0755).
+
 - Initial workspace folders come from `initialize` (`workspaceFolders`,
   falling back to `rootUri`).
 - `workspace/didChangeWorkspaceFolders` updates `ServerState::roots`,

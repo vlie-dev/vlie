@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 use crate::daemon::{Home, LOG_FILTER};
 
+mod recovery;
+
 /// The `file:` URI of absolute `path`, with every byte a URI path can't
 /// carry percent-escaped. A Unix path is escaped byte for byte; on Windows the
 /// separator becomes `/`.
@@ -112,10 +114,19 @@ impl Server {
     /// Initialize a session on a one-file workspace, with `process_id` as
     /// the client's process, and start its indexing.
     pub(crate) fn initialize(&mut self, workspace: &std::path::Path, process_id: &Value) {
+        self.initialize_with_capabilities(workspace, process_id, &json!({}));
+    }
+
+    fn initialize_with_capabilities(
+        &mut self,
+        workspace: &std::path::Path,
+        process_id: &Value,
+        capabilities: &Value,
+    ) {
         let root = file_uri(workspace);
         self.send(&json!({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"processId": process_id, "rootUri": root, "capabilities": {}, "trace": "messages"}
+            "params": {"processId": process_id, "rootUri": root, "capabilities": capabilities, "trace": "messages"}
         }));
         let deadline = Instant::now() + Duration::from_secs(60);
         loop {
@@ -161,6 +172,14 @@ impl Server {
 /// lines, a blank line and the JSON body the length counts; any other byte
 /// is an error, so reading to the end accounts for every byte of the input.
 fn read_message(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
+    read_message_body(reader)?
+        .map(|body| {
+            serde_json::from_slice(&body).map_err(|e| format!("a body that isn't JSON: {e}"))
+        })
+        .transpose()
+}
+
+fn read_message_body(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, String> {
     let mut length = None;
     let mut first = true;
     loop {
@@ -195,9 +214,7 @@ fn read_message(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
     reader
         .read_exact(&mut body)
         .map_err(|e| format!("a body shorter than its length {length}: {e}"))?;
-    serde_json::from_slice(&body)
-        .map(Some)
-        .map_err(|e| format!("a body that isn't JSON: {e}"))
+    Ok(Some(body))
 }
 
 /// Wait up to `bound` for `child` to exit, killing it and failing with
@@ -873,43 +890,6 @@ fn an_invalid_stack_size_is_reported_to_the_client() {
             let stderr = String::from_utf8_lossy(&output.stderr);
             assert_eq!(stderr.matches("VLIE_STACK_SIZE").count(), 1, "{stderr}");
         }
-    });
-}
-
-#[test]
-fn daemon_management_reports_and_stops_open_lsp() {
-    let home = Home::new();
-    let root = workspace();
-    let mut server = Server::start(&|| home.vlie());
-    server.initialize(root.path(), &Value::Null);
-    let status = home
-        .vlie()
-        .args(["daemon", "status", "--format", "json"])
-        .output()
-        .unwrap();
-    assert!(status.status.success());
-    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-    let root = root.path().canonicalize().unwrap().display().to_string();
-    assert!(
-        status["sessions"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|session| session["kind"] == "lsp" && session["root"] == root)
-    );
-    let pid = home.only_daemon();
-    assert!(
-        home.vlie()
-            .args(["daemon", "stop"])
-            .status()
-            .unwrap()
-            .success()
-    );
-    crate::daemon::eventually("editor daemon stops", || {
-        !crate::daemon::process::is_running(pid)
-    });
-    crate::daemon::eventually("editor client stops", || {
-        server.child.try_wait().unwrap().is_some()
     });
 }
 

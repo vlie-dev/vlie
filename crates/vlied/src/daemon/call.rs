@@ -126,8 +126,20 @@ pub(super) async fn answer(channel: Channel, host: &DaemonHost) {
         }
         return;
     }
+    let Some(method) = Method::from_name(&method) else {
+        let outcome = Outcome::Unstarted(StartError::UnknownMethod.to_string());
+        if let Ok(payload) = vlie::daemon::to_payload(&outcome) {
+            drop(sender.send(&Message::Response { id, payload }).await);
+        }
+        return;
+    };
+    let reconnect = method == Method::LspReconnect;
     if *host.stopping.borrow() {
-        let outcome = Outcome::Unstarted("the daemon is stopping".into());
+        let outcome = if reconnect {
+            Outcome::ReconnectLsp
+        } else {
+            Outcome::Unstarted("the daemon is stopping".into())
+        };
         if let Ok(payload) = vlie::daemon::to_payload(&outcome) {
             drop(sender.send(&Message::Response { id, payload }).await);
         }
@@ -135,19 +147,27 @@ pub(super) async fn answer(channel: Channel, host: &DaemonHost) {
     }
     let (messages, outbox) = mpsc::channel(OUTBOX);
     let writer = tokio::spawn(send_all(sender, outbox));
-    let outcome = match start(&method, &payload, host) {
+    let outcome = match start(method, &payload, host) {
         Ok((running, open_ended)) => {
-            running.body.log_start(&method);
+            running.body.log_start(if method.is_lsp() {
+                Method::Lsp.name()
+            } else {
+                method.name()
+            });
+            if reconnect {
+                host.record_reconnect();
+                tracing::info!(target: DAEMON_TARGET, "language server reconnected");
+            }
             // The client reads its input from here on, so nothing after this
             // may answer that the call never started.
             if let Ok(credit) = input_credit(INPUT_WINDOW) {
                 drop(messages.send(credit).await);
             }
             let stop = open_ended.then(|| host.stopping.subscribe());
-            conduct(running, receiver, id, &messages, stop).await
+            conduct(running, receiver, id, &messages, stop, method).await
         }
         Err(reason) => {
-            tracing::warn!(target: DAEMON_TARGET, "a {method} call didn't start: {reason}");
+            tracing::warn!(target: DAEMON_TARGET, "a {} call didn't start: {reason}", method.name());
             Outcome::Unstarted(reason.to_string())
         }
     };
@@ -170,8 +190,7 @@ enum StartError {
     Io(#[from] std::io::Error),
 }
 
-fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bool), StartError> {
-    let method = Method::from_name(method).ok_or(StartError::UnknownMethod)?;
+fn start(method: Method, payload: &[u8], host: &DaemonHost) -> Result<(Running, bool), StartError> {
     let call: Call = vlie::daemon::from_payload(payload)?;
     let (open_ended_command, verbose) = {
         use clap::Parser as _;
@@ -190,9 +209,9 @@ fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bo
             )
         })
     };
-    let open_ended = method == Method::Lsp || open_ended_command;
+    let open_ended = method.is_lsp() || open_ended_command;
     let running = match method {
-        Method::Lsp if !verbose && host.matches(&call) => {
+        Method::Lsp | Method::LspReconnect if !verbose && host.matches(&call) => {
             Session::start(host.log_notice(), host.lsp_roots())?
         }
         Method::Command if host.matches(&call) => {
@@ -201,7 +220,9 @@ fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bo
                 None => Worker::start(&call, host.log.as_deref())?,
             }
         }
-        Method::Lsp | Method::Command => Worker::start(&call, host.log.as_deref())?,
+        Method::Lsp | Method::LspReconnect | Method::Command => {
+            Worker::start(&call, host.log.as_deref())?
+        }
     };
     Ok((running, open_ended))
 }
@@ -213,6 +234,7 @@ async fn conduct(
     id: u64,
     messages: &mpsc::Sender<Message>,
     mut stop: Option<watch::Receiver<bool>>,
+    method: Method,
 ) -> Outcome {
     let Running {
         mut body,
@@ -230,6 +252,7 @@ async fn conduct(
 
     let mut connected = true;
     let mut kill_at = None;
+    let mut draining = false;
     let outcome = loop {
         tokio::select! {
             message = client.receive(), if connected => {
@@ -255,6 +278,7 @@ async fn conduct(
             }
             () = wait_for_stop(&mut stop), if stop.is_some() => {
                 stop = None;
+                draining = true;
                 body.interrupt();
                 kill_at = Some(Instant::now() + END_PATIENCE);
             }
@@ -268,7 +292,11 @@ async fn conduct(
     feeder.abort();
     ended.send_replace(true);
     while pumps.join_next().await.is_some() {}
-    outcome
+    if draining && method.is_lsp() {
+        Outcome::ReconnectLsp
+    } else {
+        outcome
+    }
 }
 
 async fn wait_for_stop(stop: &mut Option<watch::Receiver<bool>>) {

@@ -198,8 +198,11 @@ attached, and `-v` raises the foreground daemon's default log level),
 `vlie daemon list` to list retained and open editor workspaces,
 `vlie daemon evict <path>` to release one, `vlie daemon gc` to reclaim
 cached memory, and `vlie daemon stop` to shut down after finite calls
-finish and editor, MCP and watch sessions end. Inspection never starts a
-daemon.
+finish and editor, MCP and watch sessions end. An open `vlie lsp` bridge
+reconnects after a daemon crash or stop, restores unsaved buffers and
+refreshes editor results. It exits with an error after three failed
+reconnects within a minute. Status counts admitted editor reconnects.
+Inspection never starts a daemon.
 
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it

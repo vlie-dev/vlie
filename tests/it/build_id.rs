@@ -26,7 +26,7 @@ fn scratch_package() -> tempfile::TempDir {
     .unwrap();
     std::fs::write(
         dir.path().join("src/main.rs"),
-        "fn main() { print!(\"{}\", env!(\"VLIE_BUILD_ID\")); }\n",
+        "fn main() { print!(\"{}\\n{}\", env!(\"VLIE_BUILD_ID\"), env!(\"VLIE_BUILD_COMMIT\")); }\n",
     )
     .unwrap();
     dir
@@ -59,7 +59,7 @@ fn cargo_run(dir: &Path, commit: Option<&str>) -> Output {
     command.output().expect("cargo runs")
 }
 
-fn built_id(dir: &Path, commit: Option<&str>) -> String {
+fn built_identity(dir: &Path, commit: Option<&str>) -> String {
     let output = cargo_run(dir, commit);
     assert!(output.status.success(), "{output:?}");
     String::from_utf8(output.stdout).unwrap()
@@ -89,9 +89,13 @@ fn debug_id(commit: &str) -> String {
     format!("1.2.3+{commit}.debug.store{STORE_FORMAT_VERSION}")
 }
 
+fn expected_identity(commit: &str) -> String {
+    format!("{}\n{commit}", debug_id(commit))
+}
+
 fn assert_names_head(dir: &Path) {
     let head = git(dir, &["rev-parse", "HEAD"]);
-    assert_eq!(built_id(dir, None), debug_id(&head));
+    assert_eq!(built_identity(dir, None), expected_identity(&head));
 }
 
 /// With reflogs off, a commit moves only the branch's ref, loose or packed.
@@ -104,11 +108,26 @@ fn an_incremental_build_follows_a_commit_without_reflogs() {
         dir.path(),
         &["commit", "--quiet", "--allow-empty", "-m", "1"],
     );
+    let first = git(dir.path(), &["rev-parse", "HEAD"]);
     assert_names_head(dir.path());
 
     git(
         dir.path(),
         &["commit", "--quiet", "--allow-empty", "-m", "2"],
+    );
+    // Test binaries can run after a checkout has moved. The original executable
+    // must still report the revision captured by its build script.
+    let executable = dir
+        .path()
+        .join("target/debug")
+        .join(format!("scratch{}", std::env::consts::EXE_SUFFIX));
+    let output = isolated(executable.as_os_str(), dir.path())
+        .output()
+        .expect("scratch runs");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        expected_identity(&first)
     );
     assert_names_head(dir.path());
 
@@ -133,9 +152,14 @@ fn a_source_tree_without_git_states_its_revision() {
     let stderr = String::from_utf8_lossy(&refused.stderr);
     assert!(stderr.contains("set VLIE_BUILD_COMMIT"), "{stderr}");
 
-    let one = built_id(dir.path(), Some("one"));
-    assert_eq!(one, debug_id("one"));
-    assert_ne!(built_id(dir.path(), Some("two")), one);
+    assert_eq!(
+        built_identity(dir.path(), Some("one")),
+        expected_identity("one")
+    );
+    assert_eq!(
+        built_identity(dir.path(), Some("two")),
+        expected_identity("two")
+    );
 }
 
 /// The test build switches both format identity and build identity without
@@ -150,7 +174,7 @@ fn a_test_upgrade_build_has_a_different_store_format() {
 }"#,
     )
     .unwrap();
-    let ordinary = built_id(dir.path(), Some("revision"));
+    let ordinary = built_identity(dir.path(), Some("revision"));
     assert_eq!(ordinary, format!("{} false", debug_id("revision")));
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let upgraded = isolated(&cargo, dir.path())
@@ -165,5 +189,5 @@ fn a_test_upgrade_build_has_a_different_store_format() {
         String::from_utf8(upgraded.stdout).unwrap(),
         "1.2.3+revision.debug.store4294967295 true"
     );
-    assert_eq!(built_id(dir.path(), Some("revision")), ordinary);
+    assert_eq!(built_identity(dir.path(), Some("revision")), ordinary);
 }

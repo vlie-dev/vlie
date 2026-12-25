@@ -175,7 +175,9 @@ flowchart LR
   `Cause::DocumentPoisoned` (a document change that didn't finish,
   `REQ-9942`), `Refresh` coalesces causes over a 50 ms window and sends
   `workspace/diagnostic/refresh` if `mode == Mode::Pull` and the client
-  declares `workspace.diagnostics.refreshSupport`.
+  declares `workspace.diagnostics.refreshSupport`. The daemon bridge
+  also requests a diagnostic refresh from a supporting editor after
+  restoring its session on daemon loss (SPC-0755).
 
 ### Push mode, open, and save hooks
 

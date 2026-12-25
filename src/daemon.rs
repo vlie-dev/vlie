@@ -46,6 +46,8 @@ pub enum Method {
     Command,
     /// One language server session over the call's standard streams.
     Lsp,
+    /// A replacement language server connection after daemon loss.
+    LspReconnect,
 }
 
 impl Method {
@@ -55,13 +57,20 @@ impl Method {
         match self {
             Method::Command => "command",
             Method::Lsp => "lsp",
+            Method::LspReconnect => "lsp-reconnect",
         }
+    }
+
+    /// Whether this call carries a language server session.
+    #[must_use]
+    pub fn is_lsp(self) -> bool {
+        matches!(self, Self::Lsp | Self::LspReconnect)
     }
 
     /// The method `name` names, if this build knows one.
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
-        [Method::Command, Method::Lsp]
+        [Method::Command, Method::Lsp, Method::LspReconnect]
             .into_iter()
             .find(|method| method.name() == name)
     }
@@ -137,6 +146,8 @@ pub struct Status {
     /// The daemon's log file, or `None` for a foreground daemon, which logs
     /// to its standard error.
     pub log: Option<OsString>,
+    /// Number of reconnecting editor calls admitted by this daemon.
+    pub reconnects: usize,
 }
 
 /// The daemon's reply to an administration request.
@@ -186,6 +197,8 @@ pub enum Outcome {
     /// It never started, for this reason, so nothing ran and none of its input
     /// was asked for.
     Unstarted(String),
+    /// The daemon is draining an open language server session.
+    ReconnectLsp,
 }
 
 /// Encodes a request or response payload.
@@ -508,12 +521,14 @@ mod tests {
             sessions: Vec::new(),
             connected_clients: 0,
             log: Some(log.clone()),
+            reconnects: 1,
         });
         let payload = to_payload(&status).unwrap();
         let ControlReply::Status(read) = from_payload(&payload).unwrap() else {
             panic!("another reply");
         };
         assert_eq!(read.log, Some(log));
+        assert_eq!(read.reconnects, 1);
     }
 
     #[test]

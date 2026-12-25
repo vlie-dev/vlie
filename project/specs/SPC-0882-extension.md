@@ -172,11 +172,12 @@ actionable per-candidate diagnostics (REQ-0902, REQ-0927).
 - **Crash handling:** The client's `closed` handler (`src/messages.ts`)
   returns `CloseAction.DoNotRestart` and reports an unexpected exit once
   with **Restart** and **Show Output** actions; the extension never
-  auto-restarts a crashed server (REQ-0928). `vscode-languageclient`'s
-  default handler auto-restarts up to four times in three minutes,
-  hiding deterministic crashes behind a restart loop, so
-  `CloseAction.DoNotRestart` surfaces an honest error once with a manual
-  **Restart** action.
+  auto-restarts a crashed server (REQ-0928). The `vlie lsp` bridge
+  recovers daemon loss within the existing editor connection (SPC-0755).
+  `vscode-languageclient`'s default handler auto-restarts up to four
+  times in three minutes, hiding deterministic crashes behind a restart
+  loop, so `CloseAction.DoNotRestart` surfaces an honest error once with
+  a manual **Restart** action.
 
 ### Languages and grammars
 

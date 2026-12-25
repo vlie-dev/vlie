@@ -35,23 +35,6 @@ fn build_id() -> String {
     line.to_owned()
 }
 
-/// The commit of the checkout under test.
-fn commit() -> String {
-    if let Ok(commit) = std::env::var("VLIE_BUILD_COMMIT") {
-        return commit;
-    }
-    let output = Command::new("git")
-        .args(["rev-parse", "HEAD"])
-        .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../.."))
-        .output()
-        .expect("git runs");
-    assert!(output.status.success(), "{output:?}");
-    String::from_utf8(output.stdout)
-        .expect("a UTF-8 commit")
-        .trim()
-        .to_owned()
-}
-
 #[test]
 fn build_id_names_the_version_commit_profile_and_store_format() {
     let path = vlied_path();
@@ -64,7 +47,7 @@ fn build_id_names_the_version_commit_profile_and_store_format() {
         format!(
             "{}+{}.{}.store{}",
             env!("CARGO_PKG_VERSION"),
-            commit(),
+            vlie::BUILD_COMMIT,
             profile.to_string_lossy(),
             vlie_store::STORE_FORMAT_VERSION
         )
