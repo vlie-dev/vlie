@@ -189,6 +189,7 @@ jobs:
       contents: read
       actions: read
       attestations: read
+      issues: read
     uses: ./.github/workflows/release-verify.yml
     with:
       version: ${{ needs.meta.outputs.version }}
