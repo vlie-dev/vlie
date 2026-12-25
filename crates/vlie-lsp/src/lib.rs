@@ -13,6 +13,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Every advertised initialization option is consumed by the initialization handler. | configuration, project-model or command-line parsing | REQ-3681 | `server::tests::initialization_options_match_the_handler` |
 //! | A descriptorless platform fault is announced once until it clears. | a pure data structure or algorithm | REQ-7514 | `delivery::tests::missing_platform_notice_is_delivered_once_until_the_fault_clears` |
 //! | A slow parse in warm-up or declaration hashing stays capped on a subsequent pull. | incremental recomputation | REQ-8742 | `delivery::tests::pull_after_slow_warm_keeps_syntax_cap` |
 //! | A shutdown flush waits for pending membership discovery before taking its snapshot. | concurrency or cancellation | REQ-9895 | `executor::reruns::tests::a_shutdown_flush_waits_for_membership_discovery` |

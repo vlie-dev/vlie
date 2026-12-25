@@ -374,8 +374,13 @@ and `uriSchemes` as `vlie-lib`. The daemon and oneshot server use the
 same initialization handler. The editor protocol is independent of the
 IPC handshake (SPC-0755).
 
-The server also reads `initializationOptions.trusted`. `true` grants
-editor trust to workspace folders, `false` refuses build sync and
+The initialization option registry in `protocol/initialization.rs`
+provides both the advertised keys and the parser used by `initialize`.
+Unknown keys and malformed values are ignored individually. `jobs`
+accepts a nonnegative integer representable as `usize` and takes
+precedence over the other analysis worker settings. `telemetry` is a
+boolean, defaulting to `false`. `trusted` accepts a boolean. `true`
+grants editor trust to workspace folders, `false` refuses build sync and
 workspace extension evaluation, and omission uses the per-user list in
 SPC-0160 (REQ-0756, REQ-0792).
 

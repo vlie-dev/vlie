@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 
 use crate::debug::{ItemTreeRequest, MetricsRequest, SyntaxTreeRequest};
 
+pub(crate) mod initialization;
+
 /// The methods of every custom request the server answers, as the
 /// `initialize` result lists them (REQ-9958).
 pub const CUSTOM_REQUESTS: [&str; 4] = [
@@ -27,7 +29,7 @@ pub fn experimental() -> Value {
         "requests": CUSTOM_REQUESTS,
         "commands": crate::commands::options().commands,
         "settings": crate::workspace::SETTINGS.map(|setting| format!("vlie.{}", setting.key)),
-        "initializationOptions": crate::server::INITIALIZATION_OPTIONS,
+        "initializationOptions": initialization::keys(),
         "uriSchemes": [crate::uri::LIBRARY_SCHEME],
         "notifications": [crate::sync::SyncStatusNotification::METHOD.as_str()],
     }})

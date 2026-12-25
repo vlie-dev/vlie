@@ -879,12 +879,15 @@ and `daemon_state` (`"none"`, `"local"`, `"remote"`, or `"unknown"`).
 The client queries the sibling's build identity, protocol and features
 with `vlied --editor-protocol`, which returns before starting the
 analysis runtime. A missing or mismatched sibling, or a failed probe,
-yields null for both editor fields. `local` indicates a successful local
-build-ID and IPC handshake, `none` indicates no listening daemon,
-`remote` indicates `VLIE_DAEMON_ADDR` is set, and `unknown` indicates
-the local daemon state cannot be determined. The inspection starts no
-daemon and does not contact a remote daemon. The client answers the text
-version without an engine.
+yields null for both editor fields. The probe must report the same build
+identity as the client, matching positive 32-bit unsigned integer
+protocol versions, and all six feature lists as arrays of nonempty
+strings. `local` indicates a successful local build-ID and IPC
+handshake, `none` indicates no listening daemon, `remote` indicates
+`VLIE_DAEMON_ADDR` is set, and `unknown` indicates the local daemon
+state cannot be determined. The inspection starts no daemon and does not
+contact a remote daemon. The client answers the text version without an
+engine.
 
 ### Hidden `vlie bench workspace`
 

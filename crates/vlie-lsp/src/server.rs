@@ -226,13 +226,6 @@ pub struct ServerState {
     _log: crate::logging::Attached,
 }
 
-/// Keys accepted in the editor initialization options.
-pub(crate) const INITIALIZATION_OPTIONS: [&str; 3] =
-    [JOBS_OPTION, TELEMETRY_OPTION, TRUSTED_OPTION];
-const JOBS_OPTION: &str = "jobs";
-const TELEMETRY_OPTION: &str = "telemetry";
-const TRUSTED_OPTION: &str = "trusted";
-
 impl ServerState {
     /// A server that talks to the editor through `client`.
     pub fn new(client: Client) -> Self {
@@ -462,36 +455,18 @@ impl ServerState {
                 .collect();
         }
         self.delivery.configure(self.client.filter(), self.encoding);
-        self.requested_jobs = params
-            .initialization_options
-            .as_ref()
-            .and_then(|options| options.get(JOBS_OPTION))
-            .and_then(serde_json::Value::as_u64)
-            .and_then(|jobs| usize::try_from(jobs).ok());
+        let options =
+            crate::protocol::initialization::Options::read(params.initialization_options.as_ref());
+        self.requested_jobs = options.jobs;
+        self.client_trust = options.trust;
         let jobs = self.analysis_jobs();
         let threads = crate::executor::start_analysis_runtime(jobs).map_err(|e| {
             async_lsp::ResponseError::new(async_lsp::ErrorCode::INTERNAL_ERROR, e.to_string())
         })?;
         tracing::info!(threads, "analysis runtime started");
-        let telemetry = params
-            .initialization_options
-            .as_ref()
-            .and_then(|options| options.get(TELEMETRY_OPTION))
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        self.client_trust = match params
-            .initialization_options
-            .as_ref()
-            .and_then(|options| options.get(TRUSTED_OPTION))
-            .and_then(serde_json::Value::as_bool)
-        {
-            Some(true) => vlie_project::TrustPolicy::ClientTrusted,
-            Some(false) => vlie_project::TrustPolicy::ClientUntrusted,
-            None => vlie_project::TrustPolicy::UserList,
-        };
         let progress = self.client.filter().negotiated().work_done_progress;
         self.window
-            .configure(params.trace.as_ref(), telemetry, progress);
+            .configure(params.trace.as_ref(), options.telemetry, progress);
 
         let mut capabilities = ServerCapabilities {
             position_encoding: Some(self.encoding.kind()),

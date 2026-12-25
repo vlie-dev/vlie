@@ -140,7 +140,8 @@ its revision.
 
 `vlie version --json` reports the client's build identity, its sibling's
 editor protocol and feature lists, and whether a local daemon is running
-or a remote daemon address is configured. It starts no daemon. The LSP
+or a remote daemon address is configured. It starts no daemon. A failed
+sibling inspection gives null protocol and feature fields. The LSP
 `initialize` response advertises the server's editor protocol and custom
 features, including when a remote daemon serves the session.
 

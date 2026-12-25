@@ -12,7 +12,6 @@ states:
     REQ-9988,
     REQ-9972,
     REQ-9967,
-    REQ-9968,
     REQ-3681,
     REQ-6063,
     REQ-6064,
@@ -345,15 +344,16 @@ the nightly run and on manual dispatch.
 
 - Every plugin carries the full SemVer identity of the server release it
   ships (`REQ-9965`), verified against `serverInfo.version` and
-  `vlie version`. The server also exposes the Vlie client protocol under
-  `capabilities.experimental.vlie.protocol` (currently 1). Compatibility
-  is defined by the plugin's inclusive `minProtocol` and `maxProtocol`
-  range (REQ-9968). Features are identified by the advertised
-  `requests`, `notifications`, `commands`, `settings`,
-  `initializationOptions`, and `uriSchemes` lists. `vlie version --json`
-  provides the local sibling's protocol, feature lists and daemon state
-  before launch. A remote server's `initialize` result determines its
-  protocol (SPC-0750, REQ-3681).
+  `vlie version`.
+- The server exposes the Vlie client protocol under
+  `capabilities.experimental.vlie.protocol` (currently 1). Features are
+  identified by the advertised `requests`, `notifications`, `commands`,
+  `settings`, `initializationOptions`, and `uriSchemes` lists.
+  `vlie version --json` provides the local sibling's protocol, feature
+  lists and daemon state before launch. A remote server's `initialize`
+  result determines its protocol (SPC-0750, REQ-3681). The requirements
+  define the inclusive client compatibility range and feature gating
+  (REQ-9968).
 - The VS Code and coc.nvim clients warn once when an unbundled server's
   major or minor version differs. The Zed extension cannot run a binary,
   so it cannot check a binary on `PATH` or verify a downloaded archive's

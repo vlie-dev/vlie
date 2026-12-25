@@ -14,6 +14,7 @@ revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/conformance.rs,
   crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/window.rs, tests/it/engine.rs,
   tests/it/daemon/management.rs, tests/it/lsp_process.rs,
   tools/test-editor-protocol.py]
@@ -24,9 +25,11 @@ initialization options and URI schemes in
 `capabilities.experimental.vlie`. The same contract MUST hold in daemon
 and oneshot sessions. `vlie version --json` MUST report the sibling
 engine's editor protocol, feature lists, and local daemon state without
-starting a daemon. An unavailable or mismatched sibling MUST report null
-for both editor fields. A remote daemon configuration MUST be reported
-without contacting the remote server.
+starting a daemon. An unavailable or mismatched sibling or a failed
+probe MUST report null for both editor fields. A successful probe MUST
+include all six feature lists as arrays of nonempty strings and matching
+positive integer protocol versions. A remote daemon configuration MUST
+be reported without contacting the remote server.
 
 ## REQ-6063
 
@@ -207,8 +210,6 @@ checksum breaks installation on that platform.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/conformance.rs,
-  crates/vlie-lsp/tests/it/session.rs, tests/it/engine.rs]
 
 An editor plugin MUST declare an inclusive `minProtocol` through
 `maxProtocol` range of supported Vlie client protocol versions. A server

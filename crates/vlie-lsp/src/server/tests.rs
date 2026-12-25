@@ -20,6 +20,74 @@ fn open(state: &mut ServerState, path: &Path, text: &str) {
     });
 }
 
+/// REQ-3681: each advertised option is applied by the initialization handler.
+#[tokio::test]
+async fn initialization_options_match_the_handler() {
+    use serde_json::json;
+    use vlie_project::TrustPolicy;
+
+    let root = tempfile::tempdir().unwrap();
+    for (input, jobs, telemetry, trust) in [
+        (json!({}), None, false, TrustPolicy::UserList),
+        (
+            json!({"jobs": 3, "telemetry": true, "trusted": true}),
+            Some(3),
+            true,
+            TrustPolicy::ClientTrusted,
+        ),
+        (
+            json!({"jobs": 1, "telemetry": false, "trusted": false}),
+            Some(1),
+            false,
+            TrustPolicy::ClientUntrusted,
+        ),
+        (
+            json!({"jobs": "invalid", "telemetry": 1, "trusted": "true", "unknown": true}),
+            None,
+            false,
+            TrustPolicy::UserList,
+        ),
+        (
+            json!({"jobs": -1, "telemetry": true, "trusted": false}),
+            None,
+            true,
+            TrustPolicy::ClientUntrusted,
+        ),
+        (json!({"jobs": 0}), Some(0), false, TrustPolicy::UserList),
+        (json!(null), None, false, TrustPolicy::UserList),
+    ] {
+        let params: InitializeParams = serde_json::from_value(json!({
+            "processId": null, "rootUri": null, "capabilities": {},
+            "initializationOptions": input,
+        }))
+        .unwrap();
+        let mut state = ServerState::for_test();
+        state.set_trust_config_dir(Some(root.path().join("config")));
+        let result = state.initialize(&params).unwrap();
+        let experimental = result.capabilities.experimental.unwrap();
+        assert_eq!(
+            experimental["vlie"]["initializationOptions"],
+            json!(["jobs", "telemetry", "trusted"])
+        );
+        assert_eq!(state.requested_jobs, jobs);
+        if let Some(jobs) = jobs {
+            let expected = if jobs == 0 {
+                vlie_analysis::Jobs::auto()
+            } else {
+                vlie_analysis::Jobs::pool(jobs)
+            };
+            assert_eq!(state.analysis_jobs(), expected);
+            assert_eq!(crate::delivery::analysis_jobs(&state), expected);
+        }
+        assert_eq!(state.window.telemetry_enabled(), telemetry);
+        assert_eq!(state.client_trust, trust);
+        assert_eq!(
+            state.is_folder_trusted(root.path()),
+            trust == TrustPolicy::ClientTrusted
+        );
+    }
+}
+
 /// REQ-9817: a reload gives the files new ids, so it counts as an
 /// internal change, and it forgets the declaration hashes kept under
 /// the old ids.

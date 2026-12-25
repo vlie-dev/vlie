@@ -10,7 +10,7 @@ use vlie::handoff::Handoff;
 
 use crate::BUILD_ID;
 use crate::daemon::SERVE_ARG;
-use crate::streams::report;
+use crate::streams::{emit, report};
 
 /// The engine's own line when it is started without a command to run.
 const USAGE: &str = "usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground | vlied --build-id | vlied --editor-protocol";
@@ -19,6 +19,19 @@ const USAGE: &str = "usage: vlied --oneshot <command> ... | vlied --background |
 pub(crate) fn refuse() -> i32 {
     report(format_args!("{USAGE}"));
     2
+}
+
+/// Report the editor wire contract and build identity before starting the engine.
+pub(crate) fn report_editor_protocol() -> i32 {
+    let identity = serde_json::json!({
+        "build_id": BUILD_ID,
+        "editor_protocol": vlie_lsp::protocol::EDITOR_PROTOCOL,
+        "editor_features": vlie_lsp::protocol::experimental()["vlie"],
+    });
+    match emit(format_args!("{identity}\n")) {
+        Ok(()) => 0,
+        Err(code) => code,
+    }
 }
 
 /// What the engine was started to do.
