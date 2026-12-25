@@ -212,8 +212,17 @@ pub fn bootstrap_workspace<D: Db>(
     vfs: &mut Vfs,
     workspace_root: &Path,
 ) -> BootstrapReport {
+    let span = tracing::debug_span!(
+        "bootstrap_workspace",
+        stage = "workspace_bootstrap",
+        root = %workspace_root.display(),
+        file_count = tracing::field::Empty,
+    );
+    let _entered = span.enter();
     let scan = scan_workspace(workspace_root, &vfs.disk_reader());
-    apply_workspace_scan(db, vfs, scan)
+    let report = apply_workspace_scan(db, vfs, scan);
+    span.record("file_count", report.files_indexed.len());
+    report
 }
 
 /// One additional compilation view of a physical source file (ADR-0437).
@@ -368,6 +377,13 @@ impl DiscoveredWorkspace {
     /// with its source root's encoding, calling `on_file` after each one.
     pub fn read(self, reader: &vlie_vfs::DiskReader, mut on_file: impl FnMut()) -> WorkspaceScan {
         let DiscoveredWorkspace { mut scan, files } = self;
+        let span = tracing::debug_span!(
+            "read_workspace",
+            stage = "workspace_bootstrap",
+            root = %scan.workspace_root.display(),
+            file_count = tracing::field::Empty,
+        );
+        let _entered = span.enter();
         let mut reader = reader.clone();
         reader.set_source_encodings(scan.encodings.iter().cloned());
         scan.discovered = files
@@ -378,6 +394,7 @@ impl DiscoveredWorkspace {
                 (path, language, read)
             })
             .collect();
+        span.record("file_count", scan.discovered.len());
         scan
     }
 }
@@ -398,6 +415,13 @@ pub(crate) fn discover_workspace_with_snapshot(
     reader: &vlie_vfs::DiskReader,
     snapshot: Option<&vlie_vfs::ScanSnapshot>,
 ) -> DiscoveredWorkspace {
+    let span = tracing::debug_span!(
+        "discover_workspace",
+        stage = "workspace_bootstrap",
+        root = %workspace_root.display(),
+        file_count = tracing::field::Empty,
+    );
+    let _entered = span.enter();
     let known: FxHashMap<_, _> = snapshot
         .into_iter()
         .flat_map(|snapshot| &snapshot.files)
@@ -768,7 +792,7 @@ pub(crate) fn discover_workspace_with_snapshot(
     // Reading is the scan's costliest part, so it reads only what indexing
     // keeps: a path the build names as source, or one no exclusion covers,
     // within the size limit, since no larger file is interned (REQ-1089).
-    let files = discovered
+    let files: Vec<_> = discovered
         .into_iter()
         .filter(|(path, _)| reader.admits(path, trusted.contains(path)) && reader.fits(path))
         .collect();
@@ -784,6 +808,7 @@ pub(crate) fn discover_workspace_with_snapshot(
                 .flat_map(|m| m.source_path.iter().flatten().cloned()),
         )
         .collect();
+    span.record("file_count", files.len());
     DiscoveredWorkspace {
         scan: WorkspaceScan {
             model_fingerprint: resolved.model_fingerprint,
@@ -909,6 +934,13 @@ pub fn apply_workspace_scan<D: Db>(
     vfs: &mut Vfs,
     scan: WorkspaceScan,
 ) -> BootstrapReport {
+    let span = tracing::debug_span!(
+        "apply_workspace_scan",
+        stage = "workspace_bootstrap",
+        root = %scan.workspace_root.display(),
+        file_count = tracing::field::Empty,
+    );
+    let _entered = span.enter();
     let WorkspaceScan {
         model_fingerprint,
         workspace_root,
@@ -1308,6 +1340,7 @@ pub fn apply_workspace_scan<D: Db>(
 
     db.set_availability(vlie_salsa::AvailabilityLevel::FullyParsed);
 
+    span.record("file_count", file_ids.len());
     BootstrapReport {
         model_fingerprint,
         source_roots,
@@ -2905,7 +2938,14 @@ pub(crate) fn walk_source_files(
     root: &Path,
     unread: &mut Vec<PathBuf>,
 ) -> Vec<(PathBuf, FileLanguage)> {
-    WalkDir::new(root)
+    let span = tracing::debug_span!(
+        "walk_source_files",
+        stage = "vfs_scan",
+        root = %root.display(),
+        file_count = tracing::field::Empty,
+    );
+    let _entered = span.enter();
+    let files: Vec<_> = WalkDir::new(root)
         .follow_links(false)
         .sort_by_file_name()
         .into_iter()
@@ -2969,7 +3009,9 @@ pub(crate) fn walk_source_files(
             // below it, so each descendant already has its canonical path.
             Some((entry.into_path(), language))
         })
-        .collect()
+        .collect();
+    span.record("file_count", files.len());
+    files
 }
 
 pub(crate) fn map_language(language: FileLanguage) -> vlie_salsa::Language {

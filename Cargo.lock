@@ -4359,6 +4359,7 @@ dependencies = [
  "smol_str",
  "tempfile",
  "tracing",
+ "tracing-subscriber",
  "vlie-common",
  "walkdir",
 ]

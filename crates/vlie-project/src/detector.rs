@@ -202,13 +202,21 @@ fn parse_kotlin_version_from_maven(contents: &str) -> Option<KotlinVersion> {
 ///
 /// Returns `None` if no recognized build system is found.
 pub fn detect_project(workspace_root: &Path) -> Option<ConventionModel> {
-    let build_system = detect_build_system(workspace_root)?;
-    let modules = detect_modules(workspace_root, build_system);
-    Some(ConventionModel {
+    let span = tracing::debug_span!(
+        "detect_project",
+        stage = "project_detection",
+        root = %workspace_root.display(),
+        file_count = tracing::field::Empty,
+    );
+    let _entered = span.enter();
+    let model = detect_build_system(workspace_root).map(|build_system| ConventionModel {
         root: workspace_root.to_path_buf(),
         build_system,
-        modules,
-    })
+        modules: detect_modules(workspace_root, build_system),
+    });
+    // Convention detection identifies directories without enumerating source files.
+    span.record("file_count", 0_u64);
+    model
 }
 
 fn detect_build_system(root: &Path) -> Option<DetectedBuildSystem> {

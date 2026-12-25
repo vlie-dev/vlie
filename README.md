@@ -188,7 +188,9 @@ Set `VLIE_LOG` (or `RUST_LOG` when `VLIE_LOG` is unset) to control logs
 for any subcommand. Logs go to stderr, default to `warn`, and `-v`
 raises the default to at least `info` while preserving target
 directives. For example, `VLIE_LOG=warn,vlie_analysis=debug vlie check`
-shows analysis logs.
+shows analysis logs. `VLIE_LOG=debug vlie --no-daemon check` includes
+startup span durations, workspace roots, and file counts for project
+detection, workspace bootstrap, and VFS scans.
 
 Use `vlie daemon start` to start it explicitly (`--foreground` keeps it
 attached, and `-v` raises the foreground daemon's default log level),

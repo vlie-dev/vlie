@@ -73,11 +73,15 @@ pub(crate) struct Server {
 
 impl Server {
     pub(crate) fn start(vlie: &dyn Fn() -> Command) -> Server {
+        Self::start_with_stderr(vlie, Stdio::null())
+    }
+
+    fn start_with_stderr(vlie: &dyn Fn() -> Command, stderr: Stdio) -> Server {
         let mut child = vlie()
             .arg("lsp")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(stderr)
             .spawn()
             .expect("vlie lsp starts");
         let stdin = child.stdin.take();
@@ -256,6 +260,66 @@ fn editor_protocol_matches_version_in_daemon_and_oneshot() {
         server.receive_until(|message| message["id"] == 2);
         server.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
         assert_eq!(server.exit_code(), 0);
+    });
+}
+
+/// REQ-8875: both LSP execution paths log the completed workspace scan.
+#[test]
+fn lsp_logs_bootstrap_stages() {
+    with_and_without_daemon(|vlie| {
+        let workspace = workspace();
+        let root = workspace.path().canonicalize().unwrap();
+        // URI input keeps its logical path until discovery canonicalizes it.
+        #[cfg(unix)]
+        let requested = workspace.path().to_path_buf();
+        #[cfg(windows)]
+        let requested =
+            std::path::PathBuf::from(workspace.path().to_str().unwrap().replace('\\', "/"));
+        let log = tempfile::NamedTempFile::new().unwrap();
+        let mut server = Server::start_with_stderr(
+            &|| {
+                let mut command = vlie();
+                command.env("VLIE_LOG", "debug");
+                command
+            },
+            Stdio::from(log.reopen().unwrap()),
+        );
+        server.initialize(&requested, &Value::Null);
+        crate::daemon::eventually("the LSP workspace scan was applied", || {
+            let stderr = std::fs::read(log.path()).unwrap();
+            let stderr = String::from_utf8_lossy(&stderr);
+            crate::logging::stage_closed(
+                &stderr,
+                "apply_workspace_scan",
+                "workspace_bootstrap",
+                &root,
+                1,
+            )
+        });
+        server.send(&json!({"jsonrpc": "2.0", "id": 2, "method": "shutdown"}));
+        server.receive_until(|message| message["id"] == 2);
+        server.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+        assert_eq!(server.exit_code(), 0);
+        let stderr = std::fs::read_to_string(log.path()).unwrap();
+        for (name, stage, span_root, count) in [
+            ("detect_project", "project_detection", &requested, 0),
+            ("discover_workspace", "workspace_bootstrap", &requested, 1),
+            ("read_workspace", "workspace_bootstrap", &root, 1),
+            ("apply_workspace_scan", "workspace_bootstrap", &root, 1),
+            ("walk_source_files", "vfs_scan", &root, 1),
+        ] {
+            assert!(
+                crate::logging::stage_closed(&stderr, name, stage, span_root, count),
+                "missing completed {name} span: {stderr}"
+            );
+        }
+        assert!(
+            stderr
+                .lines()
+                .filter(|line| line.contains("close time.busy="))
+                .all(|line| line.contains("stage=")),
+            "{stderr}"
+        );
     });
 }
 

@@ -252,12 +252,14 @@ daemon-management commands install their subscriber in the thin client.
 When a foreground daemon starts, the engine receives `--verbose` and
 installs the subscriber, reporting any invalid filter once. Engine
 commands use `vlied::logging::init` before starting the analysis worker.
-Logs use non-ANSI stderr and leave stdout to command results. The
-engine's finite command layer always admits analysis driver errors and,
-with `VLIE_PHASES` set, phase records in their plain format, even when
-the filter is off. Sync progress and explicit check status and
-diagnostic reports retain their own output paths. The daemon owns a
-process subscriber and runs verbose calls in a worker with their
+Logs use non-ANSI stderr and leave stdout to command results. The engine
+renders close events for enabled tracing stage spans with busy and idle
+durations, including the startup stages described in SPC-0150 and
+SPC-0140. The engine's finite command layer always admits analysis
+driver errors and, with `VLIE_PHASES` set, phase records in their plain
+format, even when the filter is off. Sync progress and explicit check
+status and diagnostic reports retain their own output paths. The daemon
+owns a process subscriber and runs verbose calls in a worker with their
 requested default level (SPC-0755). A background daemon writes what
 belongs to no session to its rotated log file, not to standard error,
 and it and its workers record session panics there (SPC-0755).

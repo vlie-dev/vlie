@@ -122,6 +122,9 @@ any memory-triggered rebuild finish (`SPC-0260`).
   workspace scan and extension loader return user-facing warnings to
   their callers; the server emits them once through `tracing`, while
   finite commands use their existing reporting sinks.
+- The server's stderr formatter emits close records for enabled tracing
+  stage spans with busy and idle durations. Startup stage records
+  identify roots and file counts (SPC-0150, SPC-0140).
 - **Typed delivery (`logging.rs::ClientLog`, `REQ-0932`)**: `ClientLog`
   sends each `warn` and `error` event admitted by the filter to the
   session it belongs to as `window/logMessage` of type `Warning` or

@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-25
 states:
   [
+    REQ-8875,
     REQ-1110,
     REQ-1111,
     REQ-1112,
@@ -45,6 +46,21 @@ classpath-incomplete gating, target-version configuration, and
 classpath/toolchain wiring. Incremental change application after
 bootstrap is specified in SPC-0140, and project sync model schemas live
 in SPC-0160.
+
+## Startup tracing
+
+Debug-level `tracing` spans cover convention project detection
+(`stage="project_detection"`) and workspace bootstrap
+(`stage="workspace_bootstrap"`), including synchronous bootstrap,
+off-loop discovery and reading, and application of the scan for CLI and
+LSP callers (REQ-8875). Each span carries `root` and records
+`file_count` on completion. Convention detection records zero source
+files because it identifies directories. Discovery counts admitted
+paths, reading counts read attempts, and application and synchronous
+bootstrap count installed file IDs (including compilation views). The
+spans add no Salsa reads and include no source text, classpaths, or
+environments. The source walks carry their own stage spans as specified
+in SPC-0140.
 
 ## Boundary
 

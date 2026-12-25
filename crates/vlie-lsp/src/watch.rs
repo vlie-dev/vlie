@@ -535,6 +535,7 @@ fn spawn_background_scanner(state: &mut ServerState, disk_tx: DiskSender) -> boo
     let discover =
         vlie_workspace::discover_sources(state.roots.clone(), state.workspace.vfs.disk_reader());
     let mut scanner = BackgroundScanner::new(discover, disk_tx, snapshot_tx)
+        .with_roots(state.roots.clone())
         .with_interval(state.workspace.watch.scanner_interval)
         .with_walk_every_n_cycles(state.workspace.watch.walk_every_n_cycles);
     if let Some(trigger) = &state.workspace.watch.trigger {
