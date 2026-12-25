@@ -335,12 +335,17 @@ The
 describes the manifest and every call. A run stops at a work, memory, or
 time budget, which the `[starlark]` table of `.vlie.toml` sets.
 
-## Agent skill
+## Agent skills
 
 The [`vlie-cli` skill](skills/vlie-cli/SKILL.md) tells a terminal coding
 agent when to run `vlie sync`, `check`, `eval` and `fmt`, and what to do
 after each exit code. To install it, copy the `skills/vlie-cli`
 directory into your agent's skills directory.
+
+The [`vlie-mcp` skill](skills/vlie-mcp/SKILL.md) teaches read-only
+semantic queries with `vlie_eval`, including API discovery, batched
+queries, and recovery from incomplete results or script errors. Copy the
+`skills/vlie-mcp` directory into your agent's skills directory.
 
 ## MCP protocol preview
 
@@ -406,10 +411,13 @@ for the list of authors. Report vulnerabilities privately, as the
 When editing an Agent Skill in `skills/<name>/SKILL.md`, keep its
 summary under 60 words and its body at or below 250 lines. Put longer
 examples in `skills/<name>/references/` and write each `vlie` invocation
-in a fenced `sh` or `console` block on one line. Run
-`cargo test -p vlie --bin vlie skills_check` for the focused check. Both
-`mise run verify-fast` and `mise run verify` select the binary tests
-when skill files change. See the [Agent Skills contract][agent-skills].
+in a fenced `sh` or `console` block on one line. Fenced `starlark`
+examples execute against a small Java and Kotlin fixture workspace. The
+`vlie-cli` and `vlie-mcp` bodies each have a 120-line limit. Run
+`cargo test -p vlie --lib skills_check` for the focused check. Both
+`mise run verify-fast` and `mise run verify` select the client crate
+tests when skill files change. See the [Agent Skills
+contract][agent-skills].
 
 The nightly CI run checks server RSS and batch peak RSS on a generated
 50,000-file Java and Kotlin workspace. The check runs locally on Linux

@@ -167,6 +167,10 @@ rustix = { version = "1", features = ["fs", "process"] }
 signal-hook = { version = "0.4", default-features = false }
 
 [dev-dependencies]
+# Execute skill examples against the real read-only script host.
+vlie-common = { path = "crates/vlie-common" }
+vlie-salsa = { path = "crates/vlie-salsa" }
+vlie-script = { path = "crates/vlie-script" }
 # The doctor test trusts a fixture workspace in a trust list of its own.
 vlie-project = { path = "crates/vlie-project" }
 # The workspace benchmark test names the store format directory.

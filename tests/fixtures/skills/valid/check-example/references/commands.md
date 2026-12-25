@@ -6,7 +6,9 @@
 > ```
 
 ```starlark
-result = "example"
+method = workspace.find("p.Shape#area").items[0]
+file = workspace.file("src/q/Use.kt")
+[method.callers().items[0].declaration.target, file.diagnostics()[0].severity]
 ```
 
 ```text

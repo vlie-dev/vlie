@@ -981,7 +981,7 @@ body after the closing delimiter contains at most 250 lines, including
 blank lines. Reference files have their own Markdown bodies and can hold
 longer examples.
 
-In both locations, the binary's test suite scans fenced `sh` and
+In both locations, the client crate's test suite scans fenced `sh` and
 `console` blocks. Each line starting with `vlie` after indentation, or
 after a `$` prompt in a console block, supplies one complete invocation.
 The checker splits the line into shell words and passes the arguments to
@@ -990,17 +990,27 @@ such as `"<project dir>"` where the argument accepts a string. Invalid
 quoting or a clap usage error fails the test with the file and line.
 Help and version requests are valid invocations.
 
-The checker groups fenced examples by language tag. It reports every
-`starlark` block as skipped at its opening fence when the block has no
-registered executor. Cargo and nextest display these skip messages.
+The checker executes each fenced `starlark` block with the script host
+against a fresh fixture workspace containing Java and Kotlin sources.
+The fixture supplies a deterministic diagnostic for the Kotlin file. A
+script error fails the check with the file and opening-fence line.
 
-The repository ships one skill, `vlie-cli` (`skills/vlie-cli/SKILL.md`).
-It tells a terminal agent when to run `sync`, `init`, `trust`, `doctor`,
+The repository ships two skills. `vlie-cli` (`skills/vlie-cli/SKILL.md`)
+tells a terminal agent when to run `sync`, `init`, `trust`, `doctor`,
 `check` and `fmt`, to ask the user before trusting a workspace, how to
 read a diagnostic, and what to do after each exit code. It sends the
 agent to `vlie <command> --help` for flags, and its body is at most 120
 lines. Users install it by copying the `skills/vlie-cli` directory into
 their agent's skills directory.
+
+`vlie-mcp` (`skills/vlie-mcp/SKILL.md`) teaches an MCP agent to explore
+with `api()` level by level, name declarations with targets
+(`SPC-0220`), and batch lookup, filtering and return into one read-only
+`vlie_eval` script. Its examples find callers and retrieve file
+diagnostics. It explains how to narrow truncated results and recover
+from script errors. Its body is at most 120 lines. Users install it by
+copying the `skills/vlie-mcp` directory into their agent's skills
+directory.
 
 A skill teaches when to use Vlie and how to find details. It repeats no
 signature, type definition or flag list that the binary can report
