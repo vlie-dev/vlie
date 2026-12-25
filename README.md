@@ -463,7 +463,9 @@ target/release/vlie-bench bench lsp --project hikaricp --runs 1 --gate
 
 The same command with `--project kittinunf-result` measures Kotlin. The
 gate writes benchmark records under `target/bench/` and fails on a
-budget breach.
+budget breach or missing required measurement. The semantic-token
+budgets apply when the project has a source file within 100 lines of
+1,000 lines.
 
 Release versions carry their stage in a SemVer suffix, such as
 `0.0.2-pre-alpha`, `0.1.0-alpha`, `0.22.0-beta`, or `0.23.0-rc`. Stable

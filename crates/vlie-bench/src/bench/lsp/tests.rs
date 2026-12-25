@@ -298,10 +298,8 @@ fn readiness_fails_on_persistent_cancellation_or_other_errors() {
             let start = Instant::now();
             let error = readiness(&mut client, uri, timeout).unwrap_err();
             assert!(start.elapsed() < Duration::from_secs(5));
-            if code != -32802 {
-                assert!(error.to_string().contains("readiness refused"), "{error}");
-                assert!(error.to_string().contains("-32603"), "{error}");
-            }
+            assert!(error.to_string().contains("readiness refused"), "{error}");
+            assert!(error.to_string().contains(&code.to_string()), "{error}");
             drop(client);
             thread.join().unwrap();
         }

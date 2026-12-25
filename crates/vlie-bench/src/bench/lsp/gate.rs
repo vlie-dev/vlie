@@ -240,7 +240,14 @@ fn collect_completions(
             .is_ok_and(|answer| completion_has(answer, label)))
         {
             failure.get_or_insert_with(|| {
-                anyhow::anyhow!("soak completion failed in window {}", window + 1)
+                anyhow::anyhow!(
+                    "soak completion failed in window {} for {label}: {}",
+                    window + 1,
+                    match &response.result {
+                        Ok(_) => "expected label missing".to_string(),
+                        Err(error) => error.to_string(),
+                    }
+                )
             });
             continue;
         }
@@ -250,8 +257,8 @@ fn collect_completions(
 }
 
 /// Evaluate all recorded budgets, emitting the summary before failing CI.
-pub(super) fn check(record: &Record, failures: &[String]) -> Result<()> {
-    let (passed, summary) = evaluate(record, failures);
+pub(super) fn check(record: &Record, failures: &[String], without_tokens: &[String]) -> Result<()> {
+    let (passed, summary) = evaluate(record, failures, without_tokens);
     emit_summary(&summary)?;
     ensure!(
         passed,
@@ -260,7 +267,7 @@ pub(super) fn check(record: &Record, failures: &[String]) -> Result<()> {
     Ok(())
 }
 
-fn evaluate(record: &Record, failures: &[String]) -> (bool, String) {
+fn evaluate(record: &Record, failures: &[String], without_tokens: &[String]) -> (bool, String) {
     let mut passed = failures.is_empty() && !record.projects.is_empty();
     let mut summary = String::new();
     let _ = writeln!(
@@ -333,7 +340,7 @@ fn evaluate(record: &Record, failures: &[String]) -> (bool, String) {
             }
         }
         for &(name, budget) in tokens::ROWS {
-            if let Some(limit) = budget {
+            if let Some(limit) = budget.filter(|_| !without_tokens.contains(&project.name)) {
                 let measured = project
                     .figure(&format!("p95 {name}"))
                     .and_then(Figure::stats)
@@ -454,8 +461,32 @@ mod tests {
 
     #[test]
     fn nightly_gate_rejects_twenty_percent_growth() {
-        assert!(evaluate(&record(1100.0), &[]).0);
-        assert!(!evaluate(&record(1200.0), &[]).0);
+        assert!(evaluate(&record(1100.0), &[], &[]).0);
+        assert!(!evaluate(&record(1200.0), &[], &[]).0);
+    }
+
+    #[test]
+    fn nightly_gate_omits_only_ineligible_token_rows() {
+        let mut measured = record(1000.0);
+        let project = &mut measured.projects[0];
+        project.figures.retain(|figure| {
+            !tokens::ROWS
+                .iter()
+                .any(|(name, _)| figure.name == format!("p95 {name}"))
+        });
+        let ineligible = vec![project.name.clone()];
+        let (passed, summary) = evaluate(&measured, &[], &ineligible);
+        assert!(passed);
+        for (name, _) in tokens::ROWS {
+            assert!(!summary.contains(name));
+        }
+        let (passed, summary) = evaluate(&measured, &[], &[]);
+        assert!(!passed);
+        for (name, budget) in tokens::ROWS {
+            if budget.is_some() {
+                assert!(summary.contains(&format!("| {name} | missing |")));
+            }
+        }
     }
 
     #[test]
@@ -468,7 +499,7 @@ mod tests {
             .find(|f| f.name == name)
             .unwrap()
             .samples = vec![0.006];
-        assert!(!evaluate(&measured, &[]).0);
+        assert!(!evaluate(&measured, &[], &[]).0);
         measured = record(1000.0);
         let name = format!("p95 {}", tokens::COMPUTE_COLD);
         let figure = measured.projects[0]
@@ -477,23 +508,23 @@ mod tests {
             .find(|f| f.name == name)
             .unwrap();
         figure.samples = vec![0.019_999];
-        assert!(evaluate(&measured, &[]).0);
+        assert!(evaluate(&measured, &[], &[]).0);
         measured.projects[0]
             .figures
             .iter_mut()
             .find(|f| f.name == name)
             .unwrap()
             .samples = vec![0.020];
-        assert!(!evaluate(&measured, &[]).0);
+        assert!(!evaluate(&measured, &[], &[]).0);
         measured.projects[0].figures.retain(|f| f.name != name);
-        assert!(!evaluate(&measured, &[]).0);
+        assert!(!evaluate(&measured, &[], &[]).0);
         measured = record(1000.0);
         let name = "p95 textDocument/references (private)";
         let figures = &mut measured.projects[0].figures;
         figures.iter_mut().find(|f| f.name == name).unwrap().samples = vec![0.020];
-        assert!(!evaluate(&measured, &[]).0);
+        assert!(!evaluate(&measured, &[], &[]).0);
         measured.projects[0].figures.retain(|f| f.name != name);
-        assert!(!evaluate(&measured, &[]).0);
+        assert!(!evaluate(&measured, &[], &[]).0);
     }
 
     #[test]
@@ -537,7 +568,7 @@ mod tests {
                 Unit::Count,
                 vec![measured.errors.get(method).copied().unwrap_or(0) as f64],
             ));
-            assert_eq!(evaluate(&input, &[]).0, passes);
+            assert_eq!(evaluate(&input, &[], &[]).0, passes);
         }
     }
 
@@ -594,6 +625,32 @@ mod tests {
     }
 
     #[test]
+    fn failed_soak_completion_reports_the_cause() {
+        let now = Instant::now();
+        for (result, expected) in [
+            (
+                Err(json!({"code": -32801, "message": "project changed"})),
+                "project changed",
+            ),
+            (Ok(json!([])), "expected label missing"),
+        ] {
+            let response = Response {
+                result,
+                sent: now,
+                first: now,
+                last: now,
+            };
+            let mut samples = vec![Vec::new()];
+            let error = collect_completions(&mut samples, vec![(0, Ok(response))], "length")
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains(expected), "{error}");
+            assert!(error.contains("window 1 for length"), "{error}");
+            assert!(samples[0].is_empty());
+        }
+    }
+
+    #[test]
     fn failed_soak_retains_finished_windows() {
         use super::sample::tests::test_server;
         let mut client = test_server(|_| Ok(json!([{"label":"length"}])));
@@ -641,13 +698,13 @@ mod tests {
                 .find(|f| f.name == name)
                 .unwrap()
                 .samples = vec![value];
-            assert!(!evaluate(&measured, &[]).0);
+            assert!(!evaluate(&measured, &[], &[]).0);
         }
         let mut measured = record(1000.0);
         measured.projects[0]
             .figures
             .retain(|f| f.name != memory_figure(5));
-        assert!(!evaluate(&measured, &[]).0);
+        assert!(!evaluate(&measured, &[], &[]).0);
     }
 
     #[test]
@@ -683,6 +740,6 @@ mod tests {
                 .unwrap();
             *stored = figure;
         }
-        assert!(!evaluate(&measured, &[]).0);
+        assert!(!evaluate(&measured, &[], &[]).0);
     }
 }

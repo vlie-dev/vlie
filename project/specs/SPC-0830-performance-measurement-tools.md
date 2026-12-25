@@ -854,7 +854,9 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   and any separate short formatting document each wait for a successful
   diagnostic pull. A `-32802 ServerCancelled` response triggers another
   pull within the same 600-second readiness deadline per document.
-  Other error responses fail the session and report the server's error.
+  If the readiness deadline expires after a cancellation, the failure
+  includes the last cancellation response. Other error responses fail
+  the session and report the server's error.
   The nightly gate described below enforces
   the budgets. Deterministic cold-start responsiveness
   (`crates/vlie-lsp/tests/it/session.rs::static_requests_degrade_before_the_workspace_is_indexed`,
@@ -915,9 +917,11 @@ measured p95, including cold full and cached delta semantic-token
 latency, the measured full-token computation time, full-document
 formatting, and the Java private-symbol references scenario. Cold-start
 and keystroke budgets are also checked. Workspace requests have no fixed
-budget. Missing required measurements, request errors, and budget
-breaches fail the command. Private references use the Java facts oracle
-described above.
+budget. Semantic-token rows are omitted when source-file selection finds
+no eligible file for that language. When an eligible file exists, missing
+semantic-token figures fail the gate. Missing required measurements,
+request errors, and budget breaches fail the command. Private references
+use the Java facts oracle described above.
 
 The same session chooses a Java member-select in an executable block
 from javac facts or a Kotlin member-select from its parsed syntax tree.
@@ -928,8 +932,9 @@ process-tree peak and milestone RSS, completion p95 and RSS at each
 500-edit window, and fails if the final RSS exceeds the first by more
 than 10%, a window is missing, or a window’s completion latency exceeds
 the typing budget. If the soak fails, already measured latency figures
-and completed soak windows are retained. The workflow uploads JSON
-records even on a budget failure and the benchmark writes a Markdown
+and completed soak windows are retained. A failed completion reports the
+server error or the missing expected completion label. The workflow
+uploads JSON records even on a budget failure and the benchmark writes a Markdown
 budget verdict table to the job summary. The record names the machine
 and release profile. The gate uses absolute thresholds within its runner
 class, without reading historical measurements from other runners. Gate
