@@ -1602,6 +1602,7 @@ default I chose.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp.rs,
+  crates/vlie-bench/src/bench/lsp/tests.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
   .github/workflows/lsp-budgets.yml]
 

@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use clap::Args;
 use serde_json::{Value, json};
 
@@ -40,7 +40,7 @@ use crate::facts;
 use crate::facts::positions::Site;
 use crate::facts::schema::Pos;
 use crate::install;
-use crate::lsp_client::Client;
+use crate::lsp_client::{Client, Response, WaitError};
 
 mod gate;
 mod report;
@@ -186,6 +186,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     let mut jdk = None;
     let mut projects = Vec::new();
     let mut failures = Vec::new();
+    let mut without_tokens = Vec::new();
     for (name, dir) in targets {
         let before = projects.len();
         if !dir.is_dir() {
@@ -218,6 +219,9 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
                 JavaSites::default()
             };
             let tokens_file = tokens::tokens_file(&dir, language);
+            if tokens_file.is_none() {
+                without_tokens.push(format!("{name} ({language})"));
+            }
             match &tokens_file {
                 Some(file) => eprintln!(
                     "  semantic tokens on {}",
@@ -275,7 +279,7 @@ pub(crate) fn run(args: LspArgs) -> Result<()> {
     println!();
     println!("saved {}", path.display());
     if args.gate {
-        gate::check(&record, &failures)?;
+        gate::check(&record, &failures, &without_tokens)?;
     }
     Ok(())
 }
@@ -442,14 +446,8 @@ fn session(
     // Keep already received notifications: small workspaces may finish
     // collection before the diagnostic request returns.
     // Full semantic availability: the document's own diagnostics.
-    let diagnostics = client.request(
-        "textDocument/diagnostic",
-        json!({"textDocument": {"uri": uri}}),
-        REQUEST_TIMEOUT,
-    )?;
-    if gate && diagnostics.result.is_err() {
-        bail!("readiness diagnostic request failed");
-    }
+    let diagnostics = readiness(&mut client, &uri, REQUEST_TIMEOUT)
+        .context("readiness diagnostic request failed")?;
     // The steady state: the background collection that indexing starts is
     // done, so a request doesn't wait on the queries it computes.
     let collecting = Instant::now();
@@ -474,14 +472,8 @@ fn session(
     let short_uri = short_file.as_ref().map(|file| file_uri(file));
     if let Some((file, secondary_uri)) = short_file.as_ref().zip(short_uri.as_ref()) {
         client.open(secondary_uri, language, &std::fs::read_to_string(file)?)?;
-        let response = client.request(
-            "textDocument/diagnostic",
-            json!({"textDocument": {"uri": secondary_uri}}),
-            REQUEST_TIMEOUT,
-        )?;
-        if gate && response.result.is_err() {
-            bail!("short benchmark document did not become ready");
-        }
+        readiness(&mut client, secondary_uri, REQUEST_TIMEOUT)
+            .context("short benchmark document did not become ready")?;
     }
     let short_target = if text.lines().count() <= SHORT_DOCUMENT_LINES {
         Some(uri.as_str())
@@ -558,6 +550,39 @@ fn session(
         soak,
         failures,
     })
+}
+
+/// Wait for the document's diagnostic answer before taking measurements.
+fn readiness(client: &mut Client, uri: &str, timeout: Duration) -> Result<Response> {
+    let deadline = Instant::now() + timeout;
+    let mut last_cancellation = None;
+    loop {
+        let response = match client.request(
+            "textDocument/diagnostic",
+            json!({"textDocument": {"uri": uri}}),
+            deadline.saturating_duration_since(Instant::now()),
+        ) {
+            Ok(response) => response,
+            Err(error) if error.downcast_ref::<WaitError>() == Some(&WaitError::Timeout) => {
+                if let Some(cancelled) = last_cancellation {
+                    return Err(error.context(format!("last readiness cancellation: {cancelled}")));
+                }
+                return Err(error);
+            }
+            Err(error) => return Err(error),
+        };
+        match &response.result {
+            Ok(_) => return Ok(response),
+            Err(error)
+                if error["code"].as_i64()
+                    == Some(i64::from(vlie_lsp::cancellation::SERVER_CANCELLED.0))
+                    && Instant::now() < deadline =>
+            {
+                last_cancellation = Some(error.clone());
+            }
+            Err(error) => bail!("{error}"),
+        }
+    }
 }
 
 /// Ten keystrokes in the middle of the file, each a space typed at a

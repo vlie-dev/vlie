@@ -35,6 +35,7 @@ Type inference for a typical function MUST complete in under 1 ms.
 - revised: 2026-12-20
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/format.rs,
+  crates/vlie-bench/src/bench/lsp/tests.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
   .github/workflows/lsp-budgets.yml]
 
