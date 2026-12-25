@@ -591,9 +591,25 @@ jobs:
         run: |
           chmod +x "$RUNNER_TEMP/ci-bins/vlie-corpus"
           if [ ! -f tests/.cache/check-corpus/hikaricp/.vlie/project.json ]; then
-            # Maven downloads every plugin and dependency here, so a network
-            # fault gets two more attempts. One that lasts still fails the job.
+            # Central can rate-limit shared runner addresses. Retry against
+            # the same Central mirror used for the Kotlin libraries so the
+            # retries don't all depend on the failing endpoint.
+            settings="$RUNNER_TEMP/hikaricp-maven-settings.xml"
+            cat > "$settings" <<'EOF'
+          <settings>
+            <mirrors>
+              <mirror>
+                <id>central-google</id>
+                <mirrorOf>central</mirrorOf>
+                <url>https://maven-central.storage-download.googleapis.com/maven2</url>
+              </mirror>
+            </mirrors>
+          </settings>
+          EOF
             for attempt in 1 2 3; do
+              if [ "$attempt" = 2 ]; then
+                export MAVEN_ARGS="--settings \"$settings\""
+              fi
               if mise install maven &&
                 "$RUNNER_TEMP/ci-bins/vlie-corpus" check-corpus --project hikaricp --prepare; then
                 break

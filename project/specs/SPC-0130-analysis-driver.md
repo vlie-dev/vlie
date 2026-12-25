@@ -469,7 +469,10 @@ The driver supports cancellation of in-flight batches in two modes
   job first runs
   `vlie-corpus check-corpus --project hikaricp --prepare`, up to three
   times, because Maven downloads the project's plugins and dependencies
-  there.
+  there. The first attempt uses Maven Central directly. The remaining
+  attempts use the Google-hosted Central mirror so a failure of the
+  primary endpoint does not prevent dependency resolution. The job fails
+  if all three attempts fail.
 - **Full-pipeline fuzzing (`REQ-9892`)**:
   `fuzz/fuzz_targets/full_pipeline.rs` (`fuzz/Cargo.toml`) exercises the
   complete pipeline from parse to semantic diagnostics under
