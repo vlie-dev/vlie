@@ -762,3 +762,72 @@ fn cli_formats_surface_partial_analysis() {
         }
     }
 }
+
+/// REQ-0767: all output formats carry ordered provenance, including clean files.
+#[test]
+fn check_provenance_covers_clean_files_in_every_format() {
+    use vlie_lsp::session::TextSource;
+    let diagnostic = diag(
+        "src/A.java",
+        "class A {}",
+        DiagnosticKind::DuplicateClass,
+        (0, 5),
+    );
+    let sources = [
+        (PathBuf::from("src/Z.kt"), TextSource::Disk),
+        (PathBuf::from("src/A.java"), TextSource::Overlay),
+    ];
+    for format in [OutputFormat::Text, OutputFormat::Compact] {
+        let rendered = render_check(
+            format,
+            std::slice::from_ref(&diagnostic),
+            false,
+            "test",
+            &[],
+            &sources,
+        );
+        assert!(
+            rendered.ends_with("src/A.java: text_source=overlay\nsrc/Z.kt: text_source=disk\n"),
+            "{rendered}"
+        );
+    }
+    for format in [OutputFormat::Json, OutputFormat::Agent] {
+        let rendered = render_check(
+            format,
+            std::slice::from_ref(&diagnostic),
+            false,
+            "test",
+            &[],
+            &sources,
+        );
+        let records = rendered
+            .lines()
+            .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+            .collect::<Vec<_>>();
+        let last = &records[records.len() - 2..];
+        assert_eq!(
+            last[0],
+            serde_json::json!({"file":"src/A.java","text_source":"overlay"})
+        );
+        assert_eq!(
+            last[1],
+            serde_json::json!({"file":"src/Z.kt","text_source":"disk"})
+        );
+    }
+    let rendered = render_check(
+        OutputFormat::Sarif,
+        &[diagnostic],
+        false,
+        "test",
+        &[],
+        &sources,
+    );
+    let log: serde_json::Value = serde_json::from_str(&rendered).unwrap();
+    assert_eq!(
+        log["runs"][0]["properties"]["textSources"],
+        serde_json::json!([
+            {"file":"src/A.java","text_source":"overlay"},
+            {"file":"src/Z.kt","text_source":"disk"},
+        ])
+    );
+}

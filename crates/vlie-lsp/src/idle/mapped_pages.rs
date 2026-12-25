@@ -50,19 +50,20 @@ impl Idle {
 /// skips reclamation while a transaction holds its mapping gate.
 pub(super) fn release_open_store_pages(state: &mut ServerState, now: Instant) {
     if state.open.is_empty()
-        || !state.usages.has_stores()
-        || state.indexing.is_some()
-        || state.usages.is_running()
+        || !state.workspace.usages.has_stores()
+        || state.workspace.indexing.is_some()
+        || state.workspace.usages.is_running()
     {
         return;
     }
-    let Some(before) =
-        vlie_common::memory::current_rss().filter(|&rss| state.idle.page_release_due(now, rss))
+    let Some(before) = vlie_common::memory::current_rss()
+        .filter(|&rss| state.workspace.idle.page_release_due(now, rss))
     else {
         return;
     };
-    state.usages.release_pages();
+    state.workspace.usages.release_pages();
     state
+        .workspace
         .idle
         .pages_released(now, before, vlie_common::memory::current_rss());
 }

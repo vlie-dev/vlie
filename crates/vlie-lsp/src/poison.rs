@@ -75,6 +75,25 @@ impl Poisoned {
 
 /// The error for `request` when it names a poisoned document.
 pub(crate) fn refusal(state: &mut ServerState, request: &AnyRequest) -> Option<ResponseError> {
+    for path in DOCUMENT_URIS
+        .into_iter()
+        .filter_map(|at| request.params.pointer(at)?.as_str())
+        .filter_map(identity)
+    {
+        if let Some(file) = state.workspace.vfs.lookup(&path)
+            && let Some(source) = state.workspace.db.lookup_file(file)
+            && state.workspace.overlays.conflicts(
+                state.connection_id,
+                &path,
+                source.content(&state.workspace.db),
+            )
+        {
+            return Some(ResponseError::new(
+                ErrorCode::CONTENT_MODIFIED,
+                "another editor holds a different unsaved version of the document",
+            ));
+        }
+    }
     state.poisoned.covers(&request.params).then(|| {
         ResponseError::new(
             ErrorCode::CONTENT_MODIFIED,
@@ -127,8 +146,8 @@ impl ServerState {
         if let Some(fault) = self.change_fault {
             let text = self
                 .open_file(uri)
-                .and_then(|file| self.db.lookup_file(file))
-                .map(|source| source.content(&self.db).clone());
+                .and_then(|file| self.workspace.db.lookup_file(file))
+                .map(|source| source.content(&self.workspace.db).clone());
             fault(change, &uri.0, text.as_deref());
         }
         unfinished.finished = true;

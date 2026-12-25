@@ -20,7 +20,7 @@ pub const CUSTOM_REQUESTS: [&str; 4] = [
 ];
 
 /// Version of the editor-facing custom protocol, independent of IPC.
-pub const EDITOR_PROTOCOL: u32 = 1;
+pub const EDITOR_PROTOCOL: u32 = 2;
 
 /// The `experimental` server capability that lists Vlie's protocol extensions.
 pub fn experimental() -> Value {

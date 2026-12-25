@@ -98,29 +98,137 @@ impl UriMapper {
     }
 }
 
-/// Everything the handlers share.
-pub struct ServerState {
-    pub(crate) client: Client,
+/// Mutable analysis inputs and workspace-scoped background state. A session
+/// lends this data to a connection for one serialized handler turn.
+pub struct WorkspaceData {
     pub(crate) db: VlieDatabase,
     pub(crate) vfs: Vfs,
-    /// The workspace folders, in the order the client gave them.
-    pub(crate) roots: Vec<PathBuf>,
-    /// The link to the daemon that hosts this session, if one does.
-    pub(crate) host: Option<std::sync::Arc<crate::HostLink>>,
+    /// The daemon memory link for this shared workspace.
+    pub(crate) host: Option<Arc<crate::HostLink>>,
     /// The source roots indexing found under every folder.
     pub(crate) source_roots: Vec<PathBuf>,
+    /// Model and classpath warnings retained for finite workspace calls.
+    pub(crate) workspace_warnings: Vec<String>,
     /// How indexing found the folders' modules claim a source file, so a
     /// file created later belongs to every compilation that compiles it.
     pub(crate) layout: vlie_workspace::SourceLayout,
+    /// Local watch sources and the generation they report under.
+    pub(crate) watch: crate::watch::Watch,
+    /// Discovery and directory reads waiting on the disk.
+    pub(crate) membership: crate::disk_sync::Membership,
+    /// The background usage collection's stores (ADR-0452).
+    pub(crate) usages: crate::usages::Collector,
+    /// How many internal changes, such as a project reload, a file changed
+    /// on disk or new usage counts, the database has taken. A request an
+    /// edit cancelled reruns, and one an internal change cancelled answers
+    /// `ContentModified` (ADR-0457, REQ-9817).
+    pub(crate) internal_changes: u64,
+    /// How many main-loop writes the database has taken, counted by
+    /// [`ServerState::before_db_mutation`], so a request deferred for a
+    /// `PriorityLayer` permit can tell whether any write, which would have
+    /// cancelled it had it been running, landed while it waited (REQ-1300).
+    pub(crate) db_mutations: u64,
+    /// The background jobs' generations (ADR-0457).
+    pub(crate) jobs: crate::executor::Jobs,
+    /// The snapshots handed to analysis threads, which a write past 16 live
+    /// snapshots drops while no thread has claimed them (REQ-8796).
+    pub(crate) snapshots: crate::guard::SnapshotGuard,
+    /// The reloads that renumbered the files, and the runs that wait for
+    /// the workspace index being built (REQ-9865).
+    pub(crate) rebuilds: crate::executor::Rebuilds,
+    /// The progress of the indexing in flight. A reload or a later indexing
+    /// cancels and ends it, so the client never keeps the bar of a scan the
+    /// server won't install.
+    pub(crate) indexing: Option<Progress>,
+    /// Whether a source scan can still install reads older than disk notifications.
+    pub(crate) scanning_sources: bool,
+    /// What holds a source scan after it read the workspace, for tests.
+    pub(crate) scan_hold: Option<ScanHold>,
+    /// The source paths a close or a disk change brought up to date while
+    /// the indexing in flight read the workspace. Its reads are older, so
+    /// installing them would undo those changes, and each path is read
+    /// again once the scan lands (REQ-8799, REQ-8800).
+    pub(crate) synced_while_indexing: FxHashSet<PathBuf>,
+    pub(crate) staleness: crate::staleness::Staleness,
+    /// The `.vlie.toml` configuration of each workspace folder in root order.
+    /// The first also supplies language versions, extensions and analysis settings.
+    pub(crate) project_configs: Vec<(PathBuf, vlie_project::Config)>,
+    /// Where memory reclamation stands (ADR-0871).
+    pub(crate) idle: crate::idle::Idle,
+    /// The background warming of the installed classpath's archive indexes.
+    /// Demand lookups stay authoritative; this only decides whether one
+    /// blocks. Replaced with each installed classpath and cancelled by a
+    /// reload, a shutdown or the session's end.
+    pub(crate) classpath_prefetch: vlie_stubs::Prefetch,
+    pub(crate) started: bool,
+    pub(crate) fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
+    pub(crate) overlays: crate::session::overlays::Overlays,
+    clients: FxHashMap<u64, WorkspaceClient>,
+    leader: Option<u64>,
+    roots: Vec<PathBuf>,
+}
+
+impl Default for WorkspaceData {
+    fn default() -> Self {
+        Self {
+            db: VlieDatabase::new(),
+            vfs: Vfs::new(),
+            host: None,
+            source_roots: Vec::new(),
+            workspace_warnings: Vec::new(),
+            layout: vlie_workspace::SourceLayout::default(),
+            watch: crate::watch::Watch::default(),
+            membership: crate::disk_sync::Membership::default(),
+            usages: crate::usages::Collector::default(),
+            internal_changes: 0,
+            db_mutations: 0,
+            jobs: crate::executor::Jobs::default(),
+            snapshots: crate::guard::SnapshotGuard::default(),
+            rebuilds: crate::executor::Rebuilds::default(),
+            indexing: None,
+            scanning_sources: false,
+            scan_hold: None,
+            synced_while_indexing: FxHashSet::default(),
+            staleness: crate::staleness::Staleness::default(),
+            project_configs: Vec::new(),
+            idle: crate::idle::Idle::default(),
+            classpath_prefetch: vlie_stubs::Prefetch::default(),
+            started: false,
+            fingerprints: Vec::new(),
+            overlays: Default::default(),
+            clients: FxHashMap::default(),
+            leader: None,
+            roots: Vec::new(),
+        }
+    }
+}
+
+struct WorkspaceClient {
+    client: Client,
+    roots: Vec<PathBuf>,
+}
+
+struct PeerChanged {
+    level: bool,
+}
+
+struct RehomeWorkspace;
+
+/// Everything the handlers share.
+pub struct ServerState {
+    pub(crate) workspace: WorkspaceData,
+    pub(crate) connection_id: u64,
+    pub(crate) connection_roots: Option<Vec<PathBuf>>,
+    pub(crate) client: Client,
+    /// The workspace folders, in the order the client gave them.
+    pub(crate) roots: Vec<PathBuf>,
+    /// Daemon endpoint publishing workspace folder attachments.
+    pub(crate) session_endpoint: Option<Arc<crate::session::SessionEndpoint>>,
     /// Whether the client accepted the file watchers' registration, so the
     /// next registration replaces them. Each registration holds the lock
     /// from its unregistration to the client's answer, so two never
     /// interleave.
     pub(crate) watchers_registered: Arc<tokio::sync::Mutex<bool>>,
-    /// Local watch sources and the generation they report under.
-    pub(crate) watch: crate::watch::Watch,
-    /// Discovery and directory reads waiting on the disk.
-    pub(crate) membership: crate::disk_sync::Membership,
     /// The editor settings in force (ADR-0445).
     pub(crate) settings: EditorSettings,
     /// Workspace trust signaled by the client's `initializationOptions.trusted`
@@ -145,57 +253,23 @@ pub struct ServerState {
     /// boost them in later lists. Held outside Salsa, so accepting writes
     /// no input (REQ-1348).
     pub(crate) recency: crate::recency::Recency,
-    /// The background usage collection's stores (ADR-0452).
-    pub(crate) usages: crate::usages::Collector,
     /// The `vlie-lib` documents the client fetched (ADR-0448).
     pub(crate) library: crate::library::Served,
     /// Where library documents are extracted for a client that fetches no
     /// content; a document under it is a library's, never workspace source
     /// (ADR-0458).
     pub(crate) library_root: PathBuf,
-    /// How many internal changes, such as a project reload, a file changed
-    /// on disk or new usage counts, the database has taken. A request an
-    /// edit cancelled reruns, and one an internal change cancelled answers
-    /// `ContentModified` (ADR-0457, REQ-9817).
-    pub(crate) internal_changes: u64,
-    /// How many main-loop writes the database has taken, counted by
-    /// [`ServerState::before_db_mutation`], so a request deferred for a
-    /// `PriorityLayer` permit can tell whether any write, which would have
-    /// cancelled it had it been running, landed while it waited (REQ-1300).
-    pub(crate) db_mutations: u64,
     /// The background budget `PriorityLayer` sizes, which background
     /// requests, snapshot jobs and the workers of their diagnostics batches
     /// share so the interactive capacity it leaves free holds for all of
     /// them (REQ-1300); `None` runs every job at once and every diagnostics
     /// batch serially, as a state without the layer in front does.
     pub(crate) background: Option<crate::priority::Budget>,
-    /// The background jobs' generations (ADR-0457).
-    pub(crate) jobs: crate::executor::Jobs,
-    /// The snapshots handed to analysis threads, which a write past 16 live
-    /// snapshots drops while no thread has claimed them (REQ-8796).
-    pub(crate) snapshots: crate::guard::SnapshotGuard,
-    /// The reloads that renumbered the files, and the runs that wait for
-    /// the workspace index being built (REQ-9865).
-    pub(crate) rebuilds: crate::executor::Rebuilds,
-    /// The progress of the indexing in flight. A reload or a later indexing
-    /// cancels and ends it, so the client never keeps the bar of a scan the
-    /// server won't install.
-    pub(crate) indexing: Option<Progress>,
-    /// Whether a source scan can still install reads older than disk notifications.
-    pub(crate) scanning_sources: bool,
-    /// What holds a source scan after it read the workspace, for tests.
-    scan_hold: Option<ScanHold>,
-    /// The source paths a close or a disk change brought up to date while
-    /// the indexing in flight read the workspace. Its reads are older, so
-    /// installing them would undo those changes, and each path is read
-    /// again once the scan lands (REQ-8799, REQ-8800).
-    pub(crate) synced_while_indexing: FxHashSet<PathBuf>,
     /// How many times the editor settings were requested; only the answer to
     /// the latest request applies.
     pub(crate) configuration_requests: u64,
     /// The build syncs in flight, one per folder.
     pub(crate) syncs: crate::sync::Syncs,
-    pub(crate) staleness: crate::staleness::Staleness,
     /// The documents whose text an unfinished change left unknown.
     pub(crate) poisoned: crate::poison::Poisoned,
     /// Unwinds a test's document change after it was applied.
@@ -203,20 +277,10 @@ pub struct ServerState {
     pub(crate) change_fault: Option<fn(DocumentChange, &str, Option<&str>)>,
     /// The refreshes waiting to go out (ADR-0461).
     pub(crate) refresh: crate::refresh::Refresh,
-    /// The `.vlie.toml` configuration of each workspace folder in root order.
-    /// The first also supplies language versions, extensions and analysis settings.
-    project_configs: Vec<(PathBuf, vlie_project::Config)>,
     /// The `[format]` tables of the nearest `.vlie.toml` of each file, read
     /// on demand: formatting answers before indexing ends and for files
     /// outside the first folder.
     pub(crate) format_configs: vlie_project::FormatConfigs,
-    /// Where memory reclamation stands (ADR-0871).
-    pub(crate) idle: crate::idle::Idle,
-    /// The background warming of the installed classpath's archive indexes.
-    /// Demand lookups stay authoritative; this only decides whether one
-    /// blocks. Replaced with each installed classpath and cancelled by a
-    /// reload, a shutdown or the session's end.
-    classpath_prefetch: vlie_stubs::Prefetch,
     /// Set by the `shutdown` request, after which no warming starts.
     shutting_down: bool,
     /// The client's `jobs` initialization option, which outranks every other
@@ -227,23 +291,35 @@ pub struct ServerState {
     _log: crate::logging::Attached,
 }
 
+impl std::ops::Deref for ServerState {
+    type Target = WorkspaceData;
+
+    fn deref(&self) -> &Self::Target {
+        &self.workspace
+    }
+}
+
+impl std::ops::DerefMut for ServerState {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.workspace
+    }
+}
+
 impl ServerState {
     /// A server that talks to the editor through `client`.
     pub fn new(client: Client) -> Self {
         let window = Window::default();
         let log = crate::logging::attach(client.clone(), window.shared_trace());
+        static NEXT_CONNECTION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         ServerState {
+            workspace: WorkspaceData::default(),
+            connection_id: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            connection_roots: None,
             _log: log,
             client,
-            db: VlieDatabase::new(),
-            vfs: Vfs::new(),
             roots: Vec::new(),
-            host: None,
-            source_roots: Vec::new(),
-            layout: vlie_workspace::SourceLayout::default(),
+            session_endpoint: None,
             watchers_registered: Arc::default(),
-            watch: crate::watch::Watch::default(),
-            membership: crate::disk_sync::Membership::default(),
             settings: EditorSettings::default(),
             client_trust: vlie_project::TrustPolicy::UserList,
             trust_config_dir: None,
@@ -256,30 +332,16 @@ impl ServerState {
             semantic: crate::semantic::SemanticCache::default(),
             completions: crate::executor::Superseding::default(),
             recency: crate::recency::Recency::default(),
-            usages: crate::usages::Collector::default(),
             library: crate::library::Served::default(),
             library_root: crate::library::extracted_root(),
-            internal_changes: 0,
-            db_mutations: 0,
             background: None,
-            jobs: crate::executor::Jobs::default(),
-            snapshots: crate::guard::SnapshotGuard::default(),
-            rebuilds: crate::executor::Rebuilds::default(),
-            indexing: None,
-            scanning_sources: false,
-            scan_hold: None,
-            synced_while_indexing: FxHashSet::default(),
             configuration_requests: 0,
             syncs: crate::sync::Syncs::default(),
-            staleness: crate::staleness::Staleness::default(),
             poisoned: crate::poison::Poisoned::default(),
             #[cfg(test)]
             change_fault: None,
             refresh: crate::refresh::Refresh::default(),
-            project_configs: Vec::new(),
             format_configs: vlie_project::FormatConfigs::default(),
-            idle: crate::idle::Idle::default(),
-            classpath_prefetch: vlie_stubs::Prefetch::default(),
             shutting_down: false,
             requested_jobs: None,
         }
@@ -319,45 +381,47 @@ impl ServerState {
     /// Mark the write about to happen as an internal change, not a
     /// document edit, so the requests it cancels answer `ContentModified`.
     pub(crate) fn internal_change(&mut self) {
-        self.internal_changes += 1;
+        self.workspace.internal_changes += 1;
     }
 
     /// Remember the source at `path`, which a close or a disk change just
     /// brought up to date, while indexing reads the workspace, so the scan's
     /// older read of it doesn't undo the change when it lands.
     pub(crate) fn synced_from_disk(&mut self, path: &Path) {
-        if self.scanning_sources {
-            self.synced_while_indexing.insert(Vfs::canonical_path(path));
+        if self.workspace.scanning_sources {
+            self.workspace
+                .synced_while_indexing
+                .insert(Vfs::canonical_path(path));
         }
     }
 
     /// Override the [`vlie_vfs::Debouncer`] used to batch disk events from
     /// the native watcher and background scanner.
     pub fn set_disk_debouncer(&mut self, debouncer: vlie_vfs::Debouncer) {
-        self.watch.set_debouncer(debouncer);
+        self.workspace.watch.set_debouncer(debouncer);
     }
 
     /// Override the interval between background scanner passes.
     pub fn set_scanner_interval(&mut self, interval: Duration) {
-        self.watch.set_scanner_interval(interval);
+        self.workspace.watch.set_scanner_interval(interval);
     }
 
     /// Override how many background scanner passes run between discovery
     /// walks for newly created files (clamped to at least 1).
     pub fn set_scanner_walk_every_n_cycles(&mut self, cycles: u64) {
-        self.watch.set_walk_every_n_cycles(cycles);
+        self.workspace.watch.set_walk_every_n_cycles(cycles);
     }
 
     /// Run each background scanner pass when `trigger` asks, instead of on
     /// the scanner's interval, so a test controls when a pass runs.
     pub fn set_scan_trigger(&mut self, trigger: vlie_vfs::ScanTrigger) {
-        self.watch.set_trigger(trigger);
+        self.workspace.watch.set_trigger(trigger);
     }
 
     /// Hold each source scan, once it has read the workspace, until `hold`
     /// is released, so a test changes the disk while a scan is in flight.
     pub fn set_scan_hold(&mut self, hold: ScanHold) {
-        self.scan_hold = Some(hold);
+        self.workspace.scan_hold = Some(hold);
     }
 
     /// The handle every outgoing message goes through.
@@ -372,7 +436,7 @@ impl ServerState {
 
     /// A snapshot of the database for a request to read on another thread.
     pub fn snapshot(&self) -> VlieDatabase {
-        self.db.clone()
+        self.workspace.db.clone()
     }
 
     /// The open document at `path`, if the client has it open.
@@ -382,7 +446,7 @@ impl ServerState {
 
     /// The Salsa input of file `file`, if the workspace has it.
     pub fn source_file(&self, file: FileId) -> Option<SourceFile> {
-        self.db.lookup_file(file)
+        self.workspace.db.lookup_file(file)
     }
 
     /// The URI of `file` in the client's own form.
@@ -392,7 +456,8 @@ impl ServerState {
     /// client matches URIs as strings, so every URI the server sends maps
     /// the canonical path back under the workspace folder the client gave.
     pub fn client_uri(&self, file: FileId) -> gen_lsp_types::Uri {
-        self.uri_mapper().uri(file, self.vfs.file_path(file))
+        self.uri_mapper()
+            .uri(file, self.workspace.vfs.file_path(file))
     }
 
     /// A [`UriMapper`] that a request can carry onto another thread.
@@ -412,6 +477,118 @@ impl ServerState {
                 crate::library::declares_content(self),
                 self.library_root.clone(),
             ),
+        }
+    }
+
+    /// Attach connection-local state to the workspace during a writer turn.
+    pub(crate) fn register_connection(&mut self) -> bool {
+        let local = self
+            .connection_roots
+            .clone()
+            .unwrap_or_else(|| self.roots.clone());
+        self.workspace.clients.insert(
+            self.connection_id,
+            WorkspaceClient {
+                client: self.client.clone(),
+                roots: local.clone(),
+            },
+        );
+        if self.workspace.leader.is_none() {
+            self.workspace.leader = Some(self.connection_id);
+        }
+        let mut roots = self.workspace.roots.clone();
+        let wanted = self
+            .workspace
+            .clients
+            .values()
+            .flat_map(|client| &client.roots)
+            .map(|root| Vfs::canonical_path(root))
+            .collect::<FxHashSet<_>>();
+        roots.retain(|root| wanted.contains(&Vfs::canonical_path(root)));
+        let mut additions: Vec<_> = self
+            .workspace
+            .clients
+            .values()
+            .flat_map(|client| client.roots.iter().cloned())
+            .collect();
+        additions.sort();
+        // Keep the first client's folder order, including its configuration
+        // precedence, and append folders introduced by later connections.
+        for root in local.into_iter().chain(additions) {
+            if !roots
+                .iter()
+                .any(|existing| Vfs::canonical_path(existing) == Vfs::canonical_path(&root))
+            {
+                roots.push(root);
+            }
+        }
+        let changed = self.workspace.roots != roots;
+        if changed && let Some(host) = &self.workspace.host {
+            host.publish_roots(roots.iter().map(|root| Vfs::canonical_path(root)).collect());
+        }
+        self.workspace.roots = roots.clone();
+        self.roots = roots;
+        let reload = changed && self.workspace.started;
+        if reload {
+            self.reload();
+        }
+        reload
+    }
+
+    /// Keep connection-local document handles valid after a workspace reload.
+    pub(crate) fn remap_open_documents(&mut self) {
+        let mut renumbered = Vec::new();
+        for (path, document) in &mut self.open {
+            if let Some(file) = self.workspace.vfs.lookup(path)
+                && file != document.file
+            {
+                renumbered.push((document.file, file));
+                document.file = file;
+            }
+        }
+        if !renumbered.is_empty() {
+            delivery::renumber(self, &renumbered);
+        }
+    }
+
+    /// Other editors receive refreshes for changes made during this turn.
+    pub(crate) fn notify_peers(&self, before: AvailabilityLevel, mutations: u64) {
+        let level = before != self.workspace.db.availability();
+        if level || mutations != self.workspace.db_mutations {
+            for (&id, client) in &self.workspace.clients {
+                if id != self.connection_id {
+                    let _ = client.client.emit(PeerChanged { level });
+                }
+            }
+        }
+    }
+
+    /// Release only this editor's buffers; another editor may remain attached.
+    pub(crate) fn disconnect_connection(&mut self) {
+        let uris: Vec<_> = self.open.keys().map(|path| uri::from_path(path)).collect();
+        for uri in uris {
+            self.did_close(gen_lsp_types::DidCloseTextDocumentParams {
+                text_document: gen_lsp_types::TextDocumentIdentifier { uri },
+            });
+        }
+        self.workspace.clients.remove(&self.connection_id);
+        if self.workspace.leader == Some(self.connection_id) {
+            self.workspace.leader = self.workspace.clients.keys().copied().min();
+            if let Some(leader) = self.workspace.leader
+                && let Some(client) = self.workspace.clients.get(&leader)
+            {
+                if let Some(host) = &self.workspace.host {
+                    host.bind_client(client.client.clone());
+                }
+                let _ = client.client.emit(RehomeWorkspace);
+            }
+        }
+    }
+
+    /// Publish the workspace folders to the daemon session map.
+    pub(crate) fn publish_roots(&self) {
+        if let Some(endpoint) = &self.session_endpoint {
+            endpoint.set_roots(self.connection_roots.as_deref().unwrap_or(&self.roots));
         }
     }
 
@@ -443,14 +620,9 @@ impl ServerState {
             self.roots
                 .extend(params.root_uri.as_ref().and_then(uri::to_path));
         }
-        if let Some(host) = &self.host {
-            host.publish_roots(
-                self.roots
-                    .iter()
-                    .map(|root| root.canonicalize().unwrap_or_else(|_| root.to_path_buf()))
-                    .collect(),
-            );
-        }
+        self.connection_roots = Some(self.roots.clone());
+        self.workspace.rebuilds.indexing();
+        self.publish_roots();
         self.delivery.configure(self.client.filter(), self.encoding);
         let options =
             crate::protocol::initialization::Options::read(params.initialization_options.as_ref());
@@ -521,14 +693,22 @@ impl ServerState {
     fn initialized(&mut self) {
         self.syncs.queue_first_syncs(self.roots.clone());
         crate::workspace::request_configuration(self);
+        if self.workspace.started {
+            self.level_reached();
+            return;
+        }
+        self.workspace.started = true;
+        self.workspace.leader = Some(self.connection_id);
         crate::idle::start(self);
-        self.rebuilds.indexing();
+        self.workspace.rebuilds.indexing();
         window::start_progress(self, "Indexing", Index);
     }
 
     pub(crate) fn open_files_parsed(&mut self) {
-        if self.db.availability() == AvailabilityLevel::Lexical {
-            self.db.set_availability(AvailabilityLevel::OpenFilesParsed);
+        if self.workspace.db.availability() == AvailabilityLevel::Lexical {
+            self.workspace
+                .db
+                .set_availability(AvailabilityLevel::OpenFilesParsed);
             self.level_reached();
         }
     }
@@ -554,12 +734,14 @@ impl ServerState {
         self.internal_change();
         self.supersede_indexing();
         self.refresh.forget_declarations();
-        self.watch.invalidate();
-        self.membership.forget();
-        let documents: Vec<(PathBuf, FileId)> = self
-            .open
-            .iter()
-            .map(|(path, doc)| (path.clone(), doc.file))
+        self.workspace.watch.invalidate();
+        self.workspace.membership.forget();
+        let documents: Vec<_> = self
+            .workspace
+            .vfs
+            .all_files()
+            .filter(|&file| self.workspace.vfs.has_overlay(file))
+            .map(|file| (self.workspace.vfs.file_path(file).to_path_buf(), file))
             .collect();
         let mut texts: Vec<(PathBuf, Arc<str>)> = Vec::with_capacity(documents.len());
         for (path, file) in documents {
@@ -571,23 +753,31 @@ impl ServerState {
         // snapshots, so it is cancelled before the files get new ids, and
         // no run goes on with work that names a file by its old id.
         self.before_db_mutation(Update::Reload);
-        self.db.trigger_cancellation();
-        self.rebuilds.reloaded();
-        self.db = VlieDatabase::new();
-        self.vfs = Vfs::new();
-        self.project_configs.clear();
+        self.workspace.db.trigger_cancellation();
+        self.workspace.rebuilds.reloaded();
+        self.workspace.db = VlieDatabase::new();
+        self.workspace.vfs = Vfs::new();
+        self.workspace.project_configs.clear();
         let mut renumbered = Vec::with_capacity(texts.len());
         for (path, text) in texts {
             let language = language_of(&path);
-            let file = self.vfs.intern_file(&path, file_language(language));
-            self.vfs.set_overlay(file, text.to_string());
+            let file = self
+                .workspace
+                .vfs
+                .intern_file(&path, file_language(language));
+            self.workspace.vfs.set_overlay(file, text.to_string());
             if let Some(entry) = self.open.get_mut(&path) {
                 renumbered.push((entry.file, file));
                 entry.file = file;
             }
         }
         delivery::renumber(self, &renumbered);
-        if !self.open.is_empty() {
+        if self
+            .workspace
+            .vfs
+            .all_files()
+            .any(|file| self.workspace.vfs.has_overlay(file))
+        {
             self.reapply_open_documents();
             self.open_files_parsed();
         }
@@ -598,6 +788,21 @@ impl ServerState {
 /// Register every handler on `router`.
 pub fn register(router: &mut Router<ServerState>) {
     router.refuse_requests(crate::poison::refusal);
+    router
+        .event::<PeerChanged>(|state, changed| {
+            if changed.level {
+                state.level_reached();
+            }
+            delivery::files_changed(state);
+            ControlFlow::Continue(())
+        })
+        .event::<RehomeWorkspace>(|state, _| {
+            // The departed transport owned the watch and idle tasks. Reinstall
+            // them on a surviving connection while keeping every open overlay.
+            crate::idle::start(state);
+            state.reload();
+            ControlFlow::Continue(())
+        });
     router
         .request::<InitializeRequest, _>(|state, params| {
             std::future::ready(state.initialize(&params))

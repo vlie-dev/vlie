@@ -214,13 +214,13 @@ impl Watch {
 /// live registration, so watchers registered before, by an earlier
 /// indexing, are unregistered first and the new ones replace them.
 pub(crate) fn begin(state: &mut ServerState) {
-    state.watch.stop();
+    state.workspace.watch.stop();
     let (disk_tx, disk_rx) = vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
     let mut config = ConfigWatch::of(state);
     if state.project_config().is_none() {
         config.names = vlie_workspace::ConfigNames::bundled();
     }
-    *state.watch.config.write() = config;
+    *state.workspace.watch.config.write() = config;
     let negotiated = state.client.filter().negotiated();
     if negotiated.watched_files_registration {
         register_client_watchers(state, negotiated.watched_files_relative);
@@ -229,15 +229,15 @@ pub(crate) fn begin(state: &mut ServerState) {
     }
     // The scanner starts after indexing and feeds the same batcher, so it
     // runs whenever a folder gives the scanner something to walk.
-    if state.watch.native.is_none() && state.roots.is_empty() {
+    if state.workspace.watch.native.is_none() && state.roots.is_empty() {
         return;
     }
-    let generation = state.watch.generation;
+    let generation = state.workspace.watch.generation;
     let client = state.client.clone();
     let emit =
         move |events: Vec<RawFileEvent>| client.emit(DiskChanged { generation, events }).is_ok();
-    match vlie_vfs::spawn_disk_batcher(disk_rx, state.watch.debouncer, emit) {
-        Ok(_) => state.watch.sink = Some(disk_tx),
+    match vlie_vfs::spawn_disk_batcher(disk_rx, state.workspace.watch.debouncer, emit) {
+        Ok(_) => state.workspace.watch.sink = Some(disk_tx),
         Err(e) => {
             window::log_error(
                 &state.client,
@@ -245,7 +245,7 @@ pub(crate) fn begin(state: &mut ServerState) {
                     "the disk batcher didn't start, so changes on disk reach the server only through the editor: {e}"
                 ),
             );
-            state.watch.stop();
+            state.workspace.watch.stop();
         }
     }
 }
@@ -265,7 +265,7 @@ pub(crate) fn indexed(state: &mut ServerState) {
 pub(crate) fn refresh_config_watch(state: &mut ServerState) {
     let mut now = ConfigWatch::of(state);
     let before = {
-        let mut current = state.watch.config.write();
+        let mut current = state.workspace.watch.config.write();
         // A removed or shadowed ancestor may take effect again before the
         // next watch generation begins, so keep its explicit coverage.
         now.project_files
@@ -281,7 +281,7 @@ pub(crate) fn refresh_config_watch(state: &mut ServerState) {
         return;
     }
     let roots = state.roots.clone();
-    let Some(native) = state.watch.native.as_mut() else {
+    let Some(native) = state.workspace.watch.native.as_mut() else {
         return;
     };
     for file in now.files.difference(&before.files) {
@@ -307,7 +307,7 @@ pub(crate) fn refresh_config_watch(state: &mut ServerState) {
 
 /// Resume background source scanning and trust monitoring for the installed database.
 pub(crate) fn start_scanner(state: &mut ServerState) {
-    if let Some(sink) = state.watch.sink.clone() {
+    if let Some(sink) = state.workspace.watch.sink.clone() {
         spawn_background_scanner(state, sink);
     }
     start_trust_checks(state);
@@ -316,7 +316,7 @@ pub(crate) fn start_scanner(state: &mut ServerState) {
 /// Replay the changes reported while indexing read the workspace, now that
 /// its scan is installed (REQ-8633).
 pub(crate) fn replay_buffered(state: &mut ServerState) {
-    let events = std::mem::take(&mut state.watch.buffered);
+    let events = std::mem::take(&mut state.workspace.watch.buffered);
     if !events.is_empty() {
         files_changed(state, events.into_iter().map(|e| (e.path, e.kind)));
     }
@@ -326,7 +326,7 @@ pub(crate) fn replay_buffered(state: &mut ServerState) {
 /// for [`replay_buffered`] to apply once the scan lands.
 pub(crate) fn buffer_changes(state: &mut ServerState, events: Vec<RawFileEvent>) {
     let roots = state.roots.clone();
-    state.watch.buffer(events, &roots);
+    state.workspace.watch.buffer(events, &roots);
 }
 
 /// Register the client's watchers for every folder's sources, build files
@@ -335,13 +335,13 @@ fn register_client_watchers(state: &ServerState, relative: bool) {
     let mut watchers = watchers(
         &state.roots,
         relative,
-        &state.watch.config.read().project_files,
+        &state.workspace.watch.config.read().project_files,
     );
-    watchers.extend(input_watchers(&state.watch.input_watch, relative));
+    watchers.extend(input_watchers(&state.workspace.watch.input_watch, relative));
     watchers.extend(extension_config_watchers(
         &state.roots,
         relative,
-        &state.watch.config.read(),
+        &state.workspace.watch.config.read(),
     ));
     let registration = Registration {
         id: WATCHERS.to_owned(),
@@ -391,7 +391,7 @@ struct ScannerSnapshotRequested {
 /// Take a batch from the server's own watcher or scanner, unless a reload
 /// started a new generation since they saw it.
 fn disk_changed(state: &mut ServerState, DiskChanged { generation, events }: DiskChanged) {
-    if generation != state.watch.generation {
+    if generation != state.workspace.watch.generation {
         tracing::debug!(
             "dropped {} disk event(s) of watch generation {generation}",
             events.len()
@@ -407,8 +407,8 @@ fn snapshot_requested(
     state: &ServerState,
     ScannerSnapshotRequested { generation, reply }: ScannerSnapshotRequested,
 ) {
-    if generation == state.watch.generation {
-        let _ = reply.send(state.vfs.snapshot_for_scanner());
+    if generation == state.workspace.watch.generation {
+        let _ = reply.send(state.workspace.vfs.snapshot_for_scanner());
     }
 }
 
@@ -418,7 +418,7 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
     // The extensions' configuration files pass too, and each imported file
     // no folder holds is watched itself, never its directory's tree
     // (REQ-1497).
-    let config = state.watch.config.clone();
+    let config = state.workspace.watch.config.clone();
     let (outside, project_files) = {
         let config = config.read();
         let outside: Vec<PathBuf> = config
@@ -434,7 +434,7 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
         .iter()
         .flat_map(|root| [root.clone(), Vfs::canonical_path(root)])
         .collect();
-    let inputs = state.watch.inputs.clone();
+    let inputs = state.workspace.watch.inputs.clone();
     let keep = move |path: &Path| {
         if inputs.read().iter().any(|inputs| inputs.affected_by(path)) {
             return true;
@@ -484,7 +484,7 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
             );
         }
     }
-    let extra = &state.watch.input_watch;
+    let extra = &state.workspace.watch.input_watch;
     for path in extra
         .trees
         .iter()
@@ -498,7 +498,7 @@ fn watch_natively(state: &mut ServerState, disk_tx: DiskSender) -> bool {
             );
         }
     }
-    state.watch.native = Some(watcher);
+    state.workspace.watch.native = Some(watcher);
     true
 }
 
@@ -509,7 +509,7 @@ fn spawn_background_scanner(state: &mut ServerState, disk_tx: DiskSender) -> boo
     if state.roots.is_empty() {
         return false;
     }
-    let generation = state.watch.generation;
+    let generation = state.workspace.watch.generation;
     let (snapshot_tx, snapshot_rx) = std::sync::mpsc::sync_channel(16);
     let client = state.client.clone();
     let bridge = std::thread::Builder::new()
@@ -532,16 +532,17 @@ fn spawn_background_scanner(state: &mut ServerState, disk_tx: DiskSender) -> boo
         return false;
     }
 
-    let discover = vlie_workspace::discover_sources(state.roots.clone(), state.vfs.disk_reader());
+    let discover =
+        vlie_workspace::discover_sources(state.roots.clone(), state.workspace.vfs.disk_reader());
     let mut scanner = BackgroundScanner::new(discover, disk_tx, snapshot_tx)
-        .with_interval(state.watch.scanner_interval)
-        .with_walk_every_n_cycles(state.watch.walk_every_n_cycles);
-    if let Some(trigger) = &state.watch.trigger {
+        .with_interval(state.workspace.watch.scanner_interval)
+        .with_walk_every_n_cycles(state.workspace.watch.walk_every_n_cycles);
+    if let Some(trigger) = &state.workspace.watch.trigger {
         scanner = scanner.with_trigger(trigger.clone());
     }
     match scanner.spawn() {
         Ok(handle) => {
-            state.watch.scanner = Some(handle);
+            state.workspace.watch.scanner = Some(handle);
             true
         }
         Err(e) => {
@@ -644,14 +645,14 @@ fn input_watchers(watch: &InputWatch, relative: bool) -> Vec<Value> {
 /// watchers had to start covering something else.
 pub(crate) fn watch_inputs(state: &mut ServerState, inputs: Vec<Arc<BuildInputs>>) -> bool {
     let now = InputWatch::of(&state.roots, &inputs);
-    *state.watch.inputs.write() = inputs;
-    let before = std::mem::replace(&mut state.watch.input_watch, now.clone());
+    *state.workspace.watch.inputs.write() = inputs;
+    let before = std::mem::replace(&mut state.workspace.watch.input_watch, now.clone());
     let negotiated = state.client.filter().negotiated();
     if negotiated.watched_files_registration {
         if before != now {
             register_client_watchers(state, negotiated.watched_files_relative);
         }
-    } else if let Some(native) = state.watch.native.as_mut() {
+    } else if let Some(native) = state.workspace.watch.native.as_mut() {
         // A watched file that an editor replaced is watched no longer, so
         // each check arms the files again.
         for file in &before.files {
@@ -689,7 +690,7 @@ fn start_trust_checks(state: &mut ServerState) {
     let Some(root) = state.roots.first().cloned() else {
         return;
     };
-    if let Some(task) = state.watch.trust_check.take() {
+    if let Some(task) = state.workspace.watch.trust_check.take() {
         task.abort();
     }
     let client = state.client.clone();
@@ -697,9 +698,9 @@ fn start_trust_checks(state: &mut ServerState) {
         .trust_config_dir
         .clone()
         .or_else(vlie_common::user_config_dir);
-    let installed = state.watch.extension_trust.clone();
-    let generation = state.watch.generation;
-    state.watch.trust_check = Some(tokio::spawn(async move {
+    let installed = state.workspace.watch.extension_trust.clone();
+    let generation = state.workspace.watch.generation;
+    state.workspace.watch.trust_check = Some(tokio::spawn(async move {
         let mut ticks = tokio::time::interval(TRUST_CHECK_INTERVAL);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -726,7 +727,9 @@ fn start_trust_checks(state: &mut ServerState) {
 pub(crate) fn register(router: &mut Router<ServerState>) {
     router
         .event::<TrustCheck>(|state, check| {
-            if check.generation == state.watch.generation && state.refresh_extension_trust() {
+            if check.generation == state.workspace.watch.generation
+                && state.refresh_extension_trust()
+            {
                 crate::delivery::configuration_changed(state);
             }
             ControlFlow::Continue(())
@@ -777,19 +780,20 @@ impl ConfigWatch {
 
     fn extensions(state: &ServerState) -> Self {
         let files = state
+            .workspace
             .db
             .extension_config_files()
             .map(|input| {
                 vlie_workspace::ExtensionConfig {
-                    root: input.root(&state.db).clone(),
-                    files: input.files(&state.db).clone(),
-                    imported: input.imported(&state.db).clone(),
+                    root: input.root(&state.workspace.db).clone(),
+                    files: input.files(&state.workspace.db).clone(),
+                    imported: input.imported(&state.workspace.db).clone(),
                 }
                 .watched_paths()
             })
             .unwrap_or_default();
         ConfigWatch {
-            names: vlie_workspace::ConfigNames::of_db(&state.db),
+            names: vlie_workspace::ConfigNames::of_db(&state.workspace.db),
             files,
             project_files: Default::default(),
         }
@@ -819,29 +823,33 @@ pub(crate) fn reload_extension_config(state: &mut ServerState) {
     let Some(root) = state.roots.first().cloned() else {
         return;
     };
-    let names = vlie_workspace::ConfigNames::of_db(&state.db);
+    let names = vlie_workspace::ConfigNames::of_db(&state.workspace.db);
     let config = vlie_workspace::read_extension_config(&root, &names);
-    match state.db.extension_config_files() {
+    match state.workspace.db.extension_config_files() {
         Some(input)
-            if input.files(&state.db) == &config.files
-                && input.imported(&state.db) == &config.imported =>
+            if input.files(&state.workspace.db) == &config.files
+                && input.imported(&state.workspace.db) == &config.imported =>
         {
             return;
         }
         Some(input) => {
             state.internal_change();
-            input.set_files(&mut state.db).to(config.files);
-            input.set_imported(&mut state.db).to(config.imported);
+            state.before_db_mutation(crate::guard::Update::Configuration);
+            input.set_files(&mut state.workspace.db).to(config.files);
+            input
+                .set_imported(&mut state.workspace.db)
+                .to(config.imported);
         }
         None => {
             state.internal_change();
+            state.before_db_mutation(crate::guard::Update::Configuration);
             let input = vlie_salsa::ExtensionConfigFiles::new(
-                &state.db,
+                &state.workspace.db,
                 config.root,
                 config.files,
                 config.imported,
             );
-            state.db.set_extension_config_files(input);
+            state.workspace.db.set_extension_config_files(input);
         }
     }
     // A new import line names a file the watchers don't cover yet.
@@ -995,13 +1003,17 @@ mod tests {
         let removed_root = removed.path().canonicalize().unwrap();
         let mut state = ServerState::for_test();
         state.roots = vec![kept_root.clone(), removed_root.clone()];
-        let stale = state.watch.generation;
+        let stale = state.workspace.watch.generation;
 
         // The folder goes, and the reload starts the next generation.
         state.roots.retain(|root| *root != removed_root);
         state.reload();
-        vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, &kept_root);
-        assert_ne!(state.watch.generation, stale);
+        vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            &kept_root,
+        );
+        assert_ne!(state.workspace.watch.generation, stale);
 
         let source = removed_root.join("Gone.java");
         std::fs::write(&source, "class Gone {}").unwrap();
@@ -1012,14 +1024,14 @@ mod tests {
                 kind: ChangeKind::Created,
             }],
         };
-        let before = state.internal_changes;
+        let before = state.workspace.internal_changes;
         disk_changed(&mut state, batch(stale));
-        assert_eq!(state.internal_changes, before);
-        assert!(state.vfs.lookup(&source).is_none());
+        assert_eq!(state.workspace.internal_changes, before);
+        assert!(state.workspace.vfs.lookup(&source).is_none());
 
         let kept_source = kept_root.join("Kept.java");
         std::fs::write(&kept_source, "class Kept {}").unwrap();
-        let current = state.watch.generation;
+        let current = state.workspace.watch.generation;
         disk_changed(
             &mut state,
             DiskChanged {
@@ -1032,8 +1044,8 @@ mod tests {
         );
         // The arrival is taken, and waits for the membership discovery to
         // place it.
-        assert_eq!(state.internal_changes, before + 1);
-        assert!(state.vfs.lookup(&kept_source).is_some());
+        assert_eq!(state.workspace.internal_changes, before + 1);
+        assert!(state.workspace.vfs.lookup(&kept_source).is_some());
     }
 
     /// REQ-8633: indexing starts the server's own watcher before it walks
@@ -1046,20 +1058,20 @@ mod tests {
         let root = dir.path().canonicalize().unwrap();
         let mut state = ServerState::for_test();
         state.roots = vec![root.clone()];
-        assert!(state.watch.native.is_none());
+        assert!(state.workspace.watch.native.is_none());
         begin(&mut state);
         assert!(
-            state.watch.native.is_some(),
+            state.workspace.watch.native.is_some(),
             "the watcher runs before any walk"
         );
         assert!(
-            state.watch.scanner.is_none(),
+            state.workspace.watch.scanner.is_none(),
             "the scanner waits for the scan"
         );
 
-        let stale = state.watch.generation;
-        state.watch.invalidate();
-        state.scanning_sources = true;
+        let stale = state.workspace.watch.generation;
+        state.workspace.watch.invalidate();
+        state.workspace.scanning_sources = true;
         let source = root.join("Late.java");
         std::fs::write(&source, "class Late {}").unwrap();
         let batch = |generation| DiskChanged {
@@ -1070,11 +1082,11 @@ mod tests {
             }],
         };
         disk_changed(&mut state, batch(stale));
-        assert!(state.watch.buffered.is_empty());
-        let current = state.watch.generation;
+        assert!(state.workspace.watch.buffered.is_empty());
+        let current = state.workspace.watch.generation;
         disk_changed(&mut state, batch(current));
-        assert_eq!(state.watch.buffered.len(), 1);
-        assert!(state.vfs.lookup(&source).is_none());
+        assert_eq!(state.workspace.watch.buffered.len(), 1);
+        assert!(state.workspace.vfs.lookup(&source).is_none());
     }
 
     /// A buffer past its bound becomes a walk of every folder.
@@ -1121,17 +1133,18 @@ mod tests {
         let own = root.join("own.config");
         assert!(
             state
+                .workspace
                 .watch
                 .config
                 .read()
                 .covers(&root.join("lombok.config"))
         );
-        assert!(!state.watch.config.read().covers(&own));
-        let native = state.watch.native.is_some();
+        assert!(!state.workspace.watch.config.read().covers(&own));
+        let native = state.workspace.watch.native.is_some();
         assert!(native);
 
         let vlie_workspace::ExtensionReport { refused, skipped } = vlie_workspace::apply_extensions(
-            &mut state.db,
+            &mut state.workspace.db,
             &vlie_project::Config::default(),
             &root,
             vlie_workspace::ExtensionTrust::Trusted,
@@ -1139,8 +1152,11 @@ mod tests {
         assert!(skipped.is_empty());
         assert!(refused.is_empty(), "{refused:?}");
         indexed(&mut state);
-        assert!(state.watch.config.read().covers(&own));
-        assert!(state.watch.native.is_some(), "the watcher kept running");
+        assert!(state.workspace.watch.config.read().covers(&own));
+        assert!(
+            state.workspace.watch.native.is_some(),
+            "the watcher kept running"
+        );
     }
 
     #[tokio::test]
@@ -1180,10 +1196,16 @@ always = true
             ServerState::for_test().with_trust_config_dir(Some(config.path().to_path_buf()));
         state.roots = vec![root.clone(), other.path().to_path_buf()];
         assert!(state.reload_project_configs(|_| true));
-        let diagnostics = state.db.diagnostics_configs().to_vec();
+        let diagnostics = state.workspace.db.diagnostics_configs().to_vec();
         assert_eq!(diagnostics.len(), 2);
-        let has_config =
-            |state: &ServerState| state.watch.config.read().covers(&root.join("own.config"));
+        let has_config = |state: &ServerState| {
+            state
+                .workspace
+                .watch
+                .config
+                .read()
+                .covers(&root.join("own.config"))
+        };
         assert!(!has_config(&state));
         vlie_project::trust_workspace_in(&root, Some(config.path())).unwrap();
         // A configuration event wins the race with the trust monitor.
@@ -1193,14 +1215,14 @@ always = true
         assert!(has_config(&state));
         assert!(!state.refresh_extension_trust());
         assert!(
-            state.db.diagnostics_configs() == diagnostics.as_slice(),
+            state.workspace.db.diagnostics_configs() == diagnostics.as_slice(),
             "grant preserves the per-folder diagnostic inputs"
         );
         vlie_project::revoke_workspace_in(&root, Some(config.path())).unwrap();
         assert!(state.refresh_extension_trust());
         assert!(!has_config(&state));
         assert!(
-            state.db.diagnostics_configs() == diagnostics.as_slice(),
+            state.workspace.db.diagnostics_configs() == diagnostics.as_slice(),
             "revocation preserves the per-folder diagnostic inputs"
         );
     }
@@ -1214,22 +1236,22 @@ always = true
         state.roots = vec![root.path().to_path_buf()];
         assert!(state.reload_project_configs(|_| true));
         indexed(&mut state);
-        assert!(state.watch.trust_check.is_some());
+        assert!(state.workspace.watch.trust_check.is_some());
 
         // Indexing stops the old monitor. An unsuccessful scan keeps the
         // installed inputs and restarts the scanner and monitor.
         begin(&mut state);
-        assert!(state.watch.trust_check.is_none());
+        assert!(state.workspace.watch.trust_check.is_none());
         start_scanner(&mut state);
-        assert!(state.watch.trust_check.is_some());
+        assert!(state.workspace.watch.trust_check.is_some());
     }
 
     /// A scanner of an earlier generation gets no snapshot, so it stops.
     #[test]
     fn a_stale_scanner_gets_no_snapshot() {
         let mut state = ServerState::for_test();
-        let stale = state.watch.generation;
-        state.watch.invalidate();
+        let stale = state.workspace.watch.generation;
+        state.workspace.watch.invalidate();
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
         snapshot_requested(
             &state,
@@ -1240,7 +1262,7 @@ always = true
         );
         assert!(answer.recv().is_err());
         let (reply, answer) = std::sync::mpsc::sync_channel(1);
-        let generation = state.watch.generation;
+        let generation = state.workspace.watch.generation;
         snapshot_requested(&state, ScannerSnapshotRequested { generation, reply });
         assert!(answer.recv().is_ok());
     }

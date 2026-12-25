@@ -156,9 +156,11 @@ daemon serves with `--no-daemon`, `VLIE_NO_DAEMON` or
 own arguments unchanged, in the same working directory, with the same
 environment and standard streams, and it exits with the engine's exit
 code. Such a command connects to no daemon and starts none, so it is one
-self-contained run (`REQ-0762`). Output and exit code are the same
-either way (`REQ-0722`). The rest of this section describes the run
-without a daemon.
+self-contained run (`REQ-0762`). With no divergent editor text, output
+and exit code agree with the standalone command (`REQ-0722`). An
+attached editor may change the result through its unsaved text, which
+the report identifies (`REQ-0767`). The rest of this section describes
+the run without a daemon.
 
 - **Finding the engine.** The engine is the file `vlied` (`vlied.exe` on
   Windows) beside the client's own executable, `std::env::current_exe()`
@@ -358,6 +360,12 @@ with `Error:` on stderr before any sync or analysis, except under
 | `--min-severity <SEVERITY>` |       | none    | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                    |
 | `--fail-on <SEVERITY>`      |       | `error` | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                       |
 | `--dump-cst`                |       | off     | Requires `--file`. Print the file's CST as JSON and exit `0`, running no analysis (`REQ-3220`). Conflicts with `--watch`, `--output`, `--min-severity`, and `--fail-on`.                                         |
+
+A compatible finite daemon check on an editor workspace reads the editor
+buffer when one exists. `--disk` selects saved text for the analysis
+turn. The flag conflicts with `--watch` and `--dump-cst`; when no editor
+is attached, checks read the disk. Output records the selected text
+source for unsaved buffers (`SPC-0760`).
 
 `--dump-cst` invariants:
 
@@ -893,13 +901,14 @@ engine.
 
 ### Hidden `vlie bench workspace`
 
-`vlie bench query <PROJECT_DIR> <references|rename|symbols> [--file <PATH>] [--offset <BYTE>]`
+`vlie bench query <PROJECT_DIR> <references|rename|symbols> [--file <PATH>] [--offset <BYTE>] [--disk]`
 is a hidden read-only benchmark entry point. References and rename
 preview take a source path and a byte offset; symbols searches the
 workspace broadly. The command returns the number of references, edits,
 or symbols and reports whether the workspace was cold or warm. The
-daemon and the standalone path share the service queries and session
-preparation.
+daemon and the standalone path share the service queries. When an editor
+is attached, the query reads its overlays by default, or saved text with
+`--disk`, and reports the text source of diverging files on stderr.
 
 `vlie bench workspace <PROJECT_DIR> [--runs <N>] [--sample <N>]` is a
 hidden subcommand (`crates/vlied/src/bench.rs`, private module of

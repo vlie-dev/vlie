@@ -15,13 +15,16 @@ use crate::window;
 impl ServerState {
     /// The first folder's configuration supplies workspace-wide analysis settings.
     pub(crate) fn project_config(&self) -> Option<&vlie_project::Config> {
-        self.project_configs.first().map(|(_, config)| config)
+        self.workspace
+            .project_configs
+            .first()
+            .map(|(_, config)| config)
     }
 
     /// Install every folder's configuration in workspace order when the
     /// database has none, including when indexing ends without a source scan.
     pub(super) fn initialize_project_configs(&mut self) -> bool {
-        if !self.project_configs.is_empty() {
+        if !self.workspace.project_configs.is_empty() {
             return false;
         }
         let mut changed = false;
@@ -34,7 +37,7 @@ impl ServerState {
     /// Reload the configurations reached by a watched change. Initialize all
     /// folders first if the change arrives before the first scan installs them.
     pub(crate) fn reload_project_configs(&mut self, reaches: impl Fn(&Path) -> bool) -> bool {
-        if self.project_configs.is_empty() {
+        if self.workspace.project_configs.is_empty() {
             return self.roots.iter().any(|root| reaches(root))
                 && self.initialize_project_configs();
         }
@@ -54,7 +57,7 @@ impl ServerState {
         };
         if self.shutting_down
             || self.project_config().is_none()
-            || self.watch.extension_trust() == self.is_folder_trusted(root)
+            || self.workspace.watch.extension_trust() == self.is_folder_trusted(root)
         {
             return false;
         }
@@ -91,23 +94,32 @@ impl ServerState {
             }
             None => vlie_project::Config::default(),
         };
-        let previous = self.project_configs.get(index).map(|(_, config)| config);
+        let previous = self
+            .workspace
+            .project_configs
+            .get(index)
+            .map(|(_, config)| config);
         let lint_changed = previous.is_none_or(|old| old.lint != config.lint);
         let trusted = index == 0 && self.is_folder_trusted(&root);
         let workspace_changed = index == 0
             && (previous.is_none_or(|old| old != &config)
-                || self.watch.extension_trust() != trusted);
+                || self.workspace.watch.extension_trust() != trusted);
         if lint_changed || workspace_changed {
             self.internal_change();
             self.before_db_mutation(Update::Configuration);
         }
         if workspace_changed {
-            vlie_workspace::apply_language_versions(&mut self.db, &config);
+            vlie_workspace::apply_language_versions(&mut self.workspace.db, &config);
             // Apply the shared extension loading rules under the client trust
             // policy, with refusals in the server's log (REQ-1457, REQ-1459).
             let vlie_workspace::ExtensionReport { refused, skipped } =
-                vlie_workspace::apply_extensions(&mut self.db, &config, &root, trusted.into());
-            self.watch.set_extension_trust(trusted);
+                vlie_workspace::apply_extensions(
+                    &mut self.workspace.db,
+                    &config,
+                    &root,
+                    trusted.into(),
+                );
+            self.workspace.watch.set_extension_trust(trusted);
             if !skipped.is_empty() {
                 let notice = vlie_workspace::skipped_extensions_notice(&skipped, self.client_trust);
                 window::show_once(self, &format!("extension-trust:{}", root.display()), notice);
@@ -118,19 +130,19 @@ impl ServerState {
         }
         if lint_changed {
             // An editor shows every level; the client filters.
-            let diagnostics = vlie_workspace::diagnostics_config(&self.db, &config, None);
-            let mut configs = self.db.diagnostics_configs().to_vec();
+            let diagnostics = vlie_workspace::diagnostics_config(&self.workspace.db, &config, None);
+            let mut configs = self.workspace.db.diagnostics_configs().to_vec();
             if let Some((_, entry)) = configs.get_mut(index) {
                 *entry = diagnostics;
             } else {
                 configs.push((vlie_common::logical_path(&canonical_root), diagnostics));
             }
-            self.db.set_diagnostics_configs(configs);
+            self.workspace.db.set_diagnostics_configs(configs);
         }
-        if let Some((_, entry)) = self.project_configs.get_mut(index) {
+        if let Some((_, entry)) = self.workspace.project_configs.get_mut(index) {
             *entry = config;
         } else {
-            self.project_configs.push((root, config));
+            self.workspace.project_configs.push((root, config));
         }
         if workspace_changed {
             crate::idle::size_memos(self);

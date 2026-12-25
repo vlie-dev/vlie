@@ -50,6 +50,7 @@ pub(super) struct Scan {
     /// scanned for.
     pub(super) roots: Vec<PathBuf>,
     pub(super) scans: Vec<(PathBuf, vlie_workspace::WorkspaceScan)>,
+    pub(super) fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
     /// Each folder's workspace store and what it holds for the scanned
     /// files, opened and probed by the job, beside `scans`.
     pub(super) stores: Vec<Option<(Arc<vlie_store::Store>, vlie_def::persist::Presence)>>,
@@ -113,18 +114,18 @@ impl ServerState {
     /// Scan sources and probe workspace stores without holding a database snapshot.
     pub(super) fn index(&mut self, progress: &Progress) {
         self.supersede_indexing();
-        self.rebuilds.indexing();
+        self.workspace.rebuilds.indexing();
         let roots = self.roots.clone();
-        self.indexing = Some(progress.clone());
-        self.scanning_sources = true;
-        self.synced_while_indexing.clear();
+        self.workspace.indexing = Some(progress.clone());
+        self.workspace.scanning_sources = true;
+        self.workspace.synced_while_indexing.clear();
         // The watchers start before the walk, so a change during it is
         // buffered, and a later scan reads the disk after what it dropped.
-        self.watch.discard_buffered();
+        self.workspace.watch.discard_buffered();
         crate::workspace::begin_watching(self);
-        let reader = self.vfs.disk_reader();
+        let reader = self.workspace.vfs.disk_reader();
         let cache = self.workspace_cache_dir.clone();
-        let hold = self.scan_hold.clone();
+        let hold = self.workspace.scan_hold.clone();
         let progress = progress.clone();
         let failed = progress.clone();
         let started = std::time::Instant::now();
@@ -135,6 +136,10 @@ impl ServerState {
                 if progress.is_cancelled() {
                     return Scanned::Cancelled(progress);
                 }
+                let fingerprints = roots
+                    .iter()
+                    .map(|root| vlie_workspace::BootstrapFingerprint::before(root))
+                    .collect();
                 let discovered: Vec<_> = roots
                     .iter()
                     .map(|folder| vlie_workspace::discover_workspace(folder, &reader))
@@ -193,6 +198,7 @@ impl ServerState {
                     roots,
                     scans,
                     stores,
+                    fingerprints,
                 })
             },
             move |message| Scanned::Failed {
@@ -203,17 +209,18 @@ impl ServerState {
     }
 
     pub(super) fn supersede_indexing(&mut self) {
-        self.scanning_sources = false;
-        self.watch.discard_buffered();
-        self.classpath_prefetch.cancel();
-        if let Some(progress) = self.indexing.take() {
+        self.workspace.scanning_sources = false;
+        self.workspace.watch.discard_buffered();
+        self.workspace.classpath_prefetch.cancel();
+        if let Some(progress) = self.workspace.indexing.take() {
             progress.cancel();
             progress.end("Superseded");
         }
     }
 
     fn indexing_active(&self, progress: &Progress) -> bool {
-        self.indexing
+        self.workspace
+            .indexing
             .as_ref()
             .is_some_and(|active| active.is(progress))
     }
@@ -225,20 +232,21 @@ impl ServerState {
             async_lsp::ErrorCode::REQUEST_FAILED,
             "workspace indexing was cancelled".into(),
         );
-        if self.db.availability() == AvailabilityLevel::FullSemantic {
-            self.indexing = None;
-            self.synced_while_indexing.clear();
+        if self.workspace.db.availability() == AvailabilityLevel::FullSemantic {
+            self.workspace.indexing = None;
+            self.workspace.synced_while_indexing.clear();
             self.scan_left_database();
             return;
         }
         let progress = Progress::unreported(self.client.clone());
-        self.indexing = Some(progress.clone());
+        self.workspace.indexing = Some(progress.clone());
         self.install_index(Scan {
             progress,
             files: 0,
             started: std::time::Instant::now(),
             roots: Vec::new(),
             scans: Vec::new(),
+            fingerprints: Vec::new(),
             stores: Vec::new(),
         });
     }
@@ -256,7 +264,7 @@ impl ServerState {
     }
 
     pub(super) fn failed_index(&mut self, progress: &Progress, message: String) {
-        self.indexing = None;
+        self.workspace.indexing = None;
         self.scan_left_database();
         progress.end("Indexing failed");
         crate::executor::indexing_failed(self, async_lsp::ErrorCode::INTERNAL_ERROR, message);
@@ -270,7 +278,7 @@ impl ServerState {
         if !self.indexing_active(progress) {
             return;
         }
-        self.scanning_sources = false;
+        self.workspace.scanning_sources = false;
         match scanned {
             Scanned::Cancelled(progress) => self.cancelled_scan(&progress),
             Scanned::Failed { progress, message } => self.failed_index(&progress, message),
@@ -289,29 +297,41 @@ impl ServerState {
             roots,
             scans,
             stores,
+            fingerprints,
         } = scan;
+        self.workspace.fingerprints = fingerprints;
         self.internal_change();
         self.before_db_mutation(Update::Index);
         self.open_files_parsed();
-        self.source_roots.clear();
-        self.layout = vlie_workspace::SourceLayout::default();
-        self.usages.clear();
+        self.workspace.source_roots.clear();
+        self.workspace.workspace_warnings.clear();
+        self.workspace.layout = vlie_workspace::SourceLayout::default();
+        self.workspace.usages.clear();
         for ((folder, scan), store) in scans.into_iter().zip(stores) {
-            let report = vlie_workspace::apply_workspace_scan(&mut self.db, &mut self.vfs, scan);
-            self.source_roots.extend(report.source_roots);
-            self.layout.extend(report.layout);
+            let report = vlie_workspace::apply_workspace_scan(
+                &mut self.workspace.db,
+                &mut self.workspace.vfs,
+                scan,
+            );
+            if let Some(warning) = report.model_warning {
+                self.workspace.workspace_warnings.push(warning);
+            }
+            self.workspace.source_roots.extend(report.source_roots);
+            self.workspace.layout.extend(report.layout);
             if let Some((store, presence)) = store {
                 let files: Vec<_> = report
                     .files_indexed
                     .iter()
-                    .filter_map(|&id| self.db.lookup_file(id))
+                    .filter_map(|&id| self.workspace.db.lookup_file(id))
                     .collect();
-                vlie_def::persist::attach(&mut self.db, &store, &files, &presence);
-                self.usages.add_store(&folder, store, report.files_indexed);
+                vlie_def::persist::attach(&mut self.workspace.db, &store, &files, &presence);
+                self.workspace
+                    .usages
+                    .add_store(&folder, store, report.files_indexed);
             }
         }
-        self.project_configs.clear();
-        self.db.set_diagnostics_configs(Vec::new());
+        self.workspace.project_configs.clear();
+        self.workspace.db.set_diagnostics_configs(Vec::new());
         let root = roots.first().cloned();
         if self.initialize_project_configs() {
             crate::watch::refresh_config_watch(self);
@@ -319,7 +339,9 @@ impl ServerState {
         self.reapply_open_documents();
         crate::workspace::resync_after_indexing(self);
         crate::workspace::replay_buffered(self);
-        self.db.set_availability(AvailabilityLevel::FullyParsed);
+        self.workspace
+            .db
+            .set_availability(AvailabilityLevel::FullyParsed);
         self.level_reached();
         self.schedule_open_diagnostics();
         crate::staleness::refresh(self, roots.clone());
@@ -367,10 +389,12 @@ impl ServerState {
             root,
             classpath,
         } = result;
-        self.indexing = None;
+        self.workspace.indexing = None;
         self.internal_change();
         self.before_db_mutation(Update::Classpath);
-        for warning in vlie_workspace::apply_classpath(&mut self.db, classpath) {
+        let mut missing = Vec::new();
+        for warning in vlie_workspace::apply_classpath(&mut self.workspace.db, classpath) {
+            self.workspace.workspace_warnings.push(warning.to_string());
             match warning {
                 vlie_workspace::ClasspathWarning::UnreadableToolchain(unreadable) => {
                     tracing::warn!(
@@ -380,12 +404,22 @@ impl ServerState {
                     );
                 }
                 vlie_workspace::ClasspathWarning::UnresolvedArchive(archive) => {
+                    match &archive {
+                        vlie_project::UnresolvedArchive::NotFound { path }
+                        | vlie_project::UnresolvedArchive::Unreadable { path, .. } => {
+                            missing.push(path.clone());
+                        }
+                        _ => {}
+                    }
                     tracing::warn!(%archive, "a dependency archive is left off the classpath");
                 }
             }
         }
+        for fingerprint in &mut self.workspace.fingerprints {
+            fingerprint.installed(&self.workspace.db, &missing);
+        }
         self.warm_classpath();
-        self.db.gc_sweep();
+        self.workspace.db.gc_sweep();
         crate::executor::indexed(self);
         crate::watch::indexed(self);
         crate::delivery::configuration_notices(self);
@@ -426,11 +460,12 @@ impl ServerState {
             return;
         }
         let archives = self
+            .workspace
             .db
             .classpath()
-            .map(|classpath| classpath.jars(&self.db).to_vec())
+            .map(|classpath| classpath.jars(&self.workspace.db).to_vec())
             .unwrap_or_default();
         let jobs = delivery::analysis_jobs(self).threads();
-        self.classpath_prefetch.replace(archives, jobs);
+        self.workspace.classpath_prefetch.replace(archives, jobs);
     }
 }

@@ -63,7 +63,9 @@ pub(crate) use self::jobs::{
     on_each_job, on_job, on_job_if, spawn_disk_job, spawn_job, spawn_prepared, spawn_resuming_job,
 };
 pub use self::reruns::register;
-pub(crate) use self::reruns::{Rebuilds, Reruns, indexed, indexing_failed, resume_waiting};
+pub(crate) use self::reruns::{
+    Rebuilds, Reruns, indexed, indexing_failed, resume_waiting, workspace_turn,
+};
 pub(crate) use self::resuming::Snapshots;
 use self::resuming::{Resume, Resuming};
 pub(crate) use self::superseding::{CancelHandle, Superseding, Ticket};
@@ -270,7 +272,7 @@ where
         resume.started_at(state);
     }
     let snapshot = state.snapshot();
-    start(snapshot, work, &mut state.snapshots, lease)
+    start(snapshot, work, &mut state.workspace.snapshots, lease)
 }
 
 /// The preparation of work that reads nothing but its snapshot, which
@@ -411,7 +413,8 @@ where
 
 /// Whether request `R` can run on the current revision.
 pub(crate) fn available<R: Request>(state: &ServerState) -> bool {
-    state.db.availability() >= crate::registration::minimum_execution_level(R::METHOD.as_str())
+    state.workspace.db.availability()
+        >= crate::registration::minimum_execution_level(R::METHOD.as_str())
 }
 
 pub(crate) fn request_snapshot<R, T, F>(
@@ -734,7 +737,7 @@ pub(crate) mod tests {
         let (runtime, release) = occupied();
         let file = FileId::new(0);
         let mut state = ServerState::for_test();
-        state.db = holding(VlieDatabase::new(), file, "class A {}");
+        state.workspace.db = holding(VlieDatabase::new(), file, "class A {}");
         let ran = Arc::new(AtomicBool::new(false));
         let ran_flag = ran.clone();
         let held: Vec<_> = (0..MAX_OUTSTANDING_SNAPSHOTS)
@@ -745,14 +748,14 @@ pub(crate) mod tests {
             &runtime,
             snapshot,
             move |_: &VlieDatabase| ran_flag.store(true, Ordering::SeqCst),
-            &mut state.snapshots,
+            &mut state.workspace.snapshots,
             Lease::default(),
         );
-        assert_eq!(state.db.outstanding_snapshots(), 17);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 17);
 
         state.before_db_mutation(Update::Document);
         drop(held);
-        let db = std::mem::replace(&mut state.db, VlieDatabase::new());
+        let db = std::mem::replace(&mut state.workspace.db, VlieDatabase::new());
         let db = write_within(db, file, "class B {}");
         assert_eq!(
             db.lookup_file(file).unwrap().content(&db).as_ref(),
@@ -783,7 +786,12 @@ pub(crate) mod tests {
             }
         };
         let snapshot = state.snapshot();
-        let run = start(snapshot, work, &mut state.snapshots, Lease::default());
+        let run = start(
+            snapshot,
+            work,
+            &mut state.workspace.snapshots,
+            Lease::default(),
+        );
         tokio::time::timeout(Duration::from_secs(5), wait)
             .await
             .unwrap()
@@ -881,7 +889,7 @@ pub(crate) mod tests {
         let (runtime, release) = occupied();
         let file = FileId::new(0);
         let mut state = ServerState::for_test();
-        state.db = holding(VlieDatabase::new(), file, "class A {}");
+        state.workspace.db = holding(VlieDatabase::new(), file, "class A {}");
         let tracker = Superseding::default();
         let uri = Uri::from("file:///queued/A.java");
         let mut first = tracker.begin(&uri);
@@ -894,14 +902,14 @@ pub(crate) mod tests {
             &runtime,
             snapshot,
             move |_: &VlieDatabase| ran_flag.store(true, Ordering::SeqCst),
-            &mut state.snapshots,
+            &mut state.workspace.snapshots,
             Lease::new(Some(cancel.clone()), None),
         );
-        assert_eq!(state.db.outstanding_snapshots(), 1);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
 
         let _newer = tracker.begin(&uri);
         assert_eq!(
-            state.db.outstanding_snapshots(),
+            state.workspace.db.outstanding_snapshots(),
             0,
             "superseding must drop the unclaimed snapshot immediately"
         );

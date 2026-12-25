@@ -797,3 +797,363 @@ fn daemon_management_reports_and_stops_open_lsp() {
         server.child.try_wait().unwrap().is_some()
     });
 }
+
+/// REQ-0767: a finite check reads the editor's unsaved revision by default.
+#[test]
+fn daemon_check_reads_editor_overlay_and_explicit_disk() {
+    let home = Home::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let mut server = Server::start(&|| home.vlie());
+    for (name, saved) in [("A.java", "class A {}"), ("B.kt", "class B")] {
+        std::fs::write(root.join(name), saved).unwrap();
+    }
+    server.initialize(&root, &Value::Null);
+    server.receive_until(|message| {
+        message["method"] == "$/logTrace"
+            && message["params"]["message"] == "usage collection finished"
+    });
+    for (name, language, buffer) in [
+        ("A.java", "java", "class A {"),
+        ("B.kt", "kotlin", "class B {"),
+    ] {
+        let path = root.join(name);
+        let uri = file_uri(&path);
+        server.send(&json!({
+            "jsonrpc": "2.0", "method": "textDocument/didOpen",
+            "params": {"textDocument": {"uri": uri, "languageId": language, "version": 1, "text": buffer}}
+        }));
+        server.receive_until(|message| {
+            message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri
+                && message["params"]["diagnostics"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty())
+        });
+        let check = |disk: bool| {
+            let mut command = home.vlie();
+            command.args([
+                "check",
+                "--quiet",
+                "--no-sync",
+                "--format",
+                "json",
+                "--file",
+            ]);
+            command.arg(&path).arg(&root);
+            if disk {
+                command.arg("--disk");
+            }
+            command.output().unwrap()
+        };
+        let overlay = check(false);
+        assert_eq!(overlay.status.code(), Some(1), "{overlay:?}");
+        assert!(
+            String::from_utf8_lossy(&overlay.stdout).contains("\"text_source\":\"overlay\""),
+            "{overlay:?}"
+        );
+        let disk = check(true);
+        assert!(disk.status.success(), "{disk:?}");
+        assert!(
+            String::from_utf8_lossy(&disk.stdout).contains("\"text_source\":\"disk\""),
+            "{disk:?}"
+        );
+        let overlay_again = check(false);
+        assert_eq!(overlay_again.stdout, overlay.stdout);
+        server.send(&json!({
+            "jsonrpc": "2.0", "method": "textDocument/didClose", "params": {"textDocument": {"uri": uri}}
+        }));
+    }
+    server.send(&json!({"jsonrpc": "2.0", "id": 9, "method": "shutdown"}));
+    server.receive_until(|message| message["id"] == 9);
+    server.send(&json!({"jsonrpc": "2.0", "method": "exit"}));
+    assert_eq!(server.exit_code(), 0);
+}
+
+/// REQ-0773: the editor's collection is reused through two simultaneous checks.
+#[test]
+fn editor_and_two_checks_use_one_workspace_slot() {
+    let home = Home::new();
+    let dir = workspace();
+    let root = dir.path().canonicalize().unwrap();
+    // Hold the real process-wide permit so the first collection remains in
+    // flight while another editor attaches and both CLI requests start.
+    let command = home.vlie();
+    let cache = command
+        .get_envs()
+        .find_map(|(name, value)| (name == "XDG_CACHE_HOME").then_some(value).flatten())
+        .unwrap();
+    let lock_dir = std::path::Path::new(cache).join("vlie/usage-collection");
+    std::fs::create_dir_all(&lock_dir).unwrap();
+    let key = vlie_common::ContentHash::of_bytes(root.as_os_str().as_encoded_bytes());
+    let permit = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(lock_dir.join(format!("{key}.lock")))
+        .unwrap();
+    permit.lock().unwrap();
+
+    let mut server = Server::start(&|| home.vlie());
+    server.initialize(&root, &Value::Null);
+    server.receive_until(|message| {
+        message["method"] == "$/logTrace"
+            && message["params"]["message"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("indexed "))
+    });
+    let mut second = Server::start(&|| home.vlie());
+    second.initialize(&root, &Value::Null);
+    let baseline_started = Instant::now();
+    second.send(&json!({"jsonrpc":"2.0","id":6,"method":"vlie/metrics"}));
+    let baseline = second.receive_until(|message| {
+        assert!(
+            !message["params"]["message"]
+                .as_str()
+                .is_some_and(|text| text.starts_with("indexed ")),
+            "{message}"
+        );
+        message["id"] == 6
+    });
+    assert_eq!(
+        baseline["result"]["availability"], "FullSemantic",
+        "{baseline}"
+    );
+    eprintln!(
+        "interactive metrics before finite calls: {:?}",
+        baseline_started.elapsed()
+    );
+    let answered_before = home.answered();
+    let check = || {
+        home.vlie()
+            .args(["check", "--no-sync"])
+            .arg(&root)
+            .output()
+            .unwrap()
+    };
+    let mut extra_collections = 0;
+    std::thread::scope(|scope| {
+        let first = scope.spawn(check);
+        let other = scope.spawn(check);
+        // Interactive requests can pass the writer while the collection and
+        // finite calls overlap. The second editor must not start indexing.
+        crate::daemon::eventually("both finite calls started", || {
+            home.answered() >= answered_before + 2
+        });
+        let started = Instant::now();
+        second.send(&json!({"jsonrpc":"2.0","id":7,"method":"vlie/metrics"}));
+        let during = second.receive_until(|message| {
+            assert_ne!(message["params"]["message"], "usage collection finished");
+            assert!(
+                !message["params"]["message"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("indexed ")),
+                "{message}"
+            );
+            message["id"] == 7
+        });
+        assert_eq!(during["result"]["availability"], "FullSemantic", "{during}");
+        eprintln!(
+            "interactive metrics during finite calls: {:?}",
+            started.elapsed()
+        );
+        drop(permit);
+        for checked in [first.join().unwrap(), other.join().unwrap()] {
+            assert!(checked.status.success(), "{checked:?}");
+            assert!(
+                String::from_utf8_lossy(&checked.stderr).contains("Warm run"),
+                "{checked:?}"
+            );
+        }
+    });
+    server.receive_until(|message| {
+        message["method"] == "$/logTrace"
+            && message["params"]["message"] == "usage collection finished"
+    });
+    let output = home
+        .vlie()
+        .args(["daemon", "list", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let sessions: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(sessions.as_array().unwrap().len(), 1, "{sessions}");
+    // Shut down the secondary connection first. Its trace must contain no
+    // separate indexing or usage collection.
+    for editor in [&mut second, &mut server] {
+        editor.send(&json!({"jsonrpc":"2.0","id":8,"method":"shutdown"}));
+        editor.receive_until(|message| {
+            if message["method"] == "$/logTrace"
+                && message["params"]["message"] == "usage collection finished"
+            {
+                extra_collections += 1;
+            }
+            assert!(
+                !message["params"]["message"]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with("indexed ")),
+                "{message}"
+            );
+            message["id"] == 8
+        });
+        editor.send(&json!({"jsonrpc":"2.0","method":"exit"}));
+        assert_eq!(editor.exit_code(), 0);
+    }
+    assert_eq!(extra_collections, 0);
+}
+
+/// REQ-0767: buffers from two editors on one canonical root share the writer.
+#[test]
+fn two_editors_share_overlay_inputs_and_disk_provenance() {
+    let home = Home::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let a = root.join("A.java");
+    let b = root.join("B.kt");
+    std::fs::write(&a, "class A {}").unwrap();
+    std::fs::write(&b, "class B").unwrap();
+    let mut first = Server::start(&|| home.vlie());
+    first.initialize(&root, &Value::Null);
+    first.receive_until(|message| {
+        message["method"] == "$/logTrace"
+            && message["params"]["message"] == "usage collection finished"
+    });
+    let mut second = Server::start(&|| home.vlie());
+    second.initialize(&root.join("."), &Value::Null);
+    for (editor, path, language, buffer) in [
+        (&mut first, &a, "java", "class A {"),
+        (&mut second, &b, "kotlin", "class B {"),
+    ] {
+        let uri = file_uri(path);
+        editor.send(&json!({"jsonrpc":"2.0","method":"textDocument/didOpen",
+            "params":{"textDocument":{"uri":uri,"languageId":language,"version":1,"text":buffer}}}));
+        editor.receive_until(|message| {
+            message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri
+                && message["params"]["diagnostics"]
+                    .as_array()
+                    .is_some_and(|items| !items.is_empty())
+        });
+    }
+    let check = |disk: bool, worker: bool| {
+        let mut command = home.vlie();
+        command
+            .args(["check", "--quiet", "--no-sync", "--format", "json"])
+            .arg(root.join("."));
+        if disk {
+            command.arg("--disk");
+        }
+        if worker {
+            command.env("VLIE_MEMORY", "1");
+        }
+        command.output().unwrap()
+    };
+    let overlay = check(false, false);
+    assert_eq!(overlay.status.code(), Some(1), "{overlay:?}");
+    let out = String::from_utf8_lossy(&overlay.stdout);
+    for path in ["A.java", "B.kt"] {
+        assert!(
+            out.lines()
+                .any(|line| line.contains(&format!("\"file\":\"{path}\""))
+                    && line.contains("\"text_source\":\"overlay\"")),
+            "{out}"
+        );
+    }
+    for worker in [false, true] {
+        let disk = check(true, worker);
+        assert!(disk.status.success(), "{disk:?}");
+        let out = String::from_utf8_lossy(&disk.stdout);
+        for path in ["A.java", "B.kt"] {
+            assert!(
+                out.lines()
+                    .any(|line| line.contains(&format!("\"file\":\"{path}\""))
+                        && line.contains("\"text_source\":\"disk\"")),
+                "{out}"
+            );
+        }
+    }
+    // Watch checks are worker-run and refresh their provenance for each batch.
+    let mut watch = home
+        .vlie()
+        .args([
+            "check",
+            "--watch",
+            "--quiet",
+            "--no-sync",
+            "--format",
+            "json",
+        ])
+        .arg(&root)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let (send, receive) = channel();
+    let stdout = watch.stdout.take().unwrap();
+    std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if send.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let mut records = Vec::new();
+    let deadline = Instant::now() + SESSION_BOUND;
+    while records.len() < 2 {
+        let line = receive
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .unwrap();
+        let object: Value = serde_json::from_str(&line).unwrap();
+        if object.as_object().is_some_and(|fields| fields.len() == 2)
+            && object["text_source"] == "disk"
+        {
+            records.push(object);
+        }
+    }
+    watch.kill().unwrap();
+    watch.wait().unwrap();
+    assert_eq!(
+        records,
+        [
+            json!({"file":"A.java","text_source":"disk"}),
+            json!({"file":"B.kt","text_source":"disk"}),
+        ]
+    );
+
+    // A symlinked root still reports paths relative to the physical root.
+    #[cfg(unix)]
+    {
+        let aliases = tempfile::tempdir().unwrap();
+        let alias = aliases.path().join("app");
+        std::os::unix::fs::symlink(&root, &alias).unwrap();
+        let output = home
+            .vlie()
+            .args(["check", "--quiet", "--no-sync", "--format", "json"])
+            .arg(alias)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let rendered = String::from_utf8_lossy(&output.stdout);
+        assert!(
+            rendered.contains("\"file\":\"A.java\"") && rendered.contains("\"file\":\"B.kt\""),
+            "{rendered}"
+        );
+    }
+
+    first.send(&json!({"jsonrpc":"2.0","id":9,"method":"shutdown"}));
+    first.receive_until(|message| message["id"] == 9);
+    first.send(&json!({"jsonrpc":"2.0","method":"exit"}));
+    assert_eq!(first.exit_code(), 0);
+    let still_open = check(false, false);
+    assert_eq!(still_open.status.code(), Some(1), "{still_open:?}");
+    let out = String::from_utf8_lossy(&still_open.stdout);
+    assert!(
+        out.contains("\"file\":\"B.kt\"") && out.contains("\"text_source\":\"overlay\""),
+        "{out}"
+    );
+    second.send(&json!({"jsonrpc":"2.0","id":9,"method":"shutdown"}));
+    second.receive_until(|message| message["id"] == 9);
+    second.send(&json!({"jsonrpc":"2.0","method":"exit"}));
+    assert_eq!(second.exit_code(), 0);
+}

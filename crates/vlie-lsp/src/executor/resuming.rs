@@ -168,7 +168,7 @@ fn grant(
         return None;
     }
     let snapshot = state.snapshot();
-    let claim = state.snapshots.hand_off(snapshot);
+    let claim = state.workspace.snapshots.hand_off(snapshot);
     if let Some(cancel) = cancel {
         cancel.track_claim(claim.slot());
     }
@@ -220,14 +220,14 @@ mod tests {
     fn edited(internal: bool) -> (ServerState, FileId, SnapshotVersion) {
         let file = FileId::new(0);
         let mut state = ServerState::for_test();
-        state.db = holding(VlieDatabase::new(), file, "class A {}");
+        state.workspace.db = holding(VlieDatabase::new(), file, "class A {}");
         let started = SnapshotVersion::current(&state);
         if internal {
             state.internal_change();
         }
         state.before_db_mutation(Update::Document);
-        let db = std::mem::replace(&mut state.db, VlieDatabase::new());
-        state.db = write_within(db, file, "class B {}");
+        let db = std::mem::replace(&mut state.workspace.db, VlieDatabase::new());
+        state.workspace.db = write_within(db, file, "class B {}");
         (state, file, started)
     }
 
@@ -241,7 +241,7 @@ mod tests {
             grant(&mut state, started, Reruns::ALWAYS, None).expect("the round was refused");
         assert_eq!(version, SnapshotVersion::current(&state));
         assert_ne!(version, started);
-        assert_eq!(state.db.outstanding_snapshots(), 1);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
         let snapshot = claim.take().expect("nothing shed the snapshot");
         assert_eq!(text(&snapshot, file), "class B {}");
     }
@@ -254,7 +254,7 @@ mod tests {
         let (mut state, _, started) = edited(false);
         assert!(grant(&mut state, started, Reruns::AFTER_INTERNAL, None).is_none());
         assert!(grant(&mut state, started, Reruns::NEVER, None).is_none());
-        assert_eq!(state.db.outstanding_snapshots(), 0);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 
         let (mut state, _, started) = edited(true);
         assert!(grant(&mut state, started, Reruns::AFTER_INTERNAL, None).is_some());
@@ -262,9 +262,9 @@ mod tests {
         assert!(grant(&mut state, started, Reruns::AFTER_EDITS, None).is_none());
 
         let (mut state, _, started) = edited(false);
-        state.rebuilds.reloaded();
+        state.workspace.rebuilds.reloaded();
         assert!(grant(&mut state, started, Reruns::TO_COMPLETION, None).is_none());
-        assert_eq!(state.db.outstanding_snapshots(), 0);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
     }
 
     /// REQ-1355: a round a newer request superseded takes no snapshot, and
@@ -278,7 +278,7 @@ mod tests {
         let (claim, _) = grant(&mut state, started, Reruns::ALWAYS, Some(&first.cancel))
             .expect("the round was refused");
         let _newer = tracker.begin(&uri);
-        assert_eq!(state.db.outstanding_snapshots(), 0);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
         assert!(claim.take().is_none());
         assert!(grant(&mut state, started, Reruns::ALWAYS, Some(&first.cancel)).is_none());
     }
@@ -294,11 +294,11 @@ mod tests {
             .collect();
         let (claim, _) =
             grant(&mut state, started, Reruns::ALWAYS, None).expect("the round was refused");
-        assert_eq!(state.db.outstanding_snapshots(), 17);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 17);
         state.before_db_mutation(Update::Document);
         drop(held);
-        let db = std::mem::replace(&mut state.db, VlieDatabase::new());
-        state.db = write_within(db, file, "class C {}");
+        let db = std::mem::replace(&mut state.workspace.db, VlieDatabase::new());
+        state.workspace.db = write_within(db, file, "class C {}");
         assert!(claim.take().is_none());
     }
 

@@ -153,6 +153,10 @@ pub enum Commands {
         #[arg(long)]
         file: Option<PathBuf>,
 
+        /// Analyze saved files even when an editor has an unsaved buffer.
+        #[arg(long, conflicts_with_all = ["watch", "dump_cst"])]
+        disk: bool,
+
         /// Report only diagnostics at least this severe.
         #[arg(long, value_enum)]
         min_severity: Option<SeverityFloor>,
@@ -338,6 +342,9 @@ pub enum BenchScenario {
         /// Source file containing the referenced member.
         #[arg(long)]
         file: Option<PathBuf>,
+        /// Analyze saved files even when an editor has an unsaved buffer.
+        #[arg(long)]
+        disk: bool,
         /// Byte offset of the member's name.
         #[arg(long)]
         offset: Option<u32>,

@@ -194,14 +194,14 @@ impl ServerState {
     /// write in `db_mutations`, which tells a deferred request a write
     /// landed.
     pub(crate) fn before_db_mutation(&mut self, update: Update) {
-        self.db_mutations += 1;
+        self.workspace.db_mutations += 1;
         self.before_db_mutation_at(update, Instant::now());
     }
 
     /// [`Self::before_db_mutation`] at `now`, with the breach it recorded,
     /// if any.
     fn before_db_mutation_at(&mut self, update: Update, now: Instant) -> Option<Breach> {
-        let outstanding = self.db.outstanding_snapshots();
+        let outstanding = self.workspace.db.outstanding_snapshots();
         if outstanding <= MAX_OUTSTANDING_SNAPSHOTS {
             return None;
         }
@@ -215,7 +215,7 @@ impl ServerState {
                 budget.slots()
             )
         });
-        let breach = self.snapshots.breach(now);
+        let breach = self.workspace.snapshots.breach(now);
         window::log_warning(
             &self.client,
             format!(
@@ -333,7 +333,7 @@ pub(crate) mod tests {
                         priority,
                         move |router| {
                             router.request::<UsageCollectionRunning, _>(|state, _| {
-                                std::future::ready(Ok(state.usages.is_running()))
+                                std::future::ready(Ok(state.workspace.usages.is_running()))
                             });
                             extend(router);
                         },
@@ -617,7 +617,7 @@ pub(crate) mod tests {
         let queued: Vec<_> = (0..3)
             .map(|_| {
                 let snapshot = state.snapshot();
-                state.snapshots.hand_off(snapshot)
+                state.workspace.snapshots.hand_off(snapshot)
             })
             .collect();
         let claimed: Vec<_> = (0..14).map(|_| state.snapshot()).collect();
@@ -630,7 +630,7 @@ pub(crate) mod tests {
              permits taken): released 3 queued for analysis and cancelled the 14 claimed",
             "{logged}"
         );
-        assert_eq!(state.db.outstanding_snapshots(), 14);
+        assert_eq!(state.workspace.db.outstanding_snapshots(), 14);
         drop((queued, claimed, permits));
     }
 
@@ -717,7 +717,7 @@ pub(crate) mod tests {
                 let file = params["uri"]
                     .as_str()
                     .and_then(|uri| crate::uri::to_path(&gen_lsp_types::Uri(uri.to_owned())))
-                    .and_then(|path| state.vfs.lookup(&path));
+                    .and_then(|path| state.workspace.vfs.lookup(&path));
                 // Sixteen jobs hold the revision with the request's run.
                 for _ in 0..MAX_OUTSTANDING_SNAPSHOTS {
                     let started = started.clone();

@@ -184,14 +184,14 @@ pub fn request(state: &mut ServerState, cause: Cause) {
 /// keeps its last hash; a file changed on disk asks for `FilesChanged`
 /// itself.
 pub fn document_changed(state: &mut ServerState, file: FileId) {
-    let Some(source) = state.db.lookup_file(file) else {
+    let Some(source) = state.workspace.db.lookup_file(file) else {
         return;
     };
     request(state, Cause::DocumentEdited);
     if !state.open.values().any(|document| document.file == file) {
         return;
     }
-    let hash = vlie_service::file_declaration_hash(&state.db, source);
+    let hash = vlie_service::file_declaration_hash(&state.workspace.db, source);
     let changed = state
         .refresh
         .declarations
@@ -306,10 +306,16 @@ mod tests {
         ];
         for first in [0, 1] {
             let mut state = ServerState::for_test();
-            assert_eq!(state.db.availability(), AvailabilityLevel::Lexical);
+            assert_eq!(
+                state.workspace.db.availability(),
+                AvailabilityLevel::Lexical
+            );
             let (path, language, text) = documents[first];
             open(&mut state, path, language, text);
-            assert_eq!(state.db.availability(), AvailabilityLevel::OpenFilesParsed);
+            assert_eq!(
+                state.workspace.db.availability(),
+                AvailabilityLevel::OpenFilesParsed
+            );
             assert_eq!(
                 level_features(&state),
                 [Feature::Diagnostics, Feature::SemanticTokens],
@@ -320,7 +326,10 @@ mod tests {
             assert_eq!(level_features(&state), [], "{path}");
             let (path, language, text) = documents[1 - first];
             open(&mut state, path, language, text);
-            assert_eq!(state.db.availability(), AvailabilityLevel::OpenFilesParsed);
+            assert_eq!(
+                state.workspace.db.availability(),
+                AvailabilityLevel::OpenFilesParsed
+            );
         }
     }
 }

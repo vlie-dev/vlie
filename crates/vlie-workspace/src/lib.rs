@@ -14,6 +14,7 @@ mod bootstrap;
 mod changes;
 mod config;
 mod extensions;
+mod freshness;
 mod kmp_metadata;
 mod layout;
 mod placement;
@@ -35,6 +36,7 @@ pub use extensions::{
     read_extension_config, read_source_file, skipped_extensions_notice,
 };
 
+pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};
 pub use placement::{Discovery, discover_sources, place_arrivals, reconcile_membership};
 pub use scripts::{CollectedScripts, PackagedScript, collect_scripts, list_scripts};
 pub use vlie_project::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};

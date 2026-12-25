@@ -1,0 +1,252 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! A workspace's serialized writer. Transport loops submit handler turns;
+//! analysis workers use the snapshots prepared during those turns.
+
+use std::io;
+use std::ops::ControlFlow;
+use std::panic::{AssertUnwindSafe, resume_unwind};
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+use std::task::{Context, Poll};
+
+use async_lsp::{AnyEvent, AnyNotification, AnyRequest, ErrorCode, LspService, ResponseError};
+use parking_lot::Mutex;
+use tower::Service;
+
+use super::SessionError;
+use crate::router::Router;
+use crate::server::{ServerState, WorkspaceData};
+
+type Turn = Box<dyn FnOnce(&mut Option<WorkspaceData>) + Send>;
+
+#[derive(Clone)]
+struct BufferSnapshot {
+    reader: vlie_vfs::DiskReader,
+    texts: Vec<(PathBuf, Arc<str>)>,
+}
+
+/// Owns the sole writable workspace data and receives serialized turns.
+pub struct WorkspaceActor {
+    turns: mpsc::Sender<Turn>,
+    host: Option<Arc<crate::HostLink>>,
+    buffers: Arc<Mutex<Option<BufferSnapshot>>>,
+}
+
+impl WorkspaceActor {
+    /// Start a private workspace writer on an analysis-sized stack.
+    ///
+    /// # Errors
+    /// Returns an error if its thread cannot start.
+    pub fn new() -> io::Result<Arc<Self>> {
+        Self::start(None)
+    }
+
+    /// Start a daemon-hosted writer with one memory link for its database.
+    ///
+    /// # Errors
+    /// Returns an error if its thread cannot start.
+    pub fn hosted(link: Arc<crate::HostLink>) -> io::Result<Arc<Self>> {
+        Self::start(Some(link))
+    }
+
+    /// The memory link of this workspace, if daemon-hosted.
+    pub fn host_link(&self) -> Option<Arc<crate::HostLink>> {
+        self.host.clone()
+    }
+
+    fn start(host: Option<Arc<crate::HostLink>>) -> io::Result<Arc<Self>> {
+        let (turns, receiver) = mpsc::channel::<Turn>();
+        std::thread::Builder::new()
+            .name("vlie-workspace".into())
+            .stack_size(vlie_common::depth::stack_size())
+            .spawn(move || {
+                let mut workspace = None;
+                while let Ok(turn) = receiver.recv() {
+                    turn(&mut workspace);
+                }
+                if let Some(mut workspace) = workspace {
+                    use salsa::Database as _;
+                    // Drop queued snapshots before cancelling claimed ones.
+                    drop(std::mem::take(&mut workspace.snapshots));
+                    workspace.db.trigger_cancellation();
+                }
+            })?;
+        Ok(Arc::new(Self {
+            turns,
+            host,
+            buffers: Arc::default(),
+        }))
+    }
+
+    /// Paths whose chosen editor buffer differs from the current disk text.
+    pub fn unsaved_paths(&self) -> Vec<PathBuf> {
+        let snapshot = self.buffers.lock().clone();
+        snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
+            let mut paths: Vec<_> = snapshot
+                .texts
+                .iter()
+                .filter(|(path, text)| match snapshot.reader.read(path) {
+                    Ok(vlie_vfs::DiskRead::Loaded {
+                        hash, undecodable, ..
+                    }) => hash != vlie_common::ContentHash::of(text) || undecodable.is_some(),
+                    _ => true,
+                })
+                .map(|(path, _)| path.clone())
+                .collect();
+            paths.sort();
+            paths.dedup();
+            paths
+        })
+    }
+
+    fn turn<R: Send + 'static>(
+        &self,
+        router: Arc<Mutex<Router<ServerState>>>,
+        work: impl FnOnce(&mut Router<ServerState>) -> R + Send + 'static,
+    ) -> Result<R, SessionError> {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let buffers = self.buffers.clone();
+        let host = self.host.clone();
+        let runtime = tokio::runtime::Handle::try_current().ok();
+        let context = vlie_common::context::current();
+        let background = crate::priority::carry_background();
+        self.turns
+            .send(Box::new(move |workspace| {
+                let _background = background();
+                let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
+                let _context = context.map(|context| context.enter());
+                let mut router = router.lock();
+                let mut parked = workspace.take();
+                if let Some(data) = parked.as_mut() {
+                    std::mem::swap(data, &mut router.state_mut().workspace);
+                }
+                if router.state().workspace.host.is_none()
+                    && let Some(host) = host
+                {
+                    router.state_mut().join_host(host);
+                }
+                router.state_mut().register_connection();
+                router.state_mut().remap_open_documents();
+                let before = router.state().workspace.db.availability();
+                let mutations = router.state().workspace.db_mutations;
+                // The data is returned to the writer before forwarding the
+                // unwind to the transport's isolation boundary.
+                let result = vlie_common::isolation::catch(AssertUnwindSafe(|| work(&mut router)));
+                if result.is_ok() {
+                    router.state_mut().notify_peers(before, mutations);
+                }
+                *workspace = Some(match parked {
+                    Some(mut data) => {
+                        std::mem::swap(&mut data, &mut router.state_mut().workspace);
+                        data
+                    }
+                    None => std::mem::take(&mut router.state_mut().workspace),
+                });
+                if let Some(workspace) = workspace.as_mut() {
+                    let texts = workspace.overlays.snapshot();
+                    *buffers.lock() = Some(BufferSnapshot {
+                        reader: workspace.vfs.disk_reader(),
+                        texts,
+                    });
+                }
+                drop(sender.send(result));
+            }))
+            .map_err(|_| SessionError::Closed)?;
+        receiver
+            .recv()
+            .map_err(|_| SessionError::Closed)
+            .map(|result| result.unwrap_or_else(|panic| resume_unwind(panic)))
+    }
+}
+
+/// Transport-facing service. The middleware and request futures stay with
+/// the connection; the handler turns run on the workspace writer.
+pub(crate) struct SessionRouter {
+    router: Arc<Mutex<Router<ServerState>>>,
+    private: Option<Arc<WorkspaceActor>>,
+}
+
+impl SessionRouter {
+    pub(crate) fn new(router: Router<ServerState>, private: Arc<WorkspaceActor>) -> Self {
+        let private = if router.state().session_endpoint.is_none() {
+            Some(private)
+        } else {
+            None
+        };
+        Self {
+            router: Arc::new(Mutex::new(router)),
+            private,
+        }
+    }
+
+    fn actor(&self) -> Option<Arc<WorkspaceActor>> {
+        self.private.clone().or_else(|| {
+            self.router
+                .lock()
+                .state()
+                .session_endpoint
+                .as_ref()
+                .and_then(|endpoint| endpoint.attached_actor())
+        })
+    }
+}
+
+impl Service<AnyRequest> for SessionRouter {
+    type Response = serde_json::Value;
+    type Error = ResponseError;
+    type Future = <Router<ServerState> as Service<AnyRequest>>::Future;
+
+    fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Self::Error>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn call(&mut self, request: AnyRequest) -> Self::Future {
+        // Initialize establishes the root identity before the daemon can
+        // select the shared writer. It performs no workspace analysis.
+        let Some(actor) = self.actor() else {
+            return self.router.lock().call(request);
+        };
+        actor
+            .turn(self.router.clone(), move |router| router.call(request))
+            .unwrap_or_else(|error| {
+                Box::pin(std::future::ready(Err(ResponseError::new(
+                    ErrorCode::INTERNAL_ERROR,
+                    error.to_string(),
+                ))))
+            })
+    }
+}
+
+impl LspService for SessionRouter {
+    fn notify(&mut self, notification: AnyNotification) -> ControlFlow<async_lsp::Result<()>> {
+        let Some(actor) = self.actor() else {
+            return self.router.lock().notify(notification);
+        };
+        actor
+            .turn(self.router.clone(), move |router| {
+                router.notify(notification)
+            })
+            .unwrap_or(ControlFlow::Break(Ok(())))
+    }
+
+    fn emit(&mut self, event: AnyEvent) -> ControlFlow<async_lsp::Result<()>> {
+        let Some(actor) = self.actor() else {
+            return self.router.lock().emit(event);
+        };
+        actor
+            .turn(self.router.clone(), move |router| router.emit(event))
+            .unwrap_or(ControlFlow::Break(Ok(())))
+    }
+}
+
+impl Drop for SessionRouter {
+    fn drop(&mut self) {
+        if let Some(actor) = self.actor() {
+            let _ = actor.turn(self.router.clone(), |router| {
+                router.state_mut().disconnect_connection();
+            });
+        }
+    }
+}

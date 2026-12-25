@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1334,
@@ -38,10 +38,12 @@ member override families.
 
 `vlie-service` implements the search pipeline, per-file Bloom word
 filter, persisted usage index, and unified spelling model; `vlie-lsp`
-exposes `textDocument/references` and runs background usage collection.
-Rename (`SPC-0360`), document highlights (`SPC-0260`), incoming call
-hierarchy (`SPC-0280`), code lenses (`SPC-0268`), and usage-weighted
-completion (`SPC-0300`) build directly on these queries.
+exposes `textDocument/references`. Each workspace actor runs background
+usage collection, coordinating with other processes through canonical
+root file locks (`REQ-0773`). Rename (`SPC-0360`), document highlights
+(`SPC-0260`), incoming call hierarchy (`SPC-0280`), code lenses
+(`SPC-0268`), and usage-weighted completion (`SPC-0300`) build directly
+on these queries.
 
 ## Boundary
 
@@ -284,7 +286,10 @@ current archive or a fresh semantic query.
   open files in batches, refreshes changed persisted handles and updates
   `CompletionStats` only when counts change, and calls `db.gc_sweep`
   when either changes (`SPC-0175`). `vlie check` does not compute or
-  persist usage lists.
+  persist usage lists. Background collection workers take one permit for
+  each canonical workspace folder, in canonical path order, and check
+  revision cancellation while waiting. Collectors in one process with a
+  folder in common cannot collect simultaneously.
 
 ### Cross-language spellings and declared-view identity
 

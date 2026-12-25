@@ -1,0 +1,730 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Finite calls submitted to the language server's workspace write turn.
+
+use std::path::PathBuf;
+use std::sync::{Arc, mpsc};
+use std::time::Duration;
+
+use parking_lot::Mutex;
+use salsa::{Durability, Setter};
+use vlie_salsa::{Db, ExtensionHost, VfsChange, VlieDatabase, apply_vfs_changes};
+use vlie_vfs::{DiskRead, Vfs};
+
+use crate::bridge::Client;
+use crate::guard::Update;
+use crate::server::ServerState;
+
+mod actor;
+pub(crate) mod overlays;
+pub(crate) use actor::SessionRouter;
+pub use actor::WorkspaceActor;
+
+type FolderChange = dyn Fn(&Arc<SessionEndpoint>, &[PathBuf], &[PathBuf]) + Send + Sync;
+
+/// A connection's published workspace roots and main-loop endpoint.
+pub struct SessionEndpoint {
+    roots: Mutex<Vec<PathBuf>>,
+    client: Mutex<Option<Client>>,
+    actor: Mutex<Option<Arc<WorkspaceActor>>>,
+    folders_changed: Box<FolderChange>,
+}
+
+impl SessionEndpoint {
+    /// Create an endpoint whose folder changes attach and detach canonical
+    /// roots from the daemon's session map.
+    pub fn new(
+        folders_changed: impl Fn(&Arc<Self>, &[PathBuf], &[PathBuf]) + Send + Sync + 'static,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            roots: Mutex::default(),
+            client: Mutex::default(),
+            actor: Mutex::default(),
+            folders_changed: Box::new(folders_changed),
+        })
+    }
+
+    /// Attach the writer selected by the daemon's canonical root map.
+    pub fn set_actor(&self, actor: Arc<WorkspaceActor>) {
+        *self.actor.lock() = Some(actor);
+    }
+
+    /// The writer currently serving this editor connection.
+    pub fn attached_actor(&self) -> Option<Arc<WorkspaceActor>> {
+        self.actor.lock().clone()
+    }
+
+    /// The unsaved editor buffers known to this workspace, for disk fallback.
+    pub fn unsaved_paths(&self) -> Vec<PathBuf> {
+        self.attached_actor()
+            .map_or_else(Vec::new, |actor| actor.unsaved_paths())
+    }
+
+    /// Register the endpoint on a newly created server.
+    pub fn attach(self: &Arc<Self>, state: &mut ServerState) {
+        state.session_endpoint = Some(self.clone());
+        *self.client.lock() = Some(state.client().clone());
+    }
+
+    pub(crate) fn set_roots(self: &Arc<Self>, roots: &[PathBuf]) {
+        let mut next: Vec<_> = roots.iter().map(|root| Vfs::canonical_path(root)).collect();
+        next.sort();
+        next.dedup();
+        let previous = std::mem::replace(&mut *self.roots.lock(), next.clone());
+        let added: Vec<_> = next
+            .iter()
+            .filter(|root| !previous.contains(root))
+            .cloned()
+            .collect();
+        let removed: Vec<_> = previous
+            .into_iter()
+            .filter(|root| !next.contains(root))
+            .collect();
+        (self.folders_changed)(self, &added, &removed);
+    }
+
+    pub(crate) fn detach(self: &Arc<Self>) {
+        self.set_roots(&[]);
+        drop(self.client.lock().take());
+    }
+
+    /// Submit work to the editor's serialized workspace turn.
+    ///
+    /// The caller can stop waiting before its work starts. Once admitted,
+    /// the work completes its restoration before the answer is delivered.
+    ///
+    /// # Errors
+    /// Returns an error if the connection closes, the turn is cancelled, or
+    /// the workspace has no usable semantic index.
+    pub fn call<T: Send + 'static>(
+        &self,
+        root: PathBuf,
+        cancellation: &Arc<vlie_salsa::CallCancellation>,
+        work: impl FnOnce(&mut ServerState) -> T + Send + 'static,
+    ) -> Result<T, SessionError> {
+        let client = self.client.lock().clone().ok_or(SessionError::Closed)?;
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let cancelled = cancellation.clone();
+        let admitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let running = admitted.clone();
+        let context = vlie_common::context::current();
+        crate::executor::workspace_turn(&client, move |state| {
+            running.store(true, std::sync::atomic::Ordering::Release);
+            if cancelled.is_cancelled() {
+                let _ = sender.send(Err(SessionError::Cancelled));
+                return;
+            }
+            if !state
+                .roots
+                .iter()
+                .any(|folder| Vfs::canonical_path(folder) == root)
+            {
+                let _ = sender.send(Err(SessionError::Closed));
+                return;
+            }
+            if !state.command_index_ready() {
+                let _ = sender.send(Err(SessionError::Unavailable));
+                return;
+            }
+            let _entered = context.map(|context| context.enter());
+            // A failing turn is either cancelled or recovered by reloading
+            // the workspace before serving another call.
+            let answer =
+                match vlie_common::isolation::catch(std::panic::AssertUnwindSafe(|| work(state))) {
+                    Ok(answer) => Ok(answer),
+                    Err(panic) if crate::cancellation::is_cancellation(panic.as_ref()) => Err(SessionError::Cancelled),
+                    Err(panic) => {
+                        tracing::warn!(message = %crate::panic_message(panic.as_ref()), "workspace turn panicked");
+                        // A failed mutation may have left project inputs incomplete.
+                        // Reload from the authoritative disk and editor buffers.
+                        state.reload();
+                        Err(SessionError::Failed)
+                    }
+                };
+            let _ = sender.send(answer);
+        })
+        .map_err(|_| SessionError::Closed)?;
+        loop {
+            match receiver.recv_timeout(Duration::from_millis(10)) {
+                Ok(answer) => return answer,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return Err(SessionError::Closed),
+                Err(mpsc::RecvTimeoutError::Timeout)
+                    if cancellation.is_cancelled()
+                        && !admitted.load(std::sync::atomic::Ordering::Acquire) =>
+                {
+                    return Err(SessionError::Cancelled);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        }
+    }
+}
+
+/// A finite workspace turn did not produce an answer.
+#[derive(Debug, thiserror::Error)]
+pub enum SessionError {
+    #[error("the editor workspace closed")]
+    Closed,
+    #[error("the workspace call was cancelled")]
+    Cancelled,
+    #[error("the editor workspace has no complete semantic index")]
+    Unavailable,
+    #[error("the command configuration or trust differs from the editor workspace")]
+    Configuration,
+    #[error("the analysis revision changed during the command")]
+    RevisionChanged,
+    #[error("the workspace writer is waiting for active snapshots")]
+    Busy,
+    #[error("the workspace index is being refreshed")]
+    Refreshing,
+    #[error("the workspace call failed internally")]
+    Failed,
+    #[error("could not read {path}: {error}")]
+    Disk {
+        path: PathBuf,
+        #[source]
+        error: std::io::Error,
+    },
+}
+
+impl SessionError {
+    /// Whether the command should retry admission on the current revision.
+    pub fn can_retry(&self) -> bool {
+        matches!(self, Self::Refreshing | Self::RevisionChanged)
+    }
+
+    /// Whether a finite call may safely use a command-only disk revision.
+    pub fn can_fallback(&self) -> bool {
+        matches!(self, Self::Closed | Self::Unavailable | Self::Configuration)
+    }
+}
+
+/// An explicit choice of text for an analysis turn.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TextSource {
+    /// Use the editor's overlays over current disk content.
+    #[default]
+    Overlay,
+    /// Use disk content, including for files with editor overlays.
+    Disk,
+}
+
+impl TextSource {
+    /// The stable spelling in command output.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Overlay => "overlay",
+            Self::Disk => "disk",
+        }
+    }
+}
+
+/// A workspace analysis revision and the paths whose editor text differs.
+pub struct WorkspaceView<'a> {
+    /// A snapshot of the session's database.
+    pub db: &'a VlieDatabase,
+    /// The VFS's stable file identities.
+    pub vfs: &'a Vfs,
+    /// Paths that have unsaved text.
+    pub unsaved: &'a [PathBuf],
+    /// Whether this session contains only the requested workspace folder.
+    pub single_root: bool,
+    /// Workspace and classpath warnings from indexing.
+    pub warnings: &'a [String],
+}
+
+/// The revision and owned file table handed to a finite command worker.
+pub struct CommandSnapshot {
+    /// A shared snapshot, or an independent revision for temporary disk/config inputs.
+    pub db: VlieDatabase,
+    /// File identities for the selected revision.
+    pub vfs: Vfs,
+    /// Files whose editor text differs from disk.
+    pub unsaved: Vec<PathBuf>,
+    /// Whether there is only one workspace folder.
+    pub single_root: bool,
+    /// Warnings recorded when installing the workspace.
+    pub warnings: Vec<String>,
+    /// Writer generation used to reject a changed revision between waves.
+    pub revision: u64,
+    /// Temporary-input revisions are independently writable by the command.
+    pub private: bool,
+}
+
+/// Inputs captured by the writer for off-thread filesystem verification.
+pub struct CommandRefresh {
+    revision: u64,
+    roots: Vec<PathBuf>,
+    scan: vlie_vfs::ScanSnapshot,
+    layout: vlie_workspace::SourceLayout,
+    fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
+}
+
+/// Verified disk changes, tagged with the writer revision they were read from.
+pub struct CommandRefreshResult {
+    revision: u64,
+    bootstrap_current: bool,
+    events: Vec<vlie_vfs::RawFileEvent>,
+    discovery: Option<vlie_workspace::Discovery>,
+}
+
+impl CommandRefresh {
+    /// Verify source and bootstrap inputs without occupying the workspace writer.
+    pub fn read(self) -> CommandRefreshResult {
+        let bootstrap_current = self.layout.roots_match()
+            && self
+                .fingerprints
+                .iter()
+                .all(vlie_workspace::BootstrapFingerprint::is_current);
+        let events = vlie_vfs::scan_known_files(&self.scan);
+        let discovery = if !events.is_empty() || self.layout.discovery_changed(&self.scan) {
+            Some(
+                if events.is_empty()
+                    && let [root] = self.roots.as_slice()
+                {
+                    vlie_workspace::Discovery::from_snapshot(root, &self.scan)
+                } else {
+                    vlie_workspace::Discovery::of(&self.roots, &self.scan.reader)
+                },
+            )
+        } else {
+            None
+        };
+        CommandRefreshResult {
+            revision: self.revision,
+            bootstrap_current,
+            events,
+            discovery,
+        }
+    }
+}
+
+impl ServerState {
+    fn command_index_ready(&self) -> bool {
+        self.workspace.rebuilds.is_ready()
+            && self.workspace.db.availability() == vlie_salsa::AvailabilityLevel::FullSemantic
+    }
+
+    /// Capture the inputs for a command's filesystem verification.
+    pub fn prepare_command_refresh(&self) -> CommandRefresh {
+        CommandRefresh {
+            revision: self.workspace.db_mutations,
+            roots: self.roots.clone(),
+            scan: self.workspace.vfs.snapshot_for_scanner(),
+            layout: self.workspace.layout.clone(),
+            fingerprints: self.workspace.fingerprints.clone(),
+        }
+    }
+
+    /// Apply a verified filesystem refresh.
+    /// # Errors
+    /// The caller must retry if the revision changed or bootstrap was stale.
+    pub fn apply_command_refresh(
+        &mut self,
+        result: CommandRefreshResult,
+    ) -> Result<(), SessionError> {
+        if self.workspace.db_mutations != result.revision {
+            return Err(SessionError::RevisionChanged);
+        }
+        if !result.bootstrap_current {
+            self.reload();
+            return Err(SessionError::Refreshing);
+        }
+        crate::disk_sync::refresh_for_command(self, &result.events, result.discovery);
+        Ok(())
+    }
+
+    /// Prepare a command snapshot and release the main loop before analysis.
+    ///
+    /// # Errors
+    /// Returns an error when the selected revision cannot be prepared.
+    pub fn command_snapshot(
+        &mut self,
+        source: TextSource,
+        floor: Option<vlie_common::Severity>,
+    ) -> Result<CommandSnapshot, SessionError> {
+        crate::idle::command_activity(self);
+        let private = source == TextSource::Disk || floor.is_some();
+        let mut snapshot = self.with_workspace(source, floor, |view| {
+            let db = if private {
+                view.db.rebuild_into(VlieDatabase::new())
+            } else {
+                view.db.clone()
+            };
+            CommandSnapshot {
+                db,
+                vfs: view.vfs.clone(),
+                unsaved: view.unsaved.to_vec(),
+                single_root: view.single_root,
+                warnings: view.warnings.to_vec(),
+                revision: 0,
+                private,
+            }
+        })?;
+        snapshot.revision = self.workspace.db_mutations;
+        Ok(snapshot)
+    }
+
+    /// Reclaim a finished wave and take the next snapshot of the same revision.
+    /// The caller drops its preceding snapshot before submitting this turn.
+    ///
+    /// # Errors
+    /// Returns an error if another writer changed the revision or a snapshot
+    /// still holds it. The caller waits off the main loop in the latter case.
+    pub fn command_wave(&mut self, revision: u64) -> Result<(VlieDatabase, u64), SessionError> {
+        if self.workspace.db_mutations != revision {
+            return Err(SessionError::RevisionChanged);
+        }
+        if self.workspace.db.outstanding_snapshots() != 0 {
+            return Err(SessionError::Busy);
+        }
+        self.before_db_mutation(Update::Sweep);
+        self.workspace.db.gc_sweep();
+        vlie_common::memory::purge();
+        crate::idle::command_activity(self);
+        Ok((self.workspace.db.clone(), self.workspace.db_mutations))
+    }
+
+    /// Verify that the command and editor have the same project settings and
+    /// extension trust decision before they share an analysis revision.
+    ///
+    /// # Errors
+    /// Returns an error if the root, configuration or trust cannot be shared.
+    pub fn validate_command_config(
+        &mut self,
+        root: &std::path::Path,
+        config: &vlie_project::Config,
+    ) -> Result<vlie_workspace::ExtensionReport, SessionError> {
+        if self.reload_project_configs(|_| true) {
+            crate::watch::refresh_config_watch(self);
+            crate::delivery::configuration_changed(self);
+        }
+        let canonical = Vfs::canonical_path(root);
+        let folder = self
+            .roots
+            .iter()
+            .find(|folder| Vfs::canonical_path(folder) == canonical)
+            .ok_or(SessionError::Closed)?;
+        let trusted = vlie_project::is_workspace_trusted(root);
+        if self
+            .workspace
+            .project_configs
+            .iter()
+            .find(|(path, _)| Vfs::canonical_path(path) == canonical)
+            .map(|(_, config)| config)
+            != Some(config)
+            || self.project_config() != Some(config)
+            || self.is_folder_trusted(folder) != trusted
+        {
+            return Err(SessionError::Configuration);
+        }
+        // Like a warm command-only call, reread the permitted manifests and
+        // entry scripts. Avoid a mutation when the structural identities match.
+        let collected = vlie_workspace::collect_extensions(root, trusted.into());
+        let active = self.workspace.db.active_extensions().clone();
+        if active.extensions.as_ref() != collected.host.extensions() {
+            if self
+                .roots
+                .first()
+                .is_none_or(|first| Vfs::canonical_path(first) != canonical)
+            {
+                return Err(SessionError::Configuration);
+            }
+            self.internal_change();
+            self.before_db_mutation(Update::Configuration);
+            self.workspace.db.set_extension_host(
+                Arc::new(collected.host),
+                active.enable,
+                active.disable,
+            );
+            crate::delivery::configuration_changed(self);
+        }
+        crate::watch::reload_extension_config(self);
+        Ok(vlie_workspace::ExtensionReport {
+            refused: collected.refused,
+            skipped: collected.skipped,
+        })
+    }
+
+    /// Read the chosen revision on the main loop, restoring the editor's
+    /// inputs before another message can take a snapshot.
+    ///
+    /// # Errors
+    /// Returns an error when disk text is inaccessible or analysis unwinds.
+    pub fn with_workspace<T>(
+        &mut self,
+        source: TextSource,
+        min_severity: Option<vlie_common::Severity>,
+        work: impl FnOnce(WorkspaceView<'_>) -> T,
+    ) -> Result<T, SessionError> {
+        let mut unsaved = Vec::new();
+        let mut restore = Vec::new();
+        let mut disk = Vec::new();
+        let mut missing = rustc_hash::FxHashSet::default();
+        let open: Vec<_> = self
+            .workspace
+            .vfs
+            .all_files()
+            .filter(|&file| self.workspace.vfs.has_overlay(file))
+            .collect();
+        for file in open {
+            let path = self.workspace.vfs.file_path(file).to_path_buf();
+            let Some(input) = self.workspace.db.lookup_file(file) else {
+                continue;
+            };
+            let saved = self.workspace.vfs.disk_reader().read(&path);
+            let (content, undecodable, exists) = match saved {
+                Ok(DiskRead::Loaded {
+                    content,
+                    undecodable,
+                    ..
+                }) => (content, undecodable, true),
+                Ok(DiskRead::TooLarge) => (Arc::from(""), None, true),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                    ) =>
+                {
+                    (Arc::from(""), None, false)
+                }
+                Err(error) => {
+                    if source == TextSource::Disk {
+                        return Err(SessionError::Disk { path, error });
+                    }
+                    unsaved.push(path);
+                    continue;
+                }
+            };
+            // Disk might now match the previously selected editor's buffer
+            // while another connection still has unsaved text. Select against
+            // the actual saved content before naming the analyzed revision.
+            let disk_hash = if exists && undecodable.is_none() {
+                vlie_common::ContentHash::of(&content)
+            } else {
+                vlie_common::ContentHash::UNKNOWN
+            };
+            if let Some(selected) = self.workspace.overlays.selected(&path, disk_hash)
+                && input.content(&self.workspace.db) != &selected
+            {
+                self.internal_change();
+                self.workspace.vfs.set_overlay(file, selected.clone());
+                self.set_text(file, &selected, Durability::LOW);
+                crate::delivery::files_changed(self);
+                crate::usages::collect(self);
+            }
+            if exists && input.content(&self.workspace.db) == &content && undecodable.is_none() {
+                continue;
+            }
+            unsaved.push(path);
+            if source == TextSource::Disk {
+                for id in self.workspace.vfs.ids_of(file) {
+                    let Some(input) = self.workspace.db.lookup_file(id) else {
+                        continue;
+                    };
+                    restore.push(VfsChange::modify(
+                        id,
+                        input.content(&self.workspace.db).clone(),
+                        Durability::LOW,
+                    ));
+                    disk.push(
+                        VfsChange::modify(id, content.clone(), Durability::LOW)
+                            .decoded_from_disk(undecodable.clone()),
+                    );
+                    if !exists {
+                        missing.insert(id);
+                    }
+                }
+            }
+        }
+        let floors: Vec<_> = min_severity.map_or_else(Vec::new, |floor| {
+            self.workspace
+                .db
+                .diagnostics_configs()
+                .iter()
+                .filter_map(|(_, config)| {
+                    let previous = config.min_severity(&self.workspace.db);
+                    (previous != Some(floor)).then_some((*config, previous, floor))
+                })
+                .collect()
+        });
+        let workspace = self.workspace.db.workspace();
+        let files = workspace.map(|workspace| workspace.files(&self.workspace.db).clone());
+        if !disk.is_empty() || !floors.is_empty() {
+            self.internal_change();
+            self.before_db_mutation(Update::Document);
+            apply_vfs_changes(&mut self.workspace.db, &disk);
+            for &(config, _, floor) in &floors {
+                config
+                    .set_min_severity(&mut self.workspace.db)
+                    .to(Some(floor));
+            }
+            if let (Some(workspace), Some(files)) = (workspace, &files)
+                && !missing.is_empty()
+            {
+                workspace.set_files(&mut self.workspace.db).to(files
+                    .iter()
+                    .copied()
+                    .filter(|id| !missing.contains(id))
+                    .collect());
+            }
+        }
+        // The work only reads a snapshot. The owner is restored below before
+        // a cancellation or panic is reported, and no captured result is read.
+        // A command cannot poison the owner handle by registering its stop token.
+        let result = vlie_common::isolation::catch(std::panic::AssertUnwindSafe(|| {
+            let snapshot = self.workspace.db.clone();
+            work(WorkspaceView {
+                db: &snapshot,
+                vfs: &self.workspace.vfs,
+                unsaved: &unsaved,
+                single_root: self.roots.len() == 1,
+                warnings: &self.workspace.workspace_warnings,
+            })
+        }));
+        if !restore.is_empty() || !floors.is_empty() {
+            self.before_db_mutation(Update::Document);
+            apply_vfs_changes(&mut self.workspace.db, &restore);
+            for (config, previous, _) in floors {
+                config.set_min_severity(&mut self.workspace.db).to(previous);
+            }
+            if let (Some(workspace), Some(files)) = (workspace, files)
+                && !missing.is_empty()
+            {
+                workspace.set_files(&mut self.workspace.db).to(files);
+            }
+        }
+        result.map_err(|panic| {
+            if crate::cancellation::is_cancellation(panic.as_ref()) {
+                SessionError::Cancelled
+            } else {
+                tracing::warn!(message = %crate::panic_message(panic.as_ref()), "workspace analysis panicked");
+                SessionError::Failed
+            }
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cancelled first scan can install a platform after the index failed.
+    /// Full semantic availability alone must never admit a clean empty check.
+    #[test]
+    fn failed_index_refuses_commands_even_at_full_semantic() {
+        let mut state = ServerState::for_test();
+        state
+            .workspace
+            .db
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        assert!(state.command_index_ready());
+        crate::executor::indexing_failed(
+            &mut state,
+            async_lsp::ErrorCode::REQUEST_CANCELLED,
+            "cancelled".into(),
+        );
+        assert!(!state.command_index_ready());
+    }
+
+    /// If one editor saves its text while another still differs, the command
+    /// uses the remaining divergent buffer and labels both text selections.
+    #[tokio::test]
+    async fn a_saved_buffer_does_not_hide_another_editors_unsaved_text() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("A.java");
+        std::fs::write(&path, "class A {}").unwrap();
+        let mut state = ServerState::for_test();
+        state.roots.push(root.path().to_path_buf());
+        let report = vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            root.path(),
+        );
+        state.workspace.layout = report.layout;
+        let file = state.workspace.vfs.lookup(&path).unwrap();
+        let canonical = Vfs::canonical_path(&path);
+        let first = Arc::<str>::from("class A {");
+        let second = Arc::<str>::from("class A { int n; }");
+        state
+            .workspace
+            .overlays
+            .set(1, canonical.clone(), first.clone());
+        state
+            .workspace
+            .overlays
+            .set(2, canonical.clone(), second.clone());
+        state.workspace.vfs.set_overlay(file, second.clone());
+        apply_vfs_changes(
+            &mut state.workspace.db,
+            &[VfsChange::modify(file, second.clone(), Durability::LOW)],
+        );
+        std::fs::write(&path, second.as_bytes()).unwrap();
+        for (source, expected) in [(TextSource::Overlay, &first), (TextSource::Disk, &second)] {
+            state
+                .with_workspace(source, None, |view| {
+                    assert_eq!(view.unsaved, std::slice::from_ref(&canonical));
+                    assert_eq!(
+                        view.db.lookup_file(file).unwrap().content(view.db),
+                        expected
+                    );
+                })
+                .unwrap();
+        }
+        assert_eq!(state.workspace.vfs.content(file), first);
+    }
+
+    /// REQ-0767: disk turns preserve the overlay even when a command unwinds.
+    #[tokio::test]
+    async fn disk_turn_restores_unsaved_inputs_after_failure() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("A.java");
+        let saved = "class A {}";
+        let buffer = "class A {";
+        std::fs::write(&path, saved).unwrap();
+        let mut state = ServerState::for_test();
+        state.roots.push(root.path().to_path_buf());
+        let report = vlie_workspace::bootstrap_workspace(
+            &mut state.workspace.db,
+            &mut state.workspace.vfs,
+            root.path(),
+        );
+        state.workspace.layout = report.layout;
+        let file = state.workspace.vfs.lookup(&path).unwrap();
+        state.workspace.vfs.set_overlay(file, buffer);
+        apply_vfs_changes(
+            &mut state.workspace.db,
+            &[VfsChange::modify(file, Arc::from(buffer), Durability::LOW)],
+        );
+        let result: Result<(), SessionError> =
+            state.with_workspace(TextSource::Disk, None, |view| {
+                assert_eq!(view.unsaved, &[Vfs::canonical_path(&path)]);
+                assert_eq!(
+                    view.db.lookup_file(file).unwrap().content(view.db).as_ref(),
+                    saved
+                );
+                panic!("command analysis failed");
+            });
+        assert!(matches!(result, Err(SessionError::Failed)));
+        assert!(state.workspace.vfs.has_overlay(file));
+        assert_eq!(
+            state
+                .workspace
+                .db
+                .lookup_file(file)
+                .unwrap()
+                .content(&state.workspace.db)
+                .as_ref(),
+            buffer
+        );
+        state
+            .with_workspace(TextSource::Overlay, None, |view| {
+                assert_eq!(
+                    view.db.lookup_file(file).unwrap().content(view.db).as_ref(),
+                    buffer
+                );
+            })
+            .unwrap();
+    }
+}

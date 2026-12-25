@@ -237,7 +237,7 @@ mod tests {
         let mut state = ServerState::for_test();
         let file = FileId::new(0);
         apply_vfs_changes(
-            &mut state.db,
+            &mut state.workspace.db,
             &[VfsChange::create(
                 file,
                 "class A {}\n".into(),
@@ -247,13 +247,13 @@ mod tests {
             )],
         );
         let snapshot = state.snapshot();
-        let internal_before = state.internal_changes;
+        let internal_before = state.workspace.internal_changes;
 
         let response = restart(&mut state, &[]).await.unwrap();
         assert_eq!(response, Value::Null);
-        assert_eq!(state.internal_changes, internal_before);
+        assert_eq!(state.workspace.internal_changes, internal_before);
         assert!(
-            state.db.lookup_file(file).is_some(),
+            state.workspace.db.lookup_file(file).is_some(),
             "the request handler must not replace the database"
         );
         assert!(
@@ -276,7 +276,7 @@ mod tests {
             let client = crate::bridge::Client::new(socket, filter.clone());
             let mut state = ServerState::new(client);
             apply_vfs_changes(
-                &mut state.db,
+                &mut state.workspace.db,
                 &[VfsChange::create(
                     file,
                     "class A {}\n".into(),
@@ -301,9 +301,9 @@ mod tests {
                 })
                 .event::<Inspect>(move |state, Inspect(done_tx)| {
                     let _ = done_tx.send((
-                        state.internal_changes,
-                        state.db.lookup_file(file).is_some(),
-                        state.rebuilds.is_building(),
+                        state.workspace.internal_changes,
+                        state.workspace.db.lookup_file(file).is_some(),
+                        state.workspace.rebuilds.is_building(),
                     ));
                     ControlFlow::Continue(())
                 });

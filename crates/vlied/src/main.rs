@@ -397,6 +397,7 @@ fn run_command(
             jobs,
             file,
             min_severity,
+            disk,
             fail_on,
             dump_cst,
             session_probe,
@@ -465,6 +466,7 @@ fn run_command(
             };
             if watch {
                 let watch_options = vlied::WatchOptions {
+                    daemon_process: handoff.daemon_process,
                     config_path: config.as_deref(),
                     format,
                     color,
@@ -491,6 +493,11 @@ fn run_command(
             if daemon_call {
                 session.set_probe(session_probe);
             }
+            session.set_text_source(if disk {
+                vlie_lsp::session::TextSource::Disk
+            } else {
+                vlie_lsp::session::TextSource::Overlay
+            });
             let mut outcome = match session.check(
                 vlied::CheckRequest {
                     project_dir: &project_dir,
@@ -505,6 +512,14 @@ fn run_command(
                 Ok(outcome) => outcome,
                 Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
             };
+            match vlied::worker_text_sources(handoff.daemon_process, &project_dir) {
+                Ok(sources) => outcome.text_sources.extend(sources),
+                Err(error) => {
+                    return project_cli::report_failure(format_args!(
+                        "could not obtain editor buffer provenance: {error}"
+                    ));
+                }
+            }
             outcome.diagnostics.extend(vlied::stale_model_diagnostic(
                 &project_dir,
                 sync_outcome.stale_build_files(),
@@ -614,12 +629,13 @@ fn run_command(
                 }
             }
 
-            let rendered = vlied::output::render_with_skipped_extensions(
+            let rendered = vlied::output::render_check(
                 format,
                 &outcome.diagnostics,
                 color,
                 vlie::version(),
                 &outcome.skipped_extensions,
+                &outcome.text_sources,
             );
             match output {
                 Some(path) => {
@@ -765,6 +781,7 @@ fn run_command(
                     project_dir,
                     operation,
                     file,
+                    disk,
                     offset,
                 },
         }) => {
@@ -773,8 +790,32 @@ fn run_command(
             let (session, directory) = workspace.unwrap_or((&mut oneshot, &cwd));
             let root = directory.join(project_dir);
             let file = file.map(|file| directory.join(file));
+            session.set_text_source(if disk {
+                vlie_lsp::session::TextSource::Disk
+            } else {
+                vlie_lsp::session::TextSource::Overlay
+            });
             match session.query(&root, operation, file.as_deref(), offset) {
-                Ok(vlied::QueryResult { count, warm }) => {
+                Ok(vlied::QueryResult {
+                    count,
+                    warm,
+                    mut text_sources,
+                }) => {
+                    match vlied::worker_text_sources(handoff.daemon_process, &root) {
+                        Ok(sources) => text_sources.extend(sources),
+                        Err(error) => {
+                            return project_cli::report_failure(format_args!(
+                                "could not obtain editor buffer provenance: {error}"
+                            ));
+                        }
+                    }
+                    for (path, source) in text_sources {
+                        report(format_args!(
+                            "{}: text_source={}",
+                            path.display(),
+                            source.name()
+                        ));
+                    }
                     report(format_args!("{} run", if warm { "Warm" } else { "Cold" }));
                     emit(format_args!("{count}\n")).map_or_else(|code| code, |()| 0)
                 }
@@ -856,6 +897,7 @@ mod tests {
         std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
         let options = vlied::WatchOptions {
+            daemon_process: None,
             stale_build_files: &[],
             config_path: None,
             format: OutputFormat::Text,

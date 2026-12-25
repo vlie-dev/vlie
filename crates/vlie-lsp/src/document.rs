@@ -11,7 +11,9 @@
 //! document on a snapshot. A handler gets the `Document` and answers both
 //! kinds; none decides by URI scheme.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(test)]
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use gen_lsp_types::{
@@ -24,7 +26,7 @@ use vlie_parser::LineIndex;
 use vlie_salsa::{Db, SourceFile, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_service::document::SyntaxDocument;
 use vlie_service::library::LibraryDocument;
-use vlie_vfs::FileLanguage;
+use vlie_vfs::{FileLanguage, Vfs};
 
 use crate::delivery;
 use crate::guard::Update;
@@ -58,6 +60,7 @@ pub(crate) fn locate(state: &ServerState, uri: &gen_lsp_types::Uri) -> Located {
         return Located::Library(document);
     }
     state
+        .workspace
         .vfs
         .lookup(&path)
         .map_or(Located::Nothing, Located::File)
@@ -116,9 +119,13 @@ impl ServerState {
     /// Whether any id in `ids` lacks a Salsa `SourceFile` or is missing from
     /// `Workspace::files`.
     pub(crate) fn missing_from_db_or_workspace(&self, ids: &[FileId]) -> bool {
-        let workspace_files = self.db.workspace().map(|w| w.files(&self.db));
+        let workspace_files = self
+            .workspace
+            .db
+            .workspace()
+            .map(|w| w.files(&self.workspace.db));
         ids.iter().any(|&id| {
-            self.db.lookup_file(id).is_none()
+            self.workspace.db.lookup_file(id).is_none()
                 || workspace_files
                     .as_ref()
                     .is_some_and(|files| !files.contains(&id))
@@ -128,20 +135,25 @@ impl ServerState {
     /// Put every open document's editor text back into the database and ensure
     /// every view of each open document is listed in `Workspace::files`.
     pub(crate) fn reapply_open_documents(&mut self) {
-        let mut documents: Vec<(PathBuf, OpenDocument)> = self
-            .open
-            .iter()
-            .map(|(p, d)| (p.clone(), d.clone()))
+        let mut documents: Vec<_> = self
+            .workspace
+            .vfs
+            .all_files()
+            .filter(|&file| self.workspace.vfs.has_overlay(file))
+            .map(|file| (self.workspace.vfs.file_path(file).to_path_buf(), file))
             .collect();
         documents.sort_by(|(a, _), (b, _)| a.cmp(b));
         for (path, document) in documents {
-            let Some(text) = self.overlay_text(document.file) else {
+            let Some(text) = self.overlay_text(document) else {
                 continue;
             };
             let language = language_of(&path);
-            let file = self.vfs.intern_file(&path, file_language(language));
-            self.vfs.set_overlay(file, text.to_string());
-            let ids = self.vfs.ids_of(file);
+            let file = self
+                .workspace
+                .vfs
+                .intern_file(&path, file_language(language));
+            self.workspace.vfs.set_overlay(file, text.to_string());
+            let ids = self.workspace.vfs.ids_of(file);
             if self.missing_from_db_or_workspace(&ids) {
                 self.before_db_mutation(Update::Document);
                 let change = vlie_vfs::ValidatedChange {
@@ -150,31 +162,33 @@ impl ServerState {
                     new_content: text,
                     kind: vlie_vfs::ChangeKind::Created,
                     language: file_language(language),
-                    path: vlie_common::logical_path(self.vfs.file_path(file)),
+                    path: vlie_common::logical_path(self.workspace.vfs.file_path(file)),
                     durability: vlie_vfs::FileDurability::Low,
                     undecodable: None,
                 };
                 let summary = vlie_workspace::apply_validated_changes(
-                    &mut self.db,
-                    &mut self.vfs,
-                    &self.layout,
+                    &mut self.workspace.db,
+                    &mut self.workspace.vfs,
+                    &self.workspace.layout,
                     vec![change],
                 );
                 for file in summary.added {
-                    self.usages.track(&self.vfs, file);
+                    self.workspace.usages.track(&self.workspace.vfs, file);
                 }
             } else {
                 self.set_text(file, &text, Durability::LOW);
             }
-            if let Some(entry) = self.open.get_mut(&path) {
-                entry.file = file;
+            for (open_path, entry) in &mut self.open {
+                if Vfs::canonical_path(open_path) == path {
+                    entry.file = file;
+                }
             }
         }
     }
 
     /// Give `file` and each of its views `text`, so every compilation that
     /// compiles the file analyzes the same text.
-    fn set_text(&mut self, file: FileId, text: &Arc<str>, durability: Durability) {
+    pub(crate) fn set_text(&mut self, file: FileId, text: &Arc<str>, durability: Durability) {
         self.set_disk_text(file, text, None, durability);
     }
 
@@ -189,25 +203,29 @@ impl ServerState {
         durability: Durability,
     ) {
         let changes: Vec<VfsChange> = self
+            .workspace
             .vfs
             .ids_of(file)
             .into_iter()
-            .filter(|&id| self.db.lookup_file(id).is_some())
+            .filter(|&id| self.workspace.db.lookup_file(id).is_some())
             .map(|id| {
                 VfsChange::modify(id, text.clone(), durability)
                     .decoded_from_disk(undecodable.cloned())
             })
-            .filter(|change| change.writes(&self.db))
+            .filter(|change| change.writes(&self.workspace.db))
             .collect();
         if changes.is_empty() {
             return;
         }
         self.before_db_mutation(Update::Document);
-        apply_vfs_changes(&mut self.db, &changes);
+        apply_vfs_changes(&mut self.workspace.db, &changes);
     }
 
     pub(crate) fn overlay_text(&mut self, file: FileId) -> Option<Arc<str>> {
-        self.vfs.has_overlay(file).then(|| self.vfs.content(file))
+        self.workspace
+            .vfs
+            .has_overlay(file)
+            .then(|| self.workspace.vfs.content(file))
     }
 
     /// The open document's file at the URI's path, if the client has it open.
@@ -227,11 +245,24 @@ impl ServerState {
             return;
         }
         let language = language_of(&path);
-        let file = self.vfs.intern_file(&path, file_language(language));
-        self.vfs.set_overlay(file, document.text.clone());
-        let content: Arc<str> = Arc::from(document.text);
+        let file = self
+            .workspace
+            .vfs
+            .intern_file(&path, file_language(language));
+        let already_open = self.workspace.vfs.has_overlay(file);
+        let canonical = self.workspace.vfs.file_path(file).to_path_buf();
+        let owned: Arc<str> = Arc::from(document.text);
+        self.workspace
+            .overlays
+            .set(self.connection_id, canonical.clone(), owned.clone());
+        let content = self
+            .workspace
+            .overlays
+            .selected(&canonical, self.workspace.vfs.content_hash(file))
+            .unwrap_or(owned);
+        self.workspace.vfs.set_overlay(file, content.clone());
         let hash = vlie_common::ContentHash::of(&content);
-        let ids = self.vfs.ids_of(file);
+        let ids = self.workspace.vfs.ids_of(file);
         let mutated = if self.missing_from_db_or_workspace(&ids) {
             self.before_db_mutation(Update::Document);
             let change = vlie_vfs::ValidatedChange {
@@ -240,25 +271,28 @@ impl ServerState {
                 new_hash: hash,
                 kind: vlie_vfs::ChangeKind::Created,
                 language: file_language(language),
-                path: vlie_common::logical_path(self.vfs.file_path(file)),
+                path: vlie_common::logical_path(self.workspace.vfs.file_path(file)),
                 durability: vlie_vfs::FileDurability::Low,
                 undecodable: None,
             };
             let summary = vlie_workspace::apply_validated_changes(
-                &mut self.db,
-                &mut self.vfs,
-                &self.layout,
+                &mut self.workspace.db,
+                &mut self.workspace.vfs,
+                &self.workspace.layout,
                 vec![change],
             );
             for file in summary.added {
-                self.usages.track(&self.vfs, file);
+                self.workspace.usages.track(&self.workspace.vfs, file);
             }
             true
         } else {
             let changed = ids
                 .into_iter()
-                .filter_map(|id| self.db.lookup_file(id))
-                .any(|sf| sf.content_hash(&self.db) != hash || sf.undecodable(&self.db).is_some());
+                .filter_map(|id| self.workspace.db.lookup_file(id))
+                .any(|sf| {
+                    sf.content_hash(&self.workspace.db) != hash
+                        || sf.undecodable(&self.workspace.db).is_some()
+                });
             self.set_text(file, &content, Durability::LOW);
             changed
         };
@@ -276,7 +310,7 @@ impl ServerState {
         // Opening a document computes its diagnostics immediately (REQ-8797).
         delivery::document_opened(self, file, mutated);
         // The newly opened file is eligible for semantic usage collection.
-        if newly_opened || mutated {
+        if (newly_opened && !already_open) || mutated {
             crate::usages::collect(self);
         }
     }
@@ -293,21 +327,45 @@ impl ServerState {
         let Some(document) = self.open.get_mut(&path) else {
             return;
         };
-        let Some(source) = self.db.lookup_file(document.file) else {
+        let Some(source) = self.workspace.db.lookup_file(document.file) else {
             return;
         };
         document.version = params.text_document.version;
         let file = document.file;
 
-        let original = source.content(&self.db).clone();
-        match coalesce_changes(self.encoding, &original, params.content_changes) {
+        let effective = source.content(&self.workspace.db).clone();
+        let canonical = self.workspace.vfs.file_path(file).to_path_buf();
+        let original = self
+            .workspace
+            .overlays
+            .owned(self.connection_id, &canonical)
+            .unwrap_or_else(|| effective.clone());
+        let update = coalesce_changes(self.encoding, &original, params.content_changes);
+        let text: Arc<str> = match &update {
             ContentUpdate::Edit { range, inserted } => {
+                let mut text = original.to_string();
+                text.replace_range(range.start as usize..range.end as usize, inserted);
+                Arc::from(text)
+            }
+            ContentUpdate::Replace(text) => Arc::from(text.as_str()),
+        };
+        self.workspace
+            .overlays
+            .set(self.connection_id, canonical.clone(), text.clone());
+        let selected = self
+            .workspace
+            .overlays
+            .selected(&canonical, self.workspace.vfs.content_hash(file))
+            .unwrap_or(text.clone());
+        match update {
+            ContentUpdate::Edit { range, inserted }
+                if original == effective && selected == text =>
+            {
                 self.edit_one_body(file, source, range, &inserted);
             }
-            // An unchanged text writes nothing and passes no guard (REQ-8796).
-            ContentUpdate::Replace(text) => {
-                self.vfs.set_overlay(file, text.clone());
-                self.set_text(file, &Arc::from(text), Durability::LOW);
+            _ => {
+                self.workspace.vfs.set_overlay(file, selected.clone());
+                self.set_text(file, &selected, Durability::LOW);
                 delivery::document_changed(self, file);
             }
         }
@@ -326,19 +384,20 @@ impl ServerState {
             inserted,
         );
         self.before_db_mutation(Update::Document);
-        vlie_parser::queries::edit_open_document(&mut self.db, source, &edit);
-        let updated = source.content(&self.db).clone();
-        self.vfs.set_overlay(file, updated.to_string());
+        vlie_parser::queries::edit_open_document(&mut self.workspace.db, source, &edit);
+        let updated = source.content(&self.workspace.db).clone();
+        self.workspace.vfs.set_overlay(file, updated.to_string());
         // The views reparse the whole text; only the file reparses one body.
         let views: Vec<VfsChange> = self
+            .workspace
             .vfs
             .ids_of(file)
             .into_iter()
             .skip(1)
-            .filter(|&id| self.db.lookup_file(id).is_some())
+            .filter(|&id| self.workspace.db.lookup_file(id).is_some())
             .map(|id| VfsChange::modify(id, updated.clone(), Durability::LOW))
             .collect();
-        apply_vfs_changes(&mut self.db, &views);
+        apply_vfs_changes(&mut self.workspace.db, &views);
         delivery::document_changed(self, file);
     }
 
@@ -359,26 +418,51 @@ impl ServerState {
         let Some(document) = self.open.remove(&path) else {
             return;
         };
-        let disk_path = self.vfs.file_path(document.file).to_path_buf();
+        let disk_path = self.workspace.vfs.file_path(document.file).to_path_buf();
+        self.workspace
+            .overlays
+            .remove(self.connection_id, &disk_path);
+        if let Some(text) = self
+            .workspace
+            .overlays
+            .selected(&disk_path, self.workspace.vfs.content_hash(document.file))
+        {
+            let changed = self.workspace.vfs.content(document.file) != text;
+            self.workspace.vfs.set_overlay(document.file, text.clone());
+            self.set_text(document.file, &text, Durability::LOW);
+            delivery::document_closed(self, document.file, params.text_document.uri);
+            if changed {
+                delivery::files_changed(self);
+                crate::usages::collect(self);
+            }
+            return;
+        }
         self.synced_from_disk(&disk_path);
-        match self.vfs.remove_overlay(document.file) {
+        match self.workspace.vfs.remove_overlay(document.file) {
             Ok(vlie_vfs::OverlayRemoval::Deleted) => {
                 let change = vlie_vfs::ValidatedChange {
                     file: document.file,
                     new_content: Arc::from(""),
                     new_hash: vlie_common::ContentHash::UNKNOWN,
                     kind: vlie_vfs::ChangeKind::Deleted,
-                    language: self.vfs.language(document.file),
-                    path: vlie_common::logical_path(self.vfs.file_path(document.file)),
+                    language: self.workspace.vfs.language(document.file),
+                    path: vlie_common::logical_path(self.workspace.vfs.file_path(document.file)),
                     durability: vlie_vfs::FileDurability::Medium,
                     undecodable: None,
                 };
-                let pending =
-                    vlie_workspace::PendingChanges::prepare(&self.db, &self.vfs, vec![change]);
-                if pending.writes(&self.db) {
+                let pending = vlie_workspace::PendingChanges::prepare(
+                    &self.workspace.db,
+                    &self.workspace.vfs,
+                    vec![change],
+                );
+                if pending.writes(&self.workspace.db) {
                     self.internal_change();
                     self.before_db_mutation(Update::Document);
-                    pending.apply(&mut self.db, &self.vfs, &self.layout);
+                    pending.apply(
+                        &mut self.workspace.db,
+                        &self.workspace.vfs,
+                        &self.workspace.layout,
+                    );
                     delivery::files_changed(self);
                 }
             }
@@ -386,21 +470,22 @@ impl ServerState {
             // view gets the empty text, as the scan gives such a file, and the
             // file stays in the workspace until it shrinks.
             Ok(vlie_vfs::OverlayRemoval::Reloaded(_) | vlie_vfs::OverlayRemoval::TooLarge) => {
-                let on_disk = self.vfs.content(document.file);
-                let undecodable = self.vfs.undecodable(document.file);
+                let on_disk = self.workspace.vfs.content(document.file);
+                let undecodable = self.workspace.vfs.undecodable(document.file);
                 let disk_hash = vlie_common::ContentHash::of(&on_disk);
                 let views: Vec<FileId> = self
+                    .workspace
                     .vfs
                     .ids_of(document.file)
                     .into_iter()
-                    .filter(|&id| self.db.lookup_file(id).is_some())
+                    .filter(|&id| self.workspace.db.lookup_file(id).is_some())
                     .collect();
                 let changed = views
                     .iter()
-                    .filter_map(|&id| self.db.lookup_file(id))
+                    .filter_map(|&id| self.workspace.db.lookup_file(id))
                     .any(|sf| {
-                        sf.content_hash(&self.db) != disk_hash
-                            || sf.undecodable(&self.db) != undecodable
+                        sf.content_hash(&self.workspace.db) != disk_hash
+                            || sf.undecodable(&self.workspace.db) != undecodable
                     });
                 // The text on disk is a saved file's, held at MEDIUM
                 // (REQ-1033), so the text an edit left at LOW is written
@@ -410,7 +495,7 @@ impl ServerState {
                 // again (REQ-8797).
                 let raised = views
                     .iter()
-                    .any(|&id| self.db.file_durability(id) < Some(Durability::MEDIUM));
+                    .any(|&id| self.workspace.db.file_durability(id) < Some(Durability::MEDIUM));
                 if changed || raised {
                     self.internal_change();
                 }
@@ -438,9 +523,9 @@ impl ServerState {
         // `didOpen` started has no debounce to start it again, so while a job
         // or a request holds a snapshot the idle ticker sweeps instead, once
         // nothing runs (REQ-8797, REQ-9897).
-        if self.db.outstanding_snapshots() == 0 {
+        if self.workspace.db.outstanding_snapshots() == 0 {
             self.before_db_mutation(Update::Sweep);
-            self.db.gc_sweep();
+            self.workspace.db.gc_sweep();
         }
         delivery::document_closed(self, document.file, params.text_document.uri);
         crate::usages::collect(self);

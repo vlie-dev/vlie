@@ -84,7 +84,7 @@ impl Shown {
     /// The shown diagnostics of the document `uri` names.
     pub(crate) fn of(state: &crate::server::ServerState, uri: &gen_lsp_types::Uri) -> Self {
         let views = match crate::document::locate(state, uri) {
-            crate::document::Located::File(file) => state.vfs.ids_of(file),
+            crate::document::Located::File(file) => state.workspace.vfs.ids_of(file),
             _ => Vec::new(),
         };
         Shown {

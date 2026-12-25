@@ -50,6 +50,9 @@ impl CanonicalRoot {
     }
 }
 
+/// A language server's root snapshot, owned by its server state.
+pub(super) type LspRoots = Arc<vlie_lsp::session::SessionEndpoint>;
+
 /// What the daemon's process was started as.
 pub(super) struct DaemonHost {
     pub(super) stopping: tokio::sync::watch::Sender<bool>,
@@ -57,8 +60,8 @@ pub(super) struct DaemonHost {
     pub(super) pressed: tokio::sync::watch::Sender<bool>,
     clients: AtomicUsize,
     started: Instant,
-    workspaces: Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>,
-    lsp: Mutex<Vec<Weak<HostLink>>>,
+    workspaces: Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>>,
+    lsp: Arc<Mutex<Vec<Weak<HostLink>>>>,
     launch: Launch,
     /// What the log had to say about the environment's filter. A session here
     /// has the same environment, and its client is to hear of it too.
@@ -74,8 +77,8 @@ impl DaemonHost {
             pressed: tokio::sync::watch::channel(false).0,
             clients: AtomicUsize::new(0),
             started: Instant::now(),
-            workspaces: Mutex::default(),
-            lsp: Mutex::default(),
+            workspaces: Arc::default(),
+            lsp: Arc::default(),
             launch: Launch {
                 engine: std::env::current_exe()
                     .ok()
@@ -109,10 +112,14 @@ impl DaemonHost {
         Connected(self)
     }
 
-    /// Register a live editor session, which keeps the link while it lives.
+    #[cfg(test)]
     pub(super) fn lsp_link(&self) -> Arc<HostLink> {
+        Self::track_link(&self.lsp)
+    }
+
+    fn track_link(registry: &Mutex<Vec<Weak<HostLink>>>) -> Arc<HostLink> {
         let link = Arc::<HostLink>::default();
-        let mut sessions = self.lsp.lock();
+        let mut sessions = registry.lock();
         sessions.retain(|session| session.strong_count() > 0);
         sessions.push(Arc::downgrade(&link));
         link
@@ -128,6 +135,63 @@ impl DaemonHost {
         self.workspaces.lock().values().cloned().collect()
     }
 
+    /// Register an editor endpoint in the same canonical root slots used
+    /// for finite calls, as its workspace folders come and go.
+    pub(super) fn lsp_roots(&self) -> LspRoots {
+        let workspaces = self.workspaces.clone();
+        let lsp = self.lsp.clone();
+        vlie_lsp::session::SessionEndpoint::new(move |editor, added, removed| {
+            for root in removed {
+                let slot = workspaces.lock().get(&CanonicalRoot(root.clone())).cloned();
+                if let Some(slot) = slot {
+                    slot.editors
+                        .lock()
+                        .retain(|endpoint| !endpoint.ptr_eq(&Arc::downgrade(editor)));
+                }
+            }
+            let (slots, actor) = {
+                let mut workspaces = workspaces.lock();
+                let slots: Vec<_> = added
+                    .iter()
+                    .map(|root| {
+                        workspaces
+                            .entry(CanonicalRoot(root.clone()))
+                            .or_default()
+                            .clone()
+                    })
+                    .collect();
+                let actor = editor
+                    .attached_actor()
+                    .or_else(|| slots.iter().find_map(|slot| slot.actor.lock().upgrade()))
+                    .or_else(|| {
+                        vlie_lsp::session::WorkspaceActor::hosted(Self::track_link(&lsp))
+                            .inspect_err(|error| {
+                                tracing::warn!(%error, "could not start workspace writer");
+                            })
+                            .ok()
+                    });
+                if let Some(actor) = &actor {
+                    for slot in &slots {
+                        *slot.actor.lock() = Arc::downgrade(actor);
+                        slot.editors.lock().push(Arc::downgrade(editor));
+                    }
+                }
+                (slots, actor)
+            };
+            if let Some(actor) = actor {
+                editor.set_actor(actor);
+                for slot in slots {
+                    // Attachment must never wait on a command that is itself
+                    // waiting for an editor turn.
+                    if let Some(mut session) = slot.session.try_lock() {
+                        *session = WorkspaceSession::retained();
+                        *slot.metrics.lock() = SessionMetrics::default();
+                    }
+                }
+            }
+        })
+    }
+
     fn sessions(&self) -> Vec<SessionInfo> {
         let slots: Vec<_> = self
             .workspaces
@@ -138,6 +202,20 @@ impl DaemonHost {
         let mut sessions: Vec<_> = slots
             .into_iter()
             .filter_map(|(root, slot)| {
+                if let Some(editor) = slot.editor() {
+                    let memory_bytes = editor
+                        .attached_actor()
+                        .and_then(|actor| actor.host_link())
+                        .and_then(|link| link.memo_bytes());
+                    return Some(SessionInfo {
+                        root: root.to_string_lossy().into_owned(),
+                        kind: SessionKind::Lsp,
+                        busy: true,
+                        hibernated: false,
+                        files: None,
+                        memory_bytes,
+                    });
+                }
                 let busy = slot.try_with(|session| slot.record(session)).is_none();
                 let metrics = *slot.metrics.lock();
                 (busy || metrics.loaded || metrics.hibernated).then(|| SessionInfo {
@@ -150,16 +228,6 @@ impl DaemonHost {
                 })
             })
             .collect();
-        for link in self.editors() {
-            sessions.extend(link.roots().iter().map(|root| SessionInfo {
-                root: root.to_string_lossy().into_owned(),
-                kind: SessionKind::Lsp,
-                busy: true,
-                hibernated: false,
-                files: None,
-                memory_bytes: link.memo_bytes(),
-            }));
-        }
         sessions.sort_by(|a, b| a.root.cmp(&b.root));
         sessions
     }
@@ -176,6 +244,26 @@ impl DaemonHost {
                 connected_clients: self.clients.load(Ordering::Relaxed),
             }),
             Control::List => ControlReply::List(self.sessions()),
+            Control::BufferPaths { process, root } => {
+                if process != std::process::id() {
+                    return ControlReply::Error("worker belongs to another daemon".into());
+                }
+                let Ok(root) = CanonicalRoot::new(Path::new(&root)) else {
+                    return ControlReply::BufferPaths(Vec::new());
+                };
+                let slot = self.workspaces.lock().get(&root).cloned();
+                let paths = slot
+                    .and_then(|slot| slot.editor())
+                    .map_or_else(Vec::new, |editor| {
+                        editor
+                            .unsaved_paths()
+                            .into_iter()
+                            .filter(|path| path.starts_with(root.path()))
+                            .map(PathBuf::into_os_string)
+                            .collect()
+                    });
+                ControlReply::BufferPaths(paths)
+            }
             Control::Evict(path) => {
                 let path = PathBuf::from(path);
                 if !path.is_absolute() {
@@ -194,7 +282,8 @@ impl DaemonHost {
                     *session = WorkspaceSession::retained();
                     *slot.metrics.lock() = SessionMetrics::default();
                     let mut workspaces = self.workspaces.lock();
-                    if Arc::strong_count(&slot) == 2
+                    if slot.editor().is_none()
+                        && Arc::strong_count(&slot) == 2
                         && workspaces
                             .get(&root)
                             .is_some_and(|current| Arc::ptr_eq(current, &slot))
@@ -251,9 +340,12 @@ impl Drop for Connected<'_> {
 
 /// A serialized workspace, including the recovery boundary for every call.
 pub(super) struct WorkspaceSlot {
+    // Hold session before metrics. The host map and editor registry are
+    // never held while waiting for a session lock or writer turn.
     session: Mutex<WorkspaceSession>,
-    /// What can be told of the session while a call holds it.
     metrics: Mutex<SessionMetrics>,
+    editors: Mutex<Vec<Weak<vlie_lsp::session::SessionEndpoint>>>,
+    actor: Mutex<Weak<vlie_lsp::session::WorkspaceActor>>,
 }
 
 #[derive(Copy, Clone)]
@@ -290,11 +382,17 @@ impl Default for WorkspaceSlot {
         Self {
             session: Mutex::new(WorkspaceSession::retained()),
             metrics: Mutex::default(),
+            editors: Mutex::default(),
+            actor: Mutex::default(),
         }
     }
 }
 
 impl WorkspaceSlot {
+    fn editor(&self) -> Option<LspRoots> {
+        self.editors.lock().iter().find_map(Weak::upgrade)
+    }
+
     pub(super) fn run<T>(
         &self,
         cancellation: &vlied::CallCancellation,
@@ -313,8 +411,14 @@ impl WorkspaceSlot {
         };
         // Any panicked session is replaced before its lock is released, so
         // no caller can observe the partially modified captured state.
+        let editor = self.editor();
+        let was_attached = editor.is_some();
+        workspace.set_editor(editor);
         let answer = vlie_common::isolation::catch(AssertUnwindSafe(|| work(&mut workspace)));
-        if answer.is_err() {
+        workspace.set_editor(None);
+        if answer.is_err() || (!was_attached && self.editor().is_some()) {
+            // An editor may have attached while a command held the lock.
+            // Release that command revision once its admitted call ends.
             *workspace = WorkspaceSession::retained();
         }
         let mut metrics = self.metrics.lock();

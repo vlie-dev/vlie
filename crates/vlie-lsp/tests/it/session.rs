@@ -348,6 +348,7 @@ pub(crate) fn start_with_trust_dir(
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
                     |state| {
+                        crate::attach_daemon_session(state);
                         state.set_workspace_cache_dir(cache);
                         state.set_trust_config_dir(trust_dir);
                     },

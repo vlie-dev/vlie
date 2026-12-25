@@ -67,7 +67,7 @@ pub(super) fn publish(state: &mut ServerState, scope: Publish) {
         .filter_map(|(path, doc)| {
             Some(Target {
                 file: doc.file,
-                views: state.vfs.ids_of(doc.file),
+                views: state.workspace.vfs.ids_of(doc.file),
                 uri: uri::from_path(path),
                 version: Some(doc.version),
                 demand: admitted.demand(doc.file)?,
@@ -179,7 +179,7 @@ fn tick(state: &mut ServerState) {
             let uri = state.delivery.prior_diagnostics.get(&file)?.clone();
             Some(Target {
                 file,
-                views: state.vfs.ids_of(file),
+                views: state.workspace.vfs.ids_of(file),
                 uri,
                 version: None,
                 demand: admitted.demand(file)?,

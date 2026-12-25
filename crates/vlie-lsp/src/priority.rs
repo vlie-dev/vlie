@@ -25,8 +25,8 @@ use tokio::sync::Semaphore;
 use tower::{Layer, Service};
 
 pub(crate) use self::budget::{Budget, Workers};
-pub(crate) use self::scope::claim_background_pool;
 use self::scope::with_background_pool;
+pub(crate) use self::scope::{carry_background, claim_background_pool};
 
 /// Whether a request with `method` runs in the background pool.
 pub fn is_background(method: &str) -> bool {
@@ -309,7 +309,7 @@ mod tests {
     fn register_search(router: &mut Router<ServerState>, gate: Arc<Gate>) {
         router
             .request::<OutstandingSnapshots, _>(|state, _| {
-                std::future::ready(Ok(state.db.outstanding_snapshots()))
+                std::future::ready(Ok(state.workspace.db.outstanding_snapshots()))
             })
             .request::<WorkspaceSymbolRequest, _>(move |state, params| {
                 let gate = gate.clone();

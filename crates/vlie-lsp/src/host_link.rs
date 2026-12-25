@@ -6,7 +6,7 @@
 
 use std::ops::ControlFlow;
 use std::path::PathBuf;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use parking_lot::Mutex;
 
@@ -20,7 +20,7 @@ pub struct HostLink {
     roots: Mutex<Vec<PathBuf>>,
     memo_bytes: Mutex<Option<usize>>,
     relief: Mutex<Relief>,
-    wake: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    wake: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 /// Where a host's request for memory stands, since its budget last held.
@@ -55,7 +55,7 @@ impl HostLink {
             }
             *relief = Relief::Pending;
         }
-        if let Some(wake) = self.wake.get() {
+        if let Some(wake) = self.wake.lock().as_ref() {
             wake();
         }
     }
@@ -86,10 +86,14 @@ impl HostLink {
         *self.memo_bytes.lock() = Some(bytes);
     }
 
+    /// Route relief to the current workspace leader.
+    pub(crate) fn bind_client(&self, client: crate::bridge::Client) {
+        self.on_relieve(move || drop(client.emit(Relieve)));
+    }
+
     /// Set how the host's request reaches the session.
     fn on_relieve(&self, wake: impl Fn() + Send + Sync + 'static) {
-        // A link serves one session, so only its first registration counts.
-        drop(self.wake.set(Box::new(wake)));
+        *self.wake.lock() = Some(Box::new(wake));
     }
 }
 
@@ -100,15 +104,13 @@ impl ServerState {
     /// Join the process that hosts this session: publish what it may inspect
     /// into `link`, and take its requests on the main loop.
     pub fn join_host(&mut self, link: Arc<HostLink>) {
-        let client = self.client.clone();
-        // The main loop may be gone, and the session's memory with it.
-        link.on_relieve(move || drop(client.emit(Relieve)));
-        self.host = Some(link);
+        link.bind_client(self.client.clone());
+        self.workspace.host = Some(link);
     }
 
     /// Publish the database's last measured memo bytes to the host.
     pub(crate) fn publish_memo_bytes(&self, bytes: usize) {
-        if let Some(host) = &self.host {
+        if let Some(host) = &self.workspace.host {
             host.publish_memo_bytes(bytes);
         }
     }
@@ -116,7 +118,7 @@ impl ServerState {
 
 /// Flush the memos a host asked for, unless work would be cancelled by it.
 fn relieve(state: &mut ServerState) {
-    let Some(link) = state.host.clone() else {
+    let Some(link) = state.workspace.host.clone() else {
         return;
     };
     if !link.relief_pending() || crate::idle::busy(state) {
@@ -124,7 +126,7 @@ fn relieve(state: &mut ServerState) {
     }
     crate::idle::flush(state);
     link.relieved();
-    let bytes = vlie_salsa::memo_usage(&mut state.db).bytes;
+    let bytes = vlie_salsa::memo_usage(&mut state.workspace.db).bytes;
     state.publish_memo_bytes(bytes);
 }
 

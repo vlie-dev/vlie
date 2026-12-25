@@ -2,7 +2,7 @@
 id: SPC-0120
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
 ---
 
@@ -201,7 +201,9 @@ parses nothing.
   the classpath) call `db.gc_sweep` (`trigger_lru_eviction`) so closed
   files keep their `ItemTree` and release transient diet/expanded CSTs
   (`REQ-9897`). Explicit daemon GC also calls the sweep on each retained
-  workspace under its session lock.
+  command workspace under its session lock. Checks attached to an editor
+  analyze snapshots in waves, release them before writer sweeps, and
+  wake its idle reclamation ticker.
 - **Global queries and memory budget**: Global declaration and index
   queries are never evicted (`REQ-1061`) because evicting them would
   force full-workspace re-traversal. Bounding CST and body memos keeps

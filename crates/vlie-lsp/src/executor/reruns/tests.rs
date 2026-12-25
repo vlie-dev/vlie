@@ -118,7 +118,7 @@ fn a_cancelled_request_takes_no_snapshot_at_its_turn() {
     );
     take_turn(&mut state, wanted);
     assert_eq!(prepared.load(Ordering::SeqCst), 0);
-    assert_eq!(state.db.outstanding_snapshots(), 0);
+    assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 }
 
 /// REQ-9865: a run to completion that asks while the workspace is
@@ -127,11 +127,11 @@ fn a_cancelled_request_takes_no_snapshot_at_its_turn() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_to_completion_waits_for_the_index_and_prepares_then() {
     let mut state = ServerState::for_test();
-    state.rebuilds.reloaded();
+    state.workspace.rebuilds.reloaded();
     let prepared = Arc::new(Mutex::new(Vec::new()));
     let seen = prepared.clone();
     let prepare = move |state: &ServerState| {
-        seen.lock().push(state.rebuilds.is_building());
+        seen.lock().push(state.workspace.rebuilds.is_building());
         |_: &VlieDatabase| 7
     };
     let (sender, receiver) = oneshot::channel();
@@ -146,7 +146,7 @@ async fn a_run_to_completion_waits_for_the_index_and_prepares_then() {
     );
     take_turn(&mut state, wanted);
     assert!(prepared.lock().is_empty(), "it waits for the index");
-    assert_eq!(state.db.outstanding_snapshots(), 0);
+    assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 
     indexed(&mut state);
     assert_eq!(*prepared.lock(), [false]);
@@ -167,7 +167,7 @@ async fn a_shutdown_flush_waits_for_membership_discovery() {
     let mut state = ServerState::for_test();
     state.roots = vec![root.clone()];
     std::fs::write(root.join("Z.java"), "class Z {}").unwrap();
-    vlie_workspace::bootstrap_workspace(&mut state.db, &mut state.vfs, &root);
+    vlie_workspace::bootstrap_workspace(&mut state.workspace.db, &mut state.workspace.vfs, &root);
     std::fs::write(root.join("A.java"), "class A {}").unwrap();
     std::fs::write(root.join("B.kt"), "class B").unwrap();
     crate::disk_sync::reconcile_later(&mut state, Vec::new());
@@ -177,12 +177,13 @@ async fn a_shutdown_flush_waits_for_membership_discovery() {
     let prepare = move |state: &ServerState| {
         counted.fetch_add(1, Ordering::SeqCst);
         let files: Vec<_> = state
+            .workspace
             .db
             .workspace()
             .unwrap()
-            .files(&state.db)
+            .files(&state.workspace.db)
             .iter()
-            .map(|&file| state.vfs.file_path(file).to_path_buf())
+            .map(|&file| state.workspace.vfs.file_path(file).to_path_buf())
             .collect();
         move |_: &VlieDatabase| files
     };
@@ -198,7 +199,7 @@ async fn a_shutdown_flush_waits_for_membership_discovery() {
         0,
         "shutdown prepared before discovery"
     );
-    assert_eq!(state.db.outstanding_snapshots(), 0);
+    assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
     drop(initial);
 
     let (sender, receiver) = oneshot::channel();
@@ -233,7 +234,7 @@ async fn a_shutdown_flush_waits_for_membership_discovery() {
 #[tokio::test(flavor = "multi_thread")]
 async fn a_run_gives_its_permit_back_while_the_index_is_built() {
     let mut state = ServerState::for_test();
-    state.rebuilds.reloaded();
+    state.workspace.rebuilds.reloaded();
     let pool = Arc::new(Semaphore::new(1));
     let permit = Some(Arc::new(pool.clone().try_acquire_owned().unwrap()));
     let (sender, receiver) = oneshot::channel::<Rerun<u8>>();
@@ -255,7 +256,7 @@ async fn a_run_gives_its_permit_back_while_the_index_is_built() {
     take_turn(&mut state, wanted);
     assert!(matches!(receiver.await, Ok(Rerun::Unindexed)));
     assert_eq!(pool.available_permits(), 1, "the permit is back");
-    assert_eq!(state.db.outstanding_snapshots(), 0);
+    assert_eq!(state.workspace.db.outstanding_snapshots(), 0);
 }
 
 /// REQ-8796, REQ-9830: a publish still queued when the usage counts'
@@ -266,7 +267,7 @@ async fn a_publish_the_guard_sheds_runs_again_after_the_write() {
     let (runtime, release) = occupied();
     let file = FileId::new(0);
     let mut state = ServerState::for_test();
-    state.db = holding(VlieDatabase::new(), file, "class A {}");
+    state.workspace.db = holding(VlieDatabase::new(), file, "class A {}");
     let prepare =
         reused(move |db: &VlieDatabase| db.lookup_file(file).unwrap().content(db).to_string());
     let started = SnapshotVersion::current(&state);
@@ -279,7 +280,7 @@ async fn a_publish_the_guard_sheds_runs_again_after_the_write() {
         &runtime,
         snapshot,
         work,
-        &mut state.snapshots,
+        &mut state.workspace.snapshots,
         Lease::default(),
     );
 
@@ -287,8 +288,8 @@ async fn a_publish_the_guard_sheds_runs_again_after_the_write() {
     state.internal_change();
     state.before_db_mutation(Update::UsageCounts);
     drop(held);
-    let db = std::mem::replace(&mut state.db, VlieDatabase::new());
-    state.db = write_within(db, file, "class B {}");
+    let db = std::mem::replace(&mut state.workspace.db, VlieDatabase::new());
+    state.workspace.db = write_within(db, file, "class B {}");
     let _ = release.send(());
     assert!(matches!(queued.await, Run::Cancelled));
 

@@ -30,7 +30,11 @@ pub(super) fn set_capacities(db: &mut VlieDatabase, budget: MemoBudget, diet_tre
 /// another process's write lock, while a request waits on the main loop.
 /// The server flushes it once, at exit.
 pub(crate) fn flush(state: &mut ServerState) {
-    flush_memos(&mut state.db, state.idle.budget, state.idle.diet_trees);
+    flush_memos(
+        &mut state.workspace.db,
+        state.workspace.idle.budget,
+        state.workspace.idle.diet_trees,
+    );
 }
 
 /// Flush `db`'s memos and then give it back the capacities of `restore` and

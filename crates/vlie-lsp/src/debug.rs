@@ -123,7 +123,7 @@ fn memory(state: &mut ServerState) -> Option<Memory> {
     }
     let rss_bytes = vlie_common::memory::current_rss()?;
     let peak_rss_bytes = vlie_common::memory::peak_rss();
-    let db: &mut dyn salsa::Database = &mut state.db;
+    let db: &mut dyn salsa::Database = &mut state.workspace.db;
     let mut queries: Vec<_> = db
         .memory_usage()
         .queries
@@ -156,8 +156,8 @@ fn metrics(state: &mut ServerState, params: Option<&Value>) -> Metrics {
             .collect()
     });
     Metrics {
-        availability: format!("{:?}", state.db.availability()),
-        files: state.vfs.file_count(),
+        availability: format!("{:?}", state.workspace.db.availability()),
+        files: state.workspace.vfs.file_count(),
         open_documents: state.open.len(),
         semantic_token_documents: state.semantic.len(),
         library_documents: state.library.len(),

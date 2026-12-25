@@ -190,6 +190,7 @@ fn start_with(
                     let input = futures::io::BufReader::new(server_read.compat());
                     let output = server_write.compat_write();
                     vlie_lsp::serve_with(input, output, |state| {
+                        crate::attach_daemon_session(state);
                         state.set_workspace_cache_dir(cache);
                         state.set_trust_config_dir(trust_config_dir);
                         configure(state);

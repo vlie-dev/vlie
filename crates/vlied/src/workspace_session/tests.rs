@@ -36,7 +36,7 @@ fn rename_preview_preserves_a_java_getter_read_as_a_kotlin_property() {
     let offset = u32::try_from(text.find("getName").unwrap()).unwrap();
     let mut session = WorkspaceSession::default();
     for expected_warm in [false, true] {
-        let QueryResult { count, warm } = session
+        let QueryResult { count, warm, .. } = session
             .query(
                 root,
                 vlie::cli::QueryOperation::Rename,

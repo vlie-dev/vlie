@@ -87,7 +87,7 @@ pub(super) fn will_create(state: &ServerState, params: CreateFilesParams) -> Opt
         if !empty {
             continue;
         }
-        let Some(text) = new_file_text(&state.source_roots, &path) else {
+        let Some(text) = new_file_text(&state.workspace.source_roots, &path) else {
             continue;
         };
         changes.push(
@@ -126,27 +126,29 @@ pub(super) fn file_moves(state: &ServerState, params: &RenameFilesParams) -> Opt
         // The VFS keeps canonical paths, which a client's URI may not spell.
         let canonical_old = Vfs::canonical_path(&old);
         let moved: Vec<PathBuf> = state
+            .workspace
             .vfs
             .all_files()
-            .map(|id| state.vfs.file_path(id).to_path_buf())
+            .map(|id| state.workspace.vfs.file_path(id).to_path_buf())
             .filter(|p| p.starts_with(&canonical_old))
             .collect();
         for path in moved {
-            let Some(id) = state.vfs.lookup(&path) else {
+            let Some(id) = state.workspace.vfs.lookup(&path) else {
                 continue;
             };
             let (source, target) = match path.strip_prefix(&canonical_old) {
                 Ok(rest) if !rest.as_os_str().is_empty() => (old.join(rest), new.join(rest)),
                 _ => (old.clone(), new.clone()),
             };
-            let package =
-                if source.parent() == target.parent() {
-                    None
-                } else {
-                    Some(package_of(&state.source_roots, &target).or_else(|| {
-                        package_of(&state.source_roots, &Vfs::canonical_path(&target))
-                    })?)
-                };
+            let package = if source.parent() == target.parent() {
+                None
+            } else {
+                Some(
+                    package_of(&state.workspace.source_roots, &target).or_else(|| {
+                        package_of(&state.workspace.source_roots, &Vfs::canonical_path(&target))
+                    })?,
+                )
+            };
             let stem = (source.file_stem() != target.file_stem())
                 .then(|| target.file_stem()?.to_str().map(str::to_owned))
                 .flatten();

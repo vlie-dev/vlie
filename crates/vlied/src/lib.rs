@@ -329,6 +329,9 @@ pub enum CheckError {
     /// Analysis was canceled before every file was checked.
     #[error(transparent)]
     Analysis(#[from] vlie_analysis::DriverError),
+    /// A finite call could not read the editor workspace.
+    #[error(transparent)]
+    Editor(#[from] vlie_lsp::session::SessionError),
 }
 
 /// Wall-clock breakdown of a [`run_check`] pass.
@@ -479,6 +482,8 @@ pub struct CheckOutcome {
     pub files_indexed: usize,
     /// All diagnostics produced, grouped by file.
     pub diagnostics: Vec<FileDiagnostic>,
+    /// The text source of files with unsaved editor buffers.
+    pub text_sources: Vec<(PathBuf, vlie_lsp::session::TextSource)>,
     /// Per-phase wall-clock breakdown of the run.
     pub timings: CheckTimings,
     /// Size of the analyzed source.
@@ -1050,6 +1055,40 @@ impl WorkspaceSession {
         request: CheckRequest<'_>,
         mut on_warning: impl FnMut(&str),
     ) -> Result<CheckOutcome, CheckError> {
+        let mut fallback_sources = Vec::new();
+        if let Some(editor) = &self.editor {
+            let result = loop {
+                match workspace_session::editor::snapshot_result(self.cancellation.as_ref(), || {
+                    self.check_editor(request)
+                }) {
+                    Err(CheckError::Editor(error)) if error.can_retry() => {}
+                    result => break result,
+                }
+            };
+            match result {
+                Ok(outcome) => {
+                    for warning in &outcome.warnings {
+                        on_warning(warning);
+                    }
+                    return Ok(outcome);
+                }
+                Err(CheckError::Editor(error)) if error.can_fallback() => {
+                    let root = Vfs::canonical_path(request.project_dir);
+                    fallback_sources = editor
+                        .unsaved_paths()
+                        .into_iter()
+                        .filter(|path| path.starts_with(&root))
+                        .map(|path| {
+                            (
+                                relativize(&path, &root),
+                                vlie_lsp::session::TextSource::Disk,
+                            )
+                        })
+                        .collect();
+                }
+                Err(error) => return Err(error),
+            }
+        }
         let CheckRequest {
             project_dir,
             config_path,
@@ -1217,6 +1256,7 @@ impl WorkspaceSession {
         Ok(CheckOutcome {
             files_indexed: files_indexed.len(),
             diagnostics,
+            text_sources: fallback_sources,
             timings: CheckTimings {
                 warm,
                 workspace_bootstrap: load_timings.workspace_bootstrap,
@@ -1379,9 +1419,68 @@ fn in_working_set(db: &VlieDatabase, project_dir: &Path, files: &[FileId]) -> Ve
         .collect()
 }
 
+/// Obtain disk provenance from the daemon that started a worker. Each watch
+/// batch asks again so editor opens, edits, saves and closes are reflected.
+/// # Errors
+/// Returns an error if a worker cannot obtain provenance from its daemon.
+pub fn worker_text_sources(
+    process: Option<u32>,
+    root: &Path,
+) -> Result<Vec<(PathBuf, vlie_lsp::session::TextSource)>, String> {
+    let Some(process) = process else {
+        return Ok(Vec::new());
+    };
+    let root = Vfs::canonical_path(root);
+    let request = vlie::daemon::Control::BufferPaths {
+        process,
+        root: root.clone().into_os_string(),
+    };
+    let paths = (|| -> Result<_, Box<dyn std::error::Error>> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        runtime.block_on(async {
+            let mut channel = vlie::daemon::endpoint()?.connect().await?;
+            channel
+                .send(&vlie_ipc::Message::Request {
+                    id: vlie::daemon::CALL_ID,
+                    method: vlie::daemon::CONTROL_METHOD.to_owned(),
+                    payload: vlie::daemon::to_payload(&request)?,
+                })
+                .await?;
+            let Some(vlie_ipc::Message::Response {
+                id: vlie::daemon::CALL_ID,
+                payload,
+            }) = channel.receive().await?
+            else {
+                return Err(std::io::Error::other("missing buffer provenance response").into());
+            };
+            match vlie::daemon::from_payload(&payload)? {
+                vlie::daemon::ControlReply::BufferPaths(paths) => Ok(paths),
+                _ => Err(std::io::Error::other("invalid buffer provenance response").into()),
+            }
+        })
+    })();
+    paths
+        .map(|paths| {
+            paths
+                .into_iter()
+                .map(|path| {
+                    (
+                        relativize(Path::new(&path), &root),
+                        vlie_lsp::session::TextSource::Disk,
+                    )
+                })
+                .collect()
+        })
+        .map_err(|error| error.to_string())
+}
+
 /// Options for [`run_check_watch`].
 #[derive(Copy, Clone, Debug)]
 pub struct WatchOptions<'a> {
+    /// Parent daemon process, when a watch runs as a worker.
+    pub daemon_process: Option<u32>,
     /// Explicit `.vlie.toml` location (`--config`); `None` searches upward from
     /// the project root.
     pub config_path: Option<&'a Path>,
@@ -1717,9 +1816,68 @@ fn collect_with_timings_sweeping(
     jobs: vlie_analysis::Jobs,
     waves: &Waves<'_>,
 ) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), vlie_analysis::DriverError> {
+    let mut baseline = None;
+    collect_with_waves(
+        db,
+        WaveInput {
+            vfs,
+            project_root,
+            file_ids,
+        },
+        config,
+        jobs,
+        waves,
+        |db, mut config, more| {
+            sweep_wave(db);
+            if more {
+                let usage = vlie_salsa::memo_usage(db);
+                if waves.ceiling.passed_by(usage, baseline.unwrap_or_default()) {
+                    tracing::info!(
+                        structs = usage.structs,
+                        memos = usage.memos,
+                        "rebuilding the database from its inputs between check waves"
+                    );
+                    if baseline.is_none() {
+                        let files = sources(db, waves.files);
+                        vlie_def::persist::carry_item_trees(db, waves.store, &files);
+                    }
+                    config = rebuild_between_waves(db, waves);
+                    baseline = Some(vlie_salsa::memo_usage(db));
+                }
+            }
+            Ok(config)
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+struct WaveInput<'a> {
+    vfs: &'a Vfs,
+    project_root: &'a Path,
+    file_ids: &'a [FileId],
+}
+
+/// The common diagnostic wave loop. The owner chooses how each completed
+/// wave releases its memos and obtains the next revision handle.
+fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
+    db: &mut VlieDatabase,
+    input: WaveInput<'_>,
+    config: DiagnosticsConfig,
+    jobs: vlie_analysis::Jobs,
+    waves: &Waves<'_>,
+    mut next_wave: impl FnMut(
+        &mut VlieDatabase,
+        DiagnosticsConfig,
+        bool,
+    ) -> Result<DiagnosticsConfig, E>,
+) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), E> {
+    let WaveInput {
+        vfs,
+        project_root,
+        file_ids,
+    } = input;
     let mut config = config;
     let mut completed = vlie_analysis::CompletedClassFiles::new();
-    let mut baseline = None;
     let formats = vlie_project::FormatConfigs::default();
 
     // Files without a source in the database are not analyzed, and each
@@ -1777,25 +1935,7 @@ fn collect_with_timings_sweeping(
             reporter.append(report, &mut diagnostics_of[at]);
         }
         drop(reports);
-        sweep_wave(db);
-        if number + 1 < wave_count {
-            let usage = vlie_salsa::memo_usage(db);
-            if waves.ceiling.passed_by(usage, baseline.unwrap_or_default()) {
-                tracing::info!(
-                    structs = usage.structs,
-                    memos = usage.memos,
-                    "rebuilding the database from its inputs between check waves"
-                );
-                // A batch never edits a file. Seed its trees once and let
-                // subsequent rebuilds copy those same persisted handles.
-                if baseline.is_none() {
-                    let files = sources(db, waves.files);
-                    vlie_def::persist::carry_item_trees(db, waves.store, &files);
-                }
-                config = rebuild_between_waves(db, waves);
-                baseline = Some(vlie_salsa::memo_usage(db));
-            }
-        }
+        config = next_wave(db, config, number + 1 < wave_count)?;
     }
     let diagnostics: Vec<_> = diagnostics_of.into_iter().flatten().collect();
     let timings: Vec<FileTiming> = timings_of.into_iter().flatten().collect();
@@ -1821,6 +1961,18 @@ fn collect_with_timings(
     config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
 ) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), vlie_analysis::DriverError> {
+    collect_read_only(db, vfs, project_root, file_ids, config, jobs, false)
+}
+
+fn collect_read_only(
+    db: &VlieDatabase,
+    vfs: &Vfs,
+    project_root: &Path,
+    file_ids: &[FileId],
+    config: DiagnosticsConfig,
+    jobs: vlie_analysis::Jobs,
+    fixes: bool,
+) -> Result<(Vec<FileDiagnostic>, Vec<FileTiming>), vlie_analysis::DriverError> {
     let units: Vec<vlie_salsa::SourceFile> = file_ids
         .iter()
         .filter_map(|&id| db.lookup_file(id))
@@ -1844,7 +1996,7 @@ fn collect_with_timings(
     )?;
 
     let reporter = Reporter {
-        fixes: false,
+        fixes,
         db,
         vfs,
         project_root,
@@ -3752,6 +3904,7 @@ public class MyBundle {
         let watch_err = run_check_watch(
             tmp.path(),
             WatchOptions {
+                daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
                 format: OutputFormat::Compact,
@@ -3830,6 +3983,7 @@ public class MyBundle {
         let result = run_check_watch(
             tmp.path(),
             WatchOptions {
+                daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
                 format: OutputFormat::Json,
@@ -3904,6 +4058,7 @@ public class MyBundle {
         let watch_res = run_check_watch(
             tmp.path(),
             WatchOptions {
+                daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
                 format: OutputFormat::Text,

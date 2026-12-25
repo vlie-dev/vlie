@@ -452,7 +452,7 @@ impl Registrations {
 
 /// Register with the client every feature whose level the server reached.
 pub fn level_reached(state: &mut ServerState) {
-    let level = state.db.availability();
+    let level = state.workspace.db.availability();
     let registrations = state.registrations.due(level);
     if registrations.is_empty() {
         return;
