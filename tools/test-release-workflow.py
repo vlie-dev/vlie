@@ -1345,7 +1345,8 @@ exit {status}""")
         self.assertIn("wrote no profile", result.stderr)
 
     def test_merge_hands_the_raw_profiles_to_llvm_profdata(self):
-        raw = self.dir / "raw"
+        # The backslash is part of a Windows path.
+        raw = self.dir / "a\\_temp"
         raw.mkdir()
         (raw / "a.profraw").write_text("a")
         profdata = self.script("llvm-profdata", f'echo "$@" > "{self.log}"; echo merged > "${{2#--output=}}"')
