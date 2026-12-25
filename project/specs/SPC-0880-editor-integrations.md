@@ -346,7 +346,7 @@ the nightly run and on manual dispatch.
   ships (`REQ-9965`), verified against `serverInfo.version` and
   `vlie version`.
 - The server exposes the Vlie client protocol under
-  `capabilities.experimental.vlie.protocol` (currently 1). Features are
+  `capabilities.experimental.vlie.protocol` (currently 2). Features are
   identified by the advertised `requests`, `notifications`, `commands`,
   `settings`, `initializationOptions`, and `uriSchemes` lists.
   `vlie version --json` provides the local sibling's protocol, feature

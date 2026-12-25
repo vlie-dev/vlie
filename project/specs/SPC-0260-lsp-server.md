@@ -376,7 +376,7 @@ At `initialize`, the server negotiates position encoding
 `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
 (SPC-0880, REQ-3681).
 
-The `experimental.vlie` object declares `protocol: 1`, `requests` and
+The `experimental.vlie` object declares `protocol: 2`, `requests` and
 `notifications` by method name, `commands` from the execute-command
 registry, `settings` as fully qualified dotted keys from the settings
 registry, `initializationOptions` as `jobs`, `telemetry`, and `trusted`,
@@ -954,7 +954,10 @@ The server advertises
 - `vlie/metrics` returns `availability`, `files`, `openDocuments`,
   `semanticTokenDocuments`, `libraryDocuments`, `workCounts` (relaxed
   atomic counters from `vlie_analysis::counters`), and `phaseTimesMs`
-  (`null` unless `VLIE_PHASES` is set).
+  (`null` unless `VLIE_PHASES` is set). Protocol 2 reports availability,
+  files, and query memory from the shared workspace actor for attached
+  editors. Open-document, semantic-token, and library-document counts
+  describe the requesting connection.
 - With `memory: true`, `vlie/metrics` adds `memory` when RSS is
   available and the database has no snapshots, indexing, usage
   collection, or build sync in flight. Its `rssBytes` and optional
