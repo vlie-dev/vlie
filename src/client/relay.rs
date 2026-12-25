@@ -11,12 +11,16 @@
 use std::io::{self, Read as _};
 use std::time::Duration;
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
 use vlie::daemon::{self, CALL_ID, CHUNK, Call, INPUT_WINDOW, Outcome};
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 
 use super::Forwarding;
+
+mod lsp;
+mod mirror;
+pub(super) use lsp::relay as relay_lsp;
 
 /// How many chunks wait for a slow standard output. A full queue stops the
 /// client reading from the daemon, which stops the call, as a full pipe would.
@@ -57,11 +61,15 @@ pub(super) async fn relay(channel: Channel, call: &Call, forwarding: Forwarding)
         Ok(end) => end,
         Err(e) => End::Failed(format!(
             "vlie: the daemon stopped before the command finished: {e}{}",
-            daemon::endpoint()
-                .map(|endpoint| format!("; its log is {}", daemon::log_path(&endpoint).display()))
-                .unwrap_or_default()
+            daemon_log_hint()
         )),
     }
+}
+
+fn daemon_log_hint() -> String {
+    daemon::endpoint()
+        .map(|endpoint| format!("; its log is {}", daemon::log_path(&endpoint).display()))
+        .unwrap_or_default()
 }
 
 async fn exchange(
@@ -223,6 +231,7 @@ fn end_of(outcome: Outcome, forwarding: Forwarding) -> End {
         #[cfg(not(unix))]
         Outcome::Signaled(_) => End::Exited(forwarding.failed()),
         Outcome::Unstarted(reason) => End::Failed(reason),
+        Outcome::ReconnectLsp => End::Failed("vlie: unexpected language server reconnect".into()),
     }
 }
 
@@ -268,21 +277,28 @@ async fn until(deadline: Option<Instant>) {
 /// ahead. The thread may outlive the call, blocked in a read, and ends with
 /// the process.
 fn read_input() -> mpsc::Receiver<Vec<u8>> {
+    read_input_notifying(None)
+}
+
+fn read_input_notifying(closed: Option<watch::Sender<Option<Instant>>>) -> mpsc::Receiver<Vec<u8>> {
     let (chunks, input) = mpsc::channel(INPUT_WINDOW);
     std::thread::spawn(move || {
         let mut stdin = io::stdin().lock();
         let mut buffer = vec![0; CHUNK];
         loop {
             match stdin.read(&mut buffer) {
-                Ok(0) => return,
+                Ok(0) => break,
                 Ok(read) => {
                     if chunks.blocking_send(buffer[..read].to_vec()).is_err() {
-                        return;
+                        break;
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-                Err(_) => return,
+                Err(_) => break,
             }
+        }
+        if let Some(closed) = closed {
+            closed.send_replace(Some(Instant::now()));
         }
     });
     input

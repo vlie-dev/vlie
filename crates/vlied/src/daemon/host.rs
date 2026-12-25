@@ -59,6 +59,8 @@ pub(super) struct DaemonHost {
     /// Set once the system has warned of memory pressure.
     pub(super) pressed: tokio::sync::watch::Sender<bool>,
     clients: AtomicUsize,
+    /// Number of editor reconnect calls admitted during this daemon lifetime.
+    reconnects: AtomicUsize,
     started: Instant,
     workspaces: Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>>,
     lsp: Arc<Mutex<Vec<Weak<HostLink>>>>,
@@ -78,6 +80,7 @@ impl DaemonHost {
             stopping: tokio::sync::watch::channel(false).0,
             pressed: tokio::sync::watch::channel(false).0,
             clients: AtomicUsize::new(0),
+            reconnects: AtomicUsize::new(0),
             started: Instant::now(),
             workspaces: Arc::default(),
             lsp: Arc::default(),
@@ -107,6 +110,11 @@ impl DaemonHost {
     pub(super) fn workspace(&self, root: CanonicalRoot) -> Arc<WorkspaceSlot> {
         // The map contains only session handles; no workspace code runs under its lock.
         self.workspaces.lock().entry(root).or_default().clone()
+    }
+
+    /// Record the admission of a reconnecting editor.
+    pub(super) fn record_reconnect(&self) {
+        self.reconnects.fetch_add(1, Ordering::Relaxed);
     }
 
     /// Count a connection until its handler exits.
@@ -257,6 +265,7 @@ impl DaemonHost {
                 sessions: self.sessions(),
                 connected_clients: self.clients.load(Ordering::Relaxed),
                 log: self.log.as_ref().map(|log| log.clone().into_os_string()),
+                reconnects: self.reconnects.load(Ordering::Relaxed),
             }),
             Control::List => ControlReply::List(self.sessions()),
             Control::BufferPaths { process, root } => {

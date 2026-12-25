@@ -74,13 +74,15 @@ async fn start(endpoint: &Endpoint, engine: &Path) -> Result<Channel, Unavailabl
     // pipe to them open long after the command ended.
     #[cfg(windows)]
     vlie::handoff::console::withhold_streams();
-    let launched = std::process::Command::new(engine)
+    let launched = tokio::process::Command::new(engine)
         .arg("--background")
         .args(handoff.to_args())
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
-        .status()?;
+        .kill_on_drop(true)
+        .status()
+        .await?;
     if !launched.success() {
         return Err(Unavailable(format!(
             "it didn't start; its log is {}",

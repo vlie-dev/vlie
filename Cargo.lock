@@ -3772,6 +3772,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-script",
  "vlie-store",
+ "waitpid-any",
  "windows-sys 0.61.2",
  "yaml-rust2",
  "zip",

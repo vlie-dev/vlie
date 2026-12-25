@@ -28,6 +28,10 @@ pub mod usage;
 /// two agree (`REQ-0768`).
 pub const BUILD_ID: &str = env!("VLIE_BUILD_ID");
 
+/// The source revision captured when this library was built, even if the
+/// checkout has moved or the build artifacts are run elsewhere.
+pub const BUILD_COMMIT: &str = env!("VLIE_BUILD_COMMIT");
+
 /// Returns the version string of the `vlie` and `vlied` binaries.
 #[must_use]
 pub fn version() -> &'static str {

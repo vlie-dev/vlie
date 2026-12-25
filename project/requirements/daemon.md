@@ -30,7 +30,8 @@ daemon-backed calls to diverge from standalone runs.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
-  tests/it/lsp_process.rs, tests/it/daemon/mcp.rs]
+  tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
+  tests/it/daemon/mcp.rs]
 
 The user MUST be able to stop the running `vlied` daemon, or unload a
 single workspace hosted by it, with one command.
@@ -67,12 +68,21 @@ resolve every candidate file from scratch.
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon.rs, tests/it/lsp_process.rs, src/daemon.rs,
-  crates/vlie-ipc/tests/local.rs, crates/vlied/tests/it/main.rs,
-  tests/it/daemon/upgrade.rs, tests/it/daemon/mcp.rs]
+- tests: [tests/it/daemon.rs, tests/it/lsp_process.rs,
+  tests/it/lsp_process/recovery.rs, src/daemon.rs,
+  src/client/relay/lsp.rs, crates/vlie-ipc/tests/local.rs,
+  crates/vlied/tests/it/main.rs, tests/it/daemon/upgrade.rs,
+  tests/it/daemon/mcp.rs]
 
 When no daemon serves a workspace, the first call that can use one MUST
-start it with no action from the user.
+start it with no action from the user. An established LSP bridge MUST
+reconnect to a matching daemon after loss of its daemon connection,
+restore its initialization, workspace folders, configuration, and open
+documents, answer requests lost with the daemon using `ContentModified`,
+and request refreshes for supported diagnostic, semantic token, and
+inlay hint capabilities. It MUST exit with an error after three failed
+reconnects within a minute, counting a replacement connection that is
+lost within one minute of completing replay as a failed reconnect.
 
 The owner wants an agent never to think about the daemon's lifecycle
 (the owner's instruction of 2026-12-06).
@@ -115,15 +125,18 @@ have been loaded.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
-  tests/it/lsp_process.rs, src/daemon.rs,
-  crates/vlied/src/daemon/log.rs, crates/vlied/src/logging.rs]
+  tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
+  src/daemon.rs, crates/vlied/src/daemon/log.rs,
+  crates/vlied/src/logging.rs]
 
 The user MUST be able to list the workspaces currently served by the
-daemon (`vlied`), such as through `vlie daemon status`.
+daemon (`vlied`), such as through `vlie daemon status`. Status MUST
+include the count of admitted editor reconnect calls since daemon
+startup.
 
 Because the daemon can start automatically in the background without
 manual invocation, users need a direct way to inspect which workspaces
@@ -171,11 +184,14 @@ unsaved overlay is open.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs, crates/vlie-lsp/src/session.rs,
+- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
+  src/client/relay/mirror.rs, crates/vlie-lsp/src/session.rs,
   crates/vlied/src/output/tests.rs]
 
 An answer about a file an editor holds with unsaved changes MUST state
-whether it reflects the editor's unsaved text or the text on disk.
+whether it reflects the editor's unsaved text or the text on disk. An
+LSP bridge MUST retain and restore the latest open document texts and
+versions across daemon reconnection.
 
 An editor's language server ignores disk events for a file it holds open
 with unsaved edits, so the editor buffer and the on-disk file can
@@ -248,12 +264,14 @@ descriptor with peer-SID verification on Windows named pipes.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/daemon.rs, crates/vlie-ipc/tests/local.rs]
+- tests: [tests/it/daemon.rs, tests/it/lsp_process/recovery.rs,
+  src/client/relay/lsp.rs, crates/vlie-ipc/tests/local.rs]
 
 A client MUST NOT treat a channel left behind by a terminated daemon as
-a live daemon.
+a live daemon, including when reconnecting an established editor
+session.
 
 A Unix domain socket file can outlive the process that created it after
 a crash or forced kill, so a client that trusts the file's presence

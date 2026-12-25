@@ -40,6 +40,7 @@ fn main() -> ExitCode {
     let version = std::env::var("CARGO_PKG_VERSION").unwrap_or_default();
     let profile = profile().unwrap_or_else(|| "unknown".to_owned());
     let format = format_version::STORE_FORMAT_VERSION;
+    println!("cargo:rustc-env={COMMIT_VAR}={commit}");
     println!("cargo:rustc-env=VLIE_BUILD_ID={version}+{commit}.{profile}.store{format}");
     ExitCode::SUCCESS
 }

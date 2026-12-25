@@ -2510,12 +2510,12 @@ refuses with `MethodNotFound`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/lsp_process.rs]
+- tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs]
 
 When the process that `initialize`'s `processId` names exits, or the
 server's input closes, before the client sends `exit`, the `vlie lsp`
 process MUST exit with code 1 within five seconds, whatever background
-work is running.
+work is running, including during daemon reconnect and replay.
 
 An editor that crashes sends no `exit`, and a server left running holds
 its memory and the workspace's index store until the user finds and

@@ -163,13 +163,14 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
                 .map_or_else(|| "unavailable".into(), |bytes| format!("{bytes} bytes"));
             writeln!(
                 out,
-                "PID: {}\nUptime: {} s\nRSS: {}\nStub memo: {} entries\nSessions: {}\nConnected clients: {}\nLog: {}",
+                "PID: {}\nUptime: {} s\nRSS: {}\nStub memo: {} entries\nSessions: {}\nConnected clients: {}\nReconnects: {}\nLog: {}",
                 status.pid,
                 status.uptime_secs,
                 rss,
                 status.stub_memo_size,
                 status.sessions.len(),
                 status.connected_clients,
+                status.reconnects,
                 status.log.as_ref().map_or_else(
                     || "standard error of the foreground daemon".into(),
                     |log| log.to_string_lossy()

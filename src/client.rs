@@ -96,7 +96,7 @@ impl Forwarding {
     /// language server, whose protocol gives it, and `2` for any other.
     fn failed(self) -> i32 {
         match self.method {
-            Method::Lsp => 1,
+            Method::Lsp | Method::LspReconnect => 1,
             Method::Command => 2,
         }
     }
@@ -162,7 +162,11 @@ fn through_daemon(engine: &Path, call: &Call, forwarding: Forwarding) -> Result<
         .map_err(Unavailable::from)?;
     let end = runtime.block_on(async {
         let channel = connect::connect(engine).await?;
-        Ok(relay::relay(channel, call, forwarding).await)
+        Ok(if forwarding.method.is_lsp() {
+            relay::relay_lsp(channel, engine, call, forwarding).await
+        } else {
+            relay::relay(channel, call, forwarding).await
+        })
     });
     runtime.shutdown_background();
     end

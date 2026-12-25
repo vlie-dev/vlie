@@ -171,7 +171,9 @@ the run without a daemon.
   version, the source commit, the Cargo profile's directory name and the
   store format version (`SPC-0175`). The root package’s `build.rs`
   computes the identity, and each executable embeds the constant from
-  the `vlie` library it links. The compile-time fixture flag
+  the `vlie` library it links. The library also embeds the source commit
+  separately so identity tests use the revision of the compiled
+  artifacts even after the checkout moves. The compile-time fixture flag
   `VLIE_TEST_UPGRADE_BUILD` selects the reserved store format
   `4294967295` and enables the two-installation upgrade test. The commit
   is `VLIE_BUILD_COMMIT` when the build sets it, else `HEAD` of the Git
@@ -295,11 +297,13 @@ Invoking `vlie` with no subcommand prints the same version line as
   stays attached and logs to stderr with timestamps and targets. It
   honors the global `--verbose` flag.
 - `status` reports process and workspace metrics, and `list` lists
-  retained workspace sessions.
+  retained workspace sessions. Status includes the number of admitted
+  editor reconnects since daemon startup.
 - `evict <PATH>` releases the session for the canonical workspace root,
   resolving relative paths from the client's directory.
-- `stop` requests shutdown after finite calls finish and open-ended LSP
-  and watch calls end.
+- `stop` requests shutdown after finite calls finish and open-ended LSP,
+  MCP, and watch calls end. Established editor bridges reconnect and
+  restore their buffers as specified in SPC-0755.
 - `gc` sweeps retained database memos, clears the decoded stub memo,
   flushes pending stub writes, compacts open stores, and purges free
   allocator memory.
