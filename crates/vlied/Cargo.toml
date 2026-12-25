@@ -75,3 +75,6 @@ path = "tests/it/main.rs"
 [features]
 ## Forward `vlie-common`'s allocation counters, for `VLIE_ALLOC_STATS=1`.
 alloc-stats = ["vlie-common/alloc-stats"]
+## The instrumented build of the release pipeline (`tools/pgo.sh train`). No
+## shipped binary has it.
+pgo-train = []
