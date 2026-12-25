@@ -1,0 +1,315 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Tests of one store in one process.
+
+use super::*;
+use crate::open::INITIAL_MAP_SIZE;
+
+fn store() -> (tempfile::TempDir, Arc<Store>) {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::shared(dir.path()).unwrap();
+    (dir, store)
+}
+
+#[test]
+fn invalid_archive_with_valid_checksum_quarantines_store() {
+    let (_dir, store) = store();
+    store
+        .write(|w| w.put_raw(Table::Stubs, b"bad", &[2]))
+        .unwrap();
+    assert_eq!(store.get::<bool>(Table::Stubs, b"bad"), None);
+    assert!(store.is_corrupt());
+}
+
+#[test]
+fn archived_lookup_reads_a_field_without_deserializing_the_record() {
+    #[derive(rkyv::Archive, rkyv::Serialize)]
+    struct Record {
+        name: String,
+        count: u64,
+    }
+    let (_dir, store) = store();
+    let record = Record {
+        name: "a long name stored out of line".into(),
+        count: 8,
+    };
+    for key in [b"k".as_slice(), b"kk", b"key", b"keys"] {
+        store
+            .write(|w| w.put(Table::DeclIndex, key, &record))
+            .unwrap();
+        let count = store.access::<Record, _>(Table::DeclIndex, key, |v| {
+            assert_eq!(v.name.as_str(), record.name);
+            v.count.to_native()
+        });
+        assert_eq!(count, Some(8));
+    }
+}
+
+/// REQ-8634 limits the wait for a peer instance. A thread of this
+/// process waits for another without a limit, and never turns the store
+/// read-only.
+#[test]
+fn a_thread_waits_for_another_thread_past_the_peer_bound() {
+    let (_dir, store) = store();
+    let holder = {
+        let store = store.clone();
+        std::thread::spawn(move || {
+            store
+                .write(|_| {
+                    std::thread::sleep(WRITE_LOCK_TIMEOUT + Duration::from_millis(300));
+                    Ok(())
+                })
+                .unwrap();
+        })
+    };
+    std::thread::sleep(Duration::from_millis(100));
+    store
+        .write(|w| w.put(Table::ItemTree, b"k", &1_u32))
+        .unwrap();
+    assert!(!store.is_read_only());
+    holder.join().unwrap();
+}
+
+/// The cost table is a table of its own: its raw values come back under
+/// the version declared for it, and no other table sees them.
+#[test]
+fn body_costs_round_trip_in_their_own_table_and_version() {
+    let (_dir, store) = store();
+    store.use_table_version(Table::BodyCost, 3).unwrap();
+    store
+        .write(|w| w.put_raw(Table::BodyCost, b"body", &42u64.to_le_bytes()))
+        .unwrap();
+
+    let read = |table| store.get_with(table, b"body", |bytes| bytes.to_vec());
+    assert_eq!(read(Table::BodyCost), Some(42u64.to_le_bytes().to_vec()));
+    assert_eq!(read(Table::Usage), None);
+    assert_eq!(Table::from_name("body_cost"), Some(Table::BodyCost));
+
+    let each = store.get_each_with(Table::BodyCost, &[&b"body"[..], b"absent"], <[u8]>::len);
+    assert_eq!(each, [Some(8), None], "one transaction answers every key");
+
+    store.use_table_version(Table::BodyCost, 4).unwrap();
+    assert_eq!(read(Table::BodyCost), None, "another version is invisible");
+}
+
+#[test]
+fn a_value_round_trips_through_one_write() {
+    let (_dir, store) = store();
+    let key = content_key(&[7; 16], 1);
+    store
+        .write(|w| w.put(Table::ItemTree, &key, &vec![1u32, 2, 3]))
+        .unwrap();
+
+    assert_eq!(
+        store.get::<Vec<u32>>(Table::ItemTree, &key),
+        Some(vec![1, 2, 3])
+    );
+    assert_eq!(store.get::<Vec<u32>>(Table::Stubs, &key), None);
+}
+
+#[test]
+fn the_same_directory_opens_one_store() {
+    let (dir, store) = store();
+    let again = Store::shared(dir.path()).unwrap();
+    assert!(Arc::ptr_eq(&store, &again));
+}
+
+#[test]
+fn delete_prefix_removes_every_entry_of_one_archive() {
+    let (_dir, store) = store();
+    let first = archive_key(&[1; 16], "a/A");
+    let second = archive_key(&[1; 16], "a/B");
+    let other = archive_key(&[2; 16], "a/A");
+    store
+        .write(|w| {
+            w.put(Table::Stubs, &first, &1u8)?;
+            w.put(Table::Stubs, &second, &2u8)?;
+            w.put(Table::Stubs, &other, &3u8)
+        })
+        .unwrap();
+    store
+        .write(|w| w.delete_prefix(Table::Stubs, &[1; 16]))
+        .unwrap();
+
+    assert_eq!(store.get::<u8>(Table::Stubs, &first), None);
+    assert_eq!(store.get::<u8>(Table::Stubs, &second), None);
+    assert_eq!(store.get::<u8>(Table::Stubs, &other), Some(3));
+}
+
+/// REQ-8628: a value that fails its checksum is a miss and marks the
+/// store corrupt, and every later read in the process misses.
+#[test]
+fn a_value_failing_its_checksum_marks_the_store_corrupt() {
+    let (_dir, store) = store();
+    store
+        .write(|w| {
+            w.put(Table::Stubs, b"good", &5u8)?;
+            w.put_unframed_for_test(Table::Stubs, b"bad", b"0123456789")
+        })
+        .unwrap();
+
+    assert_eq!(store.get::<u8>(Table::Stubs, b"good"), Some(5));
+    assert_eq!(store.get::<u8>(Table::Stubs, b"bad"), None);
+    assert!(store.is_corrupt());
+    assert_eq!(store.get::<u8>(Table::Stubs, b"good"), None);
+}
+
+/// REQ-1162: two versions of one table keep their own entries under the
+/// same key, and declaring one doesn't clear the other.
+#[test]
+fn versions_of_a_table_keep_their_own_entries() {
+    let (_dir, store) = store();
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    store
+        .write(|w| {
+            w.put(Table::Stubs, b"k", &1u8)?;
+            w.put(Table::ItemTree, b"k", &2u8)
+        })
+        .unwrap();
+
+    store.use_table_version(Table::Stubs, 2).unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, b"k"), None);
+    store.write(|w| w.put(Table::Stubs, b"k", &3u8)).unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, b"k"), Some(3));
+
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, b"k"), Some(1));
+    assert_eq!(store.get::<u8>(Table::ItemTree, b"k"), Some(2));
+}
+
+/// ADR-9996: a store keeps the four versions of a table declared most
+/// recently and removes the entries of the older ones.
+#[test]
+fn a_table_keeps_its_four_latest_versions() {
+    let (_dir, store) = store();
+    for version in 1..=5u32 {
+        store.use_table_version(Table::Stubs, version).unwrap();
+        store
+            .write(|w| w.put(Table::Stubs, b"k", &(version as u8)))
+            .unwrap();
+    }
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, b"k"), None);
+    store.use_table_version(Table::Stubs, 5).unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, b"k"), Some(5));
+}
+
+#[test]
+fn compaction_prunes_obsolete_versions_without_discarding_current_entries() {
+    let (_dir, store) = store();
+    // Simulate records left by declarations that could not run maintenance.
+    for version in 1..=5u32 {
+        store.versions[Table::Stubs.index()].store(version, Ordering::Relaxed);
+        let mut used = format!("{META_USED}{}:", Table::Stubs.name()).into_bytes();
+        used.extend_from_slice(&version.to_be_bytes());
+        store
+            .write(|writer| {
+                store
+                    .meta
+                    .put(writer.txn, &used, &u64::from(version).to_le_bytes())?;
+                writer.put(Table::Stubs, b"k", &version)
+            })
+            .unwrap();
+    }
+    store.compact().unwrap();
+    assert_eq!(store.get::<u32>(Table::Stubs, b"k"), Some(5));
+    store.versions[Table::Stubs.index()].store(1, Ordering::Relaxed);
+    assert_eq!(store.get::<u32>(Table::Stubs, b"k"), None);
+    store.versions[Table::Stubs.index()].store(2, Ordering::Relaxed);
+    assert_eq!(store.get::<u32>(Table::Stubs, b"k"), Some(2));
+}
+
+/// `clear` and `retain` reach this process's version alone.
+#[test]
+fn clearing_one_version_leaves_the_others() {
+    let (_dir, store) = store();
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    store.write(|w| w.put(Table::Stubs, b"a", &1u8)).unwrap();
+    store.use_table_version(Table::Stubs, 2).unwrap();
+    store
+        .write(|w| {
+            w.put(Table::Stubs, b"a", &2u8)?;
+            w.put(Table::Stubs, b"b", &2u8)
+        })
+        .unwrap();
+    store
+        .write(|w| w.retain(Table::Stubs, |key| key == b"b"))
+        .unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, b"a"), None);
+    assert_eq!(store.get::<u8>(Table::Stubs, b"b"), Some(2));
+    store.write(|w| w.clear(Table::Stubs)).unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, b"b"), None);
+
+    store.use_table_version(Table::Stubs, 1).unwrap();
+    assert_eq!(store.get::<u8>(Table::Stubs, b"a"), Some(1));
+}
+
+#[test]
+fn releasing_idle_pages_keeps_the_committed_value_readable() {
+    let (_dir, store) = store();
+    store.write(|w| w.put(Table::Stubs, b"key", &9u32)).unwrap();
+    store.release_pages();
+    assert_eq!(store.get::<u32>(Table::Stubs, b"key"), Some(9));
+}
+
+#[test]
+fn a_write_larger_than_the_map_grows_it() {
+    let (_dir, store) = store();
+    let chunk = vec![0xA5u8; 512 * 1024];
+    for i in 0u32..8 {
+        store
+            .write(|w| w.put_raw(Table::Stubs, &i.to_le_bytes(), &chunk))
+            .unwrap();
+    }
+    assert!(store.env.info().map_size > INITIAL_MAP_SIZE);
+    assert_eq!(
+        store.get_with(Table::Stubs, &7u32.to_le_bytes(), |b| b.len()),
+        Some(chunk.len())
+    );
+}
+
+/// REQ-8628: an update that finds an invalid value reports it and marks the
+/// store corrupt, and writes nothing over it.
+#[test]
+fn an_update_of_a_corrupt_value_quarantines_the_store() {
+    let (_dir, store) = store();
+    store
+        .write(|w| w.put_unframed_for_test(Table::Usage, b"bad", b"0123456789"))
+        .unwrap();
+    let updated = store.write(|w| {
+        w.update_raw(Table::Usage, b"bad", |_| {
+            panic!("a corrupt value reached the caller")
+        })
+    });
+    assert!(matches!(
+        updated,
+        Err(StoreError::Corrupt { table: "usage" })
+    ));
+    assert!(store.is_corrupt());
+    assert!(store.path().join("corrupt").exists());
+}
+
+/// An update whose caller fails keeps the stored value, and one that finds a
+/// value replaces it with what the caller makes of it.
+#[test]
+fn a_failed_update_keeps_the_stored_value() {
+    let (_dir, store) = store();
+    let append = |fail: bool| {
+        store.write(|w| {
+            w.update_raw(Table::Usage, b"k", |stored| {
+                if fail {
+                    return Err(StoreError::Encoding("no value".into()));
+                }
+                Ok([stored.unwrap_or_default(), b"+"].concat())
+            })
+        })
+    };
+    let stored = || store.get_with(Table::Usage, b"k", <[u8]>::to_vec);
+    append(false).unwrap();
+    assert!(matches!(append(true), Err(StoreError::Encoding(_))));
+    assert_eq!(stored(), Some(b"+".to_vec()));
+    assert!(!store.is_corrupt());
+    append(false).unwrap();
+    assert_eq!(stored(), Some(b"++".to_vec()));
+}

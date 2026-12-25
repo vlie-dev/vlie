@@ -814,9 +814,12 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
   trace. A current result traces completion even when its counts and
   handles are unchanged. Only a change to counts or persisted handles
   triggers a database mutation, memo sweep, and `UsagesCollected`
-  refresh. The collector belongs to the workspace actor and takes
-  canonical root permits across processes sharing the user cache,
-  independently of their daemon build and store format (`REQ-0773`).
+  refresh. The collector belongs to the workspace actor and takes a
+  permit for the canonical root of each folder, shared by the processes
+  of one user cache independently of their daemon build and store
+  format, so those on one worktree collect in turn, and sibling
+  worktrees, which share its store (`SPC-0175`), don't wait for each
+  other (`REQ-0773`).
 - Requests that need the complete workspace, including file moves, wait
   for the full indexing result before taking their next snapshot.
 - **Determinism and isolation (`REQ-9880`, `REQ-9893`)**: Server-facing
@@ -1016,10 +1019,10 @@ archives (`REQ-1007`). The shutdown flush waits for the latest pending
 membership discovery to settle before taking its snapshot, including on
 a retry after cancellation, so it writes indexes for the reconciled
 workspace order. The worker excludes unsaved editor text and checks each
-batch’s path and content hash keys before writing. After collection the
-main loop refreshes the persisted handles (`SPC-0175`). An unsaved
-declaration change prevents the worker from replacing saved usage lists
-with resolutions from the editor overlay.
+batch’s store keys before writing. After collection the main loop
+refreshes the persisted handles (`SPC-0175`). An unsaved declaration
+change prevents the worker from replacing saved usage lists with
+resolutions from the editor overlay.
 
 The default `[analysis] memory_limit` is 1907 MiB, the largest whole MiB
 below the 2 GB target. With a document open, the main loop checks RSS

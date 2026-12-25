@@ -624,7 +624,10 @@ mod tests {
             )
         };
         let dir = tempfile::tempdir().unwrap();
-        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let store = vlie_def::persist::CheckoutStore::new(
+            vlie_store::Store::shared(dir.path()).unwrap(),
+            dir.path(),
+        );
         let indexes = crate::content_indexes();
         let mut cold = TestDb::new();
         let files = open(&mut cold);
@@ -705,7 +708,10 @@ mod tests {
             }
         };
         let dir = tempfile::tempdir().unwrap();
-        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let store = vlie_def::persist::CheckoutStore::new(
+            vlie_store::Store::shared(dir.path()).unwrap(),
+            dir.path(),
+        );
         let indexes = crate::content_indexes();
         let mut cold = TestDb::new();
         let files = open(&mut cold);

@@ -21,7 +21,7 @@ mod placement;
 mod scripts;
 
 pub use bootstrap::{
-    BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, SourceLayout,
+    BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, ReadFile, SourceLayout,
     UnreadableToolchain, WorkspaceScan, apply_classpath, apply_workspace_scan, bootstrap_classpath,
     bootstrap_classpath_roots, bootstrap_workspace, discover_workspace, scan_classpath,
     scan_workspace,

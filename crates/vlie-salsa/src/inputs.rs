@@ -63,6 +63,13 @@ pub trait PersistedReader: Send + Sync {
     /// on a hit that passes validation. A false result from `f` quarantines the store.
     fn read_bytes(&self, table: &str, key: &[u8], f: &mut dyn FnMut(&[u8]) -> bool) -> bool;
 
+    /// The digest that names the file at `path` as `compilation` compiles it
+    /// in the backing store, for the tables whose values depend on them. A
+    /// query passes both as the database holds them now, so a file that moves
+    /// or changes its compilation after its handle was attached reads nothing
+    /// of the one it was.
+    fn identity(&self, path: &str, compilation: Option<&CompilationId>) -> [u8; 16];
+
     /// Returns `true` when the backing store has been marked corrupt and can
     /// no longer serve valid persisted values.
     fn is_corrupt(&self) -> bool;

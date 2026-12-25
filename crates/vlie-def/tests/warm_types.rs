@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use vlie_def::persist::{TypeIndexPersist, erased, load, persist};
+use vlie_def::persist::{CheckoutStore, TypeIndexPersist, erased, load, persist};
 use vlie_def::workspace_type_index;
 use vlie_salsa::TestDb;
 use vlie_store::Store;
@@ -14,7 +14,7 @@ use vlie_store::Store;
 #[test]
 fn body_edits_keep_the_type_and_facade_indexes_memoized() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::shared(dir.path()).unwrap();
+    let store = CheckoutStore::new(Store::shared(dir.path()).unwrap(), dir.path());
     let indexes = [erased::<TypeIndexPersist>()];
     let java = "package sample; class JavaModel { int value() { return 0; } }";
     let kotlin =

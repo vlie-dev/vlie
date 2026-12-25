@@ -179,6 +179,7 @@ fn a_warm_start_answers_from_the_stored_indexes() {
     let Ok(store) = vlie_store::Store::shared(dir.path()) else {
         panic!("a store in the temporary directory");
     };
+    let store = vlie_def::persist::CheckoutStore::new(store, dir.path());
     let indexes = vlie_service::content_indexes();
     let scope = SearchScope::Workspace;
 
@@ -226,7 +227,10 @@ fn stored_usages_are_validated_without_a_walk_per_file() {
         (db, files)
     };
     let dir = tempfile::tempdir().unwrap();
-    let store = vlie_store::Store::shared(dir.path()).unwrap();
+    let store = vlie_def::persist::CheckoutStore::new(
+        vlie_store::Store::shared(dir.path()).unwrap(),
+        dir.path(),
+    );
     let indexes = vlie_service::workspace_indexes();
     let (cold, files) = open(None);
     vlie_def::persist::persist(cold.db(), &store, &files, &indexes).unwrap();
@@ -235,9 +239,10 @@ fn stored_usages_are_validated_without_a_walk_per_file() {
         let (mut warm, files) = open(changed);
         vlie_def::persist::load(warm.db_mut(), &store, &files, &indexes);
         let started = Instant::now();
+        let own = store.checkout().id();
         let current = files
             .iter()
-            .filter(|&&file| UsageIndex::is_current(warm.db(), file))
+            .filter(|&&file| UsageIndex::is_current(warm.db(), file, &own))
             .count();
         let elapsed = started.elapsed();
         assert_eq!(current, fresh, "after a change to {changed:?}");

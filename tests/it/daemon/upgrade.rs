@@ -214,10 +214,14 @@ fn daemon_upgrade_coexistence() {
     indexed(&editor);
     collected(&editor);
     let format_dir = |id: &str| format!("format-{}", id.rsplit_once(".store").unwrap().1);
-    let old_data = std::fs::read_dir(cache.join("index"))
+    // `repos/<repository group>/<salt>/format-<N>`, which the two builds
+    // differ in only by the format.
+    let old_data = std::fs::read_dir(cache.join("repos"))
         .unwrap()
         .flatten()
-        .map(|entry| entry.path().join(format_dir(&old_id)))
+        .filter_map(|group| std::fs::read_dir(group.path()).ok())
+        .flat_map(|salts| salts.flatten())
+        .map(|salt| salt.path().join(format_dir(&old_id)))
         .find(|path| path.join("data.mdb").is_file())
         .expect("old workspace store");
     let old_entries = item_trees(&old_data);

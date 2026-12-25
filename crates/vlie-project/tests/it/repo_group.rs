@@ -9,7 +9,9 @@ use std::path::Path;
 use std::process::Command;
 
 use tempfile::TempDir;
-use vlie_workspace::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};
+use vlie_project::{
+    RepoGroupId, WorktreeLocation, discover_common_dir, discover_repo_group, repo_group_id,
+};
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
@@ -288,6 +290,40 @@ fn cache_dir_is_under_repos() {
     assert_eq!(id.to_hex().len(), 64);
 }
 
+/// Sibling worktrees share the group and differ in the directory their paths
+/// are relative to, and a nested project's paths start at the worktree's top.
+#[test]
+fn a_location_names_the_worktree_that_holds_the_root() {
+    let tmp = TempDir::new().unwrap();
+    let base = tmp.path().canonicalize().unwrap();
+    let main = base.join("main");
+    init(&main);
+    let linked = base.join("linked");
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            linked.to_str().unwrap(),
+            "-b",
+            "other",
+        ],
+    );
+    let nested = linked.join("app/core");
+    fs::create_dir_all(&nested).unwrap();
+    let (in_main, in_linked) = (WorktreeLocation::of(&main), WorktreeLocation::of(&nested));
+    assert_eq!(in_main.group, in_linked.group);
+    assert_eq!(in_main.directory, main);
+    assert_eq!(in_linked.directory, linked);
+
+    let outside = base.join("outside");
+    fs::create_dir(&outside).unwrap();
+    let location = WorktreeLocation::of(&outside);
+    assert_eq!(location.group, repo_group_id(&outside));
+    assert_eq!(location.directory, outside);
+}
+
 /// Discovery starts no process: it runs with an empty `PATH` in a child
 /// process that inherits the fixture from the parent test.
 #[test]
@@ -314,7 +350,7 @@ fn discovery_starts_no_git_process() {
         ],
     );
     let status = Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "discovery_starts_no_git_process"])
+        .args(["--exact", "repo_group::discovery_starts_no_git_process"])
         .env("PATH", "")
         .env("VLIE_PROBE_ROOT", &linked)
         .env("VLIE_PROBE_EXPECT", group(&main).to_hex())

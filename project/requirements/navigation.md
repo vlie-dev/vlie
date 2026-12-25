@@ -598,7 +598,7 @@ restart, so that a warm start does not rebuild them.
 - verification: behavioural
 - tests: [crates/vlie-service/src/references.rs,
   crates/vlie-service/src/text_search.rs,
-  crates/vlie-service/src/usages.rs,
+  crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/library/tests.rs,
   crates/vlie-service/src/library/copy_tests.rs]
 

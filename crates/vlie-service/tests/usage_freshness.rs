@@ -108,16 +108,20 @@ fn resolved_again_in(
     after: (Texts<'_>, &Project<'_>),
 ) -> Vec<String> {
     let dir = tempfile::tempdir().expect("a directory");
-    let store = vlie_store::Store::shared(dir.path()).expect("a store");
+    let store = vlie_def::persist::CheckoutStore::new(
+        vlie_store::Store::shared(dir.path()).expect("a store"),
+        dir.path(),
+    );
     let indexes = vlie_service::workspace_indexes();
     let (db, files) = open(before.0, before.1);
     vlie_def::persist::persist(&db, &store, &files, &indexes).expect("store the indexes");
 
     let (mut warm, files) = open(after.0, after.1);
     vlie_def::persist::load(&mut warm, &store, &files, &indexes);
+    let own = store.checkout().id();
     let stale = files
         .iter()
-        .filter(|&&file| !UsageIndex::is_current(&warm, file))
+        .filter(|&&file| !UsageIndex::is_current(&warm, file, &own))
         .map(|file| file.path(&warm).to_string())
         .collect();
     assert_answers_as_cold(&warm, &files, after.0, after.1);

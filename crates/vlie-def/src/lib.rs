@@ -24,6 +24,7 @@ mod api_model;
 mod ast_ids;
 mod canonical;
 mod collector;
+mod compact_unit;
 pub mod counters;
 mod decl_provider;
 mod decl_queries;

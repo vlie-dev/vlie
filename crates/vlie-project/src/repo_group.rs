@@ -13,6 +13,8 @@ use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
+use vlie_common::path_from_bytes;
+
 /// The identity of a repository group: the hash of its canonical Git common
 /// directory. Every worktree of one repository has the same id.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -48,6 +50,45 @@ pub fn discover_repo_group(root: &Path) -> Option<RepoGroupId> {
     discover_common_dir(root).map(|common| RepoGroupId::of_common_dir(&common))
 }
 
+/// Where a workspace root sits: its repository group, and the top directory
+/// of the worktree holding it, which paths shared across worktrees are
+/// relative to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorktreeLocation {
+    /// The group every worktree of the repository shares.
+    pub group: RepoGroupId,
+    /// The canonical directory whose `.git` entry names the repository, or
+    /// the canonical root itself outside any repository.
+    pub directory: PathBuf,
+}
+
+impl WorktreeLocation {
+    /// The location of the workspace `root`. A root outside any repository is
+    /// a group of its own, named by its canonical path.
+    pub fn of(root: &Path) -> WorktreeLocation {
+        match repository_from(root, device) {
+            Some(repository) => WorktreeLocation {
+                group: RepoGroupId::of_common_dir(&repository.common_dir),
+                directory: repository.worktree,
+            },
+            None => {
+                let directory = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+                WorktreeLocation {
+                    group: RepoGroupId::of_common_dir(&directory),
+                    directory,
+                }
+            }
+        }
+    }
+}
+
+/// The repository a walk found: its common directory, and the directory
+/// whose `.git` entry named it.
+struct Repository {
+    common_dir: PathBuf,
+    worktree: PathBuf,
+}
+
 /// The canonical Git common directory of the repository holding `root`, or
 /// `None` when there is none.
 ///
@@ -57,11 +98,12 @@ pub fn discover_repo_group(root: &Path) -> Option<RepoGroupId> {
 /// The walk stops at a filesystem boundary where the platform reports one
 /// (Unix); elsewhere it runs to the filesystem root.
 pub fn discover_common_dir(root: &Path) -> Option<PathBuf> {
-    common_dir_from(root, device)
+    repository_from(root, device).map(|repository| repository.common_dir)
 }
 
-/// [`discover_common_dir`] with `device` naming the filesystem holding a path.
-fn common_dir_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<PathBuf> {
+/// The repository [`discover_common_dir`] walks to, with `device` naming the
+/// filesystem holding a path.
+fn repository_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option<Repository> {
     let start = root.canonicalize().ok()?;
     let start_device = device(&start);
     for dir in start.ancestors() {
@@ -72,13 +114,17 @@ fn common_dir_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option
         let Ok(meta) = fs::metadata(&dot_git) else {
             continue;
         };
-        if meta.is_dir() {
-            if is_git_dir(&dot_git) {
-                return dot_git.canonicalize().ok();
-            }
+        let common_dir = if !meta.is_dir() {
+            common_dir_of_gitfile(dir, &dot_git)?
+        } else if is_git_dir(&dot_git) {
+            dot_git
+        } else {
             continue;
-        }
-        return common_dir_of_gitfile(dir, &dot_git)?.canonicalize().ok();
+        };
+        return Some(Repository {
+            common_dir: common_dir.canonicalize().ok()?,
+            worktree: dir.to_path_buf(),
+        });
     }
     None
 }
@@ -86,10 +132,7 @@ fn common_dir_from(root: &Path, device: impl Fn(&Path) -> Option<u64>) -> Option
 /// The group of `root`: its repository's, or, outside any repository, a group
 /// of its own named by its canonical path.
 pub fn repo_group_id(root: &Path) -> RepoGroupId {
-    discover_repo_group(root).unwrap_or_else(|| {
-        let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
-        RepoGroupId::of_common_dir(&canonical)
-    })
+    WorktreeLocation::of(root).group
 }
 
 /// The Git common directory for the `.git` file at `dot_git` in `worktree`:
@@ -125,19 +168,6 @@ fn is_git_dir(dir: &Path) -> bool {
     fs::metadata(dir.join("HEAD")).is_ok() && is_dir("objects") && is_dir("refs")
 }
 
-/// The path spelled by `bytes`, which need not be UTF-8 on Unix.
-#[cfg(unix)]
-fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-    use std::os::unix::ffi::OsStrExt;
-    PathBuf::from(std::ffi::OsStr::from_bytes(bytes))
-}
-
-/// The path spelled by `bytes`, with invalid UTF-8 replaced.
-#[cfg(not(unix))]
-fn path_from_bytes(bytes: &[u8]) -> PathBuf {
-    PathBuf::from(String::from_utf8_lossy(bytes).into_owned())
-}
-
 /// The device holding `path`, so the walk up can stop at a filesystem boundary.
 #[cfg(unix)]
 fn device(path: &Path) -> Option<u64> {
@@ -169,10 +199,10 @@ mod tests {
         fs::create_dir_all(&nested).expect("nested");
         make_git_dir(&repo.join(".git"));
         let same = |_: &Path| Some(1);
-        assert!(common_dir_from(&nested, same).is_some());
+        assert!(repository_from(&nested, same).is_some());
         let mount = repo.join("mount");
         let split = |path: &Path| Some(u64::from(path.starts_with(&mount)));
-        assert_eq!(common_dir_from(&nested, split), None);
+        assert!(repository_from(&nested, split).is_none());
     }
 
     #[test]
@@ -182,7 +212,7 @@ mod tests {
         make_git_dir(&outer.join(".git"));
         let inner = outer.join("inner");
         fs::create_dir_all(inner.join(".git")).expect("empty .git");
-        assert_eq!(common_dir_from(&inner, device), Some(outer.join(".git")),);
+        assert_eq!(discover_common_dir(&inner), Some(outer.join(".git")));
     }
 
     #[cfg(unix)]
@@ -199,6 +229,6 @@ mod tests {
         let mut text = b"gitdir: ../".to_vec();
         text.extend_from_slice(name.as_bytes());
         fs::write(root.join(".git"), text).expect("gitfile");
-        assert_eq!(common_dir_from(&root, device), Some(real));
+        assert_eq!(discover_common_dir(&root), Some(real));
     }
 }

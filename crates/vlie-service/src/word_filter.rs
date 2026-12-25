@@ -345,7 +345,10 @@ mod tests {
             )
         };
         let dir = tempfile::tempdir().unwrap();
-        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let store = vlie_def::persist::CheckoutStore::new(
+            vlie_store::Store::shared(dir.path()).unwrap(),
+            dir.path(),
+        );
         let indexes = [vlie_def::persist::erased::<WordFilterIndex>()];
 
         let mut cold = VlieDatabase::new();

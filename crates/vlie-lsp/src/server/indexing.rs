@@ -53,7 +53,12 @@ pub(super) struct Scan {
     pub(super) fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
     /// Each folder's workspace store and what it holds for the scanned
     /// files, opened and probed by the job, beside `scans`.
-    pub(super) stores: Vec<Option<(Arc<vlie_store::Store>, vlie_def::persist::Presence)>>,
+    pub(super) stores: Vec<
+        Option<(
+            Arc<vlie_def::persist::CheckoutStore>,
+            vlie_def::persist::Presence,
+        )>,
+    >,
 }
 
 /// Indexing's progress as "Indexing: N/M files" with the percentage of the
@@ -177,16 +182,18 @@ impl ServerState {
                             &indexes,
                         )?;
                         let entries: Vec<_> = scan
-                            .store_entries()
+                            .read_files()
                             .into_iter()
-                            .map(|(path, compilation, content_hash)| {
-                                vlie_def::persist::StoreEntry {
-                                    path,
-                                    compilation,
-                                    content_hash,
-                                }
+                            .map(|file| vlie_def::persist::StoreEntry {
+                                path: file.path,
+                                compilation: file.compilation,
+                                language: file.language,
+                                content_hash: file.content_hash,
                             })
                             .collect();
+                        // The scan knows every file this checkout holds, so
+                        // what changed or went away since is given up here.
+                        store.hold(&entries);
                         let presence = vlie_def::persist::probe_paths(&store, &entries, &indexes);
                         Some((store, presence))
                     })

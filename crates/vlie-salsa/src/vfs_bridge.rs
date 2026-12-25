@@ -491,6 +491,10 @@ mod tests {
             false
         }
 
+        fn identity(&self, _: &str, _: Option<&inputs::CompilationId>) -> [u8; 16] {
+            [0; 16]
+        }
+
         fn is_corrupt(&self) -> bool {
             false
         }

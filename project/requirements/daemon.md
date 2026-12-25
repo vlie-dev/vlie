@@ -265,7 +265,8 @@ cleaning it up, and starting a live daemon.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/daemon/upgrade.rs]
+- tests: [tests/it/daemon/upgrade.rs,
+  crates/vlie-store/tests/processes.rs]
 
 Two Vlie binaries whose store formats differ MUST NOT clear or misread
 each other's stored data in the same workspace.

@@ -88,10 +88,10 @@ fn doctor_reports_an_untrusted_stale_maven_workspace_without_writing() {
     let workspace = root.join("workspace");
     fs::create_dir_all(workspace.join(".vlie")).unwrap();
     fs::create_dir_all(root.join("jdk/lib")).unwrap();
-    fs::create_dir_all(root.join("cache/vlie/stubs/format-1")).unwrap();
+    fs::create_dir_all(root.join("cache/vlie/stubs/format-2")).unwrap();
     fs::write(root.join("jdk/lib/modules"), "invalid image").unwrap();
     write_stdlib(&root.join("kotlin-stdlib.jar"));
-    fs::write(root.join("cache/vlie/stubs/format-1/data.mdb"), [0; 7]).unwrap();
+    fs::write(root.join("cache/vlie/stubs/format-2/data.mdb"), [0; 7]).unwrap();
     fs::write(root.join(".vlie.toml"), "").unwrap();
     fs::write(workspace.join("pom.xml"), "<project/>").unwrap();
     let model = r#"{"version":3,"writer_version":"0.0.2","build_system":"maven",
@@ -114,18 +114,19 @@ fn doctor_reports_an_untrusted_stale_maven_workspace_without_writing() {
         .replace(encoded_root.trim_matches('"'), "$ROOT")
         .replace(r"\\", "/");
     let mut report: Value = serde_json::from_str(&normalized).unwrap();
+    let format = format!("/format-{}", vlie_store::STORE_FORMAT_VERSION);
     let path = report["workspace_store"]["path"].as_str().unwrap();
     let name = path
-        .strip_prefix("$ROOT/cache/vlie/index/")
+        .strip_prefix("$ROOT/cache/vlie/repos/")
         .unwrap()
-        .strip_suffix("/format-1")
+        .strip_suffix(format.as_str())
         .unwrap();
-    let (project, salt) = name.split_once('-').unwrap();
-    for digest in [project, salt] {
-        assert_eq!(digest.len(), 16);
+    let (group, salt) = name.split_once('/').unwrap();
+    for (digest, digits) in [(group, 64), (salt, 16)] {
+        assert_eq!(digest.len(), digits);
         assert!(digest.bytes().all(|byte| byte.is_ascii_hexdigit()));
     }
-    report["workspace_store"]["path"] = "$ROOT/cache/vlie/index/$PROJECT-$SALT/format-1".into();
+    report["workspace_store"]["path"] = "$ROOT/cache/vlie/repos/$GROUP/$SALT/format-2".into();
     let snapshot: Value = serde_json::from_str(include_str!("doctor_cli.json")).unwrap();
     assert_eq!(report, snapshot);
 

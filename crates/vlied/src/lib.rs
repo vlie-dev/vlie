@@ -25,6 +25,7 @@ use std::sync::Arc;
 use vlie::cli::OutputFormat;
 use vlie_common::counters::WorkCount;
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, Severity};
+use vlie_def::persist::CheckoutStore;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -550,7 +551,7 @@ thread_local! {
 
 /// The workspace's persistent store, unless `VLIE_STORE=0` turns it off for
 /// a measurement of the cold path.
-pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<vlie_store::Store>> {
+pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<CheckoutStore>> {
     if std::env::var("VLIE_STORE").as_deref() == Ok("0") {
         return None;
     }
@@ -579,7 +580,7 @@ struct Loaded {
     jobs: vlie_analysis::Jobs,
     jobs_source: vlie_analysis::JobsSource,
     /// The workspace store the item trees came from, and go back to.
-    store: Option<Arc<vlie_store::Store>>,
+    store: Option<Arc<CheckoutStore>>,
     /// Toolchain and extension warnings collected during project load.
     warnings: Vec<String>,
     skipped_extensions: Vec<PathBuf>,
@@ -707,6 +708,9 @@ fn load(
             vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
             vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
         ];
+        // Before the probe, so no sibling reclaims what this run is about to
+        // read, and a cancelled run has recorded its files too.
+        store.hold_files(&db, &indexed);
         vlie_def::persist::load(&mut db, store, &indexed, &declaration_indexes);
     }
     let workspace_bootstrap = started.elapsed();
@@ -1190,7 +1194,7 @@ impl WorkspaceSession {
             }
         };
         let costs = store.as_ref().and_then(|store| {
-            vlie_analysis::StoreCosts::new(store.clone())
+            vlie_analysis::StoreCosts::new(store.shared().clone())
                 .inspect_err(|e| tracing::warn!("measured costs unavailable: {e}"))
                 .ok()
         });
@@ -1232,15 +1236,14 @@ impl WorkspaceSession {
             vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
             vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
         ];
-        if let Some(store) = store.as_ref()
-            && let Err(e) = vlie_def::persist::persist(
-                db,
-                store,
-                &sources(db, files_indexed),
-                &declaration_indexes,
-            )
-        {
-            tracing::warn!("could not persist the file indexes: {e}");
+        if let Some(store) = store.as_ref() {
+            let files = sources(db, files_indexed);
+            if let Err(e) = vlie_def::persist::persist(db, store, &files, &declaration_indexes) {
+                tracing::warn!("could not persist the file indexes: {e}");
+            }
+            // An edit since the load changed what the files hold.
+            store.hold_files(db, &files);
+            store.reclaim_if_due();
         }
         // The next check reads the stubs this one parsed (REQ-3114).
         vlie_stubs::flush_stub_cache();
@@ -1739,7 +1742,7 @@ struct Waves<'a> {
     size: usize,
     /// The workspace store, which a rebuild writes the item trees to and
     /// reads them back from; with none they are kept in memory.
-    store: Option<&'a Arc<vlie_store::Store>>,
+    store: Option<&'a Arc<CheckoutStore>>,
     /// The measured costs of earlier runs, which order the files across
     /// waves and the bodies within one, and which this run adds to. With none
     /// the order is the files' own and the bodies' expression counts.
@@ -4343,30 +4346,34 @@ public class MyBundle {
         .unwrap();
         let built0 = src_canon.join("Built0.java");
         let text = std::fs::read_to_string(&built0).unwrap();
-        let key = vlie_store::file_key(
-            &built0.to_string_lossy(),
-            vlie_common::ContentHash::of(&text).as_bytes(),
-        );
-        assert!(
-            store
-                .get::<vlie_def::ItemTree>(vlie_store::Table::ItemTree, &key)
-                .is_some(),
-            "vlie check should persist ItemTree"
+        let reader = Vfs::new().disk_reader();
+        let scan = vlie_workspace::scan_workspace(&tmp.path().canonicalize().unwrap(), &reader);
+        let built0 = vlie_common::logical_path(&built0);
+        let entry = scan
+            .read_files()
+            .into_iter()
+            .find(|file| file.path == built0)
+            .map(|file| vlie_def::persist::StoreEntry {
+                path: file.path,
+                compilation: file.compilation,
+                language: file.language,
+                content_hash: file.content_hash,
+            })
+            .unwrap();
+        use vlie_store::Table;
+        assert_eq!(
+            vlie_def::persist::present_masks(&store, &[entry], &vlie_service::workspace_indexes()),
+            [Table::ItemTree.bit() | Table::TypeIndex.bit()],
+            "vlie check should persist the item tree and the types alone"
         );
         // The run recorded what it measured, and a ledger over the same store
         // recalls it for the next run.
         use vlie_analysis::CostLedger;
-        let costs = vlie_analysis::StoreCosts::new(store.clone()).unwrap();
+        let costs = vlie_analysis::StoreCosts::new(store.shared().clone()).unwrap();
         let file = vlie_analysis::CostKey::File(vlie_common::ContentHash::of(&text));
         assert!(
             costs.recall(&[file])[0].is_some(),
             "vlie check should record each file's measured cost"
-        );
-        use vlie_store::Table;
-        let tables = [Table::TypeIndex, Table::Trigrams, Table::WordIndex];
-        assert_eq!(
-            store.present_masks(&[key], &tables),
-            [Table::TypeIndex.bit()]
         );
     }
 

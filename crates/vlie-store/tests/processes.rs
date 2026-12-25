@@ -21,7 +21,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use vlie_store::{Store, Table};
+use vlie_store::{Checkout, FileReference, Store, Table, content_key, path_identity, path_key};
 
 /// Keys the writer cycles through.
 const KEYS: u32 = 4_000;
@@ -31,6 +31,8 @@ const BATCH: u32 = 64;
 const MODE: &str = "VLIE_STORE_TEST_MODE";
 const DIR: &str = "VLIE_STORE_TEST_DIR";
 const FIRST: &str = "VLIE_STORE_TEST_FIRST";
+/// The checkout directory a child opens the store for.
+const CHECKOUT: &str = "VLIE_STORE_TEST_CHECKOUT";
 
 /// The value stored under `key`: the key itself and a hash of it, so a value
 /// filed under the wrong key is detected.
@@ -58,6 +60,8 @@ fn child(mode: &str, dir: &Path, first: u32) -> Command {
         "reader" => "child_reader",
         "retention_gate" => "child_retention_gate",
         "contend" => "child_contend",
+        "retain" => "child_retain",
+        "edit" => "child_edit",
         _ => "child_write",
     };
     command
@@ -176,6 +180,16 @@ const BIG: usize = 256 * 1024;
 /// The map every peer opens with: 1 MiB, so a few large values grow it.
 const SMALL_MAP: usize = 1 << 20;
 
+/// The stores of one repository group, under a cache directory.
+const GROUP: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+/// Open the salted store `dir` for one checkout that exists: the cache
+/// directory the group is in.
+fn open_retained(dir: &Path) -> Result<std::sync::Arc<Store>, vlie_store::StoreError> {
+    let cache = dir.parent().and_then(Path::parent).unwrap();
+    Store::shared_retained(dir, &Checkout::new(cache))
+}
+
 /// The large value stored under `key`.
 fn big_value(key: u32) -> Vec<u8> {
     vec![(key % 251) as u8 + 1; BIG]
@@ -204,7 +218,7 @@ fn child_peer() {
     }
     let dir = std::env::var(DIR).unwrap();
     let store = if mode.as_deref() == Ok("retained_peer") {
-        Store::shared_retained(Path::new(&dir)).unwrap()
+        open_retained(Path::new(&dir)).unwrap()
     } else {
         Store::shared_with_map_size_for_test(Path::new(&dir), SMALL_MAP).unwrap()
     };
@@ -891,7 +905,7 @@ fn two_busy_writers_never_starve_each_other() {
 #[test]
 fn retention_preserves_an_open_store() {
     let root = tempfile::tempdir().unwrap();
-    let path = |salt: u64| root.path().join(format!("0123456789abcdef-{salt:016x}"));
+    let path = |salt: u64| root.path().join(GROUP).join(format!("{salt:016x}"));
     let mut peer = Peer::spawn_mode(&path(0), "retained_peer");
     peer.run("write 1 1");
     let mut second = Peer::spawn_mode(&path(0), "retained_peer");
@@ -900,19 +914,173 @@ fn retention_preserves_an_open_store() {
     for salt in 1..4 {
         Peer::spawn_mode(&path(salt), "retained_peer").finish();
     }
-    // Reopen the second oldest store so the next opening prunes the actual
+    // Reopen the second oldest store so a later opening prunes the actual
     // least recently opened unused store, not merely the lowest salt.
     Peer::spawn_mode(&path(1), "retained_peer").finish();
-    let _current = Store::shared_retained(&path(4)).unwrap();
-    assert!(path(0).exists());
-    assert!(!path(2).exists());
-    assert!(path(1).exists());
+    let left = || -> Vec<u64> { (0..=5).filter(|&salt| path(salt).exists()).collect() };
+    let _current = open_retained(&path(4)).unwrap();
+    assert_eq!(
+        left(),
+        [0, 1, 2, 3, 4],
+        "the open store and the latest four"
+    );
     peer.run("read 1 1");
     peer.run("write 2 1");
     peer.finish();
-    let _next = Store::shared_retained(&path(5)).unwrap();
-    assert!(!path(0).exists());
-    assert!(path(4).exists());
+    let _next = open_retained(&path(5)).unwrap();
+    assert_eq!(left(), [1, 3, 4, 5]);
+}
+
+/// REQ-6223: worktrees on different project models keep their own stores,
+/// however many the others open, until the worktree is gone.
+#[test]
+fn a_checkout_never_evicts_the_recent_store_of_another() {
+    let root = tempfile::tempdir().unwrap();
+    let path = |salt: u64| root.path().join(GROUP).join(format!("{salt:016x}"));
+    let linked = root.path().join("linked");
+    std::fs::create_dir(&linked).unwrap();
+    // A store this process holds open is never pruned, so peers open them.
+    let open = |salt: u64, checkout: &Path| {
+        let status = child("retain", &path(salt), 0)
+            .env(CHECKOUT, checkout)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    open(0, &linked);
+    for salt in 1..=6 {
+        open(salt, root.path());
+    }
+    let left = |salts: std::ops::RangeInclusive<u64>| -> Vec<u64> {
+        salts.filter(|&salt| path(salt).exists()).collect()
+    };
+    assert_eq!(left(0..=6), [0, 3, 4, 5, 6]);
+
+    std::fs::remove_dir(&linked).unwrap();
+    open(7, root.path());
+    assert_eq!(
+        left(0..=7),
+        [4, 5, 6, 7],
+        "a deleted worktree keeps no store"
+    );
+}
+
+/// REQ-6223: what a checkout keeps depends on its own openings alone. Four
+/// later ones of a sibling never push out its older stores, whether the
+/// sibling is still there or gone, and reopening one of its four keeps the
+/// other three.
+#[test]
+fn overlapping_histories_keep_each_live_checkouts_latest_stores() {
+    let root = tempfile::tempdir().unwrap();
+    let path = |salt: u64| root.path().join(GROUP).join(format!("{salt:016x}"));
+    let [first, second] = ["first", "second"].map(|name| root.path().join(name));
+    for checkout in [&first, &second] {
+        std::fs::create_dir(checkout).unwrap();
+    }
+    let open = |salt: u64, checkout: &Path| {
+        let status = child("retain", &path(salt), 0)
+            .env(CHECKOUT, checkout)
+            .status()
+            .unwrap();
+        assert!(status.success());
+    };
+    let left = || -> Vec<u64> { (0..=9).filter(|&salt| path(salt).exists()).collect() };
+    for salt in 0..4 {
+        open(salt, &first);
+    }
+    // The sibling shares one store and opens four of its own after it.
+    for salt in 3..8 {
+        open(salt, &second);
+    }
+    assert_eq!(left(), [0, 1, 2, 3, 4, 5, 6, 7]);
+    open(3, &first);
+    assert_eq!(left(), [0, 1, 2, 3, 4, 5, 6, 7]);
+
+    std::fs::remove_dir(&second).unwrap();
+    open(3, &first);
+    assert_eq!(left(), [0, 1, 2, 3], "the sibling's stores go with it");
+    open(8, &first);
+    assert_eq!(left(), [1, 2, 3, 8]);
+}
+
+/// Opens the salted store for the checkout the environment names.
+#[test]
+fn child_retain() {
+    if std::env::var(MODE).as_deref() != Ok("retain") {
+        return;
+    }
+    let dir = std::env::var_os(DIR).unwrap();
+    let checkout = std::env::var_os(CHECKOUT).unwrap();
+    Store::shared_retained(Path::new(&dir), &Checkout::new(Path::new(&checkout))).unwrap();
+}
+
+/// The text a file holds in a checkout, as its hash, and what a store entry
+/// of it holds.
+fn edited_file(path: &str, content: u8) -> FileReference {
+    FileReference {
+        identity: path_identity(None, path),
+        content: [content; 16],
+    }
+}
+
+/// The worktree of a peer edits a shared file, writes the entries of the new
+/// text, and reclaims with no grace period.
+#[test]
+fn child_edit() {
+    if std::env::var(MODE).as_deref() != Ok("edit") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let checkout = Checkout::new(Path::new(&std::env::var_os(CHECKOUT).unwrap()));
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    let (old, new) = (edited_file("A.java", 1), edited_file("A.java", 2));
+    store.reference_exactly(&checkout, &[old]).unwrap();
+    store
+        .write(|w| {
+            w.reference(&checkout, &[new])?;
+            w.put(Table::ItemTree, &content_key(&new.content, 1), &2u8)?;
+            w.put(Table::Symbols, &path_key(&new.identity, &new.content), &2u8)
+        })
+        .unwrap();
+    store.reclaim(Duration::ZERO).unwrap();
+}
+
+/// REQ-6223, REQ-8304: an edit in one worktree, and the reclaim after it,
+/// never change what another worktree's process reads for its own text.
+#[test]
+fn an_edit_in_one_worktree_leaves_the_others_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let (main, linked) = (dir.path().join("main"), dir.path().join("linked"));
+    for root in [&main, &linked] {
+        std::fs::create_dir(root).unwrap();
+    }
+    let store = Store::shared(dir.path()).unwrap();
+    let held = edited_file("A.java", 1);
+    store
+        .write(|w| {
+            w.reference(&Checkout::new(&main), &[held])?;
+            w.put(Table::ItemTree, &content_key(&held.content, 1), &1u8)?;
+            w.put(
+                Table::Symbols,
+                &path_key(&held.identity, &held.content),
+                &1u8,
+            )
+        })
+        .unwrap();
+    let status = child("edit", dir.path(), 0)
+        .env(CHECKOUT, &linked)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let read = |file: FileReference| {
+        [
+            store.get::<u8>(Table::ItemTree, &content_key(&file.content, 1)),
+            store.get::<u8>(Table::Symbols, &path_key(&file.identity, &file.content)),
+        ]
+    };
+    assert_eq!(read(held), [Some(1), Some(1)]);
+    assert_eq!(read(edited_file("A.java", 2)), [Some(2), Some(2)]);
 }
 
 /// Holds the retention gate long enough to exercise the timeout. The child
@@ -933,8 +1101,10 @@ fn child_retention_gate() {
 #[test]
 fn retention_gate_wait_is_bounded() {
     let root = tempfile::tempdir().unwrap();
-    let gate = root.path().join("0123456789abcdef.lock");
-    let path = root.path().join("0123456789abcdef-0000000000000001");
+    let group = root.path().join(GROUP);
+    std::fs::create_dir(&group).unwrap();
+    let gate = group.join("retention.lock");
+    let path = group.join("0000000000000001");
     let mut peer = child("retention_gate", &gate, 0)
         .stdout(Stdio::piped())
         .spawn()
@@ -944,7 +1114,7 @@ fn retention_gate_wait_is_bounded() {
         .map_while(Result::ok);
     assert_eq!(reported(&mut lines), "held");
     let started = std::time::Instant::now();
-    let result = Store::shared_retained(&path);
+    let result = open_retained(&path);
     let elapsed = started.elapsed();
     let _ = peer.kill();
     peer.wait().unwrap();
@@ -955,7 +1125,7 @@ fn retention_gate_wait_is_bounded() {
         elapsed >= LOCK_WAIT && elapsed < LOCK_WAIT * 4,
         "{elapsed:?}"
     );
-    assert!(Store::shared_retained(&path).is_ok());
+    assert!(open_retained(&path).is_ok());
 }
 
 #[test]
@@ -977,8 +1147,8 @@ fn legacy_cleanup_preserves_a_live_peer_then_removes_the_store() {
 fn legacy_cleanup_preserves_unrecognized_content() {
     let root = tempfile::tempdir().unwrap();
     let legacy = root.path().join(".vlie/cache/index");
-    let valid = legacy.join("format-1");
-    let unrelated = legacy.join("format-2");
+    let valid = legacy.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    let unrelated = legacy.join("format-1");
     let other = legacy.join("precious");
     std::fs::create_dir_all(&unrelated).unwrap();
     std::fs::create_dir_all(&other).unwrap();
@@ -1007,7 +1177,9 @@ fn legacy_cleanup_refuses_redirected_ancestors() {
     let outside = tempfile::tempdir().unwrap();
     let legacy = outside.path().join("cache/index");
     Peer::spawn(&legacy).finish();
-    let data = legacy.join("format-1/data.mdb");
+    let data = legacy
+        .join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION))
+        .join("data.mdb");
     let before = std::fs::read(&data).unwrap();
     let project_meta = root.path().join(".vlie");
     std::os::unix::fs::symlink(outside.path(), &project_meta).unwrap();
@@ -1018,4 +1190,51 @@ fn legacy_cleanup_refuses_redirected_ancestors() {
     std::os::unix::fs::symlink(outside.path().join("cache"), project_meta.join("cache")).unwrap();
     Store::remove_legacy_workspace_store(root.path());
     assert_eq!(std::fs::read(&data).unwrap(), before);
+}
+
+/// REQ-0772: the stores keyed by a project's directory, which a build of an
+/// earlier format still uses, stay while a peer has them open and for the
+/// limit after their last use, then go. Those of another project stay.
+#[test]
+fn project_keyed_stores_are_removed_for_their_project_alone() {
+    let cache = tempfile::tempdir().unwrap();
+    let project = cache.path().join("project");
+    std::fs::create_dir(&project).unwrap();
+    let root = project.canonicalize().unwrap();
+    let key = xxhash_rust::xxh3::xxh3_64(root.as_os_str().as_encoded_bytes());
+    let index = cache.path().join("index");
+    let own = index.join(format!("{key:016x}-{:016x}", 1));
+    let other = index.join(format!("{:016x}-{:016x}", !key, 1));
+    for store in [&own, &other] {
+        Peer::spawn(store).finish();
+        std::fs::write(store.join("opened"), "1").unwrap();
+    }
+    std::fs::write(index.join(format!("{key:016x}.lock")), "").unwrap();
+    let mut peer = Peer::spawn(&own);
+    peer.run("write 1 1");
+    Store::remove_project_keyed_stores(cache.path(), &project, Duration::ZERO);
+    assert!(own.exists(), "a peer has it open");
+    peer.finish();
+    let limit = vlie_store::UNREFERENCED_RETENTION;
+    Store::remove_project_keyed_stores(cache.path(), &project, limit);
+    let mut peer = Peer::spawn(&own);
+    peer.run("read 1 1");
+    peer.finish();
+
+    let format = own.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    let last_used = std::time::SystemTime::now() - limit - Duration::from_secs(60);
+    for dir in [&own, &format] {
+        for entry in std::fs::read_dir(dir).unwrap().flatten() {
+            if entry.file_type().unwrap().is_file() {
+                let file = std::fs::File::options()
+                    .write(true)
+                    .open(entry.path())
+                    .unwrap();
+                file.set_modified(last_used).unwrap();
+            }
+        }
+    }
+    Store::remove_project_keyed_stores(cache.path(), &project, limit);
+    assert!(!own.exists());
+    assert!(other.join("opened").exists());
 }

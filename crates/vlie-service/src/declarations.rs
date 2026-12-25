@@ -11,6 +11,7 @@
 //! stamps a stored usage list whose dependencies the declaration graph can't
 //! bound.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,8 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 use xxhash_rust::xxh3::Xxh3;
+
+use crate::portable::portable;
 
 /// A file's declaration hash.
 #[derive(
@@ -235,20 +238,23 @@ fn unit_declaration_hash<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> u64 {
     hasher.digest()
 }
 
-/// Add to `hasher` what another file resolves against in `file`: its path,
-/// its declarations, and its build module, compilation and language
+/// Add to `hasher` what another file resolves against in `file`: its path
+/// below the workspace root, its declarations, and its build module, compilation and language
 /// versions, which decide what its declarations resolve to and which files
 /// see them.
 pub(crate) fn hash_compiled_declarations(db: &dyn Db, file: SourceFile, hasher: &mut Xxh3) {
     let id = file.file_id(db);
-    hasher.update(file.path(db).as_bytes());
+    let portable = portable(db);
+    hasher.update(portable.text(file.path(db)).as_bytes());
     hasher.update(&file_declaration_hash(db, file).0.to_le_bytes());
     let compilation = db
         .file_compilations()
-        .and_then(|c| c.compilation_of(db, id));
+        .and_then(|c| c.compilation_of(db, id))
+        .map(|compilation| portable.id(&compilation));
     let module = db
         .module_assignments()
-        .and_then(|assignments| assignments.module_of(db, id));
+        .and_then(|assignments| assignments.module_of(db, id))
+        .map(|module| portable.name(&module));
     let versions = vlie_salsa::resolve_target_versions(db, id);
     hasher.update(format!("{module:?}{compilation:?}{versions:?}").as_bytes());
 }
@@ -261,7 +267,7 @@ pub(crate) fn hash_compiled_declarations(db: &dyn Db, file: SourceFile, hasher: 
 pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64 {
     let mut hasher = Xxh3::new();
     for &unit in symbol_units(db).iter() {
-        hasher.update(unit.module(db).as_bytes());
+        hasher.update(portable(db).text(unit.module(db)).as_bytes());
         hasher.update(&unit_declaration_hash(db, unit).to_le_bytes());
     }
     hasher.update(&environment_fingerprint(db).to_le_bytes());
@@ -272,31 +278,46 @@ pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64 {
 /// its own declarations: the compilations and their classpaths, the build
 /// modules' edges, names and generated roots, every classpath archive's
 /// content hash, and the extensions with their configuration, which add
-/// members to a declaration.
+/// members to a declaration. A path in it counts from its workspace root.
 #[salsa::tracked(returns(clone))]
 pub(crate) fn environment_fingerprint(db: &dyn Db) -> u64 {
     let mut hasher = Xxh3::new();
+    let portable = portable(db);
+    let mut add = |value: &dyn std::fmt::Debug| hasher.update(format!("{value:?}").as_bytes());
     if let Some(compilations) = db.file_compilations() {
-        hasher.update(format!("{:?}", compilations.compilations(db)).as_bytes());
-        hasher.update(format!("{:?}", compilations.jar_releases(db)).as_bytes());
+        let by_id = compilations.compilations(db).iter();
+        add(&by_id
+            .map(|(id, compilation)| (portable.id(id), portable.compilation(compilation)))
+            .collect::<BTreeMap<_, _>>());
+        let releases = compilations.jar_releases(db).iter();
+        add(&releases
+            .map(|(id, release)| (portable.id(id), *release))
+            .collect::<BTreeMap<_, _>>());
     }
     if let Some(assignments) = db.module_assignments() {
-        let model = (
-            assignments.dependencies(db),
-            assignments.declared_modules(db),
-            assignments.generated_roots(db),
-        );
-        hasher.update(format!("{model:?}").as_bytes());
+        let dependencies = assignments.dependencies(db).iter();
+        // The order of a module's edges decides which declaration it sees.
+        add(&dependencies
+            .map(|(module, edges)| (portable.name(module), portable.names::<Vec<_>>(edges)))
+            .collect::<BTreeMap<_, _>>());
+        let declared = assignments.declared_modules(db).iter();
+        add(&declared
+            .map(|(module, name)| (portable.name(module), name.clone()))
+            .collect::<BTreeMap<_, _>>());
+        add(&portable.names::<BTreeSet<_>>(assignments.generated_roots(db)));
+    }
+    add(db.active_extensions());
+    if let Some(files) = db.extension_config_files() {
+        add(&portable.name(files.root(db)));
+        for files in [files.files(db), files.imported(db)] {
+            let files = files.iter().map(|file| portable.config_file(file));
+            add(&files.collect::<Vec<_>>());
+        }
     }
     if let Some(classpath) = db.classpath() {
         for jar in classpath.jars(db).iter() {
             hasher.update(&jar.hash);
         }
-    }
-    hasher.update(format!("{:?}", db.active_extensions()).as_bytes());
-    if let Some(files) = db.extension_config_files() {
-        let files = (files.root(db), files.files(db), files.imported(db));
-        hasher.update(format!("{files:?}").as_bytes());
     }
     hasher.digest()
 }
@@ -313,6 +334,38 @@ mod tests {
 
     thread_local! {
         pub(super) static JOINED: RefCell<Vec<SmolStr>> = const { RefCell::new(Vec::new()) };
+    }
+
+    /// The fingerprint of a workspace of one file at `root`, whose module is
+    /// named by its directory, as one found by convention is.
+    fn fingerprint_at(root: &str, text: &str) -> u64 {
+        use salsa::Setter as _;
+        let mut fixture = TestDb::new();
+        let path = format!("{root}/app/src/A.java");
+        let (_, file) = fixture.add_file_at(&path, text, vlie_salsa::Language::Java);
+        fixture.seal_workspace();
+        let db = fixture.db_mut();
+        let module = SmolStr::new(format!("{root}/app").as_str());
+        let assignments = vlie_salsa::ModuleAssignments::new(
+            db,
+            [(file, module.clone())].into(),
+            [(module, vec![SmolStr::new(format!("{root}/lib").as_str())])].into(),
+        );
+        assignments
+            .set_workspace_roots(db)
+            .to([SmolStr::new(root)].into());
+        db.set_module_assignments(assignments);
+        workspace_declaration_fingerprint(db)
+    }
+
+    /// REQ-6223: two worktrees with one content have one fingerprint, so a
+    /// list stored by either is current in the other.
+    #[test]
+    fn the_fingerprint_does_not_depend_on_where_the_worktree_is() {
+        let text = "package p; class A {}";
+        let main = fingerprint_at("/w/main", text);
+        assert_eq!(main, fingerprint_at("/w/sibling-worktree", text));
+        assert_ne!(main, fingerprint_at("/w/main", "package p; class B {}"));
     }
 
     #[test]
@@ -470,7 +523,6 @@ mod tests {
     /// module and changes the fingerprint.
     #[test]
     fn an_edit_rejoins_only_its_module() {
-        use std::collections::BTreeMap;
         let mut db = TestDb::new();
         let (a, a_id) = db.add_java("package a; class A { int f() { return 1; } }");
         let (_, b_id) = db.add_java("package b; class B {}");

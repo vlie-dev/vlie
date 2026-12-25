@@ -121,9 +121,10 @@ impl PerFileIndex for OutlineIndex {
         file_symbols(db, file)
     }
 
-    fn adopt(symbols: &mut FileSymbols, file: FileId) {
+    fn adopt(symbols: &mut FileSymbols, db: &dyn Db, file: SourceFile) {
+        let id = file.file_id(db);
         for symbol in symbols.0.iter_mut() {
-            symbol.file = file;
+            symbol.file = id;
         }
     }
 }
@@ -1052,7 +1053,10 @@ mod tests {
             )
         };
         let dir = tempfile::tempdir().unwrap();
-        let store = vlie_store::Store::shared(dir.path()).unwrap();
+        let store = vlie_def::persist::CheckoutStore::new(
+            vlie_store::Store::shared(dir.path()).unwrap(),
+            dir.path(),
+        );
         let indexes = [vlie_def::persist::erased::<OutlineIndex>()];
 
         let mut cold = VlieDatabase::new();

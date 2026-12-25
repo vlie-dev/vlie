@@ -76,11 +76,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                             |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Partially implemented                                                                                                                                                                             |
-| Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,config,options,tool,hashes,freshness,build_inputs,inputs,run,gradle,maven,nested,capture}.rs`) |
-| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                                       |
+| Field                | Value                                                                                                                                                                                                                                   |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Partially implemented                                                                                                                                                                                                                   |
+| Owning crate         | `vlie-project` (`detector.rs`, `convention.rs`, `resolve.rs`, `repo_group.rs`, `cache_identity.rs`, `trust.rs`, `wrapper.rs`, `sync/{mod,config,options,tool,hashes,freshness,build_inputs,inputs,run,gradle,maven,nested,capture}.rs`) |
+| Related crates       | `vlie-workspace`, `vlie-salsa`, `vlie-def`, `vlie-analysis`                                                                                                                                                                             |
 
 ## Scope
 
@@ -880,7 +880,15 @@ the serialized project model without its sync timestamp, build-file
 freshness digests or failed-build reports, the convention model with
 module paths relative to its root and modules sorted by path, the
 feature and release of explicitly selected compilation JDKs, and
-configured language target versions.
+configured language target versions. Every path in the model that lies
+in the worktree, a source root, an output directory or one inside a
+compiler argument alike, counts from the worktree's top directory. The
+same holds for a convention module outside the workspace root. Worktrees
+synced with one model thus have one fingerprint. The match covers a
+whole path only (`vlie_common::replace_root`), and accepts each spelling
+of a Windows directory: with or without the verbatim prefix `\\?\`, with
+either separator, and in any case. A path outside the worktree counts as
+written.
 
 ### Sync messages
 
