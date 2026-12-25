@@ -1,17 +1,22 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Verifies the repository's Agent Skill documents against the binary's CLI.
+//! Verifies the repository's Agent Skill documents against the CLI and script host.
 
 use std::collections::BTreeMap;
 use std::ffi::OsStr;
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
 use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+use vlie_common::{FileId, Language};
+use vlie_salsa::{TestDb, VlieDatabase};
+use vlie_script::{Analysis, Arguments, Attached, Fixes, Invocation, Limits, Script, Snapshot};
 use yaml_rust2::YamlLoader;
 
 use crate::cli::Cli;
@@ -28,16 +33,6 @@ enum Kind {
     Starlark,
 }
 
-impl std::fmt::Display for Kind {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(match self {
-            Self::Shell => "sh",
-            Self::Console => "console",
-            Self::Starlark => "starlark",
-        })
-    }
-}
-
 impl Kind {
     fn from_info(info: &str) -> Option<Self> {
         match info.split_whitespace().next()? {
@@ -48,11 +43,11 @@ impl Kind {
         }
     }
 
-    fn executor(self) -> Option<fn(&Block, &mut Report)> {
+    fn executor(self) -> fn(&Block, &mut Report) {
         match self {
-            Self::Shell => Some(|block, report| report.check_commands(Self::Shell, block)),
-            Self::Console => Some(|block, report| report.check_commands(Self::Console, block)),
-            Self::Starlark => None,
+            Self::Shell => |block, report| report.check_commands(Self::Shell, block),
+            Self::Console => |block, report| report.check_commands(Self::Console, block),
+            Self::Starlark => check_starlark,
         }
     }
 }
@@ -66,7 +61,6 @@ struct Block {
 #[derive(Default)]
 struct Report {
     errors: Vec<String>,
-    skipped: Vec<String>,
 }
 
 impl Report {
@@ -110,6 +104,66 @@ impl Report {
     }
 }
 
+/// Supplies a deterministic diagnostic for the Kotlin source in the fixture.
+struct FixtureAnalysis;
+
+impl Analysis for FixtureAnalysis {
+    fn diagnostics(
+        &self,
+        db: &VlieDatabase,
+        files: &[FileId],
+        _: Fixes,
+    ) -> Option<Vec<serde_json::Value>> {
+        Some(
+            files
+                .iter()
+                .filter_map(|&id| {
+                    let file = db.lookup_file(id)?;
+                    (file.path(db) == "/w/src/q/Use.kt").then(|| {
+                        serde_json::json!({
+                            "file": "src/q/Use.kt", "severity": "error", "code": "K1",
+                            "message": "Fixture diagnostic", "fixes": [],
+                            "range": {"start": {"line": 1, "character": 0},
+                                      "end": {"line": 1, "character": 3}},
+                        })
+                    })
+                })
+                .collect(),
+        )
+    }
+}
+
+fn check_starlark(block: &Block, report: &mut Report) {
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "/w/src/p/Shape.java",
+        "package p; class Shape {\n    int area() { return 1; }\n    int twice() { return area() * 2; }\n}",
+        Language::Java,
+    );
+    db.add_file_at(
+        "/w/src/q/Use.kt",
+        "package q\nfun use() = missing()",
+        Language::Kotlin,
+    );
+    db.seal_workspace();
+    let script = Script::text("skill example", block.source.as_str());
+    let invocation = Invocation {
+        script: &script,
+        arguments: Arguments::Text(&[]),
+        limits: Limits::default(),
+        attached: Attached::Nothing,
+    };
+    let output = vlie_script::run(invocation, &AtomicBool::new(false), &mut || Snapshot {
+        db: (*db).clone(),
+        root: "/w".into(),
+        analysis: Arc::new(FixtureAnalysis),
+        scripts: vlie_script::packaged_scripts(Vec::new),
+    });
+    if let Err(error) = output.result {
+        report.error(&block.path, block.line, error);
+    }
+}
+
 fn read_entries(path: &Path) -> io::Result<Vec<fs::DirEntry>> {
     let entries = match fs::read_dir(path) {
         Ok(entries) => entries,
@@ -145,18 +199,9 @@ fn check_skills(root: &Path) -> io::Result<Report> {
     }
 
     for (kind, blocks) in blocks {
-        if let Some(execute) = kind.executor() {
-            for block in &blocks {
-                execute(block, &mut report);
-            }
-        } else {
-            report.skipped.extend(blocks.iter().map(|block| {
-                format!(
-                    "{}:{}: {kind} block (no executor registered)",
-                    block.path.display(),
-                    block.line,
-                )
-            }));
+        let execute = kind.executor();
+        for block in &blocks {
+            execute(block, &mut report);
         }
     }
     Ok(report)
@@ -284,35 +329,30 @@ fn collect_blocks(
 fn repository_agent_skills_follow_the_contract() {
     let root = Path::new("skills");
     let report = check_skills(root).unwrap_or_else(|error| panic!("{}: {error}", root.display()));
-    for skipped in report.skipped {
-        // Write to stderr directly so Cargo's test capture leaves skip messages visible.
-        writeln!(io::stderr().lock(), "[SKIP] {skipped}").unwrap();
-    }
     assert!(report.errors.is_empty(), "\n{}", report.errors.join("\n"));
 }
 
-/// The command-line skill has a tighter budget than the contract's limit.
+/// The shipped skills have a tighter budget than the general contract.
 #[test]
-fn vlie_cli_skill_body_is_at_most_120_lines() {
-    let source = fs::read_to_string("skills/vlie-cli/SKILL.md").unwrap();
-    let mut report = Report::default();
-    let path = Path::new("skills/vlie-cli/SKILL.md");
-    let (body, _) = check_frontmatter(path, OsStr::new("vlie-cli"), &source, &mut report);
-    assert!(report.errors.is_empty(), "{:?}", report.errors);
-    assert!(body.lines().count() <= 120, "{}", body.lines().count());
+fn shipped_skill_bodies_are_at_most_120_lines() {
+    for name in ["vlie-cli", "vlie-mcp"] {
+        let path = PathBuf::from("skills").join(name).join("SKILL.md");
+        let source = fs::read_to_string(&path).unwrap();
+        let mut report = Report::default();
+        let (body, _) = check_frontmatter(&path, OsStr::new(name), &source, &mut report);
+        assert!(report.errors.is_empty(), "{:?}", report.errors);
+        assert!(
+            body.lines().count() <= 120,
+            "{name}: {}",
+            body.lines().count()
+        );
+    }
 }
 
 #[test]
-fn valid_fixture_skills_pass_with_unregistered_blocks_reported_as_skipped() {
+fn valid_fixture_skills_pass() {
     let report = check_skills(Path::new("tests/fixtures/skills/valid")).unwrap();
     assert!(report.errors.is_empty(), "{:?}", report.errors);
-    let [skipped] = report.skipped.as_slice() else {
-        panic!(
-            "expected one skipped Starlark block, got {:?}",
-            report.skipped
-        );
-    };
-    assert!(skipped.ends_with("commands.md:8: starlark block (no executor registered)"));
 }
 
 #[test]
@@ -339,6 +379,11 @@ fn invalid_fixture_skills_report_file_and_line() {
             "invalid shell quoting",
         ),
         ("wrong-name/SKILL.md", 1, "must match directory"),
+        (
+            "unknown-flag/references/commands.md",
+            9,
+            "unknown_fixture_binding",
+        ),
     ];
     assert_eq!(report.errors.len(), expected.len(), "{:?}", report.errors);
     for (relative, line, message) in expected {

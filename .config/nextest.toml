@@ -21,11 +21,6 @@ real-gradle = { max-threads = 4 }
 filter = "package(vlie-project) and test(/^sync::gradle::/)"
 test-group = "real-gradle"
 
-# Show document blocks skipped by the skill checker even when its test passes.
-[[profile.default.overrides]]
-filter = "package(vlie) and binary(vlie) and test(=skills_check::repository_agent_skills_follow_the_contract)"
-success-output = "immediate"
-
 # CI's Test job runs this profile. It inherits the limits above and runs every
 # test past a failure so one failure never hides the rest.
 [profile.ci]
