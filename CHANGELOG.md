@@ -12,58 +12,206 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ## [Unreleased]
 
+## [0.0.2-pre-alpha] - 2026-12-25
+
+Vlie now works as one tool: a shared background engine serves your
+editor, the command line and coding agents, and an install script puts
+it on your machine. Completion, navigation and checks also cover more of
+Kotlin.
+
 ### Breaking
 
-- Vlie is two binaries: the `vlie` command runs `vlied`, the engine
-  beside it. Install both from one build in the same directory; a lone
-  `vlie`, or one beside a `vlied` of another build, reports a broken
-  installation. `vlie version --json` also prints `build_id`.
-
-### Fixed
-
-- Formatting keeps the space between a Java varargs `...` and the
-  parameter name.
-- A Kotlin interface written first in a supertype list counts among the
-  inherited members, so its unimplemented members are reported.
-- Signature help works in a Kotlin call that has a trailing lambda.
-- The language server no longer publishes type errors for unresolved
-  names while it is still indexing and loading the classpath.
-- `vlie check` exits `2` for a project path that is missing or is not a
-  directory, instead of reporting a clean run.
+- **Two binaries.** `vlie` now runs `vlied`, the engine beside it. Keep
+  both from the same build in one directory; otherwise commands report a
+  broken installation and exit `2`. This also applies to a `vlie` named
+  in an editor setting or found on `PATH`. To build from source, build
+  both packages (`-p vlie -p vlied`) in a Git checkout, or set
+  `VLIE_BUILD_COMMIT`.
+- **Update the VS Code extension with the server.** The 0.0.1 extension
+  doesn't recognize a `vlie` whose version has a suffix, such as
+  `0.0.2-pre-alpha`.
+- **Workspace extensions need trust.** Vlie skips extensions in
+  `.vlie/extensions/` until you trust the workspace. Run
+  `vlie trust --grant`, which starts no build, or grant trust in your
+  editor. While extensions are skipped, `vlie check --format json` adds
+  a line with `skipped_extensions`, which isn't a diagnostic.
+- **Extension limits.** One plugin call may use 82,430 ticks (function
+  calls and loop iterations) instead of 1,000,000 statements. Sources
+  with expressions nested more than 500 tokens deep are refused.
+- **Diagnostic codes are split.** These codes covered several problems
+  and now cover one each; the others have new codes: `J08009`, `J08010`,
+  `J11012`, `J13010`, `J13011`, `J13013`, `J13017`, `J13023`, `J14009`,
+  `J14012`, `J14015`, `J14027`, `J15039`, `J24012`, `J31008`, `K13002`,
+  `K13012`, `K14024`, `K16003`, `K16006`, `K16007`. A Kotlin class name
+  used as a value without a companion object moves from `K06005` to
+  `K06009`. Update tools that filter on these codes. In `[lint.rules]`,
+  repeat a `J31008` setting for `J31017`, `J31018` and `J31019`, and a
+  `J24012` setting for `J24015`.
+- **Rules win over categories.** A code set in `[lint.rules]` now stays
+  on when `[lint.categories]` turns its category off.
+- **`.editorconfig` applies.** `vlie fmt` and editor formatting read
+  `indent_style`, `indent_size`, `tab_width` and `max_line_length`, so
+  `vlie fmt --check` can report files that passed before. Set
+  `use_editorconfig = false` under `[format]` to ignore these files.
+- **Stricter `vlie check`.** A project path that is missing or isn't a
+  directory exits `2`, not `0`. `--watch` rejects `--fail-on`, which it
+  used to ignore.
 
 ### Added
 
-- Completion offers override stubs in Java and Kotlin class bodies, and
-  named arguments in Kotlin calls.
-- `vlie run` and `vlie eval` run read-only Starlark scripts over a
-  workspace, and `vlie mcp` serves them to agents. The bundled script
-  `deprecated-callers` lists the callers of deprecated declarations.
-- `vlie check`, `run`, `eval`, `fmt`, `sync`, `trust` and `lsp` run in a
-  background `vlied`, started on first use and gone after ten minutes
-  without a client. Set `[daemon] idle_timeout_secs` in
-  `~/.config/vlie/config.toml` to change the time, or pass `--no-daemon`
-  (`VLIE_NO_DAEMON=1`) to do without it.
+#### Install and daemon
+
+- `install.sh` (Linux and macOS) and `install.ps1` (PowerShell 7) check
+  the archive's checksum, and its build attestation when GitHub CLI can,
+  then install both binaries.
+- `check`, `run`, `eval`, `fmt`, `sync`, `trust` and `lsp` share a
+  background daemon that starts on first use, keeps analysis warm and
+  exits after ten minutes without a client. Change the time with
+  `[daemon] idle_timeout_secs` in `~/.config/vlie/config.toml`. In CI,
+  pass `--no-daemon` or set `VLIE_NO_DAEMON=1`.
 - `vlie daemon start`, `status`, `list`, `evict`, `gc` and `stop` manage
-  the local daemon, including graceful shutdown and foreground
-  operation.
-- Vim integration: the `coc-vlie` extension for coc.nvim, published to
-  npm with each release, and ALE linters for `vlie check` and
-  `vlie lsp`.
+  it.
+
+#### Command line
+
+- `vlie doctor` reports JDKs, build tool, trust, model freshness and
+  configuration without running a build.
+- `vlie init` writes a commented `.vlie.toml`.
+- `vlie fmt --organize-imports` removes unused and duplicate imports and
+  sorts the rest. `--stdin-filepath` formats piped text with the
+  settings of that path.
+- `[format]`, `[format.java]` and `[format.kotlin]` in `.vlie.toml` set
+  indentation, line width and the place of static and aliased imports.
+- `--color` and `NO_COLOR` control color, and
+  `vlie check --dump-cst --file <PATH>` prints a syntax tree as JSON.
+
+#### Scripts, coding agents and extensions
+
+- `vlie run` and `vlie eval` answer questions about a workspace with
+  read-only Starlark scripts. Start with `vlie eval "api()"`. The
+  bundled `deprecated-callers` script lists callers of deprecated
+  declarations.
+- `vlie mcp`, a protocol preview that `vlie --help` doesn't list, gives
+  coding agents the same scripts over MCP. `skills/README.md` has setups
+  for Cursor, Zed and OpenCode, and two agent skills to copy.
+- Extension API 2.0 lets plugins read and generate Kotlin declarations.
+  Extensions written for API 1.5 still load.
+
+#### Editors
+
+- Vim: the `coc-vlie` extension for coc.nvim, on npm, and ALE linters.
+- Zed: an extension, installed from a checkout as a dev extension.
+- Kotlin completion offers extensions, top-level functions and
+  properties, members of lambda receivers, named arguments, and postfix
+  templates such as `.let` and `.for`, adding imports as needed. Java
+  and Kotlin class bodies offer override stubs.
+- Kotlin inlay hints show function return types, `this` in a lambda with
+  a receiver, and which lambda a result belongs to.
+- Hover and signature help show Javadoc and KDoc from library sources.
+- Go to implementation leads from a Kotlin `expect` declaration to its
+  `actual` ones. On a call that doesn't resolve, go to definition offers
+  the candidates.
+- Highlighting marks Kotlin smart casts and `var` locals, and Java
+  locals that are never reassigned.
+- Opening a Maven or Gradle folder that was never synced offers a sync.
+  A failed sync is reported with **Show Log** and **Retry**.
+
+#### Checks
+
+- Kotlin: unused imports, with a quick fix (`K50001`), integer division
+  by zero (`K32001`), a blank `trimMargin` prefix (`K32003`), and syntax
+  newer than the module's language version (`K27010` to `K27017`).
+  Members of nested classes and objects are now analyzed. The
+  unused-variable and redundant-type warnings run when a module passes
+  `-Wextra`.
+- Java: optional advice on `Optional` and collections (`J43001` to
+  `J43006`) and on JDK calls that can be simpler (`J54001` to `J54006`).
+  Turn on a code in `[lint.rules]`, such as `J43001 = "warning"`.
+- Setup problems are reported as such: missing dependencies (`J33061`),
+  a missing JDK or Kotlin standard library (`J33062`), and a project
+  model older than the build files (`J33063`).
+
+#### Build import
+
+- `vlie trust --grant` trusts a workspace without running its build.
+- `vlie sync --capture off` imports the model without capturing the
+  build's compiler messages.
 
 ### Changed
 
-- Windows release binaries are signed with Authenticode through Azure
-  Artifact Signing and a trusted timestamp, and the release workflow
-  verifies the signed archives before publishing.
-  `tools/verify-windows-release.ps1` verifies a downloaded archive.
-- The language server's default `[analysis].memory_limit` is 1907 MiB
-  instead of 476 MiB, so it keeps more analysis results in memory on
-  large workspaces.
+- `vlie check` syncs a trusted Maven or Gradle project on its first run.
+  Without a model, it suggests `vlie sync --trust` and doesn't report
+  names from dependencies as unresolved. `--no-sync` skips both.
+- Lints and compiler warnings are off in generated sources. Set
+  `[lint] generated = true` to get them back. Errors are still reported.
+- Trusting a workspace now covers every build nested inside it, except
+  one with its own version control root.
+- The language server's default `[analysis].memory_limit` is 1907 MiB,
+  down from 4096, and the server starts freeing index memory at three
+  quarters of it, also while files are open.
+- Workspace indexes moved from the project's `.vlie/cache/index` to your
+  user cache, one for each recent JDK and Kotlin version.
+- Completion ranks nearby names before types that need an import, and
+  favors what you accepted recently in the session.
+- Highlighting appears as soon as a file is parsed, before the workspace
+  is indexed.
+- A file with 100 syntax errors, or one that takes over five seconds to
+  parse, gets syntax errors only.
+
+### Fixed
+
+- **Stability.** A panic in one check no longer discards the other
+  findings, which `vlie check` marks `[partial analysis]`, and a panic
+  while handling an edit no longer ends the language server. Deeply
+  nested code no longer overflows the stack. A canceled check exits `2`
+  instead of passing as clean.
+- **Early errors.** The language server no longer publishes false type
+  errors while it is still indexing.
+- **Kotlin analysis.** Overloads, constructors, operators, generic
+  variance, Java properties, lambdas for functional interfaces, implicit
+  `it`, inferred property types and `.kts` scripts follow the Kotlin
+  compiler more closely, with fewer false errors.
+- **References and rename.** Results include Kotlin operators and
+  delegates, constructor calls, property overrides, Java accessors and
+  annotation names, and library members used from several modules.
+  Moving a Kotlin file updates references to its top-level functions and
+  properties.
+- **Signature help.** It works with a trailing lambda or missing
+  arguments and shows actual type arguments. Library parameters show
+  their name or type instead of `argN`.
+- **Maven and Gradle sync.** Kotlin Multiplatform dependencies, nested
+  builds, unbuilt sibling modules, filtered compiler runs, older Gradle
+  releases and JDK version managers work. One unresolved dependency or
+  broken generator no longer loses the rest; what is missing is listed.
+- **Formatting.** Broken code in a class header stays where it is, and
+  Java varargs keep the space after `...`.
+- **Configuration.** `vlie check --watch` honors `--file`, `--jobs` and
+  `--min-severity`. In a workspace with several folders, each folder
+  uses its own diagnostic settings.
+
+### Security
+
+- Extensions run under stricter limits on work, nesting and output.
+- The release notes say which Windows binaries are signed;
+  `tools/verify-windows-release.ps1` checks a downloaded archive.
+- Server archives and VS Code packages include third-party notices, and
+  `SECURITY.md` says how to report a vulnerability privately.
 
 ### Known issues
 
-- The v0.0.1 Alpine x64 and ARM64 VSIX packages have not been installed
-  and verified in Dev Containers.
+- Kotlin analysis is incomplete. Nearly every one of the 100 or so
+  public Kotlin projects Vlie is tried on still gets errors, so don't
+  fail a build on Kotlin results yet.
+- `vlie check` can report errors in Java code that compiles. Most come
+  from projects Vlie could only partly sync, such as gRPC Java and
+  logback.
+- The Alpine x64 and ARM64 VS Code packages have not been verified in
+  Dev Containers.
+- On Windows, the installer can't replace `vlied.exe` while the daemon
+  runs. Close your editors and run `vlie daemon stop` before you
+  upgrade.
+- Zed downloads the server without checking its checksum, and its sync
+  task needs `vlie` on `PATH` and a language server restart afterwards.
 
 ## [0.0.1] - 2026-12-21
 

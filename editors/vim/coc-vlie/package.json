@@ -1,6 +1,6 @@
 {
   "name": "coc-vlie",
-  "version": "0.0.1",
+  "version": "0.0.2-pre-alpha",
   "description": "Java and Kotlin from the Vlie language server, with no JVM, for coc.nvim.",
   "license": "Apache-2.0",
   "keywords": [

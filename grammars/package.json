@@ -1,6 +1,6 @@
 {
   "name": "vlie-grammars",
-  "version": "0.0.1",
+  "version": "0.0.2-pre-alpha",
   "private": true,
   "description": "The TextMate grammars, Tree-sitter grammar pins and editing rules Vlie's editor plugins share",
   "license": "Apache-2.0",
