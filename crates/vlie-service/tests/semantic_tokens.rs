@@ -113,7 +113,7 @@ fn a_captured_java_local_is_judged_by_every_body_that_writes_it() {
 fn kotlin_val_and_var_uses_keep_their_modifiers() {
     check(
         vlie_common::Language::Kotlin,
-        r#"fun consume(«block|pd»: (Pair<Int, Int>) -> Unit) {}
+        r#"fun consume(«block|pdr»: (Pair<Int, Int>) -> Unit) {}
 
 fun run() {
     val «a|vdr» = 1

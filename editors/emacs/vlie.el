@@ -9,13 +9,58 @@
 
 (defconst vlie-modes '(java-mode java-ts-mode kotlin-mode kotlin-ts-mode))
 
+(defgroup vlie nil "Java and Kotlin with the Vlie language server." :group 'tools)
+
+;; What the server's semantic tokens have beyond LSP 3.17.  Customize these
+;; faces, or let a theme set them, to override the inherited defaults.
+(defface vlie-label-face '((t (:inherit font-lock-constant-face)))
+  "Face for a statement or Kotlin label." :group 'vlie)
+(defface vlie-smart-cast-face '((t (:inherit font-lock-type-face)))
+  "Face for a use whose type a smart cast narrows." :group 'vlie)
+(defface vlie-mutable-face '((t (:inherit underline)))
+  "Face for a `var' or a reassigned Java local." :group 'vlie)
+(defface vlie-extension-face '((t (:inherit font-lock-function-name-face)))
+  "Face for a Kotlin extension." :group 'vlie)
+(defface vlie-nullable-face '((t (:inherit italic)))
+  "Face for a use of a nullable value." :group 'vlie)
+(defface vlie-platform-type-face '((t (:inherit italic)))
+  "Face for a use of a Java platform value." :group 'vlie)
+
+(defconst vlie-semantic-token-types '(("label" . vlie-label-face))
+  "The token types beyond LSP 3.17, with their faces.")
+
+(defconst vlie-semantic-token-modifiers
+  '(("smartCast" . vlie-smart-cast-face)
+    ("mutable" . vlie-mutable-face)
+    ("extension" . vlie-extension-face)
+    ("nullable" . vlie-nullable-face)
+    ("platformType" . vlie-platform-type-face))
+  "The Vlie token modifiers, with their faces.")
+
 (with-eval-after-load 'lsp-mode
   (lsp-register-client
    (make-lsp-client :new-connection (lsp-stdio-connection '("vlie" "lsp"))
-                    :major-modes vlie-modes :server-id 'vlie)))
+                    :major-modes vlie-modes :server-id 'vlie
+                    :semantic-tokens-faces-overrides
+                    (list :types vlie-semantic-token-types
+                          :modifiers vlie-semantic-token-modifiers))))
 
 (with-eval-after-load 'eglot
-  (add-to-list 'eglot-server-programs (cons vlie-modes '("vlie" "lsp"))))
+  (add-to-list 'eglot-server-programs (cons vlie-modes '("vlie" "lsp")))
+  ;; Eglot has semantic tokens from 1.20.  It declares the names these
+  ;; lists hold and paints each with `eglot-semantic-NAME'.
+  (when (boundp 'eglot-semantic-token-modifiers)
+    (pcase-dolist (`(,option . ,names)
+                   (list (cons 'eglot-semantic-token-types vlie-semantic-token-types)
+                         (cons 'eglot-semantic-token-modifiers
+                               vlie-semantic-token-modifiers)))
+      (pcase-dolist (`(,name . ,parent) names)
+        (let ((face (intern (format "eglot-semantic-%s" name))))
+          (unless (facep face)
+            (custom-declare-face face `((t (:inherit ,parent)))
+                                 (format "Face for the `%s' semantic token." name)
+                                 :group 'vlie)))
+        (add-to-list option name)))))
 
 ;;;###autoload
 (defun vlie-restart ()

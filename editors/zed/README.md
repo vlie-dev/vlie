@@ -51,6 +51,20 @@ differs from its own.
 `initialization_options` goes to the server in `initialize`, where it
 takes `telemetry` and `trusted`.
 
+## Semantic highlighting
+
+Zed requests no semantic tokens until you turn them on. `"combined"`
+lays them over Tree-sitter's highlighting:
+
+```json
+{ "semantic_tokens": "combined" }
+```
+
+`languages/java/semantic_token_rules.json` and its Kotlin copy style
+what Vlie adds to the LSP legend: `label`, and the modifiers
+`smartCast`, `mutable`, `extension`, `nullable` and `platformType`.
+Override them with `global_lsp_settings.semantic_token_rules`.
+
 ## Format on save
 
 The server formats through `textDocument/formatting`. Zed formats on

@@ -42,6 +42,7 @@ const coc = vi.hoisted(() => {
     choose: undefined as string | undefined,
     showOutput: vi.fn(),
     executed: [] as unknown[][],
+    highlights: [] as string[],
     configChange: undefined as
       ((event: { affectsConfiguration(s: string): boolean }) => void) | undefined,
     setting: undefined as string | undefined,
@@ -127,6 +128,7 @@ vi.mock("coc.nvim", () => {
     },
     workspace: {
       document: Promise.resolve({ uri: "file:///w/A.java" }),
+      nvim: { command: (command: string) => coc.highlights.push(command) },
       getConfiguration: () => ({
         get: (key: string, fallback?: unknown) =>
           key === "server.download" ? coc.download : fallback,

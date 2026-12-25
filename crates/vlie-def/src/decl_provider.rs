@@ -1232,7 +1232,7 @@ impl DeclProvider for SourceTypeDecl {
                         kind: MemberDeclKind::Method {
                             params: source_param_decls(&f.params),
                             return_type_index: 0,
-                            receiver_type_index: None,
+                            receiver_type_index: f.receiver_type.as_ref().map(|_| 0),
                             is_default: f.modifiers.contains(Modifiers::DEFAULT),
                         },
                         visibility: f.visibility,
@@ -2714,7 +2714,7 @@ impl DeclProvider for SourceFacadeDecl {
                     kind: MemberDeclKind::Method {
                         params: facade_method_params(f),
                         return_type_index: 0,
-                        receiver_type_index: None,
+                        receiver_type_index: f.receiver_type.as_ref().map(|_| 0),
                         is_default: false,
                     },
                     visibility: f.visibility,

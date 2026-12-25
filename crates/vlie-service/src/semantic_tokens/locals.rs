@@ -12,8 +12,8 @@ use vlie_salsa::{Db, SourceFile};
 
 use super::{SemanticToken, TokenType, modifier, overlaps};
 
-/// Marks the declaration of every local and parameter of the Java `file`,
-/// with `readonly` for a final or effectively final one (REQ-9943).
+/// Marks the declaration of every local and parameter of `file`, with what
+/// its uses carry: `readonly` or `mutable` (REQ-9943, REQ-9946).
 pub(super) fn declarations(
     db: &dyn Db,
     file: SourceFile,
@@ -29,7 +29,7 @@ pub(super) fn declarations(
             .iter()
             .filter(|(_, range)| overlaps(within, **range));
         for (binding, &range) in named_here {
-            let Some((kind, readonly)) = class(db, body_owner, binding, root) else {
+            let Some((kind, bits)) = class(db, body_owner, binding, root) else {
                 continue;
             };
             let token = tokens.entry(range).or_insert(SemanticToken {
@@ -37,10 +37,14 @@ pub(super) fn declarations(
                 kind,
                 modifiers: 0,
             });
-            // A record component's name is a property's too, which keeps
-            // its own class.
-            if matches!(token.kind, TokenType::Parameter | TokenType::Variable) {
-                token.modifiers |= modifier::DECLARATION | readonly;
+            // A record component's or constructor property's name keeps the
+            // class of the property it declares.
+            if matches!(
+                token.kind,
+                TokenType::Parameter | TokenType::Variable | TokenType::Function
+            ) && token.kind == kind
+            {
+                token.modifiers |= modifier::DECLARATION | modifier::DEFINITION | bits;
             }
         }
     }
@@ -71,13 +75,19 @@ pub(super) fn class<'db>(
         return None;
     }
     if body.source_map.is_kotlin_local_function(binding) {
-        return Some((TokenType::Function, 0));
+        return Some((
+            TokenType::Function,
+            node.map_or(0, |node| function_bits(&node)),
+        ));
     }
     let parameter = node.is_some_and(|node| {
         matches!(
             node.kind(),
             SyntaxKind::PARAM | SyntaxKind::KT_PARAM | SyntaxKind::KT_LAMBDA_PARAM
-        )
+        ) && node
+            .parent()
+            // A `for` loop's variable is a local, not a parameter.
+            .is_none_or(|p| p.kind() != SyntaxKind::KT_FOR_STMT)
     });
     let kind = if parameter {
         TokenType::Parameter
@@ -90,10 +100,33 @@ pub(super) fn class<'db>(
         || java && !vlie_cfg::not_effectively_final_locals(db, body_owner).contains(&binding);
     let bits = if readonly {
         modifier::READONLY
-    } else if !java && !parameter {
-        modifier::MUTABLE
     } else {
-        0
+        modifier::MUTABLE
     };
     Some((kind, bits))
+}
+
+/// The `async` and `extension` bits of a function or property declaration,
+/// from what it writes.
+pub(super) fn function_bits(declaration: &SyntaxNode) -> u32 {
+    let mut bits = 0;
+    for child in declaration.children_with_tokens() {
+        match child {
+            rowan::NodeOrToken::Node(node) if node.kind() == SyntaxKind::KT_MODIFIER_LIST => {
+                if node
+                    .descendants_with_tokens()
+                    .filter_map(rowan::NodeOrToken::into_token)
+                    .any(|t| t.text() == "suspend")
+                {
+                    bits |= modifier::ASYNC;
+                }
+            }
+            // The `.` between a receiver type and the name.
+            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::DOT => {
+                bits |= modifier::EXTENSION;
+            }
+            _ => {}
+        }
+    }
+    bits
 }

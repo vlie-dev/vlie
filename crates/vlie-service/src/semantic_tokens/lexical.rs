@@ -8,6 +8,10 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 
 use super::{TokenType, modifier};
 
+/// The bits of a parameter, local or type parameter, whose declaration is
+/// always its definition.
+const DEFINED: u32 = modifier::DECLARATION | modifier::DEFINITION;
+
 /// The class the syntax tree alone gives `token`.
 pub(super) fn class(token: &SyntaxToken) -> Option<(TokenType, u32)> {
     let kind = token.kind();
@@ -72,7 +76,7 @@ fn identifier(token: &SyntaxToken) -> Option<(TokenType, u32)> {
         // the modifier list.
         SyntaxKind::KT_MODIFIER_LIST => Some((TokenType::Keyword, 0)),
         SyntaxKind::TYPE_PARAM | SyntaxKind::KT_TYPE_PARAM => {
-            Some((TokenType::TypeParameter, modifier::DECLARATION))
+            Some((TokenType::TypeParameter, DEFINED))
         }
         // A `for` loop's variable is a read-only local, not a parameter.
         SyntaxKind::KT_PARAM
@@ -80,18 +84,15 @@ fn identifier(token: &SyntaxToken) -> Option<(TokenType, u32)> {
                 .parent()
                 .is_some_and(|p| p.kind() == SyntaxKind::KT_FOR_STMT) =>
         {
-            Some((
-                TokenType::Variable,
-                modifier::DECLARATION | modifier::READONLY,
-            ))
+            Some((TokenType::Variable, DEFINED | modifier::READONLY))
         }
         SyntaxKind::PARAM | SyntaxKind::KT_PARAM | SyntaxKind::KT_LAMBDA_PARAM => {
-            Some((TokenType::Parameter, modifier::DECLARATION))
+            Some((TokenType::Parameter, DEFINED))
         }
         // A Kotlin local, alone or destructured, is a variable, and a `val`
         // one is read-only (SPC-0320).
         SyntaxKind::KT_PROPERTY_DECL if is_local(&owner) => {
-            Some((TokenType::Variable, modifier::DECLARATION | val_bit(&owner)))
+            Some((TokenType::Variable, DEFINED | val_bit(&owner)))
         }
         SyntaxKind::KT_DESTRUCTURING_COMPONENT => {
             // A local destructuring declaration, `val (a, b)` or
@@ -108,9 +109,9 @@ fn identifier(token: &SyntaxToken) -> Option<(TokenType, u32)> {
                 }
                 _ => modifier::READONLY,
             };
-            Some((TokenType::Variable, modifier::DECLARATION | readonly))
+            Some((TokenType::Variable, DEFINED | readonly))
         }
-        SyntaxKind::DECLARATOR => Some((TokenType::Variable, modifier::DECLARATION)),
+        SyntaxKind::DECLARATOR => Some((TokenType::Variable, DEFINED)),
         _ if in_annotation(token) => Some((TokenType::Decorator, 0)),
         _ if token.parent_ancestors().any(|n| {
             matches!(

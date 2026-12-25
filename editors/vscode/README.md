@@ -18,6 +18,21 @@ attached to
 extension isn't in the Visual Studio Marketplace or Open VSX yet. The
 Alpine packages haven't been verified in Dev Containers yet.
 
+## Semantic highlighting
+
+Besides the standard token types and modifiers, Vlie marks `smartCast`,
+`mutable`, `extension`, `nullable` and `platformType`. Each falls back to
+a TextMate scope your theme styles. To choose your own colors, add rules
+under `editor.semanticTokenColorCustomizations`:
+
+```json
+{
+  "editor.semanticTokenColorCustomizations": {
+    "rules": { "*.mutable": { "underline": true } }
+  }
+}
+```
+
 ## Building
 
 You need Node.js 22.18 or later, which runs the TypeScript scripts

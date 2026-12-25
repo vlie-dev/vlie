@@ -123,6 +123,18 @@ impl<'a> PositionCodec<'a> {
         start..end
     }
 
+    /// The length of bytes `start..end` in the encoding's code units, line
+    /// breaks included.
+    pub fn units(&self, start: u32, end: u32) -> u32 {
+        match self.encoding {
+            Encoding::Utf8 => end - start,
+            _ => self.text[start as usize..end as usize]
+                .chars()
+                .map(|c| self.encoding.width(c))
+                .sum(),
+        }
+    }
+
     /// The protocol range of bytes `start..end`.
     pub fn range(&self, start: u32, end: u32) -> Range {
         Range {
