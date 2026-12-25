@@ -55,18 +55,24 @@ type Chunk = (StreamKind, Vec<u8>);
 /// What became of all the output.
 type Written = Result<(), (StreamKind, io::Error)>;
 
-/// Sends `call` and carries its streams until it ends.
-pub(super) async fn relay(channel: Channel, call: &Call, forwarding: Forwarding) -> End {
+/// Sends `call` and carries its streams until it ends. `lost` says where to
+/// look should the daemon be lost.
+pub(super) async fn relay(
+    channel: Channel,
+    call: &Call,
+    forwarding: Forwarding,
+    lost: &str,
+) -> End {
     match exchange(channel, call, forwarding).await {
         Ok(end) => end,
         Err(e) => End::Failed(format!(
-            "vlie: the daemon stopped before the command finished: {e}{}",
-            daemon_log_hint()
+            "vlie: the daemon stopped before the command finished: {e}{lost}"
         )),
     }
 }
 
-fn daemon_log_hint() -> String {
+/// Where to look when the local daemon is lost.
+pub(super) fn daemon_log_hint() -> String {
     daemon::endpoint()
         .map(|endpoint| format!("; its log is {}", daemon::log_path(&endpoint).display()))
         .unwrap_or_default()
@@ -231,7 +237,11 @@ fn end_of(outcome: Outcome, forwarding: Forwarding) -> End {
         #[cfg(not(unix))]
         Outcome::Signaled(_) => End::Exited(forwarding.failed()),
         Outcome::Unstarted(reason) => End::Failed(reason),
-        Outcome::ReconnectLsp => End::Failed("vlie: unexpected language server reconnect".into()),
+        // The session with a local daemon reconnects before this. One with a
+        // daemon at an address doesn't, because nothing here may start one.
+        Outcome::ReconnectLsp => {
+            End::Failed("vlie: the daemon stopped the language server session".into())
+        }
     }
 }
 

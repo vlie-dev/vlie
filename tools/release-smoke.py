@@ -197,7 +197,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     binary = parser.parse_args().binary.resolve()
-    for name in ("VLIE_NO_DAEMON", "VLIE_DAEMON_ADDR"):
+    for name in ("VLIE_NO_DAEMON", "VLIE_DAEMON_ADDRESS", "VLIE_DAEMON_ADDR"):
         os.environ.pop(name, None)
     # The daemon leaves with its last client, so none outlives the smoke test,
     # and logs each call it runs.

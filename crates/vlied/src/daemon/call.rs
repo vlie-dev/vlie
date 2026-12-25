@@ -15,6 +15,7 @@ use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 use vlie_lsp::logging::DAEMON_TARGET;
 
 use super::host::DaemonHost;
+use super::listen::Origin;
 use super::pipes::{Input, Output};
 use super::session::Session;
 use super::worker::Worker;
@@ -94,7 +95,7 @@ impl Body {
 }
 
 /// Runs the one call of the client on `channel`.
-pub(super) async fn answer(channel: Channel, host: &std::sync::Arc<DaemonHost>) {
+pub(super) async fn answer(channel: Channel, origin: Origin, host: &std::sync::Arc<DaemonHost>) {
     let (mut sender, mut receiver) = channel.split();
     // A handshaken client gets a reply even during shutdown. Give a client
     // that has not sent a request the handshake's existing patience to do so.
@@ -118,6 +119,9 @@ pub(super) async fn answer(channel: Channel, host: &std::sync::Arc<DaemonHost>) 
     };
     if method == vlie::daemon::CONTROL_METHOD {
         let reply = match vlie::daemon::from_payload(&payload) {
+            Ok(_) if origin == Origin::Address => vlie::daemon::ControlReply::Error(
+                "remote daemon administration is unavailable".into(),
+            ),
             Ok(request) => host.control(request).await,
             Err(error) => vlie::daemon::ControlReply::Error(error.to_string()),
         };
@@ -147,7 +151,7 @@ pub(super) async fn answer(channel: Channel, host: &std::sync::Arc<DaemonHost>) 
     }
     let (messages, outbox) = mpsc::channel(OUTBOX);
     let writer = tokio::spawn(send_all(sender, outbox));
-    let outcome = match start(method, &payload, host) {
+    let outcome = match start(method, &payload, origin, host) {
         Ok((running, open_ended)) => {
             running.body.log_start(if method.is_lsp() {
                 Method::Lsp.name()
@@ -188,10 +192,21 @@ enum StartError {
     Request(#[from] vlie_ipc::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error("{0}")]
+    Elsewhere(String),
 }
 
-fn start(method: Method, payload: &[u8], host: &DaemonHost) -> Result<(Running, bool), StartError> {
+fn start(
+    method: Method,
+    payload: &[u8],
+    origin: Origin,
+    host: &DaemonHost,
+) -> Result<(Running, bool), StartError> {
     let call: Call = vlie::daemon::from_payload(payload)?;
+    let call = match origin {
+        Origin::Local => call,
+        Origin::Address => host.localize(call).map_err(StartError::Elsewhere)?,
+    };
     let (open_ended_command, verbose) = {
         use clap::Parser as _;
         let args =

@@ -4,6 +4,7 @@
 //! Explicit daemon lifecycle and inspection commands.
 
 use std::io::{self, Write as _};
+use std::path::Path;
 
 use vlie::cli::{DaemonCommand, OutputFormat};
 use vlie::daemon::{self, Control, ControlReply};
@@ -15,8 +16,20 @@ use crate::engine;
 mod logs;
 
 /// Execute an explicit administration command and return its CLI exit code.
-pub(crate) fn manage(command: DaemonCommand, format: OutputFormat, verbose: bool) -> i32 {
-    let foreground = matches!(command, DaemonCommand::Start { foreground: true });
+pub(crate) fn manage(
+    command: DaemonCommand,
+    format: OutputFormat,
+    elsewhere: bool,
+    token_file: Option<&Path>,
+    verbose: bool,
+) -> i32 {
+    let foreground = matches!(
+        command,
+        DaemonCommand::Start {
+            foreground: true,
+            ..
+        }
+    );
     if !foreground {
         crate::init_local_log(verbose);
     }
@@ -24,7 +37,18 @@ pub(crate) fn manage(command: DaemonCommand, format: OutputFormat, verbose: bool
         .enable_all()
         .build()
         .map_err(|e| e.to_string())
-        .and_then(|runtime| runtime.block_on(run(command, format, verbose)));
+        .and_then(|runtime| {
+            if elsewhere {
+                return Err("remote daemon administration is unavailable".into());
+            }
+            match command {
+                DaemonCommand::Start {
+                    foreground,
+                    listen: Some(listen),
+                } => listen_at(&listen, foreground, token_file, verbose),
+                command => runtime.block_on(run(command, format, verbose)),
+            }
+        });
     match result {
         Ok(code) => code,
         Err(error) => {
@@ -37,10 +61,35 @@ pub(crate) fn manage(command: DaemonCommand, format: OutputFormat, verbose: bool
     }
 }
 
-async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Result<i32, String> {
-    if super::daemon_config().address.is_some() {
-        return Err("remote daemon administration is unavailable".into());
+/// Starts a daemon that also listens at `listen`. The engine takes the startup
+/// lock itself, finds a daemon that already serves the address, and reports
+/// why it can't start one.
+fn listen_at(
+    listen: &str,
+    foreground: bool,
+    token_file: Option<&Path>,
+    verbose: bool,
+) -> Result<i32, String> {
+    let engine = engine::sibling().map_err(|e| e.to_string())?;
+    engine::check_build(&engine).map_err(|e| e.to_string())?;
+    let mut command = std::process::Command::new(engine);
+    command.arg(if foreground {
+        "--foreground"
+    } else {
+        "--background"
+    });
+    if foreground && verbose {
+        command.arg("--verbose");
     }
+    command.arg("--listen").arg(listen);
+    if let Some(token_file) = token_file {
+        command.arg("--token-file").arg(token_file);
+    }
+    let status = command.status().map_err(|e| e.to_string())?;
+    Ok(status.code().unwrap_or(2))
+}
+
+async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Result<i32, String> {
     let endpoint = daemon::endpoint().map_err(|e| e.to_string())?;
     if let DaemonCommand::Logs { follow, lines, .. } = command {
         return logs::print(&endpoint, follow, lines).await;
@@ -48,7 +97,7 @@ async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Res
     let channel = connect::running(&endpoint)
         .await
         .map_err(|e| e.to_string())?;
-    if let DaemonCommand::Start { foreground } = command {
+    if let DaemonCommand::Start { foreground, .. } = command {
         if channel.is_none() {
             let engine = engine::sibling().map_err(|e| e.to_string())?;
             engine::check_build(&engine).map_err(|e| e.to_string())?;
@@ -114,7 +163,11 @@ async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Res
                 };
                 writeln!(io::stdout(), "{output}").map_err(|e| e.to_string())?;
             }
-            Control::Evict(_) | Control::Stop | Control::Gc | Control::BufferPaths { .. } => {}
+            Control::Evict(_)
+            | Control::Stop
+            | Control::Gc
+            | Control::BufferPaths { .. }
+            | Control::Serves(_) => {}
         }
         return Ok(0);
     };
@@ -183,7 +236,7 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
         }
         ControlReply::List(sessions) => write_sessions(&mut out, &sessions),
         ControlReply::BufferPaths(_) => Err(io::Error::other("unexpected buffer paths")),
-        ControlReply::Done => Ok(()),
+        ControlReply::Done | ControlReply::Serves(_) => Ok(()),
         ControlReply::Error(error) => Err(io::Error::other(error)),
     }
 }

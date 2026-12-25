@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use vlie::handoff::Handoff;
 use vlie_ipc::{Endpoint, EndpointState};
 
+use super::listen::Listen;
 use crate::streams::report;
 
 /// The argument that makes an engine process the daemon.
@@ -29,11 +30,11 @@ const START_POLL: Duration = Duration::from_millis(5);
 /// A client holds the startup lock while it runs this, and says so by its
 /// `handoff`. Without one, as when a user or a service manager runs it, this
 /// takes the lock itself.
-pub(crate) fn launch(handoff: &Handoff) -> i32 {
+pub(crate) fn launch(handoff: &Handoff, listen: Option<&Listen>) -> i32 {
     let started = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .and_then(|runtime| runtime.block_on(start(handoff)));
+        .and_then(|runtime| runtime.block_on(start(handoff, listen)));
     match started {
         Ok(()) => 0,
         Err(e) => {
@@ -43,13 +44,13 @@ pub(crate) fn launch(handoff: &Handoff) -> i32 {
     }
 }
 
-async fn start(handoff: &Handoff) -> io::Result<()> {
+async fn start(handoff: &Handoff, listen: Option<&Listen>) -> io::Result<()> {
     let endpoint = vlie::daemon::endpoint()?;
     if handoff.client_build_id.is_some() {
-        return start_locked(&endpoint).await;
+        return start_locked(&endpoint, listen).await;
     }
     vlie::daemon::while_locked(&endpoint, START_PATIENCE, async || {
-        start_locked(&endpoint).await
+        start_locked(&endpoint, listen).await
     })
     .await?
     .unwrap_or_else(|| {
@@ -60,14 +61,17 @@ async fn start(handoff: &Handoff) -> io::Result<()> {
     })
 }
 
-async fn start_locked(endpoint: &Endpoint) -> io::Result<()> {
+async fn start_locked(endpoint: &Endpoint, listen: Option<&Listen>) -> io::Result<()> {
     if endpoint.probe().await? == EndpointState::Live {
-        return Ok(());
+        return match listen {
+            Some(listen) if !listen.is_served_by(endpoint).await => Err(listen.taken()),
+            _ => Ok(()),
+        };
     }
     // The socket of a daemon that died (REQ-0771).
     endpoint.remove_stale().await?;
     endpoint.create_run_dir()?;
-    let mut daemon = spawn(endpoint)?;
+    let mut daemon = spawn(endpoint, listen)?;
     let deadline = Instant::now() + START_PATIENCE;
     while endpoint.probe().await? != EndpointState::Live {
         let failure = if let Some(status) = daemon.try_wait()? {
@@ -88,13 +92,14 @@ async fn start_locked(endpoint: &Endpoint) -> io::Result<()> {
 }
 
 /// Starts the process that serves, with no stream or directory of this one.
-fn spawn(endpoint: &Endpoint) -> io::Result<Child> {
+fn spawn(endpoint: &Endpoint, listen: Option<&Listen>) -> io::Result<Child> {
     // The relay must not inherit this process's streams either.
     #[cfg(windows)]
     vlie::handoff::console::withhold_streams();
     let mut command = Command::new(std::env::current_exe()?);
     command
         .arg(SERVE_ARG)
+        .args(listen.map(Listen::to_args).unwrap_or_default())
         // The daemon must not keep the client's directory from being removed
         // or unmounted.
         .current_dir(endpoint.run_dir())

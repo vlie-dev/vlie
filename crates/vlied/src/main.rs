@@ -32,6 +32,19 @@ use crate::streams::{emit, report};
 /// panics of its request handlers and keeps the protocol's exit codes.
 static EXIT_ON_PANIC: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Serves as the daemon, and returns the process's exit code.
+fn be_daemon(foreground: bool, verbose: bool, listen: Option<&daemon::Listen>) -> i32 {
+    vlie_common::memory::set_purge(allocator::purge);
+    let config = vlie_project::config::DaemonConfig::effective(|warning| {
+        report(format_args!("{warning}"));
+    });
+    let log_notice = logging::init_daemon(verbose, config.log_level);
+    if std::env::var_os("VLIE_PHASES").is_some() {
+        vlie_common::phase_spans::enable();
+    }
+    daemon::serve(&config, log_notice, foreground, listen)
+}
+
 fn main() {
     let (args, handoff) = match Invocation::of_this_process() {
         // Answered before anything else starts: `vlie` asks it of its
@@ -43,22 +56,14 @@ fn main() {
             });
         }
         Ok(Invocation::EditorProtocol) => std::process::exit(invocation::report_editor_protocol()),
-        Ok(Invocation::Background(handoff)) => std::process::exit(daemon::launch(&handoff)),
-        Ok(mode @ (Invocation::Serve | Invocation::Foreground { .. })) => {
-            vlie_common::memory::set_purge(allocator::purge);
-            let verbose = matches!(mode, Invocation::Foreground { verbose: true });
-            let config = vlie_project::config::DaemonConfig::effective(|warning| {
-                report(format_args!("{warning}"));
-            });
-            let log_notice = logging::init_daemon(verbose, config.log_level);
-            if std::env::var_os("VLIE_PHASES").is_some() {
-                vlie_common::phase_spans::enable();
-            }
-            std::process::exit(daemon::serve(
-                &config,
-                log_notice,
-                matches!(mode, Invocation::Foreground { .. }),
-            ));
+        Ok(Invocation::Background(handoff, listen)) => {
+            std::process::exit(daemon::launch(&handoff, listen.as_ref()))
+        }
+        Ok(Invocation::Serve(listen)) => {
+            std::process::exit(be_daemon(false, false, listen.as_ref()))
+        }
+        Ok(Invocation::Foreground { verbose, listen }) => {
+            std::process::exit(be_daemon(true, verbose, listen.as_ref()))
         }
         Ok(Invocation::LogRelay(path)) => std::process::exit(daemon::relay(&path)),
         Ok(Invocation::Oneshot(args, handoff)) => (args, handoff),

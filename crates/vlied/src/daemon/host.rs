@@ -69,6 +69,8 @@ pub(super) fn needs_worker_for_sync(root: &Path) -> bool {
 
 /// What the daemon's process was started as.
 pub(super) struct DaemonHost {
+    /// The `--listen` address, as it prints.
+    pub(super) listens_at: Option<String>,
     pub(super) scheduler: vlie_common::scheduler::Scheduler,
     pub(super) stopping: tokio::sync::watch::Sender<bool>,
     /// Set once the system has warned of memory pressure.
@@ -95,7 +97,11 @@ impl DaemonHost {
             engine: std::env::current_exe()
                 .ok()
                 .and_then(|path| EngineFile::read(&path)),
-            environment: std::env::vars_os().collect(),
+            // A call never carries the token, so the daemon's own mustn't
+            // keep it from matching.
+            environment: std::env::vars_os()
+                .filter(|(name, _)| name != vlie::daemon::TOKEN_VAR)
+                .collect(),
             umask: vlie::daemon::umask(),
         };
         let scheduler = vlie_lsp::priority::scheduler(vlie_analysis::Jobs::auto())?;
@@ -111,6 +117,31 @@ impl DaemonHost {
             launch,
             log_notice,
             log: None,
+            listens_at: None,
+        })
+    }
+
+    /// `call` as this daemon runs one that came to its `--listen` address. The
+    /// client's engine, environment and umask mean nothing here, so it gets
+    /// the daemon's, in the client's working directory.
+    pub(super) fn localize(&self, call: Call) -> Result<Call, String> {
+        let directory = Path::new(&call.directory);
+        if !directory.is_absolute() || !directory.is_dir() {
+            return Err(format!(
+                "the working directory {} doesn't exist where the daemon runs",
+                directory.display()
+            ));
+        }
+        let engine = self.launch.engine.as_ref();
+        let engine = engine.ok_or("the daemon can't find its own engine")?;
+        let environment = self.launch.environment.iter();
+        Ok(Call {
+            engine: engine.path.clone().into_os_string(),
+            environment: environment
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
+            umask: self.launch.umask,
+            ..call
         })
     }
 
@@ -348,6 +379,9 @@ impl DaemonHost {
                 self.scheduler.purge_workers();
                 vlie_common::memory::purge();
                 ControlReply::Done
+            }
+            Control::Serves(address) => {
+                ControlReply::Serves(self.listens_at.as_ref() == Some(&address))
             }
             Control::Stop => {
                 self.stopping.send_replace(true);
@@ -794,6 +828,30 @@ mod tests {
         });
         assert!(!check(&slots[0], dirs[0].path()));
         assert!(check(&slots[0], dirs[0].path()));
+    }
+
+    /// REQ-6222: a call from an address runs as the daemon's own, where its
+    /// directory exists.
+    #[test]
+    fn a_call_from_an_address_takes_the_daemons_launch() {
+        let host = DaemonHost::of_this_process(None).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let call = |directory: &Path| Call {
+            engine: OsString::new(),
+            args: vec!["check".into()],
+            directory: directory.into(),
+            environment: Vec::new(),
+            umask: None,
+            stdout_terminal: false,
+            one_stream: false,
+        };
+        let local = host.localize(call(directory.path())).unwrap();
+        assert!(!local.engine.is_empty());
+        assert_eq!(local.umask, vlie::daemon::umask());
+        assert!(!local.environment.is_empty());
+        assert_eq!(local.args, ["check"]);
+        let absent = host.localize(call(&directory.path().join("absent")));
+        assert!(absent.unwrap_err().contains("doesn't exist"));
     }
 
     /// REQ-0768: a call whose engine, environment or umask differs isn't

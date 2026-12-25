@@ -22,6 +22,8 @@ pub(crate) struct Address {
 }
 
 impl LocalAddress for Address {
+    type Stream = UnixStream;
+
     fn new(name: &str) -> io::Result<Self> {
         let uid = geteuid().as_raw();
         let (parent, directory) = platform_directory(uid);
@@ -113,14 +115,7 @@ impl Address {
         let parent = parent.canonicalize()?;
         let run_dir = parent.join(directory);
         let path = run_dir.join(format!("vlied-{build}.sock"));
-        // Reserve the trailing NUL in sockaddr_un::sun_path on both systems.
-        let capacity = if cfg!(target_os = "macos") { 104 } else { 108 };
-        if path.as_os_str().len() >= capacity {
-            return Err(io::Error::new(
-                ErrorKind::InvalidInput,
-                format!("{} is too long for a socket", path.display()),
-            ));
-        }
+        check_length(&path)?;
         validate_ancestors(&parent, uid)?;
         Ok(Self { path, run_dir, uid })
     }
@@ -139,6 +134,57 @@ impl Address {
             "IPC directory must be user-owned with mode 0700",
         ))
     }
+}
+
+/// Whether a socket path leaves room for the trailing NUL in `sockaddr_un::sun_path`.
+fn check_length(path: &Path) -> io::Result<()> {
+    let capacity = if cfg!(target_os = "macos") { 104 } else { 108 };
+    if path.as_os_str().len() < capacity {
+        return Ok(());
+    }
+    Err(io::Error::new(
+        ErrorKind::InvalidInput,
+        format!("{} is too long for a socket", path.display()),
+    ))
+}
+
+/// Listen on a socket a user named, for the same user only. A socket of this user that no
+/// process listens on is replaced; any other file is left alone.
+pub(crate) async fn listen_at_path(path: &Path) -> io::Result<Listener> {
+    check_length(path)?;
+    let uid = geteuid().as_raw();
+    if let Err(error) = UnixStream::connect(path).await
+        && error.kind() == ErrorKind::ConnectionRefused
+        && fs::symlink_metadata(path)
+            .is_ok_and(|found| found.file_type().is_socket() && found.uid() == uid)
+    {
+        fs::remove_file(path)?;
+    }
+    let socket = UnixListener::bind(path)?;
+    // The peer check admits this user alone; the mode says so to everyone else.
+    fs::set_permissions(path, fs::Permissions::from_mode(0o600))?;
+    Ok(Listener {
+        socket,
+        identity: identity(path)?,
+        path: path.to_owned(),
+        uid,
+    })
+}
+
+/// Connect to a socket a user named, and check that this user serves it.
+pub(crate) async fn connect_to_path(path: &Path) -> Result<UnixStream, Error> {
+    check_length(path)?;
+    let stream = UnixStream::connect(path).await?;
+    verify_uid(&stream, geteuid().as_raw()).map_err(Error::Peer)?;
+    Ok(stream)
+}
+
+pub(crate) fn listen_at_pipe(_pipe: &str) -> io::Result<Listener> {
+    Err(super::foreign("npipe://"))
+}
+
+pub(crate) async fn connect_to_pipe(_pipe: &str) -> Result<UnixStream, Error> {
+    Err(super::foreign("npipe://").into())
 }
 
 /// Where the user's run directory is, and its name there. Environment variables such as
@@ -187,6 +233,8 @@ pub(crate) struct Listener {
 }
 
 impl LocalListener for Listener {
+    type Stream = UnixStream;
+
     async fn accept(&self) -> Result<Stream, Error> {
         let (stream, _) = self.socket.accept().await?;
         verify_uid(&stream, self.uid).map_err(Error::Peer)?;

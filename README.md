@@ -222,6 +222,35 @@ reserves workers for interactive editor queries while batch checks and
 background indexing run. A check's `--jobs` setting caps its share of
 that pool.
 
+A `vlie` in a container or devcontainer can use a `vlied` on the host or
+in a sidecar. Start the daemon with an address, and give the client the
+same address:
+
+```sh
+# Where the daemon runs:
+vlie daemon start --listen tcp://0.0.0.0:7450 --token-file ~/.vlie-token
+
+# In the container:
+export VLIE_DAEMON_ADDRESS=tcp://host.docker.internal:7450
+export VLIE_DAEMON_TOKEN="$(cat /run/secrets/vlie-token)"
+vlie check
+```
+
+An address is `unix:///path/vlied.sock` (also a socket bind-mounted into
+the container, used by the same user), `npipe://\\.\pipe\name`, or
+`tcp://host:port`. It can also be `address` in the `[daemon]` table of
+`config.toml`; `VLIE_DAEMON_ADDRESS`, or its alias `VLIE_DAEMON_ADDR`,
+overrides the file, and `--daemon-addr` overrides both. With an address
+set, `vlie` never starts a daemon or runs a command itself: a daemon it
+can't reach is an error. The two may be different Vlie builds that share
+a protocol version.
+
+The workspace must have the same path on both sides. The daemon runs the
+command with its own environment and toolchains. TCP needs a token and
+is not encrypted, so keep it on the loopback or a container network. The
+daemon leaves after its idle time like any other; raise
+`VLIE_DAEMON_IDLE_SECS` to keep it.
+
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it
 and run the verification with the signer named in the notes

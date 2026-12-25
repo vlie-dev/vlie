@@ -22,6 +22,7 @@ states:
     REQ-0771,
     REQ-0773,
     REQ-0792,
+    REQ-6222,
     REQ-8265,
   ]
 ---
@@ -30,21 +31,23 @@ states:
 
 ## Status
 
-| Field         | Value                                                                                                                                                                                                                                                                      |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                          |
-| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), and `vlie-config` (user configuration) |
+| Field         | Value                                                                                                                                                                                                                                                                                                             |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented for `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                                                                 |
+| Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project` (`user_config.rs`) |
 
 ## Scope
 
 The daemon is one `vlied` process per user and build. It runs the calls
-of every `vlie` client of that user and build. This specification covers
-explicit and automatic startup, explicit and idle shutdown, the lock
-that orders the two, the memory budget and exit under memory pressure,
-how commands and language server sessions pass through it, and the local
-channel beneath. The commands themselves and the client's other duties
-are in [SPC-0750](SPC-0750-cli-command-surface.md). The language server
-is in [SPC-0260](SPC-0260-lsp-server.md).
+of every `vlie` client of that user and build, and, when it listens at
+an address, those of clients of other builds and containers. This
+specification covers explicit and automatic startup, explicit and idle
+shutdown, the lock that orders the two, the memory budget and exit under
+memory pressure, how commands and language server sessions pass through
+it, the addresses it listens on, and the channel beneath. The commands
+themselves and the client's other duties are in
+[SPC-0750](SPC-0750-cli-command-surface.md). The language server is in
+[SPC-0260](SPC-0260-lsp-server.md).
 
 The daemon indexes workspace slots by canonical workspace root. Each
 slot holds a retained command session, the shared workspace actor for
@@ -68,11 +71,13 @@ command then runs as `vlied --oneshot` and starts no daemon
 - `--no-daemon`, before or after the subcommand.
 - Effective `[daemon] enabled = false` (including the environment
   override and the `VLIE_NO_DAEMON` alias).
-- An effective daemon address, the empty string included. It names a
-  daemon elsewhere, so `vlie` starts no local one.
 
-When the daemon can't be reached or started, or can't start the call,
-`vlie` prints
+An address, from `--daemon-addr`, `VLIE_DAEMON_ADDRESS`,
+`VLIE_DAEMON_ADDR` or the user configuration, sends these commands to
+the daemon that listens there instead, as "Addresses" below says.
+
+Without an address, when the local daemon can't be reached or started,
+or can't start the call, `vlie` prints
 `vlie: running without the daemon, which is unavailable: <reason>` on
 stderr and runs the command as `vlied --oneshot`. `--quiet` drops the
 line. It does this only while nothing of the call has run and none of
@@ -98,11 +103,12 @@ builds reachable.
 
 ## Starting
 
-Before forwarding a command or starting a daemon, `vlie` checks the
-`build_id` of the `vlied` beside it, as for any command (`REQ-0768`).
-The daemon may run that file for the call, so a daemon that already runs
-doesn't stand in for the check. A broken installation is reported as
-without the daemon.
+Before forwarding a command to the local daemon or starting one, `vlie`
+checks the `build_id` of the `vlied` beside it, as for any command
+(`REQ-0768`). The daemon may run that file for the call, so a daemon
+that already runs doesn't stand in for the check. A broken installation
+is reported as without the daemon. A command sent to an address has no
+such check.
 
 `vlie` connects to the endpoint of its build. An endpoint is unserved
 when it is absent, when its socket is stale, or when the daemon closes
@@ -202,6 +208,54 @@ The filter does not apply to records of the target
 A record never holds a panic's message, and the log holds no source
 text. The message of a panic goes to the client of the session alone.
 
+## Addresses
+
+`vlied --background` and `vlied --foreground` take `--listen <addr>`,
+with `--token-file <path>` for its token.
+`vlie daemon start --listen <addr>` passes both to the engine. The
+daemon serves that address and its local endpoint, so the host's own
+commands and remote ones share one daemon and its sessions. The idle
+time counts clients of both.
+
+An address has one of three forms:
+
+- `unix:///path/vlied.sock`, a Unix domain socket, on Linux and macOS.
+  The daemon creates it with mode `0600` and replaces a socket of its
+  user that no process listens on, never another file. It works through
+  a socket bind-mounted into a container.
+- `npipe://\\.\pipe\name`, a named pipe, on Windows.
+- `tcp://host:port`, with an IPv6 host in brackets.
+
+A daemon of the build that already runs without the address doesn't take
+it on: the start fails and says to run `vlie daemon stop` first. When
+that daemon itself listens at the address with the same token, the start
+succeeds. The engine asks it over its local endpoint, because another
+daemon may answer the address.
+
+A client with an address set, by `--daemon-addr`, else by
+`VLIE_DAEMON_ADDRESS`, else by its alias `VLIE_DAEMON_ADDR`, else by
+`[daemon] address` of the user configuration (SPC-0770), never starts a
+daemon. It runs the command itself only when `--no-daemon` or
+`[daemon] enabled = false` (or `VLIE_NO_DAEMON`) opts out;
+`--daemon-addr` conflicts with `--no-daemon`. A value that is no
+address, the empty string included, and a daemon that can't be reached
+or doesn't start the call, are errors that name the address, with exit
+code `2`, or `1` for `lsp`. The client needs no engine beside it.
+
+Over `unix://` and `npipe://` each side checks that its peer is the same
+user. A TCP listener needs a bearer token, from `--token-file` or else
+`VLIE_DAEMON_TOKEN`, without surrounding white space; `vlied` binds no
+TCP address without one. The client sends the token from the same
+sources. A connection whose first frame doesn't carry it is closed
+without an answer. TCP is not encrypted.
+
+A call that arrives at an address may come from another file system, so
+it runs with the daemon's own engine, environment, and umask. The client
+sends no environment, and reports its standard output as no terminal
+when it sets `NO_COLOR`. The client's working directory must exist at
+the same path for the daemon, or the call doesn't start. Administration
+requests are refused there.
+
 ## Idle exit
 
 The daemon exits once no client has been connected for the idle time
@@ -298,10 +352,12 @@ served.
 One connection carries one call. The client sends a request whose method
 is `command`, `lsp`, or `lsp-reconnect` and whose payload
 (`vlie::daemon::Call`) holds the path of the engine beside the client,
-the arguments after the program name, the working directory, the whole
-environment, the umask on Unix, whether standard output is a terminal,
-and whether standard output and standard error are the same file.
-Arguments, paths, and variables needn't be Unicode.
+the arguments after the program name, the working directory, the
+environment without `VLIE_DAEMON_TOKEN`, the umask on Unix, whether
+standard output is a terminal, and whether standard output and standard
+error are the same file. Arguments, paths, and variables needn't be
+Unicode. A string that is Unicode travels as text, which either kind of
+platform reads; one that isn't keeps its platform's bytes or code units.
 
 - **Output.** The daemon sends standard output and standard error as
   stream chunks of at most 64 KiB and the client writes each as it
@@ -468,8 +524,11 @@ a drain and logs actual reconnect attempts to stderr. It exits `1` after
 three failed reconnects within a rolling minute. A reconnect fails if
 replay fails or the replacement connection is lost within one minute of
 completing replay. A replacement that stays live for a full minute ends
-the recovery. Exhaustion reports the daemon's log path. The replacement
-daemon counts admitted reconnect calls in its status and logs them.
+the recovery. This recovery is the local daemon's alone: a session with
+a daemon at an address ends when that connection does, because the
+client starts no daemon. Exhaustion reports the daemon's log path. The
+replacement daemon counts admitted reconnect calls in its status and
+logs them.
 
 The daemon serves the session itself with `vlie_lsp::serve_scoped`: a
 connection-local protocol state on the daemon's shared transport
@@ -608,7 +667,7 @@ says so on standard error and exits `0`.
 
 ## Local transport
 
-A local address identifies one user and build. Its names hold
+A local endpoint identifies one user and build. Its names hold
 `<digest>`, the 128-bit XXH3 hash of the build ID in lowercase
 hexadecimal, so the length and characters of an ID never reach a path,
 and names stay distinct on case-insensitive systems. The handshake
@@ -655,23 +714,36 @@ Removing a stale socket is a separate step, which its caller takes under
 the startup lock. Closing a listener removes its socket only while the
 path still leads to it.
 
-## Local wire protocol
+## Wire protocol
 
 Each frame is a four-byte unsigned big-endian payload length followed by
-one postcard value. Payloads are limited to 8 MiB. The decoder rejects
-trailing payload bytes.
+one postcard value. Payloads are limited to 8 MiB, and to 4 KiB before a
+listener has admitted the peer. The decoder rejects trailing payload
+bytes.
 
-The first client frame is `Hello { build_id, ipc_protocol_version }`.
-The current IPC protocol version is 1. It is independent of the editor
-protocol in the LSP `initialize` response (SPC-0260). The server returns
-`Accept` for a matching build ID and protocol version, or
-`Refuse(Build)` or `Refuse(Protocol)` and closes. The transport compares
-the build ID and protocol version during the handshake. The caller owns
-launch-option compatibility. The client has five seconds to connect and
-finish the handshake, and the server gives each accepted connection five
-seconds to finish its handshake. A peer that closes the connection
-before the handshake ends is reported apart from an invalid frame. The
-listener returns a peer-verified connection before the handshake so the
+The first client frame is
+`Hello { build_id, versions: { min, max }, token }`, with an empty token
+except over TCP. The server answers `Accept(version)` with the highest
+version both ranges hold, or `Refuse(Build)` or
+`Refuse(Protocol { min, max })` with its own range, and closes. A
+refusal for the protocol is reported with both ranges. A client drops a
+connection accepted at a version outside its own range. The layouts of
+these two frames are the same at every version. The local endpoint
+requires an equal build ID; an address doesn't compare it. This build
+speaks version 2 only. `ipc_protocol_version` versions the channel
+between `vlie` and `vlied`. It is independent of the editor protocol in
+the LSP `initialize` response (SPC-0260).
+
+Every change of a message type takes a new version.
+`tests/it/ipc_protocol.rs` reads the types that travel out of the
+sources and fails when they differ from those recorded for the current
+version.
+
+The caller owns launch-option compatibility. The client has five seconds
+to connect and finish the handshake, and the server gives each accepted
+connection five seconds to finish its handshake. A peer that closes the
+connection before the handshake ends is reported apart from an invalid
+frame. The listener returns a connection before the handshake so the
 caller can process concurrent clients. It reports credential rejection
 separately from listener failure. Application messages are available
 once the handshake succeeds.

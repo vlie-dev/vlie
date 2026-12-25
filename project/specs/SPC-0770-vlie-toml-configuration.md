@@ -79,18 +79,19 @@ settings. Empty numeric variables leave the file value in force. An
 invalid environment value warns and retains the file value or default,
 including a non-Unicode value of either address variable. An unreadable
 or malformed user file warns and supplies defaults. A configured address
-suppresses local daemon startup. An explicit log level selects the
-daemon's filter; otherwise the standard `VLIE_LOG`, `RUST_LOG`, and
-daemon default filter apply. The daemon reads startup settings when it
-starts. Doctor reports the effective configuration, including unset
-automatic settings and the resolved tracing filter in its log_level
-finding. Workspace `.vlie.toml` files ignore `[daemon]` entirely, even
-if its values have incorrect types, and check, fmt, doctor, and the
-language server report a warning (`REQ-3316`). The language server
-shares the notice across root configuration loading, per-document
-formatting and import layout lookup, once per configuration file while
-the table is present. Reading the file without the table or observing
-its removal clears the notice.
+suppresses local daemon startup: the client sends its commands there,
+and `--daemon-addr` overrides it (`REQ-6222`, `SPC-0755`). An explicit
+log level selects the daemon's filter; otherwise the standard
+`VLIE_LOG`, `RUST_LOG`, and daemon default filter apply. The daemon
+reads startup settings when it starts. Doctor reports the effective
+configuration, including unset automatic settings and the resolved
+tracing filter in its log_level finding. Workspace `.vlie.toml` files
+ignore `[daemon]` entirely, even if its values have incorrect types, and
+check, fmt, doctor, and the language server report a warning
+(`REQ-3316`). The language server shares the notice across root
+configuration loading, per-document formatting and import layout lookup,
+once per configuration file while the table is present. Reading the file
+without the table or observing its removal clears the notice.
 
 ## Boundary
 

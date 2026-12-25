@@ -12,10 +12,12 @@ mod relay;
 use std::ffi::OsString;
 use std::io::Write as _;
 use std::path::Path;
+use std::sync::LazyLock;
 
 use vlie::cli::{Cli, Commands};
-use vlie::daemon::{Call, Method};
+use vlie::daemon::{self, Call, Method};
 use vlie::terminal::TerminalState;
+use vlie_ipc::Address;
 
 use self::connect::Unavailable;
 use self::relay::End;
@@ -39,8 +41,7 @@ impl Forwarding {
     /// without one: the caller opted out, or it does too little to need one.
     pub(crate) fn of(cli: &Cli) -> Option<Self> {
         let forwarding = Self::of_command(cli.command.as_ref()?)?;
-        let config = daemon_config();
-        if cli.no_daemon || config.enabled == Some(false) || config.address.is_some() {
+        if cli.no_daemon || daemon_config().enabled == Some(false) {
             return None;
         }
         Some(forwarding)
@@ -96,8 +97,94 @@ impl Forwarding {
     }
 }
 
-fn daemon_config() -> vlie_config::DaemonConfig {
-    vlie_config::DaemonConfig::effective(|warning| report(&warning))
+/// What the user file and the environment say about the daemon, read once so
+/// that a warning about them is printed once.
+fn daemon_config() -> &'static vlie_config::DaemonConfig {
+    static CONFIG: LazyLock<vlie_config::DaemonConfig> =
+        LazyLock::new(|| vlie_config::DaemonConfig::effective(|warning| report(&warning)));
+    &CONFIG
+}
+
+/// The daemon `flag`, the environment or else the user configuration names, in
+/// place of the local one. Set to anything, even nothing, it says that no
+/// daemon is to be started here.
+pub(crate) fn address(flag: Option<&str>) -> Option<String> {
+    flag.map(str::to_owned)
+        .or_else(|| daemon_config().address.clone())
+}
+
+/// Runs the command line `args`, without the program name, in the daemon at
+/// `address`. Nothing is started here, and the command runs nowhere else.
+pub(crate) fn run_at(
+    address: &str,
+    token_file: Option<&Path>,
+    args: &[OsString],
+    forwarding: Forwarding,
+    terminal: TerminalState,
+) -> i32 {
+    match at_address(address, token_file, args, forwarding, terminal) {
+        Ok(code) => code,
+        Err(message) => {
+            report(&message);
+            forwarding.failed()
+        }
+    }
+}
+
+fn at_address(
+    address: &str,
+    token_file: Option<&Path>,
+    args: &[OsString],
+    forwarding: Forwarding,
+    terminal: TerminalState,
+) -> Result<i32, String> {
+    let address: Address = address
+        .parse()
+        .map_err(|e: vlie_ipc::InvalidAddress| format!("vlie: {e}"))?;
+    let unreachable = |e: String| format!("vlie: cannot connect to the daemon at {address}: {e}");
+    let token = vlie::daemon::token(token_file).map_err(|e| unreachable(e.to_string()))?;
+    let directory = std::env::current_dir().map_err(|e| unreachable(e.to_string()))?;
+    let call = call_at(args, directory.into_os_string(), terminal);
+    let runtime = runtime().map_err(|e| unreachable(e.to_string()))?;
+    let end = runtime.block_on(async {
+        let channel = vlie_ipc::connect_at(&address, vlie::BUILD_ID, token.as_ref()).await?;
+        let lost = format!(" at {address}");
+        Ok(relay::relay(channel, &call, forwarding, &lost).await)
+    });
+    runtime.shutdown_background();
+    let end = end.map_err(|e: vlie_ipc::Error| {
+        unreachable(match e {
+            vlie_ipc::Error::Closed => format!("{e}; is the token right?"),
+            vlie_ipc::Error::NoToken => {
+                format!("{e} in {} or --token-file", vlie::daemon::TOKEN_VAR)
+            }
+            e => e.to_string(),
+        })
+    })?;
+    match end {
+        End::Exited(code) => Ok(code),
+        #[cfg(unix)]
+        End::Signaled(signal) => Ok(die(signal)),
+        End::Failed(message) => Err(message),
+        End::Unstarted(reason) => Err(format!(
+            "vlie: the daemon at {address} didn't start the command: {reason}"
+        )),
+    }
+}
+
+/// The call a daemon at an address gets: nothing of this process but what
+/// means the same there.
+fn call_at(args: &[OsString], directory: OsString, terminal: TerminalState) -> Call {
+    Call {
+        engine: OsString::new(),
+        args: args.to_vec(),
+        directory,
+        environment: Vec::new(),
+        umask: None,
+        // The daemon doesn't see this process's `NO_COLOR`.
+        stdout_terminal: terminal.stdout_tty && !terminal.no_color,
+        one_stream: outputs_are_one_file(),
+    }
 }
 
 /// Runs the command line `args`, without the program name, in the daemon,
@@ -112,7 +199,7 @@ pub(crate) fn run(
     quiet: bool,
 ) -> Option<i32> {
     // Read before the runtime or any other thread exists.
-    let umask = vlie::daemon::umask();
+    let umask = daemon::umask();
     // A broken installation or a missing working directory is reported by the
     // run without a daemon, which meets the same failure. A running daemon says
     // nothing about the engine beside this client, which it may have to start
@@ -123,7 +210,9 @@ pub(crate) fn run(
         engine: engine.clone().into_os_string(),
         args: args.to_vec(),
         directory: std::env::current_dir().ok()?.into_os_string(),
-        environment: std::env::vars_os().collect(),
+        environment: std::env::vars_os()
+            .filter(|(name, _)| name != vlie::daemon::TOKEN_VAR)
+            .collect(),
         umask,
         stdout_terminal: terminal.stdout_tty,
         one_stream: outputs_are_one_file(),
@@ -147,17 +236,20 @@ pub(crate) fn run(
     }
 }
 
-fn through_daemon(engine: &Path, call: &Call, forwarding: Forwarding) -> Result<End, Unavailable> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
+fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(Unavailable::from)?;
+}
+
+fn through_daemon(engine: &Path, call: &Call, forwarding: Forwarding) -> Result<End, Unavailable> {
+    let runtime = runtime()?;
     let end = runtime.block_on(async {
         let channel = connect::connect(engine).await?;
         Ok(if forwarding.method.is_lsp() {
             relay::relay_lsp(channel, engine, call, forwarding).await
         } else {
-            relay::relay(channel, call, forwarding).await
+            relay::relay(channel, call, forwarding, &relay::daemon_log_hint()).await
         })
     });
     runtime.shutdown_background();
@@ -202,8 +294,8 @@ fn outputs_are_one_file() -> bool {
 }
 
 /// Inspect the current build's daemon without starting one.
-pub(crate) fn daemon_state() -> &'static str {
-    if daemon_config().address.is_some() {
+pub(crate) fn daemon_state(flag: Option<&str>) -> &'static str {
+    if address(flag).is_some() {
         return "remote";
     }
     let Ok(endpoint) = vlie::daemon::endpoint() else {
@@ -262,6 +354,26 @@ mod tests {
             &["vlie", "lsp", "--settings-schema"],
         ] {
             assert_eq!(forwarding(args), None, "{args:?}");
+        }
+    }
+
+    /// REQ-6222: a daemon elsewhere gets no environment, and `NO_COLOR`
+    /// turns the terminal off.
+    #[test]
+    fn a_call_to_an_address_carries_no_environment() {
+        for (stdout_tty, no_color, terminal) in [
+            (true, false, true),
+            (true, true, false),
+            (false, false, false),
+        ] {
+            let state = TerminalState {
+                stdout_tty,
+                no_color,
+            };
+            let call = call_at(&["check".into()], "/project".into(), state);
+            assert_eq!(call.stdout_terminal, terminal, "{stdout_tty} {no_color}");
+            assert!(call.environment.is_empty() && call.engine.is_empty());
+            assert_eq!(call.umask, None);
         }
     }
 }

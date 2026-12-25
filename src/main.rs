@@ -36,10 +36,14 @@ fn run(args: &[OsString]) -> i32 {
         Err(code) => return code,
     };
     let command_line = args.get(1..).unwrap_or_default();
-    if let Some(forwarding) = Forwarding::of(&cli)
-        && let Some(code) = client::run(command_line, forwarding, terminal, cli.quiet)
-    {
-        return code;
+    if let Some(forwarding) = Forwarding::of(&cli) {
+        if let Some(address) = &client::address(cli.daemon_addr.as_deref()) {
+            let token_file = cli.token_file.as_deref();
+            return client::run_at(address, token_file, command_line, forwarding, terminal);
+        }
+        if let Some(code) = client::run(command_line, forwarding, terminal, cli.quiet) {
+            return code;
+        }
     }
     if matches!(cli.command, None | Some(Commands::Version { .. })) {
         init_local_log(cli.verbose);
@@ -53,14 +57,16 @@ fn run(args: &[OsString]) -> i32 {
                 vlie::cli::print_version(
                     true,
                     engine::editor_protocol().as_ref(),
-                    client::daemon_state(),
+                    client::daemon_state(cli.daemon_addr.as_deref()),
                 );
             } else {
                 vlie::cli::print_version(false, None, "unknown");
             }
         }
         Some(Commands::Daemon { command }) => {
-            return client::manage(command, cli.format, cli.verbose);
+            let token_file = cli.token_file.as_deref();
+            let elsewhere = client::address(cli.daemon_addr.as_deref()).is_some();
+            return client::manage(command, cli.format, elsewhere, token_file, cli.verbose);
         }
         Some(command) => {
             let watch = matches!(command, Commands::Check { watch: true, .. });

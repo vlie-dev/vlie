@@ -9,26 +9,65 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio_util::codec::{Framed, LengthDelimitedCodec};
 
-use crate::{Error, IPC_PROTOCOL_VERSION, sys};
+use crate::{Error, Stream as Io, Token};
 
 /// Bound per-frame buffering while allowing large messages and chunks of stdio.
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
-#[derive(Serialize, Deserialize)]
-pub(crate) struct Hello<'a> {
-    pub(crate) build_id: &'a str,
-    pub(crate) ipc_protocol_version: u32,
+/// The most a peer may make the listener buffer before it is admitted.
+const MAX_HELLO: usize = 4 * 1024;
+
+/// An inclusive range of IPC protocol versions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VersionRange {
+    /// The oldest version.
+    pub min: u32,
+    /// The newest version.
+    pub max: u32,
 }
 
+impl VersionRange {
+    fn contains(self, version: u32) -> bool {
+        (self.min..=self.max).contains(&version)
+    }
+
+    /// The highest version both ranges hold.
+    fn common(self, other: Self) -> Option<u32> {
+        let highest = self.max.min(other.max);
+        (highest >= self.min.max(other.min)).then_some(highest)
+    }
+}
+
+impl std::fmt::Display for VersionRange {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}..{}", self.min, self.max)
+    }
+}
+
+/// The first frame of a connection. Its layout, and that of [`Handshake`], never changes, because
+/// peers read them before they have agreed on a version.
 #[derive(Serialize, Deserialize)]
-struct OwnedHello {
+pub(crate) struct Hello {
     build_id: String,
-    ipc_protocol_version: u32,
+    versions: VersionRange,
+    /// Empty where the transport authenticates the peer.
+    token: String,
+}
+
+impl Hello {
+    pub(crate) fn new(build_id: &str, versions: VersionRange, token: &str) -> Self {
+        Self {
+            build_id: build_id.to_owned(),
+            versions,
+            token: token.to_owned(),
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) enum Handshake {
-    Accept,
+    /// Admitted, at this version.
+    Accept(u32),
     Refuse(Refusal),
 }
 
@@ -37,8 +76,15 @@ pub(crate) enum Handshake {
 pub enum Refusal {
     /// The client supplied a different build ID.
     Build,
-    /// The client supplied a different IPC protocol version.
-    Protocol,
+    /// No version is common; these are the ones the daemon speaks.
+    Protocol(VersionRange),
+}
+
+/// What a listener asks of a [`Hello`].
+pub(crate) struct Expected<'a> {
+    pub(crate) build_id: Option<&'a str>,
+    pub(crate) token: Option<&'a Token>,
+    pub(crate) versions: VersionRange,
 }
 
 /// The direction or destination of a bridged byte stream.
@@ -101,33 +147,67 @@ pub enum Message {
     },
 }
 
-type Frames = Framed<sys::Stream, LengthDelimitedCodec>;
+type Frames = Framed<Box<dyn Io>, LengthDelimitedCodec>;
 
-/// An authenticated, build-matched local channel.
-pub struct Channel(Frames);
+/// An admitted channel.
+pub struct Channel(Frames, u32);
 
 impl Channel {
-    pub(crate) async fn connect(stream: sys::Stream, hello: &Hello<'_>) -> Result<Self, Error> {
+    pub(crate) async fn connect(stream: Box<dyn Io>, hello: &Hello) -> Result<Self, Error> {
         let mut frames = framed(stream);
         send(&mut frames, hello).await?;
         match receive(&mut frames).await? {
-            Some(Handshake::Accept) => Ok(Self(frames)),
+            Some(Handshake::Accept(version)) if hello.versions.contains(version) => {
+                Ok(Self(frames, version))
+            }
+            Some(Handshake::Accept(accepted)) => Err(Error::Unoffered {
+                accepted,
+                offered: hello.versions,
+            }),
+            Some(Handshake::Refuse(Refusal::Protocol(daemon))) => Err(Error::Incompatible {
+                client: hello.versions,
+                daemon,
+            }),
             Some(Handshake::Refuse(reason)) => Err(Error::Refused(reason)),
             None => Err(Error::Closed),
         }
     }
 
-    pub(crate) async fn accept(stream: sys::Stream, build_id: &str) -> Result<Self, Error> {
+    pub(crate) async fn accept(
+        stream: Box<dyn Io>,
+        expected: &Expected<'_>,
+    ) -> Result<Self, Error> {
         let mut frames = framed(stream);
-        let hello: OwnedHello = receive(&mut frames).await?.ok_or(Error::Closed)?;
-        if hello.build_id != build_id {
-            return refuse(&mut frames, Refusal::Build).await;
+        frames.codec_mut().set_max_frame_length(MAX_HELLO);
+        let hello: Hello = receive(&mut frames).await?.ok_or(Error::Closed)?;
+        // A peer without the token learns nothing, not even that a daemon listens.
+        if expected
+            .token
+            .is_some_and(|token| !token.matches(&hello.token))
+        {
+            return Err(Error::Unauthenticated);
         }
-        if hello.ipc_protocol_version != IPC_PROTOCOL_VERSION {
-            return refuse(&mut frames, Refusal::Protocol).await;
+        frames.codec_mut().set_max_frame_length(MAX_FRAME);
+        if expected.build_id.is_some_and(|id| id != hello.build_id) {
+            send(&mut frames, &Handshake::Refuse(Refusal::Build)).await?;
+            return Err(Error::Refused(Refusal::Build));
         }
-        send(&mut frames, &Handshake::Accept).await?;
-        Ok(Self(frames))
+        let Some(version) = expected.versions.common(hello.versions) else {
+            let refusal = Refusal::Protocol(expected.versions);
+            send(&mut frames, &Handshake::Refuse(refusal)).await?;
+            return Err(Error::Incompatible {
+                client: hello.versions,
+                daemon: expected.versions,
+            });
+        };
+        send(&mut frames, &Handshake::Accept(version)).await?;
+        Ok(Self(frames, version))
+    }
+
+    /// The protocol version both sides agreed on.
+    #[must_use]
+    pub fn version(&self) -> u32 {
+        self.1
     }
 
     /// Write a message. If interrupted, the frame may already have been queued or sent.
@@ -183,11 +263,6 @@ impl Receiver {
     }
 }
 
-async fn refuse(frames: &mut Frames, reason: Refusal) -> Result<Channel, Error> {
-    send(frames, &Handshake::Refuse(reason)).await?;
-    Err(Error::Refused(reason))
-}
-
 pub(crate) fn framed<T: AsyncRead + AsyncWrite>(stream: T) -> Framed<T, LengthDelimitedCodec> {
     LengthDelimitedCodec::builder()
         .max_frame_length(MAX_FRAME)
@@ -224,6 +299,20 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
     use super::*;
+
+    #[test]
+    fn version_ranges_share_their_highest_common_version() {
+        let range = |min, max| VersionRange { min, max };
+        for (a, b, common) in [
+            (range(2, 2), range(2, 2), Some(2)),
+            (range(2, 4), range(3, 9), Some(4)),
+            (range(3, 9), range(2, 4), Some(4)),
+            (range(2, 3), range(4, 5), None),
+            (range(4, 5), range(2, 3), None),
+        ] {
+            assert_eq!(a.common(b), common, "{a} and {b}");
+        }
+    }
 
     #[tokio::test]
     async fn cancellation_has_a_big_endian_length_prefix() {

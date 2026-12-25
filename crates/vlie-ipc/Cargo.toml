@@ -15,6 +15,7 @@ bytes = "1"
 futures-util = { version = "0.3", features = ["sink"] }
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
+subtle = "2"
 thiserror = "2"
 tokio = { version = "1.54", features = ["net", "time"] }
 tokio-util = { version = "0.7", features = ["codec"] }
