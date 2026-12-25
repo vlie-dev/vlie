@@ -124,9 +124,27 @@ fn relieve(state: &mut ServerState) {
     if !link.relief_pending() || crate::idle::busy(state) {
         return;
     }
-    crate::idle::flush(state);
+    let flush = |state: &mut ServerState| {
+        crate::idle::flush(state);
+        vlie_salsa::memo_usage(&mut state.workspace.db).bytes
+    };
+    let bytes = if let Some((scheduler, _)) = vlie_common::scheduler::Scheduler::current() {
+        let (pool, _) = scheduler.background();
+        let Ok(permit) = pool.try_acquire_owned() else {
+            // The host will ask again while its budget is exceeded.
+            return;
+        };
+        let bytes = scheduler.install(vlie_common::scheduler::Lane::Background, || {
+            let _permit = permit;
+            flush(state)
+        });
+        vlie_common::memory::purge();
+        scheduler.purge_workers();
+        bytes
+    } else {
+        flush(state)
+    };
     link.relieved();
-    let bytes = vlie_salsa::memo_usage(&mut state.workspace.db).bytes;
     state.publish_memo_bytes(bytes);
 }
 
@@ -167,6 +185,28 @@ mod tests {
         link.budget_held();
         link.request_relief();
         assert_eq!(woken.load(Ordering::Relaxed), 2);
+    }
+
+    #[tokio::test]
+    async fn host_relief_waits_for_background_admission() {
+        use vlie_common::scheduler::{Lane, Scheduler};
+
+        let scheduler = Scheduler::new(2, 1).unwrap();
+        let _entered = scheduler.enter(Lane::Interactive);
+        let permit = scheduler.background().0.try_acquire_owned().unwrap();
+        let mut state = ServerState::for_test();
+        let link = Arc::<HostLink>::default();
+        state.join_host(Arc::clone(&link));
+        link.request_relief();
+
+        relieve(&mut state);
+        assert!(link.relief_pending());
+        assert!(link.memo_bytes().is_none());
+
+        drop(permit);
+        relieve(&mut state);
+        assert!(!link.relief_pending());
+        assert!(link.memo_bytes().is_some());
     }
 
     #[tokio::test]

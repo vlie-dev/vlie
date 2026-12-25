@@ -38,7 +38,15 @@ thread_local! {
     static STDOUT: RefCell<Option<io::PipeWriter>> = const { RefCell::new(None) };
 }
 
-/// Redirect stdout for the lifetime of the daemon's dedicated call thread.
-pub(crate) fn set_stdout(writer: io::PipeWriter) {
-    STDOUT.with_borrow_mut(|slot| *slot = Some(writer));
+/// Redirect stdout while the shared worker serves this call.
+pub(crate) fn set_stdout(writer: io::PipeWriter) -> StdoutScope {
+    StdoutScope(STDOUT.replace(Some(writer)))
+}
+
+pub(crate) struct StdoutScope(Option<io::PipeWriter>);
+
+impl Drop for StdoutScope {
+    fn drop(&mut self) {
+        STDOUT.set(self.0.take());
+    }
 }

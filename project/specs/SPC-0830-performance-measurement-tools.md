@@ -540,7 +540,9 @@ arm of `run` in `crates/vlied/src/main.rs`):
   `stub_decode` only at `jobs <= 1`, matching the two-clock printer in
   `crates/vlied/src/main.rs`.
 - Followed by `analysis: <N> job(s) (<source>)` where `<source>` is
-  `--jobs`, `VLIE_JOBS`, `[analysis] jobs`, or `auto-detected`.
+  `--jobs`, `VLIE_JOBS`, `[analysis] jobs`, or `auto-detected`. The
+  value reported for a daemon call is its resolved jobs ceiling. The
+  shared scheduler may admit fewer workers for a pass (`SPC-0755`).
 
 #### `VLIE_PHASES=1`
 

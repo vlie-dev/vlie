@@ -11,6 +11,9 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Batch and background saturation leaves an interactive worker free. | concurrency or cancellation | REQ-1300 | `scheduler::tests::saturated_lanes_leave_an_interactive_worker` |
+//! | Every session shares the fixed workers and batch permits. | concurrency or cancellation | REQ-6222 | `scheduler::tests::sessions_share_fixed_workers_and_batch_admission` |
+//! | The end of a session cancels its detached tasks on a shared runtime. | concurrency or cancellation | REQ-9959 | `context::tests::ending_a_session_cancels_only_its_detached_tasks` |
 //! | Every compiler-input header line is part of a verdict's hash | pure algorithm | REQ-9425 | `verdict::tests::the_source_hash_covers_the_compiler_input_header_lines` |
 //! | Editing a compiler input changes the hash, and editing an origin does not | pure algorithm | REQ-9425 | `verdict::tests::editing_a_compiler_input_line_changes_the_source_hash` |
 //! | Work handed to another thread keeps the context it was handed over in | concurrency or cancellation | REQ-9956 | `context::tests::carried_work_runs_in_the_context_it_was_handed_over_in` |
@@ -40,6 +43,7 @@ mod language;
 pub mod memory;
 mod path;
 pub mod phase_spans;
+pub mod scheduler;
 mod syntax_kind;
 pub mod testing;
 mod undecodable;

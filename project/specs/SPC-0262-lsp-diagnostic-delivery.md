@@ -2,7 +2,7 @@
 id: SPC-0262
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-9827,
@@ -83,7 +83,8 @@ flowchart LR
   `VLIE_JOBS`, project `[analysis] jobs`, then automatic detection, and
   treats that count as a maximum: a batch runs as many of those workers
   as the background budget has permits free when it starts, beyond two
-  it leaves for other background requests, and serially when that is
+  it leaves for other background requests. All editor sessions in a
+  daemon share that budget, and each batch runs serially when that is
   fewer than two (`SPC-0260`). `Schedule::PriorityFirst` places the most
   recently opened, edited or saved document's views before other open
   views. Push publishes, closed-file ticks and workspace pulls run the

@@ -11,6 +11,7 @@ description = "Semantic validator and the file-level all_diagnostics aggregator 
 workspace = true
 
 [dependencies]
+tokio = { version = "1", features = ["sync"] }
 vlie-common = { path = "../vlie-common" }
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }

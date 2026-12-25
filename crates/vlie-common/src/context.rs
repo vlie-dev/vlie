@@ -65,6 +65,63 @@ pub fn carry<R>(work: impl FnOnce() -> R) -> impl FnOnce() -> R {
     }
 }
 
+thread_local! {
+    static TASKS: RefCell<Option<tokio::sync::watch::Receiver<()>>> = const { RefCell::new(None) };
+}
+
+/// Restores the previous session task lifetime when a writer turn ends.
+pub struct TaskScope(Option<tokio::sync::watch::Receiver<()>>);
+
+/// Carry the session's task lifetime to its serialized workspace writer.
+pub fn carry_tasks() -> impl FnOnce() -> TaskScope {
+    let tasks = TASKS.with_borrow(Clone::clone);
+    move || TaskScope(TASKS.replace(tasks))
+}
+
+impl Drop for TaskScope {
+    fn drop(&mut self) {
+        TASKS.set(self.0.take());
+    }
+}
+
+/// Bind detached tasks to the lifetime of a session, even when it uses a
+/// runtime shared with other sessions.
+pub async fn scope_tasks<T>(future: impl Future<Output = T>) -> T {
+    let (end, tasks) = tokio::sync::watch::channel(());
+    let mut future = std::pin::pin!(future);
+    let result = std::future::poll_fn(|cx| {
+        let _scope = TaskScope(TASKS.replace(Some(tasks.clone())));
+        future.as_mut().poll(cx)
+    })
+    .await;
+    drop(end);
+    result
+}
+
+/// Spawn a session task, restoring its caller's context on each poll and
+/// cancelling it when the session ends on a shared runtime.
+pub fn spawn(future: impl Future<Output = ()> + Send + 'static) -> tokio::task::JoinHandle<()> {
+    let context = current();
+    let tasks = TASKS.with_borrow(Clone::clone);
+    tokio::spawn(async move {
+        let mut future = std::pin::pin!(future);
+        let scoped = std::future::poll_fn(|cx| {
+            let _entered = enter(context.clone());
+            let _scope = TaskScope(TASKS.replace(tasks.clone()));
+            future.as_mut().poll(cx)
+        });
+        if let Some(mut end) = tasks.clone() {
+            tokio::select! {
+                biased;
+                _ = end.changed() => {},
+                () = scoped => {},
+            }
+        } else {
+            scoped.await;
+        }
+    })
+}
+
 fn enter(context: Option<Context>) -> Entered {
     Entered(CURRENT.replace(context))
 }
@@ -115,6 +172,33 @@ mod tests {
 
     fn here() -> Option<u32> {
         current()?.get::<u32>().map(|value| *value)
+    }
+
+    #[tokio::test]
+    async fn ending_a_session_cancels_only_its_detached_tasks() {
+        let other = spawn(std::future::pending());
+        let mut task = None;
+        scope_tasks(async {
+            let (started, waiting) = tokio::sync::oneshot::channel();
+            task = Some({
+                let _entered = Context::new(Arc::new(9_u32)).enter();
+                spawn(async move {
+                    assert_eq!(here(), Some(9));
+                    started.send(()).unwrap();
+                    std::future::pending::<()>().await;
+                })
+            });
+            waiting.await.unwrap();
+        })
+        .await;
+        let task = task.unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!other.is_finished());
+        assert_eq!(here(), None);
+        other.abort();
     }
 
     #[test]

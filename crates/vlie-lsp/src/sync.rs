@@ -240,7 +240,7 @@ fn start_sync(state: &mut ServerState, root: PathBuf) {
 
 fn show_failure(state: &ServerState, root: PathBuf, notice: u64, message: String) {
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         let answer = client
             .request::<ShowMessageRequest>(ShowMessageRequestParams {
                 kind: MessageType::Error,
@@ -378,7 +378,7 @@ pub(crate) fn register(router: &mut Router<ServerState>) {
         );
         let failed_root = root.clone();
         let failed_progress = progress.clone();
-        crate::executor::spawn_disk_job(
+        crate::executor::spawn_external_job(
             state,
             "project sync",
             move || {

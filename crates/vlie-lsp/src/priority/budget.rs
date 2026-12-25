@@ -51,7 +51,20 @@ impl Budget {
     /// background work leaves interactive requests half the snapshots the
     /// guard tolerates.
     pub(super) fn for_jobs(jobs: vlie_analysis::Jobs) -> Self {
-        Budget::new(jobs.threads().saturating_sub(1).min(BACKGROUND_SNAPSHOTS))
+        Budget::new(Self::slots_for_jobs(jobs))
+    }
+
+    /// The shared worker limit derived from the snapshot guard.
+    pub(super) fn slots_for_jobs(jobs: vlie_analysis::Jobs) -> usize {
+        jobs.threads()
+            .saturating_sub(1)
+            .clamp(1, BACKGROUND_SNAPSHOTS)
+    }
+
+    /// Use the scheduler's shared background budget across server states.
+    pub(super) fn shared(scheduler: &vlie_common::scheduler::Scheduler) -> Self {
+        let (pool, slots) = scheduler.background();
+        Self { pool, slots }
     }
 
     /// The semaphore the permits come from.
@@ -69,20 +82,19 @@ impl Budget {
         self.slots.saturating_sub(self.pool.available_permits())
     }
 
-    /// Up to `wanted` workers for a diagnostics batch whose coordinator
+    /// Up to `wanted` jobs for a diagnostics batch whose coordinator
     /// runs on a permit of its own, one permit each, taken without waiting,
     /// because a batch that waited for permits while holding one could wait
     /// on another batch doing the same. The batch leaves
     /// [`REQUEST_RESERVE`] permits free for the background requests and
     /// jobs that start while it runs, and a request or job already waiting
     /// has the semaphore's queue, which permits a batch returns go to
-    /// first. Fewer than two workers run the batch serially on its
-    /// coordinator, as one worker beside the coordinator would add a
-    /// handle and no parallelism.
+    /// first. The coordinator participates, with one additional worker
+    /// for each acquired permit.
     pub(crate) fn workers(&self, wanted: usize) -> Workers {
         let mut permits: Option<OwnedSemaphorePermit> = None;
         let mut held = 0;
-        while held < wanted {
+        while held < wanted.saturating_sub(1) {
             let Ok(permit) = self.pool.clone().try_acquire_owned() else {
                 break;
             };
@@ -98,9 +110,6 @@ impl Budget {
                 None => permits = Some(permit),
             }
             held += 1;
-        }
-        if held < 2 {
-            return Workers::serial();
         }
         Workers { permits }
     }
@@ -123,7 +132,7 @@ impl Workers {
         vlie_analysis::Jobs::pool(
             self.permits
                 .as_ref()
-                .map_or(0, OwnedSemaphorePermit::num_permits),
+                .map_or(1, |permits| 1 + permits.num_permits()),
         )
     }
 }
@@ -147,14 +156,14 @@ mod tests {
 
     /// REQ-1300, REQ-8796, REQ-9882: a batch beside its coordinator's
     /// permit runs a worker on each permit free but the two it leaves for
-    /// requests, never waits for one, runs serially rather than on a
-    /// single worker, and gives its permits back when it ends.
+    /// requests, never waits for one, and gives its permits back when
+    /// it ends. The coordinator also participates.
     #[test]
     fn a_batch_runs_only_the_workers_the_budget_has_free() {
         let budget = Budget::new(8);
         let coordinator = budget.pool().try_acquire_owned().unwrap();
         let batch = budget.workers(16);
-        assert_eq!(batch.jobs(), vlie_analysis::Jobs::pool(5));
+        assert_eq!(batch.jobs(), vlie_analysis::Jobs::pool(6));
         assert_eq!(budget.taken(), 6, "two permits stay free for requests");
         assert_eq!(
             budget.workers(16).jobs(),
@@ -179,23 +188,22 @@ mod tests {
             .collect();
         assert_eq!(
             budget.workers(16).jobs(),
-            vlie_analysis::Jobs::Serial,
-            "one permit past the reserve adds a handle and no parallelism"
+            vlie_analysis::Jobs::pool(2),
+            "one permit past the reserve allows two jobs"
         );
-        assert_eq!(budget.taken(), 5, "the lone permit went back");
+        assert_eq!(budget.taken(), 5, "the additional permit went back");
         drop((others, coordinator));
         assert_eq!(budget.taken(), 0);
     }
 
-    /// REQ-1300: a budget of four permits keeps two for requests and has
-    /// only one left for a worker, so its batches run serially, and five
-    /// permits give two workers.
+    /// REQ-1300: the coordinator and each extra worker fit inside the
+    /// budget while two permits stay available for requests.
     #[test]
-    fn a_small_budget_runs_its_batches_serially() {
+    fn a_small_budget_reserves_two_request_permits() {
         for (slots, jobs) in [
             (3, vlie_analysis::Jobs::Serial),
-            (4, vlie_analysis::Jobs::Serial),
-            (5, vlie_analysis::Jobs::pool(2)),
+            (4, vlie_analysis::Jobs::pool(2)),
+            (5, vlie_analysis::Jobs::pool(3)),
         ] {
             let budget = Budget::new(slots);
             let coordinator = budget.pool().try_acquire_owned().unwrap();

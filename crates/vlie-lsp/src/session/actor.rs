@@ -14,6 +14,7 @@ use std::task::{Context, Poll};
 use async_lsp::{AnyEvent, AnyNotification, AnyRequest, ErrorCode, LspService, ResponseError};
 use parking_lot::Mutex;
 use tower::Service;
+use vlie_common::scheduler::{Lane, Scheduler};
 
 use super::SessionError;
 use crate::router::Router;
@@ -31,6 +32,7 @@ struct BufferSnapshot {
 pub struct WorkspaceActor {
     turns: mpsc::Sender<Turn>,
     host: Option<Arc<crate::HostLink>>,
+    scheduler: Option<Scheduler>,
     buffers: Arc<Mutex<Option<BufferSnapshot>>>,
 }
 
@@ -76,6 +78,7 @@ impl WorkspaceActor {
         Ok(Arc::new(Self {
             turns,
             host,
+            scheduler: Scheduler::current().map(|(scheduler, _)| scheduler),
             buffers: Arc::default(),
         }))
     }
@@ -112,9 +115,19 @@ impl WorkspaceActor {
         let runtime = tokio::runtime::Handle::try_current().ok();
         let context = vlie_common::context::current();
         let background = crate::priority::carry_background();
+        // Connection teardown can arrive outside the transport's polling
+        // scope. Its writer still uses the same process analysis pool.
+        let scheduler = Scheduler::current().or_else(|| {
+            self.scheduler
+                .clone()
+                .map(|scheduler| (scheduler, Lane::Interactive))
+        });
+        let tasks = vlie_common::context::carry_tasks();
         self.turns
             .send(Box::new(move |workspace| {
                 let _background = background();
+                let _scheduler = scheduler.map(|(scheduler, lane)| scheduler.enter(lane));
+                let _tasks = tasks();
                 let _runtime = runtime.as_ref().map(tokio::runtime::Handle::enter);
                 let _context = context.map(|context| context.enter());
                 let mut router = router.lock();

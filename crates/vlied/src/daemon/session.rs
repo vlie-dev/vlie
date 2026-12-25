@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! An in-process call with its outcome and cancellation handle. A language
-//! server session has a state, a thread and a runtime of its own.
+//! server session has a state and main-loop thread of its own, sharing the daemon runtime.
 
 use std::io::{self, Write as _};
 use std::panic::AssertUnwindSafe;
@@ -29,6 +29,8 @@ pub(super) enum Stop {
     Lsp(oneshot::Sender<()>),
     /// Signal a finite workspace call.
     Check(std::sync::Arc<vlied::CallCancellation>),
+    /// Interrupt a script and its workspace analysis.
+    Script(std::sync::Arc<std::sync::atomic::AtomicBool>),
 }
 
 impl Session {
@@ -37,6 +39,7 @@ impl Session {
     pub(super) fn start(
         log_notice: Option<&str>,
         roots: super::host::LspRoots,
+        scheduler: vlie_common::scheduler::Scheduler,
     ) -> io::Result<Running> {
         let (input, session_input) = tokio::io::duplex(CHUNK);
         let (session_output, output) = tokio::io::duplex(CHUNK);
@@ -46,6 +49,7 @@ impl Session {
         let log_notice = log_notice.map(str::to_owned);
         let (stop, stopped) = oneshot::channel();
         let (ended, outcome) = oneshot::channel();
+        let runtime = tokio::runtime::Handle::current();
         std::thread::Builder::new()
             .name("vlie-session".to_owned())
             // The main loop parses each edit here (REQ-9889).
@@ -59,6 +63,7 @@ impl Session {
                     log_notice.as_deref(),
                     stopped,
                     &roots,
+                    (&scheduler, &runtime),
                 );
                 // The connection may be gone, and the session with it.
                 drop(ended.send(outcome));
@@ -86,6 +91,9 @@ impl Session {
         match self.stop.take() {
             Some(Stop::Lsp(sender)) => drop(sender),
             Some(Stop::Check(cancellation)) => cancellation.cancel(),
+            Some(Stop::Script(cancelled)) => {
+                cancelled.store(true, std::sync::atomic::Ordering::Release);
+            }
             None => {}
         }
     }
@@ -99,7 +107,9 @@ fn run(
     log_notice: Option<&str>,
     stopped: oneshot::Receiver<()>,
     roots: &super::host::LspRoots,
+    execution: (&vlie_common::scheduler::Scheduler, &tokio::runtime::Handle),
 ) -> Outcome {
+    let (scheduler, runtime) = execution;
     let entered = scope.context().enter();
     let mut stderr = vlie_lsp::logging::Stderr;
     // The environment is the client's own too, so its mistakes are for it to
@@ -115,6 +125,8 @@ fn run(
             input,
             output,
             scope,
+            scheduler,
+            runtime,
             async {
                 drop(stopped.await);
             },

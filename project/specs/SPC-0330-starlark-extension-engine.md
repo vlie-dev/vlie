@@ -269,6 +269,12 @@ manifests and duplicate IDs are returned as `RefusedExtension`s, which
 `vlie check` prints as warnings on stderr and `vlie lsp` logs
 (`REQ-1459`).
 
+Daemon script calls whose launch permits in-process execution use the
+shared scheduler (`SPC-0755`). Script exploration without a semantic
+workspace runs in the interactive lane. Evaluation requiring workspace
+loading and analysis takes a batch permit; the script's diagnostics
+workers use available batch capacity within its configured jobs.
+
 The daemon's session checks per-user trust each call, rebuilds when it
 changes, and applies the same validation and skipped-extension reporting
 before each warm request. `set_extension_host` replaces the host and its

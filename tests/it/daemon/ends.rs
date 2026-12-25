@@ -415,6 +415,103 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
     );
 }
 
+/// A queued semantic eval releases its batch wait, and an active eval
+/// observes its own stop flag while another command continues to answer.
+#[test]
+fn an_interrupt_ends_running_and_queued_daemon_scripts() {
+    use std::time::{Duration, Instant};
+    let (home, root) = (Home::new(), project());
+    std::fs::write(
+        root.path().join(".vlie.toml"),
+        "[starlark]\nscript_ticks = 1000000000\nscript_deadline_seconds = 600\n",
+    )
+    .unwrap();
+    let mut check = home
+        .vlie()
+        .args([
+            "check",
+            "--no-sync",
+            "--jobs",
+            "0",
+            "--session-probe",
+            "saturate",
+        ])
+        .arg(root.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut ready = Vec::new();
+    let stderr = check.stderr.as_mut().unwrap();
+    while !ready.ends_with(b"session batch saturated\n") {
+        let mut byte = [0];
+        assert_eq!(stderr.read(&mut byte).unwrap(), 1, "check ended: {ready:?}");
+        ready.push(byte[0]);
+    }
+
+    let mut queued = interruptible(&mut home.vlie())
+        .args([
+            "eval",
+            "workspace.diagnostics().items",
+            "--no-sync",
+            "--root",
+        ])
+        .arg(root.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    eventually("the queued script reached the daemon", || {
+        home.answered() == 2
+    });
+    eventually("the semantic script waits for batch admission", || {
+        home.log()
+            .contains("semantic script waiting for batch admission")
+    });
+    assert!(queued.try_wait().unwrap().is_none());
+    let started = Instant::now();
+    interrupt(queued.id());
+    eventually("queued script ended", || {
+        queued.try_wait().unwrap().is_some()
+    });
+    assert_interrupted(queued.wait().unwrap(), "queued script");
+    assert!(started.elapsed() < Duration::from_secs(3));
+    assert!(check.try_wait().unwrap().is_none());
+    std::fs::write(root.path().join(".vlie-probe-release"), "").unwrap();
+    eventually("saturated check ended", || {
+        check.try_wait().unwrap().is_some()
+    });
+
+    let code = "def run():\n    workspace.files()\n    for _ in range(1000000000):\n        workspace.diagnostics()\nrun()";
+    let mut running = interruptible(&mut home.vlie())
+        .args(["eval", code, "--no-sync", "--root"])
+        .arg(root.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    eventually("semantic script admitted", || {
+        home.log().contains("semantic script admitted")
+    });
+    assert!(running.try_wait().unwrap().is_none());
+    let started = Instant::now();
+    interrupt(running.id());
+    eventually("running script ended", || {
+        running.try_wait().unwrap().is_some()
+    });
+    assert_interrupted(running.wait().unwrap(), "running script");
+    assert!(started.elapsed() < Duration::from_secs(3));
+    let next = home
+        .vlie()
+        .args(["eval", "40 + 2", "--no-sync", "--root"])
+        .arg(root.path())
+        .output()
+        .unwrap();
+    assert!(next.status.success(), "{next:?}");
+    assert_eq!(next.stdout, b"42\n");
+    home.only_daemon();
+}
+
 #[test]
 fn daemon_management_stops_open_watch() {
     let home = Home::new();

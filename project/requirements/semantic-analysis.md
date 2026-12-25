@@ -444,10 +444,11 @@ A parallel analysis API MUST NOT require its database type to be `Sync`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-analysis/tests/jobs_invariance.rs,
-  crates/vlie-testsuite/tests/layers.rs]
+  crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-analysis/src/driver/pool.rs]
 
 When any unit in a batch is cancelled, the analysis driver MUST abandon
 the whole batch and return a cancellation error to its caller.
@@ -1737,7 +1738,7 @@ them.
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-corpus/tests/cli.rs, tests/it/smoke.rs,
   tests/it/logging.rs, tests/it/lsp_process.rs,
-  crates/vlied/src/main.rs]
+  crates/vlied/src/main.rs, tests/it/daemon/parity.rs]
 
 Every thread that runs analysis, in `vlie check` and in the LSP server
 alike, MUST be created with a stack size set in MiB by the process's

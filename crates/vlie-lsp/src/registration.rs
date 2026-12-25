@@ -458,7 +458,7 @@ pub fn level_reached(state: &mut ServerState) {
         return;
     }
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         if let Err(e) = client
             .request::<RegistrationRequest>(RegistrationParams { registrations })
             .await

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: lsp-server
-revised: 2026-12-23
+revised: 2026-12-25
 ---
 
 # LSP Server requirements
@@ -47,17 +47,19 @@ LSP server MUST drop the request future and answer
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: evaluation
 - tests: [crates/vlie-lsp/src/priority.rs,
   crates/vlie-lsp/src/priority/budget.rs,
   crates/vlie-lsp/src/concurrency.rs,
   crates/vlie-lsp/src/delivery/batch.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
-  crates/vlie-lsp/tests/it/session/middleware.rs]
+  crates/vlie-lsp/tests/it/session/middleware.rs,
+  crates/vlie-common/src/scheduler.rs,
+  tests/it/lsp_process/scheduling.rs]
 
 Completion, hover, and go-to-definition requests MUST NOT wait behind
-indexing or diagnostic pushes.
+indexing or diagnostic pushes, or batch work in another daemon session.
 
 ## REQ-1301
 
@@ -1714,9 +1716,10 @@ the workspace loads.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/driver.rs,
+  crates/vlie-analysis/src/driver/pool.rs,
   crates/vlie-analysis/src/lib.rs, crates/vlie-lsp/src/diagnostics.rs]
 
 The LSP server MUST return the same result for the same request on the

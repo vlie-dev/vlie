@@ -15,6 +15,7 @@ use std::time::{Instant, SystemTime};
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use vlie::daemon::{Call, Control, ControlReply, SessionInfo, SessionKind, Status};
+use vlie_common::scheduler::Lane;
 use vlie_lsp::HostLink;
 use vlied::WorkspaceSession;
 
@@ -53,8 +54,22 @@ impl CanonicalRoot {
 /// A language server's root snapshot, owned by its server state.
 pub(super) type LspRoots = Arc<vlie_lsp::session::SessionEndpoint>;
 
+/// A trusted automatic sync that can invoke build tools needs a process
+/// group of its own for cancellation.
+pub(super) fn needs_worker_for_sync(root: &Path) -> bool {
+    if !vlie_project::is_workspace_trusted(root) {
+        return false;
+    }
+    let model = vlie_project::sync::inspect_model(root);
+    matches!(
+        model.freshness,
+        Some(vlie_project::sync::Freshness::Stale { .. })
+    ) || (matches!(model.model, Ok(None)) && vlie_project::detect_project(root).is_some())
+}
+
 /// What the daemon's process was started as.
 pub(super) struct DaemonHost {
+    pub(super) scheduler: vlie_common::scheduler::Scheduler,
     pub(super) stopping: tokio::sync::watch::Sender<bool>,
     /// Set once the system has warned of memory pressure.
     pub(super) pressed: tokio::sync::watch::Sender<bool>,
@@ -75,8 +90,17 @@ pub(super) struct DaemonHost {
 impl DaemonHost {
     /// Reads this process's own state. Call it before another thread starts,
     /// as [`vlie::daemon::umask`] asks.
-    pub(super) fn of_this_process(log_notice: Option<String>) -> Self {
-        Self {
+    pub(super) fn of_this_process(log_notice: Option<String>) -> std::io::Result<Self> {
+        let launch = Launch {
+            engine: std::env::current_exe()
+                .ok()
+                .and_then(|path| EngineFile::read(&path)),
+            environment: std::env::vars_os().collect(),
+            umask: vlie::daemon::umask(),
+        };
+        let scheduler = vlie_lsp::priority::scheduler(vlie_analysis::Jobs::auto())?;
+        Ok(Self {
+            scheduler,
             stopping: tokio::sync::watch::channel(false).0,
             pressed: tokio::sync::watch::channel(false).0,
             clients: AtomicUsize::new(0),
@@ -84,16 +108,10 @@ impl DaemonHost {
             started: Instant::now(),
             workspaces: Arc::default(),
             lsp: Arc::default(),
-            launch: Launch {
-                engine: std::env::current_exe()
-                    .ok()
-                    .and_then(|path| EngineFile::read(&path)),
-                environment: std::env::vars_os().collect(),
-                umask: vlie::daemon::umask(),
-            },
+            launch,
             log_notice,
             log: None,
-        }
+        })
     }
 
     /// Whether this process does for `call` what the engine beside its client
@@ -255,20 +273,22 @@ impl DaemonHost {
     }
 
     /// Execute an authenticated local administration request.
-    pub(super) fn control(&self, request: Control) -> ControlReply {
+    pub(super) async fn control(self: &Arc<Self>, request: Control) -> ControlReply {
         match request {
-            Control::Status => ControlReply::Status(Status {
-                pid: std::process::id(),
-                uptime_secs: self.started.elapsed().as_secs(),
-                rss_bytes: vlie_common::memory::current_rss(),
-                stub_memo_size: vlie_stubs::stub_memo_size(),
-                sessions: self.sessions(),
-                connected_clients: self.clients.load(Ordering::Relaxed),
-                log: self.log.as_ref().map(|log| log.clone().into_os_string()),
-                reconnects: self.reconnects.load(Ordering::Relaxed),
+            Control::Status => tokio::task::block_in_place(|| {
+                ControlReply::Status(Status {
+                    pid: std::process::id(),
+                    uptime_secs: self.started.elapsed().as_secs(),
+                    rss_bytes: vlie_common::memory::current_rss(),
+                    stub_memo_size: vlie_stubs::stub_memo_size(),
+                    sessions: self.sessions(),
+                    connected_clients: self.clients.load(Ordering::Relaxed),
+                    log: self.log.as_ref().map(|log| log.clone().into_os_string()),
+                    reconnects: self.reconnects.load(Ordering::Relaxed),
+                })
             }),
-            Control::List => ControlReply::List(self.sessions()),
-            Control::BufferPaths { process, root } => {
+            Control::List => tokio::task::block_in_place(|| ControlReply::List(self.sessions())),
+            Control::BufferPaths { process, root } => tokio::task::block_in_place(|| {
                 if process != std::process::id() {
                     return ControlReply::Error("worker belongs to another daemon".into());
                 }
@@ -287,7 +307,7 @@ impl DaemonHost {
                             .collect()
                     });
                 ControlReply::BufferPaths(paths)
-            }
+            }),
             Control::Evict(path) => {
                 let path = PathBuf::from(path);
                 if !path.is_absolute() {
@@ -302,19 +322,30 @@ impl DaemonHost {
                 };
                 let slot = self.workspaces.lock().get(&root).cloned();
                 if let Some(slot) = slot {
-                    let mut session = slot.session.lock();
-                    *session = WorkspaceSession::retained();
-                    *slot.metrics.lock() = SessionMetrics::default();
-                    let mut workspaces = self.workspaces.lock();
-                    if slot.editor().is_none()
-                        && Arc::strong_count(&slot) == 2
-                        && workspaces
-                            .get(&root)
-                            .is_some_and(|current| Arc::ptr_eq(current, &slot))
+                    let root_guard = slot.admission.clone().lock_owned().await;
+                    let host = self.clone();
+                    if self
+                        .maintenance(move || {
+                            let _root = root_guard;
+                            *slot.session.lock() = WorkspaceSession::retained();
+                            *slot.metrics.lock() = SessionMetrics::default();
+                            let mut workspaces = host.workspaces.lock();
+                            if slot.editor().is_none()
+                                && Arc::strong_count(&slot) == 2
+                                && workspaces
+                                    .get(&root)
+                                    .is_some_and(|current| Arc::ptr_eq(current, &slot))
+                            {
+                                workspaces.remove(&root);
+                            }
+                        })
+                        .await
+                        .is_err()
                     {
-                        workspaces.remove(&root);
+                        return ControlReply::Error("maintenance failed".into());
                     }
                 }
+                self.scheduler.purge_workers();
                 vlie_common::memory::purge();
                 ControlReply::Done
             }
@@ -325,13 +356,32 @@ impl DaemonHost {
             Control::Gc => {
                 let slots: Vec<_> = self.workspaces.lock().values().cloned().collect();
                 for slot in slots {
-                    let mut session = slot.session.lock();
-                    session.compact();
-                    slot.record(&mut session);
+                    // Waiting for a root consumes neither permit nor worker.
+                    let root_guard = slot.admission.clone().lock_owned().await;
+                    if self
+                        .maintenance(move || {
+                            let _root = root_guard;
+                            let mut session = slot.session.lock();
+                            session.compact();
+                            slot.record(&mut session);
+                        })
+                        .await
+                        .is_err()
+                    {
+                        return ControlReply::Error("maintenance failed".into());
+                    }
                 }
-                vlie_stubs::drain_stub_cache();
-                vlie_stubs::clear_stub_memo();
-                let errors = vlie_store::Store::compact_open_stores();
+                let Ok(errors) = self
+                    .maintenance(|| {
+                        vlie_stubs::drain_stub_cache();
+                        vlie_stubs::clear_stub_memo();
+                        vlie_store::Store::compact_open_stores()
+                    })
+                    .await
+                else {
+                    return ControlReply::Error("maintenance failed".into());
+                };
+                self.scheduler.purge_workers();
                 vlie_common::memory::purge();
                 if errors.is_empty() {
                     ControlReply::Done
@@ -346,6 +396,22 @@ impl DaemonHost {
                 }
             }
         }
+    }
+
+    async fn maintenance<T: Send + 'static>(
+        &self,
+        work: impl FnOnce() -> T + Send + 'static,
+    ) -> Result<T, ()> {
+        let (pool, _) = self.scheduler.background();
+        let permit = pool.acquire_owned().await.map_err(|_| ())?;
+        self.scheduler
+            .submit(Lane::Background, move || {
+                let _permit = permit;
+                work()
+            })
+            .await
+            .map_err(|_| ())?
+            .map_err(|_| ())
     }
 
     pub(super) fn log_notice(&self) -> Option<&str> {
@@ -370,6 +436,8 @@ pub(super) struct WorkspaceSlot {
     metrics: Mutex<SessionMetrics>,
     editors: Mutex<Vec<Weak<vlie_lsp::session::SessionEndpoint>>>,
     actor: Mutex<Weak<vlie_lsp::session::WorkspaceActor>>,
+    /// Wait for the previous call on this root before taking a lane permit.
+    pub(super) admission: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[derive(Copy, Clone)]
@@ -408,6 +476,7 @@ impl Default for WorkspaceSlot {
             metrics: Mutex::default(),
             editors: Mutex::default(),
             actor: Mutex::default(),
+            admission: Arc::default(),
         }
     }
 }
@@ -460,6 +529,7 @@ impl WorkspaceSlot {
 
     /// Do `work` on the session unless a call holds it.
     pub(super) fn try_with<T>(&self, work: impl FnOnce(&mut WorkspaceSession) -> T) -> Option<T> {
+        let _admitted = self.admission.try_lock().ok()?;
         self.session
             .try_lock()
             .map(|mut session| work(&mut session))
@@ -596,9 +666,83 @@ impl EngineFile {
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn maintenance_waiting_for_a_root_leaves_background_admission_free() {
+        use std::time::Duration;
+        let mut host = DaemonHost::of_this_process(None).unwrap();
+        host.scheduler = vlie_common::scheduler::Scheduler::new(2, 1).unwrap();
+        let host = Arc::new(host);
+        let busy = tempfile::tempdir().unwrap();
+        let other = tempfile::tempdir().unwrap();
+        std::fs::write(other.path().join("A.java"), "class A {}").unwrap();
+        for request in [
+            Control::Gc,
+            Control::Evict(busy.path().as_os_str().to_owned()),
+        ] {
+            let slot = host.workspace(CanonicalRoot::new(busy.path()).unwrap());
+            let held = slot.admission.lock().await;
+            let (entered, wait_entered) = std::sync::mpsc::channel();
+            let (release, wait_release) = std::sync::mpsc::channel::<()>();
+            let busy_slot = slot.clone();
+            let running = std::thread::spawn(move || {
+                let _workspace = busy_slot.session.lock();
+                entered.send(()).unwrap();
+                let _ = wait_release.recv();
+            });
+            wait_entered.recv_timeout(Duration::from_secs(5)).unwrap();
+            let maintenance = host.control(request);
+            tokio::pin!(maintenance);
+            // Poll the maintenance into its root wait before admitting an
+            // unrelated indexing job.
+            assert!(
+                std::future::poll_fn(|cx| std::task::Poll::Ready(maintenance.as_mut().poll(cx)))
+                    .await
+                    .is_pending()
+            );
+            let (background, _) = host.scheduler.background();
+            let permit = background
+                .try_acquire_owned()
+                .expect("waiting maintenance took the background permit");
+            let path = other.path().to_path_buf();
+            let indexed = host.scheduler.submit(Lane::Background, move || {
+                let _permit = permit;
+                let mut session = WorkspaceSession::retained();
+                session
+                    .check(
+                        vlied::CheckRequest {
+                            project_dir: &path,
+                            config_path: None,
+                            jobs_flag: Some(1),
+                            only: None,
+                            min_severity: None,
+                            reporting: vlied::CheckReporting {
+                                measure: vlied::Measure::default(),
+                                format: vlie::cli::OutputFormat::Text,
+                            },
+                        },
+                        |_| {},
+                    )
+                    .unwrap();
+                session.file_count()
+            });
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(10), indexed)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap(),
+                1
+            );
+            release.send(()).unwrap();
+            running.join().unwrap();
+            drop(held);
+            assert!(matches!(maintenance.await, ControlReply::Done));
+        }
+    }
+
     #[test]
     fn a_panicked_workspace_is_rebuilt_and_others_stay_warm() {
-        let host = DaemonHost::of_this_process(None);
+        let host = DaemonHost::of_this_process(None).unwrap();
         let dirs: Vec<_> = (0..3).map(|_| tempfile::tempdir().unwrap()).collect();
         let slots: Vec<_> = dirs
             .iter()

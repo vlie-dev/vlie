@@ -350,7 +350,7 @@ fn register_client_watchers(state: &ServerState, relative: bool) {
     };
     let registered = state.watchers_registered.clone();
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         // Held across both requests and the client's answers, so a later
         // registration waits for this one and replaces what it left.
         let mut registered = registered.lock().await;
@@ -701,7 +701,7 @@ fn start_trust_checks(state: &mut ServerState) {
         .or_else(vlie_common::user_config_dir);
     let installed = state.workspace.watch.extension_trust.clone();
     let generation = state.workspace.watch.generation;
-    state.workspace.watch.trust_check = Some(tokio::spawn(async move {
+    state.workspace.watch.trust_check = Some(vlie_common::context::spawn(async move {
         let mut ticks = tokio::time::interval(TRUST_CHECK_INTERVAL);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {

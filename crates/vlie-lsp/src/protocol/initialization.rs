@@ -9,7 +9,7 @@ use vlie_project::TrustPolicy;
 /// The validated options the server uses during initialization.
 #[derive(Default)]
 pub(crate) struct Options {
-    /// Requested analysis worker count.
+    /// Requested session analysis job limit.
     pub(crate) jobs: Option<usize>,
     /// Whether telemetry messages are enabled.
     pub(crate) telemetry: bool,

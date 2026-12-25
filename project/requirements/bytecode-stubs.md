@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: bytecode-stubs
-revised: 2026-12-23
+revised: 2026-12-25
 ---
 
 # Bytecode Stubs requirements
@@ -294,17 +294,19 @@ reached an archive; prefetch decides only whether a later lookup blocks.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-stubs/src/prefetch.rs,
   crates/vlie-workspace/src/bootstrap.rs,
   crates/vlie-lsp/src/server/tests.rs]
 
-Classpath prefetch MUST run on its own pool, separate from the analysis
-pool, capped at `min(4, jobs)` threads, so a run pinned to `--jobs 1`
-does not acquire four more threads. Canceling or dropping the prefetch
-MUST stop its workers from starting further archives, and replacing the
-prefetch MUST NOT add threads beyond that cap.
+Classpath prefetch MUST be capped at `min(4, jobs)` workers, so a run
+pinned to `--jobs 1` does not acquire four more workers. A session with
+a shared analysis scheduler MUST admit prefetch on its background lane.
+A standalone CLI check MUST use a separate bounded I/O pool. Canceling
+or dropping the prefetch MUST stop its workers from starting further
+archives, and replacing the prefetch MUST NOT add threads beyond that
+cap.
 
 ## REQ-3122
 
@@ -425,10 +427,12 @@ that depends on the same archive.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/driver.rs,
-  crates/vlie-analysis/src/driver/longest_first.rs]
+  crates/vlie-analysis/src/driver/longest_first.rs,
+  crates/vlie-analysis/src/driver/pool.rs,
+  crates/vlie-common/src/scheduler.rs]
 
 The number of CPU-bound analysis threads `vlie check` runs MUST NOT
 exceed the configured `jobs` value.

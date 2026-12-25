@@ -304,7 +304,7 @@ async fn a_publish_the_guard_sheds_runs_again_after_the_write() {
         panic!("the shed publish was refused");
     };
     assert!(matches!(run.await, Run::Done(ref text) if text == "class B {}"));
-    runtime.shutdown_background();
+    drop(runtime);
 }
 
 /// Run work that reruns as `reruns` allows and whose first run waits

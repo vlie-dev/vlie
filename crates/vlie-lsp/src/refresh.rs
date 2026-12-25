@@ -170,7 +170,7 @@ pub fn request(state: &mut ServerState, cause: Cause) {
     }
     state.refresh.scheduled = true;
     let client = state.client.clone();
-    tokio::spawn(async move {
+    vlie_common::context::spawn(async move {
         tokio::time::sleep(COALESCE).await;
         let _ = client.emit(RefreshDue);
     });
@@ -217,32 +217,32 @@ fn send(state: &mut ServerState) {
         let client = state.client.clone();
         match feature {
             Feature::Diagnostics if pull && negotiated.diagnostic_refresh => {
-                tokio::spawn(async move {
+                vlie_common::context::spawn(async move {
                     let _ = client.request::<DiagnosticRefreshRequest>(()).await;
                 });
             }
             Feature::SemanticTokens if negotiated.semantic_refresh => {
-                tokio::spawn(async move {
+                vlie_common::context::spawn(async move {
                     let _ = client.request::<SemanticTokensRefreshRequest>(()).await;
                 });
             }
             Feature::FoldingRanges if negotiated.folding_refresh => {
-                tokio::spawn(async move {
+                vlie_common::context::spawn(async move {
                     let _ = client.request::<FoldingRangeRefreshRequest>(()).await;
                 });
             }
             Feature::InlayHints if negotiated.inlay_hint_refresh => {
-                tokio::spawn(async move {
+                vlie_common::context::spawn(async move {
                     let _ = client.request::<InlayHintRefreshRequest>(()).await;
                 });
             }
             Feature::CodeLenses if negotiated.code_lens_refresh => {
-                tokio::spawn(async move {
+                vlie_common::context::spawn(async move {
                     let _ = client.request::<CodeLensRefreshRequest>(()).await;
                 });
             }
             Feature::InlineValues if negotiated.inline_value_refresh => {
-                tokio::spawn(async move {
+                vlie_common::context::spawn(async move {
                     let _ = client.request::<InlineValueRefreshRequest>(()).await;
                 });
             }

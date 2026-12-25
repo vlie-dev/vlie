@@ -94,7 +94,7 @@ impl Body {
 }
 
 /// Runs the one call of the client on `channel`.
-pub(super) async fn answer(channel: Channel, host: &DaemonHost) {
+pub(super) async fn answer(channel: Channel, host: &std::sync::Arc<DaemonHost>) {
     let (mut sender, mut receiver) = channel.split();
     // A handshaken client gets a reply even during shutdown. Give a client
     // that has not sent a request the handshake's existing patience to do so.
@@ -118,7 +118,7 @@ pub(super) async fn answer(channel: Channel, host: &DaemonHost) {
     };
     if method == vlie::daemon::CONTROL_METHOD {
         let reply = match vlie::daemon::from_payload(&payload) {
-            Ok(request) => tokio::task::block_in_place(|| host.control(request)),
+            Ok(request) => host.control(request).await,
             Err(error) => vlie::daemon::ControlReply::Error(error.to_string()),
         };
         if let Ok(payload) = vlie::daemon::to_payload(&reply) {
@@ -212,12 +212,15 @@ fn start(method: Method, payload: &[u8], host: &DaemonHost) -> Result<(Running, 
     let open_ended = method.is_lsp() || open_ended_command;
     let running = match method {
         Method::Lsp | Method::LspReconnect if !verbose && host.matches(&call) => {
-            Session::start(host.log_notice(), host.lsp_roots())?
+            Session::start(host.log_notice(), host.lsp_roots(), host.scheduler.clone())?
         }
         Method::Command if host.matches(&call) => {
             match tokio::task::block_in_place(|| super::check::start(&call, host))? {
                 Some(running) => running,
-                None => Worker::start(&call, host.log.as_deref())?,
+                None => match tokio::task::block_in_place(|| super::script::start(&call, host))? {
+                    Some(running) => running,
+                    None => Worker::start(&call, host.log.as_deref())?,
+                },
             }
         }
         Method::Lsp | Method::LspReconnect | Method::Command => {

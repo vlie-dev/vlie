@@ -20,6 +20,7 @@
 
 mod plan;
 
+use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -49,9 +50,9 @@ pub(super) fn diagnostics<D>(
     on_report: impl FnMut(usize, &UnitReport),
 ) -> BatchResult
 where
-    D: Db + Clone + Send,
+    D: Db + Clone + Send + 'static,
 {
-    let plan = Plan::estimate(
+    let plan = Arc::new(Plan::estimate(
         db,
         units,
         |unit| {
@@ -63,20 +64,41 @@ where
             }
         },
         ledger,
-    )?;
-    let meter = Meter::new(&plan);
+    )?);
+    let meter = Arc::new(Meter::new(&plan));
     let started = Instant::now();
-    let reports = run(
-        db,
-        &plan,
-        &meter,
-        jobs,
-        |db, _, func| {
-            vlie_infer::inference(db, func);
-        },
-        run_unit,
-        on_report,
-    );
+    let reports =
+        if let Some(pass) = super::pool::SharedPass::current(jobs.threads().min(plan.steps())) {
+            let work = Work::new(
+                plan.clone(),
+                meter.clone(),
+                |db: &D, _: SourceFile, func: FunctionLoc<'_>| {
+                    vlie_infer::inference(db, func);
+                },
+                run_unit,
+            );
+            let mut delivery = Delivery::new(&plan);
+            let mut on_report = on_report;
+            pass.run(
+                db,
+                plan.steps(),
+                move |db, step| work.plan.task(step).and_then(|task| work.run(db, task)),
+                |(slot, report)| delivery.complete(slot, report, &mut on_report),
+            )
+            .map(|()| delivery.finish())
+        } else {
+            run(
+                db,
+                &plan,
+                &meter,
+                jobs,
+                |db, _, func| {
+                    vlie_infer::inference(db, func);
+                },
+                run_unit,
+                on_report,
+            )
+        };
     report_phase(
         "analyze",
         started.elapsed(),
@@ -100,7 +122,7 @@ struct Meter {
 }
 
 impl Meter {
-    fn new(plan: &Plan<'_>) -> Self {
+    fn new(plan: &Plan) -> Self {
         Meter {
             bodies: Mutex::new(Vec::new()),
             forced: plan.slots.iter().map(|_| AtomicU64::new(0)).collect(),
@@ -114,7 +136,7 @@ impl Meter {
     }
 
     /// Note that forcing `body` took `elapsed`.
-    fn forced(&self, body: &plan::Body<'_>, elapsed: Duration) {
+    fn forced(&self, body: &plan::Body, elapsed: Duration) {
         let nanos = u64::try_from(elapsed.as_nanos()).unwrap_or(u64::MAX);
         self.forced[body.slot].fetch_add(nanos, Ordering::Relaxed);
         if let Some(key) = body.key {
@@ -129,7 +151,7 @@ impl Meter {
     fn measured(
         &self,
         db: &dyn Db,
-        plan: &Plan<'_>,
+        plan: &Plan,
         reports: &[UnitReport],
     ) -> Vec<(CostKey, Duration)> {
         let mut measured = self.bodies.lock().clone();
@@ -155,9 +177,9 @@ impl Meter {
 /// The work a batch shares across workers: the plan, each slot's count of
 /// bodies still to force and whether its analysis panicked, and what forcing
 /// and collecting mean.
-struct Work<'p, 'db, F, C> {
-    plan: &'p Plan<'db>,
-    meter: &'p Meter,
+struct Work<P, M, F, C> {
+    plan: P,
+    meter: M,
     /// Atomic because the body that empties a slot can finish on any worker.
     outstanding: Box<[AtomicUsize]>,
     force: F,
@@ -167,12 +189,18 @@ struct Work<'p, 'db, F, C> {
 /// A finished slot's report, or the cancellation that abandons the batch.
 type Completion = Result<(usize, UnitReport), DriverError>;
 
-impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
-    fn new(plan: &'p Plan<'db>, meter: &'p Meter, force: F, collect: C) -> Self {
+impl<P: std::borrow::Borrow<Plan>, M: std::borrow::Borrow<Meter>, F, C> Work<P, M, F, C> {
+    fn new(plan: P, meter: M, force: F, collect: C) -> Self {
+        let outstanding = plan
+            .borrow()
+            .counts
+            .iter()
+            .map(|&n| AtomicUsize::new(n))
+            .collect();
         Work {
             plan,
             meter,
-            outstanding: plan.counts.iter().map(|&n| AtomicUsize::new(n)).collect(),
+            outstanding,
             force,
             collect,
         }
@@ -190,12 +218,14 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
         F: Fn(&D, SourceFile, FunctionLoc<'_>),
         C: Fn(&D, SourceFile) -> Result<UnitReport, DriverError>,
     {
+        let plan = self.plan.borrow();
+        let meter = self.meter.borrow();
         let slot = match task {
             Task::Force(body) => {
-                let unit = self.plan.slots[body.slot].unit;
+                let unit = plan.slots[body.slot].unit;
                 let started = Instant::now();
-                match catch_unit(db, || (self.force)(db, unit, body.func)) {
-                    Ok(()) => self.meter.forced(&body, started.elapsed()),
+                match catch_unit(db, || (self.force)(db, unit, body.func.locate(db))) {
+                    Ok(()) => meter.forced(body, started.elapsed()),
                     Err(Unwound::Cancelled(_)) => return Some(Err(DriverError::Cancelled)),
                     Err(Unwound::Panicked(message)) => {
                         if let Err(cancelled) = log_panic(db, unit, "forcing", &message) {
@@ -203,7 +233,7 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
                         }
                         // Relaxed: the decrement below releases it to the
                         // worker that empties the slot.
-                        self.meter.failed(body.slot);
+                        meter.failed(body.slot);
                     }
                 }
                 // AcqRel makes the one worker that sees 1 here observe every
@@ -216,10 +246,10 @@ impl<'p, 'db, F, C> Work<'p, 'db, F, C> {
             }
             Task::Collect(slot) => slot,
         };
-        let unit = self.plan.slots[slot].unit;
+        let unit = plan.slots[slot].unit;
         Some((self.collect)(db, unit).and_then(|mut report| {
             let preparation_failed =
-                self.plan.panicked[slot] || self.meter.unreliable[slot].load(Ordering::Relaxed);
+                plan.panicked[slot] || meter.unreliable[slot].load(Ordering::Relaxed);
             if preparation_failed && !report.partial {
                 mark_unit_panicked(db, &mut report)?;
             }
@@ -241,7 +271,7 @@ struct Delivery<'p> {
 }
 
 impl<'p> Delivery<'p> {
-    fn new(plan: &'p Plan<'_>) -> Self {
+    fn new(plan: &'p Plan) -> Self {
         Delivery {
             slots: &plan.slots,
             ready: vec![None; plan.len],
@@ -292,7 +322,7 @@ impl Drop for StopOnDrop<'_> {
 /// the batch passes inference and [`run_unit`].
 fn run<D, F, C>(
     db: &D,
-    plan: &Plan<'_>,
+    plan: &Plan,
     meter: &Meter,
     jobs: Jobs,
     force: F,
@@ -300,7 +330,7 @@ fn run<D, F, C>(
     mut deliver: impl FnMut(usize, &UnitReport),
 ) -> BatchResult
 where
-    D: Db + Clone + Send,
+    D: Db + Clone + Send + 'static,
     F: Fn(&D, SourceFile, FunctionLoc<'_>) + Sync,
     C: Fn(&D, SourceFile) -> Result<UnitReport, DriverError> + Sync,
 {
@@ -337,7 +367,7 @@ where
         let (sender, receiver) = std::sync::mpsc::sync_channel::<Completion>(threads);
         for worker in handles {
             let sender = sender.clone();
-            scope.spawn(move |_| {
+            let work_on_thread = vlie_common::cancellation::carry(move || {
                 while !stop.load(Ordering::Relaxed) {
                     let step = cursor.fetch_add(1, Ordering::Relaxed);
                     let Some(task) = plan.task(step) else {
@@ -354,6 +384,7 @@ where
                     }
                 }
             });
+            scope.spawn(move |_| work_on_thread());
         }
         drop(sender);
         let _stop = StopOnDrop(stop);
@@ -389,7 +420,7 @@ mod tests {
         (db, units)
     }
 
-    fn plan_of<'db>(db: &'db TestDb, units: &[SourceFile]) -> Plan<'db> {
+    fn plan_of(db: &TestDb, units: &[SourceFile]) -> Plan {
         Plan::estimate(db.db(), units, |unit| file_bodies(db.db(), unit), None).unwrap()
     }
 
@@ -745,7 +776,7 @@ mod tests {
             "default int small() { return 1; } }"
         )]);
         let plan = plan_of(&db, &units);
-        let first = plan.bodies[0].func;
+        let first = plan.bodies[0].func.locate(db.db());
         let mut seen = Vec::new();
         for first_owns in [true, false] {
             for jobs in [Jobs::Serial, Jobs::pool(2)] {

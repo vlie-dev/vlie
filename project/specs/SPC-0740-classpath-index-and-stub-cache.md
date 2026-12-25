@@ -2,7 +2,7 @@
 id: SPC-0740
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-5870,
@@ -601,15 +601,14 @@ any syntax node; workers receive owned `JarEntry` values:
   prefetch is building, and stub decode is 0–1% of large-project
   analysis time. Demand lookups already build any archive the prefetch
   has not reached.
-- **Bounded I/O pool.** Workers run on a dedicated pool
-  (`vlie-prefetch-{i}`) of at most
-  `min(4, analysis_jobs).min(archives.len).max(1)` threads (`REQ-3121`),
-  claiming owned entries from a shared queue and calling
-  `warm_archive_index`. Using a dedicated I/O pool instead of the Rayon
-  CPU pool avoids wasting CPU slots on disk I/O and prevents deadlock
-  when a worker blocks on a channel or lock. A worker exits when the
-  queue is empty, and a thread that fails to spawn is skipped, since the
-  demand path still works.
+- **Bounded prefetch.** Workers claim owned entries from a shared queue
+  and call `warm_archive_index`. Their count is capped at
+  `min(4, analysis_jobs).min(archives.len).max(1)` (`REQ-3121`). A
+  session with a shared analysis scheduler takes available background
+  permits without waiting, using its fixed analysis workers
+  (`SPC-0755`). A standalone CLI check uses a dedicated I/O pool
+  (`vlie-prefetch-{i}`). A worker exits when the queue is empty, and
+  unavailable workers are skipped, since the demand path still works.
 - **Same memo as demand.** `warm_archive_index` populates the same
   single-flight `OnceLock` slot as `jar_class_index`, keyed by content
   hash, release and, for unhashed entries, the archive fingerprint.
@@ -622,12 +621,14 @@ any syntax node; workers receive owned `JarEntry` values:
   idempotent and non-blocking, and dropping the handle cancels it
   without waiting. An archive a worker has claimed finishes, so the memo
   never holds a partial index and completed entries stay usable.
-  `Prefetch::join` waits for every archive and cancels nothing.
+  `Prefetch::join` waits for admitted workers to finish and cancels
+  nothing while they run. The demand path builds archives left unclaimed
+  when background admission is unavailable.
 - **Replacement.** `Prefetch::replace` swaps the queue without waiting.
   Live workers take the new list over after the archive in hand, and
-  only missing ones are spawned, so no more than `min(4, jobs)` prefetch
-  threads are alive across a reload. When the job count shrinks, the
-  surplus workers exit before the new list is claimed.
+  only missing ones are admitted, so no more than `min(4, jobs)`
+  prefetch workers are alive across a reload. When the job count
+  shrinks, the surplus workers exit before the new list is claimed.
 - **Wiring.** Stub decode accounts for 0–1% of large-project analysis
   time, so the prefetch serves thundering-herd avoidance under
   concurrency and clean warm-up and phase attribution rather than raw

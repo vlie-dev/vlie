@@ -5,6 +5,7 @@
 //! on stderr (REQ-0778, REQ-0790).
 
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use vlie::cli::ScriptWorkspace as Target;
@@ -37,17 +38,7 @@ pub(crate) fn run(
     options: Options<'_>,
 ) -> i32 {
     let root = resolve_dir(target.root);
-    if let Err(code) = check_root(&root) {
-        return code;
-    }
-    let path = Path::new(name);
-    let script = if path.extension().is_some_and(|e| e == SCRIPT_EXTENSION) {
-        script_file(&root, path)
-    } else {
-        let found = vlied::script::packaged(&root, name, warn);
-        found.map_err(|e: ScriptLookupError| report_failure(e))
-    };
-    match script {
+    match prepare_run(name, &root, Path::new(".")) {
         Ok(script) => evaluate(&root, target.no_sync, &script, args, options),
         Err(code) => code,
     }
@@ -56,16 +47,27 @@ pub(crate) fn run(
 /// Evaluates `code`.
 pub(crate) fn eval(code: &str, target: Target, options: Options<'_>) -> i32 {
     let root = resolve_dir(target.root);
-    match check_root(&root) {
-        Ok(()) => evaluate(
-            &root,
-            target.no_sync,
-            &Script::text("eval", code),
-            &[],
-            options,
-        ),
+    match prepare_eval(code, &root) {
+        Ok(script) => evaluate(&root, target.no_sync, &script, &[], options),
         Err(code) => code,
     }
+}
+
+/// Prepare the script file or packaged script relative to its caller's directory.
+pub(crate) fn prepare_run(name: &str, root: &Path, directory: &Path) -> Result<Script, i32> {
+    check_root(root)?;
+    let path = Path::new(name);
+    if path.extension().is_some_and(|e| e == SCRIPT_EXTENSION) {
+        script_file(root, path, directory)
+    } else {
+        vlied::script::packaged(root, name, warn).map_err(|e: ScriptLookupError| report_failure(e))
+    }
+}
+
+/// Prepare an inline script after validating its workspace.
+pub(crate) fn prepare_eval(code: &str, root: &Path) -> Result<Script, i32> {
+    check_root(root)?;
+    Ok(Script::text("eval", code))
 }
 
 fn warn(warning: &str) {
@@ -85,14 +87,14 @@ fn check_root(root: &Path) -> Result<(), i32> {
 
 /// The script file at `path`. One that lies in an untrusted workspace came
 /// with it, so it doesn't run (REQ-0792).
-fn script_file(root: &Path, path: &Path) -> Result<Script, i32> {
+fn script_file(root: &Path, path: &Path, directory: &Path) -> Result<Script, i32> {
     let unreadable = |e: std::io::Error| {
         report_failure(format_args!(
             "can't read the script {}: {e}",
             path.display()
         ))
     };
-    let file = path.canonicalize().map_err(unreadable)?;
+    let file = directory.join(path).canonicalize().map_err(unreadable)?;
     let workspace = root.canonicalize().map_err(unreadable)?;
     if file.starts_with(&workspace) && !vlie_project::is_workspace_trusted(root) {
         return Err(report_failure(format_args!(
@@ -112,24 +114,51 @@ fn evaluate(
     args: &[(String, String)],
     options: Options<'_>,
 ) -> i32 {
-    // An interrupt ends this process, so nothing cancels the run.
-    let never = AtomicBool::new(false);
-    // A script that only explores the API needs no workspace.
-    let explored = vlied::script::explore(
+    let never = Arc::new(AtomicBool::new(false));
+    if let Some(code) = explore(root, script, args, &never) {
+        return code;
+    }
+    evaluate_workspace(root, no_sync, script, args, options, &never)
+}
+
+/// Run script exploration without a semantic workspace. A script needing a
+/// workspace must be admitted to the batch lane before it is evaluated there.
+pub(crate) fn explore(
+    root: &Path,
+    script: &Script,
+    args: &[(String, String)],
+    cancelled: &AtomicBool,
+) -> Option<i32> {
+    vlied::script::explore(
         root,
         script,
         Arguments::Text(args),
         None,
         Attached::Nothing,
-        &never,
-    );
-    if let Some(output) = explored {
-        return report_output(output);
-    }
-    if let Err(e) = ensure_model_current(root, no_sync, options.quiet, options.format, None) {
+        cancelled,
+    )
+    .map(report_output)
+}
+
+/// Evaluate a workspace-dependent script after admission to analysis.
+pub(crate) fn evaluate_workspace(
+    root: &Path,
+    no_sync: bool,
+    script: &Script,
+    args: &[(String, String)],
+    options: Options<'_>,
+    cancelled: &Arc<AtomicBool>,
+) -> i32 {
+    if let Err(e) = ensure_model_current(
+        root,
+        no_sync,
+        options.quiet,
+        options.format,
+        Some(cancelled),
+    ) {
         return report_sync_failure(&e);
     }
-    let workspace = match ScriptWorkspace::open(root, options.config, &never, warn) {
+    let workspace = match ScriptWorkspace::open(root, options.config, cancelled, warn) {
         Ok(workspace) => workspace,
         Err(e) => return report_failure(crate::project_cli::format_error_chain(&e)),
     };
@@ -138,7 +167,7 @@ fn evaluate(
         Arguments::Text(args),
         None,
         Attached::Nothing,
-        &never,
+        cancelled,
     );
     report_output(output)
 }

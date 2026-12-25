@@ -48,6 +48,15 @@ pub fn is_background(method: &str) -> bool {
     )
 }
 
+/// Construct the analysis scheduler using the LSP snapshot budget for its
+/// background lane. Daemon sessions share the returned scheduler.
+///
+/// # Errors
+/// Returns the error from starting the analysis pool.
+pub fn scheduler(jobs: vlie_analysis::Jobs) -> std::io::Result<vlie_common::scheduler::Scheduler> {
+    vlie_common::scheduler::Scheduler::new(jobs.threads(), Budget::slots_for_jobs(jobs))
+}
+
 /// Builds [`Priority`] layers sharing one background pool.
 #[derive(Clone)]
 pub struct PriorityLayer {
@@ -76,6 +85,13 @@ impl PriorityLayer {
     pub fn for_this_machine() -> Self {
         let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
         PriorityLayer::for_jobs(jobs)
+    }
+
+    /// Share the background admission budget of the analysis scheduler.
+    pub fn shared(scheduler: &vlie_common::scheduler::Scheduler) -> Self {
+        Self {
+            budget: Budget::shared(scheduler),
+        }
     }
 
     /// The background budget, which the server's snapshot jobs and their
@@ -410,7 +426,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn interactive_requests_answer_while_the_background_budget_is_spent() {
         let (search, held) = gate();
-        let mut wire = Wire::serve_with_priority(PriorityLayer::new(1), move |router| {
+        let mut wire = Wire::serve_with_priority(&PriorityLayer::new(1), move |router| {
             register_search(router, search);
         });
         let capabilities = json!({"textDocument": {"diagnostic": {}}});
@@ -469,7 +485,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_cancelled_running_request_keeps_its_permit_until_its_thread_exits() {
         let (search, mut held) = gate();
-        let mut wire = Wire::serve_with_priority(PriorityLayer::new(1), move |router| {
+        let mut wire = Wire::serve_with_priority(&PriorityLayer::new(1), move |router| {
             register_search(router, search);
         });
         initialize_settled(&mut wire).await;
@@ -509,87 +525,108 @@ mod tests {
 
     /// REQ-1300: snapshot jobs, such as diagnostic pushes, share the
     /// background budget with background requests, so with a job holding
-    /// the only permit and a disk job, such as indexing, holding a thread
-    /// of its own, a queued job and a queued background request wait while
+    /// one permit and a disk job, such as indexing, holding the other,
+    /// a queued job and a queued background request wait while
     /// Java completion, hover and definition answer at once.
     #[tokio::test(flavor = "multi_thread")]
     async fn interactive_requests_answer_while_jobs_and_a_disk_job_run() {
-        let finished = Arc::new(tokio::sync::Notify::new());
-        let queued_job = finished.clone();
-        let (job, mut held_job) = gate();
-        let (disk, mut held_disk) = gate();
-        let (search, held_search) = gate();
-        let mut wire = Wire::serve_with_priority(PriorityLayer::new(1), move |router| {
-            register_search(router, search);
-            on_job::<JobDone>(router, move |_, _| queued_job.notify_one());
-            on_each_job::<()>(router, |_, _| {});
-            router
-                .request::<SpawnJob, _>(move |state, params| {
-                    let job = job.clone();
-                    let hold = params["hold"] == json!(true);
-                    spawn_job(state, "test job", Reruns::AFTER_INTERNAL, move |_| {
-                        if hold {
-                            job.hold();
-                        } else {
-                            job.ran_unheld();
-                        }
-                        JobDone
-                    });
-                    std::future::ready(Ok(Value::Null))
-                })
-                .request::<SpawnDiskJob, _>(move |state, _| {
-                    let disk = disk.clone();
-                    spawn_disk_job(state, "test disk job", move || disk.hold(), |_| ());
-                    std::future::ready(Ok(Value::Null))
-                });
-        });
-        initialize_settled(&mut wire).await;
-        let java = (
-            "file:///priority/Jobs.java",
-            "class Jobs { int alpha; void f() { int x = alpha; int y = al; } }\n",
-        );
-        open(&mut wire, java.0, "java", java.1).await;
-        wire.wait_for_usage_collection().await;
+        for external in [false, true] {
+            let finished = Arc::new(tokio::sync::Notify::new());
+            let queued_job = finished.clone();
+            let (job, mut held_job) = gate();
+            let (disk, mut held_disk) = gate();
+            let (search, held_search) = gate();
+            let mut wire = Wire::serve_with_scheduler(
+                vlie_common::scheduler::Scheduler::new(3, if external { 1 } else { 2 }).unwrap(),
+                move |router| {
+                    register_search(router, search);
+                    on_job::<JobDone>(router, move |_, _| queued_job.notify_one());
+                    on_each_job::<()>(router, |_, _| {});
+                    router
+                        .request::<SpawnJob, _>(move |state, params| {
+                            let job = job.clone();
+                            let hold = params["hold"] == json!(true);
+                            spawn_job(state, "test job", Reruns::AFTER_INTERNAL, move |_| {
+                                if hold {
+                                    job.hold();
+                                } else {
+                                    job.ran_unheld();
+                                }
+                                JobDone
+                            });
+                            std::future::ready(Ok(Value::Null))
+                        })
+                        .request::<SpawnDiskJob, _>(move |state, _| {
+                            let disk = disk.clone();
+                            if external {
+                                crate::executor::spawn_external_job(
+                                    state,
+                                    "test external build",
+                                    move || disk.hold(),
+                                    |_| (),
+                                );
+                            } else {
+                                spawn_disk_job(state, "test disk job", move || disk.hold(), |_| ());
+                            }
+                            std::future::ready(Ok(Value::Null))
+                        });
+                },
+            );
+            initialize_settled(&mut wire).await;
+            let java = (
+                "file:///priority/Jobs.java",
+                "class Jobs { int alpha; void f() { int x = alpha; int y = al; } }\n",
+            );
+            open(&mut wire, java.0, "java", java.1).await;
+            wire.wait_for_usage_collection().await;
 
-        wire.send_request(1, "test/spawnJob", json!({"hold": true}))
-            .await;
-        assert!(wire.response(1).await.get("error").is_none());
-        held_job.entered().await;
-        wire.send_request(2, "test/spawnDiskJob", Value::Null).await;
-        assert!(wire.response(2).await.get("error").is_none());
-        held_disk.entered().await;
-        wire.send_request(3, "test/spawnJob", json!({"hold": false}))
-            .await;
-        assert!(wire.response(3).await.get("error").is_none());
-        wire.send_request(4, "workspace/symbol", json!({"query": "queued"}))
-            .await;
+            wire.send_request(1, "test/spawnJob", json!({"hold": true}))
+                .await;
+            assert!(wire.response(1).await.get("error").is_none());
+            held_job.entered().await;
+            wire.send_request(2, "test/spawnDiskJob", Value::Null).await;
+            assert!(wire.response(2).await.get("error").is_none());
+            held_disk.entered().await;
+            wire.send_request(3, "test/spawnJob", json!({"hold": false}))
+                .await;
+            assert!(wire.response(3).await.get("error").is_none());
+            wire.send_request(4, "workspace/symbol", json!({"query": "queued"}))
+                .await;
 
-        interactive_requests_answer(&mut wire, 10, java, ("= al", "alpha")).await;
-        wire.send_request(20, "test/outstandingSnapshots", Value::Null)
-            .await;
-        let snapshots = wire.response(20).await;
-        assert_eq!(
-            snapshots["result"],
-            json!(1),
-            "only the held job: {snapshots}"
-        );
-        assert_eq!(held_job.unheld(), 0, "the queued job waits for the permit");
-        assert_eq!(
-            held_search.unheld(),
-            0,
-            "the queued search waits for the permit"
-        );
+            interactive_requests_answer(&mut wire, 10, java, ("= al", "alpha")).await;
+            wire.send_request(20, "test/outstandingSnapshots", Value::Null)
+                .await;
+            let snapshots = wire.response(20).await;
+            assert_eq!(
+                snapshots["result"],
+                json!(1),
+                "only the held job: {snapshots}"
+            );
+            assert_eq!(held_job.unheld(), 0, "the queued job waits for the permit");
+            assert_eq!(
+                held_search.unheld(),
+                0,
+                "the queued search waits for the permit"
+            );
 
-        held_job.release();
-        // The job and search race to acquire the permit. Wait for both.
-        let searched = wire.response(4).await;
-        assert!(searched.get("error").is_none(), "{searched}");
-        tokio::time::timeout(ENTERED_WITHIN, finished.notified())
-            .await
-            .expect("the latest job delivered its result");
-        assert_eq!(held_job.unheld(), 1);
-        assert_eq!(held_search.unheld(), 1);
-        held_disk.release();
+            if !external {
+                held_disk.release();
+            }
+            held_job.release();
+            // The job and search race to acquire the permit. Wait for both.
+            let searched = wire.response(4).await;
+            assert!(searched.get("error").is_none(), "{searched}");
+            tokio::time::timeout(ENTERED_WITHIN, finished.notified())
+                .await
+                .expect("the latest job delivered its result");
+            assert_eq!(held_job.unheld(), 1);
+            assert_eq!(held_search.unheld(), 1);
+            // Build waits never consume the only analysis permit. Both queued
+            // jobs complete while the external tool is still held.
+            if external {
+                held_disk.release();
+            }
+        }
     }
 
     /// REQ-1300, REQ-9816, REQ-9818: queued background requests hold no
@@ -601,7 +638,7 @@ mod tests {
         let (entered, wait_entered) = oneshot::channel();
         let entered = Mutex::new(Some(entered));
         let hold_uri = "file:///priority/Hold.java";
-        let mut wire = Wire::serve_with_priority(PriorityLayer::new(1), move |router| {
+        let mut wire = Wire::serve_with_priority(&PriorityLayer::new(1), move |router| {
             register_search(router, gate().0);
             router.request::<DocumentDiagnosticRequest, _>(move |state, params| {
                 // Only the pull of `hold_uri` holds, and only once.
@@ -690,7 +727,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn a_cancelled_queued_request_never_runs() {
         let (search, mut held) = gate();
-        let mut wire = Wire::serve_with_priority(PriorityLayer::new(1), move |router| {
+        let mut wire = Wire::serve_with_priority(&PriorityLayer::new(1), move |router| {
             register_search(router, search);
         });
         initialize_settled(&mut wire).await;
@@ -720,7 +757,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     async fn an_internal_change_while_a_request_waits_answers_content_modified() {
         let (search, mut held) = gate();
-        let mut wire = Wire::serve_with_priority(PriorityLayer::new(1), move |router| {
+        let mut wire = Wire::serve_with_priority(&PriorityLayer::new(1), move |router| {
             register_search(router, search);
             router.request::<InternalChange, _>(|state, _| {
                 state.internal_change();

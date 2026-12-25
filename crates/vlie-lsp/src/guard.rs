@@ -243,6 +243,8 @@ impl ServerState {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    mod wire_server;
+
     use std::sync::mpsc;
 
     use gen_lsp_types::{LspRequestMethod, MessageDirection, Request};
@@ -255,7 +257,6 @@ pub(crate) mod tests {
     use super::*;
     use crate::bridge::Client;
     use crate::capabilities::CapabilityFilter;
-    use crate::router::Router;
 
     /// How long one wait for a wire message lasts before the test fails.
     const PATIENCE: Duration = Duration::from_secs(30);
@@ -302,46 +303,6 @@ pub(crate) mod tests {
             });
             let client = Client::new(socket, Arc::new(CapabilityFilter::new()));
             (client, Wire::over(client_io))
-        }
-
-        /// A client of the server `serve` runs, on its own thread as
-        /// `vlie lsp` runs it, with `extend` registering more handlers on its
-        /// router.
-        pub(crate) fn serve(
-            extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
-        ) -> Wire {
-            Self::serve_with_priority(crate::priority::PriorityLayer::for_this_machine(), extend)
-        }
-
-        /// [`Wire::serve`], with `priority` sizing the background request pool.
-        pub(crate) fn serve_with_priority(
-            priority: crate::priority::PriorityLayer,
-            extend: impl FnOnce(&mut Router<ServerState>) + Send + 'static,
-        ) -> Wire {
-            let (client_io, server_io) = tokio::io::duplex(1 << 20);
-            let (server_read, server_write) = tokio::io::split(server_io);
-            let spawned = std::thread::Builder::new()
-                .stack_size(vlie_common::depth::stack_size())
-                .spawn(move || {
-                    let runtime = tokio::runtime::Builder::new_current_thread()
-                        .enable_all()
-                        .build()
-                        .expect("a test runtime");
-                    let _ = runtime.block_on(crate::serve_with_priority(
-                        futures::io::BufReader::new(server_read.compat()),
-                        server_write.compat_write(),
-                        priority,
-                        move |router| {
-                            router.request::<UsageCollectionRunning, _>(|state, _| {
-                                std::future::ready(Ok(state.workspace.usages.is_running()))
-                            });
-                            extend(router);
-                        },
-                        None,
-                    ));
-                });
-            assert!(spawned.is_ok(), "the server thread didn't start");
-            Wire::over(client_io)
         }
 
         fn over(client_io: DuplexStream) -> Wire {
@@ -712,7 +673,7 @@ pub(crate) mod tests {
         // so the budget must fit every holder beside the server's own jobs,
         // which may still hold permits, for the write to find them all live.
         let budget = crate::priority::PriorityLayer::new(2 * MAX_OUTSTANDING_SNAPSHOTS);
-        let mut wire = Wire::serve_with_priority(budget, move |router| {
+        let mut wire = Wire::serve_with_priority(&budget, move |router| {
             router.request::<HeldText, _>(move |state, params: Value| {
                 let file = params["uri"]
                     .as_str()
@@ -763,10 +724,9 @@ pub(crate) mod tests {
         .await;
         // Every run took its snapshot when the request was handled, before
         // the edit below, whether or not an analysis thread has started it:
-        // the runtime caps those threads by the machine's cores, so on a
-        // small machine most runs are still queued, and each still holds a
-        // snapshot. One run holding a thread is enough to know the runs are
-        // live; none returns before the write cancels it.
+        // any queued run still holds a snapshot. One run holding a thread
+        // is enough to know the runs are live; none returns before the write
+        // cancels it.
         holding
             .recv_timeout(Duration::from_secs(30))
             .expect("a run holds its snapshot");

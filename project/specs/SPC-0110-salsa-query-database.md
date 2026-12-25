@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-0400,
@@ -473,7 +473,10 @@ registers its own Salsa cancellation token with that call, and a fresh
 database created within the call registers itself. The call checks its
 stop flag between units even when a Salsa write resets a handle's local
 cancellation token. Finishing the call releases the registered tokens
-before another call can use the database (`SPC-0755`).
+before another call can use the database (`SPC-0755`). The shared
+scheduler clears the finite-call thread-local scope when admitting work.
+Only tasks belonging to the same call explicitly carry its cancellation
+state to the worker.
 
 - **Unwind required**: No Cargo profile (`dev`, `debugging`, `release`,
   or `dist`, which inherits from `release`) sets `panic = "abort"`

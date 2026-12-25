@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use crate::daemon::{Home, LOG_FILTER};
 
 mod recovery;
+mod scheduling;
 
 /// The `file:` URI of absolute `path`, with every byte a URI path can't
 /// carry percent-escaped. A Unix path is escaped byte for byte; on Windows the

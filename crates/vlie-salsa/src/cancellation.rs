@@ -5,17 +5,12 @@
 
 use parking_lot::Mutex;
 use salsa::Database as _;
-use std::cell::RefCell;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
 };
 
 use crate::VlieDatabase;
-
-thread_local! {
-    static CALL: RefCell<Option<Arc<CallCancellation>>> = const { RefCell::new(None) };
-}
 
 /// The stop state for one call, including tokens of its cloned database handles.
 #[derive(Default)]
@@ -46,18 +41,11 @@ impl CallCancellation {
 
     /// Install this call for databases created during bootstrap or rebuild.
     pub fn scoped<T>(self: &Arc<Self>, work: impl FnOnce() -> T) -> T {
-        struct Restore(Option<Arc<CallCancellation>>);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                CALL.with(|call| call.replace(self.0.take()));
-            }
-        }
-        let _restore = Restore(CALL.with(|call| call.replace(Some(self.clone()))));
-        vlie_common::cancellation::scoped(self.stopped.clone(), work)
+        vlie_common::cancellation::scoped_call(self.stopped.clone(), self.clone(), work)
     }
 
     pub(crate) fn current() -> Option<Arc<Self>> {
-        CALL.with(|call| call.borrow().clone())
+        vlie_common::cancellation::current()
     }
 
     /// Register a per-handle token, racing safely with an interrupt.
@@ -75,6 +63,23 @@ impl CallCancellation {
 mod tests {
     use super::*;
     use crate::Db as _;
+
+    #[test]
+    fn entering_an_independent_scheduler_lane_clears_the_call() {
+        let scheduler = vlie_common::scheduler::Scheduler::new(1, 1).unwrap();
+        let call = Arc::new(CallCancellation::default());
+        call.scoped(|| {
+            call.cancel();
+            {
+                let _entered = scheduler.enter(vlie_common::scheduler::Lane::Background);
+                assert!(CallCancellation::current().is_none());
+                assert!(!vlie_common::cancellation::is_scoped());
+                assert!(!VlieDatabase::new().call_cancelled());
+            }
+            assert!(Arc::ptr_eq(&CallCancellation::current().unwrap(), &call));
+            assert!(vlie_common::cancellation::is_cancelled());
+        });
+    }
 
     #[test]
     fn clones_and_rebuilt_databases_receive_only_their_calls_interrupt() {

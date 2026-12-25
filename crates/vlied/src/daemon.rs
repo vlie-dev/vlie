@@ -13,6 +13,7 @@ mod log;
 mod pipes;
 mod pressure;
 mod reclaim;
+mod script;
 mod session;
 mod worker;
 
@@ -76,8 +77,7 @@ const RETRY: Duration = Duration::from_secs(1);
 /// How often the daemon looks for memory to reclaim.
 const RECLAIM: Duration = Duration::from_secs(5);
 
-/// The threads that carry the clients' streams. Commands run in processes and
-/// sessions on threads of their own, so two are plenty.
+/// The shared runtime threads that carry clients' streams and timers.
 const TRANSPORT_THREADS: usize = 2;
 
 /// Serves this user's clients until none has been connected for the idle
@@ -114,12 +114,13 @@ fn serve_until_idle(
             .unwrap_or(DEFAULT_IDLE_TIMEOUT_SECS),
     );
     let budget = reclaim::budget(config.max_memory_mb, vlie_common::memory::physical_memory());
-    let mut host = DaemonHost::of_this_process(log_notice);
+    let mut host = DaemonHost::of_this_process(log_notice)?;
     host.log = log_path;
     let host = Arc::new(host);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(TRANSPORT_THREADS)
         .thread_name("vlied")
+        .thread_stack_size(vlie_common::depth::stack_size())
         .enable_all()
         .build()?;
     let served = runtime.block_on(async {
@@ -399,7 +400,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let endpoint = Endpoint::in_directory("test", dir.path()).unwrap();
         endpoint.create_run_dir().unwrap();
-        let host = Arc::new(DaemonHost::of_this_process(None));
+        let host = Arc::new(DaemonHost::of_this_process(None).unwrap());
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
