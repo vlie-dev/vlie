@@ -19,7 +19,7 @@ env:
 
 jobs:
   checks:
-    name: Checks
+    name: Neovim checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -36,7 +36,7 @@ jobs:
       - run: mise exec neovim@0.11.5 -- python3 editors/neovim/test/test_client.py
 
   end-to-end:
-    name: ${{ matrix.project }} end-to-end (${{ matrix.system }})
+    name: Neovim end-to-end (${{ matrix.project }}, ${{ matrix.system }})
     strategy:
       fail-fast: false
       matrix:
@@ -92,7 +92,7 @@ jobs:
 
   # Not written yet: #2248.
   kotlin:
-    name: Kotlin end-to-end
+    name: Neovim end-to-end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -101,7 +101,7 @@ jobs:
 
   # Not written yet: #2248.
   mixed:
-    name: Mixed end-to-end
+    name: Neovim end-to-end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

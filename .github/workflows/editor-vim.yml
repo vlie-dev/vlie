@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   checks:
-    name: Checks
+    name: Vim checks
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -35,7 +35,7 @@ jobs:
           npm run -s settings -- --check
 
   plugins:
-    name: Plugin tests
+    name: Vim plugin tests
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -69,7 +69,7 @@ jobs:
 
   # Not written yet: #2248.
   java:
-    name: Java end-to-end
+    name: Vim end-to-end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -78,7 +78,7 @@ jobs:
 
   # Not written yet: #2248.
   kotlin:
-    name: Kotlin end-to-end
+    name: Vim end-to-end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -87,7 +87,7 @@ jobs:
 
   # Not written yet: #2248.
   mixed:
-    name: Mixed end-to-end
+    name: Vim end-to-end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

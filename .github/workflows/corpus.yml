@@ -44,7 +44,7 @@ env:
 
 jobs:
   build:
-    name: Build binaries
+    name: Build binaries (${{ inputs.language }})
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     outputs:
@@ -91,7 +91,7 @@ jobs:
           echo "projects=$(echo "$names" | jq -R . | jq -sc .)" >> "$GITHUB_OUTPUT"
 
   check:
-    name: ${{ matrix.project }}
+    name: ${{ matrix.project }} (${{ inputs.language }})
     needs: build
     runs-on: ubuntu-24.04
     # Sync runs the project's own build, which for the largest projects takes
@@ -163,7 +163,7 @@ jobs:
         run: exit "${STATUS:-2}"
 
   report:
-    name: Report
+    name: Report (${{ inputs.language }})
     needs: [build, check]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-24.04

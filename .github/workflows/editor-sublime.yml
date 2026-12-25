@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   checks:
-    name: Checks
+    name: Sublime Text checks
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -20,7 +20,7 @@ jobs:
 
   # Not written yet: #2246.
   java:
-    name: Java end-to-end
+    name: Sublime Text end-to-end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -29,7 +29,7 @@ jobs:
 
   # Not written yet: #2246.
   kotlin:
-    name: Kotlin end-to-end
+    name: Sublime Text end-to-end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -38,7 +38,7 @@ jobs:
 
   # Not written yet: #2246.
   mixed:
-    name: Mixed end-to-end
+    name: Sublime Text end-to-end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   checks:
-    name: Checks
+    name: Zed checks
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -39,7 +39,7 @@ jobs:
 
   # Not written yet: #2247.
   java:
-    name: Java end-to-end
+    name: Zed end-to-end (Java)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -48,7 +48,7 @@ jobs:
 
   # Not written yet: #2247.
   kotlin:
-    name: Kotlin end-to-end
+    name: Zed end-to-end (Kotlin)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -57,7 +57,7 @@ jobs:
 
   # Not written yet: #2247.
   mixed:
-    name: Mixed end-to-end
+    name: Zed end-to-end (Mixed)
     if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
