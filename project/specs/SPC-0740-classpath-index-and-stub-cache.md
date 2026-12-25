@@ -147,6 +147,11 @@ expire when their callers finish, including when a decoder unwinds.
 Tests compare the parsed stub identities and class-parser counts across
 isolated databases for shared JARs and the JDK.
 
+Daemon status sums the entry counts of both generations in every shard.
+Daemon GC clears both generations under their shard locks and preserves
+the per-key decode locks, so concurrent misses continue to share one
+decoder.
+
 ### Two index layers and single-flight memos
 
 Classpath indexing splits durable per-archive state from derived

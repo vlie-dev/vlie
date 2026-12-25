@@ -154,6 +154,13 @@ own process and leave none behind, as in a CI job or a container. The
 [daemon specification](project/specs/SPC-0755-daemon.md) says where its
 log is and how the two differ.
 
+Use `vlie daemon start` to start it explicitly (`--foreground` keeps it
+attached), `vlie daemon status --format json` to inspect process
+metrics, `vlie daemon list` to list retained and open editor workspaces,
+`vlie daemon evict <path>` to release one, `vlie daemon gc` to reclaim
+cached memory, and `vlie daemon stop` to shut down after finite calls
+finish and editor/watch sessions end. Inspection never starts a daemon.
+
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it
 and run the verification with the signer named in the notes

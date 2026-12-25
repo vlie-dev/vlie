@@ -788,17 +788,18 @@ flowchart LR
   default `500` files) because `getrusage` `ru_maxrss` is a process-wide
   high-water mark that would contaminate later peak-RSS readings if
   reused. It reports peak RSS after indexing (`getrusage`), closed-file
-  RSS (`proc_pid_rusage` on macOS, `/proc/self/statm` on Linux), the
-  peak RSS, RSS and private memory (`vlie_common::memory::private_rss`)
-  once the run has written the content indexes to the store, single-body
-  edit re-analysis latency (`REQ-9886`), the library symbol search over
-  the classpath's archives (the cold first search, which builds and
-  stores each archive's symbol index; the hot first and later searches;
-  the warm start, which is time to `FullyParsed` plus the first search
-  against `REQ-1320`'s 2 s; and the class and symbol indexes a hot run
-  builds, which `REQ-7432` keeps at zero), and per-file retained bytes
-  (`B/file` and `B per KiB of source`) for `diet_cst`, `expanded_cst`,
-  and `item_tree` when built with `--features alloc-stats` (`REQ-9885`).
+  RSS (`proc_pid_rusage` on macOS, `/proc/self/statm` on Linux,
+  `GetProcessMemoryInfo` working set on Windows), the peak RSS, RSS and
+  private memory (`vlie_common::memory::private_rss`) once the run has
+  written the content indexes to the store, single-body edit re-analysis
+  latency (`REQ-9886`), the library symbol search over the classpath's
+  archives (the cold first search, which builds and stores each
+  archive's symbol index; the hot first and later searches; the warm
+  start, which is time to `FullyParsed` plus the first search against
+  `REQ-1320`'s 2 s; and the class and symbol indexes a hot run builds,
+  which `REQ-7432` keeps at zero), and per-file retained bytes (`B/file`
+  and `B per KiB of source`) for `diet_cst`, `expanded_cst`, and
+  `item_tree` when built with `--features alloc-stats` (`REQ-9885`).
 
 For startup evaluation, use `cargo xtask bench workspace --files 50000`
 with an output workspace of that size. The benchmark reuses the

@@ -104,6 +104,10 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-1`
   classes its class files name (`SPC-0740`). Its key is the symbol
   index's with a marker and a layout version of its own, and the cache
   writer commits it in the same transactions.
+- **Daemon GC**: the process-wide decoded stub memo reports its entry
+  count across both generations. Explicit daemon GC clears both
+  generations under their shard locks, preserving in-flight decoder
+  synchronization, and flushes pending persistent stub writes.
 - **Lazy persistence and cross-process sharing**: `lookup_class_stub`
   checks the shared in-memory parsed stub memo, then `Table::Stubs` on
   miss of the per-database Salsa memo, parses raw `.class` bytes on

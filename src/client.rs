@@ -5,6 +5,8 @@
 //! use one, what a call tells it, and what the client reports when it ends.
 
 mod connect;
+mod management;
+pub(crate) use management::manage;
 mod relay;
 
 use std::ffi::{OsStr, OsString};
@@ -71,6 +73,7 @@ impl Forwarding {
             Commands::Lsp {
                 settings_schema: true,
             }
+            | Commands::Daemon { .. }
             | Commands::Init { .. }
             | Commands::Doctor { .. }
             | Commands::Mcp { .. }

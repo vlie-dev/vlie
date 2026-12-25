@@ -40,7 +40,7 @@ fn main() {
             });
         }
         Ok(Invocation::Background(handoff)) => std::process::exit(daemon::launch(&handoff)),
-        Ok(Invocation::Serve) => {
+        Ok(mode @ (Invocation::Serve | Invocation::Foreground)) => {
             vlie_common::memory::set_purge(allocator::purge);
             let log_notice = logs::install_lsp_log(logs::DAEMON_FILTER);
             if let Some(notice) = &log_notice {
@@ -49,7 +49,10 @@ fn main() {
             if std::env::var_os("VLIE_PHASES").is_some() {
                 vlie_common::phase_spans::enable();
             }
-            std::process::exit(daemon::serve(log_notice));
+            std::process::exit(daemon::serve(
+                log_notice,
+                matches!(mode, Invocation::Foreground),
+            ));
         }
         Ok(Invocation::Oneshot(args, handoff)) => (args, handoff),
         Err(code) => std::process::exit(code),
@@ -700,6 +703,7 @@ fn run_command(
                 }
             }
         }
+        Some(Commands::Daemon { .. }) => invocation::refuse(),
         Some(Commands::Mcp { root }) => mcp::run(&root),
         Some(Commands::PanicProbe { caught }) => {
             let _ = std::thread::spawn(move || {

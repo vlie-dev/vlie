@@ -6,6 +6,8 @@ revised: 2026-12-24
 states:
   [
     REQ-0722,
+    REQ-0676,
+    REQ-0764,
     REQ-0664,
     REQ-0760,
     REQ-0761,
@@ -26,17 +28,17 @@ states:
 
 | Field         | Value                                                                                                                                                                                                                                                                     |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `fmt`, `sync`, `trust`, and `lsp`                                                                                                                                                                                                                |
+| State         | Implemented for `check`, `fmt`, `sync`, `trust`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                                               |
 | Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), and `vlie-project` (`user_config.rs`) |
 
 ## Scope
 
-The daemon is one background `vlied` process per user and build. It runs
-the calls of every `vlie` client of that user and build. This
-specification covers its life from the first call that needs it to its
-idle exit, the lock that orders the two, how commands and language
-server sessions pass through it, and the local channel beneath. The
-commands themselves and the client's other duties are in
+The daemon is one `vlied` process per user and build. It runs the calls
+of every `vlie` client of that user and build. This specification covers
+explicit and automatic startup, explicit and idle shutdown, the lock
+that orders the two, how commands and language server sessions pass
+through it, and the local channel beneath. The commands themselves and
+the client's other duties are in
 [SPC-0750](SPC-0750-cli-command-surface.md). The language server is in
 [SPC-0260](SPC-0260-lsp-server.md).
 
@@ -53,8 +55,9 @@ caches.
 `lsp --settings-schema`, `init`, `doctor`, `mcp`, `bench workspace`, and
 usage errors neither use nor start one.
 
-A caller opts out in any of three ways, and the command then runs as
-`vlied --oneshot` and starts no daemon (`REQ-0762`):
+A caller opts out of automatic forwarding in any of three ways, and the
+command then runs as `vlied --oneshot` and starts no daemon
+(`REQ-0762`):
 
 - `--no-daemon`, before or after the subcommand.
 - `VLIE_NO_DAEMON` set to anything but the empty string or `0`.
@@ -73,10 +76,11 @@ its work.
 
 ## Starting
 
-Before it connects, `vlie` checks the `build_id` of the `vlied` beside
-it, as for any command (`REQ-0768`). The daemon may run that file for
-the call, so a daemon that already runs doesn't stand in for the check.
-A broken installation is reported as without the daemon.
+Before forwarding a command or starting a daemon, `vlie` checks the
+`build_id` of the `vlied` beside it, as for any command (`REQ-0768`).
+The daemon may run that file for the call, so a daemon that already runs
+doesn't stand in for the check. A broken installation is reported as
+without the daemon.
 
 `vlie` connects to the endpoint of its build. An endpoint is unserved
 when it is absent, when its socket is stale, or when the daemon closes
@@ -106,10 +110,11 @@ Without one, as when a user or a service manager runs the command,
 `vlied --background` takes the lock itself. An identity of another build
 exits `2`, and so does any other argument, with the usage line.
 
-The daemon process leaves the client's session and terminal: on Unix it
-calls `setsid` and restores the default action of `SIGINT`, and on
-Windows it starts with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`.
-Its environment is that of the client that started it.
+The background daemon process leaves the client's session and terminal:
+on Unix it calls `setsid` and restores the default action of `SIGINT`,
+and on Windows it starts with
+`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`. Its environment is that
+of the client that started it.
 
 The log is `vlied-<digest>.log` in the run directory. It holds the
 daemon's start and stop, refused clients, calls that didn't start, at
@@ -213,27 +218,27 @@ A launch mismatch also uses a worker with the client's engine,
 environment, directory and umask (`REQ-0768`). Resource limits and
 scheduling priority are the daemon's.
 
-A session reuses valid Salsa inputs and memos until the daemon ends.
-Before a warm call it verifies every known file using the VFS scanner's
-stamp and decoded-content comparison and applies validated disk changes.
-The scanner walks source names using the roots and filters discovery
-recorded, checking omitted copies against their recorded content
-identities. The session runs full discovery when membership or content
-changes, reusing validated VFS hashes during copy detection (`SPC-0140`,
-`REQ-0766`). Changes to the project model, source-root location,
-captured compilation record, configuration, trust, classpath content
-fingerprints, or extension lock invalidate the bootstrap. Classpath
-fingerprints include directories of classes, archives (even replacements
-with equal size and modification time), processor paths, captured
-generated classes, and missing entries that may arrive later. The
-session keeps the fingerprints the bootstrap used before reading class
-metadata. `--jobs` selects the worker count and memo capacities for each
-call, and `--min-severity` updates the diagnostics configuration input.
-Neither discards the session. The extension loader checks trust before
-each warm call, rereads permitted manifests, entry scripts and their
-configuration files, and updates only changed inputs (`REQ-0664`,
-`REQ-0792`, `SPC-0330`). The native watcher can drop events or fail to
-start without invalidating the synchronous freshness check.
+A session reuses valid Salsa inputs and memos until it is evicted or the
+daemon ends. Before a warm call it verifies every known file using the
+VFS scanner's stamp and decoded-content comparison and applies validated
+disk changes. The scanner walks source names using the roots and filters
+discovery recorded, checking omitted copies against their recorded
+content identities. The session runs full discovery when membership or
+content changes, reusing validated VFS hashes during copy detection
+(`SPC-0140`, `REQ-0766`). Changes to the project model, source-root
+location, captured compilation record, configuration, trust, classpath
+content fingerprints, or extension lock invalidate the bootstrap.
+Classpath fingerprints include directories of classes, archives (even
+replacements with equal size and modification time), processor paths,
+captured generated classes, and missing entries that may arrive later.
+The session keeps the fingerprints the bootstrap used before reading
+class metadata. `--jobs` selects the worker count and memo capacities
+for each call, and `--min-severity` updates the diagnostics
+configuration input. Neither discards the session. The extension loader
+checks trust before each warm call, rereads permitted manifests, entry
+scripts and their configuration files, and updates only changed inputs
+(`REQ-0664`, `REQ-0792`, `SPC-0330`). The native watcher can drop events
+or fail to start without invalidating the synchronous freshness check.
 
 The call boundary catches unwinds under the session lock, discards the
 affected workspace's state and reports exit `2` for an internal failure.
@@ -290,6 +295,36 @@ it running. An interrupt or a lost client drops the session where it
 stands. Its end cancels its progress and the queries it left running,
 hands its parsed stubs to the stub cache, and returns free memory to the
 operating system. Other sessions go on.
+
+## Administration
+
+The authenticated local channel accepts a `daemon` request with a typed
+control payload and a single response. The host reports process ID,
+uptime, RSS, decoded stub memo entry count, connected client count, and
+workspace sessions. Each retained command session reports its canonical
+root, kind, whether the session lock is held, and its last measured file
+count and lower bound of retained memo bytes. In-process LSP sessions
+publish their initialized workspace roots while the editor session
+lives, with kind LSP and an active state. Unmeasured metrics are
+unavailable. Inspection does not wait for an active session lock.
+
+Eviction clears the canonical root under its session lock and removes
+the map entry when no other callers hold it. Queued calls use the same
+slot and bootstrap fresh state. GC sweeps the retained databases under
+their session locks, flushes pending stub cache writes, clears the
+process-wide decoded stub memo, compacts open stores according to
+SPC-0175 and purges free allocator pages. A stop request ends open-ended
+LSP and watch calls and lets admitted finite calls finish. During the
+drain the listener continues accepting, answering administration
+requests and refusing new analysis calls with an unstarted outcome. If a
+connection closes before the first progress message, the client treats
+the call as unstarted and uses the standalone path. After calls drain,
+the daemon flushes the stub cache while continuing to accept clients and
+closes the listener under the startup lock when no calls remain.
+Foreground start binds under the startup lock and keeps the engine
+attached with diagnostic logs on stderr. Terminal interrupts request the
+same graceful shutdown. GC attempts every open store, purges free
+memory, and reports any maintenance failures.
 
 ## Local transport
 

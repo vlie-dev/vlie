@@ -1035,6 +1035,14 @@ impl WorkspaceSession {
                     std::thread::sleep(std::time::Duration::from_millis(10));
                 }
             }
+            Some(vlie::cli::SessionProbe::Drain) => {
+                on_warning("session probe entered");
+                let release = project_dir.join(".vlie-probe-release");
+                while !release.is_file() {
+                    vlie_common::cancellation::checkpoint();
+                    std::thread::sleep(std::time::Duration::from_millis(10));
+                }
+            }
             None => {}
         }
         let Loaded {

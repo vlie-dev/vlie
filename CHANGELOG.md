@@ -40,6 +40,9 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
   client. Set `[daemon] idle_timeout_secs` in
   `~/.config/vlie/config.toml` to change the time, or pass `--no-daemon`
   (`VLIE_NO_DAEMON=1`) to do without it.
+- `vlie daemon start`, `status`, `list`, `evict`, `gc` and `stop` manage
+  the local daemon, including graceful shutdown and foreground
+  operation.
 - Vim integration: the `coc-vlie` extension for coc.nvim, published to
   npm with each release, and ALE linters for `vlie check` and
   `vlie lsp`.

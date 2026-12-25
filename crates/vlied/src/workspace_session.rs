@@ -3,9 +3,10 @@
 
 //! The analysis retained between commands for one canonical workspace.
 
-use salsa::Setter as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use salsa::Setter as _;
 pub use vlie_salsa::CallCancellation;
 
 use vlie_common::Severity;
@@ -450,6 +451,34 @@ impl WorkspaceSession {
             timings,
             warm: false,
         })
+    }
+}
+
+impl WorkspaceSession {
+    /// Whether a workspace has been initialized.
+    pub fn is_loaded(&self) -> bool {
+        self.loaded.is_some()
+    }
+
+    /// Indexed file count without walking memo tables.
+    pub fn file_count(&self) -> usize {
+        self.loaded
+            .as_ref()
+            .map_or(0, |loaded| loaded.files_indexed.len())
+    }
+
+    /// Lower bound of retained memo bytes.
+    pub fn memo_bytes(&mut self) -> usize {
+        self.loaded
+            .as_mut()
+            .map_or(0, |loaded| vlie_salsa::memo_usage(&mut loaded.db).bytes)
+    }
+
+    /// Evict old query memos from the retained database.
+    pub fn compact(&mut self) {
+        if let Some(loaded) = &mut self.loaded {
+            loaded.db.gc_sweep();
+        }
     }
 }
 

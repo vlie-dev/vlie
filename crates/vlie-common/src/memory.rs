@@ -84,7 +84,26 @@ mod sys {
     }
 
     /// This process's resident memory now, in bytes.
-    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    #[cfg(windows)]
+    pub fn current_rss() -> Option<u64> {
+        use windows_sys::Win32::System::ProcessStatus::{
+            GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+        };
+        use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+        let size = u32::try_from(std::mem::size_of::<PROCESS_MEMORY_COUNTERS>()).ok()?;
+        // SAFETY: the counter struct is writable for exactly size bytes, and the
+        // pseudo-handle returned by GetCurrentProcess is valid for this process.
+        unsafe {
+            let mut counters: PROCESS_MEMORY_COUNTERS = std::mem::zeroed();
+            counters.cb = size;
+            (GetProcessMemoryInfo(GetCurrentProcess(), &mut counters, size) != 0)
+                .then_some(counters.WorkingSetSize as u64)
+        }
+    }
+
+    /// This process's resident memory now, in bytes.
+    #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
     pub fn current_rss() -> Option<u64> {
         None
     }

@@ -6,6 +6,12 @@
 //! This crate provides the ability to parse JVM bytecode files (.class) from JARs
 //! into structured data suitable for use in language server operations like
 //! completion, navigation, and type resolution.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | GC clears both stub memo generations and preserves concurrent decode locks. | concurrency or cancellation | — | `queries::class_directory::stub_memo_compaction_preserves_flights_and_clears_both_generations` |
 
 mod automatic_module;
 mod cache_writer;
@@ -107,13 +113,14 @@ pub use library_symbols::{
 };
 pub use queries::{
     ClassLocation, IndexBuilds, MergedClassIndex, StubDb, archive_service_providers,
-    classpath_class_index, classpath_class_references, classpath_jar_indexes, index_builds,
-    jar_callable_index, jar_class_index, jar_class_references, jar_module, jar_module_name,
-    jar_services, jar_symbol_index, lookup_class_stub, service_providers, set_memo_capacity,
+    classpath_class_index, classpath_class_references, classpath_jar_indexes, clear_stub_memo,
+    index_builds, jar_callable_index, jar_class_index, jar_class_references, jar_module,
+    jar_module_name, jar_services, jar_symbol_index, lookup_class_stub, service_providers,
+    set_memo_capacity, stub_memo_size,
 };
 
 /// Disk cache for parsed stubs.
-pub use cache_writer::flush_stub_cache;
+pub use cache_writer::{drain_stub_cache, flush_stub_cache};
 pub use disk_cache::{
     CacheError, default_cache_dir, invalidate_stale_cache, open_stub_cache, record_archives,
 };

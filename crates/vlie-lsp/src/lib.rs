@@ -275,6 +275,7 @@ pub fn serve_scoped(
     output: impl tokio::io::AsyncWrite + Unpin,
     scope: &logging::Scope,
     stopped: impl Future<Output = ()>,
+    configure: impl FnOnce(&mut ServerState),
 ) -> Result<Option<i32>, ServerError> {
     let _entered = scope.context().enter();
     let context = scope.context();
@@ -285,7 +286,7 @@ pub fn serve_scoped(
     let served = run_session(runtime, async {
         let input = futures::io::BufReader::new(input.compat());
         tokio::select! {
-            served = serve(input, output.compat_write()) => served.map(Some),
+            served = serve_with(input, output.compat_write(), configure) => served.map(Some),
             () = stopped => Ok(None),
         }
     });

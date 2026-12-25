@@ -171,6 +171,12 @@ pub fn flush_stub_cache() {
     flush(Some(FLUSH_WAIT));
 }
 
+/// Wait for all writes queued before this call, used during explicit daemon
+/// maintenance and shutdown.
+pub fn drain_stub_cache() {
+    flush(None);
+}
+
 /// The longest [`flush_stub_cache`] waits.
 const FLUSH_WAIT: Duration = Duration::from_secs(2);
 

@@ -236,6 +236,12 @@ eviction.
   `I::FORMAT_VERSION` together with the running binary's size and
   modification time so any rebuild automatically gets a distinct key
   namespace.
+- **Online compaction**: daemon GC clears stale reader slots, applies
+  the version-retention policy to every table of each open store, and
+  synchronizes the environments. LMDB reuses the released pages in the
+  existing mapping, preserving the file identity for concurrent
+  processes. Maintenance attempts every open store and reports all
+  failures.
 - **Version prefixing and retention**: Every read, write, `delete`,
   `delete_prefix`, `retain`, and `clear` prefixes keys with the table's
   4-byte big-endian version (`Writer::retain` strips the 4-byte version
