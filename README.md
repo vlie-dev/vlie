@@ -340,6 +340,12 @@ time budget, which the `[starlark]` table of `.vlie.toml` sets.
 
 ## Agent skills
 
+Scripts can discover the running binary's skills with `skills()`, read
+one with `skills("vlie-mcp")`, or find relevant sections using
+`skills(search = "find usages of a Java method")`. Search in English and
+follow the returned read calls. This works from `vlie eval` and the MCP
+tool and uses the skills embedded in the binary.
+
 The [`vlie-cli` skill](skills/vlie-cli/SKILL.md) tells a terminal coding
 agent when to run `vlie sync`, `check`, `eval` and `fmt`, and what to do
 after each exit code. To install it, copy the `skills/vlie-cli`
@@ -412,15 +418,16 @@ for the list of authors. Report vulnerabilities privately, as the
 [security policy](SECURITY.md) describes.
 
 When editing an Agent Skill in `skills/<name>/SKILL.md`, keep its
-summary under 60 words and its body at or below 250 lines. Put longer
-examples in `skills/<name>/references/` and write each `vlie` invocation
-in a fenced `sh` or `console` block on one line. Fenced `starlark`
-examples execute against a small Java and Kotlin fixture workspace. The
-`vlie-cli` and `vlie-mcp` bodies each have a 120-line limit. Run
+summary under 60 words and its body at or below 120 lines, and include a
+nonempty `keywords` list. Use live CLI help and API discovery for flag,
+signature and type lists. Put longer examples in
+`skills/<name>/references/` and write each `vlie` invocation in a fenced
+`sh` or `console` block on one line. Fenced `starlark` examples execute
+against a small Java and Kotlin fixture workspace. Run
 `cargo test -p vlie --lib skills_check` for the focused check. Both
 `mise run verify-fast` and `mise run verify` select the client crate
-tests when skill files change. See the [Agent Skills
-contract][agent-skills].
+tests and script-host ranking tests when skill files change. See the
+[Agent Skills contract][agent-skills].
 
 The nightly CI run checks server RSS and batch peak RSS on a generated
 50,000-file Java and Kotlin workspace. The check runs locally on Linux

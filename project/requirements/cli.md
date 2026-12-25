@@ -1024,13 +1024,16 @@ agents.
 - class: usability
 - status: approved
 - revised: 2026-12-25
-- verification: static
+- verification: behavioural
 - tests: [src/skills_check.rs, crates/vlie-xtask/src/verify.rs,
-  tests/it/agent_page.rs]
+  crates/vlie-script/src/skills.rs, crates/vlie-script/tests/it/api.rs,
+  tests/it/script_cli.rs, tests/it/agent_page.rs]
 
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
 `vlie-mcp`, and `vlie-starlark`) teaching agents how to use the CLI,
 single-tool Starlark MCP idioms, and transactional editing workflows.
+Vlie MUST let a script list, read and search the Agent Skills of the
+running binary.
 
 ## REQ-6231
 

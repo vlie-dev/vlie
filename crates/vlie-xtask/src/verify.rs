@@ -397,6 +397,9 @@ impl ChangeScope {
                 run_meta_testsuite = true;
             }
 
+            if path.starts_with("skills/") && graph.all_packages.contains("vlie-script") {
+                changed_crates.insert("vlie-script".to_owned());
+            }
             if let Some(krate) = graph.crate_for_path(path) {
                 changed_crates.insert(krate.to_owned());
             }
@@ -1196,6 +1199,11 @@ mod tests {
                     dependencies: vec![],
                 },
                 MetaPackage {
+                    name: "vlie-script".into(),
+                    manifest_path: root.join("crates/vlie-script/Cargo.toml"),
+                    dependencies: vec![],
+                },
+                MetaPackage {
                     name: "vlie-common".into(),
                     manifest_path: root.join("crates/vlie-common/Cargo.toml"),
                     dependencies: vec![],
@@ -1332,7 +1340,10 @@ mod tests {
             "src/main.rs",
         ] {
             let scope = ChangeScope::classify(&graph, vec![path.to_owned()], true);
-            let packages = BTreeSet::from(["vlie".to_owned()]);
+            let mut packages = BTreeSet::from(["vlie".to_owned()]);
+            if path.starts_with("skills/") {
+                packages.insert("vlie-script".to_owned());
+            }
             assert_eq!(scope.changed_crates, packages, "{path}");
             assert_eq!(scope.affected_crates, packages, "{path}");
             assert!(!scope.run_all_crates);

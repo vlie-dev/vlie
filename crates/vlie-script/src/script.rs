@@ -167,10 +167,10 @@ pub fn run(
     }
 }
 
-/// Runs a script that explores the API with no workspace loaded, so `api`
-/// answers where there is none to sync, trust or read.
+/// Runs a script that explores the API or embedded skills without a workspace
+/// loaded, so discovery needs no sync, trust or source reads.
 ///
-/// Returns `None` for a script that doesn't name `api` and for one that
+/// Returns `None` for a script that names neither `api` nor `skills` or one that
 /// reads the workspace, which the caller then loads and runs with [`run`].
 ///
 /// # Panics
@@ -181,7 +181,7 @@ pub fn run_without_workspace(
     cancelled: &AtomicBool,
     scripts: PackagedScripts,
 ) -> Option<RunOutput> {
-    if !invocation.script.source.contains("api") {
+    if !invocation.script.source.contains("api") && !invocation.script.source.contains("skills") {
         return None;
     }
     let snapshot = Snapshot {
