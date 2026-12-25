@@ -178,6 +178,10 @@ fn read_entries(path: &Path) -> io::Result<Vec<fs::DirEntry>> {
 fn check_skills(root: &Path) -> io::Result<Report> {
     let mut report = Report::default();
     let mut blocks = BTreeMap::new();
+    let page = root.join("README.md");
+    if page.try_exists()? {
+        collect_blocks(&page, &fs::read_to_string(&page)?, 1, &mut blocks);
+    }
     for skill in read_entries(root)? {
         if !skill.file_type()?.is_dir() {
             continue;

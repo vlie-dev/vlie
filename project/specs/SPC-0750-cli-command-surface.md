@@ -1018,6 +1018,17 @@ signature, type definition or flag list that the binary can report
 API from `api()`, which `vlie-cli` has the agent run as
 `vlie eval "api()"` and follow level by level.
 
+`skills/README.md`, which the repository README links from "Try it",
+says how to connect an agent by hand. It gives the generic MCP entry
+(command `vlie`, argument `mcp`, standard input and output, started in
+the project directory), that entry for Cursor (`.cursor/mcp.json`, which
+names the project with `--root`), Zed (`.zed/settings.json`) and
+OpenCode (`opencode.json`), each agent's skills directory, a first
+question with its expected answer, and `vlie doctor` and `vlie check`
+for troubleshooting. A test starts the server from every `json` block on
+the page with `initialize` and `tools/list`, and the skill checker
+validates the page's `vlie` invocations.
+
 ### Release archives
 
 Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which
