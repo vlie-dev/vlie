@@ -5,9 +5,13 @@
 //! project model from the sibling's template, with no build tool run.
 
 use std::fs;
+use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use serde_json::Value;
+use vlie_project::sync::capture::{CapturedModel, load_captured, write_captured};
 use vlie_project::{ModelSyncOutcome, SyncCheckMode, SyncOptions, ensure_model_current, sync};
 
 use crate::support::{line_count, maven_wrapper, write_script};
@@ -84,19 +88,46 @@ impl Repository {
         line_count(&self.runs())
     }
 
+    /// The template files stored for the repository.
+    fn template_files(&self) -> Vec<PathBuf> {
+        let listed = |dir: PathBuf| {
+            fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .map(|entry| entry.expect("the fixture holds").path())
+        };
+        listed(self.base.join("cache/repos"))
+            .flat_map(|group| listed(group.join("models")))
+            .collect()
+    }
+
     /// The templates stored for the repository.
     fn templates(&self) -> Vec<String> {
-        fs::read_dir(self.base.join("cache/repos"))
-            .expect("the fixture holds")
-            .flat_map(|group| {
-                fs::read_dir(group.expect("the fixture holds").path().join("models"))
-                    .expect("the fixture holds")
-            })
-            .map(|file| {
-                fs::read_to_string(file.expect("the fixture holds").path())
-                    .expect("the fixture holds")
-            })
+        self.template_files()
+            .into_iter()
+            .map(|file| fs::read_to_string(file).expect("the fixture holds"))
             .collect()
+    }
+
+    /// Whether a check of the linked worktree, with no model, reuses a
+    /// template rather than run the build.
+    fn linked_reuses(&self) -> bool {
+        let _ = fs::remove_dir_all(self.linked.join(".vlie"));
+        let before = self.run_count();
+        assert_eq!(
+            self.check(&self.linked),
+            ModelSyncOutcome::FirstSynced {
+                modules: self.module_count()
+            }
+        );
+        self.run_count() == before
+    }
+
+    fn module_count(&self) -> usize {
+        model(&self.main)["modules"]
+            .as_array()
+            .expect("the fixture holds")
+            .len()
     }
 
     /// No stored template names either worktree's root.
@@ -274,4 +305,326 @@ fn a_template_a_worktree_cannot_take_falls_back_to_a_sync() {
     );
     assert_eq!(repository.check(linked), first);
     assert_eq!(repository.run_count(), 5);
+}
+
+/// A stand-in Gradle in both worktrees that runs the shell lines `before`
+/// and reports `model`, in which `$PWD` is the worktree.
+fn gradle_reports(repository: &Repository, before: &str, model: &str) {
+    repository.write_both("settings.gradle.kts", "rootProject.name = \"app\"\n");
+    repository.write_both("build.gradle.kts", "plugins { java }\n");
+    repository.write_both("src/main/java/A.java", "class A {}\n");
+    let script = format!(
+        "case \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n\
+         echo x >> '{}'\n{before}\nmkdir -p .vlie\n\
+         cat > .vlie/sync-output.json <<MODEL\n{model}\nMODEL\n",
+        repository.runs().display()
+    );
+    for root in [&repository.main, &repository.linked] {
+        write_script(&root.join("gradlew"), &script);
+    }
+}
+
+const OUTPUTS: [(&str, &str); 2] = [
+    ("lib/build/libs/lib.jar", "jar"),
+    ("lib/build/classes/groovy/main/G.class", "class"),
+];
+
+/// Two modules: `:app` compiles against the classes and the jar of `:lib`,
+/// which also has classes of a compiler Vlie doesn't analyze.
+fn two_modules(repository: &Repository) {
+    repository.write_both("lib/src/main/java/L.java", "class L {}\n");
+    repository.write_both("app/src/main/java/M.java", "class M {}\n");
+    let model = r#"{"version":3,"build_system":"gradle",
+"jar_pool":[{"id":"lib","group":"g","artifact":"lib","version":"1","path":"$PWD/lib/build/libs/lib.jar","scope":"compile","direct":true}],
+"modules":[
+{"id":":lib","path":"lib","source_roots":[{"path":"lib/src/main/java","kind":"main","language":"java"}],
+"compilations":[{"name":"main","source_roots":["lib/src/main/java"],"scopes":["compile"],
+"java_output":"$PWD/lib/build/classes/java/main",
+"other_outputs":[{"compiler":"groovyc","path":"$PWD/lib/build/classes/groovy/main"}]}]},
+{"id":":app","path":"app","source_roots":[{"path":"app/src/main/java","kind":"main","language":"java"}],
+"module_deps":[{"id":":lib"}],"dependency_refs":[{"ref":0,"scope":"compile"}],
+"compilations":[{"name":"main","source_roots":["app/src/main/java"],"scopes":["compile"],
+"java_output":"$PWD/app/build/classes/java/main",
+"classpath":[{"module":":lib","compilation":"main"},{"ref":0}]}]}]}"#;
+    let before = "mkdir -p lib/build/libs lib/build/classes/groovy/main\n\
+                  echo jar > lib/build/libs/lib.jar\n\
+                  echo class > lib/build/classes/groovy/main/G.class";
+    gradle_reports(repository, before, model);
+}
+
+fn build_outputs(root: &Path) {
+    let _ = fs::remove_dir_all(root.join("lib/build"));
+    for (path, content) in OUTPUTS {
+        write(&root.join(path), content);
+    }
+}
+
+#[test]
+fn a_template_stores_checkout_paths_relative_and_rebases_module_outputs() {
+    let repository = Repository::new();
+    two_modules(&repository);
+    repository.sync(&repository.main);
+
+    let template: Value =
+        serde_json::from_str(&repository.templates()[0]).expect("the fixture holds");
+    let stored = &template["model"];
+    assert_eq!(stored["jar_pool"][0]["path"], "lib/build/libs/lib.jar");
+    let lib = &stored["modules"][0]["compilations"][0];
+    assert_eq!(lib["java_output"], "lib/build/classes/java/main");
+    assert_eq!(
+        lib["other_outputs"][0]["path"],
+        "lib/build/classes/groovy/main"
+    );
+
+    build_outputs(&repository.linked);
+    assert!(repository.linked_reuses());
+    let reused = model(&repository.linked);
+    repository.sync(&repository.linked);
+    assert_eq!(reused, model(&repository.linked));
+}
+
+/// A required archive or class directory that is absent, or is another kind
+/// of file, and an output that leads out of the worktree, each fall back to
+/// a sync.
+#[test]
+fn a_checkout_lacking_what_the_model_reads_runs_the_build() {
+    let repository = Repository::new();
+    two_modules(&repository);
+    let linked = &repository.linked;
+    let jar = linked.join(OUTPUTS[0].0);
+    let classes = linked.join("lib/build/classes/groovy/main");
+    let elsewhere = repository.base.join("elsewhere");
+    fs::create_dir_all(&elsewhere).expect("the fixture holds");
+    let breaks: [&dyn Fn(); 6] = [
+        &|| fs::remove_file(&jar).expect("the fixture holds"),
+        &|| {
+            fs::remove_file(&jar).expect("the fixture holds");
+            write(&jar.join("entry"), "x");
+        },
+        &|| fs::remove_dir_all(&classes).expect("the fixture holds"),
+        &|| {
+            fs::remove_dir_all(&classes).expect("the fixture holds");
+            write(&classes, "x");
+        },
+        &|| {
+            fs::remove_file(classes.join("G.class")).expect("the fixture holds");
+            symlink(repository.base.join("nowhere"), classes.join("G.class"))
+                .expect("the fixture holds");
+        },
+        &|| {
+            symlink(&elsewhere, linked.join("lib/build/classes/java")).expect("the fixture holds");
+        },
+    ];
+    repository.sync(&repository.main);
+    build_outputs(linked);
+    assert!(repository.linked_reuses(), "an intact checkout takes it");
+    for (case, broken) in breaks.iter().enumerate() {
+        repository.sync(&repository.main);
+        build_outputs(linked);
+        broken();
+        assert!(!repository.linked_reuses(), "case {case}");
+    }
+}
+
+#[test]
+fn a_build_that_writes_through_a_link_out_of_its_checkout_is_not_shared() {
+    let repository = Repository::new();
+    two_modules(&repository);
+    let elsewhere = repository.base.join("elsewhere");
+    fs::create_dir_all(&elsewhere).expect("the fixture holds");
+    fs::create_dir_all(repository.main.join("app")).expect("the fixture holds");
+    symlink(&elsewhere, repository.main.join("app/build")).expect("the fixture holds");
+    repository.sync(&repository.main);
+    let kept: Vec<_> = repository.template_files();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(
+        kept[0].extension().and_then(|e| e.to_str()),
+        Some("checkout-dependent")
+    );
+    build_outputs(&repository.linked);
+    assert!(!repository.linked_reuses());
+    // The linked worktree's own output is inside it; the verdict stays.
+    assert!(!repository.linked_reuses());
+}
+
+/// A module under `src/` is found through the model alone, so a change to its
+/// build file leaves the fingerprint and not the model's build-file hashes.
+#[test]
+fn a_build_file_only_the_model_names_invalidates_the_template() {
+    let repository = Repository::new();
+    repository.write_both("src/tools/build.gradle.kts", "plugins { java }\n");
+    gradle_reports(
+        &repository,
+        "",
+        r#"{"version":3,"build_system":"gradle",
+"modules":[{"id":":tools","path":"src/tools","source_roots":[]}]}"#,
+    );
+    repository.sync(&repository.main);
+    assert!(repository.linked_reuses());
+    repository.sync(&repository.main);
+    write(
+        &repository.linked.join("src/tools/build.gradle.kts"),
+        "plugins { java }\n// changed\n",
+    );
+    assert!(!repository.linked_reuses());
+}
+
+#[test]
+fn an_unreadable_or_invalid_template_runs_the_build() {
+    let repository = Repository::new();
+    gradle_build(&repository);
+    repository.sync(&repository.main);
+    write(
+        &repository.linked.join("build/generated/java/G.java"),
+        "class G {}\n",
+    );
+    let file = repository.template_files().remove(0);
+    let valid = fs::read_to_string(&file).expect("the fixture holds");
+    let mut duplicated: Value = serde_json::from_str(&valid).expect("the fixture holds");
+    let modules = duplicated["model"]["modules"]
+        .as_array_mut()
+        .expect("the fixture holds");
+    modules.push(modules[0].clone());
+    for broken in ["not json".to_owned(), duplicated.to_string()] {
+        repository.sync(&repository.main);
+        fs::write(&file, broken).expect("the fixture holds");
+        assert!(!repository.linked_reuses());
+    }
+}
+
+#[test]
+fn an_incomplete_model_and_one_whose_settings_changed_are_not_stored() {
+    for (before, modules, failed) in [
+        (
+            "",
+            r#"{"id":":","source_roots":[],"unresolved_dependencies":["g:a:1"]}"#,
+            "",
+        ),
+        (
+            "",
+            "",
+            r#"{"path":".","error":"x","unresolved_only":false}"#,
+        ),
+        ("echo '[project]' > .vlie.toml", "", ""),
+    ] {
+        let repository = Repository::new();
+        gradle_reports(
+            &repository,
+            before,
+            &format!(
+                r#"{{"version":3,"build_system":"gradle","modules":[{modules}],"failed_builds":[{failed}]}}"#
+            ),
+        );
+        repository.sync(&repository.main);
+        assert_eq!(repository.template_files(), Vec::<PathBuf>::new());
+    }
+}
+
+#[test]
+fn an_untrusted_or_canceled_check_takes_no_template() {
+    let repository = Repository::new();
+    gradle_reports(
+        &repository,
+        "",
+        r#"{"version":3,"build_system":"gradle","modules":[]}"#,
+    );
+    repository.sync(&repository.main);
+    let linked = &repository.linked;
+    let check = |options: SyncOptions| {
+        ensure_model_current(linked, &options, SyncCheckMode::AutoSyncIncludingFirst)
+            .expect("the check answers")
+    };
+
+    let canceled = repository
+        .options(linked)
+        .cancellable(Arc::new(AtomicBool::new(true)));
+    assert!(matches!(
+        check(canceled),
+        ModelSyncOutcome::SyncFailed { .. }
+    ));
+
+    vlie_project::revoke_workspace_in(linked, Some(&repository.base.join("trust")))
+        .expect("the fixture holds");
+    assert!(matches!(
+        check(repository.options(linked)),
+        ModelSyncOutcome::UntrustedUnsynced { .. }
+    ));
+    assert!(!linked.join(".vlie/project.json").exists());
+    assert_eq!(repository.run_count(), 1);
+}
+
+/// A reused model keeps the worktree's working set and drops the diagnostics
+/// captured for the model before it, unless capture is off; a record that
+/// can't be dropped runs the build.
+#[test]
+fn a_reused_model_keeps_the_working_set_and_no_stale_diagnostics() {
+    let repository = Repository::new();
+    gradle_reports(
+        &repository,
+        "",
+        r#"{"version":3,"build_system":"gradle","modules":[]}"#,
+    );
+    repository.sync(&repository.main);
+    let linked = &repository.linked;
+    repository.check(linked);
+    let model_file = linked.join(".vlie/project.json");
+    let mut with_working_set: Value =
+        serde_json::from_str(&fs::read_to_string(&model_file).expect("the fixture holds"))
+            .expect("the fixture holds");
+    with_working_set["working_set"] = serde_json::json!([":app"]);
+    fs::write(&model_file, with_working_set.to_string()).expect("the fixture holds");
+
+    let captured = linked.join(".vlie/captured.json");
+    let mut change = 0;
+    let mut reuse_after_a_change = || {
+        change += 1;
+        repository.write_both(
+            "build.gradle.kts",
+            &format!("plugins {{ java }} // {change}\n"),
+        );
+        repository.sync(&repository.main);
+        let before = repository.run_count();
+        assert_eq!(
+            repository.check(linked),
+            ModelSyncOutcome::Synced { modules: 0 }
+        );
+        repository.run_count() == before
+    };
+
+    let stale = CapturedModel::without_plugin(None, "earlier".into());
+    write_captured(linked, &stale).expect("the fixture holds");
+    assert!(reuse_after_a_change());
+    assert!(!captured.exists());
+    assert_eq!(model(linked)["working_set"], serde_json::json!([":app"]));
+
+    write_captured(linked, &CapturedModel::disabled(None)).expect("the fixture holds");
+    assert!(reuse_after_a_change());
+    assert!(load_captured(linked).is_some_and(|c| c.disabled));
+
+    fs::remove_file(&captured).expect("the fixture holds");
+    fs::create_dir(&captured).expect("the fixture holds");
+    assert!(!reuse_after_a_change());
+}
+
+#[test]
+fn a_changed_pom_runs_maven_and_stores_a_second_template() {
+    let repository = Repository::new();
+    repository.write_both("pom.xml", "<project/>");
+    repository.write_both("lib/pom.xml", "<project/>");
+    repository.write_both("src/main/java/A.java", "class A {}\n");
+    repository.write_both("lib/src/main/java/L.java", "class L {}\n");
+    for root in [&repository.main, &repository.linked] {
+        maven_wrapper(root, &repository.runs(), "", &[".", "lib"]);
+    }
+    repository.sync(&repository.main);
+    assert!(repository.linked_reuses());
+    assert_eq!(repository.templates().len(), 1);
+
+    write(
+        &repository.linked.join("lib/pom.xml"),
+        "<project><!-- changed --></project>",
+    );
+    assert!(!repository.linked_reuses());
+    assert_eq!(repository.templates().len(), 2);
+    repository.assert_templates_name_no_root();
 }

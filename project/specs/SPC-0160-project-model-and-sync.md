@@ -260,7 +260,7 @@ repository cannot trust itself (REQ-0756, REQ-0758):
   policy for LSP (SPC-0330); `vlie-starlark` exposes no trust-grant or
   trust-mutation host function.
 
-### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/mod.rs`)
+### Build-file hashes, sync locking, and pre-answer staleness check (`sync/hashes.rs`, `sync/freshness.rs`, `sync/inputs.rs`, `sync/run.rs`, `sync/flight.rs`, `sync/mod.rs`)
 
 `collect_build_file_hashes` computes deterministic 64-bit xxHash3 hex
 digests (`{:016x}`). Keys use the canonical file path with `/`
@@ -448,38 +448,58 @@ its model without running Maven or Gradle (REQ-6223).
   checkout with no model computes too.
 - **Store**: After a sync publishes a complete model, it writes the
   model to
-  `<cache root>/repos/<repository group id>/models/<fingerprint>.json`
-  under the fingerprint taken before the build ran. The cache root is
-  the user cache directory (`SyncOptions::with_cache_root` replaces it),
-  and `SPC-0150` defines the group id. The write is atomic. A model with
-  failed builds or unresolved dependencies is not stored, and a template
-  that can't be written is logged and costs only the reuse. The working
-  set is left out.
-- **Root independence**: Every mention of the checkout root that begins
-  a path, alone, in a path list or as the value of an option, is
-  replaced by a token, in both its canonical spelling and, where a link
-  makes it differ, the spelling the sync was given. This covers source
-  roots, outputs, generated-source directories, inter-module classpath
-  entries and compiler arguments. A model that still names the root
-  after this, or whose class output or generated-source directory lies
-  outside the checkout, stores a checkout-dependent marker instead. A
-  marker stays, so each checkout of that fingerprint syncs on its own.
+  `<cache root>/repos/<repository group id>/models/<fingerprint>.json`.
+  The inputs of the fingerprint are read before the build runs, and the
+  model is stored only when reading them again gives the same inputs and
+  the published `build_files` hold each of their build files with the
+  same hash. The cache root is the user cache directory
+  (`SyncOptions::with_cache_root` replaces it), and `SPC-0150` defines
+  the group id. The write is atomic. A model with failed builds or
+  unresolved dependencies is not stored, and a template that can't be
+  written is logged and costs only the reuse. The working set is left
+  out.
+- **Root independence**: The path fields of a stored model (class
+  outputs, other compilers' outputs, dependency archives and their
+  source archives, toolchain homes; source roots are relative in every
+  model) are relative to the root, `.` for the root itself. A path
+  outside the root stays absolute. In every other string, such as a
+  compiler argument, each mention of the root that begins a path, alone,
+  in a path list or as the value of an option, is the token
+  `${vlie:root}`. Where a link makes the root the sync was given differ
+  from the canonical one, that spelling is `${vlie:given-root}`, in path
+  fields too.
+- **Checkout dependence**: A build depends on its checkout when the
+  model still names the root after this, when a path field is relative
+  in the synced model, or when a class output or generated-source
+  directory does not resolve inside the checkout: its path has a parent
+  component, or what exists of it lies outside the root once links are
+  followed. Such a sync writes `<fingerprint>.checkout-dependent` in
+  place of a template. No sync removes that file, and a lookup reads it
+  first, so each checkout of the fingerprint syncs on its own, in
+  whatever order sibling syncs write.
 - **Lookup**: `ensure_model_current`, after the trust check and under
   `.vlie/sync.lock`, looks up the fingerprint of a checkout whose model
-  is missing or stale, unless `SyncOptions::resync` is set. `sync`,
-  `sync_gradle` and `sync_maven` always run the build.
-- **Materialization**: The tokens are replaced with the checkout's own
-  root and the model is published as a sync publishes one, without
-  `.vlie/sync-run.json` changes. It is refused, and the check syncs,
-  when a source root, dependency archive, toolchain home, or class
-  directory of a compiler Vlie doesn't analyze that had content in the
-  synced checkout is missing or empty here, when the `src/<set>/<language>`
-  directories of the root and modules differ, when the build-file hashes
-  collected with the model (module directories, included builds, parent
-  POMs) differ from the recorded ones, or when the model is invalid.
-- **Captured diagnostics**: A reused model keeps no
-  `.vlie/captured.json` of an earlier sync, because it doesn't describe
-  that model. A record that says capture is off stays.
+  is missing or stale, unless `SyncOptions::resync` is set. A canceled
+  check publishes nothing. `sync`, `sync_gradle` and `sync_maven` always
+  run the build.
+- **Materialization**: The paths and tokens are resolved against the
+  checkout's own root and the model is published as a sync publishes
+  one, without `.vlie/sync-run.json` changes. A template records what
+  the synced checkout had on disk: source roots, toolchain homes and the
+  class directories of compilers Vlie doesn't analyze as directories
+  that hold a file, and dependency archives as files (or as such a
+  directory, for a class directory on the classpath). The class
+  directories of javac and kotlinc are not recorded. Materialization is
+  refused, and the check syncs, when a recorded path is absent or of
+  another kind here, when the `src/<set>/<language>` directories of the
+  root and modules differ, when the build-file hashes collected with the
+  model (module directories, included builds, parent POMs) differ from
+  the recorded ones, when an output or generated-source directory does
+  not resolve inside this checkout, or when the model is invalid.
+- **Captured diagnostics**: Before it publishes a reused model, Vlie
+  removes the `.vlie/captured.json` of an earlier sync, because it
+  doesn't describe that model. A record that says capture is off stays.
+  When the record can't be removed, the check syncs.
 
 `vlie doctor` uses the same freshness verdict as `ensure_model_current`.
 It reads the published model and last sync run record without locking or

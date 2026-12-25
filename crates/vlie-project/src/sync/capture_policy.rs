@@ -25,9 +25,15 @@ pub fn last_capture_mode(root: &Path) -> CaptureMode {
 /// Removes the diagnostics an earlier sync captured, which don't describe a
 /// model taken from a template. A record that says capture is off stays, as
 /// it holds the user's choice.
-pub(super) fn forget(root: &Path) {
-    if last_capture_mode(root) == CaptureMode::Enabled {
-        capture::discard_captured(root);
+///
+/// # Errors
+///
+/// When the record can't be removed, so the caller must not take a model the
+/// old diagnostics would be read with.
+pub(super) fn forget(root: &Path) -> std::io::Result<()> {
+    match last_capture_mode(root) {
+        CaptureMode::Enabled => capture::discard_captured(root),
+        CaptureMode::Disabled => Ok(()),
     }
 }
 

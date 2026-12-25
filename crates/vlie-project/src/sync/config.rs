@@ -146,6 +146,27 @@ impl ProjectConfig {
         }
     }
 
+    /// Every field that holds a filesystem path of the build as a synced
+    /// model spells it, absolute. Source roots are not among them: a model
+    /// keeps those relative to its root already.
+    pub(super) fn path_fields_mut(&mut self) -> Vec<&mut String> {
+        let mut paths = Vec::new();
+        let mut dependencies: Vec<&mut DependencyConfig> = self.jar_pool.iter_mut().collect();
+        for module in &mut self.modules {
+            dependencies.extend(&mut module.dependencies);
+            for compilation in &mut module.compilations {
+                paths.extend(&mut compilation.java_home);
+                paths.extend(&mut compilation.java_output);
+                paths.extend(compilation.other_outputs.iter_mut().map(|o| &mut o.path));
+            }
+        }
+        for dependency in dependencies {
+            paths.push(&mut dependency.path);
+            paths.extend(&mut dependency.source_path);
+        }
+        paths
+    }
+
     /// Whether module `id` is in the working set.
     pub fn in_working_set(&self, id: &str) -> bool {
         self.working_set.is_empty() || self.working_set.iter().any(|p| glob_matches(p, id))
