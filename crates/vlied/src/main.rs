@@ -16,6 +16,8 @@ mod timings;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::path::PathBuf;
+#[cfg(not(all(windows, feature = "pgo-train")))]
+use std::process::exit;
 
 use vlie::BUILD_ID;
 use vlie::cli::{BenchScenario, BuildSystem, CaptureArg, Commands, OutputFormat, SeverityFloor};
@@ -97,7 +99,20 @@ fn main() {
             std::process::exit(2);
         }
     };
-    std::process::exit(worker_exit_code(&worker.join()));
+    exit(worker_exit_code(&worker.join()));
+}
+
+/// Ends the training run through the C runtime, which writes the profile at
+/// exit. On Windows `std::process::exit` ends the process past it.
+#[cfg(all(windows, feature = "pgo-train"))]
+fn exit(code: i32) -> ! {
+    unsafe extern "C" {
+        #[link_name = "exit"]
+        fn c_exit(status: std::ffi::c_int) -> !;
+    }
+    // SAFETY: the C runtime every MSVC build links defines `exit` with this
+    // signature, and any status is valid.
+    unsafe { c_exit(code) }
 }
 
 /// The process exit code once the worker thread has finished. A panic is an
