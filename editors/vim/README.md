@@ -66,8 +66,8 @@ Set them in `:CocConfig`:
 ### Semantic highlighting
 
 Set `"semanticTokens.enable": true` in `:CocConfig`. coc-vlie links the
-`CocSemType*` groups for what Vlie adds to LSP 3.17: the `label` type and
-the modifiers `smartCast`, `mutable`, `extension`, `nullable` and
+`CocSemType*` groups for what Vlie adds to LSP 3.17: the `label` type
+and the modifiers `smartCast`, `mutable`, `extension`, `nullable` and
 `platformType`. coc.nvim names a group after all of a token's modifiers,
 such as `CocSemTypeModVariableDeclarationDefinitionMutable`, which
 `:CocCommand semanticTokens.inspect` shows. The links are default ones,

@@ -166,44 +166,46 @@ semantic facts refine identifiers after indexing.
   gives its uses (`declarations::modifiers`, which finds every name in
   one walk, `declared_names`), each declarator of a Java field among
   them. `DEFINITION` and `async` read the declaration's own modifier
-  keywords, not an annotation's arguments. A
-  script has no file facade, so its top-level declarations take
-  `readonly`, `mutable`, `async` and `extension` from what they write,
-  and a use of one is not classified. Names in a script's top-level
-  statements are not resolved (`SPC-0215`). A library document's
-  outline carries `DECLARATION`, `DEFINITION` and `DEPRECATED` only.
+  keywords, not an annotation's arguments. A script has no file facade,
+  so its top-level declarations take `readonly`, `mutable`, `async` and
+  `extension` from what they write, and a use of one is not classified.
+  Names in a script's top-level statements are not resolved
+  (`SPC-0215`). A library document's outline carries `DECLARATION`,
+  `DEFINITION` and `DEPRECATED` only.
 - **Locals (`REQ-9943`, `REQ-9946`)**: at `FullSemantic`,
-  `locals::declarations` walks every body of the file and gives each named
-  local's declaration (locals of a declarator, parameters, lambda
+  `locals::declarations` walks every body of the file and gives each
+  named local's declaration (locals of a declarator, parameters, lambda
   parameters, `for` variables, `catch`, resource and pattern variables,
   Kotlin local functions) `DECLARATION`, `DEFINITION` and what its uses
   carry. A local is `readonly` or else `mutable`: a Kotlin one as it is
-  declared, a Java one when it is declared `final` or is effectively final
-  (JLS 4.12.4), which `vlie_cfg::not_effectively_final_locals(db,
-  body_owner)` (`SPC-0620`) decides. A local function takes `async` and
-  `extension` as it writes them. A record component's name keeps its
-  property class. A Kotlin use whose binding names no syntax node, such as
-  a destructured lambda parameter's, gets no semantic class.
+  declared, a Java one when it is declared `final` or is effectively
+  final (JLS 4.12.4), which
+  `vlie_cfg::not_effectively_final_locals(db, body_owner)` (`SPC-0620`)
+  decides. A local function takes `async` and `extension` as it writes
+  them. A record component's name keeps its property class. A Kotlin use
+  whose binding names no syntax node, such as a destructured lambda
+  parameter's, gets no semantic class.
 - **Resolved references**: at `FullSemantic`, iterates
   `file_references(db, file)` (`SPC-0290`) and classifies each resolved
-  `DefKind` via `def_class`, including `DefKind::Package` as `Namespace`,
-  and adds `MODIFICATION` on writes. A reference range without
-  `DECLARATION` overwrites its lexical token (`REQ-1382`). Unresolved
-  identifiers keep their lexical classification or emit no token
-  (`REQ-8809`). A resolved name in a short template entry, `"$name"`, is
-  classified like any other use, and the lexical `string` token keeps the
-  `$` before it. A Kotlin type or import name that names a `typealias`
-  (`type_alias_named`) is a `type`, with only the `DEPRECATED` of the
-  type it stands for. Constructing a `@Deprecated` class is
-  `deprecated`, as naming the class is.
-- **Operators**: a `ReferenceKind::Operator` reference classifies what the
-  source writes to call the function as `operator`, with the function's
-  modifiers: the operator token (`+`, `in`, `..`, `+=`), both brackets of
-  an index, or the parentheses of a call that calls a value's `invoke`. A
-  name there keeps its own class. An operator of a primitive that calls no
-  function, and every Java operator, has no token. Where two functions
-  are called at the same brackets, as `a[0] += 1` calls `get` and `set`,
-  the token carries the modifiers of both.
+  `DefKind` via `def_class`, including `DefKind::Package` as
+  `Namespace`, and adds `MODIFICATION` on writes. A reference range
+  without `DECLARATION` overwrites its lexical token (`REQ-1382`).
+  Unresolved identifiers keep their lexical classification or emit no
+  token (`REQ-8809`). A resolved name in a short template entry,
+  `"$name"`, is classified like any other use, and the lexical `string`
+  token keeps the `$` before it. A Kotlin type or import name that names
+  a `typealias` (`type_alias_named`) is a `type`, with only the
+  `DEPRECATED` of the type it stands for. Constructing a `@Deprecated`
+  class is `deprecated`, as naming the class is.
+- **Operators**: a `ReferenceKind::Operator` reference classifies what
+  the source writes to call the function as `operator`, with the
+  function's modifiers: the operator token (`+`, `in`, `..`, `+=`), both
+  brackets of an index, or the parentheses of a call that calls a
+  value's `invoke`. A name there keeps its own class. An operator of a
+  primitive that calls no function, and every Java operator, has no
+  token. Where two functions are called at the same brackets, as
+  `a[0] += 1` calls `get` and `set`, the token carries the modifiers of
+  both.
 - **Smart casts**: at `FullSemantic`, adds `SMART_CAST` at each range in
   `FileReferences::smart_casts`, which `file_references` reads from
   `InferenceResult::smart_casts` (`SPC-0560`), so tokens and diagnostics
@@ -211,11 +213,11 @@ semantic facts refine identifiers after indexing.
   narrowed one is emitted as a `readonly` `parameter`; one that isn't
   narrowed has no token. A call of a local value, `g()`, is a use of the
   local and takes its modifiers.
-- **Nullness**: `FileReferences::nullness` holds, for each Kotlin name of
-  a local, field, property or function, whether the type inference gave
-  its expression is nullable or a platform type; the pass adds `NULLABLE`
-  or `PLATFORM_TYPE`. The callee of a call of a value has neither, and
-  Java files have neither.
+- **Nullness**: `FileReferences::nullness` holds, for each Kotlin name
+  of a local, field, property or function, whether the type inference
+  gave its expression is nullable or a platform type; the pass adds
+  `NULLABLE` or `PLATFORM_TYPE`. The callee of a call of a value has
+  neither, and Java files have neither.
 
 1. **Ordering**: sorts by `(range.start, range.end)` and deduplicates
    any token contained inside an earlier range so emitted ranges never
@@ -235,8 +237,8 @@ semantic facts refine identifiers after indexing.
   converts each token into
   `[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]` in
   the negotiated position encoding, each `length` being the code units
-  of the token's own text, line breaks included. Multi-line tokens are split at line
-  breaks (`text.line_pieces`) unless the client negotiates
+  of the token's own text, line breaks included. Multi-line tokens are
+  split at line breaks (`text.line_pieces`) unless the client negotiates
   `multilineTokenSupport` and the token lies completely inside the
   requested range.
 - **Range requests (`textDocument/semanticTokens/range`)**: asks the

@@ -16,5 +16,5 @@ documentation describes. The package's `semantic_tokens` setting maps
 `label` and the modifiers `smartCast`, `mutable`, `extension`,
 `nullable` and `platformType` to standard scopes. Override a key, such
 as `"variable.mutable"`, in `Packages/User/LSP-vlie.sublime-settings`,
-or add a color scheme rule for `meta.semantic-token.variable.mutable`.
-A token takes the scope of one modifier.
+or add a color scheme rule for `meta.semantic-token.variable.mutable`. A
+token takes the scope of one modifier.

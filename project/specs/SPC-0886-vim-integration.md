@@ -79,8 +79,8 @@ including any stage suffix.
 - **Semantic highlighting**: the client middleware for `full`,
   `full/delta` and `range` semantic tokens links the highlight groups
   `SPC-0880` states before coc.nvim applies a result. It holds a copy of
-  the server's legend, because the server registers semantic tokens after
-  `initialize`.
+  the server's legend, because the server registers semantic tokens
+  after `initialize`.
 - **Sync failure prompts**: The client displays the server's error with
   **Show Log** and **Retry**. **Show Log** opens the same Vlie output
   channel as `vlie.showOutput`. The client returns the selected action
